@@ -42,6 +42,8 @@
 pub mod peer;
 pub mod peers;
 pub mod stats;
+mod superseed;
+mod webseed;
 
 use std::{
     borrow::Cow,
@@ -338,6 +340,7 @@ impl TorrentStateLive {
             format!("[{}]upload_scheduler", state.shared.id),
             state.clone().task_upload_scheduler(ratelimit_upload_rx),
         );
+        state.start_web_seeds();
         Ok(state)
     }
 
@@ -968,6 +971,54 @@ impl TorrentStateLive {
         Ok(())
     }
 
+    /// Records a downloaded piece whose hash matched and tells the peers about it.
+    fn on_piece_verified(
+        &self,
+        index: ValidPieceIndex,
+        download_time: Duration,
+    ) -> anyhow::Result<()> {
+        self.lock_write("mark_piece_downloaded")
+            .get_pieces_mut()?
+            .mark_piece_hash_ok(index);
+
+        let piece_len = self.lengths.piece_length(index) as u64;
+        self.stats
+            .downloaded_and_checked_bytes
+            // This counter is used to compute "is_finished", so using
+            // stronger ordering.
+            .fetch_add(piece_len, Ordering::Release);
+        self.shared
+            .traffic
+            .disk
+            .fetch_add(piece_len, Ordering::Relaxed);
+        self.stats
+            .downloaded_and_checked_pieces
+            // This counter is used to compute "is_finished", so using
+            // stronger ordering.
+            .fetch_add(1, Ordering::Release);
+        self.stats
+            .have_bytes
+            .fetch_add(piece_len, Ordering::Relaxed);
+        #[allow(clippy::cast_possible_truncation)]
+        self.stats
+            .total_piece_download_ms
+            .fetch_add(download_time.as_millis() as u64, Ordering::Relaxed);
+
+        self.on_piece_completed(index)?;
+        self.transmit_haves(index);
+        Ok(())
+    }
+
+    /// Counts bytes received from the network for the speed and traffic totals.
+    fn add_fetched_bytes(&self, len: u64) {
+        self.stats.fetched_bytes.fetch_add(len, Ordering::Relaxed);
+        self.shared.traffic.down.fetch_add(len, Ordering::Relaxed);
+        self.session_stats
+            .counters
+            .fetched_bytes
+            .fetch_add(len, Ordering::Relaxed);
+    }
+
     fn disconnect_all_peers_that_have_full_torrent(&self) {
         for mut pe in self.peers.states.iter_mut() {
             if let PeerState::Live(l) = pe.value().get_state()
@@ -1208,8 +1259,28 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         Ok(len)
     }
 
-    fn on_handshake(&self, handshake: Handshake, ckind: ConnectionKind) -> anyhow::Result<()> {
+    fn on_handshake(
+        &self,
+        handshake: Handshake,
+        ckind: ConnectionKind,
+        encrypted: bool,
+    ) -> anyhow::Result<()> {
         self.state.set_peer_live(self.addr, handshake, ckind);
+        if encrypted {
+            self.counters
+                .encrypted_connections
+                .fetch_add(1, Ordering::Relaxed);
+        }
+        // An incoming peer is live before its handshake is answered, so set these here for
+        // both directions. Before any message is read: the first one may already bring an
+        // offer of super seeding.
+        let superseed = self.state.super_seeding_active();
+        self.state
+            .peers
+            .with_live_mut(self.addr, "on_handshake", |live| {
+                live.encrypted = encrypted;
+                live.superseed_hidden = superseed;
+            });
         Ok(())
     }
 
@@ -1301,21 +1372,33 @@ impl PeerConnectionHandler for &'_ PeerHandler {
             return false;
         }
 
+        if self
+            .state
+            .peers
+            .with_live(self.addr, |live| live.superseed_hidden)
+            .unwrap_or(false)
+        {
+            // Super seeding: pieces are offered one by one instead.
+            return false;
+        }
+
         self.state.get_approx_have_bytes() > 0
     }
 
-    fn should_transmit_have(&self, id: ValidPieceIndex) -> bool {
+    fn should_transmit_have(&self, _id: ValidPieceIndex) -> bool {
         if self.state.shared.options.disable_upload() {
             return false;
         }
-        let have = self
+        // Every peer but a full seed hears about the piece, also one that seems to have it
+        // (as libtorrent's default "redundant HAVE"): a peer that has sent no bitfield has
+        // nothing yet, and a super seed (BEP 16) learns from it that its piece arrived. A
+        // peer we super seed to hears only about the pieces offered to it.
+        let (seed, superseeded) = self
             .state
             .peers
-            .with_live(self.addr, |l| {
-                l.bitfield.get(id.get_usize()).map(|p| *p).unwrap_or(true)
-            })
-            .unwrap_or(true);
-        !have
+            .with_live(self.addr, |l| (l.seeder, l.superseed_hidden))
+            .unwrap_or((true, true));
+        !seed && !superseeded
     }
 
     fn update_my_extended_handshake(
@@ -1619,6 +1702,7 @@ impl PeerHandler {
                     live.bitfield_known = true;
                 });
             self.on_bitfield_notify.notify_waiters();
+            self.state.superseed_offer_next(self.addr);
         }
     }
 
@@ -1652,6 +1736,7 @@ impl PeerHandler {
                 }
             });
         self.on_bitfield_notify.notify_waiters();
+        self.state.superseed_on_have(self.addr, have);
     }
 
     fn on_bitfield(&self, bitfield: ByteBufOwned) -> anyhow::Result<()> {
@@ -1673,6 +1758,7 @@ impl PeerHandler {
             .peers
             .update_bitfield(self.addr, bf, self.state.lengths.total_pieces() as usize);
         self.on_bitfield_notify.notify_waiters();
+        self.state.superseed_offer_next(self.addr);
         Ok(())
     }
 
@@ -1768,19 +1854,18 @@ impl PeerHandler {
 
             // Acquire a piece using the strategy: try steal (10x) → reserve → steal (3x).
             let new_piece_notify = self.state.new_pieces_notify.notified();
+            // A HAVE from this peer can make a piece available too (a super seed tells
+            // about its pieces only that way).
+            let peer_has_more = self.on_bitfield_notify.notified();
             let next = match self.acquire_next_piece()? {
                 Some(next) => next,
                 None => {
                     debug!("no pieces to request");
-                    match aframe!(tokio::time::timeout(
+                    tokio::select! {
+                        _ = new_piece_notify => debug!("woken up, new pieces might be available"),
+                        _ = peer_has_more => debug!("woken up, the peer has more pieces"),
                         // Half of default rw timeout not to race with it.
-                        Duration::from_secs(5),
-                        new_piece_notify
-                    ))
-                    .await
-                    {
-                        Ok(()) => debug!("woken up, new pieces might be available"),
-                        Err(_) => debug!("woken up by sleep timer"),
+                        _ = tokio::time::sleep(Duration::from_secs(5)) => debug!("woken up by sleep timer"),
                     }
                     continue;
                 }
@@ -1856,6 +1941,7 @@ impl PeerHandler {
     fn on_peer_interested(&self) {
         trace!("peer is interested");
         self.state.peers.mark_peer_interested(self.addr, true);
+        self.state.superseed_offer_next(self.addr);
     }
 
     fn on_i_am_unchoked(&self) {
@@ -1911,20 +1997,7 @@ impl PeerHandler {
         }
 
         // This one is used to calculate download speed.
-        self.state
-            .stats
-            .fetched_bytes
-            .fetch_add(piece.len() as u64, Ordering::Relaxed);
-        self.state
-            .shared
-            .traffic
-            .down
-            .fetch_add(piece.len() as u64, Ordering::Relaxed);
-        self.state
-            .session_stats
-            .counters
-            .fetched_bytes
-            .fetch_add(piece.len() as u64, Ordering::Relaxed);
+        self.state.add_fetched_bytes(piece.len() as u64);
 
         fn write_to_disk(
             state: &TorrentStateLive,
@@ -2029,50 +2102,14 @@ impl PeerHandler {
                 .with_context(|| format!("error checking piece={index}"))?
             {
                 true => {
-                    {
-                        let mut g = state.lock_write("mark_piece_downloaded");
-                        g.get_pieces_mut()?
-                            .mark_piece_hash_ok(chunk_info.piece_index);
-                    }
-
-                    // Global piece counters.
-                    let piece_len = state.lengths.piece_length(chunk_info.piece_index) as u64;
-                    state
-                        .stats
-                        .downloaded_and_checked_bytes
-                        // This counter is used to compute "is_finished", so using
-                        // stronger ordering.
-                        .fetch_add(piece_len, Ordering::Release);
-                    state
-                        .shared
-                        .traffic
-                        .disk
-                        .fetch_add(piece_len, Ordering::Relaxed);
-                    state
-                        .stats
-                        .downloaded_and_checked_pieces
-                        // This counter is used to compute "is_finished", so using
-                        // stronger ordering.
-                        .fetch_add(1, Ordering::Release);
-                    state
-                        .stats
-                        .have_bytes
-                        .fetch_add(piece_len, Ordering::Relaxed);
-                    #[allow(clippy::cast_possible_truncation)]
-                    state.stats.total_piece_download_ms.fetch_add(
-                        full_piece_download_time.as_millis() as u64,
-                        Ordering::Relaxed,
-                    );
-
                     // Per-peer piece counters.
+                    let piece_len = state.lengths.piece_length(chunk_info.piece_index) as u64;
                     counters.on_piece_completed(piece_len, full_piece_download_time);
                     state.peers.reset_peer_backoff(addr);
 
                     trace!(piece = index, "successfully downloaded and verified");
 
-                    state.on_piece_completed(chunk_info.piece_index)?;
-
-                    state.transmit_haves(chunk_info.piece_index);
+                    state.on_piece_verified(chunk_info.piece_index, full_piece_download_time)?;
                 }
                 false => {
                     warn!(

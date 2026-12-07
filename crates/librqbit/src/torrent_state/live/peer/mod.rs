@@ -281,6 +281,16 @@ pub(crate) struct LivePeerState {
     pub tx: PeerTx,
 
     pub connection_kind: ConnectionKind,
+
+    /// The connection's payload is RC4-encrypted (MSE).
+    pub encrypted: bool,
+
+    /// Super seeding (BEP 16): this peer got no bitfield from us.
+    pub superseed_hidden: bool,
+    /// Super seeding: the piece we told this peer about and wait to see spread.
+    pub superseed_offer: Option<ValidPieceIndex>,
+    /// Super seeding: every piece we announced to this peer with HAVE.
+    pub superseed_announced: HashSet<u32>,
 }
 
 impl LivePeerState {
@@ -302,6 +312,10 @@ impl LivePeerState {
             request_slots_changed: Default::default(),
             tx,
             connection_kind,
+            encrypted: false,
+            superseed_hidden: false,
+            superseed_offer: None,
+            superseed_announced: HashSet::new(),
         }
     }
 

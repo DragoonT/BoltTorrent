@@ -383,6 +383,26 @@ pub async fn set_network(
         .map_err(|e| format!("{e:#}"))
 }
 
+/// `mode`: "prefer", "require", "allow" or "off". Restarts that tab's session.
+#[tauri::command]
+pub async fn set_encryption(state: St<'_>, kind: KindDto, mode: String) -> Res<()> {
+    let mode = mode.parse().map_err(|e| format!("{e:#}"))?;
+    state
+        .engine
+        .set_encryption(kind.into(), mode)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_super_seeding(state: St<'_>, hash: String, on: bool) -> Res<()> {
+    state
+        .engine
+        .set_super_seeding(&hash, on)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
 #[tauri::command]
 pub async fn add_peers(state: St<'_>, hash: String, peers: Vec<String>) -> Res<usize> {
     let mut addrs = Vec::new();

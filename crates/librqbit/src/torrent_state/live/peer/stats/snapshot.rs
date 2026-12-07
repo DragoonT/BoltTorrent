@@ -21,6 +21,9 @@ pub struct PeerCounters {
     pub total_piece_download_ms: u64,
     pub times_stolen_from_me: u32,
     pub times_i_stole: u32,
+    /// Connections whose payload was RC4-encrypted (MSE).
+    #[serde(default)]
+    pub encrypted_connections: u32,
 }
 
 #[derive(Serialize)]
@@ -28,6 +31,8 @@ pub struct PeerStats {
     pub counters: PeerCounters,
     pub state: &'static str,
     pub conn_kind: Option<ConnectionKind>,
+    /// The live connection is RC4-encrypted (MSE).
+    pub encrypted: bool,
     pub client_name: Option<String>,
     /// Share of all pieces held by this peer, when known.
     pub progress: Option<f32>,
@@ -52,6 +57,7 @@ impl From<&super::atomic::PeerCountersAtomic> for PeerCounters {
             total_piece_download_ms: counters.total_piece_download_ms.load(Ordering::Relaxed),
             times_i_stole: counters.times_i_stole.load(Ordering::Relaxed),
             times_stolen_from_me: counters.times_stolen_from_me.load(Ordering::Relaxed),
+            encrypted_connections: counters.encrypted_connections.load(Ordering::Relaxed),
         }
     }
 }
@@ -70,6 +76,7 @@ impl PeerStats {
             counters: peer.stats.counters.as_ref().into(),
             state: state.name(),
             conn_kind: live.map(|l| l.connection_kind),
+            encrypted: live.is_some_and(|l| l.encrypted),
             client_name: live.and_then(|l| {
                 l.client_name
                     .clone()

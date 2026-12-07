@@ -180,6 +180,8 @@ fn run() -> anyhow::Result<()> {
             commands::session_stats,
             commands::set_limits,
             commands::set_network,
+            commands::set_encryption,
+            commands::set_super_seeding,
             commands::add_peers,
             commands::save_torrent,
             commands::save_cached_torrent,

@@ -87,6 +87,8 @@ pub(crate) struct Metainfo {
     pub creation_unix: Option<u64>,
     pub piece_length: u32,
     pub pieces: u32,
+    /// BEP 19 web seeds (http and https) in the file's `url-list`.
+    pub web_seeds: u32,
 }
 
 impl Metainfo {
@@ -123,6 +125,15 @@ impl Metainfo {
                 }
             }
         }
+        let web_seeds = meta
+            .url_list
+            .iter()
+            .filter_map(|u| std::str::from_utf8(u.as_ref()).ok())
+            .filter(|u| {
+                url::Url::parse(u.trim())
+                    .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+            })
+            .count();
         let comment = meta.comment.as_ref().map(text);
         let created_by = meta.created_by.as_ref().map(text);
         let creation_unix = meta.creation_date.map(|d| d as u64);
@@ -173,6 +184,7 @@ impl Metainfo {
             creation_unix,
             piece_length: info.info().piece_length,
             pieces: info.lengths().total_pieces(),
+            web_seeds: u32::try_from(web_seeds).unwrap_or(u32::MAX),
         })
     }
 

@@ -587,6 +587,17 @@ impl FakeDns {
 pub enum HttpReply {
     Body(Vec<u8>),
     Redirect(String),
+    /// A file that honours `Range: bytes=a-b` (206), as a web seed must.
+    File(Vec<u8>),
+}
+
+/// The `Range: bytes=a-b` of a request head, inclusive.
+fn range_of(head: &str) -> Option<(usize, usize)> {
+    let line = head
+        .lines()
+        .find(|l| l.to_ascii_lowercase().starts_with("range:"))?;
+    let (from, to) = line.split_once('=')?.1.trim().split_once('-')?;
+    Some((from.parse().ok()?, to.parse().ok()?))
 }
 
 /// Serves fixed replies by path on 127.0.0.1 and records (path, client address) of each hit.
@@ -647,6 +658,20 @@ impl FakeHttp {
                             r.extend_from_slice(body);
                             r
                         }
+                        Some(HttpReply::File(data)) => match range_of(&head) {
+                            Some((from, to)) if from <= to && to < data.len() => {
+                                let mut r = format!(
+                                    "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{to}/{}\r\nConnection: close\r\n\r\n",
+                                    to - from + 1,
+                                    data.len()
+                                )
+                                .into_bytes();
+                                r.extend_from_slice(&data[from..=to]);
+                                r
+                            }
+                            _ => b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                .to_vec(),
+                        },
                         Some(HttpReply::Redirect(to)) => format!(
                             "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                         )

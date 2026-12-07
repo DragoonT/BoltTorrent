@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Weak;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -210,6 +210,10 @@ pub struct ManagedTorrentShared {
         parking_lot::Mutex<std::collections::BTreeMap<String, TrackerStatus>>,
     pub(crate) tracker_failures: parking_lot::Mutex<VecDeque<(String, String)>>,
     pub(crate) traffic: TrafficCounters,
+    /// BEP 16. Kept across pause and resume; takes effect while we have every piece.
+    pub(crate) super_seeding: AtomicBool,
+    /// BEP 19 web seeds (http and https only), from the .torrent's `url-list`.
+    pub(crate) web_seeds: Vec<url::Url>,
 }
 
 #[derive(Default)]
@@ -398,6 +402,32 @@ impl ManagedTorrent {
         if let ManagedTorrentState::Live(live) = &g.state {
             live.resize_peer_limit(effective_peer_limit(old), self.shared.effective_peer_limit());
         }
+    }
+
+    /// Whether super seeding (BEP 16) is switched on.
+    pub fn super_seeding(&self) -> bool {
+        self.shared.super_seeding.load(Ordering::SeqCst)
+    }
+
+    /// Switches super seeding (BEP 16) on or off at once. While on and while we have every
+    /// piece, peers that connect get no bitfield: each is told about one rare piece at a
+    /// time and about the next one when that piece has reached it or another peer. Peers
+    /// connected before it was switched on keep the full bitfield they got. Switched off,
+    /// every peer is told about the pieces it has not heard of.
+    pub fn set_super_seeding(&self, on: bool) {
+        let g = self.locked.read();
+        let was = self.shared.super_seeding.swap(on, Ordering::SeqCst);
+        if was != on
+            && let ManagedTorrentState::Live(live) = &g.state
+        {
+            live.on_super_seeding_changed(on);
+        }
+    }
+
+    /// The web seeds (BEP 19) of the torrent. They are used while downloading, never in a
+    /// seed-only torrent or a session bound to a network adapter.
+    pub fn web_seeds(&self) -> &[url::Url] {
+        &self.shared.web_seeds
     }
 
     /// Files whose pieces are fetched first.

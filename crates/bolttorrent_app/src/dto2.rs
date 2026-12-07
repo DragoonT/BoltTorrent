@@ -8,6 +8,8 @@ pub struct PeerDetailDto {
     addr: String,
     client: Option<String>,
     conn_kind: Option<String>,
+    /// RC4-encrypted (MSE) while connected.
+    encrypted: bool,
     state: String,
     progress: Option<f32>,
     downloaded_bytes: u64,
@@ -22,6 +24,7 @@ impl From<PeerDetail> for PeerDetailDto {
             addr: p.addr,
             client: p.client,
             conn_kind: p.conn_kind,
+            encrypted: p.encrypted,
             state: p.state,
             progress: p.progress,
             downloaded_bytes: p.downloaded_bytes,

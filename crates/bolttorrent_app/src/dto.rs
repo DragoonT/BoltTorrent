@@ -93,6 +93,9 @@ pub struct TorrentDto {
     pause_reason: Option<&'static str>,
     first_copy_unix: Option<u64>,
     content: &'static str,
+    super_seeding: bool,
+    /// How many web seeds the .torrent file lists.
+    web_seeds: u32,
 }
 
 #[derive(Serialize, Clone)]
@@ -136,6 +139,9 @@ pub struct SettingsDto {
     blocklist_count: usize,
     banned: Vec<String>,
     intake_proxy: Option<String>,
+    /// "prefer", "require", "allow" or "off".
+    air_encryption: &'static str,
+    intake_encryption: &'static str,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -314,6 +320,8 @@ pub fn torrent(t: &TorrentRow, content: &'static str) -> TorrentDto {
         pause_reason: t.pause_reason.map(pause_name),
         first_copy_unix: t.first_copy_unix,
         content,
+        super_seeding: t.super_seeding,
+        web_seeds: t.web_seeds,
     }
 }
 
@@ -373,6 +381,8 @@ pub fn snapshot(
             blocklist_count: s.blocklist_count,
             banned: s.settings.banned.clone(),
             intake_proxy: s.settings.intake_proxy.clone(),
+            air_encryption: s.settings.air_encryption.as_str(),
+            intake_encryption: s.settings.intake_encryption.as_str(),
         },
         sample: s.sample.as_ref().map(|x| SampleDto {
             at_unix: x.at_unix,
@@ -658,8 +668,11 @@ mod tests {
             seeding_secs: 5,
             forced: true,
             tags: vec!["x".into()],
+            super_seeding: true,
+            web_seeds: 2,
             ..Default::default()
         });
+        snap.settings.intake_encryption = bolttorrent_core::EncryptionMode::Require;
         let json = serde_json::to_value(snapshot(&snap, 0, (false, false), |_| "other")).unwrap();
         let t = &json["torrents"][0];
         assert_eq!(t["name"], "Shown");
@@ -670,7 +683,13 @@ mod tests {
         assert!(t["seed_time_limit_mins"].is_null() && t["category"].is_null());
         assert_eq!((t["seeding_secs"].as_u64(), t["forced"].as_bool()), (Some(5), Some(true)));
         assert_eq!(t["tags"][0], "x");
+        assert_eq!(
+            (t["super_seeding"].as_bool(), t["web_seeds"].as_u64()),
+            (Some(true), Some(2))
+        );
         let s = &json["settings"];
+        assert_eq!(s["air_encryption"], "prefer");
+        assert_eq!(s["intake_encryption"], "require");
         assert_eq!(s["blocklist_count"], 7);
         assert_eq!(s["max_active_seeds"], 2);
         assert_eq!(s["categories"][0]["name"], "Films");

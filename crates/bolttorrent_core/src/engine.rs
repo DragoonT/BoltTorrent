@@ -55,8 +55,8 @@ use crate::{
         WindowShare, host_of, sanitize,
     },
     store::{
-        Category, DayTotals, EngineSettings, FilePriority, Kind, PauseReason, Seed, SpeedMode,
-        Store, TrackerEntry,
+        Category, DayTotals, EncryptionMode, EngineSettings, FilePriority, Kind, PauseReason, Seed,
+        SpeedMode, Store, TrackerEntry,
     },
     telemetry::{Telemetry, unix_now},
 };
@@ -622,6 +622,30 @@ impl Engine {
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
         let sh = self.shared.clone();
         self.on_rt(async move { sh.set_network(kind, dht, utp, lsd, upnp).await })
+    }
+
+    /// Protocol encryption of a session's peer connections ("prefer", "require", "allow"
+    /// or "off"). Saved, and that session restarts when it changes.
+    pub fn set_encryption(
+        &self,
+        kind: Kind,
+        mode: EncryptionMode,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        self.on_rt(async move { sh.set_encryption(kind, mode).await })
+    }
+
+    /// Switches super seeding (BEP 16) of a torrent on or off, at once and for later
+    /// sessions. It acts while the torrent has every piece (Air always; Intake once
+    /// finished): peers that connect get one rare piece at a time instead of the full list.
+    pub fn set_super_seeding(
+        &self,
+        hash: &str,
+        on: bool,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let hash = hash.to_owned();
+        self.on_rt(async move { sh.set_super_seeding(&hash, on).await })
     }
 
     /// (DHT, uTP) as they are in effect: the window's choice, else config.toml.
@@ -1283,6 +1307,52 @@ impl Shared {
         Ok(())
     }
 
+    async fn set_encryption(
+        self: &Arc<Self>,
+        kind: Kind,
+        mode: EncryptionMode,
+    ) -> anyhow::Result<()> {
+        let _guard = self.op_lock.lock().await;
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        let changed = {
+            let mut store = self.store.lock();
+            let previous = store.settings.clone();
+            let slot = match kind {
+                Kind::Air => &mut store.settings.air_encryption,
+                Kind::Intake => &mut store.settings.intake_encryption,
+            };
+            let changed = *slot != mode;
+            *slot = mode;
+            if let Err(e) = store.save() {
+                store.settings = previous;
+                return Err(e);
+            }
+            changed
+        };
+        if changed {
+            let reason = match kind {
+                Kind::Air => "Changing Air encryption",
+                Kind::Intake => "Changing Intake encryption",
+            };
+            self.restart_session(kind, reason).await;
+        }
+        self.publish();
+        Ok(())
+    }
+
+    async fn set_super_seeding(&self, hash: &str, on: bool) -> anyhow::Result<()> {
+        let _guard = self.op_lock.lock().await;
+        let seed = self.edit_seed(hash, |seed| {
+            seed.super_seeding = on;
+            Ok(())
+        })?;
+        if let Some(handle) = torrent_handle(self.session(seed.kind).as_ref(), hash) {
+            handle.set_super_seeding(on);
+        }
+        self.publish();
+        Ok(())
+    }
+
     /// Stops a running session and starts it again with the current settings. Air restarts
     /// only while it runs (otherwise the supervisor starts it when the adapter is up).
     /// Call with `op_lock` held.
@@ -1336,6 +1406,7 @@ impl Shared {
                     }
                     .to_owned()
                 }),
+                encrypted: peer.encrypted,
                 state: peer.state.replace(' ', "_"),
                 progress: peer.progress,
                 downloaded_bytes: sample.downloaded_bytes,
@@ -1445,6 +1516,7 @@ impl Shared {
                     .filter(|c| !c.is_empty())
                     .map(str::to_owned),
                 progress: Some(progress),
+                web_seeds: Vec::new(),
             },
             &BlockingSpawner::new(1),
         )
@@ -1595,6 +1667,7 @@ impl Shared {
             dns_servers: cfg.dns.iter().map(|d| d.0).collect(),
             shared_upload_limit: Some(self.upload_limiter.clone()),
             max_connected_peers: self.peer_limit_global(),
+            encryption: self.store.lock().settings.air_encryption,
             ..Default::default()
         }
     }
@@ -1717,6 +1790,7 @@ impl Shared {
                 proxy_url: Some(proxy_url),
                 ..Default::default()
             }),
+            encryption: settings.intake_encryption,
             ..Default::default()
         }
     }
@@ -2476,6 +2550,7 @@ impl Shared {
             only_files,
             initial_peers,
             storage_factory: intake.then(|| FilesystemStorageFactory::default().boxed()),
+            super_seeding: seed.super_seeding,
             ..Default::default()
         };
         let checking = !options.paused || !options.defer_initial_check;
@@ -3745,6 +3820,10 @@ impl Shared {
                 first_copy_unix: seed.first_copy_unix,
                 ratio_limit: seed.ratio_limit,
                 pause_reason: seed.pause_reason,
+                super_seeding: seed.super_seeding,
+                web_seeds: metadata
+                    .get(&seed.info_hash)
+                    .map_or(0, |meta| meta.web_seeds),
                 ..TorrentRow::default()
             };
             if let Some(handle) = torrent_handle(session, &seed.info_hash) {

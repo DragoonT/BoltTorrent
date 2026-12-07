@@ -99,6 +99,8 @@ pub struct PeerDetail {
     pub client: Option<String>,
     /// "tcp" or "utp" while connected.
     pub conn_kind: Option<String>,
+    /// The connection is RC4-encrypted (MSE) while connected.
+    pub encrypted: bool,
     /// "live", "connecting", "queued", "dead" or "not_needed".
     pub state: String,
     /// Share of the torrent's pieces this peer has, 0.0..=1.0, as in `PeerRow`.
@@ -198,6 +200,10 @@ pub struct TorrentRow {
     pub ratio_limit: Option<f32>,
     pub pause_reason: Option<PauseReason>,
     pub first_copy_unix: Option<u64>,
+    /// BEP 16 super seeding is switched on (it acts while every piece is here).
+    pub super_seeding: bool,
+    /// Web seeds (BEP 19) listed in the .torrent file; Intake downloads from them.
+    pub web_seeds: u32,
 }
 
 #[derive(Debug, Clone)]

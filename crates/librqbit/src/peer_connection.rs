@@ -4,7 +4,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{Error, Result, session::CheckedIncomingConnection, stream_connect::ConnectionKind};
+use crate::{
+    Error, Result,
+    mse::{self, OutgoingAttempt},
+    session::CheckedIncomingConnection,
+    stream_connect::ConnectionKind,
+};
 use buffers::{ByteBuf, ByteBufOwned};
 use futures::TryFutureExt;
 use librqbit_core::{
@@ -37,7 +42,13 @@ pub trait PeerConnectionHandler {
     fn on_connected(&self, _connection_time: Duration) {}
     fn should_send_bitfield(&self) -> bool;
     fn serialize_bitfield_message_to_buf(&self, buf: &mut [u8]) -> anyhow::Result<usize>;
-    fn on_handshake(&self, handshake: Handshake, ckind: ConnectionKind) -> anyhow::Result<()>;
+    /// `encrypted`: the connection's payload is RC4-encrypted (MSE).
+    fn on_handshake(
+        &self,
+        handshake: Handshake,
+        ckind: ConnectionKind,
+        encrypted: bool,
+    ) -> anyhow::Result<()>;
     fn on_extended_handshake(
         &self,
         extended_handshake: &ExtendedHandshake<ByteBuf>,
@@ -116,6 +127,15 @@ pub(crate) async fn with_timeout<T>(
     fut.await
 }
 
+struct OutgoingHandshake {
+    read: BoxAsyncReadVectored,
+    write: BoxAsyncWrite,
+    read_buf: ReadBuf,
+    write_buf: Box<[u8; MAX_MSG_LEN]>,
+    handshake: Handshake,
+    encrypted: bool,
+}
+
 struct ManagePeerArgs {
     handshake_supports_extended: bool,
     read_buf: ReadBuf,
@@ -192,7 +212,7 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         let handshake_supports_extended = incoming.handshake.supports_extended();
 
         self.handler
-            .on_handshake(incoming.handshake, incoming.kind)
+            .on_handshake(incoming.handshake, incoming.kind, incoming.encrypted)
             .map_err(Error::Anyhow)?;
 
         self.manage_peer(ManagePeerArgs {
@@ -207,12 +227,15 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         .await
     }
 
+    /// Connects and exchanges handshakes the ways the session's encryption mode allows, in
+    /// its order: a handshake that fails on an open connection is retried the next way on a
+    /// new connection (an encrypted one in plain or the other way round). A failed connect
+    /// is not retried.
     pub async fn manage_peer_outgoing(
         &self,
         outgoing_chan: tokio::sync::mpsc::UnboundedReceiver<WriterRequest>,
         have_broadcast: tokio::sync::broadcast::Receiver<ValidPieceIndex>,
     ) -> Result<()> {
-        use tokio::io::AsyncWriteExt;
         let rwtimeout = self
             .options
             .read_write_timeout
@@ -223,60 +246,124 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
             .connect_timeout
             .unwrap_or_else(|| Duration::from_secs(10));
 
-        let now = Instant::now();
-        let (ckind, mut read, mut write) = with_timeout(
-            "connecting",
-            connect_timeout,
-            self.connector.connect(self.addr),
-        )
-        .await?;
-
-        async move {
-            self.handler.on_connected(now.elapsed());
-
-            let mut write_buf = Box::new([0u8; MAX_MSG_LEN]);
-            let handshake = Handshake::new(self.info_hash, self.peer_id);
-            let hsz = handshake.serialize_unchecked_len(&mut *write_buf);
-            with_timeout(
-                "writing",
-                rwtimeout,
-                write
-                    .write_all(&write_buf[..hsz])
-                    .map_err(Error::WriteHandshake),
+        let attempts = self.connector.encryption().outgoing_attempts();
+        for (n, attempt) in attempts.iter().copied().enumerate() {
+            let now = Instant::now();
+            let (ckind, read, write) = with_timeout(
+                "connecting",
+                connect_timeout,
+                self.connector.connect(self.addr),
             )
             .await?;
+            self.handler.on_connected(now.elapsed());
+            let span = trace_span!("", kind=%ckind);
+            let est = match self
+                .handshake_outgoing(attempt, read, write, rwtimeout)
+                .instrument(span.clone())
+                .await
+            {
+                Ok(est) => est,
+                Err(e) if n + 1 < attempts.len() => {
+                    debug!(addr=?self.addr, ?attempt, "handshake failed, trying the next way: {e:#}");
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            return async move {
+                let OutgoingHandshake {
+                    read,
+                    write,
+                    read_buf,
+                    write_buf,
+                    handshake: h,
+                    encrypted,
+                } = est;
+                let handshake_supports_extended = h.supports_extended();
+                trace!(
+                    peer_id=?h.peer_id,
+                    decoded_id=?try_decode_peer_id(h.peer_id),
+                    encrypted,
+                    "connected",
+                );
+                if h.info_hash != self.info_hash {
+                    return Err(Error::WrongInfoHash);
+                }
 
-            let mut read_buf = ReadBuf::new();
-            let h = read_buf.read_handshake(&mut read, rwtimeout).await?;
-            let handshake_supports_extended = h.supports_extended();
-            trace!(
-                peer_id=?h.peer_id,
-                decoded_id=?try_decode_peer_id(h.peer_id),
-                "connected",
-            );
-            if h.info_hash != self.info_hash {
-                return Err(Error::WrongInfoHash);
+                if h.peer_id == self.peer_id {
+                    return Err(Error::ConnectingToOurselves);
+                }
+
+                self.handler
+                    .on_handshake(h, ckind, encrypted)
+                    .map_err(Error::Anyhow)?;
+
+                self.manage_peer(ManagePeerArgs {
+                    handshake_supports_extended,
+                    read_buf,
+                    write_buf,
+                    read,
+                    write,
+                    outgoing_chan,
+                    have_broadcast,
+                })
+                .await
             }
-
-            if h.peer_id == self.peer_id {
-                return Err(Error::ConnectingToOurselves);
-            }
-
-            self.handler.on_handshake(h, ckind).map_err(Error::Anyhow)?;
-
-            self.manage_peer(ManagePeerArgs {
-                handshake_supports_extended,
-                read_buf,
-                write_buf,
-                read,
-                write,
-                outgoing_chan,
-                have_broadcast,
-            })
-            .await
+            .instrument(span)
+            .await;
         }
-        .instrument(trace_span!("", kind=%ckind))
-        .await
+        Err(Error::ConnectDisabled)
+    }
+
+    /// Sends our handshake and reads the peer's, encrypted or not.
+    async fn handshake_outgoing(
+        &self,
+        attempt: OutgoingAttempt,
+        mut read: BoxAsyncReadVectored,
+        mut write: BoxAsyncWrite,
+        rwtimeout: Duration,
+    ) -> Result<OutgoingHandshake> {
+        use tokio::io::AsyncWriteExt;
+
+        let mut write_buf = Box::new([0u8; MAX_MSG_LEN]);
+        let handshake = Handshake::new(self.info_hash, self.peer_id);
+        let hsz = handshake.serialize_unchecked_len(&mut *write_buf);
+        let encrypted = match attempt {
+            OutgoingAttempt::Plain => {
+                with_timeout(
+                    "writing",
+                    rwtimeout,
+                    write
+                        .write_all(&write_buf[..hsz])
+                        .map_err(Error::WriteHandshake),
+                )
+                .await?;
+                false
+            }
+            OutgoingAttempt::Mse(provide) => {
+                // Our BitTorrent handshake travels as the initial payload.
+                let est = with_timeout(
+                    "encryption handshake",
+                    rwtimeout,
+                    mse::initiate(read, write, &self.info_hash, provide, &write_buf[..hsz])
+                        .map_err(Error::Anyhow),
+                )
+                .await?;
+                read = est.reader;
+                write = est.writer;
+                est.rc4
+            }
+        };
+
+        let mut read_buf = ReadBuf::new();
+        let h = read_buf.read_handshake(&mut read, rwtimeout).await?;
+        Ok(OutgoingHandshake {
+            read,
+            write,
+            read_buf,
+            write_buf,
+            handshake: h,
+            encrypted,
+        })
     }
 
     async fn manage_peer(&self, args: ManagePeerArgs) -> Result<()> {
