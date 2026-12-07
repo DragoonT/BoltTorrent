@@ -1,0 +1,22 @@
+bolttorrent is built on rqbit (https://github.com/ikatson/rqbit), version 9.1.0,
+Copyright Igor Katson, licensed under the Apache License 2.0 (see LICENSE).
+
+Changes made to rqbit for bolttorrent:
+  * removed the HTTP API, UPnP media server, Postgres store;
+  * crates/dualstack_sockets: Windows support for binding to one network adapter
+    (IP_UNICAST_IF + adapter address), based on librqbit-dualstack-sockets 0.7.0 (Apache-2.0);
+  * crates/tracker_comms, crates/librqbit: tracker traffic through the adapter (own HTTP and DNS
+    client), seed-only mode per torrent, read-only file storage, the torrent list restored by
+    bolttorrent (not by rqbit), counters kept across pauses, tracker status for the UI;
+  * crates/dht, crates/librqbit: DHT and uTP bound to the adapter, DHT names resolved through the
+    adapter's DNS, .torrent links fetched through the adapter, torrents created with the private
+    flag, a comment and one tracker per tier;
+  * crates/bolttorrent_core: the engine (Эфир: seeding own files read-only; Приёмная: downloads with
+    a queue and a ratio limit), kill switch, history and events;
+  * ui/: the window's page, started from rqbit's web UI (React, Vite, Tailwind, zustand) and
+    rewritten for bolttorrent; the file tree, the piece map and the dialog base come from it;
+  * crates/bolttorrent_app: the desktop shell (Tauri 2, Apache-2.0/MIT) in place of rqbit's desktop app;
+  * crates/bolttorrent: the first window, kept as bolttorrent-classic.exe.
+
+The classic window uses GPUI Kit (https://gpui-kit.com, Apache-2.0), built on GPUI from Zed
+Industries (Apache-2.0), with Lucide icons (ISC).

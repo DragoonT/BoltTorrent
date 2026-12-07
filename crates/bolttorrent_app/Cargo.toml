@@ -1,0 +1,40 @@
+[package]
+name = "bolttorrent-app"
+version = "2.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "BoltTorrent 2: the Эфир / Приёмная window (Tauri 2 + React) over bolttorrent-core"
+
+[[bin]]
+name = "bolttorrent"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+bolttorrent-core = { path = "../bolttorrent_core" }
+# custom-protocol: serve the React build embedded in the exe (what `tauri build` turns on)
+tauri = { version = "2", features = ["custom-protocol"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync", "macros", "net", "io-util"] }
+anyhow.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["std", "registry", "env-filter"] }
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Power",
+    "Win32_System_Threading",
+    "Win32_System_Console",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+]

@@ -1,0 +1,549 @@
+//! What the window can ask. Errors travel as one line of plain text.
+
+use std::{path::PathBuf, sync::Arc, time::Duration};
+
+use bolttorrent_core::{AddRequest, Source, SpeedMode};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::{
+    dto::{
+        self, AddDto, DayDto, EventDto, FileDto, HavesDto, HistoryDto, PreviewDto, SnapshotDto,
+        SourceDto, WindowShareDto,
+    },
+    state::{AppSettings, AppState},
+    sys,
+};
+
+type Res<T> = Result<T, String>;
+type St<'a> = State<'a, Arc<AppState>>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+fn source(s: SourceDto) -> Source {
+    match s {
+        SourceDto::File(f) => Source::File(PathBuf::from(f)),
+        SourceDto::Magnet(m) => Source::Magnet(m),
+    }
+}
+
+/// What the biggest chosen file of a torrent is (video, audio…), computed once per torrent.
+pub fn content_hint(state: &AppState, t: &bolttorrent_core::TorrentRow) -> &'static str {
+    state.content.get_or(&t.info_hash, || {
+        let files = state.engine.files(&t.info_hash).ok()?;
+        let list: Vec<_> = files
+            .into_iter()
+            .filter(|f| f.included)
+            .map(|f| (f.path, f.length))
+            .collect();
+        Some(dto::content_of(&list))
+    })
+}
+
+pub fn snapshot_dto(state: &AppState) -> SnapshotDto {
+    let snap = state.engine.snapshot();
+    dto::snapshot(&snap, state.quiet_upload_bps, state.engine.network(), |t| {
+        content_hint(state, t)
+    })
+}
+
+#[tauri::command]
+pub fn snapshot(state: St) -> SnapshotDto {
+    snapshot_dto(&state)
+}
+
+#[tauri::command]
+pub fn history(state: St) -> HistoryDto {
+    state.engine.history().into()
+}
+
+#[tauri::command]
+pub fn window_shares(state: St, from_unix: u64, to_unix: u64) -> Vec<WindowShareDto> {
+    state
+        .engine
+        .window(from_unix, to_unix)
+        .into_iter()
+        .map(Into::into)
+        .collect()
+}
+
+#[tauri::command]
+pub fn events(state: St) -> Vec<EventDto> {
+    state.engine.events().into_iter().map(Into::into).collect()
+}
+
+#[tauri::command]
+pub fn daily(state: St) -> Vec<DayDto> {
+    state
+        .engine
+        .daily()
+        .into_iter()
+        .map(|(date, d)| DayDto {
+            date,
+            up: d.up,
+            down: d.down,
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn files(state: St, hash: String) -> Res<Vec<FileDto>> {
+    Ok(state
+        .engine
+        .files(&hash)
+        .map_err(err)?
+        .into_iter()
+        .map(|f| FileDto {
+            index: f.index,
+            path: f.path,
+            length: f.length,
+            have_bytes: f.have_bytes,
+            included: f.included,
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub fn haves(state: St, hash: String) -> Res<HavesDto> {
+    let (bits, pieces) = state.engine.haves(&hash).map_err(err)?;
+    Ok(HavesDto { bits, pieces })
+}
+
+#[tauri::command]
+pub async fn preview(
+    state: St<'_>,
+    source: SourceDto,
+    air_folder: Option<String>,
+) -> Res<PreviewDto> {
+    let p = state
+        .engine
+        .preview(self::source(source), air_folder.map(PathBuf::from))
+        .await
+        .map_err(|e| format!("{e:#}"))?;
+    Ok(p.into())
+}
+
+#[tauri::command]
+pub async fn add(state: St<'_>, req: AddDto) -> Res<String> {
+    let req = AddRequest {
+        source: source(req.source),
+        kind: req.kind.into(),
+        folder: PathBuf::from(req.folder),
+        only_files: req.only_files,
+        start_paused: req.start_paused,
+        ratio_limit: req.ratio_limit,
+    };
+    state
+        .engine
+        .add_request(req)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_paused(state: St<'_>, hash: String, paused: bool) -> Res<()> {
+    state
+        .engine
+        .set_paused(&hash, paused)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn recheck(state: St<'_>, hash: String) -> Res<()> {
+    state
+        .engine
+        .recheck(&hash)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn remove(state: St<'_>, hash: String, delete_files: bool) -> Res<()> {
+    state
+        .engine
+        .remove(&hash, delete_files)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_files(state: St<'_>, hash: String, files: Vec<usize>) -> Res<()> {
+    state
+        .engine
+        .set_only_files(&hash, files)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn move_in_queue(state: St<'_>, hash: String, pos: usize) -> Res<()> {
+    state
+        .engine
+        .move_in_queue(&hash, pos)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_ratio(state: St<'_>, hash: String, ratio: Option<f32>) -> Res<()> {
+    state
+        .engine
+        .set_ratio_limit(&hash, ratio)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_speed_mode(state: St<'_>, mode: String) -> Res<()> {
+    let mode = match mode.as_str() {
+        "quiet" => SpeedMode::Quiet,
+        _ => SpeedMode::Full,
+    };
+    state
+        .engine
+        .set_speed_mode(mode)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_max_active(state: St<'_>, n: u32) -> Res<()> {
+    state
+        .engine
+        .set_max_active(n.clamp(1, 10))
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_default_ratio(state: St<'_>, ratio: Option<f32>) -> Res<()> {
+    state
+        .engine
+        .set_default_ratio(ratio)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn app_settings(state: St) -> AppSettings {
+    state.settings.lock().clone()
+}
+
+#[tauri::command]
+pub async fn set_app_settings(state: St<'_>, settings: AppSettings) -> Res<()> {
+    state.set_settings(settings).map_err(|e| format!("{e:#}"))?;
+    crate::sync_api(state.inner().clone())
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn free_space(path: String) -> Option<u64> {
+    tauri::async_runtime::spawn_blocking(move || sys::free_space(&PathBuf::from(path)))
+        .await
+        .ok()
+        .flatten()
+}
+
+#[tauri::command]
+pub async fn pick_torrent(app: AppHandle) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Выберите .torrent")
+            .add_filter("Торрент", &["torrent"])
+            .blocking_pick_file()
+            .and_then(|p| p.into_path().ok())
+            .map(|p| p.display().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[tauri::command]
+pub async fn pick_folder(app: AppHandle, start: Option<String>) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut d = app.dialog().file().set_title("Выберите папку");
+        if let Some(dir) = start
+            .as_deref()
+            .and_then(|s| sys::existing(&PathBuf::from(s)))
+        {
+            d = d.set_directory(dir);
+        }
+        d.blocking_pick_folder()
+            .and_then(|p| p.into_path().ok())
+            .map(|p| p.display().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[tauri::command]
+pub async fn reveal(path: String) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || sys::reveal(&PathBuf::from(path)))
+        .await
+        .map_err(err)?
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn cancel_after_done(state: St) {
+    state
+        .after_gen
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    state
+        .counting
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The first frame is painted: show the window (without taking focus in a background check)
+/// and hand over what came on the command line.
+#[tauri::command]
+pub fn ui_ready(app: AppHandle, window: WebviewWindow, state: St) {
+    if state.offscreen {
+        #[cfg(windows)]
+        if let Ok(h) = window.hwnd() {
+            sys::show_offscreen(h.0);
+        }
+    } else {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    let items = std::mem::take(&mut *state.pending.lock());
+    if !items.is_empty() {
+        // give the page a moment to subscribe
+        state.rt.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            let _ = app.emit("open", items);
+        });
+    }
+}
+
+// ---- rqbit's features ------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn peers(state: St, hash: String) -> Res<Vec<crate::dto2::PeerDetailDto>> {
+    Ok(state
+        .engine
+        .peers(&hash)
+        .map_err(|e| format!("{e:#}"))?
+        .into_iter()
+        .map(Into::into)
+        .collect())
+}
+
+#[tauri::command]
+pub fn session_stats(state: St) -> crate::dto2::SessionStatsDto {
+    crate::dto2::stats(&state.engine.session_stats())
+}
+
+#[tauri::command]
+pub async fn set_limits(
+    state: St<'_>,
+    upload_kib: Option<u32>,
+    download_kib: Option<u32>,
+) -> Res<()> {
+    state
+        .engine
+        .set_limits(upload_kib, download_kib)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_network(state: St<'_>, dht: bool, utp: bool) -> Res<()> {
+    state
+        .engine
+        .set_network(dht, utp)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn add_peers(state: St<'_>, hash: String, peers: Vec<String>) -> Res<usize> {
+    let mut addrs = Vec::new();
+    for p in &peers {
+        addrs.push(
+            p.trim()
+                .parse::<std::net::SocketAddr>()
+                .map_err(|_| format!("не похоже на адрес: {p}. Нужен вид 1.2.3.4:51413"))?,
+        );
+    }
+    state
+        .engine
+        .add_peers(&hash, addrs)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+fn safe_file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if r#"<>:"/\|?*"#.contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches('.');
+    if trimmed.is_empty() {
+        "torrent".to_owned()
+    } else {
+        trimmed.chars().take(150).collect()
+    }
+}
+
+async fn ask_save(app: &AppHandle, name: &str) -> Option<PathBuf> {
+    let app = app.clone();
+    let file = format!(
+        "{}.torrent",
+        safe_file_name(name.trim_end_matches(".torrent"))
+    );
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Сохранить .torrent")
+            .set_file_name(&file)
+            .add_filter("Торрент", &["torrent"])
+            .blocking_save_file()
+            .and_then(|p| p.into_path().ok())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[tauri::command]
+pub async fn save_torrent(
+    app: AppHandle,
+    state: St<'_>,
+    hash: String,
+    name: String,
+) -> Res<Option<String>> {
+    let from = state
+        .engine
+        .torrent_file(&hash)
+        .map_err(|e| format!("{e:#}"))?;
+    let Some(to) = ask_save(&app, &name).await else {
+        return Ok(None);
+    };
+    std::fs::copy(&from, &to).map_err(|e| format!("не удалось записать {}: {e}", to.display()))?;
+    Ok(Some(to.display().to_string()))
+}
+
+#[tauri::command]
+pub async fn save_cached_torrent(
+    app: AppHandle,
+    state: St<'_>,
+    info_hash: String,
+    name: String,
+) -> Res<Option<String>> {
+    let bytes = state
+        .engine
+        .cached_torrent(&info_hash)
+        .ok_or("список файлов этой ссылки уже забыт — откройте её ещё раз")?;
+    let Some(to) = ask_save(&app, &name).await else {
+        return Ok(None);
+    };
+    std::fs::write(&to, bytes).map_err(|e| format!("не удалось записать {}: {e}", to.display()))?;
+    Ok(Some(to.display().to_string()))
+}
+
+#[tauri::command]
+pub async fn create_torrent(
+    state: St<'_>,
+    req: crate::dto2::CreateDto,
+) -> Res<crate::dto2::CreatedDto> {
+    let req = bolttorrent_core::CreateRequest {
+        path: PathBuf::from(req.path),
+        name: req.name,
+        trackers: req.trackers,
+        private: req.private,
+        piece_length: req.piece_length,
+        comment: req.comment,
+        output: PathBuf::from(req.output),
+        seed: req.seed,
+    };
+    state
+        .engine
+        .create_torrent(req)
+        .await
+        .map(Into::into)
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn create_progress(state: St) -> Option<(u64, u64)> {
+    state.engine.create_progress()
+}
+
+#[tauri::command]
+pub async fn pick_file(app: AppHandle, start: Option<String>) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut d = app.dialog().file().set_title("Выберите файл");
+        if let Some(dir) = start
+            .as_deref()
+            .and_then(|s| sys::existing(&PathBuf::from(s)))
+        {
+            d = d.set_directory(dir);
+        }
+        d.blocking_pick_file()
+            .and_then(|p| p.into_path().ok())
+            .map(|p| p.display().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[tauri::command]
+pub async fn pick_save_torrent(app: AppHandle, default_name: String) -> Option<String> {
+    ask_save(&app, &default_name)
+        .await
+        .map(|p| p.display().to_string())
+}
+
+#[tauri::command]
+pub fn stream_url(state: St, hash: String, file_index: usize) -> Res<String> {
+    let streams = state.streams.lock();
+    let s = streams
+        .as_ref()
+        .ok_or("плеер ещё запускается, попробуйте через секунду")?;
+    Ok(s.stream_url(&hash, file_index))
+}
+
+/// Writes a playlist next to the other temporary files and opens it in the default player.
+#[tauri::command]
+pub async fn open_in_player(state: St<'_>, hash: String, file_index: Option<usize>) -> Res<()> {
+    let streams = state
+        .streams
+        .lock()
+        .clone()
+        .ok_or("плеер ещё запускается, попробуйте через секунду")?;
+    let url = |i: usize| streams.stream_url(&hash, i);
+    let body = match file_index {
+        Some(i) => format!("#EXTM3U\n{}\n", url(i)),
+        None => crate::server::playlist(&state, &hash, url).map_err(|e| format!("{e:#}"))?,
+    };
+    let file = std::env::temp_dir().join(format!(
+        "bolttorrent-{}-{}.m3u8",
+        &hash[..8.min(hash.len())],
+        file_index.map_or("all".to_owned(), |i| i.to_string())
+    ));
+    std::fs::write(&file, body).map_err(|e| format!("не удалось записать плейлист: {e}"))?;
+    sys::shell_open(&file).map_err(|e| {
+        format!("Windows не нашла программу для .m3u8 ({e}). Установите, например, VLC")
+    })
+}
+
+#[tauri::command]
+pub fn logs(state: St) -> Vec<crate::logs::LogLine> {
+    state.logging.buffer.all()
+}

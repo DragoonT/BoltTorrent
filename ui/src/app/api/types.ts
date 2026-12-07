@@ -1,0 +1,306 @@
+// The data the window gets from the engine. Field names follow the Rust side (serde), so the
+// Tauri layer can pass the engine's own structs through without renaming.
+
+export type Kind = "air" | "intake";
+export type PauseReason = "manual" | "queue" | "ratio";
+export type StateName =
+  | "waiting_adapter"
+  | "checking"
+  | "seeding"
+  | "downloading"
+  | "queued"
+  | "paused"
+  | "done"
+  | "error";
+
+/** What the biggest file of a torrent is, for the library tiles. */
+export type ContentHint =
+  | "video"
+  | "audio"
+  | "image"
+  | "archive"
+  | "disk"
+  | "book"
+  | "app"
+  | "other";
+
+export interface Tracker {
+  /** Host only: the full URL carries a personal key. */
+  host: string;
+  seeders: number | null;
+  leechers: number | null;
+  last_ok_secs: number | null;
+  next_announce_secs: number | null;
+  error: string | null;
+  contacted: boolean;
+}
+
+export interface Peer {
+  /** Share of the pieces the peer has, 0..1. */
+  progress: number | null;
+  up_bps: number;
+}
+
+export interface Torrent {
+  info_hash: string;
+  name: string;
+  kind: Kind;
+  state: StateName;
+  /** 0..1 while state is "checking". */
+  check_fraction: number | null;
+  total_bytes: number;
+  /** Bytes of the chosen files (all of them for air). */
+  selected_bytes: number;
+  progress_bytes: number;
+  uploaded_bytes: number;
+  downloaded_bytes: number;
+  up_bps: number;
+  down_bps: number;
+  eta_secs: number | null;
+  seeders: number | null;
+  leechers: number | null;
+  peers_connected: number;
+  peers: Peer[];
+  folder: string;
+  error: string | null;
+  trackers: Tracker[];
+  added_unix: number;
+  finished: boolean;
+  finished_unix: number | null;
+  /** Place in the download queue, for unfinished intake torrents. */
+  queue_pos: number | null;
+  ratio_limit: number | null;
+  pause_reason: PauseReason | null;
+  first_copy_unix: number | null;
+  content: ContentHint;
+}
+
+export type Link =
+  | { state: "starting"; reason: string }
+  | { state: "waiting"; reason: string }
+  | {
+      state: "up";
+      adapter: string;
+      address: string;
+      listen_port: number | null;
+    };
+
+export type SpeedMode = "full" | "quiet";
+
+export interface EngineSettings {
+  max_active_downloads: number;
+  default_ratio_limit: number | null;
+  speed_mode: SpeedMode;
+  /** The upload cap of the quiet mode, bytes per second. */
+  quiet_upload_bps: number;
+  /** Caps of the full mode, KiB/s; null = no cap. The download cap always applies. */
+  upload_limit_kib: number | null;
+  download_limit_kib: number | null;
+  /** DHT and uTP, both through the adapter. */
+  dht: boolean;
+  utp: boolean;
+}
+
+/** Bytes moved during one second. */
+export interface Sample {
+  at_unix: number;
+  up: number;
+  down: number;
+  disk: number;
+}
+
+export interface Snapshot {
+  link: Link;
+  torrents: Torrent[];
+  up_bps: number;
+  down_bps: number;
+  notice: string | null;
+  settings: EngineSettings;
+  sample: Sample | null;
+  events_rev: number;
+}
+
+/** One value per second, oldest first; the last one is at end_unix. */
+export interface History {
+  end_unix: number;
+  up: number[];
+  down: number[];
+  disk: number[];
+}
+
+export interface WindowShare {
+  info_hash: string;
+  name: string;
+  up: number;
+  down: number;
+  peers_max: number;
+}
+
+export type EventKind =
+  | "adapter_lost"
+  | "adapter_back"
+  | "port_fallback"
+  | "tracker_error"
+  | "check_done"
+  | "download_done"
+  | "first_copy"
+  | "ratio_reached"
+  | "added"
+  | "removed"
+  | "torrent_error";
+
+export interface EngineEvent {
+  at_unix: number;
+  kind: EventKind;
+  info_hash: string | null;
+  name: string | null;
+  text: string;
+}
+
+export interface DayTotal {
+  /** YYYY-MM-DD, local date. */
+  date: string;
+  up: number;
+  down: number;
+}
+
+export interface FileRow {
+  index: number;
+  path: string[];
+  length: number;
+  have_bytes: number;
+  included: boolean;
+}
+
+export interface Haves {
+  /** One bit per piece, most significant bit first. */
+  bits: Uint8Array;
+  pieces: number;
+}
+
+/** A .torrent on disk, a magnet link or an http(s) link to a .torrent (fetched through the adapter). */
+export type Source = { file: string } | { magnet: string } | { url: string };
+
+export interface PreviewFile {
+  index: number;
+  path: string[];
+  length: number;
+}
+
+/** The result of checking a folder against a torrent before seeding it. */
+export interface AirCheck {
+  folder: string;
+  files_total: number;
+  files_found: number;
+  missing: string[];
+  wrong_size: string[];
+}
+
+export interface Preview {
+  info_hash: string;
+  name: string;
+  total_bytes: number;
+  private: boolean;
+  tracker_hosts: string[];
+  files: PreviewFile[];
+  /** Set when this torrent is already in one of the lists. */
+  already: Kind | null;
+  air: AirCheck | null;
+}
+
+export interface AddRequest {
+  source: Source;
+  kind: Kind;
+  folder: string;
+  only_files: number[] | null;
+  start_paused: boolean;
+  ratio_limit: number | null;
+}
+
+export type AfterDone = "nothing" | "sleep" | "shutdown";
+export type ThemePref = "system" | "dark" | "light";
+
+/** Settings of the window itself, kept by the app next to the engine's data. */
+export interface AppSettings {
+  theme: ThemePref;
+  after_done: AfterDone;
+  download_dir: string;
+  /** Adapter name from config.toml, read-only here. */
+  interface: string;
+  config_path: string;
+  data_dir: string;
+  /** Add every .torrent that appears in this folder to the Приёмная. */
+  watch_enabled: boolean;
+  watch_dir: string;
+  /** The local HTTP API on 127.0.0.1, like rqbit's. */
+  api_enabled: boolean;
+  api_port: number;
+  /** error | warn | info | debug | trace */
+  log_level: string;
+}
+
+/** One connected (or known) peer of a torrent, as rqbit counts it. */
+export interface PeerDetail {
+  addr: string;
+  client: string | null;
+  conn_kind: string | null;
+  /** live | connecting | queued | dead | not_needed */
+  state: string;
+  progress: number | null;
+  downloaded_bytes: number;
+  uploaded_bytes: number;
+  down_bps: number;
+  up_bps: number;
+}
+
+export interface ConnStat {
+  attempts: number;
+  successes: number;
+  errors: number;
+}
+
+export interface SessionStats {
+  uptime_secs: number;
+  downloaded_bytes: number;
+  uploaded_bytes: number;
+  peers_live: number;
+  peers_connecting: number;
+  peers_queued: number;
+  peers_seen: number;
+  peers_dead: number;
+  peers_not_needed: number;
+  tcp: ConnStat;
+  utp: ConnStat;
+  blocked_incoming: number;
+  blocked_outgoing: number;
+  dht: { nodes: number; outstanding_requests: number } | null;
+}
+
+export interface CreateRequest {
+  path: string;
+  name: string | null;
+  trackers: string[];
+  private: boolean;
+  piece_length: number | null;
+  comment: string | null;
+  output: string;
+  seed: boolean;
+}
+
+export interface Created {
+  info_hash: string;
+  name: string;
+  total_bytes: number;
+  piece_length: number;
+  pieces: number;
+  file: string;
+}
+
+export type LogLevel = "ERROR" | "WARN" | "INFO" | "DEBUG" | "TRACE";
+
+export interface LogLine {
+  at_ms: number;
+  level: LogLevel;
+  target: string;
+  text: string;
+}

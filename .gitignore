@@ -1,0 +1,13 @@
+# builds
+/target
+/dist
+ui/dist
+ui/node_modules
+crates/bolttorrent_app/gen
+
+# local only: research pages, concept mockups, backups before big changes
+docs/internal/
+
+# leftovers
+*.torrent.tmp
+*.log

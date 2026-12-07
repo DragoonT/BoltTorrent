@@ -1,0 +1,242 @@
+use std::{
+    collections::{HashMap, VecDeque},
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use anyhow::Context;
+
+use crate::{
+    status::{Event, EventKind, History, Sample, WindowShare, sanitize},
+    store::{Seed, save_json},
+};
+
+#[derive(Default)]
+pub(crate) struct Observation {
+    pub traffic: (u64, u64, u64),
+    pub checking: bool,
+    pub finished: Option<bool>,
+    pub errored: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct PendingTraffic {
+    name: String,
+    up: u64,
+    down: u64,
+    disk: u64,
+    peers_max: u32,
+}
+
+struct Frame {
+    sample: Sample,
+    shares: HashMap<String, PendingTraffic>,
+}
+
+pub(crate) struct Telemetry {
+    path: PathBuf,
+    events: VecDeque<Event>,
+    events_rev: u64,
+    dirty: bool,
+    history: VecDeque<Frame>,
+    pub observed: HashMap<String, Observation>,
+    pending: HashMap<String, PendingTraffic>,
+}
+
+impl Telemetry {
+    pub fn load(data_dir: &Path) -> anyhow::Result<Self> {
+        let path = data_dir.join("events.json");
+        let mut events: VecDeque<Event> = match std::fs::read(&path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(events) => events,
+                Err(e) => {
+                    tracing::warn!(
+                        "{} is damaged ({e}); starting a new journal",
+                        path.display()
+                    );
+                    let _ = std::fs::rename(&path, path.with_extension("json.damaged"));
+                    VecDeque::new()
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => VecDeque::new(),
+            Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
+        };
+        events.truncate(300);
+        Ok(Self {
+            path,
+            events_rev: events.len() as u64,
+            events,
+            dirty: false,
+            history: VecDeque::new(),
+            observed: HashMap::new(),
+            pending: HashMap::new(),
+        })
+    }
+
+    pub fn record_event(&mut self, kind: EventKind, seed: Option<&Seed>, text: &str) {
+        self.events.push_front(Event {
+            at_unix: unix_now(),
+            kind,
+            info_hash: seed.map(|s| s.info_hash.clone()),
+            name: seed.map(|s| s.name.clone()),
+            text: sanitize(text),
+        });
+        self.events.truncate(300);
+        self.events_rev += 1;
+        self.dirty = true;
+    }
+
+    pub fn save_events(&mut self) -> anyhow::Result<()> {
+        if self.dirty {
+            save_json(&self.path, &self.events)?;
+            self.dirty = false;
+        }
+        Ok(())
+    }
+
+    pub fn events_rev(&self) -> u64 {
+        self.events_rev
+    }
+
+    pub fn events(&self) -> Vec<Event> {
+        self.events.iter().cloned().collect()
+    }
+
+    pub fn add_traffic(&mut self, seed: &mut Seed, now: (u64, u64, u64), peers: u32) {
+        let last = &mut self
+            .observed
+            .entry(seed.info_hash.clone())
+            .or_default()
+            .traffic;
+        let up = counter_delta(last.0, now.0);
+        let down = counter_delta(last.1, now.1);
+        let disk = counter_delta(last.2, now.2);
+        *last = now;
+        seed.uploaded_total = seed.uploaded_total.saturating_add(up);
+        seed.downloaded_total = seed.downloaded_total.saturating_add(down);
+        if up != 0 || down != 0 || disk != 0 {
+            let pending = self
+                .pending
+                .entry(seed.info_hash.clone())
+                .or_insert_with(|| PendingTraffic {
+                    name: seed.name.clone(),
+                    ..Default::default()
+                });
+            pending.up = pending.up.saturating_add(up);
+            pending.down = pending.down.saturating_add(down);
+            pending.disk = pending.disk.saturating_add(disk);
+            pending.peers_max = pending.peers_max.max(peers);
+        }
+    }
+
+    pub fn tick(&mut self, at_unix: u64) -> Sample {
+        let mut sample = Sample {
+            at_unix,
+            up: 0,
+            down: 0,
+            disk: 0,
+        };
+        let shares = std::mem::take(&mut self.pending);
+        for traffic in shares.values() {
+            sample.up = sample.up.saturating_add(traffic.up);
+            sample.down = sample.down.saturating_add(traffic.down);
+            sample.disk = sample.disk.saturating_add(traffic.disk);
+        }
+        if let Some(last) = self.history.back_mut()
+            && sample.at_unix <= last.sample.at_unix
+        {
+            sample.at_unix = last.sample.at_unix;
+            last.sample.up = last.sample.up.saturating_add(sample.up);
+            last.sample.down = last.sample.down.saturating_add(sample.down);
+            last.sample.disk = last.sample.disk.saturating_add(sample.disk);
+            for (hash, share) in shares {
+                let prev = last.shares.entry(hash).or_insert_with(|| PendingTraffic {
+                    name: share.name.clone(),
+                    ..Default::default()
+                });
+                prev.up = prev.up.saturating_add(share.up);
+                prev.down = prev.down.saturating_add(share.down);
+                prev.peers_max = prev.peers_max.max(share.peers_max);
+            }
+        } else {
+            if let Some(last) = self.sample() {
+                let start = (last.at_unix + 1).max(at_unix.saturating_sub(1799));
+                for at_unix in start..at_unix {
+                    self.push_frame(Frame {
+                        sample: Sample {
+                            at_unix,
+                            up: 0,
+                            down: 0,
+                            disk: 0,
+                        },
+                        shares: HashMap::new(),
+                    });
+                }
+            }
+            self.push_frame(Frame { sample, shares });
+        }
+        sample
+    }
+
+    fn push_frame(&mut self, frame: Frame) {
+        if self.history.len() == 1800 {
+            self.history.pop_front();
+        }
+        self.history.push_back(frame);
+    }
+
+    pub fn sample(&self) -> Option<Sample> {
+        self.history.back().map(|frame| frame.sample)
+    }
+
+    pub fn history(&self) -> History {
+        History {
+            end_unix: self.sample().map_or(0, |sample| sample.at_unix),
+            up: self.history.iter().map(|f| f.sample.up).collect(),
+            down: self.history.iter().map(|f| f.sample.down).collect(),
+            disk: self.history.iter().map(|f| f.sample.disk).collect(),
+        }
+    }
+
+    pub fn window(&self, from_unix: u64, to_unix: u64) -> Vec<WindowShare> {
+        let mut totals: HashMap<&str, WindowShare> = HashMap::new();
+        for frame in &self.history {
+            if !(from_unix..=to_unix).contains(&frame.sample.at_unix) {
+                continue;
+            }
+            for (hash, share) in &frame.shares {
+                let total = totals.entry(hash).or_insert_with(|| WindowShare {
+                    info_hash: hash.clone(),
+                    name: share.name.clone(),
+                    up: 0,
+                    down: 0,
+                    peers_max: 0,
+                });
+                total.up = total.up.saturating_add(share.up);
+                total.down = total.down.saturating_add(share.down);
+                total.peers_max = total.peers_max.max(share.peers_max);
+            }
+        }
+        let mut shares: Vec<_> = totals
+            .into_values()
+            .filter(|s| s.up > 0 || s.down > 0)
+            .collect();
+        shares.sort_unstable_by(|a, b| {
+            b.up.saturating_add(b.down)
+                .cmp(&a.up.saturating_add(a.down))
+                .then_with(|| a.info_hash.cmp(&b.info_hash))
+        });
+        shares
+    }
+}
+
+fn counter_delta(last: u64, now: u64) -> u64 {
+    now.checked_sub(last).unwrap_or(now)
+}
+
+pub(crate) fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}

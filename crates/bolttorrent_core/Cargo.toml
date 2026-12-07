@@ -1,0 +1,28 @@
+[package]
+name = "bolttorrent-core"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Torrent engine on top of librqbit: adapter binding, kill switch, persistence"
+
+[dependencies]
+librqbit = { workspace = true, features = ["default-tls"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync", "fs"] }
+tokio-util.workspace = true
+anyhow.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+toml = "0.9"
+tracing.workspace = true
+parking_lot.workspace = true
+url.workspace = true
+futures.workspace = true
+rand.workspace = true
+hex.workspace = true
+bytes.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tempfile.workspace = true
+
+[dev-dependencies]
+tracing-subscriber = { workspace = true, features = ["fmt", "std", "env-filter"] }

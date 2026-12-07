@@ -1,0 +1,334 @@
+//! What the UI shows. Plain data, cheap to clone, no references into the engine.
+
+use std::{net::SocketAddr, path::PathBuf, time::SystemTime};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    adapter::AdapterInfo,
+    store::{EngineSettings, Kind, PauseReason},
+};
+
+#[derive(Debug, Clone)]
+pub enum Link {
+    /// The engine is checking the adapter or starting the session.
+    Starting { reason: String },
+    /// The adapter is missing or the session could not start: nothing is being sent.
+    Waiting { reason: String },
+    /// Everything goes through this adapter.
+    Up {
+        adapter: AdapterInfo,
+        listen: Option<SocketAddr>,
+    },
+}
+
+impl Link {
+    pub fn is_up(&self) -> bool {
+        matches!(self, Link::Up { .. })
+    }
+
+    pub fn is_starting(&self) -> bool {
+        matches!(self, Link::Starting { .. })
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub enum SeedState {
+    /// The adapter is not available, so the torrent is not running.
+    #[default]
+    WaitingAdapter,
+    /// Checking the files against the torrent (recheck). `fraction` is 0.0..=1.0.
+    Checking {
+        fraction: f32,
+    },
+    /// Announced to the tracker with everything on disk: this is "seeding".
+    Seeding,
+    Downloading,
+    Queued,
+    Paused,
+    Done,
+    /// The check failed or files do not match; see `TorrentRow::error`.
+    Error,
+}
+
+#[derive(Debug, Clone)]
+pub struct TrackerRow {
+    /// Host only: tracker URLs carry a personal key which must not be shown.
+    pub host: String,
+    pub seeders: Option<u32>,
+    pub leechers: Option<u32>,
+    /// Seconds since the last successful announce.
+    pub last_ok_secs: Option<u64>,
+    /// Seconds until the next announce, estimated from the last successful response.
+    pub next_announce_secs: Option<u64>,
+    pub error: Option<String>,
+    /// False until the first announce was tried.
+    pub contacted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PeerRow {
+    /// Share of the torrent's pieces this peer has, 0.0..=1.0. None while unknown.
+    pub progress: Option<f32>,
+    /// Bytes per second we upload to this peer, from the change of its upload counter.
+    pub up_bps: u64,
+}
+
+/// One peer of a torrent, for the detailed peer list (`Engine::peers`).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct PeerDetail {
+    /// "1.2.3.4:51413".
+    pub addr: String,
+    /// The client's name from its extended handshake (or decoded from its peer id).
+    pub client: Option<String>,
+    /// "tcp" or "utp" while connected.
+    pub conn_kind: Option<String>,
+    /// "live", "connecting", "queued", "dead" or "not_needed".
+    pub state: String,
+    /// Share of the torrent's pieces this peer has, 0.0..=1.0, as in `PeerRow`.
+    pub progress: Option<f32>,
+    /// Received from this peer since it was first seen in this session.
+    pub downloaded_bytes: u64,
+    /// Sent to this peer since it was first seen in this session.
+    pub uploaded_bytes: u64,
+    /// From the change of the counters since the previous `peers()` call for this torrent.
+    pub down_bps: u64,
+    pub up_bps: u64,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ConnStat {
+    pub attempts: u64,
+    pub successes: u64,
+    pub errors: u64,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct DhtStats {
+    /// Nodes in the routing tables (IPv4 and IPv6).
+    pub nodes: u32,
+    /// Queries waiting for an answer.
+    pub outstanding_requests: u32,
+    /// UDP port of the DHT, on the adapter's address.
+    pub port: u16,
+}
+
+/// The current session as a whole (`Engine::session_stats`). Zero without the adapter.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct SessionStats {
+    /// Lifetime of the current session: it restarts when the adapter comes back.
+    pub uptime_secs: u64,
+    /// Received and sent in the current session.
+    pub downloaded_bytes: u64,
+    pub uploaded_bytes: u64,
+    pub peers_live: u32,
+    pub peers_connecting: u32,
+    pub peers_queued: u32,
+    pub peers_seen: u32,
+    pub peers_dead: u32,
+    pub peers_not_needed: u32,
+    /// Outgoing connection attempts.
+    pub tcp: ConnStat,
+    pub utp: ConnStat,
+    pub blocked_incoming: u64,
+    pub blocked_outgoing: u64,
+    /// None when DHT is off.
+    pub dht: Option<DhtStats>,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct TorrentRow {
+    pub info_hash: String,
+    pub name: String,
+    pub state: SeedState,
+    pub total_bytes: u64,
+    /// Everything uploaded since the torrent was added (kept across restarts).
+    pub uploaded_bytes: u64,
+    pub up_speed_bps: u64,
+    /// Swarm size according to the trackers.
+    pub seeders: Option<u32>,
+    pub leechers: Option<u32>,
+    /// Peers connected right now.
+    pub peers_connected: u32,
+    pub peers: Vec<PeerRow>,
+    /// The folder the files are read from.
+    pub folder: PathBuf,
+    pub error: Option<String>,
+    pub trackers: Vec<TrackerRow>,
+    pub kind: Kind,
+    pub added_unix: u64,
+    pub queue_pos: Option<u32>,
+    pub selected_bytes: u64,
+    pub progress_bytes: u64,
+    pub downloaded_bytes: u64,
+    pub down_speed_bps: u64,
+    pub eta_secs: Option<u64>,
+    pub finished: bool,
+    pub finished_unix: Option<u64>,
+    pub ratio_limit: Option<f32>,
+    pub pause_reason: Option<PauseReason>,
+    pub first_copy_unix: Option<u64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    pub link: Link,
+    pub torrents: Vec<TorrentRow>,
+    pub total_up_speed_bps: u64,
+    pub total_down_speed_bps: u64,
+    pub settings: EngineSettings,
+    pub sample: Option<Sample>,
+    pub events_rev: u64,
+    pub updated: SystemTime,
+    /// One-line message about the last problem that is not tied to one torrent.
+    pub notice: Option<String>,
+}
+
+impl Snapshot {
+    pub fn empty(reason: &str) -> Self {
+        Self {
+            link: Link::Waiting {
+                reason: reason.to_owned(),
+            },
+            torrents: Vec::new(),
+            total_up_speed_bps: 0,
+            total_down_speed_bps: 0,
+            settings: EngineSettings::default(),
+            sample: None,
+            events_rev: 0,
+            updated: SystemTime::now(),
+            notice: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sample {
+    pub at_unix: u64,
+    pub up: u64,
+    pub down: u64,
+    pub disk: u64,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct History {
+    pub end_unix: u64,
+    pub up: Vec<u64>,
+    pub down: Vec<u64>,
+    pub disk: Vec<u64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct WindowShare {
+    pub info_hash: String,
+    pub name: String,
+    pub up: u64,
+    pub down: u64,
+    pub peers_max: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Event {
+    pub at_unix: u64,
+    pub kind: EventKind,
+    pub info_hash: Option<String>,
+    pub name: Option<String>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EventKind {
+    AdapterLost,
+    AdapterBack,
+    PortFallback,
+    TrackerError,
+    CheckDone,
+    DownloadDone,
+    FirstCopy,
+    RatioReached,
+    Added,
+    Removed,
+    TorrentError,
+}
+
+#[derive(Debug, Clone)]
+pub struct FileRow {
+    pub index: usize,
+    pub path: Vec<String>,
+    pub length: u64,
+    pub have_bytes: u64,
+    pub included: bool,
+}
+
+/// Removes everything after `?` in URLs inside `text` (trackers put a personal key there) and
+/// shortens the text to its first line.
+pub fn sanitize(text: &str) -> String {
+    let first = text.lines().next().unwrap_or("").trim();
+    let mut out = String::with_capacity(first.len());
+    let mut rest = first;
+    while let Some(pos) = rest.find("http") {
+        let (head, tail) = rest.split_at(pos);
+        out.push_str(head);
+        if tail.starts_with("http://") || tail.starts_with("https://") {
+            let end = tail
+                .find(|c: char| c.is_whitespace() || matches!(c, ')' | '"' | '\'' | '>'))
+                .unwrap_or(tail.len());
+            let url = &tail[..end];
+            match url.split_once('?') {
+                Some((base, _)) => {
+                    out.push_str(base);
+                    out.push_str("?…");
+                }
+                None => out.push_str(url),
+            }
+            rest = &tail[end..];
+        } else {
+            out.push_str("http");
+            rest = &tail[4..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+pub fn host_of(url: &str) -> String {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .unwrap_or_else(|| sanitize(url))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn personal_key_is_removed_from_errors() {
+        let e = "error sending request for url (http://bt.t-example.org/ann?uk=SECRETKEY123&info_hash=x): timed out\nCaused by: ...";
+        let s = sanitize(e);
+        assert!(!s.contains("SECRETKEY123"), "{s}");
+        assert!(s.contains("http://bt.t-example.org/ann?…"), "{s}");
+        assert!(!s.contains("Caused by"), "{s}");
+    }
+
+    #[test]
+    fn starting_is_not_a_failure() {
+        let starting = Link::Starting {
+            reason: "проверка адаптера…".to_owned(),
+        };
+        assert!(starting.is_starting());
+        assert!(!starting.is_up());
+        let waiting = Snapshot::empty("запуск не удался").link;
+        assert!(!waiting.is_starting());
+        assert!(!waiting.is_up());
+    }
+
+    #[test]
+    fn host_only() {
+        assert_eq!(host_of("http://bt.t-example.org/ann?uk=KEY"), "bt.t-example.org");
+        assert_eq!(
+            host_of("udp://tracker.opentrackr.org:1337/announce"),
+            "tracker.opentrackr.org"
+        );
+    }
+}

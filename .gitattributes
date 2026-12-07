@@ -1,0 +1,5 @@
+# the sources are kept with LF line ends on every system
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.torrent binary
