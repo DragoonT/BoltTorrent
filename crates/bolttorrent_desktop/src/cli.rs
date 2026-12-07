@@ -60,6 +60,7 @@ pub const HELP: &str = "bolttorrent-gpui: BoltTorrent's window on GPUI (the port
   --q <text>                 the search window's query
   --src none                 the add dialog starts without a file
   --bulk <n>                 pick n rows
+  --toast countdown|error|info|all   show these toasts at start (for pictures)
   --scenario normal|lost|empty|starting   the demo engine's situation
   --reach none               nobody has reached Air yet
   --help                     show this help
@@ -182,6 +183,13 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     .parse()
                     .map_err(|_| bad(&key, "a number"))?
             }
+            "--toast" => {
+                let v = value("countdown, error, info, or all")?;
+                if !["countdown", "error", "info", "all"].contains(&v.as_str()) {
+                    return Err(bad(&key, "countdown, error, info, or all"));
+                }
+                out.start.toast = Some(v);
+            }
             "--" => {
                 out.items.extend(it);
                 break;
@@ -258,5 +266,10 @@ mod tests {
             p(&["--section", "network"]).unwrap().start.section,
             Some(SettingsSection::Network)
         );
+        assert_eq!(
+            p(&["--toast", "all"]).unwrap().start.toast.as_deref(),
+            Some("all")
+        );
+        assert!(p(&["--toast", "loud"]).is_err());
     }
 }

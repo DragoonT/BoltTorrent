@@ -231,6 +231,8 @@ pub struct StartOptions {
     pub src_none: bool,
     /// Pick this many rows.
     pub bulk: usize,
+    /// Toasts to show at start, for pictures: countdown | error | info | all.
+    pub toast: Option<String>,
 }
 
 /// News for views that is not state: they subscribe with `cx.subscribe(&model, ...)`.
@@ -1011,7 +1013,29 @@ impl AppModel {
             };
             self.set_brush(Some(brush), cx);
         }
+        if let Some(t) = o.toast.as_deref() {
+            self.demo_toasts(t, cx);
+        }
         cx.notify();
+    }
+
+    /// `--toast`: the toasts the demo engine never sends by itself, to photograph them.
+    fn demo_toasts(&mut self, which: &str, cx: &mut Context<Self>) {
+        let all = which == "all";
+        if all || which == "info" {
+            let text = L(
+                "Added to Intake: Arch Linux 2026.12.01",
+                "Добавлено в Приёмную: Arch Linux 2026.12.01",
+            );
+            self.toast(text, ToastTone::Ok, Some(600), None, cx);
+        }
+        if all || which == "error" {
+            let e = anyhow::anyhow!("the tracker did not answer in time");
+            self.failed(L("Couldn't pause", "Не удалось поставить на паузу"), &e, cx);
+        }
+        if all || which == "countdown" {
+            self.countdown(AfterDone::Sleep, 60, cx);
+        }
     }
 }
 
