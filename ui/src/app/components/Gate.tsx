@@ -109,6 +109,8 @@ export function Gate() {
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [startNow, setStartNow] = useState(true);
   const [ratio, setRatio] = useState<number | null>(2);
+  const [category, setCategory] = useState("");
+  const categories = useStore((s) => s.snap?.settings.categories ?? []);
   const [free, setFree] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -125,6 +127,7 @@ export function Gate() {
     setError(null);
     setAirFolder(null);
     setFolder(app?.download_dir ?? "");
+    setCategory("");
     setStartNow(true);
     setRatio(snap ? snap.settings.default_ratio_limit : 2);
     lastHash.current = null;
@@ -203,6 +206,8 @@ export function Gate() {
     );
     setBusy(false);
     if (!hash) return;
+    if (!air && category)
+      await act(L("Couldn't set the category", "Не удалось задать категорию"), () => api.setTorrentMeta(hash, null, category, []));
     close();
     setMode(kind);
     select(hash);
@@ -481,6 +486,28 @@ export function Gate() {
               {!air && (
                 <div className="g-opts">
                   <Check checked={startNow} onChange={setStartNow} label={L("Start now (in queue order)", "Начать сразу (в порядке очереди)")} />
+                  {categories.length > 0 && (
+                    <label className="g-ratio">
+                      {L("Category", "Категория")}
+                      <select
+                        className="select"
+                        value={category}
+                        onChange={(e) => {
+                          setCategory(e.target.value);
+                          // a category with its own folder downloads there
+                          const f = categories.find((c) => c.name === e.target.value)?.folder;
+                          if (f) setFolder(f);
+                        }}
+                      >
+                        <option value="">{L("None", "Без категории")}</option>
+                        {categories.map((c) => (
+                          <option key={c.name} value={c.name}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label className="g-ratio">
                     {L("After download, seed up to", "Раздавать после загрузки до")}
                     <select

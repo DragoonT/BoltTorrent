@@ -46,6 +46,11 @@ $views = [ordered]@{
     "create"         = "open=create"
     "player"         = "mode=intake&open=player&pick=sintel"
     "addpeers"       = "mode=intake&open=addpeers&pick=arch"
+    "intake-options" = "mode=intake&open=details&pick=arch&tab=5"
+    "air-options"    = "open=details&pick=blender&tab=5"
+    "intake-trackers"= "mode=intake&open=details&pick=arch&tab=4"
+    "rss"            = "mode=intake&open=rss"
+    "search"         = "mode=intake&open=search"
 }
 
 $edge = @(

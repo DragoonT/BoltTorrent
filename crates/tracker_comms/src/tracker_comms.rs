@@ -37,6 +37,8 @@ pub struct TrackerComms {
     announce_port: u16,
     net: Arc<dyn TrackerNet>,
     key: u32,
+    /// Cuts the wait before the next announce short ("reannounce now").
+    reannounce: Option<Arc<tokio::sync::Notify>>,
 }
 
 /// What happened on the last contact with one tracker.
@@ -167,6 +169,7 @@ impl TrackerComms {
         announce_port: u16,
         net: Arc<dyn TrackerNet>,
         udp_client: UdpTrackerClient,
+        reannounce: Option<Arc<tokio::sync::Notify>>,
     ) -> Option<BoxStream<'static, SocketAddr>> {
         let trackers = trackers
             .into_iter()
@@ -199,6 +202,7 @@ impl TrackerComms {
                 announce_port,
                 net,
                 key: rand::random(),
+                reannounce,
             });
             let mut futures = FuturesUnordered::new();
             for tracker in trackers {
@@ -278,7 +282,19 @@ impl TrackerComms {
             event = None;
             let interval = self.force_tracker_interval.unwrap_or(interval);
             debug!("sleeping for {:?} after calling tracker", interval);
-            tokio::time::sleep(interval).await;
+            self.sleep_or_reannounce(interval).await;
+        }
+    }
+
+    async fn sleep_or_reannounce(&self, duration: Duration) {
+        match &self.reannounce {
+            Some(now) => {
+                tokio::select! {
+                    _ = tokio::time::sleep(duration) => {}
+                    _ = now.notified() => debug!("announcing now, as asked"),
+                }
+            }
+            None => tokio::time::sleep(duration).await,
         }
     }
 
@@ -368,7 +384,7 @@ impl TrackerComms {
         loop {
             if let Some(i) = sleep_interval {
                 trace!(interval=?sleep_interval, "sleeping");
-                tokio::time::sleep(i).await;
+                self.sleep_or_reannounce(i).await;
             }
 
             // This should retry forever until the addrs are resolved.

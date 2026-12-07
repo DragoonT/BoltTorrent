@@ -75,6 +75,43 @@ export interface Torrent {
   pause_reason: PauseReason | null;
   first_copy_unix: number | null;
   content: ContentHint;
+  /** Per-torrent caps, KiB/s and peers; null = only the global ones. */
+  up_limit_kib: number | null;
+  down_limit_kib: number | null;
+  peer_limit: number | null;
+  /** Stop seeding after this many minutes (Intake), whichever comes first with the ratio limit. */
+  seed_time_limit_mins: number | null;
+  seeding_secs: number;
+  /** Ignores the download and seed queues until paused. */
+  forced: boolean;
+  category: string | null;
+  tags: string[];
+  /** The name the owner gave it in the list; `name` already shows it. */
+  display_name: string | null;
+  original_name: string;
+}
+
+export type Priority = "skip" | "normal" | "high";
+
+export interface TorrentInfo {
+  comment: string | null;
+  created_by: string | null;
+  creation_unix: number | null;
+  piece_length: number;
+  pieces: number;
+  private: boolean;
+}
+
+/** A tracker of a torrent; a personal key in the URL is masked. */
+export interface TrackerRow {
+  index: number;
+  url: string;
+  tier: number;
+}
+
+export interface Category {
+  name: string;
+  folder: string | null;
 }
 
 export type Link =
@@ -120,6 +157,30 @@ export interface EngineSettings {
   intake_utp: boolean;
   intake_lsd: boolean;
   intake_upnp: boolean;
+  peer_limit_global: number | null;
+  peer_limit_default: number | null;
+  max_active_seeds: number | null;
+  default_seed_time_mins: number | null;
+  /** Finished Intake downloads move here. */
+  move_completed_to: string | null;
+  categories: Category[];
+  /** An http(s) URL or a file of IP ranges; null = none. */
+  blocklist: string | null;
+  blocklist_count: number;
+  banned: string[];
+  /** socks5:// or socks5h:// for Intake only. */
+  intake_proxy: string | null;
+}
+
+/** Everything set_engine_options takes; all fields are sent every time. */
+export interface EngineOptions {
+  peerLimitGlobal: number | null;
+  peerLimitDefault: number | null;
+  maxActiveSeeds: number | null;
+  defaultSeedTimeMins: number | null;
+  moveCompletedTo: string | null;
+  blocklist: string | null;
+  intakeProxy: string | null;
 }
 
 /** Bytes moved during one second. */
@@ -197,6 +258,7 @@ export interface FileRow {
   length: number;
   have_bytes: number;
   included: boolean;
+  priority: Priority;
 }
 
 export interface Haves {
@@ -264,6 +326,92 @@ export interface AppSettings {
   api_port: number;
   /** error | warn | info | debug | trace */
   log_level: string;
+  /** The close button hides the window to the tray. */
+  tray: boolean;
+  start_minimized: boolean;
+  start_with_windows: boolean;
+  notify_done: boolean;
+  /** Runs when a download finishes: %N name, %F folder, %H info hash. */
+  run_on_done: string | null;
+  watch_dirs: string[];
+  schedule: Schedule;
+  rss_refresh_mins: number;
+}
+
+/** Alternative speed limits inside a time window. */
+export interface Schedule {
+  enabled: boolean;
+  /** "HH:MM" */
+  from: string;
+  to: string;
+  /** 0 = Sunday */
+  days: number[];
+  up_kib: number | null;
+  down_kib: number | null;
+}
+
+export interface RssFeed {
+  id: string;
+  url: string;
+  name: string;
+  enabled: boolean;
+  last_unix: number | null;
+  error: string | null;
+  items: number;
+}
+
+export interface RssItem {
+  id: string;
+  feed_id: string;
+  title: string;
+  link: string;
+  size: number | null;
+  pub_unix: number | null;
+  downloaded: boolean;
+}
+
+export interface RssRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** Empty = every feed. */
+  feeds: string[];
+  /** Words that must all appear, or /regex/. */
+  must_contain: string;
+  must_not_contain: string;
+  category: string | null;
+  folder: string | null;
+  paused: boolean;
+}
+
+export interface Indexer {
+  name: string;
+  /** A Torznab API endpoint (Jackett, Prowlarr). */
+  url: string;
+  api_key: string;
+  enabled: boolean;
+}
+
+export interface SearchResult {
+  title: string;
+  size: number | null;
+  seeders: number | null;
+  leechers: number | null;
+  /** magnet: or an http(s) link to a .torrent */
+  link: string;
+  indexer: string;
+  pub_unix: number | null;
+  info_url: string | null;
+}
+
+export interface SearchResponse {
+  results: SearchResult[];
+  errors: { indexer: string; error: string }[];
+}
+
+export interface Associations {
+  torrent: boolean;
+  magnet: boolean;
 }
 
 /** One connected (or known) peer of a torrent, as rqbit counts it. */

@@ -55,6 +55,8 @@ interface State {
   mode: Kind;
   selected: Record<Kind, string | null>;
   details: string | null;
+  /** The tab the details panel opens at next (the row menu asks for "options"). */
+  detailsTab: string | null;
   search: string;
   brush: { from: number; to: number } | null;
   shares: WindowShare[] | null;
@@ -71,6 +73,8 @@ interface State {
   /** The side column in the table view, opened on demand. */
   sideOpen: boolean;
   logsOpen: boolean;
+  rssOpen: boolean;
+  searchOpen: boolean;
   createOpen: boolean;
   player: Player | null;
   addPeersFor: string | null;
@@ -79,7 +83,7 @@ interface State {
 
   setMode: (m: Kind) => void;
   select: (hash: string | null) => void;
-  openDetails: (hash: string | null) => void;
+  openDetails: (hash: string | null, tab?: string) => void;
   setSearch: (s: string) => void;
   setBrush: (b: { from: number; to: number } | null) => void;
   openGate: (g: Gate | null) => void;
@@ -93,6 +97,8 @@ interface State {
   setView: (v: ViewMode) => void;
   toggleSide: () => void;
   openLogs: (open: boolean) => void;
+  openRss: (open: boolean) => void;
+  openSearch: (open: boolean) => void;
   openCreate: (open: boolean) => void;
   play: (p: Player | null) => void;
   askAddPeers: (hash: string | null) => void;
@@ -116,6 +122,7 @@ export const useStore = create<State>((set, get) => ({
   mode: savedMode === "intake" ? "intake" : "air",
   selected: { air: null, intake: null },
   details: null,
+  detailsTab: null,
   search: "",
   brush: null,
   shares: null,
@@ -132,6 +139,8 @@ export const useStore = create<State>((set, get) => ({
   view: localStorage.getItem("bolttorrent.view") === "table" ? "table" : "rows",
   sideOpen: false,
   logsOpen: false,
+  rssOpen: false,
+  searchOpen: false,
   createOpen: false,
   player: null,
   addPeersFor: null,
@@ -143,9 +152,10 @@ export const useStore = create<State>((set, get) => ({
     set({ mode: m, details: null, search: "", picked: [] });
   },
   select: (hash) => set((s) => ({ selected: { ...s.selected, [s.mode]: hash } })),
-  openDetails: (hash) =>
+  openDetails: (hash, tab) =>
     set((s) => ({
       details: hash,
+      detailsTab: tab ?? null,
       selected: hash ? { ...s.selected, [s.mode]: hash } : s.selected,
     })),
   setSearch: (search) => set({ search }),
@@ -187,6 +197,8 @@ export const useStore = create<State>((set, get) => ({
   },
   toggleSide: () => set((s) => ({ sideOpen: !s.sideOpen })),
   openLogs: (logsOpen) => set({ logsOpen }),
+  openRss: (rssOpen) => set({ rssOpen }),
+  openSearch: (searchOpen) => set({ searchOpen }),
   openCreate: (createOpen) => set({ createOpen }),
   play: (player) => set({ player }),
   askAddPeers: (addPeersFor) => set({ addPeersFor }),

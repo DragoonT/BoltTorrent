@@ -46,6 +46,8 @@ pub struct FakeTracker {
     pub log: Arc<Mutex<Vec<Announce>>>,
     pub fail: Arc<Mutex<Option<String>>>,
     pub peers: TrackerPeers,
+    /// The announce interval the tracker asks for, seconds (2 unless changed).
+    pub interval_secs: Arc<std::sync::atomic::AtomicU64>,
 }
 
 pub fn percent_decode(s: &str) -> Vec<u8> {
@@ -79,13 +81,26 @@ impl FakeTracker {
         let log = Arc::new(Mutex::new(Vec::new()));
         let fail = Arc::new(Mutex::new(None));
         let peers = TrackerPeers::default();
-        let (l2, f2, p2) = (log.clone(), fail.clone(), peers.clone());
+        let interval_secs = Arc::new(std::sync::atomic::AtomicU64::new(2));
+        let (l2, f2, p2, i2) = (
+            log.clone(),
+            fail.clone(),
+            peers.clone(),
+            interval_secs.clone(),
+        );
         tokio::spawn(async move {
             loop {
                 let Ok((conn, _)) = listener.accept().await else {
                     return;
                 };
-                tokio::spawn(handle_announce(conn, l2.clone(), f2.clone(), p2.clone()));
+                let interval = i2.load(Ordering::SeqCst);
+                tokio::spawn(handle_announce(
+                    conn,
+                    l2.clone(),
+                    f2.clone(),
+                    p2.clone(),
+                    interval,
+                ));
             }
         });
         Self {
@@ -93,6 +108,7 @@ impl FakeTracker {
             log,
             fail,
             peers,
+            interval_secs,
         }
     }
 
@@ -122,6 +138,7 @@ pub async fn handle_announce(
     log: Arc<Mutex<Vec<Announce>>>,
     fail: Arc<Mutex<Option<String>>>,
     peers: TrackerPeers,
+    interval_secs: u64,
 ) {
     let from = s.peer_addr().unwrap();
     let mut buf = vec![0u8; 8192];
@@ -174,7 +191,9 @@ pub async fn handle_announce(
     let mut body = match fail.lock().clone() {
         Some(msg) => format!("d14:failure reason{}:{}e", msg.len(), msg).into_bytes(),
         None => {
-            let mut body = b"d8:completei1e10:incompletei0e8:intervali2e5:peers".to_vec();
+            let mut body =
+                format!("d8:completei1e10:incompletei0e8:intervali{interval_secs}e5:peers")
+                    .into_bytes();
             if let Some(peer) = peer {
                 body.extend_from_slice(b"6:");
                 body.extend_from_slice(&peer.ip().octets());

@@ -80,6 +80,7 @@ pub use create_torrent_file::{
     CreateTorrentOptions, CreateTorrentProgress, CreateTorrentResult, create_torrent,
 };
 pub use dht;
+pub use ip_ranges::IpRanges;
 pub use librqbit_core::Id20;
 pub use librqbit_dualstack_sockets as dualstack;
 pub use librqbit_core::spawn_utils::spawn as librqbit_spawn;

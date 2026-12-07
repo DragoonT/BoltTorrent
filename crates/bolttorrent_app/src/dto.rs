@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use parking_lot::Mutex;
 use bolttorrent_core::{
-    Event, EventKind, History, IntakeLink, Kind, Link, PauseReason, Preview, SeedState, Snapshot,
-    SpeedMode, TorrentRow, WindowShare,
+    Category, Event, EventKind, FilePriority, History, IntakeLink, Kind, Link, PauseReason,
+    Preview, SeedState, Snapshot, SpeedMode, TorrentInfo, TorrentRow, TrackerListRow, WindowShare,
 };
 use serde::{Deserialize, Serialize};
 
@@ -55,7 +55,18 @@ pub struct PeerDto {
 #[derive(Serialize, Clone)]
 pub struct TorrentDto {
     info_hash: String,
+    /// `display_name` if set, else `original_name`.
     name: String,
+    original_name: String,
+    display_name: Option<String>,
+    up_limit_kib: Option<u32>,
+    down_limit_kib: Option<u32>,
+    peer_limit: Option<u32>,
+    seed_time_limit_mins: Option<u32>,
+    seeding_secs: u64,
+    forced: bool,
+    category: Option<String>,
+    tags: Vec<String>,
     kind: KindDto,
     state: &'static str,
     check_fraction: Option<f32>,
@@ -114,6 +125,44 @@ pub struct SettingsDto {
     intake_utp: bool,
     intake_lsd: bool,
     intake_upnp: bool,
+    peer_limit_global: Option<u32>,
+    peer_limit_default: Option<u32>,
+    max_active_seeds: Option<u32>,
+    default_seed_time_mins: Option<u32>,
+    move_completed_to: Option<String>,
+    categories: Vec<CategoryDto>,
+    blocklist: Option<String>,
+    /// IP ranges of the loaded blocklist.
+    blocklist_count: usize,
+    banned: Vec<String>,
+    intake_proxy: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CategoryDto {
+    pub name: String,
+    pub folder: Option<String>,
+}
+
+impl From<&Category> for CategoryDto {
+    fn from(c: &Category) -> Self {
+        Self {
+            name: c.name.clone(),
+            folder: c.folder.as_ref().map(|f| f.display().to_string()),
+        }
+    }
+}
+
+impl From<CategoryDto> for Category {
+    fn from(c: CategoryDto) -> Self {
+        Self {
+            name: c.name,
+            folder: c
+                .folder
+                .filter(|f| !f.trim().is_empty())
+                .map(std::path::PathBuf::from),
+        }
+    }
 }
 
 #[derive(Serialize, Clone, Copy)]
@@ -210,6 +259,16 @@ pub fn torrent(t: &TorrentRow, content: &'static str) -> TorrentDto {
     TorrentDto {
         info_hash: t.info_hash.clone(),
         name: t.name.clone(),
+        original_name: t.original_name.clone(),
+        display_name: t.display_name.clone(),
+        up_limit_kib: t.up_limit_kib,
+        down_limit_kib: t.down_limit_kib,
+        peer_limit: t.peer_limit,
+        seed_time_limit_mins: t.seed_time_limit_mins,
+        seeding_secs: t.seeding_secs,
+        forced: t.forced,
+        category: t.category.clone(),
+        tags: t.tags.clone(),
         kind: t.kind.into(),
         state,
         check_fraction,
@@ -300,6 +359,20 @@ pub fn snapshot(
             intake_utp: s.settings.intake_utp,
             intake_lsd: s.settings.intake_lsd,
             intake_upnp: s.settings.intake_upnp,
+            peer_limit_global: s.settings.peer_limit_global,
+            peer_limit_default: s.settings.peer_limit_default,
+            max_active_seeds: s.settings.max_active_seeds,
+            default_seed_time_mins: s.settings.default_seed_time_mins,
+            move_completed_to: s
+                .settings
+                .move_completed_to
+                .as_ref()
+                .map(|p| p.display().to_string()),
+            categories: s.settings.categories.iter().map(Into::into).collect(),
+            blocklist: s.settings.blocklist.clone(),
+            blocklist_count: s.blocklist_count,
+            banned: s.settings.banned.clone(),
+            intake_proxy: s.settings.intake_proxy.clone(),
         },
         sample: s.sample.as_ref().map(|x| SampleDto {
             at_unix: x.at_unix,
@@ -401,6 +474,77 @@ pub struct FileDto {
     pub length: u64,
     pub have_bytes: u64,
     pub included: bool,
+    /// "skip", "normal" or "high".
+    pub priority: FilePriorityDto,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum FilePriorityDto {
+    Skip,
+    Normal,
+    High,
+}
+
+impl From<FilePriority> for FilePriorityDto {
+    fn from(p: FilePriority) -> Self {
+        match p {
+            FilePriority::Skip => Self::Skip,
+            FilePriority::Normal => Self::Normal,
+            FilePriority::High => Self::High,
+        }
+    }
+}
+
+impl From<FilePriorityDto> for FilePriority {
+    fn from(p: FilePriorityDto) -> Self {
+        match p {
+            FilePriorityDto::Skip => Self::Skip,
+            FilePriorityDto::Normal => Self::Normal,
+            FilePriorityDto::High => Self::High,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct TrackerEntryDto {
+    index: usize,
+    /// The URL with its personal key masked.
+    url: String,
+    tier: u32,
+}
+
+impl From<TrackerListRow> for TrackerEntryDto {
+    fn from(t: TrackerListRow) -> Self {
+        Self {
+            index: t.index,
+            url: t.url,
+            tier: t.tier,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct TorrentInfoDto {
+    comment: Option<String>,
+    created_by: Option<String>,
+    creation_unix: Option<u64>,
+    piece_length: u32,
+    pieces: u32,
+    private: bool,
+}
+
+impl From<TorrentInfo> for TorrentInfoDto {
+    fn from(i: TorrentInfo) -> Self {
+        Self {
+            comment: i.comment,
+            created_by: i.created_by,
+            creation_unix: i.creation_unix,
+            piece_length: i.piece_length,
+            pieces: i.pieces,
+            private: i.private,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -494,6 +638,58 @@ mod tests {
         assert_eq!(content_of(&[f("disk.iso", 10)]), "disk");
         assert_eq!(content_of(&[f("readme", 10)]), "other");
         assert_eq!(content_of(&[]), "other");
+    }
+
+    #[test]
+    fn per_torrent_controls_have_the_window_names() {
+        let mut snap = Snapshot::empty("");
+        snap.settings.categories.push(Category {
+            name: "Films".into(),
+            folder: Some("D:\\Films".into()),
+        });
+        snap.settings.banned.push("10.0.0.1".into());
+        snap.settings.max_active_seeds = Some(2);
+        snap.blocklist_count = 7;
+        snap.torrents.push(TorrentRow {
+            name: "Shown".into(),
+            original_name: "Original".into(),
+            display_name: Some("Shown".into()),
+            up_limit_kib: Some(64),
+            seeding_secs: 5,
+            forced: true,
+            tags: vec!["x".into()],
+            ..Default::default()
+        });
+        let json = serde_json::to_value(snapshot(&snap, 0, (false, false), |_| "other")).unwrap();
+        let t = &json["torrents"][0];
+        assert_eq!(t["name"], "Shown");
+        assert_eq!(t["original_name"], "Original");
+        assert_eq!(t["display_name"], "Shown");
+        assert_eq!(t["up_limit_kib"], 64);
+        assert!(t["down_limit_kib"].is_null() && t["peer_limit"].is_null());
+        assert!(t["seed_time_limit_mins"].is_null() && t["category"].is_null());
+        assert_eq!((t["seeding_secs"].as_u64(), t["forced"].as_bool()), (Some(5), Some(true)));
+        assert_eq!(t["tags"][0], "x");
+        let s = &json["settings"];
+        assert_eq!(s["blocklist_count"], 7);
+        assert_eq!(s["max_active_seeds"], 2);
+        assert_eq!(s["categories"][0]["name"], "Films");
+        assert_eq!(s["categories"][0]["folder"], "D:\\Films");
+        assert_eq!(s["banned"][0], "10.0.0.1");
+        for key in [
+            "peer_limit_global",
+            "peer_limit_default",
+            "default_seed_time_mins",
+            "move_completed_to",
+            "blocklist",
+            "intake_proxy",
+        ] {
+            assert!(s[key].is_null(), "{key}");
+        }
+        let p: FilePriorityDto = serde_json::from_str("\"high\"").unwrap();
+        assert_eq!(FilePriority::from(p), FilePriority::High);
+        let c: CategoryDto = serde_json::from_str(r#"{"name":"A","folder":" "}"#).unwrap();
+        assert_eq!(Category::from(c).folder, None);
     }
 
     #[test]

@@ -15,11 +15,15 @@ mod telemetry;
 pub use adapter::{AdapterInfo, AdapterProbe, SystemProbe};
 pub use config::{Config, DnsServer};
 pub use engine::{
-    AddRequest, CreateRequest, Created, Engine, FileStream, Preview, PreviewFile, Source,
+    AddRequest, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview, PreviewFile,
+    Source,
 };
 pub use preflight::{Analysis, analyze};
 pub use status::{
     ConnStat, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail, PeerRow,
-    Sample, SeedState, SessionStats, Snapshot, TorrentRow, TrackerRow, WindowShare,
+    Sample, SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow, TrackerListRow,
+    TrackerRow, WindowShare,
 };
-pub use store::{DayTotals, EngineSettings, Kind, PauseReason, SpeedMode};
+pub use store::{
+    Category, DayTotals, EngineSettings, FilePriority, Kind, PauseReason, SpeedMode, TrackerEntry,
+};

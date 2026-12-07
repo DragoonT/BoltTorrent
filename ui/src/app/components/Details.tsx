@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { FileRow, PeerDetail, Torrent } from "../api/types";
+import type { FileRow, PeerDetail, Priority, Torrent } from "../api/types";
 import { ago, bytes, duration, percent, ratio, speed } from "../format";
 import { count, L } from "../i18n";
 import { copies, humanError, line, stateWord, tone } from "../present";
 import { act, getApi, useStore } from "../store";
 import { FileTree, type TreeFile } from "./FileTree";
 import { Pieces } from "./Pieces";
+import { TorrentInfoBlock, TorrentOptions, TrackerEditor } from "./TorrentOptions";
 import { ratioLabel } from "./Side";
 import { Button, G, IconButton, Segmented } from "./ui";
 
-type Tab = "overview" | "files" | "peers" | "trackers";
+type Tab = "overview" | "files" | "peers" | "trackers" | "options";
 
 function Overview({ t }: { t: Torrent }) {
   const api = getApi();
@@ -97,6 +98,7 @@ function Overview({ t }: { t: Torrent }) {
           }}
         />
       </div>
+      <TorrentInfoBlock t={t} />
       {t.kind === "intake" && t.finished && t.ratio_limit != null && (
         <p className="cs">
           {L(
@@ -148,8 +150,8 @@ function Files({ t }: { t: Torrent }) {
         <p className="cs">
           {editable
             ? L(
-                "Untick what you don't need — those files won't download. ▶ plays a file while it downloads.",
-                "Снимите галочки с ненужного — эти файлы не будут скачиваться. ▶ — смотреть, пока качается.",
+                "Untick what you don't need — those files won't download. High priority files come first. ▶ plays a file while it downloads.",
+                "Снимите галочки с ненужного — эти файлы не будут скачиваться. Файлы с высоким приоритетом качаются первыми. ▶ — смотреть, пока качается.",
               )
             : L("Air seeds the files as they are and changes nothing on disk.", "Эфир раздаёт файлы как есть, ничего не меняя на диске.")}
         </p>
@@ -173,9 +175,32 @@ function Files({ t }: { t: Torrent }) {
         }}
         action={(f) => {
           const name = f.path[f.path.length - 1];
-          if (!MEDIA.test(name) || (sel && !sel.has(f.index))) return null;
+          const on = sel.has(f.index);
+          const media = MEDIA.test(name) && on;
+          const row = rows.find((r) => r.index === f.index);
+          const prio =
+            editable && on && row ? (
+              <select
+                className={`ft-prio${row.priority === "high" ? " ft-prio-hi" : ""}`}
+                value={row.priority === "high" ? "high" : "normal"}
+                aria-label={L(`Priority of “${name}”`, `Приоритет «${name}»`)}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) =>
+                  act(L("Couldn't change the priority", "Не удалось сменить приоритет"), () =>
+                    api.setFilePriority(t.info_hash, [f.index], e.target.value as Priority),
+                  ).then(() => api.files(t.info_hash).then(setRows, () => {}))
+                }
+              >
+                <option value="normal">{L("Normal", "Обычный")}</option>
+                <option value="high">{L("High", "Высокий")}</option>
+              </select>
+            ) : null;
+          if (!media && !prio) return null;
           return (
             <span className="ft-act">
+              {prio}
+              {media && (
+                <>
               <IconButton
                 g={G.play}
                 label={L(`Play “${name}”`, `Смотреть «${name}»`)}
@@ -186,6 +211,8 @@ function Files({ t }: { t: Torrent }) {
                 label={L(`Open “${name}” in your player`, `Открыть «${name}» в своём плеере`)}
                 onClick={() => act(L("Couldn't open the player", "Не удалось открыть плеер"), () => api.openInPlayer(t.info_hash, f.index))}
               />
+                </>
+              )}
             </span>
           );
         }}
@@ -232,6 +259,7 @@ const peerStates = (): Record<string, string> => ({
 function Peers({ t }: { t: Torrent }) {
   const api = getApi();
   const askAddPeers = useStore((s) => s.askAddPeers);
+  const toast = useStore((s) => s.toast);
   const [rows, setRows] = useState<PeerDetail[] | null>(null);
   const [sort, setSort] = useState<PeerSort>("up");
   const [all, setAll] = useState(false);
@@ -305,6 +333,9 @@ function Peers({ t }: { t: Torrent }) {
                 {th("progress", L("Has", "Есть"), true)}
                 {th(t.kind === "intake" ? "down" : "up", L("Speed ↓ ↑", "Скорость ↓ ↑"), true)}
                 {th(t.kind === "intake" ? "got" : "sent", L("Total ↓ ↑", "Всего ↓ ↑"), true)}
+                <th scope="col">
+                  <span className="sr">{L("Actions", "Действия")}</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -327,6 +358,21 @@ function Peers({ t }: { t: Torrent }) {
                   <td className="r nw">
                     <div>↓ {p.downloaded_bytes ? bytes(p.downloaded_bytes) : "—"}</div>
                     <div className="tbl-sub">↑ {p.uploaded_bytes ? bytes(p.uploaded_bytes) : "—"}</div>
+                  </td>
+                  <td className="r">
+                    <IconButton
+                      g={G.cancel}
+                      label={L(`Ban ${p.addr}`, `Заблокировать ${p.addr}`)}
+                      onClick={() =>
+                        act(L("Couldn't ban the peer", "Не удалось заблокировать пира"), async () => {
+                          await api.banPeer(p.addr);
+                          toast(
+                            L(`Banned ${p.addr}. Unban it in Settings → Privacy.`, `${p.addr} заблокирован. Снять блокировку — в настройках, «Приватность».`),
+                            "ok",
+                          );
+                        })
+                      }
+                    />
                   </td>
                 </tr>
               ))}
@@ -376,6 +422,7 @@ function Trackers({ t }: { t: Torrent }) {
           ))}
         </tbody>
       </table>
+      <TrackerEditor t={t} />
       <p className="cs">
         {L(
           "Swarm: seeding / downloading. The key in the tracker address is hidden.",
@@ -397,7 +444,7 @@ export function Details() {
   const panel = useRef<HTMLElement>(null);
   const back = useRef<HTMLElement | null>(null);
 
-  useEffect(() => setTab("overview"), [hash]);
+  useEffect(() => setTab((useStore.getState().detailsTab as Tab | null) ?? "overview"), [hash]);
   useEffect(() => {
     if (!hash) return;
     back.current = (document.activeElement as HTMLElement) ?? null;
@@ -461,7 +508,7 @@ export function Details() {
         aria-label={L("Details", "Подробности")}
         onKeyDown={(e) => {
           if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-          const keys: Tab[] = ["overview", "files", "peers", "trackers"];
+          const keys: Tab[] = ["overview", "files", "peers", "trackers", "options"];
           const i = keys.indexOf(tab);
           const n = keys[(i + (e.key === "ArrowRight" ? 1 : keys.length - 1)) % keys.length];
           setTab(n);
@@ -474,6 +521,7 @@ export function Details() {
             ["files", L("Files", "Файлы")],
             ["peers", `${L("Peers", "Пиры")}${t.peers_connected ? " · " + t.peers_connected : ""}`],
             ["trackers", `${L("Trackers", "Трекеры")}${t.trackers.some((x) => x.error) ? " · !" : ""}`],
+            ["options", L("Options", "Настройки")],
           ] as [Tab, string][]
         ).map(([k, l]) => (
           <button
@@ -495,6 +543,7 @@ export function Details() {
         {tab === "files" && <Files t={t} />}
         {tab === "peers" && <Peers t={t} />}
         {tab === "trackers" && <Trackers t={t} />}
+        {tab === "options" && <TorrentOptions t={t} />}
       </div>
     </aside>
   );

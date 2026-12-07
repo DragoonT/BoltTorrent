@@ -78,8 +78,15 @@ pub(crate) struct Metainfo {
     pub total_bytes: u64,
     pub private: bool,
     pub tracker_hosts: Vec<String>,
+    /// Announce URLs with their tier, in the file's order.
+    pub trackers: Vec<(String, u32)>,
     pub files: Vec<PreviewFile>,
     pub multi_file: bool,
+    pub comment: Option<String>,
+    pub created_by: Option<String>,
+    pub creation_unix: Option<u64>,
+    pub piece_length: u32,
+    pub pieces: u32,
 }
 
 impl Metainfo {
@@ -96,6 +103,29 @@ impl Metainfo {
             .collect();
         tracker_hosts.sort_unstable();
         tracker_hosts.dedup();
+        let text = |b: &B| String::from_utf8_lossy(b.as_ref()).into_owned();
+        let tiers: Vec<Vec<&B>> = if meta.announce_list.iter().flatten().next().is_some() {
+            meta.announce_list
+                .iter()
+                .map(|tier| tier.iter().collect())
+                .collect()
+        } else {
+            meta.announce.iter().map(|a| vec![a]).collect()
+        };
+        let mut trackers: Vec<(String, u32)> = Vec::new();
+        for (tier, urls) in tiers.into_iter().filter(|t| !t.is_empty()).enumerate() {
+            for url in urls {
+                let Ok(url) = std::str::from_utf8(url.as_ref()) else {
+                    continue;
+                };
+                if !trackers.iter().any(|(known, _)| known == url) {
+                    trackers.push((url.to_owned(), u32::try_from(tier).unwrap_or(u32::MAX)));
+                }
+            }
+        }
+        let comment = meta.comment.as_ref().map(text);
+        let created_by = meta.created_by.as_ref().map(text);
+        let creation_unix = meta.creation_date.map(|d| d as u64);
         let info = meta
             .info
             .data
@@ -135,8 +165,14 @@ impl Metainfo {
             total_bytes,
             private: info.info().private,
             tracker_hosts,
+            trackers,
             files,
             multi_file: info.info().files.is_some(),
+            comment,
+            created_by,
+            creation_unix,
+            piece_length: info.info().piece_length,
+            pieces: info.lengths().total_pieces(),
         })
     }
 

@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Weak;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -40,7 +40,7 @@ use tracing::warn;
 use crate::Session;
 use crate::chunk_tracker::ChunkTracker;
 use crate::file_info::FileInfo;
-use crate::limits::LimitsConfig;
+use crate::limits::{Limits, LimitsConfig};
 use crate::session::TorrentId;
 use crate::spawn_utils::BlockingSpawner;
 use crate::storage::BoxStorageFactory;
@@ -116,9 +116,7 @@ pub(crate) struct ManagedTorrentOptions {
     pub peer_max_request_window: Option<usize>,
     pub allow_overwrite: bool,
     pub output_folder: PathBuf,
-    pub ratelimits: LimitsConfig,
     pub initial_peers: Vec<SocketAddr>,
-    pub peer_limit: Option<usize>,
     #[cfg(feature = "disable-upload")]
     pub _disable_upload: bool,
 }
@@ -184,7 +182,17 @@ pub struct ManagedTorrentShared {
     pub id: TorrentId,
     pub info_hash: Id20,
     pub(crate) spawner: BlockingSpawner,
-    pub trackers: HashSet<url::Url>,
+    /// Changed with `Session::update_trackers`; a live torrent restarts its announces.
+    pub(crate) trackers: RwLock<HashSet<url::Url>>,
+    /// This torrent's own speed limits, kept across pause and resume. The session's limits
+    /// apply on top.
+    pub(crate) ratelimits: Limits,
+    /// Most peers connected at once; 0 = `DEFAULT_PEER_LIMIT`.
+    pub(crate) peer_limit: AtomicUsize,
+    /// Wakes the tracker announcers before their interval ends.
+    pub(crate) reannounce: Arc<Notify>,
+    /// Files whose pieces are fetched before the others (streaming still comes first).
+    pub(crate) high_priority_files: RwLock<Vec<usize>>,
     pub peer_id: Id20,
     pub span: tracing::Span,
     pub(crate) options: ManagedTorrentOptions,
@@ -273,6 +281,21 @@ impl ManagedTorrentShared {
     pub(crate) fn client_name_and_version(&self) -> &str {
         &self.client_name_and_version
     }
+
+    pub(crate) fn effective_peer_limit(&self) -> usize {
+        effective_peer_limit(self.peer_limit.load(Ordering::SeqCst))
+    }
+}
+
+/// Peers connected at once when no limit is set.
+pub(crate) const DEFAULT_PEER_LIMIT: usize = 128;
+
+fn effective_peer_limit(stored: usize) -> usize {
+    if stored == 0 {
+        DEFAULT_PEER_LIMIT
+    } else {
+        stored
+    }
 }
 
 pub struct ManagedTorrent {
@@ -311,6 +334,7 @@ impl ManagedTorrent {
         let mut out: Vec<TrackerStatus> = self
             .shared
             .trackers
+            .read()
             .iter()
             .map(|u| {
                 known
@@ -329,6 +353,66 @@ impl ManagedTorrent {
     /// Drain tracker transitions from a healthy state to an error since the last call.
     pub fn take_tracker_failures(&self) -> Vec<(String, String)> {
         self.shared.tracker_failures.lock().drain(..).collect()
+    }
+
+    /// The trackers this torrent announces to, sorted.
+    pub fn trackers(&self) -> Vec<url::Url> {
+        let mut out: Vec<_> = self.shared.trackers.read().iter().cloned().collect();
+        out.sort();
+        out
+    }
+
+    /// Asks every tracker of a live torrent for peers now instead of at the end of its
+    /// interval. Does nothing while the torrent is not live.
+    pub fn reannounce(&self) {
+        self.shared.reannounce.notify_waiters();
+    }
+
+    /// This torrent's own speed limits.
+    pub fn ratelimits(&self) -> LimitsConfig {
+        self.shared.ratelimits.get_config()
+    }
+
+    /// Changes this torrent's own speed limits at once, live or not.
+    pub fn set_ratelimits(&self, limits: LimitsConfig) {
+        self.shared.ratelimits.set_upload_bps(limits.upload_bps);
+        self.shared.ratelimits.set_download_bps(limits.download_bps);
+    }
+
+    /// The cap on connected peers; None = the default.
+    pub fn peer_limit(&self) -> Option<usize> {
+        Some(self.shared.peer_limit.load(Ordering::SeqCst)).filter(|&n| n > 0)
+    }
+
+    /// Changes the cap on connected peers. A live torrent takes it at once: a higher cap
+    /// lets more peers in right away, a lower one is reached as connections close (no new
+    /// connection is made until then).
+    pub fn set_peer_limit(&self, limit: Option<usize>) {
+        // Under the state lock: a torrent going live now reads either the old or the new
+        // value, and only an existing live state is resized.
+        let g = self.locked.read();
+        let old = self
+            .shared
+            .peer_limit
+            .swap(limit.unwrap_or(0), Ordering::SeqCst);
+        if let ManagedTorrentState::Live(live) = &g.state {
+            live.resize_peer_limit(effective_peer_limit(old), self.shared.effective_peer_limit());
+        }
+    }
+
+    /// Files whose pieces are fetched first.
+    pub fn high_priority_files(&self) -> Vec<usize> {
+        self.shared.high_priority_files.read().clone()
+    }
+
+    /// Sets the files whose pieces are fetched before the others. Pieces a stream is
+    /// waiting for still come first. Applies at once to a live torrent.
+    pub fn set_high_priority_files(&self, files: &[usize]) {
+        let g = self.locked.read();
+        *self.shared.high_priority_files.write() = files.to_vec();
+        if let ManagedTorrentState::Live(live) = &g.state {
+            live.update_file_priorities();
+        }
     }
 
     /// The resolved on-disk folder this torrent's files are written under.

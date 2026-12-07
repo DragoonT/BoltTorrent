@@ -2207,6 +2207,115 @@ body {
   flex-direction: column;
   padding-bottom: 12px;
 }
+/* a torrent's category and tags in the list */
+.row-tag {
+  flex: none;
+  font-size: 11px;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--raise-2);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.row-cat {
+  color: var(--k);
+  background: color-mix(in srgb, var(--k) 12%, transparent);
+}
+
+/* per-torrent options in the details panel */
+.to h4 {
+  margin-top: 18px;
+}
+.to h4:first-child {
+  margin-top: 4px;
+}
+.to-f {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  min-width: 0;
+}
+.to-f label {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.to-f small {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+.to-2,
+.to-3 {
+  display: grid;
+  gap: 12px;
+}
+.to-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.to-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.to-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.to-inline .input {
+  max-width: 120px;
+}
+.to-apply {
+  display: flex;
+  justify-content: flex-end;
+  margin: 2px 0 8px;
+}
+.to-wrap {
+  overflow-wrap: anywhere;
+}
+.to-tr {
+  margin-top: 16px;
+}
+.to-urls {
+  list-style: none;
+  margin: 6px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.to-urls li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.to-urls bdi {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.to-ta {
+  width: 100%;
+  resize: vertical;
+  font: 12px/1.5 var(--mono);
+}
+.ft-prio {
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: var(--raise);
+  color: var(--text-2);
+  font-size: 12px;
+  padding: 0 4px;
+}
+.ft-prio-hi {
+  color: var(--k);
+  border-color: color-mix(in srgb, var(--k) 40%, transparent);
+}
 .set-sub {
   font: 700 11px/1 var(--mono);
   letter-spacing: 0.08em;
@@ -2920,6 +3029,11 @@ body {
 .ft-act {
   display: flex;
   gap: 0;
+  align-items: center;
+}
+/* the priority sits in the same place on every row, with or without the play buttons */
+.ft-act:has(.ft-prio) {
+  min-width: 128px;
 }
 .ft-act .ibtn {
   width: 26px;

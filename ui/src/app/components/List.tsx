@@ -72,7 +72,35 @@ function rowMenu(t: Torrent, kind: Kind): MenuItem[] {
         }),
     },
     { label: L("Add peers…", "Добавить пиров…"), icon: G.people, run: () => st.askAddPeers(t.info_hash) },
+    { label: L("Options…", "Настройки раздачи…"), icon: G.settings, run: () => st.openDetails(t.info_hash, "options") },
+    {
+      label: t.forced ? L("Back to the queue", "Вернуть в очередь") : L("Force start", "Запустить вне очереди"),
+      icon: G.play,
+      run: () => act(L("Couldn't change forced start", "Не удалось изменить запуск вне очереди"), () => api.setForced(t.info_hash, !t.forced)),
+    },
+    {
+      label: L("Copy magnet link", "Скопировать magnet-ссылку"),
+      icon: G.link,
+      run: () =>
+        act(L("Couldn't make the magnet link", "Не удалось получить magnet-ссылку"), async () => {
+          await navigator.clipboard.writeText(await api.magnetLink(t.info_hash));
+          st.toast(L("Magnet link copied", "Magnet-ссылка скопирована"), "ok");
+        }),
+    },
   ];
+  if (kind === "intake")
+    items.push({
+      label: L("Move files…", "Перенести файлы…"),
+      icon: G.folder,
+      run: async () => {
+        const to = await act(L("Couldn't open the folder picker", "Не удалось открыть выбор папки"), () => api.pickFolder(null));
+        if (to)
+          await act(L("Couldn't move the files", "Не удалось перенести файлы"), async () => {
+            await api.moveStorage(t.info_hash, to);
+            st.toast(L(`Moved to ${to}`, `Перенесено в ${to}`), "ok");
+          });
+      },
+    });
   if (kind === "intake" && !t.finished && t.queue_pos != null) {
     items.push(
       { sep: true },
@@ -160,6 +188,13 @@ function Row({
             </span>
           )}
           {t.state !== "seeding" && t.state !== "downloading" && <span className={`row-st st-${tn}`}>{stateWord(t)}</span>}
+          {t.forced && <span className="row-st st-blue">{L("forced", "вне очереди")}</span>}
+          {t.category && <span className="row-tag row-cat">{t.category}</span>}
+          {t.tags.map((x) => (
+            <span key={x} className="row-tag">
+              {x}
+            </span>
+          ))}
         </div>
         <div className="row-l" title={line(t, queueNo)}>
           {line(t, queueNo)}
@@ -487,6 +522,9 @@ export function List() {
   const sideOpen = useStore((s) => s.sideOpen);
   const toggleSide = useStore((s) => s.toggleSide);
   const [menu, setMenu] = useState<{ t: Torrent; x: number; y: number } | null>(null);
+  const [cat, setCat] = useState("");
+  const openSearch = useStore((s) => s.openSearch);
+  const openRss = useStore((s) => s.openRss);
   const listRef = useRef<HTMLDivElement>(null);
 
   const all = torrentsOf(snap, mode);
@@ -499,9 +537,11 @@ export function List() {
   const byHash = new Map(all.map((t) => [t.info_hash, t]));
   const q = search.trim().toLowerCase();
   const test = filters()[mode].find((f) => f.key === filter)?.test ?? (() => true);
+  const cats = [...new Set([...(snap?.settings.categories ?? []).map((c) => c.name), ...all.flatMap((t) => (t.category ? [t.category] : []))])];
+  const catOk = (t: Torrent) => !cat || (cat === "\u0000none" ? !t.category : t.category === cat);
   const rows = order
     .map((h) => byHash.get(h))
-    .filter((t): t is Torrent => !!t && test(t) && (!q || t.name.toLowerCase().includes(q)));
+    .filter((t): t is Torrent => !!t && test(t) && catOk(t) && (!q || t.name.toLowerCase().includes(q)));
   const shareMap = new Map((shares ?? []).map((s) => [s.info_hash, s]));
   const queueNo = new Map(
     all
@@ -639,8 +679,32 @@ export function List() {
                   ))}
                 </select>
               </label>
+              {cats.length > 0 && (
+                <label className="sortsel">
+                  <span className="sr">{L("Category", "Категория")}</span>
+                  <select className="select" value={cat} onChange={(e) => setCat(e.target.value)}>
+                    <option value="">{L("All categories", "Все категории")}</option>
+                    {cats.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                    <option value="\u0000none">{L("No category", "Без категории")}</option>
+                  </select>
+                </label>
+              )}
               <span className="muted lh2-hint">{L("Ctrl or Shift + click to select several", "Ctrl или Shift + щелчок — выбрать несколько")}</span>
               <div className="sp" />
+              {mode === "intake" && (
+                <>
+                  <Button size="sm" variant="quiet" icon={G.search} onClick={() => openSearch(true)} title={L("Search your Torznab indexers", "Поиск по вашим индексаторам Torznab")}>
+                    {L("Search", "Поиск")}
+                  </Button>
+                  <Button size="sm" variant="quiet" icon={G.page} onClick={() => openRss(true)} title={L("RSS feeds and auto-download rules", "RSS-ленты и правила автозагрузки")}>
+                    RSS
+                  </Button>
+                </>
+              )}
               {view === "table" && (
                 <Button size="sm" variant="quiet" icon={G.stats} aria-pressed={sideOpen} onClick={toggleSide}>
                   {sideOpen ? L("Hide summary", "Скрыть сводку") : L("Summary and queue", "Сводка и очередь")}

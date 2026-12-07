@@ -7,6 +7,7 @@ import { createTauri } from "./app/api/tauri";
 import { L, setLang } from "./app/i18n";
 import { connect, setApi, useStore } from "./app/store";
 import "./app/app.css";
+import "./app/features.css";
 
 // Inside the desktop app the engine answers; in a plain browser a demo engine stands in.
 setApi(isTauri() ? createTauri() : createMock());

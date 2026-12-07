@@ -7,6 +7,17 @@ import type { Api, Unsubscribe } from "./api";
 import type {
   AddRequest,
   AppSettings,
+  Associations,
+  Category,
+  EngineOptions,
+  Indexer,
+  Priority,
+  RssFeed,
+  RssItem,
+  RssRule,
+  SearchResponse,
+  TorrentInfo,
+  TrackerRow,
   CreateRequest,
   Created,
   LogLine,
@@ -235,6 +246,16 @@ function makeTorrent(s: Seed, now: number): MockTorrent {
     pause_reason: s.pause ?? null,
     first_copy_unix: !intake && s.amount >= 1 ? now - 86400 * 2 : null,
     content: s.content,
+    up_limit_kib: null,
+    down_limit_kib: null,
+    peer_limit: null,
+    seed_time_limit_mins: null,
+    seeding_secs: intake && s.finishedAgo ? s.finishedAgo : 86400 * s.agoDays,
+    forced: false,
+    category: intake ? (/linux|fedora|arch|debian|godot/i.test(s.name) ? "Linux" : s.content === "video" ? "Video" : null) : null,
+    tags: s.priv ? ["private"] : [],
+    display_name: null,
+    original_name: s.name,
     files,
     only: null,
     upBase: s.up ?? 0,
@@ -283,6 +304,19 @@ class MockEngine implements Api {
     intake_utp: false,
     intake_lsd: true,
     intake_upnp: true,
+    peer_limit_global: null,
+    peer_limit_default: 128,
+    max_active_seeds: null,
+    default_seed_time_mins: null,
+    move_completed_to: null,
+    categories: [
+      { name: "Linux", folder: "D:\\Downloads\\Linux" },
+      { name: "Video", folder: "E:\\Video" },
+    ],
+    blocklist: null,
+    blocklist_count: 0,
+    banned: [],
+    intake_proxy: null,
   };
   private app: AppSettings = {
     theme: (params().get("theme") as AppSettings["theme"]) ?? "system",
@@ -296,6 +330,14 @@ class MockEngine implements Api {
     api_enabled: false,
     api_port: 3030,
     log_level: "info",
+    tray: false,
+    start_minimized: false,
+    start_with_windows: false,
+    notify_done: true,
+    run_on_done: null,
+    watch_dirs: [],
+    schedule: { enabled: false, from: "09:00", to: "18:00", days: [1, 2, 3, 4, 5], up_kib: 512, down_kib: null },
+    rss_refresh_mins: 30,
   };
   private started = Math.floor(Date.now() / 1000);
   private sessUp = 6.2 * GB;
@@ -625,7 +667,8 @@ class MockEngine implements Api {
     return t.files.map((f, index) => {
       const included = !t.only || t.only.has(index);
       const have = !included ? 0 : t.finished || t.kind === "air" ? f.length : Math.floor(f.length * Math.min(1, share * (0.6 + (index % 3) * 0.3)));
-      return { index, path: f.path, length: f.length, have_bytes: Math.min(have, f.length), included };
+      const priority: Priority = !included ? "skip" : (this.prio.get(h)?.get(index) ?? "normal");
+      return { index, path: f.path, length: f.length, have_bytes: Math.min(have, f.length), included, priority };
     });
   }
   async haves(h: string): Promise<Haves> {
@@ -950,6 +993,275 @@ class MockEngine implements Api {
   onLog(cb: (l: LogLine[]) => void): Unsubscribe {
     this.logSubs.add(cb);
     return () => this.logSubs.delete(cb);
+  }
+
+  // ---- per torrent -------------------------------------------------------------------------
+
+  private prio = new Map<string, Map<number, Priority>>();
+  private extraTrackers = new Map<string, string[]>();
+  private assoc: Associations = { torrent: false, magnet: false };
+
+  async setTorrentLimits(h: string, upKib: number | null, downKib: number | null, peerLimit: number | null) {
+    const t = this.find(h);
+    t.up_limit_kib = upKib;
+    t.down_limit_kib = downKib;
+    t.peer_limit = peerLimit;
+    this.emit();
+  }
+  async setFilePriority(h: string, indices: number[], priority: Priority) {
+    const t = this.find(h);
+    const m = this.prio.get(h) ?? new Map<number, Priority>();
+    for (const i of indices) m.set(i, priority);
+    this.prio.set(h, m);
+    const keep = t.files.map((_, i) => i).filter((i) => (m.get(i) ?? "normal") !== "skip");
+    await this.setFiles(h, keep);
+  }
+  async trackers(h: string): Promise<TrackerRow[]> {
+    const t = this.find(h);
+    const priv = t.trackers.some((x) => x.host.includes("t-example"));
+    const base = t.trackers.map((x) =>
+      priv ? `http://${x.host}/ann?pk=••••••••` : `udp://${x.host}:1337/announce`,
+    );
+    return [...base, ...(this.extraTrackers.get(h) ?? [])].map((url, index) => ({ index, url, tier: index < base.length ? 0 : 1 }));
+  }
+  async addTrackers(h: string, urls: string[]) {
+    const bad = urls.find((u) => !/^(https?|udp):\/\//i.test(u));
+    if (bad) throw new Error(`Not a tracker address: ${bad}. Use http://, https:// or udp://`);
+    this.extraTrackers.set(h, [...(this.extraTrackers.get(h) ?? []), ...urls]);
+    this.addLog({ level: "INFO", target: "bolttorrent_core::engine", text: `${this.find(h).name}: ${urls.length} tracker(s) added` });
+  }
+  async removeTracker(h: string, index: number) {
+    const t = this.find(h);
+    if (index < t.trackers.length) {
+      if (t.kind === "air" && t.trackers.length === 1) throw new Error("This is the private torrent's only tracker; it can't be removed");
+      t.trackers.splice(index, 1);
+    } else {
+      const extra = this.extraTrackers.get(h) ?? [];
+      extra.splice(index - t.trackers.length, 1);
+    }
+    this.emit();
+  }
+  async reannounce(h: string) {
+    const t = this.find(h);
+    for (const tr of t.trackers) tr.next_announce_secs = 1;
+    this.addLog({ level: "INFO", target: "tracker_comms", text: `${t.name}: announcing now` });
+    this.emit();
+  }
+  async moveStorage(h: string, folder: string) {
+    const t = this.find(h);
+    if (t.kind === "air") throw new Error("Air's files are never moved: they are seeded where they are");
+    await sleep(900);
+    t.folder = `${folder}\\${t.original_name}`;
+    this.addLog({ level: "INFO", target: "bolttorrent_core::engine", text: `${t.name}: moved to ${folder}` });
+    this.emit();
+  }
+  async setSeedLimits(h: string, ratio: number | null, seedTimeMins: number | null) {
+    const t = this.find(h);
+    t.ratio_limit = ratio;
+    t.seed_time_limit_mins = seedTimeMins;
+    this.emit();
+  }
+  async setForced(h: string, forced: boolean) {
+    const t = this.find(h);
+    t.forced = forced;
+    if (forced && (t.state === "queued" || t.state === "paused")) {
+      t.state = t.finished ? "seeding" : "downloading";
+      t.pause_reason = null;
+    }
+    this.emit();
+  }
+  async setTorrentMeta(h: string, name: string | null, category: string | null, tags: string[]) {
+    const t = this.find(h);
+    t.display_name = name && name.trim() ? name.trim() : null;
+    t.name = t.display_name ?? t.original_name;
+    t.category = category;
+    t.tags = tags;
+    this.emit();
+  }
+  async torrentInfo(h: string): Promise<TorrentInfo> {
+    const t = this.find(h);
+    const priv = t.trackers.some((x) => x.host.includes("t-example"));
+    return {
+      comment: priv ? "https://t-example.org/forum/viewtopic.php?t=6512340" : null,
+      created_by: priv ? "uTorrent/3.6" : "mktorrent 1.1",
+      creation_unix: t.added_unix - 86400 * 3,
+      piece_length: t.total_bytes > 8 * GB ? 16 * MB : 4 * MB,
+      pieces: t.pieces,
+      private: priv,
+    };
+  }
+  async magnetLink(h: string) {
+    const t = this.find(h);
+    const tr = (await this.trackers(h)).map((x) => `&tr=${encodeURIComponent(x.url)}`).join("");
+    return `magnet:?xt=urn:btih:${t.info_hash}&dn=${encodeURIComponent(t.original_name)}${tr}`;
+  }
+  async setEngineOptions(o: EngineOptions) {
+    const s = this.settings;
+    s.peer_limit_global = o.peerLimitGlobal;
+    s.peer_limit_default = o.peerLimitDefault;
+    s.max_active_seeds = o.maxActiveSeeds;
+    s.default_seed_time_mins = o.defaultSeedTimeMins;
+    s.move_completed_to = o.moveCompletedTo;
+    s.blocklist = o.blocklist;
+    s.blocklist_count = o.blocklist ? 312_406 : 0;
+    s.intake_proxy = o.intakeProxy;
+    this.emit();
+  }
+  async setCategories(categories: Category[]) {
+    this.settings.categories = categories;
+    this.emit();
+  }
+  async banPeer(addr: string) {
+    const ip = addr.replace(/^\[|\]?:\d+$/g, "").replace(/\]$/, "");
+    if (!this.settings.banned.includes(ip)) this.settings.banned = [...this.settings.banned, ip];
+    this.emit();
+  }
+  async unbanPeer(ip: string) {
+    this.settings.banned = this.settings.banned.filter((x) => x !== ip);
+    this.emit();
+  }
+
+  // ---- automation ---------------------------------------------------------------------------
+
+  private feeds: RssFeed[] = [
+    { id: "f1", url: "https://distrowatch.com/news/torrents.xml", name: "DistroWatch torrents", enabled: true, last_unix: null, error: null, items: 0 },
+    { id: "f2", url: "https://archive.org/services/collection-rss.php?collection=opensource_movies", name: "Internet Archive films", enabled: true, last_unix: null, error: null, items: 0 },
+  ];
+  private rssList: RssItem[] = [];
+  private rules: RssRule[] = [
+    { id: "r1", name: "Fedora releases", enabled: true, feeds: ["f1"], must_contain: "fedora", must_not_contain: "beta", category: "Linux", folder: null, paused: false },
+  ];
+  private idx: Indexer[] = [
+    { name: "Jackett", url: "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab", api_key: "", enabled: true },
+  ];
+  private rssSubs = new Set<() => void>();
+
+  private fillRss() {
+    if (this.rssList.length) return;
+    const at = (h: number) => this.now - h * 3600;
+    const d = [
+      ["Fedora Workstation 43 Live x86_64", 2.4 * GB, 3],
+      ["Debian 12.9 DVD amd64", 3.9 * GB, 11],
+      ["Linux Mint 22.1 Cinnamon", 2.9 * GB, 20],
+      ["Fedora Server 43 beta", 2.1 * GB, 30],
+      ["openSUSE Tumbleweed 20261205", 4.3 * GB, 40],
+    ] as const;
+    const f = [
+      ["Night of the Living Dead (1968)", 1.3 * GB, 5],
+      ["Nosferatu (1922), restored", 0.9 * GB, 26],
+      ["Big Buck Bunny 4K", 0.8 * GB, 50],
+    ] as const;
+    this.rssList = [
+      ...d.map(([title, size, h], i) => ({ id: `d${i}`, feed_id: "f1", title, link: `https://distrowatch.com/torrents/${i}.torrent`, size, pub_unix: at(h), downloaded: i === 0 })),
+      ...f.map(([title, size, h], i) => ({ id: `a${i}`, feed_id: "f2", title, link: `magnet:?xt=urn:btih:${hash()}&dn=${encodeURIComponent(title)}`, size, pub_unix: at(h), downloaded: false })),
+    ];
+    for (const feed of this.feeds) {
+      feed.last_unix = this.now - 600;
+      feed.items = this.rssList.filter((x) => x.feed_id === feed.id).length;
+    }
+  }
+  async rssFeeds() {
+    this.fillRss();
+    return this.feeds.map((x) => ({ ...x }));
+  }
+  async rssAddFeed(url: string, name: string | null) {
+    if (!/^https?:\/\//i.test(url)) throw new Error("A feed address starts with http:// or https://");
+    const id = `f${this.feeds.length + 1}`;
+    this.feeds.push({ id, url, name: name || new URL(url).hostname, enabled: true, last_unix: this.now, error: null, items: 0 });
+    this.rssSubs.forEach((cb) => cb());
+    return id;
+  }
+  async rssRemoveFeed(id: string) {
+    this.feeds = this.feeds.filter((x) => x.id !== id);
+    this.rssList = this.rssList.filter((x) => x.feed_id !== id);
+    this.rssSubs.forEach((cb) => cb());
+  }
+  async rssSetFeed(id: string, name: string, enabled: boolean) {
+    const f = this.feeds.find((x) => x.id === id);
+    if (f) Object.assign(f, { name, enabled });
+    this.rssSubs.forEach((cb) => cb());
+  }
+  async rssRefresh(_id: string | null) {
+    await sleep(700);
+    for (const f of this.feeds) f.last_unix = this.now;
+    this.rssSubs.forEach((cb) => cb());
+  }
+  async rssItems(feedId: string | null) {
+    this.fillRss();
+    return this.rssList.filter((x) => !feedId || x.feed_id === feedId).sort((a, b) => (b.pub_unix ?? 0) - (a.pub_unix ?? 0));
+  }
+  async rssRules() {
+    return this.rules.map((r) => ({ ...r, feeds: [...r.feeds] }));
+  }
+  async rssSetRules(rules: RssRule[]) {
+    this.rules = rules.map((r) => ({ ...r, feeds: [...r.feeds] }));
+  }
+  async rssTestRule(rule: RssRule) {
+    this.fillRss();
+    const test = (text: string, pattern: string, all: boolean) => {
+      const p = pattern.trim();
+      if (!p) return all;
+      const re = /^\/(.+)\/$/.exec(p);
+      if (re) return new RegExp(re[1], "i").test(text);
+      const words = p.toLowerCase().split(/\s+/);
+      return all ? words.every((w) => text.toLowerCase().includes(w)) : words.some((w) => text.toLowerCase().includes(w));
+    };
+    return this.rssList
+      .filter((x) => !rule.feeds.length || rule.feeds.includes(x.feed_id))
+      .filter((x) => test(x.title, rule.must_contain, true) && !(rule.must_not_contain.trim() && test(x.title, rule.must_not_contain, false)))
+      .map((x) => x.id);
+  }
+  onRssChanged(cb: () => void): Unsubscribe {
+    this.rssSubs.add(cb);
+    return () => this.rssSubs.delete(cb);
+  }
+  async indexers() {
+    return this.idx.map((x) => ({ ...x }));
+  }
+  async setIndexers(indexers: Indexer[]) {
+    this.idx = indexers.map((x) => ({ ...x }));
+  }
+  async search(query: string, _category: string | null): Promise<SearchResponse> {
+    await sleep(900);
+    const q = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const all = [
+      ["Ubuntu 24.04.1 Desktop amd64", 6.1 * GB, 1890, 41],
+      ["Ubuntu 24.10 Server amd64", 2.7 * GB, 640, 12],
+      ["Fedora Workstation 43 Live x86_64", 2.4 * GB, 1204, 33],
+      ["Debian 12.9 netinst amd64", 0.65 * GB, 402, 5],
+      ["Arch Linux 2026.12.01 x86_64", 1.3 * GB, 958, 22],
+      ["Big Buck Bunny 60fps 4K", 0.87 * GB, 311, 9],
+      ["Sintel 4K", 4.4 * GB, 208, 6],
+      ["Blender Open Movies collection", 64 * GB, 57, 14],
+    ] as const;
+    const results = all
+      .filter(([t]) => q.every((w) => t.toLowerCase().includes(w)))
+      .map(([title, size, seeders, leechers], i) => ({
+        title,
+        size,
+        seeders,
+        leechers,
+        link: `magnet:?xt=urn:btih:${hash()}&dn=${encodeURIComponent(title)}`,
+        indexer: i % 2 ? "Jackett · LinuxTracker" : "Jackett · Internet Archive",
+        pub_unix: this.now - (i + 1) * 86400 * 7,
+        info_url: null,
+      }))
+      .sort((a, b) => b.seeders - a.seeders);
+    return { results, errors: this.idx.length > 1 ? [{ indexer: this.idx[1].name, error: "Timed out after 15 s" }] : [] };
+  }
+  async associations() {
+    return { ...this.assoc };
+  }
+  async setAssociations(a: Associations) {
+    this.assoc = { ...a };
+  }
+  async pauseAll() {
+    for (const t of this.torrents) if (t.state !== "error") t.state = "paused";
+    this.emit();
+  }
+  async resumeAll() {
+    for (const t of this.torrents) if (t.state === "paused") t.state = t.kind === "air" || t.finished ? "seeding" : "downloading";
+    this.emit();
   }
 
   /** Demo only: drop or bring back the adapter (Ctrl+Shift+L). */

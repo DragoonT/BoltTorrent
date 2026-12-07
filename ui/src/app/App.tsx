@@ -4,6 +4,8 @@ import { Details } from "./components/Details";
 import { Create } from "./components/Create";
 import { Gate, linkSource } from "./components/Gate";
 import { Logs } from "./components/Logs";
+import { Rss } from "./components/Rss";
+import { Search } from "./components/Search";
 import { Hero } from "./components/Hero";
 import { List } from "./components/List";
 import { AddPeersDialog, PlayerDialog, RemoveDialog, Toasts } from "./components/Overlays";
@@ -164,6 +166,8 @@ function useDemoHash() {
         });
       if (open === "settings") s.openSettings(true);
       if (open === "logs") s.openLogs(true);
+      if (open === "rss") s.openRss(true);
+      if (open === "search") s.openSearch(true);
       if (open === "create") s.openCreate(true);
       if (open === "player" && t) s.play({ hash: t.info_hash, index: 0, name: L("01 — part 1.mkv", "01 — часть 1.mkv") });
       if (open === "addpeers" && t) s.askAddPeers(t.info_hash);
@@ -229,6 +233,8 @@ export function App() {
       <Settings />
       <Create />
       <Logs />
+      <Rss />
+      <Search />
       <PlayerDialog />
       <AddPeersDialog />
       <RemoveDialog />

@@ -12,8 +12,19 @@ import type {
   FileRow,
   Haves,
   History,
+  Associations,
+  Category,
+  EngineOptions,
+  Indexer,
   Kind,
   NetworkSettings,
+  Priority,
+  RssFeed,
+  RssItem,
+  RssRule,
+  SearchResponse,
+  TorrentInfo,
+  TrackerRow,
   Preview,
   Snapshot,
   Source,
@@ -90,6 +101,46 @@ export interface Api {
   /** seconds 0 means the countdown was cancelled (a new download started). */
   onAfterDone(cb: (e: { action: AfterDone | "cancelled"; seconds: number }) => void): Unsubscribe;
   cancelAfterDone(): Promise<void>;
+
+  // ---- per torrent -----------------------------------------------------------------------
+  /** KiB/s and peers; null = no cap of its own. */
+  setTorrentLimits(hash: string, upKib: number | null, downKib: number | null, peerLimit: number | null): Promise<void>;
+  setFilePriority(hash: string, indices: number[], priority: Priority): Promise<void>;
+  trackers(hash: string): Promise<TrackerRow[]>;
+  addTrackers(hash: string, urls: string[]): Promise<void>;
+  removeTracker(hash: string, index: number): Promise<void>;
+  reannounce(hash: string): Promise<void>;
+  /** Intake only: moves the files and carries on from the new folder. */
+  moveStorage(hash: string, folder: string): Promise<void>;
+  setSeedLimits(hash: string, ratio: number | null, seedTimeMins: number | null): Promise<void>;
+  setForced(hash: string, forced: boolean): Promise<void>;
+  setTorrentMeta(hash: string, name: string | null, category: string | null, tags: string[]): Promise<void>;
+  torrentInfo(hash: string): Promise<TorrentInfo>;
+  magnetLink(hash: string): Promise<string>;
+  setEngineOptions(o: EngineOptions): Promise<void>;
+  setCategories(categories: Category[]): Promise<void>;
+  banPeer(addr: string): Promise<void>;
+  unbanPeer(ip: string): Promise<void>;
+
+  // ---- automation ------------------------------------------------------------------------
+  rssFeeds(): Promise<RssFeed[]>;
+  rssAddFeed(url: string, name: string | null): Promise<string>;
+  rssRemoveFeed(id: string): Promise<void>;
+  rssSetFeed(id: string, name: string, enabled: boolean): Promise<void>;
+  rssRefresh(id: string | null): Promise<void>;
+  rssItems(feedId: string | null): Promise<RssItem[]>;
+  rssRules(): Promise<RssRule[]>;
+  rssSetRules(rules: RssRule[]): Promise<void>;
+  /** Item ids the rule would take right now. */
+  rssTestRule(rule: RssRule): Promise<string[]>;
+  onRssChanged(cb: () => void): Unsubscribe;
+  indexers(): Promise<Indexer[]>;
+  setIndexers(indexers: Indexer[]): Promise<void>;
+  search(query: string, category: string | null): Promise<SearchResponse>;
+  associations(): Promise<Associations>;
+  setAssociations(a: Associations): Promise<void>;
+  pauseAll(): Promise<void>;
+  resumeAll(): Promise<void>;
 
   windowMinimize(): void;
   windowToggleMaximize(): void;

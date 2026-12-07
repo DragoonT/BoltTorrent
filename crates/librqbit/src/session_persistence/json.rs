@@ -150,6 +150,7 @@ impl JsonSessionPersistenceStore {
             trackers: torrent
                 .shared()
                 .trackers
+                .read()
                 .iter()
                 .map(|u| u.to_string())
                 .collect(),
@@ -190,6 +191,32 @@ impl JsonSessionPersistenceStore {
 
         self.db_content.write().await.torrents.insert(id, st);
         self.flush().await?;
+
+        Ok(())
+    }
+
+    async fn remove(&self, id: TorrentId, with_fastresume: bool) -> anyhow::Result<()> {
+        debug!(?id, "attempting to delete");
+        // BIG NOTE: DO NOT inline this variable. Otherwise Rust doesn't drop the lock and it deadlocks
+        // when calling flush - because let bindings prolong the duration.
+        let removed = self.db_content.write().await.torrents.remove(&id);
+        if let Some(t) = removed {
+            debug!(?id, "deleted from in-memory db, flushing");
+            self.flush().await?;
+            let mut files = vec![self.torrent_bytes_filename(&t.info_hash)];
+            if with_fastresume {
+                files.push(self.bitv_filename(&t.info_hash));
+            }
+            for tf in files {
+                if let Err(e) = tokio::fs::remove_file(&tf).await {
+                    warn!(error=?e, filename=?tf, "error removing");
+                } else {
+                    debug!(filename=?tf, "removed");
+                }
+            }
+        } else {
+            bail!("error deleting: didn't find torrent id={id}")
+        }
 
         Ok(())
     }
@@ -266,28 +293,11 @@ impl SessionPersistenceStore for JsonSessionPersistenceStore {
     }
 
     async fn delete(&self, id: TorrentId) -> anyhow::Result<()> {
-        debug!(?id, "attempting to delete");
-        // BIG NOTE: DO NOT inline this variable. Otherwise Rust doesn't drop the lock and it deadlocks
-        // when calling flush - because let bindings prolong the duration.
-        let removed = self.db_content.write().await.torrents.remove(&id);
-        if let Some(t) = removed {
-            debug!(?id, "deleted from in-memory db, flushing");
-            self.flush().await?;
-            for tf in [
-                self.torrent_bytes_filename(&t.info_hash),
-                self.bitv_filename(&t.info_hash),
-            ] {
-                if let Err(e) = tokio::fs::remove_file(&tf).await {
-                    warn!(error=?e, filename=?tf, "error removing");
-                } else {
-                    debug!(filename=?tf, "removed");
-                }
-            }
-        } else {
-            bail!("error deleting: didn't find torrent id={id}")
-        }
+        self.remove(id, true).await
+    }
 
-        Ok(())
+    async fn forget(&self, id: TorrentId) -> anyhow::Result<()> {
+        self.remove(id, false).await
     }
 
     async fn get(&self, id: TorrentId) -> anyhow::Result<SerializedTorrent> {

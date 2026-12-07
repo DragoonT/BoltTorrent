@@ -24,6 +24,20 @@ use crate::{
     type_aliases::{FileInfos, FilePriorities, PeerHandle},
 };
 
+/// The order in which files are looked at when a peer is given a queued piece: the
+/// high-priority files first, then the others, each group by file name (many torrents list
+/// their files in no particular order). Pieces a stream waits for are picked before either.
+pub(crate) fn file_priority_order(file_infos: &FileInfos, high: &[usize]) -> FilePriorities {
+    let mut order: FilePriorities = (0..file_infos.len()).collect();
+    order.sort_by_key(|id| {
+        (
+            !high.contains(id),
+            file_infos.get(*id).map(|fi| fi.relative_filename.as_path()),
+        )
+    });
+    order
+}
+
 /// Tracks a piece currently being downloaded.
 #[derive(Debug, Clone)]
 pub struct InflightPiece {
@@ -800,5 +814,80 @@ mod tests {
             }
             _ => panic!("Expected Stolen, got {:?}", result),
         }
+    }
+
+    /// Two files of four pieces each: "a.bin" (pieces 0..4) and "b.bin" (pieces 4..8).
+    fn two_files() -> (ChunkTracker, FileInfos) {
+        let piece_length = 16384u32;
+        let lengths = Lengths::new(u64::from(piece_length) * 8, piece_length).unwrap();
+        let file_infos: FileInfos = [(0u32, "a.bin"), (1, "b.bin")]
+            .into_iter()
+            .map(|(i, name)| crate::file_info::FileInfo {
+                relative_filename: name.into(),
+                offset_in_torrent: u64::from(piece_length) * 4 * u64::from(i),
+                len: u64::from(piece_length) * 4,
+                piece_range: (4 * i)..(4 * i + 4),
+                attrs: Default::default(),
+            })
+            .collect();
+        let bf_len = lengths.piece_bitfield_bytes();
+        let have = BF::from_boxed_slice(vec![0u8; bf_len].into_boxed_slice());
+        let mut selected = BF::from_boxed_slice(vec![0u8; bf_len].into_boxed_slice());
+        selected.get_mut(0..8).unwrap().fill(true);
+        let chunks = ChunkTracker::new(have.into_dyn(), selected, lengths, &file_infos).unwrap();
+        (chunks, file_infos)
+    }
+
+    fn take_all(
+        tracker: &mut PieceTracker,
+        file_infos: &FileInfos,
+        order: &FilePriorities,
+        streamed: Option<ValidPieceIndex>,
+    ) -> Vec<u32> {
+        let mut taken = Vec::new();
+        loop {
+            match tracker.acquire_piece(AcquireRequest {
+                peer: peer(1),
+                peer_avg_time: None,
+                priority_pieces: streamed.into_iter(),
+                file_priorities: order,
+                file_infos,
+                peer_has_piece: |_| true,
+                can_steal: |_| true,
+            }) {
+                AcquireResult::Reserved(p) => taken.push(p.get()),
+                AcquireResult::NoneAvailable => return taken,
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn high_priority_files_are_fetched_before_normal_ones() {
+        let (chunks, file_infos) = two_files();
+        assert_eq!(file_priority_order(&file_infos, &[]), vec![0, 1]);
+        let order = file_priority_order(&file_infos, &[1]);
+        assert_eq!(order, vec![1, 0]);
+
+        let mut tracker = PieceTracker::new(chunks);
+        let taken = take_all(&mut tracker, &file_infos, &order, None);
+        assert_eq!(taken.len(), 8);
+        assert!(
+            taken[..4].iter().all(|p| (4..8).contains(p)),
+            "the high-priority file's pieces come first: {taken:?}"
+        );
+        assert!(taken[4..].iter().all(|p| (0..4).contains(p)), "{taken:?}");
+    }
+
+    #[test]
+    fn a_streamed_piece_still_comes_before_high_priority_files() {
+        let (chunks, file_infos) = two_files();
+        let lengths = *chunks.get_lengths();
+        let order = file_priority_order(&file_infos, &[1]);
+        let mut tracker = PieceTracker::new(chunks);
+        let streamed = lengths.validate_piece_index(2).unwrap();
+        let taken = take_all(&mut tracker, &file_infos, &order, Some(streamed));
+        assert_eq!(taken[0], 2, "a piece a player waits for is first: {taken:?}");
+        assert!(taken[1..5].iter().all(|p| (4..8).contains(p)), "{taken:?}");
     }
 }

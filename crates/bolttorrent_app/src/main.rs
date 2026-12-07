@@ -175,6 +175,22 @@ fn run() -> anyhow::Result<()> {
             commands::stream_url,
             commands::open_in_player,
             commands::logs,
+            commands::set_torrent_limits,
+            commands::set_file_priority,
+            commands::trackers,
+            commands::add_trackers,
+            commands::remove_tracker,
+            commands::reannounce,
+            commands::move_storage,
+            commands::set_seed_limits,
+            commands::set_forced,
+            commands::set_torrent_meta,
+            commands::torrent_info,
+            commands::magnet_link,
+            commands::set_engine_options,
+            commands::set_categories,
+            commands::ban_peer,
+            commands::unban_peer,
         ])
         .setup(move |app| {
             // Tauri turns an error returned here into a panic with no word to the user

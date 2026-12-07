@@ -1,0 +1,799 @@
+//! End-to-end tests of the per-torrent controls: speed and peer limits, file priority,
+//! trackers, moving a download, seeding limits and queues, names, categories and tags,
+//! engine options and banned peers. Everything runs on loopback, like `seed.rs`; Intake's
+//! DHT, LSD and UPnP stay off (`test_config`).
+#![cfg(windows)]
+
+mod common;
+
+use std::{
+    num::NonZeroU32,
+    path::{Path, PathBuf},
+    str::FromStr,
+    sync::{Arc, atomic::Ordering},
+    time::{Duration, Instant},
+};
+
+use common::*;
+use librqbit::{
+    AddTorrent, AddTorrentOptions, CreateTorrentOptions, Id20, Session, SessionOptions,
+    create_torrent, limits::LimitsConfig, spawn_utils::BlockingSpawner,
+};
+use bolttorrent_core::{
+    AddRequest, Category, Config, Engine, EngineOptions, FilePriority, Kind, Link, PauseReason,
+    SeedState, Source,
+};
+use tokio::runtime::Handle;
+
+async fn start(cfg: &Config) -> Engine {
+    let engine = Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, true),
+        Handle::current(),
+    )
+    .unwrap();
+    wait_link(&engine).await;
+    wait_until("Intake is up", 15, || engine.snapshot().intake_link.is_up()).await;
+    engine
+}
+
+fn paused(source: Source, folder: PathBuf) -> AddRequest {
+    AddRequest {
+        start_paused: true,
+        ..intake(source, folder)
+    }
+}
+
+fn air_listen(engine: &Engine) -> std::net::SocketAddr {
+    match engine.snapshot().link.clone() {
+        Link::Up {
+            listen: Some(listen),
+            ..
+        } => listen,
+        other => panic!("Air is not listening: {other:?}"),
+    }
+}
+
+/// A client on 127.0.0.1 that downloads `torrent` slowly from `peer`.
+async fn slow_client(dir: &Path, torrent: &SingleTorrent, peer: std::net::SocketAddr) -> Arc<Session> {
+    let client = Session::new_with_opts(
+        dir.to_owned(),
+        SessionOptions {
+            ratelimits: LimitsConfig {
+                download_bps: NonZeroU32::new(32 * 1024),
+                ..Default::default()
+            },
+            ..local_peer_options()
+        },
+    )
+    .await
+    .unwrap();
+    client
+        .add_torrent(
+            AddTorrent::from_bytes(std::fs::read(&torrent.torrent_file).unwrap()),
+            Some(AddTorrentOptions {
+                initial_peers: Some(vec![peer]),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    client
+}
+
+/// A torrent's own limits apply at once (no restart), lift at once, and survive a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn torrent_limits_apply_at_once_and_are_kept() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let tor = make_single(tmp.path(), 3, &tracker).await;
+    let source = serve(&tor, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    let hash = engine
+        .add_request(paused(
+            Source::File(tor.torrent_file.clone()),
+            tmp.path().join("intake"),
+        ))
+        .await
+        .unwrap();
+    let err = engine
+        .set_torrent_limits(&hash, None, None, Some(0))
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("at least 1"), "{err:#}");
+    engine
+        .set_torrent_limits(&hash, Some(256), Some(64), Some(5))
+        .await
+        .unwrap();
+    let r = row(&engine, &hash);
+    assert_eq!(
+        (r.up_limit_kib, r.down_limit_kib, r.peer_limit),
+        (Some(256), Some(64), Some(5))
+    );
+    assert_eq!(engine.snapshot().settings.download_limit_kib, None);
+
+    engine.set_paused(&hash, false).await.unwrap();
+    wait_until("the download started", 20, || {
+        row(&engine, &hash).progress_bytes > 0
+    })
+    .await;
+    let start_bytes = row(&engine, &hash).progress_bytes;
+    let t0 = Instant::now();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let got = row(&engine, &hash).progress_bytes - start_bytes;
+    let secs = t0.elapsed().as_secs_f64();
+    let ceiling = (64.0 * 1024.0 * (secs + 1.0)) as u64 + 64 * 1024;
+    assert!(
+        got <= ceiling,
+        "{got} bytes in {secs:.1} s with a 64 KiB/s limit on the torrent (ceiling {ceiling})"
+    );
+    assert!(!row(&engine, &hash).finished);
+
+    engine
+        .set_torrent_limits(&hash, None, None, None)
+        .await
+        .unwrap();
+    wait_until("finished once the limit is lifted", 15, || {
+        row(&engine, &hash).finished
+    })
+    .await;
+
+    engine
+        .set_torrent_limits(&hash, Some(100), Some(0), Some(7))
+        .await
+        .unwrap();
+    engine.shutdown().await;
+    let engine = Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, true),
+        Handle::current(),
+    )
+    .unwrap();
+    let r = row(&engine, &hash);
+    assert_eq!(
+        (r.up_limit_kib, r.down_limit_kib, r.peer_limit),
+        (Some(100), None, Some(7)),
+        "0 means no limit, and the limits are kept in seeds.json"
+    );
+    engine.shutdown().await;
+    source.stop().await;
+}
+
+/// Skip leaves a file out, High marks it, both are kept across a restart; Air has no file
+/// priority. (The order of piece picking is tested in librqbit's piece tracker.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn file_priorities_are_kept_and_skip_leaves_a_file_out() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let release = make_release(tmp.path(), &tracker.url()).await;
+    let torrent = write_torrent(tmp.path(), &release);
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    let hash = engine
+        .add_request(paused(Source::File(torrent), tmp.path().join("dl")))
+        .await
+        .unwrap();
+    let index_of = |name: &str| {
+        engine
+            .files(&hash)
+            .unwrap()
+            .iter()
+            .find(|f| f.path.last().map(String::as_str) == Some(name))
+            .unwrap()
+            .index
+    };
+    let (a, b, notes) = (index_of("a.bin"), index_of("b.bin"), index_of("notes.txt"));
+    assert!(
+        engine
+            .files(&hash)
+            .unwrap()
+            .iter()
+            .all(|f| f.priority == FilePriority::Normal)
+    );
+
+    engine
+        .set_file_priority(&hash, vec![b], FilePriority::High)
+        .await
+        .unwrap();
+    engine
+        .set_file_priority(&hash, vec![notes], FilePriority::Skip)
+        .await
+        .unwrap();
+    let check = |engine: &Engine| {
+        let files = engine.files(&hash).unwrap();
+        let of = |i: usize| files.iter().find(|f| f.index == i).unwrap().clone();
+        assert_eq!(of(a).priority, FilePriority::Normal);
+        assert_eq!(of(b).priority, FilePriority::High);
+        assert_eq!(of(notes).priority, FilePriority::Skip);
+        assert!(!of(notes).included);
+        assert_eq!(row(engine, &hash).selected_bytes, 700_000 + 1_300_000);
+    };
+    check(&engine);
+    let err = engine
+        .set_file_priority(&hash, vec![a, b, notes], FilePriority::Skip)
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("At least one file"), "{err:#}");
+    assert!(
+        engine
+            .set_file_priority(&hash, vec![99], FilePriority::High)
+            .await
+            .is_err()
+    );
+    check(&engine);
+
+    engine.shutdown().await;
+    let engine = start(&cfg).await;
+    check(&engine);
+    engine
+        .set_file_priority(&hash, vec![notes], FilePriority::Normal)
+        .await
+        .unwrap();
+    assert!(engine.files(&hash).unwrap().iter().all(|f| f.included));
+
+    let air = make_single(tmp.path(), 4, &tracker).await;
+    engine.add(&air.torrent_file, tmp.path()).await.unwrap();
+    let err = engine
+        .set_file_priority(&air.hash, vec![0], FilePriority::High)
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("only for downloads"), "{err:#}");
+    engine.shutdown().await;
+}
+
+/// Trackers are listed with keys masked, added and removed live; "announce now" reaches
+/// the trackers before their interval; a private Air torrent keeps its only tracker.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn trackers_are_added_removed_and_announced_now() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let first = FakeTracker::start().await;
+    let second = FakeTracker::start().await;
+    for t in [&first, &second] {
+        t.interval_secs.store(600, Ordering::SeqCst);
+    }
+    let tor = make_single(tmp.path(), 1, &first).await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    engine.add(&tor.torrent_file, tmp.path()).await.unwrap();
+    let hash = tor.hash.clone();
+    wait_until("seeding", 20, || row(&engine, &hash).state == SeedState::Seeding).await;
+    wait_until("first announce", 10, || {
+        !first.announces_for(&hash).is_empty()
+    })
+    .await;
+    let list = engine.trackers(&hash).unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!((list[0].index, list[0].url.as_str(), list[0].tier), (0, first.url().as_str(), 0));
+
+    let keyed = format!("{}?uk=SECRET123", second.url());
+    engine
+        .add_trackers(&hash, vec![keyed.clone(), keyed.clone(), "  ".into()])
+        .await
+        .unwrap();
+    let list = engine.trackers(&hash).unwrap();
+    assert_eq!(list.len(), 2, "{list:?}");
+    assert_eq!(list[1].tier, 1);
+    assert!(
+        list[1].url.ends_with("?…") && !list[1].url.contains("SECRET123"),
+        "the personal key is masked: {list:?}"
+    );
+    wait_until("the added tracker is announced to", 10, || {
+        !second.announces_for(&hash).is_empty()
+    })
+    .await;
+    let err = engine
+        .add_trackers(&hash, vec!["ftp://tracker.invalid/announce".into()])
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("not a tracker address"), "{err:#}");
+
+    // The interval is ten minutes: only "announce now" makes another announce this soon.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let before = first.announces_for(&hash).len();
+    engine.reannounce(&hash).unwrap();
+    wait_until("announced again at once", 5, || {
+        first.announces_for(&hash).len() > before
+    })
+    .await;
+
+    engine.remove_tracker(&hash, 0).await.unwrap();
+    let list = engine.trackers(&hash).unwrap();
+    assert_eq!(list.len(), 1);
+    assert!(list[0].url.starts_with(&second.url()));
+    assert!(engine.remove_tracker(&hash, 5).await.is_err());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (first_count, second_count) = (
+        first.announces_for(&hash).len(),
+        second.announces_for(&hash).len(),
+    );
+    engine.reannounce(&hash).unwrap();
+    wait_until("the remaining tracker is announced to", 5, || {
+        second.announces_for(&hash).len() > second_count
+    })
+    .await;
+    assert_eq!(first.announces_for(&hash).len(), first_count, "removed");
+
+    let magnet = engine.magnet_link(&hash).unwrap();
+    assert!(magnet.starts_with(&format!("magnet:?xt=urn:btih:{hash}")), "{magnet}");
+    let parsed = librqbit::Magnet::parse(&magnet).unwrap();
+    assert_eq!(parsed.trackers, vec![keyed.clone()]);
+
+    // Kept across a restart.
+    engine.shutdown().await;
+    let engine = start(&cfg).await;
+    let list = engine.trackers(&hash).unwrap();
+    assert_eq!(list.len(), 1);
+    assert!(list[0].url.starts_with(&second.url()));
+
+    // A private Air torrent keeps its only tracker.
+    let private_file = tmp.path().join("private.bin");
+    std::fs::write(&private_file, noise(9, 100_000)).unwrap();
+    let created = create_torrent(
+        &private_file,
+        CreateTorrentOptions {
+            trackers: vec![first.url()],
+            private: true,
+            ..Default::default()
+        },
+        &BlockingSpawner::new(1),
+    )
+    .await
+    .unwrap();
+    let private_torrent = tmp.path().join("private.torrent");
+    std::fs::write(&private_torrent, created.as_bytes().unwrap()).unwrap();
+    engine.add(&private_torrent, tmp.path()).await.unwrap();
+    let private_hash = created.info_hash().as_string();
+    let err = engine.remove_tracker(&private_hash, 0).await.unwrap_err();
+    assert!(format!("{err:#}").contains("private"), "{err:#}");
+    assert!(engine.torrent_info(&private_hash).unwrap().private);
+    assert_eq!(engine.trackers(&private_hash).unwrap().len(), 1);
+    engine.shutdown().await;
+}
+
+/// A finished download moves to another folder and seeds from there with its saved pieces;
+/// Air is never moved, and a target holding Air's file is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn move_storage_moves_a_download_and_refuses_air() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let tor = make_single(tmp.path(), 2, &tracker).await;
+    let source = serve(&tor, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    let hash = engine
+        .add_request(intake(
+            Source::File(tor.torrent_file.clone()),
+            tmp.path().join("dl"),
+        ))
+        .await
+        .unwrap();
+    wait_until("downloaded", 30, || row(&engine, &hash).finished).await;
+    let name = tor.source_file.file_name().unwrap();
+    let old = tmp.path().join("dl").join(name);
+    assert!(old.is_file());
+
+    let moved_dir = tmp.path().join("moved");
+    engine.move_storage(&hash, moved_dir.clone()).await.unwrap();
+    let new = moved_dir.join(name);
+    assert!(!old.exists(), "the old file is gone");
+    assert_eq!(std::fs::read(&new).unwrap(), std::fs::read(&tor.source_file).unwrap());
+    assert_eq!(row(&engine, &hash).folder, moved_dir);
+    let bitv = cfg
+        .data_dir()
+        .join("session-intake")
+        .join(format!("{:?}.bitv", Id20::from_str(&hash).unwrap()));
+    assert!(bitv.is_file(), "the saved pieces are kept for the new folder");
+    wait_until("seeding from the new folder", 20, || {
+        let r = row(&engine, &hash);
+        r.state == SeedState::Seeding && r.finished
+    })
+    .await;
+    let err = engine
+        .move_storage(&hash, moved_dir.clone())
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("already in"), "{err:#}");
+
+    // Air is never moved.
+    let air_root = tmp.path().join("air");
+    std::fs::create_dir_all(&air_root).unwrap();
+    let air = make_single(&air_root, 5, &tracker).await;
+    let air_bytes = std::fs::read(&air.source_file).unwrap();
+    engine.add(&air.torrent_file, &air_root).await.unwrap();
+    let err = engine
+        .move_storage(&air.hash, tmp.path().join("elsewhere"))
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("Air"), "{err:#}");
+
+    // A download whose file has the name of Air's file cannot be moved onto it.
+    let other_dir = tmp.path().join("other");
+    std::fs::create_dir_all(&other_dir).unwrap();
+    let other_file = other_dir.join(air.source_file.file_name().unwrap());
+    std::fs::write(&other_file, noise(77, 300_000)).unwrap();
+    let created = create_torrent(
+        &other_file,
+        CreateTorrentOptions {
+            trackers: vec![tracker.url()],
+            ..Default::default()
+        },
+        &BlockingSpawner::new(1),
+    )
+    .await
+    .unwrap();
+    let other_torrent = tmp.path().join("other.torrent");
+    std::fs::write(&other_torrent, created.as_bytes().unwrap()).unwrap();
+    let other = engine
+        .add_request(paused(Source::File(other_torrent), tmp.path().join("dl2")))
+        .await
+        .unwrap();
+    let err = engine
+        .move_storage(&other, air_root.clone())
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("being seeded in Air"), "{err:#}");
+    assert_eq!(std::fs::read(&air.source_file).unwrap(), air_bytes);
+    assert_eq!(row(&engine, &other).folder, tmp.path().join("dl2"));
+
+    // With a folder for finished downloads, a download goes there when it completes.
+    let done = tmp.path().join("done");
+    engine
+        .set_engine_options(EngineOptions {
+            move_completed_to: Some(done.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let third = make_single(tmp.path(), 3, &tracker).await;
+    let third_source = serve(&third, &tracker).await;
+    let third_hash = engine
+        .add_request(intake(
+            Source::File(third.torrent_file.clone()),
+            tmp.path().join("dl3"),
+        ))
+        .await
+        .unwrap();
+    wait_until("moved when finished", 30, || {
+        let r = row(&engine, &third_hash);
+        r.folder == done && r.state == SeedState::Seeding
+    })
+    .await;
+    let name = third.source_file.file_name().unwrap();
+    assert_eq!(
+        std::fs::read(done.join(name)).unwrap(),
+        std::fs::read(&third.source_file).unwrap()
+    );
+    assert!(!tmp.path().join("dl3").join(name).exists());
+    engine.shutdown().await;
+    source.stop().await;
+    third_source.stop().await;
+}
+
+/// With one seeding place the second finished download waits; force start ignores the
+/// queue; seeding time is counted and a time limit stops seeding; a pause ends force start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn seeding_limits_take_turns_and_stop_on_time() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let one = make_single(tmp.path(), 1, &tracker).await;
+    let two = make_single(tmp.path(), 2, &tracker).await;
+    let source_one = serve(&one, &tracker).await;
+    let source_two = serve(&two, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    engine
+        .set_engine_options(EngineOptions {
+            max_active_seeds: Some(1),
+            default_seed_time_mins: Some(30),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut hashes = Vec::new();
+    for tor in [&one, &two] {
+        hashes.push(
+            engine
+                .add_request(intake(
+                    Source::File(tor.torrent_file.clone()),
+                    tmp.path().join("dl"),
+                ))
+                .await
+                .unwrap(),
+        );
+    }
+    let (h1, h2) = (hashes[0].clone(), hashes[1].clone());
+    assert_eq!(row(&engine, &h1).seed_time_limit_mins, Some(30));
+    wait_until("both downloaded", 30, || {
+        row(&engine, &h1).finished_unix.is_some() && row(&engine, &h2).finished_unix.is_some()
+    })
+    .await;
+    wait_until("the first seeds and the second waits its turn", 15, || {
+        row(&engine, &h1).state == SeedState::Seeding
+            && row(&engine, &h2).state == SeedState::Queued
+    })
+    .await;
+    assert_eq!(row(&engine, &h2).pause_reason, Some(PauseReason::Queue));
+
+    engine.set_forced(&h2, true).await.unwrap();
+    wait_until("force start ignores the seed queue", 15, || {
+        row(&engine, &h2).state == SeedState::Seeding && row(&engine, &h2).forced
+    })
+    .await;
+    assert_eq!(row(&engine, &h1).state, SeedState::Seeding, "a forced one takes no place");
+
+    wait_until("seeding time is counted", 10, || {
+        row(&engine, &h1).seeding_secs >= 2
+    })
+    .await;
+    engine.set_seed_limits(&h1, Some(2.0), Some(0)).await.unwrap();
+    wait_until("the time limit stops seeding", 10, || {
+        let r = row(&engine, &h1);
+        r.state == SeedState::Done && r.pause_reason == Some(PauseReason::Ratio)
+    })
+    .await;
+    assert_eq!(row(&engine, &h1).seed_time_limit_mins, Some(0));
+
+    engine.set_paused(&h2, true).await.unwrap();
+    assert!(!row(&engine, &h2).forced, "a pause ends force start");
+    let air = make_single(tmp.path(), 3, &tracker).await;
+    engine.add(&air.torrent_file, tmp.path()).await.unwrap();
+    assert!(engine.set_forced(&air.hash, true).await.is_err());
+    assert!(engine.set_seed_limits(&air.hash, None, Some(5)).await.is_err());
+    engine.shutdown().await;
+    source_one.stop().await;
+    source_two.stop().await;
+}
+
+/// The shown name, category and tags are kept; categories come from the engine; the
+/// torrent's own facts and magnet link; engine options and the blocklist are kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn names_categories_tags_and_engine_options_are_kept() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let tor = make_single(tmp.path(), 1, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    let hash = engine
+        .add_request(paused(
+            Source::File(tor.torrent_file.clone()),
+            tmp.path().join("dl"),
+        ))
+        .await
+        .unwrap();
+    let films = tmp.path().join("Films");
+    engine
+        .set_categories(vec![
+            Category {
+                name: " Films ".into(),
+                folder: Some(films.clone()),
+            },
+            Category {
+                name: "Music".into(),
+                folder: None,
+            },
+        ])
+        .await
+        .unwrap();
+    for bad in [
+        vec![
+            Category {
+                name: "A".into(),
+                folder: None,
+            },
+            Category {
+                name: "a".into(),
+                folder: None,
+            },
+        ],
+        vec![Category {
+            name: "Rel".into(),
+            folder: Some("relative\\folder".into()),
+        }],
+        vec![Category {
+            name: " ".into(),
+            folder: None,
+        }],
+    ] {
+        assert!(engine.set_categories(bad).await.is_err());
+    }
+    engine
+        .set_torrent_meta(
+            &hash,
+            Some("  My copy ".into()),
+            Some("Films".into()),
+            vec!["b".into(), " a ".into(), "b".into(), "".into()],
+        )
+        .await
+        .unwrap();
+    let err = engine
+        .set_torrent_meta(&hash, None, Some("Nope".into()), Vec::new())
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("no category"), "{err:#}");
+    let check = |engine: &Engine| {
+        let r = row(engine, &hash);
+        assert_eq!(r.name, "My copy");
+        assert_eq!(r.display_name.as_deref(), Some("My copy"));
+        assert_eq!(r.original_name, "payload-1.bin");
+        assert_eq!(r.category.as_deref(), Some("Films"));
+        assert_eq!(r.tags, ["b", "a"]);
+        let categories = &engine.snapshot().settings.categories;
+        assert_eq!(categories.len(), 2);
+        assert_eq!(categories[0].name, "Films");
+        assert_eq!(categories[0].folder.as_deref(), Some(films.as_path()));
+    };
+    check(&engine);
+    let on_disk: Vec<String> = std::fs::read_dir(tmp.path().join("dl"))
+        .map(|d| {
+            d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        on_disk.iter().all(|n| n == "payload-1.bin"),
+        "renaming touches no file: {on_disk:?}"
+    );
+
+    let info = engine.torrent_info(&hash).unwrap();
+    assert_eq!((info.piece_length, info.pieces), (64 * 1024, 13));
+    assert!(!info.private && info.comment.is_none() && info.created_by.is_none());
+    assert!(info.creation_unix.is_some_and(|t| t > 1_700_000_000));
+    let magnet = engine.magnet_link(&hash).unwrap();
+    let parsed = librqbit::Magnet::parse(&magnet).unwrap();
+    assert_eq!(parsed.as_id20().unwrap().as_string(), hash);
+    assert_eq!(parsed.trackers, vec![tracker.url()]);
+    assert!(magnet.contains("&dn=payload-1.bin"), "{magnet}");
+
+    // Engine options, the blocklist file included.
+    let blocklist = tmp.path().join("blocklist.txt");
+    std::fs::write(
+        &blocklist,
+        "# test\nsome:10.1.1.0-10.1.1.255\nother:192.0.2.1-192.0.2.9\n",
+    )
+    .unwrap();
+    for bad in [
+        EngineOptions {
+            intake_proxy: Some("http://127.0.0.1:1080".into()),
+            ..Default::default()
+        },
+        EngineOptions {
+            peer_limit_global: Some(0),
+            ..Default::default()
+        },
+        EngineOptions {
+            blocklist: Some(tmp.path().join("missing.txt").display().to_string()),
+            ..Default::default()
+        },
+        EngineOptions {
+            move_completed_to: Some("relative".into()),
+            ..Default::default()
+        },
+    ] {
+        assert!(engine.set_engine_options(bad).await.is_err());
+    }
+    assert_eq!(engine.snapshot().settings.blocklist, None, "a failed load is not kept");
+    let options = EngineOptions {
+        peer_limit_global: Some(50),
+        peer_limit_default: Some(40),
+        max_active_seeds: Some(2),
+        default_seed_time_mins: Some(10),
+        move_completed_to: Some(tmp.path().join("done")),
+        blocklist: Some(blocklist.display().to_string()),
+        intake_proxy: None,
+    };
+    engine.set_engine_options(options.clone()).await.unwrap();
+    let snap = engine.snapshot();
+    assert_eq!(snap.blocklist_count, 2);
+    assert_eq!(snap.settings.peer_limit_global, Some(50));
+    assert_eq!(snap.settings.move_completed_to, options.move_completed_to);
+    // The new session-wide peer cap restarted both sessions.
+    wait_link(&engine).await;
+    wait_until("Intake is up again", 15, || {
+        engine.snapshot().intake_link.is_up()
+    })
+    .await;
+    let second = make_single(tmp.path(), 2, &tracker).await;
+    let second_hash = engine
+        .add_request(paused(Source::File(second.torrent_file.clone()), tmp.path().join("dl")))
+        .await
+        .unwrap();
+    let r = row(&engine, &second_hash);
+    assert_eq!((r.peer_limit, r.seed_time_limit_mins), (Some(40), Some(10)));
+
+    engine.shutdown().await;
+    let engine = start(&cfg).await;
+    check(&engine);
+    let settings = engine.snapshot().settings.clone();
+    assert_eq!(
+        (
+            settings.peer_limit_global,
+            settings.peer_limit_default,
+            settings.max_active_seeds,
+            settings.default_seed_time_mins
+        ),
+        (Some(50), Some(40), Some(2), Some(10))
+    );
+    wait_until("the blocklist is loaded at start", 10, || {
+        engine.snapshot().blocklist_count == 2
+    })
+    .await;
+
+    // A category that is gone is taken off its torrents.
+    engine
+        .set_categories(vec![Category {
+            name: "Music".into(),
+            folder: None,
+        }])
+        .await
+        .unwrap();
+    assert_eq!(row(&engine, &hash).category, None);
+    engine
+        .set_torrent_meta(&hash, Some("payload-1.bin".into()), None, Vec::new())
+        .await
+        .unwrap();
+    let r = row(&engine, &hash);
+    assert_eq!((r.name.as_str(), r.display_name.as_deref()), ("payload-1.bin", None));
+    assert_eq!(r.kind, Kind::Intake);
+    engine.shutdown().await;
+}
+
+/// A banned address is disconnected and refused on the next attempt; unbanned, it comes in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_banned_peer_is_refused_and_unbanning_lets_it_in() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let tor = make_single(tmp.path(), 1, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    engine.add(&tor.torrent_file, tmp.path()).await.unwrap();
+    wait_until("seeding", 20, || row(&engine, &tor.hash).state == SeedState::Seeding).await;
+    let listen = air_listen(&engine);
+    let live = |engine: &Engine| {
+        engine
+            .peers(&tor.hash)
+            .unwrap()
+            .iter()
+            .any(|p| p.state == "live")
+    };
+
+    let first = slow_client(&tmp.path().join("c1"), &tor, listen).await;
+    wait_until("the client is connected", 20, || live(&engine)).await;
+
+    let err = engine.ban_peer("not an address").await.unwrap_err();
+    assert!(format!("{err:#}").contains("not an IP address"), "{err:#}");
+    engine.ban_peer("127.0.0.1:51413").await.unwrap();
+    assert_eq!(engine.snapshot().settings.banned, ["127.0.0.1"]);
+    wait_until("the banned peer is disconnected", 10, || !live(&engine)).await;
+
+    let blocked = engine.session_stats().blocked_incoming;
+    let second = slow_client(&tmp.path().join("c2"), &tor, listen).await;
+    wait_until("the next connection is refused", 15, || {
+        engine.session_stats().blocked_incoming > blocked
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!live(&engine), "no banned peer gets in");
+
+    // Kept across a restart, then lifted.
+    engine.shutdown().await;
+    let engine = start(&cfg).await;
+    assert_eq!(engine.snapshot().settings.banned, ["127.0.0.1"]);
+    engine.unban_peer("127.0.0.1").await.unwrap();
+    assert!(engine.snapshot().settings.banned.is_empty());
+    wait_until("seeding again", 20, || row(&engine, &tor.hash).state == SeedState::Seeding).await;
+    let listen = air_listen(&engine);
+    let third = slow_client(&tmp.path().join("c3"), &tor, listen).await;
+    wait_until("an unbanned peer connects", 20, || live(&engine)).await;
+    for client in [first, second, third] {
+        client.stop().await;
+    }
+    engine.shutdown().await;
+}

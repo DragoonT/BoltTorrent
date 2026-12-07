@@ -2,14 +2,15 @@
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use bolttorrent_core::{AddRequest, Source, SpeedMode};
+use bolttorrent_core::{AddRequest, EngineOptions, Source, SpeedMode};
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::{
     dto::{
-        self, AddDto, DayDto, EventDto, FileDto, HavesDto, HistoryDto, KindDto, PreviewDto,
-        SnapshotDto, SourceDto, WindowShareDto,
+        self, AddDto, CategoryDto, DayDto, EventDto, FileDto, FilePriorityDto, HavesDto,
+        HistoryDto, KindDto, PreviewDto, SnapshotDto, SourceDto, TorrentInfoDto, TrackerEntryDto,
+        WindowShareDto,
     },
     state::{AppSettings, AppState},
     sys,
@@ -101,6 +102,7 @@ pub fn files(state: St, hash: String) -> Res<Vec<FileDto>> {
             length: f.length,
             have_bytes: f.have_bytes,
             included: f.included,
+            priority: f.priority.into(),
         })
         .collect())
 }
@@ -558,4 +560,193 @@ pub async fn open_in_player(state: St<'_>, hash: String, file_index: Option<usiz
 #[tauri::command]
 pub fn logs(state: St) -> Vec<crate::logs::LogLine> {
     state.logging.buffer.all()
+}
+
+// ---- per-torrent controls --------------------------------------------------------------------
+
+fn text(s: Option<String>) -> Option<String> {
+    s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+#[tauri::command]
+pub async fn set_torrent_limits(
+    state: St<'_>,
+    hash: String,
+    up_kib: Option<u32>,
+    down_kib: Option<u32>,
+    peer_limit: Option<u32>,
+) -> Res<()> {
+    state
+        .engine
+        .set_torrent_limits(&hash, up_kib, down_kib, peer_limit)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_file_priority(
+    state: St<'_>,
+    hash: String,
+    indices: Vec<usize>,
+    priority: FilePriorityDto,
+) -> Res<()> {
+    state
+        .engine
+        .set_file_priority(&hash, indices, priority.into())
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn trackers(state: St, hash: String) -> Res<Vec<TrackerEntryDto>> {
+    Ok(state
+        .engine
+        .trackers(&hash)
+        .map_err(|e| format!("{e:#}"))?
+        .into_iter()
+        .map(Into::into)
+        .collect())
+}
+
+#[tauri::command]
+pub async fn add_trackers(state: St<'_>, hash: String, urls: Vec<String>) -> Res<()> {
+    state
+        .engine
+        .add_trackers(&hash, urls)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn remove_tracker(state: St<'_>, hash: String, index: usize) -> Res<()> {
+    state
+        .engine
+        .remove_tracker(&hash, index)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn reannounce(state: St, hash: String) -> Res<()> {
+    state.engine.reannounce(&hash).map_err(|e| format!("{e:#}"))
+}
+
+/// Returns when the files are moved; long moves report progress in the log.
+#[tauri::command]
+pub async fn move_storage(state: St<'_>, hash: String, folder: String) -> Res<()> {
+    state
+        .engine
+        .move_storage(&hash, PathBuf::from(folder.trim()))
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_seed_limits(
+    state: St<'_>,
+    hash: String,
+    ratio: Option<f32>,
+    seed_time_mins: Option<u32>,
+) -> Res<()> {
+    state
+        .engine
+        .set_seed_limits(&hash, ratio, seed_time_mins)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_forced(state: St<'_>, hash: String, forced: bool) -> Res<()> {
+    state
+        .engine
+        .set_forced(&hash, forced)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_torrent_meta(
+    state: St<'_>,
+    hash: String,
+    name: Option<String>,
+    category: Option<String>,
+    tags: Vec<String>,
+) -> Res<()> {
+    state
+        .engine
+        .set_torrent_meta(&hash, name, category, tags)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn torrent_info(state: St, hash: String) -> Res<TorrentInfoDto> {
+    state
+        .engine
+        .torrent_info(&hash)
+        .map(Into::into)
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub fn magnet_link(state: St, hash: String) -> Res<String> {
+    state
+        .engine
+        .magnet_link(&hash)
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn set_engine_options(
+    state: St<'_>,
+    peer_limit_global: Option<u32>,
+    peer_limit_default: Option<u32>,
+    max_active_seeds: Option<u32>,
+    default_seed_time_mins: Option<u32>,
+    move_completed_to: Option<String>,
+    blocklist: Option<String>,
+    intake_proxy: Option<String>,
+) -> Res<()> {
+    let opts = EngineOptions {
+        peer_limit_global,
+        peer_limit_default,
+        max_active_seeds,
+        default_seed_time_mins,
+        move_completed_to: text(move_completed_to).map(PathBuf::from),
+        blocklist: text(blocklist),
+        intake_proxy: text(intake_proxy),
+    };
+    state
+        .engine
+        .set_engine_options(opts)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_categories(state: St<'_>, categories: Vec<CategoryDto>) -> Res<()> {
+    state
+        .engine
+        .set_categories(categories.into_iter().map(Into::into).collect())
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn ban_peer(state: St<'_>, addr: String) -> Res<()> {
+    state
+        .engine
+        .ban_peer(&addr)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn unban_peer(state: St<'_>, ip: String) -> Res<()> {
+    state
+        .engine
+        .unban_peer(&ip)
+        .await
+        .map_err(|e| format!("{e:#}"))
 }

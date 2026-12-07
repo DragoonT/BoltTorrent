@@ -1186,6 +1186,9 @@ async fn explicit_session_restore_reuses_fastresume_without_auto_adding_torrents
         add(&old).await;
         old.stop().await;
     }
+    // Dropping the old session flushes its bitfield in the background; let that write land
+    // before the file is stamped, or it would change the time checked below.
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let bitfield = std::fs::read_dir(&persistence)
         .unwrap()
         .map(|e| e.unwrap().path())

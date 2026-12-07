@@ -87,11 +87,10 @@ use crate::{
     Error,
     chunk_tracker::{ChunkMarkingResult, ChunkTracker, HaveNeededSelected},
     file_ops::FileOps,
-    limits::Limits,
     peer_connection::{
         PeerConnection, PeerConnectionHandler, PeerConnectionOptions, WriterRequest,
     },
-    piece_tracker::{AcquireRequest, AcquireResult, PieceTracker},
+    piece_tracker::{AcquireRequest, AcquireResult, PieceTracker, file_priority_order},
     session::CheckedIncomingConnection,
     session_stats::SessionStats,
     stream_connect::ConnectionKind,
@@ -213,7 +212,13 @@ pub struct TorrentStateLive {
         tokio::sync::mpsc::UnboundedSender<WriterRequest>,
         ChunkInfo,
     )>,
-    ratelimits: Limits,
+}
+
+/// What a connected peer holds: a place under the torrent's cap and, when the session has
+/// one, under the session's.
+pub(crate) struct PeerPermit {
+    _torrent: OwnedSemaphorePermit,
+    _session: Option<OwnedSemaphorePermit>,
 }
 
 impl TorrentStateLive {
@@ -243,19 +248,10 @@ impl TorrentStateLive {
         let have_bytes = paused.chunk_tracker.get_hns().have_bytes;
         let lengths = *paused.chunk_tracker.get_lengths();
 
-        // TODO: make it configurable
-        let file_priorities = {
-            let mut pri = (0..paused.metadata.file_infos.len()).collect::<Vec<usize>>();
-            // sort by filename, cause many torrents have random sort order.
-            pri.sort_unstable_by_key(|id| {
-                paused
-                    .metadata
-                    .file_infos
-                    .get(*id)
-                    .map(|fi| fi.relative_filename.as_path())
-            });
-            pri
-        };
+        let file_priorities = file_priority_order(
+            &paused.metadata.file_infos,
+            &paused.shared.high_priority_files.read(),
+        );
 
         let (have_broadcast_tx, _) = tokio::sync::broadcast::channel(128);
 
@@ -263,7 +259,6 @@ impl TorrentStateLive {
             tokio::sync::mpsc::UnboundedSender<WriterRequest>,
             ChunkInfo,
         )>();
-        let ratelimits = Limits::new(paused.shared.options.ratelimits);
 
         let state = Arc::new(TorrentStateLive {
             shared: paused.shared.clone(),
@@ -286,9 +281,7 @@ impl TorrentStateLive {
                 ..Default::default()
             },
             lengths,
-            peer_semaphore: Arc::new(Semaphore::new(
-                paused.shared.options.peer_limit.unwrap_or(128),
-            )),
+            peer_semaphore: Arc::new(Semaphore::new(paused.shared.effective_peer_limit())),
             new_pieces_notify: Notify::new(),
             peer_queue_tx,
             finished_notify: Notify::new(),
@@ -302,7 +295,6 @@ impl TorrentStateLive {
                 .map(|_| RwLock::new(()))
                 .collect(),
             ratelimit_upload_tx,
-            ratelimits,
         });
 
         state.spawn(
@@ -373,9 +365,20 @@ impl TorrentStateLive {
     ) -> anyhow::Result<AddIncomingPeerResult> {
         use dashmap::mapref::entry::Entry;
         let (tx, rx) = unbounded_channel();
-        let permit = match self.peer_semaphore.clone().try_acquire_owned() {
-            Ok(permit) => permit,
-            Err(_) => {
+        let session_semaphore = self
+            .shared
+            .session
+            .upgrade()
+            .and_then(|s| s.peer_semaphore.clone());
+        let permit = match (
+            self.peer_semaphore.clone().try_acquire_owned(),
+            session_semaphore.map(|s| s.try_acquire_owned()).transpose(),
+        ) {
+            (Ok(torrent), Ok(session)) => PeerPermit {
+                _torrent: torrent,
+                _session: session,
+            },
+            _ => {
                 debug!("limit of live peers reached, dropping incoming peer");
                 self.peers.with_peer(checked_peer.addr, |p| {
                     atomic_inc(&p.stats.counters.incoming_connections);
@@ -452,7 +455,7 @@ impl TorrentStateLive {
                 _ = tx.closed() => {
                     continue;
                 }
-                res = self.ratelimits.prepare_for_upload(NonZeroU32::new(ci.size).unwrap()) => {
+                res = self.shared.ratelimits.prepare_for_upload(NonZeroU32::new(ci.size).unwrap()) => {
                     res?;
                 }
             };
@@ -477,7 +480,7 @@ impl TorrentStateLive {
         counters: Arc<AtomicPeerCounters>,
         tx: PeerTx,
         rx: PeerRx,
-        permit: OwnedSemaphorePermit,
+        permit: PeerPermit,
     ) -> crate::Result<()> {
         let handler = PeerHandler {
             addr: checked_peer.addr,
@@ -534,7 +537,7 @@ impl TorrentStateLive {
     async fn task_manage_outgoing_peer(
         self: Arc<Self>,
         addr: SocketAddr,
-        permit: OwnedSemaphorePermit,
+        permit: PeerPermit,
     ) -> crate::Result<()> {
         let state = self;
         let (rx, tx) = state.peers.mark_peer_connecting(addr)?;
@@ -634,7 +637,7 @@ impl TorrentStateLive {
                 continue;
             }
 
-            if session.blocklist.has(addr.ip()) {
+            if session.is_blocked(addr.ip()) {
                 session
                     .stats
                     .counters
@@ -658,7 +661,17 @@ impl TorrentStateLive {
                 continue;
             }
 
-            let permit = state.peer_semaphore.clone().acquire_owned().await?;
+            let session_semaphore = session.peer_semaphore.clone();
+            drop(session);
+            let torrent_permit = state.peer_semaphore.clone().acquire_owned().await?;
+            let session_permit = match session_semaphore {
+                Some(semaphore) => Some(semaphore.acquire_owned().await?),
+                None => None,
+            };
+            let permit = PeerPermit {
+                _torrent: torrent_permit,
+                _session: session_permit,
+            };
             state.spawn(
                 debug_span!(parent: state.shared.span.clone(), "manage_peer", peer = ?addr),
                 format!("[{}][addr={addr}]manage_peer", state.shared.id),
@@ -829,6 +842,56 @@ impl TorrentStateLive {
             self.reconnect_all_not_needed_peers();
         }
         Ok(())
+    }
+
+    /// Rebuilds the file order of piece picking from the torrent's high-priority files.
+    pub(crate) fn update_file_priorities(&self) {
+        let order = file_priority_order(
+            &self.metadata.file_infos,
+            &self.shared.high_priority_files.read(),
+        );
+        self.lock_write("update_file_priorities").file_priorities = order;
+    }
+
+    /// Moves the cap on connected peers from `old` to `new`. Room above the old cap is
+    /// free at once; when the cap goes down, the surplus places are taken as connections
+    /// close and kept, so no new connection is made until the peers fit the new cap.
+    pub(crate) fn resize_peer_limit(&self, old: usize, new: usize) {
+        if new > old {
+            self.peer_semaphore.add_permits(new - old);
+        } else if new < old {
+            let surplus = u32::try_from(old - new).unwrap_or(u32::MAX);
+            let semaphore = self.peer_semaphore.clone();
+            self.spawn(
+                debug_span!(parent: self.shared.span.clone(), "lower_peer_limit"),
+                format!("[{}]lower_peer_limit", self.shared.id),
+                async move {
+                    if let Ok(permits) = semaphore.acquire_many_owned(surplus).await {
+                        permits.forget();
+                    }
+                    Ok(())
+                },
+            );
+        }
+    }
+
+    /// Disconnects the peers whose address is now refused. The peer adder and the listener
+    /// do not let them back while the session refuses them.
+    pub(crate) fn disconnect_peers_where(&self, refused: impl Fn(IpAddr) -> bool) {
+        for mut pe in self.peers.states.iter_mut() {
+            if !refused(pe.key().ip()) {
+                continue;
+            }
+            let tx = match pe.value().get_state() {
+                PeerState::Live(l) => Some(l.tx.clone()),
+                PeerState::Connecting(tx) => Some(tx.clone()),
+                _ => None,
+            };
+            if let Some(tx) = tx {
+                pe.value_mut().set_not_needed(&self.peers);
+                let _ = tx.send(WriterRequest::Disconnect(Ok(())));
+            }
+        }
     }
 
     // If we have all selected pieces but not necessarily all pieces.
@@ -1730,6 +1793,7 @@ impl PeerHandler {
                 aframe!(self.wait_for_request_slot()).await;
 
                 self.state
+                    .shared
                     .ratelimits
                     .prepare_for_download(NonZeroU32::new(request.length).unwrap())
                     .await?;

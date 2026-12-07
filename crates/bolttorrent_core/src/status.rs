@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     adapter::AdapterInfo,
-    store::{EngineSettings, Kind, PauseReason},
+    store::{EngineSettings, FilePriority, Kind, PauseReason},
 };
 
 #[derive(Debug, Clone)]
@@ -155,7 +155,21 @@ pub struct SessionStats {
 #[derive(Debug, Default, Clone)]
 pub struct TorrentRow {
     pub info_hash: String,
+    /// `display_name` if set, else the torrent's own name.
     pub name: String,
+    /// The torrent's own name.
+    pub original_name: String,
+    pub display_name: Option<String>,
+    pub up_limit_kib: Option<u32>,
+    pub down_limit_kib: Option<u32>,
+    pub peer_limit: Option<u32>,
+    pub seed_time_limit_mins: Option<u32>,
+    /// Time spent seeding so far.
+    pub seeding_secs: u64,
+    /// Ignores the queues until paused.
+    pub forced: bool,
+    pub category: Option<String>,
+    pub tags: Vec<String>,
     pub state: SeedState,
     pub total_bytes: u64,
     /// Everything uploaded since the torrent was added (kept across restarts).
@@ -199,6 +213,8 @@ pub struct Snapshot {
     pub updated: SystemTime,
     /// One-line message about the last problem that is not tied to one torrent.
     pub notice: Option<String>,
+    /// IP ranges of the loaded blocklist (`settings.blocklist`); 0 when none is loaded.
+    pub blocklist_count: usize,
 }
 
 impl Snapshot {
@@ -218,6 +234,7 @@ impl Snapshot {
             events_rev: 0,
             updated: SystemTime::now(),
             notice: None,
+            blocklist_count: 0,
         }
     }
 }
@@ -281,6 +298,29 @@ pub struct FileRow {
     pub length: u64,
     pub have_bytes: u64,
     pub included: bool,
+    /// Skip when not included.
+    pub priority: FilePriority,
+}
+
+/// One tracker of a torrent, for the tracker list (`Engine::trackers`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackerListRow {
+    /// Position in the list; `Engine::remove_tracker` takes it.
+    pub index: usize,
+    /// The URL with its personal key masked.
+    pub url: String,
+    pub tier: u32,
+}
+
+/// What the .torrent file says about itself (`Engine::torrent_info`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TorrentInfo {
+    pub comment: Option<String>,
+    pub created_by: Option<String>,
+    pub creation_unix: Option<u64>,
+    pub piece_length: u32,
+    pub pieces: u32,
+    pub private: bool,
 }
 
 /// Removes everything after `?` in URLs inside `text` (trackers put a personal key there) and

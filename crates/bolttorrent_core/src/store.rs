@@ -30,7 +30,37 @@ pub enum SpeedMode {
     Quiet,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// A category a download can be filed under. With a folder, new downloads in it go there by
+/// default (the window passes that folder when adding).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Category {
+    pub name: String,
+    #[serde(default)]
+    pub folder: Option<PathBuf>,
+}
+
+/// A tracker of a torrent whose list was changed from the window. Trackers of one tier are
+/// alternatives of each other in the .torrent file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerEntry {
+    pub url: String,
+    #[serde(default)]
+    pub tier: u32,
+}
+
+/// How a file of a download is fetched.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FilePriority {
+    /// Not downloaded.
+    Skip,
+    #[default]
+    Normal,
+    /// Its pieces are fetched before the normal files' (a player's pieces still come first).
+    High,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EngineSettings {
     pub max_active_downloads: u32,
@@ -50,6 +80,23 @@ pub struct EngineSettings {
     pub intake_utp: bool,
     pub intake_lsd: bool,
     pub intake_upnp: bool,
+    /// Most peers connected at once in each session, all torrents together. None = no cap.
+    pub peer_limit_global: Option<u32>,
+    /// Peer limit given to each new torrent. None = the library's default (128).
+    pub peer_limit_default: Option<u32>,
+    /// Finished downloads seeding at once; the others wait their turn. None = all.
+    pub max_active_seeds: Option<u32>,
+    /// Seeding time limit given to each new download, minutes. None = no limit.
+    pub default_seed_time_mins: Option<u32>,
+    /// A finished download is moved here.
+    pub move_completed_to: Option<PathBuf>,
+    pub categories: Vec<Category>,
+    /// An http(s) URL or a local file with IP ranges to refuse, for both sessions.
+    pub blocklist: Option<String>,
+    /// Peer addresses refused by both sessions, as typed IPs.
+    pub banned: Vec<String>,
+    /// socks5:// or socks5h:// proxy for Intake's peer and tracker connections. Never Air.
+    pub intake_proxy: Option<String>,
 }
 
 impl Default for EngineSettings {
@@ -66,6 +113,15 @@ impl Default for EngineSettings {
             intake_utp: false,
             intake_lsd: true,
             intake_upnp: true,
+            peer_limit_global: None,
+            peer_limit_default: None,
+            max_active_seeds: None,
+            default_seed_time_mins: None,
+            move_completed_to: None,
+            categories: Vec::new(),
+            blocklist: None,
+            banned: Vec::new(),
+            intake_proxy: None,
         }
     }
 }
@@ -77,7 +133,7 @@ pub struct DayTotals {
     pub down: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Seed {
     /// Lower-case hex info hash.
     pub info_hash: String,
@@ -108,12 +164,47 @@ pub struct Seed {
     pub pause_reason: Option<PauseReason>,
     #[serde(default)]
     pub magnet: Option<String>,
+    /// This torrent's own upload limit, KiB/s; the global limits apply on top.
+    #[serde(default)]
+    pub up_limit_kib: Option<u32>,
+    #[serde(default)]
+    pub down_limit_kib: Option<u32>,
+    /// Most peers connected at once. None = the library's default.
+    #[serde(default)]
+    pub peer_limit: Option<u32>,
+    /// Files fetched before the others (Intake).
+    #[serde(default)]
+    pub high_files: Vec<usize>,
+    /// The tracker list as changed from the window. None = the .torrent file's.
+    #[serde(default)]
+    pub trackers: Option<Vec<TrackerEntry>>,
+    /// Stop seeding after this long (Intake); whichever of this and the ratio comes first.
+    #[serde(default)]
+    pub seed_time_limit_mins: Option<u32>,
+    /// Time spent seeding so far.
+    #[serde(default)]
+    pub seeding_secs: u64,
+    /// Ignores the download and seed queues until paused.
+    #[serde(default)]
+    pub forced: bool,
+    /// The name shown in the list instead of the torrent's own. Files are not renamed.
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 impl Seed {
     pub(crate) fn set_pause_reason(&mut self, reason: Option<PauseReason>) {
         self.pause_reason = reason;
         self.paused = reason.is_some();
+    }
+
+    /// The name shown in the list and the journal.
+    pub fn shown_name(&self) -> &str {
+        self.display_name.as_deref().unwrap_or(&self.name)
     }
 }
 
@@ -221,15 +312,80 @@ mod tests {
             first_copy_unix: None,
             pause_reason: None,
             magnet: None,
+            up_limit_kib: Some(64),
+            peer_limit: Some(20),
+            high_files: vec![1],
+            trackers: Some(vec![TrackerEntry {
+                url: "http://t/announce".into(),
+                tier: 2,
+            }]),
+            seed_time_limit_mins: Some(90),
+            seeding_secs: 33,
+            forced: true,
+            display_name: Some("Shown".into()),
+            category: Some("Films".into()),
+            tags: vec!["a".into()],
+            ..Default::default()
         };
         s.seeds.push(seed);
+        s.settings.categories.push(Category {
+            name: "Films".into(),
+            folder: Some("D:\\Films".into()),
+        });
+        s.settings.banned.push("10.0.0.1".into());
         s.save().unwrap();
         let s2 = Store::load(path).unwrap();
         assert_eq!(s2.seeds.len(), 1);
-        assert_eq!(s2.seeds[0].uploaded_total, 5);
-        assert_eq!(s2.seeds[0].kind, Kind::Intake);
-        assert_eq!(s2.seeds[0].only_files, Some(vec![1]));
-        assert_eq!(s2.seeds[0].ratio_limit, Some(0.5));
+        let got = &s2.seeds[0];
+        assert_eq!(got.uploaded_total, 5);
+        assert_eq!(got.kind, Kind::Intake);
+        assert_eq!(got.only_files, Some(vec![1]));
+        assert_eq!(got.ratio_limit, Some(0.5));
+        assert_eq!((got.up_limit_kib, got.down_limit_kib), (Some(64), None));
+        assert_eq!(got.peer_limit, Some(20));
+        assert_eq!(got.high_files, vec![1]);
+        assert_eq!(got.trackers.as_ref().unwrap()[0].tier, 2);
+        assert_eq!((got.seed_time_limit_mins, got.seeding_secs), (Some(90), 33));
+        assert!(got.forced);
+        assert_eq!(got.shown_name(), "Shown");
+        assert_eq!(got.category.as_deref(), Some("Films"));
+        assert_eq!(got.tags, ["a"]);
+        assert_eq!(s2.settings.categories, s.settings.categories);
+        assert_eq!(s2.settings.banned, ["10.0.0.1"]);
+    }
+
+    /// A seeds.json written before per-torrent controls existed loads with every new field at
+    /// its default.
+    #[test]
+    fn older_store_loads_without_the_new_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seeds.json");
+        std::fs::write(
+            &path,
+            r#"{"seeds":[{"info_hash":"abcd","name":"Release","total_bytes":10,"folder":"Rel",
+               "torrent_file":"x.torrent","added_unix":1,"uploaded_total":5,"paused":false,
+               "kind":"intake","only_files":[0],"queue_pos":3,"ratio_limit":2.0}],
+               "settings":{"max_active_downloads":4,"default_ratio_limit":1.5,"upload_limit_kib":null,
+               "intake_dht":false}}"#,
+        )
+        .unwrap();
+        let s = Store::load(path).unwrap();
+        let seed = &s.seeds[0];
+        assert_eq!(seed.kind, Kind::Intake);
+        assert_eq!(seed.queue_pos, 3);
+        assert_eq!((seed.up_limit_kib, seed.down_limit_kib, seed.peer_limit), (None, None, None));
+        assert!(seed.high_files.is_empty() && seed.trackers.is_none());
+        assert_eq!((seed.seed_time_limit_mins, seed.seeding_secs), (None, 0));
+        assert!(!seed.forced);
+        assert_eq!(seed.shown_name(), "Release");
+        assert!(seed.category.is_none() && seed.tags.is_empty());
+        assert_eq!(s.settings.max_active_downloads, 4);
+        assert!(!s.settings.intake_dht);
+        assert_eq!(s.settings.max_active_seeds, None);
+        assert_eq!(s.settings.peer_limit_global, None);
+        assert!(s.settings.categories.is_empty() && s.settings.banned.is_empty());
+        assert_eq!(s.settings.blocklist, None);
+        assert_eq!(s.settings.intake_proxy, None);
     }
 
     #[test]

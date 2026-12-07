@@ -2,7 +2,7 @@ use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
     io::Read,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     path::{Component, Path, PathBuf},
     sync::{
         Arc,
@@ -41,7 +41,7 @@ use crate::{
     type_aliases::{BoxAsyncReadVectored, BoxAsyncWrite, PeerStream},
 };
 use anyhow::{Context, bail};
-use arc_swap::ArcSwapOption;
+use arc_swap::{ArcSwap, ArcSwapOption};
 use bencode::bencode_serialize_to_writer;
 use buffers::{ByteBuf, ByteBufOwned};
 use bytes::Bytes;
@@ -142,8 +142,13 @@ pub struct Session {
     // Limits and throttling
     pub(crate) concurrent_initialize_semaphore: Arc<tokio::sync::Semaphore>,
     pub ratelimits: Limits,
+    /// Places for connected peers across all torrents of the session, if capped.
+    pub(crate) peer_semaphore: Option<Arc<tokio::sync::Semaphore>>,
 
-    pub blocklist: IpRanges,
+    /// Replaced at run time with `set_blocklist`.
+    blocklist: ArcSwap<IpRanges>,
+    /// Single addresses refused next to the blocklist, replaced with `set_banned`.
+    banned: RwLock<HashSet<IpAddr>>,
     pub allowlist: Option<IpRanges>,
 
     // Monitoring / tracing / logging
@@ -309,6 +314,10 @@ pub struct AddTorrentOptions {
 
     // Custom trackers
     pub trackers: Option<Vec<String>>,
+
+    /// With `trackers` set: announce only to those, not to the ones in the .torrent file.
+    #[serde(default)]
+    pub replace_trackers: bool,
 }
 
 pub struct ListOnlyResponse {
@@ -489,6 +498,10 @@ pub struct SessionOptions {
     /// Default peer limit per torrent.
     pub peer_limit: Option<usize>,
 
+    /// Most peers connected at once across all torrents of the session. None = no cap
+    /// beyond each torrent's own.
+    pub max_connected_peers: Option<usize>,
+
     #[cfg(feature = "disable-upload")]
     pub disable_upload: bool,
 
@@ -534,6 +547,7 @@ impl Default for SessionOptions {
             allowlist_url: None,
             trackers: HashSet::new(),
             peer_limit: None,
+            max_connected_peers: None,
             #[cfg(feature = "disable-upload")]
             disable_upload: false,
             disable_local_service_discovery: false,
@@ -908,11 +922,15 @@ impl Session {
                 trackers: opts.trackers,
                 disable_trackers: opts.disable_trackers,
                 peer_limit: opts.peer_limit,
+                peer_semaphore: opts
+                    .max_connected_peers
+                    .map(|n| Arc::new(tokio::sync::Semaphore::new(n))),
                 client_name_and_version,
 
                 #[cfg(feature = "disable-upload")]
                 _disable_upload: opts.disable_upload,
-                blocklist,
+                blocklist: ArcSwap::from_pointee(blocklist),
+                banned: RwLock::new(HashSet::new()),
                 allowlist,
                 lsd,
             });
@@ -1019,7 +1037,7 @@ impl Session {
             .unwrap_or_else(|| Duration::from_secs(10));
 
         let incoming_ip = addr.ip();
-        if self.blocklist.has(incoming_ip) {
+        if self.is_blocked(incoming_ip) {
             self.stats
                 .counters
                 .blocked_incoming
@@ -1259,6 +1277,9 @@ impl Session {
                         })
                         .collect::<Vec<_>>();
                     if let Some(custom_trackers) = opts.trackers.clone() {
+                        if opts.replace_trackers {
+                            trackers.clear();
+                        }
                         trackers.extend(custom_trackers);
                     }
 
@@ -1342,6 +1363,7 @@ impl Session {
         } = add_res;
 
         let start = !opts.paused && !opts.list_only;
+        let reannounce = Arc::new(Notify::new());
         let make_peer_rx = |discovery, peers| {
             self.make_peer_rx(
                 info_hash,
@@ -1350,6 +1372,7 @@ impl Session {
                 opts.force_tracker_interval,
                 peers,
                 discovery,
+                reannounce.clone(),
             )
         };
 
@@ -1477,7 +1500,11 @@ impl Session {
                 id,
                 span,
                 info_hash,
-                trackers: trackers.into_iter().collect(),
+                trackers: RwLock::new(trackers.into_iter().collect()),
+                ratelimits: Limits::new(opts.ratelimits),
+                peer_limit: AtomicUsize::new(opts.peer_limit.or(self.peer_limit).unwrap_or(0)),
+                reannounce,
+                high_priority_files: RwLock::new(Vec::new()),
                 spawner: self.spawner.clone(),
                 peer_id: self.peer_id,
                 storage_factory,
@@ -1489,13 +1516,11 @@ impl Session {
                     peer_max_request_window: peer_opts.max_request_window,
                     allow_overwrite: opts.overwrite,
                     output_folder,
-                    ratelimits: opts.ratelimits,
                     initial_peers: if metadata.info.info().private {
                         Vec::new()
                     } else {
                         opts.initial_peers.unwrap_or_default()
                     },
-                    peer_limit: opts.peer_limit.or(self.peer_limit),
                     #[cfg(feature = "disable-upload")]
                     _disable_upload: self._disable_upload,
                 },
@@ -1567,6 +1592,22 @@ impl Session {
     }
 
     pub async fn delete(&self, id: TorrentIdOrHash, delete_files: bool) -> anyhow::Result<()> {
+        self.remove_torrent(id, delete_files, false).await
+    }
+
+    /// Takes the torrent out of the session like `delete` without its files, but keeps its
+    /// fastresume data: added again (also with another output folder holding the same
+    /// files), it starts from the saved pieces instead of a full check.
+    pub async fn forget_keep_fastresume(&self, id: TorrentIdOrHash) -> anyhow::Result<()> {
+        self.remove_torrent(id, false, true).await
+    }
+
+    async fn remove_torrent(
+        &self,
+        id: TorrentIdOrHash,
+        delete_files: bool,
+        keep_fastresume: bool,
+    ) -> anyhow::Result<()> {
         let id = match id {
             TorrentIdOrHash::Id(id) => id,
             TorrentIdOrHash::Hash(h) => self
@@ -1620,7 +1661,12 @@ impl Session {
             });
 
         if let Some(p) = self.persistence.as_ref() {
-            if let Err(e) = p.delete(id).await {
+            let result = if keep_fastresume {
+                p.forget(id).await
+            } else {
+                p.delete(id).await
+            };
+            if let Err(e) = result {
                 error!(
                     ?id,
                     "error deleting torrent from persistence database: {e:#}"
@@ -1660,17 +1706,20 @@ impl Session {
         announce: bool,
     ) -> Option<PeerStream> {
         let is_private = t.with_metadata(|m| m.info.info().private).unwrap_or(false);
+        let trackers = t.shared().trackers.read().iter().cloned().collect();
         self.make_peer_rx(
             t.info_hash(),
-            t.shared().trackers.iter().cloned().collect(),
+            trackers,
             announce,
             t.shared().options.force_tracker_interval,
             t.shared().options.initial_peers.clone(),
             PeerDiscovery::for_torrent(is_private),
+            t.shared().reannounce.clone(),
         )
     }
 
     // Get a peer stream from both DHT and trackers.
+    #[allow(clippy::too_many_arguments)]
     fn make_peer_rx(
         self: &Arc<Self>,
         info_hash: Id20,
@@ -1679,6 +1728,7 @@ impl Session {
         force_tracker_interval: Option<Duration>,
         initial_peers: Vec<SocketAddr>,
         discovery: PeerDiscovery,
+        reannounce: Arc<Notify>,
     ) -> Option<PeerStream> {
         let public = discovery == PeerDiscovery::Public;
         let dht_rx = if public {
@@ -1721,6 +1771,7 @@ impl Session {
             self.announce_port().unwrap_or(4240),
             self.tracker_net.clone(),
             self.udp_tracker_client.clone(),
+            Some(reannounce),
         );
 
         let initial_peers_rx = if !public || initial_peers.is_empty() {
@@ -1766,6 +1817,55 @@ impl Session {
         handle.update_only_files(only_files)?;
         self.try_update_persistence_metadata(handle).await;
         Ok(())
+    }
+
+    /// Replaces the trackers of a torrent. A live torrent pauses and resumes (no check of
+    /// the files) so that it announces to the new list right away.
+    pub async fn update_trackers(
+        self: &Arc<Self>,
+        handle: &ManagedTorrentHandle,
+        trackers: impl IntoIterator<Item = url::Url>,
+    ) -> anyhow::Result<()> {
+        *handle.shared.trackers.write() = trackers.into_iter().collect();
+        if handle.live().is_some() {
+            self.pause(handle).await?;
+            self.unpause(handle).await?;
+        } else {
+            self.try_update_persistence_metadata(handle).await;
+        }
+        Ok(())
+    }
+
+    /// Whether connections to and from this address are refused: it is in the blocklist or
+    /// banned.
+    pub fn is_blocked(&self, ip: IpAddr) -> bool {
+        self.blocklist.load().has(ip) || self.banned.read().contains(&ip)
+    }
+
+    /// Ranges in the blocklist.
+    pub fn blocklist_len(&self) -> usize {
+        self.blocklist.load().len()
+    }
+
+    /// Replaces the blocklist at run time and disconnects the peers it refuses.
+    pub fn set_blocklist(&self, list: Arc<IpRanges>) {
+        self.blocklist.store(list);
+        self.disconnect_blocked_peers();
+    }
+
+    /// Replaces the banned addresses at run time and disconnects those peers.
+    pub fn set_banned(&self, ips: impl IntoIterator<Item = IpAddr>) {
+        *self.banned.write() = ips.into_iter().collect();
+        self.disconnect_blocked_peers();
+    }
+
+    fn disconnect_blocked_peers(&self) {
+        let torrents: Vec<_> = self.db.read().torrents.values().cloned().collect();
+        for torrent in torrents {
+            if let Some(live) = torrent.live() {
+                live.disconnect_peers_where(|ip| self.is_blocked(ip));
+            }
+        }
     }
 
     pub async fn clear_fastresume(&self, hash: Id20) -> anyhow::Result<()> {

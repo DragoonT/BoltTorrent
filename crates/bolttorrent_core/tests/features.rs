@@ -385,7 +385,7 @@ async fn download_limit_is_applied_and_lifted() {
     .unwrap();
     wait_link(&engine).await;
     engine.set_limits(Some(512), Some(64)).await.unwrap();
-    let settings = engine.snapshot().settings;
+    let settings = engine.snapshot().settings.clone();
     assert_eq!(
         (settings.upload_limit_kib, settings.download_limit_kib),
         (Some(512), Some(64))

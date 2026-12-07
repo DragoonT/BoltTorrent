@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::Context;
@@ -17,6 +17,27 @@ pub(crate) struct Observation {
     pub checking: bool,
     pub finished: Option<bool>,
     pub errored: bool,
+    /// When the torrent was last seen seeding, to add the time since to `seeding_secs`.
+    pub seeding_mark: Option<Instant>,
+    /// Milliseconds of seeding not yet counted as a whole second.
+    pub seeding_carry_ms: u64,
+}
+
+impl Observation {
+    /// Adds the time seeding since the last look to the seed's total.
+    pub fn count_seeding(&mut self, seed: &mut Seed, seeding: bool, now: Instant) {
+        if !seeding {
+            self.seeding_mark = None;
+            return;
+        }
+        if let Some(mark) = self.seeding_mark {
+            let ms = self.seeding_carry_ms
+                + u64::try_from(now.saturating_duration_since(mark).as_millis()).unwrap_or(0);
+            seed.seeding_secs = seed.seeding_secs.saturating_add(ms / 1000);
+            self.seeding_carry_ms = ms % 1000;
+        }
+        self.seeding_mark = Some(now);
+    }
 }
 
 #[derive(Default)]
@@ -93,7 +114,7 @@ impl Telemetry {
             kind,
             scope,
             info_hash: seed.map(|s| s.info_hash.clone()),
-            name: seed.map(|s| s.name.clone()),
+            name: seed.map(|s| s.shown_name().to_owned()),
             text: sanitize(text),
         });
         self.events.truncate(300);
@@ -134,7 +155,7 @@ impl Telemetry {
                 .pending
                 .entry(seed.info_hash.clone())
                 .or_insert_with(|| PendingTraffic {
-                    name: seed.name.clone(),
+                    name: seed.shown_name().to_owned(),
                     ..Default::default()
                 });
             pending.up = pending.up.saturating_add(up);
