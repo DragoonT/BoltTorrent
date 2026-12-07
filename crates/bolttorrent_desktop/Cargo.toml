@@ -21,6 +21,7 @@ anyhow.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
 serde_json.workspace = true
+regex.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 async-channel = "2"
 futures-timer = "3"
