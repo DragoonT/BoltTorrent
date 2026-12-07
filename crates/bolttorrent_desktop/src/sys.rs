@@ -1,0 +1,347 @@
+//! Windows calls the window needs around GPUI: an invisible window for checks (`--offscreen`),
+//! a picture of it (`--shot`), rounded corners, the Windows build (for Mica), one instance per
+//! data folder, a console for messages and a box for fatal errors. Taken from the classic
+//! window (crates/bolttorrent/src/sys.rs).
+
+#[cfg(windows)]
+mod imp {
+    use std::{
+        path::Path,
+        sync::{
+            OnceLock,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
+
+    use anyhow::{Context as _, bail};
+    use windows_sys::Win32::{
+        Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, RECT},
+        Graphics::{
+            Dwm::{
+                DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+                DwmGetWindowAttribute, DwmSetWindowAttribute,
+            },
+            Gdi::{
+                BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
+                DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
+            },
+        },
+        Storage::Xps::PrintWindow,
+        System::{
+            Console::{ATTACH_PARENT_PROCESS, AttachConsole},
+            Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW},
+            Threading::CreateMutexW,
+        },
+        UI::{
+            HiDpi::GetDpiForWindow,
+            WindowsAndMessaging::{
+                EnumWindows, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+                GetWindowThreadProcessId, HWND_BOTTOM, LWA_ALPHA, MB_ICONERROR, MB_OK, MessageBoxW,
+                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetLayeredWindowAttributes, SetWindowLongPtrW,
+                SetWindowPos, ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                WS_EX_TRANSPARENT,
+            },
+        },
+    };
+
+    /// Where `--offscreen` parks the window: far outside every screen.
+    const PARK: i32 = -32000;
+    /// PW_RENDERFULLCONTENT: also captures windows drawn by the GPU (DirectComposition).
+    const PW_RENDERFULLCONTENT: u32 = 2;
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// The main window of this process: GPUI gives no handle, so it is found by process and
+    /// title (set at creation).
+    unsafe fn is_own_window(hwnd: HWND) -> bool {
+        unsafe {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid != std::process::id() {
+                return false;
+            }
+            let mut title = [0u16; 128];
+            let n = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
+            String::from_utf16_lossy(&title[..n.max(0) as usize]).contains("BoltTorrent")
+        }
+    }
+
+    unsafe extern "system" fn find_each(hwnd: HWND, found: LPARAM) -> i32 {
+        unsafe {
+            if is_own_window(hwnd) {
+                *(found as *mut HWND) = hwnd;
+                return 0;
+            }
+            1
+        }
+    }
+
+    fn own_window() -> Option<HWND> {
+        let mut found: HWND = std::ptr::null_mut();
+        unsafe {
+            EnumWindows(Some(find_each), &mut found as *mut HWND as LPARAM);
+        }
+        (!found.is_null()).then_some(found)
+    }
+
+    /// Runs `f` on our window from a background thread, polling until it exists.
+    fn when_window_exists(tries: u32, every: Duration, f: impl Fn(HWND) + Send + 'static) {
+        std::thread::spawn(move || {
+            for _ in 0..tries {
+                if let Some(hwnd) = own_window() {
+                    f(hwnd);
+                    return;
+                }
+                std::thread::sleep(every);
+            }
+        });
+    }
+
+    static OFFSCREEN_SIZE: OnceLock<(f32, f32)> = OnceLock::new();
+    static OFFSCREEN_DONE: AtomicBool = AtomicBool::new(false);
+
+    /// For `--offscreen`: the window is created hidden by GPUI; this makes it invisible and
+    /// untouchable *before* it is shown (fully transparent, click-through, no taskbar button,
+    /// never activated, parked off every screen), sizes it (`size` is logical px: a hidden
+    /// window gets Windows' default size instead of the one asked for), then shows it without
+    /// activating it so that it renders and can be photographed.
+    pub fn show_own_window_invisibly(size: (f32, f32)) {
+        let _ = OFFSCREEN_SIZE.set(size);
+        when_window_exists(7500, Duration::from_millis(2), |hwnd| unsafe {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let wanted =
+                (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) as isize;
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | wanted);
+            SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
+            let (w, h) = *OFFSCREEN_SIZE.get().unwrap_or(&(1200., 820.));
+            let dpi = GetDpiForWindow(hwnd).max(96) as f32;
+            SetWindowPos(
+                hwnd,
+                HWND_BOTTOM,
+                PARK,
+                PARK,
+                (w * dpi / 96.).round() as i32,
+                (h * dpi / 96.).round() as i32,
+                SWP_NOACTIVATE,
+            );
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            OFFSCREEN_DONE.store(true, Ordering::SeqCst);
+        });
+    }
+
+    /// Whether `--offscreen` has hidden the window yet.
+    pub fn offscreen_ready() -> bool {
+        OFFSCREEN_DONE.load(Ordering::SeqCst)
+    }
+
+    /// Asks Windows 11 for the 8 px rounded corners of top-level windows once the window
+    /// exists (a window with a client-drawn title bar does not always get them).
+    pub fn round_own_window_corners() {
+        when_window_exists(500, Duration::from_millis(20), |hwnd| unsafe {
+            let pref: i32 = DWMWCP_ROUND;
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&pref as *const i32).cast(),
+                std::mem::size_of::<i32>() as u32,
+            );
+        });
+    }
+
+    /// Photographs our window into a PNG with PrintWindow, which works for hidden, parked and
+    /// GPU-drawn windows without touching the screen. Returns the picture's size in pixels.
+    pub fn capture_own_window(out: &Path) -> anyhow::Result<(u32, u32)> {
+        let Some(hwnd) = own_window() else {
+            bail!("the window was not found");
+        };
+        let mut r: RECT = unsafe { std::mem::zeroed() };
+        unsafe { GetWindowRect(hwnd, &mut r) };
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        if w <= 0 || h <= 0 {
+            bail!("the window has no size");
+        }
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        let ok = unsafe {
+            let screen = GetDC(std::ptr::null_mut());
+            let mem = CreateCompatibleDC(screen);
+            let mut info: BITMAPINFO = std::mem::zeroed();
+            info.bmiHeader = BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                // Negative: rows top to bottom.
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..std::mem::zeroed()
+            };
+            let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+            let dib = CreateDIBSection(
+                mem,
+                &info,
+                DIB_RGB_COLORS,
+                &mut bits,
+                std::ptr::null_mut(),
+                0,
+            );
+            let ok = if dib.is_null() || bits.is_null() {
+                false
+            } else {
+                let old = SelectObject(mem, dib);
+                let ok = PrintWindow(hwnd, mem, PW_RENDERFULLCONTENT) != 0;
+                std::ptr::copy_nonoverlapping(bits as *const u8, pixels.as_mut_ptr(), pixels.len());
+                SelectObject(mem, old);
+                DeleteObject(dib);
+                ok
+            };
+            DeleteDC(mem);
+            ReleaseDC(std::ptr::null_mut(), screen);
+            ok
+        };
+        if !ok {
+            bail!("PrintWindow failed");
+        }
+        // The window rectangle includes the invisible resize borders (left, right, bottom);
+        // DWM's frame bounds are the window as it looks. Keep only those.
+        let mut frame: RECT = unsafe { std::mem::zeroed() };
+        let got = unsafe {
+            DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                (&mut frame as *mut RECT).cast(),
+                std::mem::size_of::<RECT>() as u32,
+            )
+        };
+        let (x0, y0, x1, y1) = if got == 0
+            && frame.left >= r.left
+            && frame.top >= r.top
+            && frame.right <= r.right
+            && frame.bottom <= r.bottom
+            && frame.right > frame.left
+            && frame.bottom > frame.top
+        {
+            (
+                frame.left - r.left,
+                frame.top - r.top,
+                frame.right - r.left,
+                frame.bottom - r.top,
+            )
+        } else {
+            (0, 0, w, h)
+        };
+        // BGRA → RGB, cropped.
+        let mut rgb = Vec::with_capacity(((x1 - x0) * (y1 - y0) * 3) as usize);
+        for y in y0..y1 {
+            let row = &pixels[(y * w * 4) as usize..((y + 1) * w * 4) as usize];
+            for p in row.as_chunks::<4>().0[x0 as usize..x1 as usize].iter() {
+                rgb.extend_from_slice(&[p[2], p[1], p[0]]);
+            }
+        }
+        let (cw, ch) = ((x1 - x0) as u32, (y1 - y0) as u32);
+        if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir)?;
+        }
+        let file = std::fs::File::create(out)
+            .with_context(|| format!("could not write {}", out.display()))?;
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), cw, ch);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header()?;
+        writer.write_image_data(&rgb)?;
+        writer.finish()?;
+        Ok((cw, ch))
+    }
+
+    /// Windows build number, e.g. 26100; 0 when it cannot be read.
+    pub fn windows_build() -> u32 {
+        let (k, v) = (
+            wide("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
+            wide("CurrentBuildNumber"),
+        );
+        let mut buf = [0u16; 32];
+        let mut len = std::mem::size_of_val(&buf) as u32;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                k.as_ptr(),
+                v.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        if status != 0 {
+            return 0;
+        }
+        let n = (len as usize / 2).min(buf.len());
+        String::from_utf16_lossy(&buf[..n])
+            .trim_end_matches('\0')
+            .trim()
+            .parse()
+            .unwrap_or(0)
+    }
+
+    pub fn fatal(text: &str) {
+        let (t, c) = (wide(text), wide("BoltTorrent"));
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                t.as_ptr(),
+                c.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+
+    /// Lets `println!` reach the terminal this program was started from (release builds have
+    /// no console of their own).
+    pub fn attach_console() {
+        unsafe {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+
+    /// Returns false when another instance with the same key already runs.
+    pub fn single_instance(key: &str) -> bool {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in key.bytes() {
+            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+        }
+        let name = wide(&format!("Local\\bolttorrent-gpui-{h:016x}"));
+        unsafe {
+            // The handle stays open until the process ends: that is the lock.
+            let _handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            GetLastError() != ERROR_ALREADY_EXISTS
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use std::path::Path;
+
+    pub fn fatal(text: &str) {
+        eprintln!("{text}");
+    }
+    pub fn attach_console() {}
+    pub fn show_own_window_invisibly(_size: (f32, f32)) {}
+    pub fn offscreen_ready() -> bool {
+        true
+    }
+    pub fn round_own_window_corners() {}
+    pub fn capture_own_window(_out: &Path) -> anyhow::Result<(u32, u32)> {
+        anyhow::bail!("screenshots need Windows")
+    }
+    pub fn windows_build() -> u32 {
+        0
+    }
+    pub fn single_instance(_key: &str) -> bool {
+        true
+    }
+}
+
+pub use imp::*;

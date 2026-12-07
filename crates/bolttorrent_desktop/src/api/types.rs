@@ -1,0 +1,721 @@
+//! The data the window gets from the engine: ui/src/app/api/types.ts in Rust. Field names are the
+//! TS ones (which follow the engine's serde names); numbers take the engine's own types (bytes,
+//! speeds and unix times u64, counts u32, ports u16, fractions and ratios f32).
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum Kind {
+    #[default]
+    Air,
+    Intake,
+}
+
+impl Kind {
+    pub fn other(self) -> Kind {
+        match self {
+            Kind::Air => Kind::Intake,
+            Kind::Intake => Kind::Air,
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Kind> {
+        match s {
+            "air" => Some(Kind::Air),
+            "intake" => Some(Kind::Intake),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PauseReason {
+    Manual,
+    Queue,
+    Ratio,
+}
+
+/// `StateName` of types.ts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StateName {
+    WaitingAdapter,
+    /// Intake only: its session on the regular network is not running yet.
+    WaitingNetwork,
+    Checking,
+    Seeding,
+    Downloading,
+    Queued,
+    Paused,
+    Done,
+    Error,
+}
+
+/// What the biggest file of a torrent is, for the library tiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentHint {
+    Video,
+    Audio,
+    Image,
+    Archive,
+    Disk,
+    Book,
+    App,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tracker {
+    /// Host only: the full URL carries a personal key.
+    pub host: String,
+    pub seeders: Option<u32>,
+    pub leechers: Option<u32>,
+    pub last_ok_secs: Option<u64>,
+    pub next_announce_secs: Option<u64>,
+    pub error: Option<String>,
+    pub contacted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Peer {
+    /// Share of the pieces the peer has, 0..1.
+    pub progress: Option<f32>,
+    pub up_bps: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Torrent {
+    pub info_hash: String,
+    pub name: String,
+    pub kind: Kind,
+    pub state: StateName,
+    /// 0..1 while state is `Checking`.
+    pub check_fraction: Option<f32>,
+    pub total_bytes: u64,
+    /// Bytes of the chosen files (all of them for air).
+    pub selected_bytes: u64,
+    pub progress_bytes: u64,
+    pub uploaded_bytes: u64,
+    pub downloaded_bytes: u64,
+    pub up_bps: u64,
+    pub down_bps: u64,
+    pub eta_secs: Option<u64>,
+    pub seeders: Option<u32>,
+    pub leechers: Option<u32>,
+    pub peers_connected: u32,
+    pub peers: Vec<Peer>,
+    pub folder: String,
+    pub error: Option<String>,
+    pub trackers: Vec<Tracker>,
+    pub added_unix: u64,
+    pub finished: bool,
+    pub finished_unix: Option<u64>,
+    /// Place in the download queue, for unfinished intake torrents.
+    pub queue_pos: Option<u32>,
+    pub ratio_limit: Option<f32>,
+    pub pause_reason: Option<PauseReason>,
+    pub first_copy_unix: Option<u64>,
+    pub content: ContentHint,
+    /// Per-torrent caps, KiB/s and peers; None = only the global ones.
+    pub up_limit_kib: Option<u32>,
+    pub down_limit_kib: Option<u32>,
+    pub peer_limit: Option<u32>,
+    /// Stop seeding after this many minutes (Intake), whichever comes first with the ratio limit.
+    pub seed_time_limit_mins: Option<u32>,
+    pub seeding_secs: u64,
+    /// Ignores the download and seed queues until paused.
+    pub forced: bool,
+    pub category: Option<String>,
+    pub tags: Vec<String>,
+    /// The name the owner gave it in the list; `name` already shows it.
+    pub display_name: Option<String>,
+    pub original_name: String,
+    /// BEP 16: hand out one rare piece at a time while seeding.
+    pub super_seeding: bool,
+    /// HTTP web seeds (url-list) in the .torrent.
+    pub web_seeds: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Priority {
+    Skip,
+    Normal,
+    High,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TorrentInfo {
+    pub comment: Option<String>,
+    pub created_by: Option<String>,
+    pub creation_unix: Option<u64>,
+    pub piece_length: u64,
+    pub pieces: u32,
+    pub private: bool,
+}
+
+/// A tracker of a torrent; a personal key in the URL is masked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrackerRow {
+    pub index: u32,
+    pub url: String,
+    pub tier: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Category {
+    pub name: String,
+    pub folder: Option<String>,
+}
+
+/// Air's adapter.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Link {
+    Starting {
+        reason: String,
+    },
+    Waiting {
+        reason: String,
+    },
+    Up {
+        adapter: String,
+        address: String,
+        listen_port: Option<u16>,
+    },
+}
+
+impl Link {
+    pub fn is_up(&self) -> bool {
+        matches!(self, Link::Up { .. })
+    }
+}
+
+/// Intake's session runs on the regular network, apart from the adapter.
+#[derive(Clone, Debug, PartialEq)]
+pub enum IntakeLink {
+    Starting { reason: String },
+    Error { reason: String },
+    Up { listen_port: Option<u16> },
+}
+
+impl IntakeLink {
+    pub fn is_up(&self) -> bool {
+        matches!(self, IntakeLink::Up { .. })
+    }
+}
+
+/// What set_network takes; Air accepts only dht and utp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkSettings {
+    pub dht: bool,
+    pub utp: bool,
+    pub lsd: bool,
+    pub upnp: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeedMode {
+    Full,
+    Quiet,
+}
+
+/// prefer: encrypted first, plain if refused; require: encrypted only; allow: plain first; off: never.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Encryption {
+    Prefer,
+    Require,
+    Allow,
+    Off,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EngineSettings {
+    pub max_active_downloads: u32,
+    pub default_ratio_limit: Option<f32>,
+    pub speed_mode: SpeedMode,
+    /// The upload cap of the quiet mode, bytes per second.
+    pub quiet_upload_bps: u64,
+    /// Caps of the full mode, KiB/s; None = no cap. The download cap always applies.
+    pub upload_limit_kib: Option<u32>,
+    pub download_limit_kib: Option<u32>,
+    /// Air's DHT and uTP, both through the adapter.
+    pub dht: bool,
+    pub utp: bool,
+    /// Intake's network features, on the regular network.
+    pub intake_dht: bool,
+    pub intake_utp: bool,
+    pub intake_lsd: bool,
+    pub intake_upnp: bool,
+    pub peer_limit_global: Option<u32>,
+    pub peer_limit_default: Option<u32>,
+    pub max_active_seeds: Option<u32>,
+    pub default_seed_time_mins: Option<u32>,
+    /// Finished Intake downloads move here.
+    pub move_completed_to: Option<String>,
+    pub categories: Vec<Category>,
+    /// An http(s) URL or a file of IP ranges; None = none.
+    pub blocklist: Option<String>,
+    pub blocklist_count: u64,
+    pub banned: Vec<String>,
+    /// socks5:// or socks5h:// for Intake only.
+    pub intake_proxy: Option<String>,
+    /// Peer protocol encryption (MSE/PE) per tab.
+    pub air_encryption: Encryption,
+    pub intake_encryption: Encryption,
+    /// Ports kept across restarts (config.toml can fix them instead).
+    pub air_port: Option<u16>,
+    pub intake_port: Option<u16>,
+    /// None = follow Windows routing.
+    pub intake_adapter: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AirReach {
+    pub incoming: u64,
+    /// The adapter's IPv4 is a private one (10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16).
+    pub private_address: bool,
+    pub up_since_unix: Option<u64>,
+}
+
+/// A network adapter Intake can be bound to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AdapterInfo {
+    pub name: String,
+    pub description: String,
+    pub ipv4: Option<String>,
+    pub up: bool,
+    /// Windows sends 0.0.0.0/0 through it.
+    pub default_route: bool,
+    /// Air's adapter or a tunnel (TUN, WireGuard, Tailscale…).
+    pub vpn: bool,
+}
+
+/// Everything set_engine_options takes; all fields are sent every time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EngineOptions {
+    pub peer_limit_global: Option<u32>,
+    pub peer_limit_default: Option<u32>,
+    pub max_active_seeds: Option<u32>,
+    pub default_seed_time_mins: Option<u32>,
+    pub move_completed_to: Option<String>,
+    pub blocklist: Option<String>,
+    pub intake_proxy: Option<String>,
+}
+
+/// Bytes moved during one second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sample {
+    pub at_unix: u64,
+    pub up: u64,
+    pub down: u64,
+    pub disk: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snapshot {
+    /// Air's adapter.
+    pub link: Link,
+    pub intake_link: IntakeLink,
+    /// Whether peers can reach Air: incoming connections since its session came up.
+    pub air_reach: AirReach,
+    pub torrents: Vec<Torrent>,
+    pub up_bps: u64,
+    pub down_bps: u64,
+    pub notice: Option<String>,
+    pub settings: EngineSettings,
+    pub sample: Option<Sample>,
+    pub events_rev: u64,
+}
+
+/// One value per second, oldest first; the last one is at `end_unix`.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct History {
+    pub end_unix: u64,
+    pub up: Vec<u64>,
+    pub down: Vec<u64>,
+    pub disk: Vec<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowShare {
+    pub info_hash: String,
+    pub name: String,
+    pub up: u64,
+    pub down: u64,
+    pub peers_max: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventKind {
+    AdapterLost,
+    AdapterBack,
+    PortFallback,
+    TrackerError,
+    CheckDone,
+    DownloadDone,
+    FirstCopy,
+    RatioReached,
+    Added,
+    Removed,
+    TorrentError,
+    /// A tab's session could not start; it retries by itself.
+    SessionError,
+}
+
+impl EventKind {
+    pub fn is_adapter(self) -> bool {
+        matches!(self, EventKind::AdapterLost | EventKind::AdapterBack)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EngineEvent {
+    pub at_unix: u64,
+    pub kind: EventKind,
+    pub info_hash: Option<String>,
+    pub name: Option<String>,
+    pub text: String,
+    /// The tab an event belongs to; None for old entries and for events about the whole app.
+    pub scope: Option<Kind>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DayTotal {
+    /// YYYY-MM-DD, local date.
+    pub date: String,
+    pub up: u64,
+    pub down: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileRow {
+    pub index: u32,
+    pub path: Vec<String>,
+    pub length: u64,
+    pub have_bytes: u64,
+    pub included: bool,
+    pub priority: Priority,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Haves {
+    /// One bit per piece, most significant bit first.
+    pub bits: Vec<u8>,
+    pub pieces: u32,
+}
+
+impl Haves {
+    pub fn has(&self, piece: u32) -> bool {
+        self.bits
+            .get(piece as usize / 8)
+            .is_some_and(|b| b & (0x80 >> (piece % 8)) != 0)
+    }
+}
+
+/// A .torrent on disk, a magnet link or an http(s) link to a .torrent (fetched through the adapter).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Source {
+    File(String),
+    Magnet(String),
+    Url(String),
+}
+
+impl Source {
+    /// The path or link itself.
+    pub fn key(&self) -> &str {
+        match self {
+            Source::File(s) | Source::Magnet(s) | Source::Url(s) => s,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PreviewFile {
+    pub index: u32,
+    pub path: Vec<String>,
+    pub length: u64,
+}
+
+/// The result of checking a folder against a torrent before seeding it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AirCheck {
+    pub folder: String,
+    pub files_total: u32,
+    pub files_found: u32,
+    pub missing: Vec<String>,
+    pub wrong_size: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preview {
+    pub info_hash: String,
+    pub name: String,
+    pub total_bytes: u64,
+    pub private: bool,
+    pub tracker_hosts: Vec<String>,
+    pub files: Vec<PreviewFile>,
+    /// Set when this torrent is already in one of the lists.
+    pub already: Option<Kind>,
+    pub air: Option<AirCheck>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AddRequest {
+    pub source: Source,
+    pub kind: Kind,
+    pub folder: String,
+    pub only_files: Option<Vec<u32>>,
+    pub start_paused: bool,
+    pub ratio_limit: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AfterDone {
+    Nothing,
+    Sleep,
+    Shutdown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ThemePref {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+impl ThemePref {
+    pub fn parse(s: &str) -> Option<ThemePref> {
+        match s {
+            "system" | "auto" => Some(ThemePref::System),
+            "dark" => Some(ThemePref::Dark),
+            "light" => Some(ThemePref::Light),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThemePref::System => "system",
+            ThemePref::Dark => "dark",
+            ThemePref::Light => "light",
+        }
+    }
+}
+
+/// Settings of the window itself, kept by the app next to the engine's data.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppSettings {
+    pub theme: ThemePref,
+    pub after_done: AfterDone,
+    pub download_dir: String,
+    /// Adapter name from config.toml, read-only here.
+    pub interface: String,
+    pub config_path: String,
+    pub data_dir: String,
+    /// Add every .torrent that appears in this folder to Intake.
+    pub watch_enabled: bool,
+    pub watch_dir: String,
+    /// The local HTTP API on 127.0.0.1, like rqbit's.
+    pub api_enabled: bool,
+    pub api_port: u16,
+    /// error | warn | info | debug | trace
+    pub log_level: String,
+    /// The close button hides the window to the tray.
+    pub tray: bool,
+    pub start_minimized: bool,
+    pub start_with_windows: bool,
+    pub notify_done: bool,
+    /// Runs when a download finishes: %N name, %F folder, %H info hash.
+    pub run_on_done: Option<String>,
+    pub watch_dirs: Vec<String>,
+    pub schedule: Schedule,
+    pub rss_refresh_mins: u32,
+    /// A notification when Air stops because its adapter is gone.
+    pub notify_adapter: bool,
+}
+
+/// Alternative speed limits inside a time window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Schedule {
+    pub enabled: bool,
+    /// "HH:MM"
+    pub from: String,
+    pub to: String,
+    /// 0 = Sunday
+    pub days: Vec<u8>,
+    pub up_kib: Option<u32>,
+    pub down_kib: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RssFeed {
+    pub id: String,
+    pub url: String,
+    pub name: String,
+    pub enabled: bool,
+    pub last_unix: Option<u64>,
+    pub error: Option<String>,
+    pub items: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RssItem {
+    pub id: String,
+    pub feed_id: String,
+    pub title: String,
+    pub link: String,
+    pub size: Option<u64>,
+    pub pub_unix: Option<u64>,
+    pub downloaded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RssRule {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    /// Empty = every feed.
+    pub feeds: Vec<String>,
+    /// Words that must all appear, or /regex/.
+    pub must_contain: String,
+    pub must_not_contain: String,
+    pub category: Option<String>,
+    pub folder: Option<String>,
+    pub paused: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Indexer {
+    pub name: String,
+    /// A Torznab API endpoint (Jackett, Prowlarr).
+    pub url: String,
+    pub api_key: String,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SearchResult {
+    pub title: String,
+    pub size: Option<u64>,
+    pub seeders: Option<u32>,
+    pub leechers: Option<u32>,
+    /// magnet: or an http(s) link to a .torrent
+    pub link: String,
+    pub indexer: String,
+    pub pub_unix: Option<u64>,
+    pub info_url: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct IndexerError {
+    pub indexer: String,
+    pub error: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SearchResponse {
+    pub results: Vec<SearchResult>,
+    pub errors: Vec<IndexerError>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Associations {
+    pub torrent: bool,
+    pub magnet: bool,
+}
+
+/// One connected (or known) peer of a torrent, as rqbit counts it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeerDetail {
+    pub addr: String,
+    pub client: Option<String>,
+    pub conn_kind: Option<String>,
+    /// live | connecting | queued | dead | not_needed
+    pub state: String,
+    pub progress: Option<f32>,
+    pub downloaded_bytes: u64,
+    pub uploaded_bytes: u64,
+    pub down_bps: u64,
+    pub up_bps: u64,
+    /// The connection is RC4-encrypted (MSE).
+    pub encrypted: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct ConnStat {
+    pub attempts: u64,
+    pub successes: u64,
+    pub errors: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DhtStats {
+    pub nodes: u32,
+    pub outstanding_requests: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionStats {
+    pub uptime_secs: u64,
+    pub downloaded_bytes: u64,
+    pub uploaded_bytes: u64,
+    pub peers_live: u32,
+    pub peers_connecting: u32,
+    pub peers_queued: u32,
+    pub peers_seen: u32,
+    pub peers_dead: u32,
+    pub peers_not_needed: u32,
+    pub tcp: ConnStat,
+    pub utp: ConnStat,
+    pub blocked_incoming: u64,
+    pub blocked_outgoing: u64,
+    pub dht: Option<DhtStats>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CreateRequest {
+    pub path: String,
+    pub name: Option<String>,
+    pub trackers: Vec<String>,
+    pub private: bool,
+    pub piece_length: Option<u64>,
+    pub comment: Option<String>,
+    pub output: String,
+    pub seed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Created {
+    pub info_hash: String,
+    pub name: String,
+    pub total_bytes: u64,
+    pub piece_length: u64,
+    pub pieces: u32,
+    pub file: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogLevel {
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
+impl LogLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LogLevel::Error => "ERROR",
+            LogLevel::Warn => "WARN",
+            LogLevel::Info => "INFO",
+            LogLevel::Debug => "DEBUG",
+            LogLevel::Trace => "TRACE",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LogLine {
+    pub at_ms: u64,
+    pub level: LogLevel,
+    pub target: String,
+    pub text: String,
+}

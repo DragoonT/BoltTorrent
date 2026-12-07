@@ -1,0 +1,252 @@
+//! Command line. The window is meant to be started by double click, so every option is
+//! optional; most exist for checks: `--demo` with the React demo's address options as flags
+//! (`--mode intake --open details --pick arch --tab 5`), and `--shot` for pictures.
+
+use std::{ffi::OsString, path::PathBuf};
+
+use crate::{
+    api::{Kind, ThemePref, demo::Scenario},
+    i18n::Lang,
+    model::{SettingsSection, StartOptions, ViewMode},
+};
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Args {
+    /// Made-up data instead of the engine.
+    pub demo: bool,
+    /// The window parked off screen: no focus, no taskbar button (automatic checks).
+    pub offscreen: bool,
+    pub config: Option<PathBuf>,
+    /// What to show at start (`--mode`, `--open`, `--pick`, …).
+    pub start: StartOptions,
+    /// This run only; Settings saves the choice.
+    pub theme: Option<ThemePref>,
+    pub lang: Option<Lang>,
+    pub scenario: Scenario,
+    /// `--reach none`: nobody has reached Air.
+    pub reach_none: bool,
+    /// Photograph the window into this PNG and exit.
+    pub shot: Option<PathBuf>,
+    pub shot_delay_ms: u64,
+    /// Logical size of the window, "1200x820".
+    pub size: Option<(f32, f32)>,
+    pub help: bool,
+}
+
+pub const HELP: &str = "bolttorrent-gpui: BoltTorrent's window on GPUI (the port of the React window)
+
+  --demo                     open the window on made-up data (the engine is not touched)
+  --offscreen                keep the window off screen, without focus or taskbar button
+  --config <file>            use a custom config.toml (default: %APPDATA%\\bolttorrent\\config.toml)
+  --shot <file.png>          photograph the window into a PNG and exit (use with --offscreen)
+  --shot-delay-ms <n>        wait this long before the picture (default 1500)
+  --size <W>x<H>             window size in logical pixels (default 1200x820)
+  --theme system|dark|light  the theme for this run
+  --lang en|ru               the language for this run
+
+  What to show at start (the demo address options of the React window):
+  --mode air|intake          the tab
+  --open <what>              details | gate | settings | logs | rss | search | create |
+                             addpeers | remove
+  --pick <text>              the torrent whose name contains this text
+  --tab <1-5>                the details tab: overview, files, peers, trackers, options
+  --view rows|table          the list view
+  --section <name>           the Settings section (general, speed, network, access, …)
+  --brush <a>-<b>            pick the graph from a to b minutes ago
+  --q <text>                 the search window's query
+  --src none                 the add dialog starts without a file
+  --bulk <n>                 pick n rows
+  --scenario normal|lost|empty|starting   the demo engine's situation
+  --reach none               nobody has reached Air yet
+  --help                     show this help
+";
+
+pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
+    let mut out = Args {
+        shot_delay_ms: 1500,
+        ..Args::default()
+    };
+    let mut it = args.into_iter().skip(1);
+    while let Some(a) = it.next() {
+        let key = a.to_string_lossy().into_owned();
+        let mut value = |what: &str| {
+            it.next()
+                .map(|v| v.to_string_lossy().into_owned())
+                .ok_or_else(|| format!("{key} requires {what}"))
+        };
+        let bad = |key: &str, ok: &str| format!("{key} accepts {ok}");
+        match key.as_str() {
+            "--demo" => out.demo = true,
+            "--offscreen" => out.offscreen = true,
+            "--help" | "-h" | "/?" => out.help = true,
+            "--config" => out.config = Some(PathBuf::from(value("a file path")?)),
+            "--shot" => out.shot = Some(PathBuf::from(value("a .png path")?)),
+            "--shot-delay-ms" => {
+                out.shot_delay_ms = value("milliseconds")?
+                    .parse()
+                    .map_err(|_| bad(&key, "a whole number of milliseconds"))?
+            }
+            "--size" => {
+                let v = value("<width>x<height>")?;
+                let (w, h) = v
+                    .split_once(['x', 'X'])
+                    .and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)))
+                    .filter(|&(w, h)| w >= 320. && h >= 240.)
+                    .ok_or_else(|| bad(&key, "<width>x<height>, e.g. 1200x820"))?;
+                out.size = Some((w, h));
+            }
+            "--theme" => {
+                out.theme = Some(
+                    ThemePref::parse(&value("system, dark, or light")?)
+                        .ok_or_else(|| bad(&key, "system, dark, or light"))?,
+                )
+            }
+            "--lang" => {
+                out.lang =
+                    Some(Lang::parse(&value("en or ru")?).ok_or_else(|| bad(&key, "en or ru"))?)
+            }
+            "--scenario" => {
+                out.scenario = Scenario::parse(&value("a scenario")?)
+                    .ok_or_else(|| bad(&key, "normal, lost, empty, or starting"))?
+            }
+            "--reach" => {
+                let v = value("none")?;
+                out.reach_none = match v.as_str() {
+                    "none" => true,
+                    "some" => false,
+                    _ => return Err(bad(&key, "none or some")),
+                };
+            }
+            "--mode" => {
+                out.start.mode = Some(
+                    Kind::parse(&value("air or intake")?)
+                        .ok_or_else(|| bad(&key, "air or intake"))?,
+                )
+            }
+            "--open" => {
+                const OPEN: [&str; 10] = [
+                    "details", "gate", "settings", "logs", "rss", "search", "create", "player",
+                    "addpeers", "remove",
+                ];
+                let v = value("what to open")?;
+                if !OPEN.contains(&v.as_str()) {
+                    return Err(bad(&key, &OPEN.join(", ")));
+                }
+                out.start.open = Some(v);
+            }
+            "--pick" => out.start.pick = Some(value("a part of a name")?),
+            "--tab" => {
+                let n: usize = value("1 to 5")?.parse().map_err(|_| bad(&key, "1 to 5"))?;
+                if !(1..=5).contains(&n) {
+                    return Err(bad(&key, "1 to 5"));
+                }
+                out.start.tab = Some(n);
+            }
+            "--view" => {
+                out.start.view = Some(match value("rows or table")?.as_str() {
+                    "rows" => ViewMode::Rows,
+                    "table" => ViewMode::Table,
+                    _ => return Err(bad(&key, "rows or table")),
+                })
+            }
+            "--section" => {
+                let v = value("a Settings section")?;
+                out.start.section = Some(SettingsSection::parse(&v).ok_or_else(|| {
+                    let all: Vec<&str> = SettingsSection::ALL.iter().map(|s| s.key()).collect();
+                    bad(&key, &all.join(", "))
+                })?);
+            }
+            "--brush" => {
+                let v = value("<a>-<b>")?;
+                let ab = v
+                    .split_once('-')
+                    .and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))
+                    .ok_or_else(|| bad(&key, "<a>-<b> in minutes ago, e.g. 10-6"))?;
+                out.start.brush = Some(ab);
+            }
+            "--q" => out.start.q = Some(value("a query")?),
+            "--src" => {
+                let v = value("none")?;
+                if v != "none" {
+                    return Err(bad(&key, "none"));
+                }
+                out.start.src_none = true;
+            }
+            "--bulk" => {
+                out.start.bulk = value("a number")?
+                    .parse()
+                    .map_err(|_| bad(&key, "a number"))?
+            }
+            other => return Err(format!("Unknown option: {other}")),
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(args: &[&str]) -> Result<Args, String> {
+        parse(
+            std::iter::once("bolttorrent-gpui")
+                .chain(args.iter().copied())
+                .map(Into::into),
+        )
+    }
+
+    #[test]
+    fn parses_the_demo_address_as_flags() {
+        let a = p(&[
+            "--demo",
+            "--offscreen",
+            "--shot",
+            "x.png",
+            "--mode",
+            "intake",
+            "--open",
+            "details",
+            "--pick",
+            "arch",
+            "--tab",
+            "5",
+            "--lang",
+            "ru",
+            "--theme",
+            "light",
+            "--size",
+            "1200x820",
+            "--brush",
+            "12-7",
+            "--scenario",
+            "lost",
+            "--reach",
+            "none",
+        ])
+        .unwrap();
+        assert!(a.demo && a.offscreen && a.reach_none);
+        assert_eq!(a.shot, Some(PathBuf::from("x.png")));
+        assert_eq!(a.shot_delay_ms, 1500);
+        assert_eq!(a.start.mode, Some(Kind::Intake));
+        assert_eq!(a.start.open.as_deref(), Some("details"));
+        assert_eq!(a.start.tab, Some(5));
+        assert_eq!(a.start.brush, Some((12, 7)));
+        assert_eq!(a.lang, Some(Lang::Ru));
+        assert_eq!(a.theme, Some(ThemePref::Light));
+        assert_eq!(a.size, Some((1200., 820.)));
+        assert_eq!(a.scenario, Scenario::Lost);
+    }
+
+    #[test]
+    fn rejects_what_it_does_not_know() {
+        assert!(p(&["--nope"]).is_err());
+        assert!(p(&["--tab", "9"]).is_err());
+        assert!(p(&["--mode"]).is_err());
+        assert!(p(&["--size", "big"]).is_err());
+        assert!(p(&["--open", "player"]).is_ok());
+        assert_eq!(
+            p(&["--section", "network"]).unwrap().start.section,
+            Some(SettingsSection::Network)
+        );
+    }
+}
