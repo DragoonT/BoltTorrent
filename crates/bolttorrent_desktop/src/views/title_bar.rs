@@ -380,6 +380,50 @@ impl Render for TitleBarView {
             }));
 
         let (tool_hover_bg, tool_hover_fg) = (p.raise_2, p.text);
+        let palette_btn = div()
+            .id("tb-palette")
+            .occlude()
+            .flex_shrink_0()
+            .h(px(28.))
+            .px(px(10.))
+            .rounded(px(7.))
+            .bg(p.raise_2)
+            .border_1()
+            .border_color(p.line)
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(12.))
+            .text_color(p.text_2)
+            .cursor_pointer()
+            .hover(move |s| {
+                s.bg(p.raise_3)
+                    .text_color(tool_hover_fg)
+                    .border_color(p.line_2)
+            })
+            .active(|s| s.opacity(0.84))
+            .child(theme::svg_icon_inherit("search", 12.))
+            .child(L("Commands", "Команды"))
+            .child(
+                div()
+                    .px(px(5.))
+                    .py(px(1.))
+                    .rounded(px(4.))
+                    .bg(p.raise_3)
+                    .font_family(theme::font_mono())
+                    .text_size(px(10.))
+                    .line_height(px(12.))
+                    .text_color(p.text_3)
+                    .child("Ctrl+P"),
+            )
+            .tooltip(tip(L(
+                "Command palette — search actions, torrents & settings (Ctrl+P)",
+                "Палитра команд — быстрый поиск действий, торрентов и настроек (Ctrl+P)",
+            )))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.model.update(cx, |m, cx| m.toggle_palette(cx));
+            }));
+
         let (quiet_bg, quiet_hover_bg, quiet_fg) = if quiet_on {
             (p.amber.opacity(0.16), p.amber.opacity(0.24), p.amber)
         } else {
@@ -389,9 +433,17 @@ impl Render for TitleBarView {
             .id("tb-quiet")
             .occlude()
             .flex_shrink_0()
-            .w(px(34.))
-            .h(px(32.))
-            .rounded(px(6.))
+            .when(quiet_on, |d| {
+                d.h(px(28.))
+                    .px(px(9.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(p.amber.opacity(0.38))
+                    .gap(px(5.))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
+            .when(!quiet_on, |d| d.w(px(34.)).h(px(32.)).rounded(px(6.)))
             .flex()
             .items_center()
             .justify_center()
@@ -407,6 +459,7 @@ impl Render for TitleBarView {
                 if quiet_on { "feather" } else { "zap" },
                 14.,
             ))
+            .when(quiet_on, |d| d.child(L("Quiet", "Тихо")))
             .tooltip(tip(if quiet_on {
                 L(
                     "Quiet upload mode is on (Ctrl+Shift+Q)",
@@ -537,6 +590,8 @@ impl Render for TitleBarView {
             .id("title-bar")
             .h(px(size::TITLE_BAR))
             .flex_shrink_0()
+            .border_b_1()
+            .border_color(p.line)
             .flex()
             .items_center()
             .gap_3()
@@ -557,6 +612,7 @@ impl Render for TitleBarView {
                     .child(switch)
                     .child(div().flex_1().min_w(px(8.)))
                     .child(net)
+                    .child(palette_btn)
                     .child(quiet_btn)
                     .child(theme_btn)
                     .child(settings),

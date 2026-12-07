@@ -47,13 +47,13 @@ pub struct Tokens {
 
 /// `:root` of app.css: dark first.
 pub const DARK: Tokens = Tokens {
-    bg: 0x111417ff,
-    bg_2: 0x161a1eff,
-    raise: 0xffffff0a,
-    raise_2: 0xffffff12,
-    raise_3: 0xffffff1c,
-    line: 0xffffff12,
-    line_2: 0xffffff21,
+    bg: 0x0c0f13ff,
+    bg_2: 0x11151bff,
+    raise: 0xffffff0b,
+    raise_2: 0xffffff14,
+    raise_3: 0xffffff20,
+    line: 0xffffff14,
+    line_2: 0xffffff26,
     text: 0xeef1f3ff,
     text_2: 0xa0a7adff,
     text_3: 0x868f97ff,
@@ -64,23 +64,23 @@ pub const DARK: Tokens = Tokens {
     red: 0xf87171ff,
     amber: 0xfbbf24ff,
     gray: 0x8b949eff,
-    surface: 0x1b2025ff,
-    menu: 0x20262cff,
-    piece_miss: 0x262c32ff,
-    smoke: 0x0000008c,
+    surface: 0x161b22ff,
+    menu: 0x1c222bff,
+    piece_miss: 0x222933ff,
+    smoke: 0x0000009e,
     shadow: (0x00000099, 30.0, 80.0),
     shadow_sm: (0x00000066, 8.0, 20.0),
 };
 
 /// `:root.light` of app.css.
 pub const LIGHT: Tokens = Tokens {
-    bg: 0xf4f5f7ff,
-    bg_2: 0xeceef1ff,
+    bg: 0xf2f4f8ff,
+    bg_2: 0xe8ecf3ff,
     raise: 0xffffffff,
     raise_2: 0x0f17200d,
     raise_3: 0x0f172017,
-    line: 0x0f172014,
-    line_2: 0x0f172029,
+    line: 0x0f172a14,
+    line_2: 0x0f172a26,
     text: 0x161b20ff,
     text_2: 0x56606aff,
     text_3: 0x626b75ff,
@@ -93,7 +93,7 @@ pub const LIGHT: Tokens = Tokens {
     gray: 0x6b7280ff,
     surface: 0xffffffff,
     menu: 0xffffffff,
-    piece_miss: 0xe3e6eaff,
+    piece_miss: 0xdfe4ecff,
     smoke: 0x0f172059,
     shadow: (0x0f172038, 24.0, 64.0),
     shadow_sm: (0x0f17201f, 6.0, 16.0),
@@ -105,7 +105,7 @@ pub mod size {
     pub const HERO: f32 = 262.;
     pub const STATUS_BAR: f32 = 30.;
     pub const SIDE: f32 = 300.;
-    pub const DRAWER: f32 = 460.;
+    pub const DRAWER: f32 = 480.;
     /// Window buttons of the title bar.
     pub const CAPTION_BUTTON: f32 = 46.;
     pub const WINDOW_MIN: (f32, f32) = (960., 640.);
@@ -831,6 +831,19 @@ mod tests {
             "feather",
             "zap",
             "rss",
+            "command",
+            "chevrons-up",
+            "chevrons-down",
+            "arrow-right",
+            "sparkles",
+            "layout-grid",
+            "tag",
+            "hard-drive",
+            "wifi",
+            "shield",
+            "languages",
+            "eye",
+            "palette",
         ] {
             let path = format!("icons/{name}.svg");
             let bytes = gpui_kit::AssetSource::load(&gpui_kit::assets::AllAssets, &path)

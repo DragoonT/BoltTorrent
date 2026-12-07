@@ -39,6 +39,7 @@ use crate::{
         },
         hero::HeroView,
         list::ListView,
+        palette::PaletteView,
         rss::RssView,
         search::SearchView,
         settings::SettingsView,
@@ -74,6 +75,10 @@ actions!(
         ToggleQuiet,
         /// Ctrl+Shift+T
         CycleTheme,
+        /// Ctrl+P
+        OpenPalette,
+        /// Ctrl+H
+        ToggleHero,
         /// Esc
         CloseTop,
         /// Ctrl+V with a magnet or http(s) link (or a .torrent path) outside a text box
@@ -99,6 +104,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-n", OpenCreate, None),
         KeyBinding::new("ctrl-shift-q", ToggleQuiet, None),
         KeyBinding::new("ctrl-shift-t", CycleTheme, None),
+        KeyBinding::new("ctrl-p", OpenPalette, None),
+        KeyBinding::new("ctrl-shift-p", OpenPalette, None),
+        KeyBinding::new("ctrl-h", ToggleHero, None),
         KeyBinding::new("escape", CloseTop, None),
         KeyBinding::new("ctrl-v", PasteLink, None),
         KeyBinding::new("ctrl-shift-l", ToggleAdapter, None),
@@ -127,6 +135,7 @@ pub struct AppView {
     settings: Entity<SettingsView>,
     rss: Entity<RssView>,
     search: Entity<SearchView>,
+    palette: Entity<PaletteView>,
     toasts: Entity<ToastsView>,
 }
 
@@ -163,6 +172,7 @@ impl AppView {
             settings: cx.new(|cx| SettingsView::new(m.clone(), cx)),
             rss: cx.new(|cx| RssView::new(m.clone(), cx)),
             search: cx.new(|cx| SearchView::new(m.clone(), cx)),
+            palette: cx.new(|cx| PaletteView::new(m.clone(), cx)),
             toasts: cx.new(|cx| ToastsView::new(m.clone(), cx)),
             model,
         };
@@ -366,6 +376,16 @@ impl Render for AppView {
                     this.model.update(cx, |m, cx| m.cycle_theme(cx));
                 }
             }))
+            .on_action(cx.listener(|this, _: &OpenPalette, _, cx| {
+                if this.free(cx) || this.model.read(cx).palette_open {
+                    this.model.update(cx, |m, cx| m.toggle_palette(cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ToggleHero, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.toggle_hero_compact(cx));
+                }
+            }))
             .on_action(cx.listener(|this, _: &CloseTop, _, cx| {
                 this.model.update(cx, |m, cx| m.escape(cx));
             }))
@@ -385,6 +405,7 @@ impl Render for AppView {
             .child(self.logs.clone())
             .child(self.rss.clone())
             .child(self.search.clone())
+            .child(self.palette.clone())
             .child(self.toasts.clone())
     }
 }

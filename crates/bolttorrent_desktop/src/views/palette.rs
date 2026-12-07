@@ -1,0 +1,814 @@
+//! Command Palette (`Ctrl+P`): instant keyboard-first launcher for actions, torrents, and
+//! settings sections, modeled after Raycast / Linear / Zed.
+
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, point, prelude::FluentBuilder as _, px,
+};
+
+use crate::{
+    api::{Kind, SpeedMode, StateName, Torrent},
+    format::{bytes, speed},
+    i18n::{L, Lang, lang},
+    model::{AppModel, Gate, SettingsSection, ViewMode},
+    motion,
+    present::{content_glyph, state_word},
+    theme::{self, Palette, glyph, size as sz},
+    views::smoke,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Group {
+    Actions,
+    Torrents,
+    Settings,
+}
+
+impl Group {
+    fn label(self) -> &'static str {
+        match self {
+            Group::Actions => L("Actions", "Действия"),
+            Group::Torrents => L("Torrents", "Торренты"),
+            Group::Settings => L("Settings", "Настройки"),
+        }
+    }
+}
+
+#[derive(Clone)]
+enum PaletteAction {
+    Mode(Kind),
+    AddTorrent,
+    CreateTorrent,
+    ToggleQuiet,
+    CycleTheme,
+    ToggleLang,
+    ToggleHero,
+    ToggleView,
+    OpenSearch,
+    OpenRss,
+    OpenLogs,
+    OpenSettings(Option<SettingsSection>),
+    PauseAll(Kind),
+    ResumeAll(Kind),
+    OpenTorrent(Kind, String),
+}
+
+struct PaletteItem {
+    group: Group,
+    svg: Option<&'static str>,
+    glyph: Option<char>,
+    accent: Option<Hsla>,
+    title: String,
+    subtitle: Option<String>,
+    shortcut: Option<&'static str>,
+    action: PaletteAction,
+}
+
+fn section_svg(s: SettingsSection) -> &'static str {
+    match s {
+        SettingsSection::General => "sliders-horizontal",
+        SettingsSection::Windows => "monitor",
+        SettingsSection::Speed => "gauge",
+        SettingsSection::Schedule => "clock",
+        SettingsSection::Connections => "users",
+        SettingsSection::Network => "shield-check",
+        SettingsSection::Privacy => "lock",
+        SettingsSection::Folders => "folder",
+        SettingsSection::Search => "search",
+        SettingsSection::Access => "terminal",
+        SettingsSection::Logs => "scroll-text",
+        SettingsSection::Keys => "keyboard",
+    }
+}
+
+fn section_keywords(s: SettingsSection) -> &'static str {
+    match s {
+        SettingsSection::General => "theme language dark light folder data тема язык папка",
+        SettingsSection::Windows => "tray startup launch associations трей автозапуск",
+        SettingsSection::Speed => "limit upload download quiet bandwidth скорость лимит тихо",
+        SettingsSection::Schedule => "hours calendar quiet расписание часы",
+        SettingsSection::Connections => "peers slots ratio очереди пиры порты",
+        SettingsSection::Network => "vpn adapter kill switch dht utp encryption адаптер сеть",
+        SettingsSection::Privacy => "blocklist proxy anonymous прокси приватность",
+        SettingsSection::Folders => "watch folders move автопапки перенос",
+        SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы",
+        SettingsSection::Access => "webui api remote доступ порт",
+        SettingsSection::Logs => "diagnostics debug trace журнал отладка",
+        SettingsSection::Keys => "hotkeys keyboard shortcuts клавиши",
+    }
+}
+
+pub struct PaletteView {
+    model: Entity<AppModel>,
+    focus: FocusHandle,
+    back: Option<FocusHandle>,
+    input: Option<Entity<InputState>>,
+    query: String,
+    _sub: Option<Subscription>,
+    was_open: bool,
+    selected: usize,
+    scroll: ScrollHandle,
+}
+
+impl PaletteView {
+    pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        Self {
+            model,
+            focus: cx.focus_handle(),
+            back: None,
+            input: None,
+            query: String::new(),
+            _sub: None,
+            was_open: false,
+            selected: 0,
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    fn ensure_input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
+        if let Some(inp) = &self.input {
+            return inp.clone();
+        }
+        let ph = L(
+            "Type a command, setting, or torrent…",
+            "Введите команду, настройку или торрент…",
+        );
+        let inp = cx.new(|cx| InputState::new(window, cx).placeholder(ph));
+        let sub = cx.subscribe_in(&inp, window, |this, state, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.query = state.read(cx).value().to_string();
+                this.selected = 0;
+                this.scroll.set_offset(point(px(0.), px(0.)));
+                cx.notify();
+            }
+        });
+        self._sub = Some(sub);
+        self.input = Some(inp.clone());
+        inp
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.model.update(cx, |m, cx| m.open_palette(false, cx));
+        if let Some(back) = self.back.take() {
+            window.focus(&back, cx);
+        }
+    }
+
+    fn execute(&mut self, action: PaletteAction, window: &mut Window, cx: &mut Context<Self>) {
+        self.close(window, cx);
+        self.model.update(cx, |m, cx| match action {
+            PaletteAction::Mode(k) => m.set_mode(k, cx),
+            PaletteAction::AddTorrent => m.open_gate(
+                Some(Gate {
+                    kind: m.mode,
+                    source: None,
+                }),
+                cx,
+            ),
+            PaletteAction::CreateTorrent => m.open_create(true, cx),
+            PaletteAction::ToggleQuiet => m.toggle_quiet(cx),
+            PaletteAction::CycleTheme => m.cycle_theme(cx),
+            PaletteAction::ToggleLang => {
+                let next = match lang() {
+                    Lang::En => Lang::Ru,
+                    Lang::Ru => Lang::En,
+                };
+                m.set_lang(next, cx);
+            }
+            PaletteAction::ToggleHero => m.toggle_hero_compact(cx),
+            PaletteAction::ToggleView => {
+                let next = match m.view {
+                    ViewMode::Rows => ViewMode::Table,
+                    ViewMode::Table => ViewMode::Rows,
+                };
+                m.set_view(next, cx);
+            }
+            PaletteAction::OpenSearch => m.open_search(true, cx),
+            PaletteAction::OpenRss => m.open_rss(true, cx),
+            PaletteAction::OpenLogs => m.open_logs(true, cx),
+            PaletteAction::OpenSettings(sec) => m.open_settings(true, sec, cx),
+            PaletteAction::PauseAll(k) | PaletteAction::ResumeAll(k) => {
+                let paused = matches!(action, PaletteAction::PauseAll(_));
+                let what = if paused {
+                    L("Couldn't pause", "Не удалось поставить на паузу")
+                } else {
+                    L("Couldn't resume", "Не удалось продолжить")
+                };
+                let backend = m.backend();
+                let hashes: Vec<String> = m
+                    .torrents_of(k)
+                    .into_iter()
+                    .map(|t| t.info_hash.clone())
+                    .collect();
+                for h in hashes {
+                    let call = backend.set_paused(&h, paused);
+                    m.act(what, call, cx).detach();
+                }
+            }
+            PaletteAction::OpenTorrent(k, hash) => {
+                m.set_mode(k, cx);
+                *m.selected.get_mut(k) = Some(hash.clone());
+                m.open_details(Some(hash), None, cx);
+            }
+        });
+    }
+
+    fn build_items(&self, p: &Palette, cx: &App) -> Vec<PaletteItem> {
+        let m = self.model.read(cx);
+        let q = self.query.trim().to_lowercase();
+        let matches = |hay: &str| q.is_empty() || hay.to_lowercase().contains(&q);
+        let quiet_on = m
+            .snap
+            .as_deref()
+            .is_some_and(|s| s.settings.speed_mode == SpeedMode::Quiet);
+        let compact = m.hero_compact;
+        let table = m.view == ViewMode::Table;
+        let mode = m.mode;
+
+        let mut items = Vec::new();
+
+        // 1. Actions
+        let action_defs: Vec<(&str, &str, &str, Option<&'static str>, PaletteAction)> = vec![
+            (
+                "radio",
+                L("Switch to Air (Seeding)", "Перейти в Эфир (раздача)"),
+                "air seed upload эфир отдача",
+                Some("Ctrl+1"),
+                PaletteAction::Mode(Kind::Air),
+            ),
+            (
+                "download",
+                L(
+                    "Switch to Intake (Downloads)",
+                    "Перейти в Приёмную (загрузки)",
+                ),
+                "intake download приёмная загрузки",
+                Some("Ctrl+2"),
+                PaletteAction::Mode(Kind::Intake),
+            ),
+            (
+                "plus",
+                L(
+                    "Add torrent or magnet link…",
+                    "Добавить торрент или magnet-ссылку…",
+                ),
+                "add torrent magnet open файл ссылка",
+                Some("Ctrl+O"),
+                PaletteAction::AddTorrent,
+            ),
+            (
+                "file-plus",
+                L("Create .torrent from folder…", "Создать .torrent из папки…"),
+                "create make torrent создать торрент",
+                Some("Ctrl+Shift+N"),
+                PaletteAction::CreateTorrent,
+            ),
+            (
+                if quiet_on { "zap" } else { "feather" },
+                if quiet_on {
+                    L(
+                        "Disable Quiet speed mode (Full speed)",
+                        "Выключить тихий режим (полная скорость)",
+                    )
+                } else {
+                    L("Enable Quiet speed mode", "Включить тихий режим скорости")
+                },
+                "quiet full speed cap тихий полная скорость",
+                Some("Ctrl+Shift+Q"),
+                PaletteAction::ToggleQuiet,
+            ),
+            (
+                "palette",
+                L(
+                    "Cycle theme (System / Dark / Light)",
+                    "Сменить тему (Система / Тёмная / Светлая)",
+                ),
+                "theme dark light system тема тёмная светлая",
+                Some("Ctrl+Shift+T"),
+                PaletteAction::CycleTheme,
+            ),
+            (
+                "languages",
+                match lang() {
+                    Lang::En => "Switch language to Русский",
+                    Lang::Ru => "Переключить язык на English",
+                },
+                "language english russian язык русский английский",
+                None,
+                PaletteAction::ToggleLang,
+            ),
+            (
+                if compact {
+                    "chevrons-down"
+                } else {
+                    "chevrons-up"
+                },
+                if compact {
+                    L("Expand speed chart", "Развернуть график скорости")
+                } else {
+                    L(
+                        "Collapse speed chart (Compact mode)",
+                        "Свернуть график скорости (компактно)",
+                    )
+                },
+                "chart hero collapse expand compact график свернуть развернуть",
+                Some("Ctrl+H"),
+                PaletteAction::ToggleHero,
+            ),
+            (
+                if table { "list" } else { "table-2" },
+                if table {
+                    L(
+                        "Switch list to Card rows view",
+                        "Переключить список в карточки",
+                    )
+                } else {
+                    L("Switch list to Table view", "Переключить список в таблицу")
+                },
+                "view rows table list вид таблица строки карточки",
+                None,
+                PaletteAction::ToggleView,
+            ),
+            (
+                "search",
+                L("Search Torznab indexers…", "Поиск по индексаторам Torznab…"),
+                "search tracker indexer поиск трекер",
+                Some("Ctrl+K"),
+                PaletteAction::OpenSearch,
+            ),
+            (
+                "rss",
+                L("Open RSS feeds & auto-rules", "Открыть RSS-ленты и правила"),
+                "rss feed auto rule лента",
+                Some("Ctrl+R"),
+                PaletteAction::OpenRss,
+            ),
+            (
+                "scroll-text",
+                L("Open App Log", "Открыть журнал программы"),
+                "log debug errors журнал лог",
+                Some("Ctrl+L"),
+                PaletteAction::OpenLogs,
+            ),
+            (
+                "settings",
+                L("Open Settings", "Открыть настройки"),
+                "settings preferences options настройки параметры",
+                Some("Ctrl+,"),
+                PaletteAction::OpenSettings(None),
+            ),
+            (
+                "pause",
+                if mode == Kind::Air {
+                    L("Pause all in Air", "Поставить на паузу всё в Эфире")
+                } else {
+                    L("Pause all in Intake", "Поставить на паузу всё в Приёмной")
+                },
+                "pause stop all пауза все",
+                None,
+                PaletteAction::PauseAll(mode),
+            ),
+            (
+                "play",
+                if mode == Kind::Air {
+                    L("Resume all in Air", "Возобновить всё в Эфире")
+                } else {
+                    L("Resume all in Intake", "Возобновить всё в Приёмной")
+                },
+                "resume start all продолжить возобновить",
+                None,
+                PaletteAction::ResumeAll(mode),
+            ),
+        ];
+
+        for (svg, title, kw, sc, action) in action_defs {
+            if matches(title) || matches(kw) {
+                items.push(PaletteItem {
+                    group: Group::Actions,
+                    svg: Some(svg),
+                    glyph: None,
+                    accent: None,
+                    title: title.to_owned(),
+                    subtitle: None,
+                    shortcut: sc,
+                    action,
+                });
+            }
+        }
+
+        // 2. Torrents
+        if let Some(snap) = m.snap.as_deref() {
+            let mut torrents: Vec<&Torrent> = snap.torrents.iter().collect();
+            torrents.sort_by_key(|t| {
+                let active = (t.up_bps + t.down_bps) > 0 || t.state == StateName::Downloading;
+                (!active, t.kind != mode, t.name.to_lowercase())
+            });
+            let cap = if q.is_empty() { 4 } else { 8 };
+            for t in torrents
+                .into_iter()
+                .filter(|t| matches(&t.name) || t.tags.iter().any(|tag| matches(tag)))
+                .take(cap)
+            {
+                let (k_color, _) = p.accent(t.kind);
+                let kind_name = match t.kind {
+                    Kind::Air => L("Air", "Эфир"),
+                    Kind::Intake => L("Intake", "Приёмная"),
+                };
+                let sp = if t.down_bps > 0 {
+                    format!("↓ {}", speed(t.down_bps))
+                } else if t.up_bps > 0 {
+                    format!("↑ {}", speed(t.up_bps))
+                } else {
+                    state_word(t).to_owned()
+                };
+                items.push(PaletteItem {
+                    group: Group::Torrents,
+                    svg: None,
+                    glyph: Some(content_glyph(t.content)),
+                    accent: Some(k_color),
+                    title: t.name.clone(),
+                    subtitle: Some(format!("{kind_name} · {} · {sp}", bytes(t.total_bytes))),
+                    shortcut: None,
+                    action: PaletteAction::OpenTorrent(t.kind, t.info_hash.clone()),
+                });
+            }
+        }
+
+        // 3. Settings sections
+        let s_cap = if q.is_empty() {
+            4
+        } else {
+            SettingsSection::ALL.len()
+        };
+        for s in SettingsSection::ALL
+            .into_iter()
+            .filter(|s| matches(s.label()) || matches(section_keywords(*s)))
+            .take(s_cap)
+        {
+            items.push(PaletteItem {
+                group: Group::Settings,
+                svg: Some(section_svg(s)),
+                glyph: None,
+                accent: None,
+                title: format!("{} → {}", L("Settings", "Настройки"), s.label()),
+                subtitle: None,
+                shortcut: None,
+                action: PaletteAction::OpenSettings(Some(s)),
+            });
+        }
+
+        items
+    }
+}
+
+impl gpui_kit::Render for PaletteView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let open = self.model.read(cx).palette_open;
+        let inp = self.ensure_input(window, cx);
+        if open && !self.was_open {
+            self.back = window.focused(cx);
+            self.query.clear();
+            self.selected = 0;
+            self.scroll.set_offset(point(px(0.), px(0.)));
+            inp.update(cx, |s, cx| s.set_value("", window, cx));
+            let fh = inp.focus_handle(cx);
+            window.focus(&fh, cx);
+        } else if !open
+            && self.was_open
+            && let Some(back) = self.back.take()
+        {
+            window.focus(&back, cx);
+        }
+        self.was_open = open;
+
+        if !open {
+            return div().into_any_element();
+        }
+
+        let p = theme::colors(cx);
+        let items = self.build_items(&p, cx);
+        let count = items.len();
+        if count > 0 && self.selected >= count {
+            self.selected = count - 1;
+        }
+        let actions_for_keys: Vec<PaletteAction> = items.iter().map(|i| i.action.clone()).collect();
+        let selected_idx = self.selected;
+
+        let search_row = div()
+            .px(px(16.))
+            .py(px(12.))
+            .border_b_1()
+            .border_color(p.line)
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(theme::svg_icon("search", 16., p.k))
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&inp)
+                        .appearance(false)
+                        .bordered(false)
+                        .h(px(28.))
+                        .px_0()
+                        .text_size(px(15.)),
+                ),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(6.))
+                    .py(px(2.))
+                    .rounded(px(5.))
+                    .bg(p.raise_2)
+                    .border_1()
+                    .border_color(p.line)
+                    .font_family(theme::font_mono())
+                    .text_size(px(10.))
+                    .text_color(p.text_3)
+                    .child("Esc"),
+            );
+
+        let mut list = div()
+            .id("palette-list")
+            .track_scroll(&self.scroll)
+            .max_h(px(390.))
+            .overflow_y_scroll()
+            .p(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(2.));
+
+        if items.is_empty() {
+            list = list.child(
+                div()
+                    .py(px(36.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_color(p.text_3)
+                    .child(theme::svg_icon("search", 20., p.text_3))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .child(L("Nothing matches that search", "Ничего не найдено")),
+                    ),
+            );
+        } else {
+            let mut last_group: Option<Group> = None;
+            let hover_bg = p.raise_2;
+            for (idx, item) in items.into_iter().enumerate() {
+                if last_group != Some(item.group) {
+                    last_group = Some(item.group);
+                    list = list.child(
+                        div()
+                            .mt(px(if idx == 0 { 2. } else { 8. }))
+                            .mb(px(3.))
+                            .px(px(10.))
+                            .font_family(theme::font_mono())
+                            .text_size(px(10.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(p.text_3)
+                            .child(item.group.label().to_uppercase()),
+                    );
+                }
+                let active = idx == selected_idx;
+                let action = item.action;
+                let icon_el = if let Some(svg) = item.svg {
+                    theme::svg_icon(
+                        svg,
+                        15.,
+                        if active {
+                            item.accent.unwrap_or(p.k)
+                        } else {
+                            p.text_2
+                        },
+                    )
+                } else {
+                    theme::icon(
+                        item.glyph.unwrap_or(glyph::DOCUMENT),
+                        15.,
+                        item.accent.unwrap_or(p.text_2),
+                    )
+                };
+
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("pal-item-{idx}")))
+                        .px(px(10.))
+                        .py(px(8.))
+                        .rounded(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .cursor_pointer()
+                        .border_1()
+                        .map(|this| {
+                            if active {
+                                this.bg(p.k.opacity(0.14))
+                                    .border_color(p.k.opacity(0.32))
+                                    .shadow(vec![gpui_kit::BoxShadow {
+                                        color: p.k,
+                                        offset: point(px(2.), px(0.)),
+                                        blur_radius: px(0.),
+                                        spread_radius: px(0.),
+                                        inset: true,
+                                    }])
+                            } else {
+                                this.border_color(gpui_kit::transparent_black())
+                                    .hover(move |s| s.bg(hover_bg))
+                            }
+                        })
+                        .active(|s| s.opacity(0.84))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .size(px(28.))
+                                .rounded(px(7.))
+                                .bg(if active { p.k.opacity(0.16) } else { p.raise_2 })
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icon_el),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(13.))
+                                        .font_weight(if active {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::MEDIUM
+                                        })
+                                        .text_color(p.text)
+                                        .child(item.title),
+                                )
+                                .when_some(item.subtitle, |this, sub| {
+                                    this.child(
+                                        div()
+                                            .truncate()
+                                            .text_size(px(11.5))
+                                            .text_color(p.text_3)
+                                            .child(sub),
+                                    )
+                                }),
+                        )
+                        .when_some(item.shortcut, |this, sc| {
+                            this.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .px(px(6.))
+                                    .py(px(2.))
+                                    .rounded(px(5.))
+                                    .bg(p.raise_2)
+                                    .border_1()
+                                    .border_color(p.line)
+                                    .font_family(theme::font_mono())
+                                    .text_size(px(10.5))
+                                    .text_color(p.text_2)
+                                    .child(sc),
+                            )
+                        })
+                        .when(active && item.shortcut.is_none(), |this| {
+                            this.child(theme::svg_icon("arrow-right", 13., p.k))
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.execute(action.clone(), window, cx);
+                        })),
+                );
+            }
+        }
+
+        let footer = div()
+            .px(px(14.))
+            .py(px(8.))
+            .bg(p.bg_2)
+            .border_t_1()
+            .border_color(p.line)
+            .flex()
+            .items_center()
+            .justify_between()
+            .text_size(px(11.5))
+            .text_color(p.text_3)
+            .child(L(
+                "↑↓ Navigate · ↵ Run · Esc Close",
+                "↑↓ Выбор · ↵ Выполнить · Esc Закрыть",
+            ))
+            .child(
+                div()
+                    .font_family(theme::font_mono())
+                    .text_size(px(10.5))
+                    .child(format!("{count}")),
+            );
+
+        let card = div()
+            .id("palette-dlg")
+            .track_focus(&self.focus)
+            .occlude()
+            .w(px(580.))
+            .max_w(window.viewport_size().width - px(48.))
+            .bg(p.surface)
+            .border_1()
+            .border_color(p.line_2)
+            .rounded(px(14.))
+            .shadow(p.shadow())
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .on_action(
+                cx.listener(|this, _: &crate::app::CloseTop, window, cx| this.close(window, cx)),
+            )
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                let k = e.keystroke.key.as_str();
+                match k {
+                    "down" if !actions_for_keys.is_empty() => {
+                        this.selected = (this.selected + 1) % actions_for_keys.len();
+                        this.scroll.scroll_to_item(this.selected);
+                        cx.notify();
+                        cx.stop_propagation();
+                    }
+                    "up" if !actions_for_keys.is_empty() => {
+                        this.selected = if this.selected == 0 {
+                            actions_for_keys.len() - 1
+                        } else {
+                            this.selected - 1
+                        };
+                        this.scroll.scroll_to_item(this.selected);
+                        cx.notify();
+                        cx.stop_propagation();
+                    }
+                    "enter" => {
+                        if let Some(act) = actions_for_keys.get(this.selected).cloned() {
+                            this.execute(act, window, cx);
+                            cx.stop_propagation();
+                        }
+                    }
+                    _ => {}
+                }
+            }))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(search_row)
+            .child(list)
+            .child(footer);
+
+        let caps = 3. * sz::CAPTION_BUTTON;
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(motion::enter_smoke(
+                smoke("palette", &p)
+                    .child(
+                        div()
+                            .id("palette-out-bar")
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right(px(caps))
+                            .h(px(sz::TITLE_BAR))
+                            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+                    )
+                    .child(
+                        div()
+                            .id("palette-out")
+                            .absolute()
+                            .top(px(sz::TITLE_BAR))
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+                    ),
+                "palette-smoke-anim",
+            ))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .flex()
+                    .items_start()
+                    .justify_center()
+                    .pt(px(80.))
+                    .px(px(24.))
+                    .child(motion::enter_fade_slide_y(
+                        card,
+                        "palette-card-anim",
+                        10.,
+                        motion::MEDIUM,
+                    )),
+            )
+            .into_any_element()
+    }
+}

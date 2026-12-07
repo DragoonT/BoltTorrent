@@ -70,6 +70,10 @@ fn part(id: &'static str, hint: String) -> gpui_kit::Stateful<gpui_kit::Div> {
         .tooltip(tip(hint))
 }
 
+fn sep(p: &theme::Palette) -> gpui_kit::Div {
+    div().w(px(1.)).h(px(12.)).bg(p.line_2).flex_shrink_0()
+}
+
 fn kib(n: u32) -> String {
     match lang() {
         Lang::En => format!("{n} KiB/s"),
@@ -104,7 +108,7 @@ impl Render for StatusBarView {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap_4()
+            .gap(px(10.))
             .pl(px(24.))
             .pr_4()
             .border_t_1()
@@ -125,7 +129,8 @@ impl Render for StatusBarView {
                     .when(up > 0, |this| this.text_color(p.green))
                     .child(theme::icon_inherit(glyph::UP, 11.))
                     .child(speed(up)),
-            );
+            )
+            .child(sep(&p));
 
         if let Some(st) = &self.stats {
             let peers_tip = if ru {
@@ -180,6 +185,7 @@ impl Render for StatusBarView {
                 let hover_bg = p.raise_2;
                 let hover_fg = p.text;
                 bar = bar
+                    .child(sep(&p))
                     .child(
                         part(
                             "sb-conn",
@@ -223,6 +229,7 @@ impl Render for StatusBarView {
                         .child(theme::icon_inherit(glyph::GLOBE, 11.))
                         .child(dht),
                     )
+                    .child(sep(&p))
                     .child(
                         part(
                             "sb-session",

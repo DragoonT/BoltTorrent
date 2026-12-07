@@ -32,6 +32,7 @@ pub mod dialogs;
 pub mod heatmap;
 pub mod hero;
 pub mod list;
+pub mod palette;
 pub mod rss;
 pub mod search;
 pub mod settings;

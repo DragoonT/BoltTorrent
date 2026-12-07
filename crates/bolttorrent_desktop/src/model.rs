@@ -285,6 +285,8 @@ pub struct AppModel {
     pub inbox: Vec<Source>,
     pub settings_open: bool,
     pub settings_section: SettingsSection,
+    pub palette_open: bool,
+    pub hero_compact: bool,
     pub removing: Option<Vec<String>>,
     /// Rows picked with Ctrl/Shift for an action on several at once.
     pub picked: Vec<String>,
@@ -353,6 +355,8 @@ impl AppModel {
             inbox: Vec::new(),
             settings_open: false,
             settings_section: SettingsSection::General,
+            palette_open: false,
+            hero_compact: false,
             removing: None,
             picked: Vec::new(),
             filter: PerKind::default(),
@@ -837,9 +841,27 @@ impl AppModel {
         cx.notify();
     }
 
+    pub fn open_palette(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.palette_open != open {
+            self.palette_open = open;
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_palette(&mut self, cx: &mut Context<Self>) {
+        self.palette_open = !self.palette_open;
+        cx.notify();
+    }
+
+    pub fn toggle_hero_compact(&mut self, cx: &mut Context<Self>) {
+        self.hero_compact = !self.hero_compact;
+        cx.notify();
+    }
+
     /// Whether a dialog is open: the global shortcuts wait while one is.
     pub fn modal_open(&self) -> bool {
-        self.gate.is_some()
+        self.palette_open
+            || self.gate.is_some()
             || self.settings_open
             || self.removing.is_some()
             || self.logs_open
@@ -852,7 +874,8 @@ impl AppModel {
     /// Closes the dialog on top, if one is open (in the order they are drawn, top first).
     /// Ported dialogs that handle Esc themselves never get here.
     pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.removing.take().is_some()
+        if std::mem::take(&mut self.palette_open)
+            || self.removing.take().is_some()
             || self.add_peers_for.take().is_some()
             || std::mem::take(&mut self.search_open)
             || std::mem::take(&mut self.rss_open)
@@ -1211,6 +1234,7 @@ impl AppModel {
             Some("create") => self.create_open = true,
             Some("addpeers") => self.add_peers_for = pick.clone(),
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
+            Some("palette") => self.palette_open = true,
             // "player": the in-window player is gone; Play opens the owner's player.
             _ => {}
         }

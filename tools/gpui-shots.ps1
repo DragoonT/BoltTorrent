@@ -71,6 +71,7 @@ $views = [ordered]@{
     "rss-rules"      = "mode=intake&open=rss&rss=rules"
     "rss-test"       = "mode=intake&open=rss&rss=test"
     "search-noidx"   = "mode=intake&open=search&indexers=none"
+    "palette"        = "open=palette"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }
