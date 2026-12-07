@@ -1,35 +1,105 @@
-//! The status bar (components/StatusBar.tsx): speeds, peers, connections, session totals,
-//! limits and the Log button, 30 px high. Stub until ported (`session_stats()` every 2 s).
+//! The status bar (components/StatusBar.tsx): the session at a glance, like rqbit's footer:
+//! speeds, peers, connections, DHT, session totals, uptime, the speed limits and the Log
+//! button, 30 px high. The session numbers come from `session_stats()` every 2 s; the view asks
+//! for them itself, as the React footer does.
 
+use std::time::Duration;
+
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    Context, Entity, FontWeight, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
+    App, AsyncApp, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
     px,
 };
 
 use crate::{
-    format::speed,
-    i18n::L,
+    api::{ConnStat, Link, SessionStats, SpeedMode},
+    format::{bytes, duration, speed},
+    i18n::{L, Lang, lang},
     model::AppModel,
     theme::{self, glyph, size},
 };
 
+/// Below this window width the optional parts go (`.sb-opt` of app.css).
+const NARROW: f32 = 1000.;
+
 pub struct StatusBarView {
     model: Entity<AppModel>,
+    stats: Option<SessionStats>,
 }
 
 impl StatusBarView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
-        Self { model }
+        let backend = model.read(cx).backend();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                // A failed call just leaves the last numbers (React: `() => {}`).
+                if let Ok(s) = backend.session_stats().await {
+                    let alive = this.update(cx, |v, cx| {
+                        if v.stats.as_ref() != Some(&s) {
+                            v.stats = Some(s);
+                            cx.notify();
+                        }
+                    });
+                    if alive.is_err() {
+                        break;
+                    }
+                }
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+            }
+        })
+        .detach();
+        Self { model, stats: None }
+    }
+}
+
+fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
+    let text: SharedString = text.into();
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// One part of the bar with its tooltip.
+fn part(id: &'static str, hint: String) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap_1()
+        .tooltip(tip(hint))
+}
+
+fn kib(n: u32) -> String {
+    match lang() {
+        Lang::En => format!("{n} KiB/s"),
+        Lang::Ru => format!("{n} КиБ/с"),
+    }
+}
+
+fn conn(c: &ConnStat) -> String {
+    if c.attempts == 0 {
+        return "—".to_owned();
+    }
+    match lang() {
+        Lang::En => format!("{} of {}", c.successes, c.attempts),
+        Lang::Ru => format!("{} из {}", c.successes, c.attempts),
     }
 }
 
 impl Render for StatusBarView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
+        let wide = window.viewport_size().width >= px(NARROW);
         let m = self.model.read(cx);
-        let (down, up) = m.snap.as_deref().map_or((0, 0), |s| (s.down_bps, s.up_bps));
-        div()
+        let snap = m.snap.as_deref();
+        let (down, up) = snap.map_or((0, 0), |s| (s.down_bps, s.up_bps));
+        let up_link =
+            snap.is_some_and(|s| matches!(s.link, Link::Up { .. }) || s.intake_link.is_up());
+        let settings = snap.map(|s| s.settings.clone());
+        let ru = lang() == Lang::Ru;
+
+        let mut bar = div()
             .h(px(size::STATUS_BAR))
             .flex_shrink_0()
             .flex()
@@ -45,27 +115,167 @@ impl Render for StatusBarView {
             .whitespace_nowrap()
             .overflow_hidden()
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
+                part("sb-down", L("Download now", "Приём сейчас").to_owned())
                     .child(theme::icon(glyph::DOWN, 10., p.text_2))
                     .child(speed(down)),
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
+                part("sb-up", L("Upload now", "Отдача сейчас").to_owned())
                     .child(theme::icon(glyph::UP, 10., p.text_2))
                     .child(speed(up)),
-            )
-            .child(div().flex_1())
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text_3)
-                    .child(L("Status bar", "Строка состояния")),
-            )
+            );
+
+        if let Some(st) = &self.stats {
+            let peers_tip = if ru {
+                format!(
+                    "Подключены {}, подключаются {}, ждут {}, отвалились {}, известны {}",
+                    st.peers_live,
+                    st.peers_connecting,
+                    st.peers_queued,
+                    st.peers_dead,
+                    st.peers_seen
+                )
+            } else {
+                format!(
+                    "Connected {}, connecting {}, waiting {}, dropped {}, known {}",
+                    st.peers_live,
+                    st.peers_connecting,
+                    st.peers_queued,
+                    st.peers_dead,
+                    st.peers_seen
+                )
+            };
+            let mut peers = format!("{} {}", L("peers", "пиры"), st.peers_live);
+            if st.peers_connecting > 0 {
+                peers.push_str(&if ru {
+                    format!(" · подключаются {}", st.peers_connecting)
+                } else {
+                    format!(" · connecting {}", st.peers_connecting)
+                });
+            }
+            bar = bar.child(part("sb-peers", peers_tip).child(peers));
+            if wide {
+                let utp = settings.as_ref().is_some_and(|s| s.utp);
+                let mut tcp = format!("TCP {}", conn(&st.tcp));
+                if utp {
+                    tcp.push_str(&format!(" · uTP {}", conn(&st.utp)));
+                }
+                let dht = match (&st.dht, ru) {
+                    (Some(d), false) => format!("DHT {} nodes", d.nodes),
+                    (Some(d), true) => format!("DHT {} узлов", d.nodes),
+                    (None, _) => L("DHT off", "DHT выкл").to_owned(),
+                };
+                let session = format!(
+                    "{} ↓ {} ↑ {}",
+                    L("session", "за сессию"),
+                    bytes(st.downloaded_bytes),
+                    bytes(st.uploaded_bytes)
+                );
+                bar = bar
+                    .child(
+                        part(
+                            "sb-conn",
+                            L(
+                                "Successful connections out of attempts",
+                                "Удачные соединения из попыток",
+                            )
+                            .to_owned(),
+                        )
+                        .child(tcp),
+                    )
+                    .child(
+                        part(
+                            "sb-dht",
+                            L("DHT nodes in the table", "Узлы DHT в таблице").to_owned(),
+                        )
+                        .child(dht),
+                    )
+                    .child(
+                        part(
+                            "sb-session",
+                            L("During this session", "За время текущей сессии").to_owned(),
+                        )
+                        .child(session),
+                    );
+            }
+            if up_link {
+                bar = bar.child(
+                    part(
+                        "sb-uptime",
+                        L("Time since the sessions started", "Сколько идут сессии").to_owned(),
+                    )
+                    .child(format!(
+                        "{} {}",
+                        L("up", "сессия"),
+                        duration(st.uptime_secs)
+                    )),
+                );
+            }
+        }
+
+        bar = bar.child(div().flex_1());
+
+        let limits = settings.as_ref().filter(|s| {
+            s.download_limit_kib.is_some()
+                || s.upload_limit_kib.is_some()
+                || s.speed_mode == SpeedMode::Quiet
+        });
+        if let (Some(s), true) = (limits, wide) {
+            let down = s
+                .download_limit_kib
+                .map_or_else(|| L("none", "нет").to_owned(), kib);
+            let up = if s.speed_mode == SpeedMode::Quiet {
+                let q = speed(s.quiet_upload_bps);
+                if ru {
+                    format!("тихо, {q}")
+                } else {
+                    format!("quiet, {q}")
+                }
+            } else {
+                s.upload_limit_kib
+                    .map_or_else(|| L("none", "нет").to_owned(), kib)
+            };
+            bar = bar.child(
+                part(
+                    "sb-limits",
+                    L(
+                        "Speed limits are in Settings, under Speed",
+                        "Пределы скорости — в настройках, раздел «Скорость»",
+                    )
+                    .to_owned(),
+                )
+                .text_color(p.amber)
+                .child(format!("{}: ↓ {down} · ↑ {up}", L("limits", "пределы"))),
+            );
+        }
+
+        let (hover_bg, hover_fg) = (p.raise_2, p.text);
+        bar.child(
+            div()
+                .id("sb-log")
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(6.))
+                .h(px(24.))
+                .px_2()
+                .rounded(px(5.))
+                .text_color(p.text_2)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                .child(
+                    // The glyph takes the button's colour, hover included.
+                    div()
+                        .font_family(theme::icon_font())
+                        .text_size(px(10.))
+                        .line_height(px(10.))
+                        .child(glyph::LOGS.to_string()),
+                )
+                .child(L("Log", "Журнал"))
+                .tooltip(tip(L("App log (Ctrl+L)", "Журнал программы (Ctrl+L)")))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.model.update(cx, |m, cx| m.open_logs(true, cx));
+                })),
+        )
     }
 }

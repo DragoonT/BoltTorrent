@@ -56,6 +56,8 @@ $views = [ordered]@{
     "air-options"    = "open=details&pick=blender&tab=5"
     "intake-trackers"= "mode=intake&open=details&pick=arch&tab=4"
     "rss"            = "mode=intake&open=rss"
+    # The toasts (the demo engine sends none by itself): a note, an error, the countdown.
+    "toast"          = "mode=intake&toast=all"
     "air-unreachable"= "reach=none"
     "search"         = "mode=intake&open=search&q=amd64"
 }

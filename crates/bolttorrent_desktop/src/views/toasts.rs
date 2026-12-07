@@ -53,7 +53,7 @@ impl Render for ToastsView {
                 .shadow(p.shadow_sm())
                 .text_size(px(13.))
                 .text_color(p.text)
-                .child(theme::icon(g, 13., color))
+                .child(theme::icon(g, 14., color))
                 .child(div().flex_1().min_w_0().child(t.text.clone()));
             if let Some(a) = &t.action {
                 toast = toast.child(
