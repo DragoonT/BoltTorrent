@@ -1,6 +1,10 @@
 //! The GPUI window's adapter to the shared BoltTorrent services.
 
-use std::{future::Future, path::PathBuf, sync::Arc};
+use std::{
+    future::Future,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use bolttorrent_core as core;
 use bolttorrent_services::{self as service, ServiceEvent, Services};
@@ -206,7 +210,7 @@ impl Backend for LiveBackend {
         let hash = hash.to_owned();
         self.call(async move |s| {
             let export = s.save_torrent(&hash)?;
-            tokio::task::spawn_blocking(move || export.write_to(&to.into())).await?
+            tokio::task::spawn_blocking(move || export.write_to(Path::new(&to))).await?
         })
     }
 
@@ -214,7 +218,7 @@ impl Backend for LiveBackend {
         let hash = info_hash.to_owned();
         self.call(async move |s| {
             let export = s.save_cached_torrent(&hash)?;
-            tokio::task::spawn_blocking(move || export.write_to(&to.into())).await?
+            tokio::task::spawn_blocking(move || export.write_to(Path::new(&to))).await?
         })
     }
 
@@ -419,8 +423,11 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.rss_rules().into_iter().map(Into::into).collect()))
     }
 
-    fn rss_set_rules(&self, rules: Vec<RssRule>) -> Call<Vec<RssRule>> {
-        self.call(async move |s| Ok(s.rss_set_rules(rules.into_iter().map(Into::into).collect())?.into_iter().map(Into::into).collect()))
+    fn rss_set_rules(&self, rules: Vec<RssRule>) -> Call<()> {
+        self.call(async move |s| {
+            s.rss_set_rules(rules.into_iter().map(Into::into).collect())
+                .map(|_| ())
+        })
     }
 
     fn rss_test_rule(&self, rule: RssRule) -> Call<Vec<String>> {

@@ -109,11 +109,6 @@ mod imp {
     /// window gets Windows' default size instead of the one asked for), then shows it without
     /// activating it so that it renders and can be photographed.
     pub fn show_own_window_invisibly(size: (f32, f32)) {
-        if crate::tray::starts_minimized() {
-            // GPUI created the window hidden. The tray will leave it hidden or minimize it.
-            OFFSCREEN_DONE.store(true, Ordering::SeqCst);
-            return;
-        }
         let _ = OFFSCREEN_SIZE.set(size);
         when_window_exists(7500, Duration::from_millis(2), |hwnd| unsafe {
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -379,7 +374,10 @@ mod launches {
     }
 
     impl LaunchServer {
-        pub async fn claim_or_forward(dir: &Path, items: &[String]) -> anyhow::Result<Option<Self>> {
+        pub async fn claim_or_forward(
+            dir: &Path,
+            items: &[String],
+        ) -> anyhow::Result<Option<Self>> {
             std::fs::create_dir_all(dir)
                 .with_context(|| format!("Could not create {}", dir.display()))?;
             let path = dir.canonicalize()?;
@@ -402,12 +400,15 @@ mod launches {
         pub fn listen(
             &self,
             rt: &tokio::runtime::Handle,
-            on_launch: impl Fn(Vec<String>) + Send + 'static,
+            on_launch: impl Fn(Vec<String>) + Send + Sync + 'static,
         ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
             let options = ServerOptions::new().reject_remote_clients(true).to_owned();
             let mut listener = {
                 let _enter = rt.enter();
-                options.clone().first_pipe_instance(true).create(&self.pipe)?
+                options
+                    .clone()
+                    .first_pipe_instance(true)
+                    .create(&self.pipe)?
             };
             let pipe = self.pipe.clone();
             Ok(rt.spawn(async move {
@@ -463,7 +464,10 @@ mod launches {
         };
         client.write_u32(bytes.len() as u32).await?;
         client.write_all(&bytes).await?;
-        ensure!(client.read_u8().await? == 1, "The open BoltTorrent window rejected the launch");
+        ensure!(
+            client.read_u8().await? == 1,
+            "The open BoltTorrent window rejected the launch"
+        );
         Ok(())
     }
 }
