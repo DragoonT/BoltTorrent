@@ -1,0 +1,181 @@
+//! Everything the window asks of the engine: ui/src/app/api/api.ts as a trait. Two
+//! implementations: `DemoBackend` (made-up data, `--demo`) and, in phase 3, `LiveBackend` over
+//! bolttorrent_services.
+//!
+//! Every engine call returns a `'static` future: the live backend runs it on its tokio runtime,
+//! the window awaits it from a GPUI task (`AppModel::act`). Window controls and file pickers are
+//! not here: the window uses GPUI for those (`cx.prompt_for_paths`, `cx.prompt_for_new_path`), and
+//! the calls that needed a picker in api.ts (`saveTorrent`, `saveCachedTorrent`) take the chosen
+//! path instead.
+
+pub mod demo;
+pub mod types;
+
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
+
+pub use types::*;
+
+/// What every engine call returns.
+pub type Call<T> = BoxFuture<'static, anyhow::Result<T>>;
+
+/// Everything the engine tells the window without being asked, in one stream
+/// (`Backend::events`). api.ts had a callback per kind of news.
+#[derive(Clone, Debug)]
+pub enum BackendEvent {
+    /// About once a second: a fresh snapshot (`onSnapshot`).
+    Snapshot(Arc<Snapshot>),
+    /// New log lines (`onLog`).
+    Log(Vec<LogLine>),
+    /// Feeds or their items changed (`onRssChanged`).
+    RssChanged,
+    /// Files dropped on the window outside GPUI, e.g. on the tray icon (`onDrop`). Drops on the
+    /// window itself come from GPUI as `ExternalPaths`.
+    Dropped(Vec<String>),
+    /// Paths and magnet links passed on the command line of a second launch (`onOpen`).
+    Opened(Vec<String>),
+    /// All downloads are done and the computer will sleep or shut down in `seconds`
+    /// (`onAfterDone`).
+    AfterDone { action: AfterDone, seconds: u64 },
+    /// The countdown was cancelled: a new download started (`onAfterDone` with seconds 0).
+    AfterDoneCancelled,
+}
+
+/// api.ts method by method, in its order. Names are snake_case; two differ: `events()` of api.ts
+/// (the event journal) is `engine_events()` here, because `events()` is the news stream.
+pub trait Backend: Send + Sync + 'static {
+    /// `demo` of api.ts: the window runs on made-up data.
+    fn is_demo(&self) -> bool;
+
+    /// The news stream. There is one subscriber, the `AppModel`: receivers of one channel share
+    /// its messages rather than each getting a copy.
+    fn events(&self) -> async_channel::Receiver<BackendEvent>;
+
+    fn snapshot(&self) -> Call<Snapshot>;
+    fn history(&self) -> Call<History>;
+    /// What each torrent moved between two moments of the history (the hero's brush).
+    fn window(&self, from_unix: u64, to_unix: u64) -> Call<Vec<WindowShare>>;
+    /// `events()` of api.ts: the journal of engine events, newest first.
+    fn engine_events(&self) -> Call<Vec<EngineEvent>>;
+    fn daily(&self) -> Call<Vec<DayTotal>>;
+    fn files(&self, hash: &str) -> Call<Vec<FileRow>>;
+    fn haves(&self, hash: &str) -> Call<Haves>;
+
+    /// A link for Air is resolved through the adapter, one for Intake on the regular network.
+    fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview>;
+    /// Returns the info hash of the added torrent.
+    fn add(&self, req: AddRequest) -> Call<String>;
+    fn set_paused(&self, hash: &str, paused: bool) -> Call<()>;
+    fn recheck(&self, hash: &str) -> Call<()>;
+    fn remove(&self, hash: &str, delete_files: bool) -> Call<()>;
+    fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()>;
+    fn move_in_queue(&self, hash: &str, pos: u32) -> Call<()>;
+    fn set_ratio(&self, hash: &str, ratio: Option<f32>) -> Call<()>;
+    fn set_speed_mode(&self, mode: SpeedMode) -> Call<()>;
+    fn set_max_active(&self, n: u32) -> Call<()>;
+    fn set_default_ratio(&self, ratio: Option<f32>) -> Call<()>;
+
+    /// Full peer list of a torrent: address, client, TCP/uTP, state, traffic.
+    fn peers(&self, hash: &str) -> Call<Vec<PeerDetail>>;
+    fn session_stats(&self) -> Call<SessionStats>;
+    /// KiB/s; None = no cap.
+    fn set_limits(&self, upload_kib: Option<u32>, download_kib: Option<u32>) -> Call<()>;
+    /// LSD and UPnP exist only for Intake; Air refuses them.
+    fn set_network(&self, kind: Kind, net: NetworkSettings) -> Call<()>;
+    /// "ip:port" per line; returns how many were accepted.
+    fn add_peers(&self, hash: &str, peers: Vec<String>) -> Call<u32>;
+    /// Copies the torrent's .torrent file to `to` (the window asked where with
+    /// `cx.prompt_for_new_path`).
+    fn save_torrent(&self, hash: &str, to: String) -> Call<()>;
+    /// The same for a torrent seen only in a preview (magnet or link).
+    fn save_cached_torrent(&self, info_hash: &str, to: String) -> Call<()>;
+    fn create_torrent(&self, req: CreateRequest) -> Call<Created>;
+    /// (done, total) bytes while a .torrent is being created.
+    fn create_progress(&self) -> Call<Option<(u64, u64)>>;
+    /// An http://127.0.0.1 address of the local stream server; pieces are fetched first as needed.
+    fn stream_url(&self, hash: &str, file_index: u32) -> Call<String>;
+    /// Opens the file (or, without an index, a playlist of the torrent) in the default player.
+    fn open_in_player(&self, hash: &str, file_index: Option<u32>) -> Call<()>;
+    fn logs(&self) -> Call<Vec<LogLine>>;
+
+    fn app_settings(&self) -> Call<AppSettings>;
+    fn set_app_settings(&self, s: AppSettings) -> Call<()>;
+    fn free_space(&self, path: &str) -> Call<Option<u64>>;
+    /// Opens the folder (or selects the file) in Explorer.
+    fn reveal(&self, path: &str) -> Call<()>;
+    fn cancel_after_done(&self) -> Call<()>;
+
+    // ---- per torrent -------------------------------------------------------------------------
+    /// KiB/s and peers; None = no cap of its own.
+    fn set_torrent_limits(
+        &self,
+        hash: &str,
+        up_kib: Option<u32>,
+        down_kib: Option<u32>,
+        peer_limit: Option<u32>,
+    ) -> Call<()>;
+    fn set_file_priority(&self, hash: &str, indices: Vec<u32>, priority: Priority) -> Call<()>;
+    fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>>;
+    fn add_trackers(&self, hash: &str, urls: Vec<String>) -> Call<()>;
+    fn remove_tracker(&self, hash: &str, index: u32) -> Call<()>;
+    fn reannounce(&self, hash: &str) -> Call<()>;
+    /// Intake only: moves the files and carries on from the new folder.
+    fn move_storage(&self, hash: &str, folder: String) -> Call<()>;
+    fn set_seed_limits(
+        &self,
+        hash: &str,
+        ratio: Option<f32>,
+        seed_time_mins: Option<u32>,
+    ) -> Call<()>;
+    fn set_forced(&self, hash: &str, forced: bool) -> Call<()>;
+    fn set_torrent_meta(
+        &self,
+        hash: &str,
+        name: Option<String>,
+        category: Option<String>,
+        tags: Vec<String>,
+    ) -> Call<()>;
+    fn torrent_info(&self, hash: &str) -> Call<TorrentInfo>;
+    fn magnet_link(&self, hash: &str) -> Call<String>;
+    fn set_engine_options(&self, o: EngineOptions) -> Call<()>;
+    fn set_categories(&self, categories: Vec<Category>) -> Call<()>;
+    fn ban_peer(&self, addr: &str) -> Call<()>;
+    /// Restarts that tab's session.
+    fn set_encryption(&self, kind: Kind, mode: Encryption) -> Call<()>;
+    fn set_super_seeding(&self, hash: &str, on: bool) -> Call<()>;
+    /// A number fixes the port; None picks a new free one and keeps it.
+    fn set_ports(&self, air: Option<u16>, intake: Option<u16>) -> Call<()>;
+    fn adapters(&self) -> Call<Vec<AdapterInfo>>;
+    /// None = follow Windows routing.
+    fn set_intake_adapter(&self, name: Option<String>) -> Call<()>;
+    fn unban_peer(&self, ip: &str) -> Call<()>;
+
+    // ---- automation --------------------------------------------------------------------------
+    fn rss_feeds(&self) -> Call<Vec<RssFeed>>;
+    /// Returns the new feed's id.
+    fn rss_add_feed(&self, url: String, name: Option<String>) -> Call<String>;
+    fn rss_remove_feed(&self, id: &str) -> Call<()>;
+    fn rss_set_feed(&self, id: &str, name: String, enabled: bool) -> Call<()>;
+    fn rss_refresh(&self, id: Option<String>) -> Call<()>;
+    fn rss_items(&self, feed_id: Option<String>) -> Call<Vec<RssItem>>;
+    fn rss_rules(&self) -> Call<Vec<RssRule>>;
+    fn rss_set_rules(&self, rules: Vec<RssRule>) -> Call<()>;
+    /// Item ids the rule would take right now.
+    fn rss_test_rule(&self, rule: RssRule) -> Call<Vec<String>>;
+    fn indexers(&self) -> Call<Vec<Indexer>>;
+    fn set_indexers(&self, indexers: Vec<Indexer>) -> Call<()>;
+    fn search(&self, query: String, category: Option<String>) -> Call<SearchResponse>;
+    fn associations(&self) -> Call<Associations>;
+    fn set_associations(&self, a: Associations) -> Call<()>;
+    fn pause_all(&self) -> Call<()>;
+    fn resume_all(&self) -> Call<()>;
+
+    /// Demo only: drop or bring back the adapter (Ctrl+Shift+L). The live engine ignores it.
+    fn toggle_adapter(&self) {}
+}
+
+/// A ready answer, for implementations that know it at once.
+pub fn ready<T: Send + 'static>(v: anyhow::Result<T>) -> Call<T> {
+    Box::pin(futures::future::ready(v))
+}

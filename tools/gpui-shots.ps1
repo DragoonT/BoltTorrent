@@ -1,0 +1,90 @@
+# Screenshots of the GPUI window (bolttorrent-gpui.exe) on the demo engine, with the same views and
+# names as tools\ui-shots.ps1. Each picture is taken by the program itself: it runs with
+# --offscreen (window parked off screen, transparent, no focus, no taskbar button) and
+# --shot <png> (PrintWindow after a delay, then exit). Every process is started hidden and
+# waited for; one that hangs is stopped by its own PID.
+#
+#   tools\gpui-shots.ps1                          # all views into docs\screenshots\gpui
+#   tools\gpui-shots.ps1 -Only air,intake         # some of them
+#   tools\gpui-shots.ps1 -Lang ru -Out docs\screenshots\gpui-ru
+param(
+    [string]$Exe = "D:\sb-gpui-foundation\debug\bolttorrent-gpui.exe",
+    [string]$Out = (Join-Path $PSScriptRoot "..\docs\screenshots\gpui"),
+    [string[]]$Only = @(),
+    [int]$Width = 1200,
+    [int]$Height = 820,
+    [ValidateSet("en", "ru")][string]$Lang = "en",
+    [int]$DelayMs = 1500,
+    [int]$TimeoutSec = 40
+)
+$ErrorActionPreference = "Stop"
+
+# The address options of the React demo; each a=b becomes the flag --a b.
+$views = [ordered]@{
+    "air"            = "mode=air"
+    "air-brush"      = "brush=10-6"
+    "air-details"    = "open=details&pick=blender"
+    "air-files"      = "open=details&pick=blender&tab=2"
+    "air-trackers"   = "open=details&pick=mit&tab=4"
+    "air-gate"       = "open=gate"
+    "air-lost"       = "scenario=lost"
+    "air-light"      = "theme=light"
+    "air-empty"      = "scenario=empty"
+    "intake"         = "mode=intake"
+    "intake-brush"   = "mode=intake&brush=12-7"
+    "intake-details" = "mode=intake&open=details&pick=arch"
+    "intake-files"   = "mode=intake&open=details&pick=kdenlive&tab=2"
+    "intake-gate"    = "mode=intake&open=gate"
+    "intake-source"  = "mode=intake&open=gate&src=none"
+    "intake-remove"  = "mode=intake&open=remove&pick=sintel"
+    "intake-light"   = "mode=intake&theme=light"
+    "intake-empty"   = "mode=intake&scenario=empty"
+    "settings"       = "open=settings"
+    "settings-speed" = "open=settings&section=speed"
+    "settings-net"   = "open=settings&section=network"
+    "settings-access"= "open=settings&section=access"
+    "air-table"      = "mode=air&view=table"
+    "intake-table"   = "mode=intake&view=table"
+    "intake-bulk"    = "mode=intake&bulk=3"
+    "intake-peers"   = "mode=intake&open=details&pick=arch&tab=3"
+    "logs"           = "open=logs"
+    "create"         = "open=create"
+    # The GPUI window has no player of its own (Play opens the owner's player): plain Intake.
+    "player"         = "mode=intake&open=player&pick=sintel"
+    "addpeers"       = "mode=intake&open=addpeers&pick=arch"
+    "intake-options" = "mode=intake&open=details&pick=arch&tab=5"
+    "air-options"    = "open=details&pick=blender&tab=5"
+    "intake-trackers"= "mode=intake&open=details&pick=arch&tab=4"
+    "rss"            = "mode=intake&open=rss"
+    "air-unreachable"= "reach=none"
+    "search"         = "mode=intake&open=search&q=amd64"
+}
+
+if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }
+New-Item -ItemType Directory -Force $Out | Out-Null
+$outDir = (Resolve-Path $Out).Path
+$failed = @()
+foreach ($name in $views.Keys) {
+    if ($Only.Count -and $Only -notcontains $name) { continue }
+    $png = Join-Path $outDir "$name.png"
+    if (Test-Path $png) { Remove-Item $png }
+    $flags = @("--demo", "--offscreen", "--shot", $png, "--shot-delay-ms", "$DelayMs",
+        "--size", "${Width}x${Height}", "--lang", $Lang)
+    foreach ($pair in $views[$name].Split("&")) {
+        $k, $v = $pair.Split("=", 2)
+        $flags += @("--$k", $v)
+    }
+    # Start-Process joins the arguments with spaces: quote the ones that have them.
+    $argLine = ($flags | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join " "
+    $p = Start-Process -FilePath $Exe -ArgumentList $argLine -WindowStyle Hidden -PassThru
+    $null = $p.Handle  # keeps the exit code readable after the process ends
+    if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+        Stop-Process -Id $p.Id -Force
+        Write-Host "FAIL $name (no picture after $TimeoutSec s; stopped process $($p.Id))"
+        $failed += $name
+        continue
+    }
+    if ($p.ExitCode -eq 0 -and (Test-Path $png)) { Write-Host "ok   $name" }
+    else { Write-Host "FAIL $name (exit $($p.ExitCode))"; $failed += $name }
+}
+if ($failed.Count) { throw "shots failed: $($failed -join ', ')" }

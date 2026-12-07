@@ -1,0 +1,113 @@
+//! The window's own choices that outlive it: language and theme, in
+//! `%APPDATA%\bolttorrent\window.json` (the React window kept the language in localStorage).
+//!
+//! The file is shared: the app's settings (crates/bolttorrent_app/src/state.rs: theme, download
+//! folder, watch folders, local API, …) live in it too. Only the "lang" and "theme" keys are
+//! written here; every other key is kept as it is. The engine's own files next to it
+//! (config.toml, seeds.json) are never touched.
+
+use std::path::PathBuf;
+
+use serde_json::{Map, Value};
+
+use crate::{api::ThemePref, i18n::Lang};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Prefs {
+    pub lang: Lang,
+    pub theme: ThemePref,
+}
+
+pub fn path() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("bolttorrent").join("window.json"))
+}
+
+/// The keys of a JSON object; anything else reads as none.
+fn object(text: Option<&str>) -> Map<String, Value> {
+    match text.and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    }
+}
+
+impl Prefs {
+    fn from_json(text: &str) -> Prefs {
+        let m = object(Some(text));
+        let key = |k: &str| m.get(k).and_then(Value::as_str);
+        Prefs {
+            lang: key("lang").and_then(Lang::parse).unwrap_or_default(),
+            theme: key("theme").and_then(ThemePref::parse).unwrap_or_default(),
+        }
+    }
+
+    /// `existing` with this language and theme, the other keys untouched.
+    fn merged_into(self, existing: Option<&str>) -> String {
+        let mut m = object(existing);
+        m.insert("lang".into(), self.lang.as_str().into());
+        m.insert("theme".into(), self.theme.as_str().into());
+        serde_json::to_string_pretty(&Value::Object(m)).unwrap_or_default()
+    }
+
+    /// The saved choices; the file is created with the defaults when it is missing.
+    pub fn load() -> Prefs {
+        let Some(path) = path() else {
+            return Prefs::default();
+        };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => Prefs::from_json(&text),
+            Err(_) => {
+                let p = Prefs::default();
+                if let Err(e) = p.save() {
+                    eprintln!("Could not create {}: {e:#}", path.display());
+                }
+                p
+            }
+        }
+    }
+
+    pub fn save(self) -> anyhow::Result<()> {
+        let path = path().ok_or_else(|| anyhow::anyhow!("APPDATA is not set"))?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let existing = std::fs::read_to_string(&path).ok();
+        std::fs::write(&path, self.merged_into(existing.as_deref()))?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_what_it_writes_and_survives_junk() {
+        let p = Prefs {
+            lang: Lang::Ru,
+            theme: ThemePref::Light,
+        };
+        assert_eq!(Prefs::from_json(&p.merged_into(None)), p);
+        assert_eq!(Prefs::from_json("not json"), Prefs::default());
+        assert_eq!(
+            Prefs::from_json(r#"{"lang":"de","theme":"dark"}"#),
+            Prefs {
+                lang: Lang::En,
+                theme: ThemePref::Dark
+            }
+        );
+    }
+
+    #[test]
+    fn keeps_the_app_settings_that_share_the_file() {
+        let app = r#"{"theme":"system","download_dir":"D:\\Downloads","tray":true}"#;
+        let p = Prefs {
+            lang: Lang::Ru,
+            theme: ThemePref::Dark,
+        };
+        let v: Value = serde_json::from_str(&p.merged_into(Some(app))).unwrap();
+        assert_eq!(v["download_dir"], "D:\\Downloads");
+        assert_eq!(v["tray"], true);
+        assert_eq!(v["theme"], "dark");
+        assert_eq!(v["lang"], "ru");
+    }
+}

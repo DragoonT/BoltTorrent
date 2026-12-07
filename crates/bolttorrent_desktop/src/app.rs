@@ -1,0 +1,436 @@
+//! The root view (App.tsx): the layout of the window, the global shortcuts, files dropped on the
+//! window, the theme that follows the tab and Windows; and `run`, which opens the window.
+//!
+//! Layout, top to bottom: title bar 48 px, hero 262 px, the main area (list column + side
+//! column, 300 px), status bar 30 px. The details drawer lies over the main area on the right,
+//! under the title bar; dialogs and toasts lie over everything.
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicI32, Ordering},
+    },
+    time::Duration,
+};
+
+use gpui_kit::component::TitleBar;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    App, AppContext as _, AsyncApp, Bounds, Context, Entity, ExternalPaths, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Styled as _,
+    TitlebarOptions, Window, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
+    WindowOptions, actions, div, px, size,
+};
+
+use crate::{
+    api::{Backend, Kind, Source, ThemePref},
+    i18n::L,
+    model::{AppModel, Gate, StartOptions, ViewMode, source_of},
+    prefs::Prefs,
+    sys,
+    theme::{self, size as sz},
+    views::{
+        details::DetailsView,
+        dialogs::{
+            add_peers::AddPeersView, create::CreateView, gate::GateView, logs::LogsView,
+            remove::RemoveView,
+        },
+        hero::HeroView,
+        list::ListView,
+        rss::RssView,
+        search::SearchView,
+        settings::SettingsView,
+        side::SideView,
+        status_bar::StatusBarView,
+        title_bar::TitleBarView,
+        toasts::ToastsView,
+    },
+};
+
+actions!(
+    bolttorrent,
+    [
+        /// Ctrl+1
+        ShowAir,
+        /// Ctrl+2
+        ShowIntake,
+        /// Ctrl+O, Ctrl+N
+        AddTorrent,
+        /// Ctrl+F
+        FindTorrent,
+        /// Ctrl+L
+        OpenLog,
+        /// Ctrl+,
+        OpenSettings,
+        /// Esc
+        CloseTop,
+        /// Ctrl+V with a magnet or http(s) link (or a .torrent path) outside a text box
+        PasteLink,
+        /// Ctrl+Shift+L, demo only: drop or bring back the adapter
+        ToggleAdapter,
+    ]
+);
+
+/// The global shortcuts of App.tsx. A text box's own bindings (Ctrl+V, Esc) come first: they
+/// belong to a deeper context.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("ctrl-1", ShowAir, None),
+        KeyBinding::new("ctrl-2", ShowIntake, None),
+        KeyBinding::new("ctrl-o", AddTorrent, None),
+        KeyBinding::new("ctrl-n", AddTorrent, None),
+        KeyBinding::new("ctrl-f", FindTorrent, None),
+        KeyBinding::new("ctrl-l", OpenLog, None),
+        KeyBinding::new("ctrl-,", OpenSettings, None),
+        KeyBinding::new("escape", CloseTop, None),
+        KeyBinding::new("ctrl-v", PasteLink, None),
+        KeyBinding::new("ctrl-shift-l", ToggleAdapter, None),
+    ]);
+}
+
+pub struct AppView {
+    model: Entity<AppModel>,
+    focus: FocusHandle,
+    /// The window is on the Mica backdrop.
+    mica: bool,
+    /// The (dark, tab) the theme was last built for.
+    applied: Option<(bool, Kind)>,
+    title_bar: Entity<TitleBarView>,
+    hero: Entity<HeroView>,
+    list: Entity<ListView>,
+    side: Entity<SideView>,
+    status_bar: Entity<StatusBarView>,
+    details: Entity<DetailsView>,
+    gate: Entity<GateView>,
+    create: Entity<CreateView>,
+    remove: Entity<RemoveView>,
+    add_peers: Entity<AddPeersView>,
+    logs: Entity<LogsView>,
+    settings: Entity<SettingsView>,
+    rss: Entity<RssView>,
+    search: Entity<SearchView>,
+    toasts: Entity<ToastsView>,
+}
+
+impl AppView {
+    pub fn new(
+        model: Entity<AppModel>,
+        mica: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe_in(&model, window, |this, _, window, cx| {
+            this.sync_theme(window, cx);
+            cx.notify();
+        })
+        .detach();
+        cx.observe_window_appearance(window, |this, window, cx| this.sync_theme(window, cx))
+            .detach();
+        let m = &model;
+        let mut this = AppView {
+            focus: cx.focus_handle(),
+            mica,
+            applied: None,
+            title_bar: cx.new(|cx| TitleBarView::new(m.clone(), cx)),
+            hero: cx.new(|cx| HeroView::new(m.clone(), cx)),
+            list: cx.new(|cx| ListView::new(m.clone(), cx)),
+            side: cx.new(|cx| SideView::new(m.clone(), cx)),
+            status_bar: cx.new(|cx| StatusBarView::new(m.clone(), cx)),
+            details: cx.new(|cx| DetailsView::new(m.clone(), cx)),
+            gate: cx.new(|cx| GateView::new(m.clone(), cx)),
+            create: cx.new(|cx| CreateView::new(m.clone(), cx)),
+            remove: cx.new(|cx| RemoveView::new(m.clone(), cx)),
+            add_peers: cx.new(|cx| AddPeersView::new(m.clone(), cx)),
+            logs: cx.new(|cx| LogsView::new(m.clone(), cx)),
+            settings: cx.new(|cx| SettingsView::new(m.clone(), cx)),
+            rss: cx.new(|cx| RssView::new(m.clone(), cx)),
+            search: cx.new(|cx| SearchView::new(m.clone(), cx)),
+            toasts: cx.new(|cx| ToastsView::new(m.clone(), cx)),
+            model,
+        };
+        this.sync_theme(window, cx);
+        this
+    }
+
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
+    /// Builds the theme again when light/dark (the choice or Windows') or the tab changed.
+    fn sync_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let m = self.model.read(cx);
+        let dark = match m.prefs.theme {
+            ThemePref::Dark => true,
+            ThemePref::Light => false,
+            ThemePref::System => matches!(
+                window.appearance(),
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
+        };
+        let want = (dark, m.mode);
+        if self.applied != Some(want) {
+            self.applied = Some(want);
+            theme::apply(cx, dark, want.1, self.mica);
+        }
+    }
+
+    /// The global shortcuts wait while a dialog is open (App.tsx: `!modal`).
+    fn free(&self, cx: &App) -> bool {
+        !self.model.read(cx).modal_open()
+    }
+
+    fn on_drop(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
+        let items: Vec<String> = paths
+            .paths()
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        self.model.update(cx, |m, cx| m.take_incoming(&items, cx));
+    }
+
+    fn paste(&mut self, cx: &mut Context<Self>) {
+        if !self.free(cx) {
+            return;
+        }
+        let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
+            return;
+        };
+        let Some(source) = source_of(&text) else {
+            return;
+        };
+        // The tab decides the network: a link pasted on Air is resolved only through the adapter.
+        self.model.update(cx, |m, cx| {
+            let gate = Gate {
+                kind: m.mode,
+                source: Some(source),
+            };
+            m.open_gate(Some(gate), cx)
+        });
+    }
+}
+
+impl Render for AppView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::colors(cx);
+        let m = self.model.read(cx);
+        let ready = m.snap.is_some();
+        let show_side = m.view == ViewMode::Rows || m.side_open;
+
+        let body = if ready {
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(self.hero.clone())
+                .child(
+                    // `.lower`
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .gap(px(20.))
+                        .pt(px(14.))
+                        .px(px(24.))
+                        .pb_4()
+                        .child(self.list.clone())
+                        .when(show_side, |this| this.child(self.side.clone())),
+                )
+                .child(self.status_bar.clone())
+        } else {
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(p.text_3)
+                .child(L("Starting…", "Запуск…"))
+        };
+
+        div()
+            .id("app")
+            .key_context("BoltTorrent")
+            .track_focus(&self.focus)
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .bg(p.window_bg())
+            .text_color(p.text)
+            .font_family(theme::font_text())
+            .text_size(px(14.))
+            .on_action(cx.listener(|this, _: &ShowAir, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.set_mode(Kind::Air, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ShowIntake, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.set_mode(Kind::Intake, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &AddTorrent, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| {
+                        let gate = Gate {
+                            kind: m.mode,
+                            source: None::<Source>,
+                        };
+                        m.open_gate(Some(gate), cx)
+                    });
+                }
+            }))
+            .on_action(cx.listener(|this, _: &FindTorrent, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.focus_search(cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OpenLog, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.open_logs(true, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
+                if this.free(cx) {
+                    this.model
+                        .update(cx, |m, cx| m.open_settings(true, None, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CloseTop, _, cx| {
+                this.model.update(cx, |m, cx| m.escape(cx));
+            }))
+            .on_action(cx.listener(|this, _: &PasteLink, _, cx| this.paste(cx)))
+            .on_action(cx.listener(|this, _: &ToggleAdapter, _, cx| {
+                this.model.read(cx).backend().toggle_adapter();
+            }))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.on_drop(paths, cx)))
+            .child(self.title_bar.clone())
+            .child(body)
+            .child(self.details.clone())
+            .child(self.remove.clone())
+            .child(self.add_peers.clone())
+            .child(self.gate.clone())
+            .child(self.settings.clone())
+            .child(self.create.clone())
+            .child(self.logs.clone())
+            .child(self.rss.clone())
+            .child(self.search.clone())
+            .child(self.toasts.clone())
+    }
+}
+
+/// Mica needs Windows 11 22H2 (build 22621): GPUI asks DWM for it only from that build on.
+const MICA_BUILD: u32 = 22621;
+
+/// What `run` needs besides the engine.
+pub struct RunOptions {
+    pub prefs: Prefs,
+    pub start: StartOptions,
+    pub offscreen: bool,
+    /// Logical size of the window.
+    pub size: (f32, f32),
+    /// Photograph the window into this PNG after `shot_delay`, then quit.
+    pub shot: Option<std::path::PathBuf>,
+    pub shot_delay: Duration,
+}
+
+static EXIT_CODE: AtomicI32 = AtomicI32::new(0);
+
+/// Opens the window and runs until it closes. Returns the exit code.
+pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
+    if o.offscreen {
+        sys::show_own_window_invisibly(o.size);
+    } else {
+        sys::round_own_window_corners();
+    }
+    // A parked `--offscreen` window is layered, and DWM puts no backdrop behind those: it draws
+    // the plain background, so the pictures show what a user without Mica sees.
+    let mica = !o.offscreen && sys::windows_build() >= MICA_BUILD;
+
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(move |cx: &mut App| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+
+            // Size and display are chosen together: with several monitors of different scale
+            // GPUI throws a size away that does not belong to the display the window opens on.
+            let display_id = cx.primary_display().map(|d| d.id());
+            let (w, h) = o.size;
+            let bounds = Bounds::centered(display_id, size(px(w), px(h)), cx);
+            let (min_w, min_h) = sz::WINDOW_MIN;
+            let options = WindowOptions {
+                display_id,
+                // `--offscreen`: created hidden and never activated; `sys` shows it parked
+                // and transparent, so automatic checks flash nothing on the user's screen.
+                show: !o.offscreen,
+                focus: !o.offscreen,
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_background: if mica {
+                    WindowBackgroundAppearance::MicaBackdrop
+                } else {
+                    WindowBackgroundAppearance::Opaque
+                },
+                titlebar: Some(TitlebarOptions {
+                    title: Some("BoltTorrent".into()),
+                    ..TitleBar::title_bar_options()
+                }),
+                window_min_size: Some(size(px(min_w), px(min_h))),
+                ..TitleBar::window_options()
+            };
+            let (prefs, start) = (o.prefs, o.start.clone());
+            let opened = cx.open_window(options, move |window, cx| {
+                let model = cx.new(|cx| AppModel::new(backend, prefs, start, cx));
+                let view = cx.new(|cx| AppView::new(model, mica, window, cx));
+                let focus = view.read(cx).focus_handle();
+                window.focus(&focus, cx);
+                cx.new(|cx| {
+                    let root = gpui_kit::base::Root::new(view, window, cx);
+                    if mica {
+                        root.bg(gpui_kit::transparent_black())
+                    } else {
+                        root
+                    }
+                })
+            });
+            if let Err(e) = opened {
+                eprintln!("Could not open the window: {e:#}");
+                EXIT_CODE.store(1, Ordering::SeqCst);
+                cx.quit();
+                return;
+            }
+
+            if let Some(out) = o.shot.clone() {
+                let (delay, offscreen) = (o.shot_delay, o.offscreen);
+                cx.spawn(async move |cx: &mut AsyncApp| {
+                    cx.background_executor().timer(delay).await;
+                    while offscreen && !sys::offscreen_ready() {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(50))
+                            .await;
+                    }
+                    let taken = cx
+                        .background_executor()
+                        .spawn(async move { sys::capture_own_window(&out).map(|s| (out, s)) })
+                        .await;
+                    match taken {
+                        Ok((out, (w, h))) => println!("saved {} ({w}x{h})", out.display()),
+                        Err(e) => {
+                            eprintln!("Could not take the picture: {e:#}");
+                            EXIT_CODE.store(1, Ordering::SeqCst);
+                        }
+                    }
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            }
+        });
+    EXIT_CODE.load(Ordering::SeqCst)
+}

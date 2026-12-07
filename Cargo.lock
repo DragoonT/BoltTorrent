@@ -8363,6 +8363,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "bolttorrent-desktop"
+version = "2.0.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "chrono",
+ "futures",
+ "futures-timer",
+ "gpui-kit",
+ "parking_lot",
+ "png",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bolttorrent-services"
+version = "2.0.0"
+dependencies = [
+ "bolttorrent-core",
+]
+
+[[package]]
 name = "selectors"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

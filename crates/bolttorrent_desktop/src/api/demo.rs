@@ -1,0 +1,3127 @@
+//! A pretend engine for working on the window and for screenshots: ui/src/app/api/mock.ts in
+//! Rust. It moves like the real one: speeds drift, downloads finish, the queue advances, the
+//! adapter can drop. It draws its numbers from the same seeded generator in the same order as
+//! mock.ts, so the made-up torrents, hashes and graphs are the same from run to run.
+//!
+//! Scenario (`--scenario`): normal | lost | empty | starting. `--reach none`: nobody reached Air.
+
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Weak},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use anyhow::{anyhow, bail};
+use chrono::Datelike as _;
+use futures_timer::Delay;
+use parking_lot::Mutex;
+
+use super::{Backend, BackendEvent, Call, ready, types::*};
+
+const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+const MB: f64 = 1024.0 * 1024.0;
+/// Seconds of history kept: half an hour.
+const SPAN: usize = 1800;
+const DL: &str = "D:\\Downloads";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Scenario {
+    #[default]
+    Normal,
+    /// The adapter is gone (for 95 s already).
+    Lost,
+    /// No torrents, no history.
+    Empty,
+    /// The engine is still looking for the adapter.
+    Starting,
+}
+
+impl Scenario {
+    pub fn parse(s: &str) -> Option<Scenario> {
+        match s {
+            "normal" => Some(Scenario::Normal),
+            "lost" => Some(Scenario::Lost),
+            "empty" => Some(Scenario::Empty),
+            "starting" => Some(Scenario::Starting),
+            _ => None,
+        }
+    }
+}
+
+/// What the demo address of the React window chose for the engine itself.
+#[derive(Clone, Debug, Default)]
+pub struct DemoOptions {
+    pub scenario: Scenario,
+    /// `reach=none`: Air's session has had no incoming connection.
+    pub reach_none: bool,
+    /// The app settings' theme (`theme=` of the address).
+    pub theme: ThemePref,
+}
+
+// ---- seeded randomness --------------------------------------------------------------------
+
+/// mulberry32, exactly as mock.ts has it (32-bit wrapping arithmetic of `Math.imul`).
+struct Rng(u32);
+
+impl Rng {
+    fn new(seed: u32) -> Self {
+        Rng(seed)
+    }
+
+    /// A number in 0..1.
+    fn next(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x6d2b_79f5);
+        let s = self.0;
+        let mut t = (s ^ (s >> 15)).wrapping_mul(1 | s);
+        t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
+        (t ^ (t >> 14)) as f64 / 4_294_967_296.0
+    }
+
+    /// `Math.floor(rand() * n)`.
+    fn below(&mut self, n: f64) -> f64 {
+        (self.next() * n).floor()
+    }
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+// ---- made-up torrents ---------------------------------------------------------------------
+
+struct MockFile {
+    path: Vec<String>,
+    length: u64,
+}
+
+#[derive(Default)]
+struct Hist {
+    up: Vec<f64>,
+    down: Vec<f64>,
+    peers: Vec<u32>,
+}
+
+struct MockTorrent {
+    t: Torrent,
+    files: Vec<MockFile>,
+    only: Option<HashSet<u32>>,
+    /// Target speeds the live values drift around.
+    up_base: f64,
+    down_base: f64,
+    pieces: u32,
+    hist: Hist,
+}
+
+impl Clone for MockTorrent {
+    fn clone(&self) -> Self {
+        MockTorrent {
+            t: self.t.clone(),
+            files: self
+                .files
+                .iter()
+                .map(|f| MockFile {
+                    path: f.path.clone(),
+                    length: f.length,
+                })
+                .collect(),
+            only: self.only.clone(),
+            up_base: self.up_base,
+            down_base: self.down_base,
+            pieces: self.pieces,
+            hist: Hist {
+                up: self.hist.up.clone(),
+                down: self.hist.down.clone(),
+                peers: self.hist.peers.clone(),
+            },
+        }
+    }
+}
+
+const HOSTS_PUBLIC: [&str; 3] = [
+    "tracker.opentrackr.org",
+    "open.stealth.si",
+    "tracker.torrent.eu.org",
+];
+const HOSTS_PRIVATE: [&str; 3] = ["bt.t-example.org", "bt2.t-example.org", "retracker.local"];
+
+fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Tracker> {
+    let hosts = if private { HOSTS_PRIVATE } else { HOSTS_PUBLIC };
+    hosts[..n]
+        .iter()
+        .enumerate()
+        .map(|(i, &host)| {
+            if host == "retracker.local" || (broken && i == 0) {
+                Tracker {
+                    host: host.to_owned(),
+                    seeders: None,
+                    leechers: None,
+                    last_ok_secs: None,
+                    next_announce_secs: Some((900.0 - r.below(600.0)) as u64),
+                    error: Some(if host == "retracker.local" {
+                        "retracker.local: no such host (normal outside the ISP's network)"
+                            .to_owned()
+                    } else {
+                        "tracker timed out after 20 s".to_owned()
+                    }),
+                    contacted: true,
+                }
+            } else {
+                let seeders = 4.0 + r.below(60.0);
+                let leechers = r.below(18.0);
+                let last_ok = r.below(1500.0);
+                let next = 60.0 + r.below(1700.0);
+                Tracker {
+                    host: host.to_owned(),
+                    seeders: Some(seeders as u32),
+                    leechers: Some(leechers as u32),
+                    last_ok_secs: Some(last_ok as u64),
+                    next_announce_secs: Some(next as u64),
+                    error: None,
+                    contacted: true,
+                }
+            }
+        })
+        .collect()
+}
+
+fn peers_for(r: &mut Rng, n: u32, up_total: f64) -> Vec<Peer> {
+    let mut out = Vec::with_capacity(n as usize);
+    let mut left = up_total;
+    for i in 0..n {
+        let share = if i == n - 1 {
+            left
+        } else {
+            (left * (0.3 + r.next() * 0.4)).floor()
+        };
+        left -= share;
+        out.push(Peer {
+            progress: Some((r.next() * 0.95).min(0.99) as f32),
+            up_bps: share.max(0.0) as u64,
+        });
+    }
+    out.sort_by_key(|p| std::cmp::Reverse(p.up_bps));
+    out
+}
+
+fn files_for(r: &mut Rng, name: &str, total: f64, content: ContentHint) -> Vec<MockFile> {
+    let ext = match content {
+        ContentHint::Video => "mkv",
+        ContentHint::Audio => "flac",
+        ContentHint::Image => "cr3",
+        ContentHint::Disk => "iso",
+        ContentHint::Book => "pdf",
+        _ => "zip",
+    };
+    if content == ContentHint::Disk && total < 7.0 * GB {
+        let file = format!(
+            "{}.iso",
+            name.split_whitespace()
+                .collect::<Vec<_>>()
+                .join("-")
+                .to_lowercase()
+        );
+        return vec![MockFile {
+            path: vec![file],
+            length: total as u64,
+        }];
+    }
+    let n = match content {
+        ContentHint::Image => 24,
+        ContentHint::Audio => 14,
+        _ => 8,
+    };
+    let mut files = Vec::with_capacity(n + 1);
+    let mut left = total;
+    for i in 0..n {
+        let len = if i == n - 1 {
+            left
+        } else {
+            ((total / n as f64) * (0.6 + r.next() * 0.8)).floor()
+        };
+        left -= len;
+        let dir = match content {
+            ContentHint::Image => (2019 + (i % 5)).to_string(),
+            ContentHint::Audio => format!("CD{}", 1 + (i % 2)),
+            _ => String::new(),
+        };
+        let file = format!("{:02} — part {}.{ext}", i + 1, i + 1);
+        let path = if dir.is_empty() {
+            vec![name.to_owned(), file]
+        } else {
+            vec![name.to_owned(), dir, file]
+        };
+        files.push(MockFile {
+            path,
+            length: len.max(1.0) as u64,
+        });
+    }
+    files.push(MockFile {
+        path: vec![name.to_owned(), "readme.txt".to_owned()],
+        length: 2400,
+    });
+    files
+}
+
+fn make_hash(r: &mut Rng, n: &mut u32) -> String {
+    *n += 1;
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let h: String = (0..40)
+        .map(|_| HEX[r.below(16.0) as usize] as char)
+        .collect();
+    format!("{}{:02}", &h[..38], n)
+}
+
+fn contains_any(s: &str, words: &[&str]) -> bool {
+    let s = s.to_lowercase();
+    words.iter().any(|w| s.contains(w))
+}
+
+struct Seed {
+    name: &'static str,
+    kind: Kind,
+    size: f64,
+    content: ContentHint,
+    private: bool,
+    /// Air: copies given away; intake: share downloaded.
+    amount: f64,
+    up: Option<f64>,
+    down: Option<f64>,
+    state: Option<StateName>,
+    ratio: Option<f32>,
+    queue: Option<u32>,
+    pause: Option<PauseReason>,
+    error: Option<&'static str>,
+    peers: Option<u32>,
+    folder: String,
+    ago_days: u64,
+    finished_ago: Option<u64>,
+}
+
+impl Seed {
+    fn new(name: &'static str, kind: Kind, size: f64, content: ContentHint, amount: f64) -> Self {
+        Seed {
+            name,
+            kind,
+            size,
+            content,
+            private: false,
+            amount,
+            up: None,
+            down: None,
+            state: None,
+            ratio: None,
+            queue: None,
+            pause: None,
+            error: None,
+            peers: None,
+            folder: DL.to_owned(),
+            ago_days: 0,
+            finished_ago: None,
+        }
+    }
+}
+
+fn seeds() -> Vec<Seed> {
+    use ContentHint::*;
+    use Kind::*;
+    use StateName as S;
+    let air = |name, size, content, amount, folder: &str, ago_days| Seed {
+        folder: folder.to_owned(),
+        ago_days,
+        ..Seed::new(name, Air, size, content, amount)
+    };
+    let intake = |name, size, content, amount, ago_days| Seed {
+        ago_days,
+        ratio: Some(2.0),
+        ..Seed::new(name, Intake, size, content, amount)
+    };
+    vec![
+        Seed {
+            up: Some(1.9 * MB),
+            peers: Some(5),
+            ..air(
+                "Blender Open Movies 4K",
+                64.0 * GB,
+                Video,
+                3.6,
+                "E:\\Video\\Blender Open Movies 4K",
+                210,
+            )
+        },
+        Seed {
+            private: true,
+            up: Some(0.9 * MB),
+            peers: Some(3),
+            ..air(
+                "MIT 18.01 Calculus lectures, 2024",
+                23.4 * GB,
+                Video,
+                1.4,
+                "E:\\Study\\Calculus 2024",
+                95,
+            )
+        },
+        Seed {
+            private: true,
+            up: Some(0.6 * MB),
+            peers: Some(2),
+            ..air(
+                "Photo archive 2019–2023 (RAW)",
+                182.0 * GB,
+                Image,
+                0.38,
+                "F:\\Photos\\Archive",
+                40,
+            )
+        },
+        Seed {
+            up: Some(0.31 * MB),
+            peers: Some(4),
+            ..air(
+                "Ubuntu 24.04.1 Desktop amd64",
+                5.8 * GB,
+                Disk,
+                12.2,
+                "E:\\ISO",
+                300,
+            )
+        },
+        Seed {
+            private: true,
+            up: Some(0.0),
+            peers: Some(0),
+            ..air(
+                "Moby-Dick, audiobook (LibriVox)",
+                1.1 * GB,
+                Audio,
+                0.6,
+                "E:\\Books\\Audio",
+                12,
+            )
+        },
+        Seed {
+            up: Some(0.12 * MB),
+            peers: Some(1),
+            ..air(
+                "Debian 12.8 DVD 1–3",
+                11.9 * GB,
+                Disk,
+                1.02,
+                "E:\\ISO\\Debian",
+                3,
+            )
+        },
+        Seed {
+            private: true,
+            state: Some(S::Checking),
+            ..air(
+                "Live recordings, 2025",
+                7.6 * GB,
+                Audio,
+                0.0,
+                "E:\\Music\\Live",
+                0,
+            )
+        },
+        Seed {
+            state: Some(S::Error),
+            error: Some("3 files are missing in E:\\Games\\DOS: KEEN4.EXE, KEEN4.CK4, …"),
+            ..air(
+                "Shareware games",
+                2.4 * GB,
+                Archive,
+                0.2,
+                "E:\\Games\\DOS",
+                60,
+            )
+        },
+        Seed {
+            down: Some(4.8 * MB),
+            up: Some(0.2 * MB),
+            queue: Some(0),
+            peers: Some(22),
+            ..intake("Arch Linux 2026.12.01", 1.3 * GB, Disk, 0.64, 0)
+        },
+        Seed {
+            down: Some(2.1 * MB),
+            up: Some(0.05 * MB),
+            queue: Some(1),
+            peers: Some(9),
+            ..intake("OpenStreetMap — Europe extract", 3.9 * GB, Archive, 0.22, 0)
+        },
+        Seed {
+            down: Some(1.2 * MB),
+            queue: Some(2),
+            peers: Some(6),
+            ..intake("Kdenlive — editing lessons", 6.2 * GB, Video, 0.07, 0)
+        },
+        Seed {
+            state: Some(S::Queued),
+            queue: Some(3),
+            pause: Some(PauseReason::Queue),
+            ..intake("Fedora Workstation 43 Live", 2.4 * GB, Disk, 0.0, 0)
+        },
+        Seed {
+            state: Some(S::Paused),
+            queue: Some(4),
+            pause: Some(PauseReason::Manual),
+            ..intake("Freesound — nature sounds", 0.9 * GB, Audio, 0.41, 1)
+        },
+        Seed {
+            up: Some(0.7 * MB),
+            state: Some(S::Seeding),
+            finished_ago: Some(3600 * 20),
+            peers: Some(3),
+            ..intake("Sintel 4K", 4.4 * GB, Video, 1.0, 2)
+        },
+        Seed {
+            state: Some(S::Done),
+            pause: Some(PauseReason::Ratio),
+            finished_ago: Some(3600 * 70),
+            ..intake("Big Buck Bunny 60fps", 0.85 * GB, Video, 1.0, 4)
+        },
+        Seed {
+            up: Some(0.25 * MB),
+            state: Some(S::Seeding),
+            finished_ago: Some(300),
+            peers: Some(2),
+            ..intake("Godot 4.5 — demo projects", 1.7 * GB, App, 1.0, 0)
+        },
+    ]
+}
+
+fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorrent {
+    let files = files_for(r, s.name, s.size, s.content);
+    let total: u64 = files.iter().map(|f| f.length).sum();
+    let total_f = total as f64;
+    let intake = s.kind == Kind::Intake;
+    let progress = if intake && s.amount < 1.0 {
+        (total_f * s.amount).floor()
+    } else {
+        total_f
+    };
+    let finished_ago = s.finished_ago.filter(|&a| a > 0);
+    let uploaded = if intake {
+        if s.state == Some(StateName::Done) {
+            total_f * 2.0
+        } else if let Some(ago) = finished_ago {
+            total_f * if ago > 3000 { 0.71 } else { 0.08 }
+        } else {
+            (progress * 0.05).floor()
+        }
+    } else {
+        (total_f * s.amount).floor()
+    };
+    let state = s.state.unwrap_or(if intake && s.amount < 1.0 {
+        StateName::Downloading
+    } else {
+        StateName::Seeding
+    });
+    let peers_n = s.peers.unwrap_or(0);
+    let running = matches!(state, StateName::Seeding | StateName::Downloading);
+    let up = if running { s.up.unwrap_or(0.0) } else { 0.0 };
+    let checking = state == StateName::Checking;
+
+    let info_hash = make_hash(r, hash_n);
+    let seeders = if s.private {
+        3.0 + r.below(20.0)
+    } else {
+        20.0 + r.below(400.0)
+    };
+    let leechers = r.below(30.0);
+    let peers = peers_for(r, peers_n, up);
+    let trackers = trackers_for(r, s.private, 3, s.state == Some(StateName::Error));
+
+    let category = if !intake {
+        None
+    } else if contains_any(s.name, &["linux", "fedora", "arch", "debian", "godot"]) {
+        Some("Linux".to_owned())
+    } else if s.content == ContentHint::Video {
+        Some("Video".to_owned())
+    } else {
+        None
+    };
+    let t = Torrent {
+        info_hash,
+        name: s.name.to_owned(),
+        kind: s.kind,
+        state,
+        check_fraction: checking.then_some(0.42),
+        total_bytes: total,
+        selected_bytes: total,
+        progress_bytes: if checking {
+            (total_f * 0.42).floor() as u64
+        } else {
+            progress as u64
+        },
+        uploaded_bytes: uploaded as u64,
+        downloaded_bytes: if intake { progress as u64 } else { 0 },
+        up_bps: up as u64,
+        down_bps: if state == StateName::Downloading {
+            s.down.unwrap_or(0.0) as u64
+        } else {
+            0
+        },
+        eta_secs: None,
+        seeders: Some(seeders as u32),
+        leechers: Some(leechers as u32),
+        peers_connected: peers_n,
+        peers,
+        folder: if intake {
+            format!("{}\\{}", s.folder, s.name)
+        } else {
+            s.folder.clone()
+        },
+        error: s.error.map(str::to_owned),
+        trackers,
+        added_unix: now.saturating_sub(s.ago_days * 86400 + 3600),
+        finished: intake && s.amount >= 1.0,
+        finished_unix: s.finished_ago.map(|a| now.saturating_sub(a)),
+        queue_pos: (intake && s.amount < 1.0).then(|| s.queue.unwrap_or(0)),
+        ratio_limit: intake.then(|| s.ratio.unwrap_or(2.0)),
+        pause_reason: s.pause,
+        first_copy_unix: (!intake && s.amount >= 1.0).then(|| now.saturating_sub(86400 * 2)),
+        content: s.content,
+        up_limit_kib: None,
+        down_limit_kib: None,
+        peer_limit: None,
+        seed_time_limit_mins: None,
+        seeding_secs: match finished_ago {
+            Some(ago) if intake => ago,
+            _ => 86400 * s.ago_days,
+        },
+        forced: false,
+        category,
+        tags: if s.private {
+            vec!["private".to_owned()]
+        } else {
+            Vec::new()
+        },
+        display_name: None,
+        original_name: s.name.to_owned(),
+        super_seeding: false,
+        web_seeds: if contains_any(s.name, &["linux", "fedora", "debian", "arch"]) {
+            2
+        } else {
+            0
+        },
+    };
+    MockTorrent {
+        t,
+        files,
+        only: None,
+        up_base: s.up.unwrap_or(0.0),
+        down_base: s.down.unwrap_or(0.0),
+        pieces: (total_f / (4.0 * MB)).round().clamp(64.0, 4000.0) as u32,
+        hist: Hist::default(),
+    }
+}
+
+/// A slow random walk with a couple of waves: looks like a real day of seeding.
+fn smooth(r: &mut Rng, n: usize, scale: f64, phase: f64) -> Vec<f64> {
+    let mut out = Vec::with_capacity(n);
+    let mut v = 0.6;
+    for i in 0..n {
+        v += (r.next() - 0.5) * 0.05;
+        v = f64::clamp(v, 0.45, 1.05);
+        let x = i as f64;
+        let wave = 0.75 + 0.25 * (x / 180.0 + phase).sin() + 0.12 * (x / 37.0 + phase * 2.0).sin();
+        let burst = if r.next() < 0.004 { 0.6 } else { 0.0 };
+        out.push((scale * (v * wave + burst) * (0.92 + r.next() * 0.16)).max(0.0));
+    }
+    out
+}
+
+/// `sum || 1` of the mock: a divisor that is never zero.
+fn or_one(s: f64) -> f64 {
+    if s == 0.0 { 1.0 } else { s }
+}
+
+fn push_capped<T>(a: &mut Vec<T>, v: T) {
+    a.push(v);
+    if a.len() > SPAN {
+        a.remove(0);
+    }
+}
+
+/// `encodeURIComponent`.
+fn encode_uri_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+const LOGS: [(LogLevel, &str, &str); 5] = [
+    (
+        LogLevel::Debug,
+        "librqbit::peer_connection",
+        "203.0.113.7:51413: handshake ok, client qBittorrent 5.0.3",
+    ),
+    (
+        LogLevel::Info,
+        "librqbit::torrent_state",
+        "Arch Linux 2026.12.01: piece 412 verified",
+    ),
+    (
+        LogLevel::Debug,
+        "tracker_comms",
+        "announce tracker.opentrackr.org: event=none, left=0",
+    ),
+    (
+        LogLevel::Warn,
+        "librqbit::peer_connection",
+        "198.51.100.3:6881: connection reset by peer",
+    ),
+    (
+        LogLevel::Info,
+        "bolttorrent_core::engine",
+        "queue: a slot is free, starting Fedora Workstation 43 Live",
+    ),
+];
+
+// ---- the engine's state ---------------------------------------------------------------------
+
+struct HistF {
+    end_unix: u64,
+    up: Vec<f64>,
+    down: Vec<f64>,
+    disk: Vec<f64>,
+}
+
+struct State {
+    opts: DemoOptions,
+    r: Rng,
+    hash_n: u32,
+    now: u64,
+    started: u64,
+    torrents: Vec<MockTorrent>,
+    link: Link,
+    /// Intake runs on the regular network: the adapter coming and going never touches it.
+    intake_link: IntakeLink,
+    hist: HistF,
+    log: Vec<EngineEvent>,
+    events_rev: u64,
+    days: Vec<DayTotal>,
+    settings: EngineSettings,
+    app: AppSettings,
+    sess_up: f64,
+    sess_down: f64,
+    log_lines: Vec<LogLine>,
+    creating: Option<(u64, u64)>,
+    lost_since: Option<u64>,
+    previews: HashMap<String, MockTorrent>,
+    prio: HashMap<String, HashMap<u32, Priority>>,
+    extra_trackers: HashMap<String, Vec<String>>,
+    assoc: Associations,
+    feeds: Vec<RssFeed>,
+    rss_list: Vec<RssItem>,
+    rules: Vec<RssRule>,
+    idx: Vec<Indexer>,
+    tx: async_channel::Sender<BackendEvent>,
+}
+
+/// An event noted while the torrents are borrowed, logged right after.
+struct Pending {
+    kind: EventKind,
+    text: &'static str,
+    hash: String,
+    name: String,
+    scope: Kind,
+}
+
+impl State {
+    fn new(opts: DemoOptions, tx: async_channel::Sender<BackendEvent>) -> Self {
+        let now = unix_now();
+        let scenario = opts.scenario;
+        let mut st = State {
+            r: Rng::new(20261207),
+            hash_n: 0,
+            now,
+            started: now,
+            torrents: Vec::new(),
+            link: Link::Up {
+                adapter: "TorrentVPN".into(),
+                address: "10.8.0.6".into(),
+                listen_port: Some(51413),
+            },
+            intake_link: IntakeLink::Up {
+                listen_port: Some(6881),
+            },
+            hist: HistF {
+                end_unix: now,
+                up: Vec::new(),
+                down: Vec::new(),
+                disk: Vec::new(),
+            },
+            log: Vec::new(),
+            events_rev: 1,
+            days: Vec::new(),
+            settings: EngineSettings {
+                max_active_downloads: 3,
+                default_ratio_limit: Some(2.0),
+                speed_mode: SpeedMode::Full,
+                quiet_upload_bps: 256 * 1024,
+                upload_limit_kib: None,
+                download_limit_kib: None,
+                dht: false,
+                utp: false,
+                intake_dht: true,
+                intake_utp: false,
+                intake_lsd: true,
+                intake_upnp: true,
+                peer_limit_global: None,
+                peer_limit_default: Some(128),
+                max_active_seeds: None,
+                default_seed_time_mins: None,
+                move_completed_to: None,
+                categories: vec![
+                    Category {
+                        name: "Linux".into(),
+                        folder: Some("D:\\Downloads\\Linux".into()),
+                    },
+                    Category {
+                        name: "Video".into(),
+                        folder: Some("E:\\Video".into()),
+                    },
+                ],
+                blocklist: None,
+                blocklist_count: 0,
+                banned: Vec::new(),
+                intake_proxy: None,
+                air_encryption: Encryption::Prefer,
+                intake_encryption: Encryption::Prefer,
+                air_port: Some(51413),
+                intake_port: Some(6881),
+                intake_adapter: None,
+            },
+            app: AppSettings {
+                theme: opts.theme,
+                after_done: AfterDone::Nothing,
+                download_dir: DL.into(),
+                interface: "TorrentVPN".into(),
+                config_path: "C:\\Users\\you\\AppData\\Roaming\\bolttorrent\\config.toml".into(),
+                data_dir: "C:\\Users\\you\\AppData\\Roaming\\bolttorrent".into(),
+                watch_enabled: false,
+                watch_dir: "D:\\Torrents\\New".into(),
+                api_enabled: false,
+                api_port: 3030,
+                log_level: "info".into(),
+                tray: false,
+                start_minimized: false,
+                start_with_windows: false,
+                notify_done: true,
+                run_on_done: None,
+                watch_dirs: Vec::new(),
+                schedule: Schedule {
+                    enabled: false,
+                    from: "09:00".into(),
+                    to: "18:00".into(),
+                    days: vec![1, 2, 3, 4, 5],
+                    up_kib: Some(512),
+                    down_kib: None,
+                },
+                rss_refresh_mins: 30,
+                notify_adapter: true,
+            },
+            sess_up: 6.2 * GB,
+            sess_down: 9.8 * GB,
+            log_lines: Vec::new(),
+            creating: None,
+            lost_since: None,
+            previews: HashMap::new(),
+            prio: HashMap::new(),
+            extra_trackers: HashMap::new(),
+            assoc: Associations {
+                torrent: false,
+                magnet: false,
+            },
+            feeds: vec![
+                RssFeed {
+                    id: "f1".into(),
+                    url: "https://distrowatch.com/news/torrents.xml".into(),
+                    name: "DistroWatch torrents".into(),
+                    enabled: true,
+                    last_unix: None,
+                    error: None,
+                    items: 0,
+                },
+                RssFeed {
+                    id: "f2".into(),
+                    url: "https://archive.org/services/collection-rss.php?collection=opensource_movies".into(),
+                    name: "Internet Archive films".into(),
+                    enabled: true,
+                    last_unix: None,
+                    error: None,
+                    items: 0,
+                },
+            ],
+            rss_list: Vec::new(),
+            rules: vec![RssRule {
+                id: "r1".into(),
+                name: "Fedora releases".into(),
+                enabled: true,
+                feeds: vec!["f1".into()],
+                must_contain: "fedora".into(),
+                must_not_contain: "beta".into(),
+                category: Some("Linux".into()),
+                folder: None,
+                paused: false,
+            }],
+            idx: vec![Indexer {
+                name: "Jackett".into(),
+                url: "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab".into(),
+                api_key: String::new(),
+                enabled: true,
+            }],
+            tx,
+            opts,
+        };
+
+        if scenario != Scenario::Empty {
+            for s in seeds() {
+                let t = make_torrent(&mut st.r, &mut st.hash_n, &s, now);
+                st.torrents.push(t);
+            }
+        }
+        match scenario {
+            Scenario::Lost => {
+                st.link = Link::Waiting {
+                    reason: "TorrentVPN adapter not found".into(),
+                };
+                st.lost_since = Some(now - 95);
+            }
+            Scenario::Starting => {
+                st.link = Link::Starting {
+                    reason: "Checking the adapter…".into(),
+                };
+            }
+            _ => {}
+        }
+
+        // 30 minutes of history, with the adapter gone for 40 seconds 14 minutes ago. The
+        // made-up past ends where the live numbers start, so the graph has no jump at "now".
+        let running =
+            |t: &MockTorrent| matches!(t.t.state, StateName::Seeding | StateName::Downloading);
+        let up_now: f64 = st
+            .torrents
+            .iter()
+            .map(|t| if running(t) { t.up_base } else { 0.0 })
+            .sum();
+        let down_now: f64 = st
+            .torrents
+            .iter()
+            .map(|t| {
+                if t.t.state == StateName::Downloading {
+                    t.down_base
+                } else {
+                    0.0
+                }
+            })
+            .sum();
+        let fit = |a: Vec<f64>, target: f64| -> Vec<f64> {
+            let tail = a[a.len() - 90..].iter().sum::<f64>() / 90.0;
+            let tail = if tail == 0.0 { 1.0 } else { tail };
+            a.into_iter().map(|v| v * target / tail).collect()
+        };
+        let mut up = fit(smooth(&mut st.r, SPAN, MB, 0.4), up_now);
+        let down_raw: Vec<f64> = smooth(&mut st.r, SPAN, MB, 2.1)
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| if i < 260 { v * 0.2 } else { v })
+            .collect();
+        let down = fit(down_raw, down_now);
+        let lost_at = SPAN - 840;
+        for v in &mut up[lost_at..lost_at + 40] {
+            *v *= 0.08;
+        }
+        for (j, v) in up[lost_at + 40..lost_at + 70].iter_mut().enumerate() {
+            *v *= 0.08 + (0.92 * j as f64) / 30.0;
+        }
+        if scenario == Scenario::Lost {
+            for v in &mut up[SPAN - 95..] {
+                *v *= 0.08;
+            }
+        }
+        let mut disk = Vec::with_capacity(SPAN);
+        for i in 0..SPAN {
+            disk.push(if i < 3 {
+                0.0
+            } else {
+                down[i - 3] * (0.9 + st.r.next() * 0.15)
+            });
+        }
+
+        // Per torrent: shares of the total that follow their speeds.
+        let up_sum = or_one(st.torrents.iter().map(|t| t.up_base).sum());
+        let down_sum = or_one(st.torrents.iter().map(|t| t.down_base).sum());
+        for t in &mut st.torrents {
+            t.hist.up = up.iter().map(|v| v * t.up_base / up_sum).collect();
+            t.hist.down = down.iter().map(|v| v * t.down_base / down_sum).collect();
+            t.hist.peers = vec![t.t.peers_connected; up.len()];
+        }
+        st.hist = HistF {
+            end_unix: now,
+            up,
+            down,
+            disk,
+        };
+
+        if scenario != Scenario::Empty {
+            let find = |st: &State, prefix: &str| {
+                st.torrents
+                    .iter()
+                    .find(|t| t.t.name.starts_with(prefix))
+                    .map(|t| (t.t.info_hash.clone(), t.t.name.clone(), t.t.kind))
+            };
+            let ev = |st: &mut State,
+                      ago: u64,
+                      kind: EventKind,
+                      text: &str,
+                      t: Option<(String, String, Kind)>| {
+                let scope = t.as_ref().map(|t| t.2).unwrap_or(Kind::Air);
+                let (info_hash, name) = match t {
+                    Some((h, n, _)) => (Some(h), Some(n)),
+                    None => (None, None),
+                };
+                st.log.push(EngineEvent {
+                    at_unix: now - ago,
+                    kind,
+                    info_hash,
+                    name,
+                    text: text.to_owned(),
+                    scope: Some(scope),
+                });
+            };
+            let t = find(&st, "Debian");
+            ev(
+                &mut st,
+                1650,
+                EventKind::FirstCopy,
+                "Uploaded one full copy",
+                t,
+            );
+            ev(
+                &mut st,
+                840,
+                EventKind::AdapterLost,
+                "TorrentVPN adapter disappeared, all traffic stopped",
+                None,
+            );
+            ev(
+                &mut st,
+                800,
+                EventKind::AdapterBack,
+                "Adapter available again",
+                None,
+            );
+            ev(
+                &mut st,
+                799,
+                EventKind::PortFallback,
+                "Port 51413 is reserved by Windows or in use; using 50122 until the next restart",
+                None,
+            );
+            let t = find(&st, "MIT");
+            ev(
+                &mut st,
+                420,
+                EventKind::TrackerError,
+                "bt.t-example.org · tracker timed out after 20 s",
+                t,
+            );
+            let t = find(&st, "Godot");
+            ev(
+                &mut st,
+                300,
+                EventKind::DownloadDone,
+                "Download complete",
+                t,
+            );
+            let t = find(&st, "Big Buck");
+            ev(
+                &mut st,
+                120,
+                EventKind::RatioReached,
+                "Ratio limit reached",
+                t,
+            );
+            let t = find(&st, "Live recordings");
+            ev(&mut st, 40, EventKind::CheckDone, "File check started", t);
+            if scenario == Scenario::Lost {
+                ev(
+                    &mut st,
+                    95,
+                    EventKind::AdapterLost,
+                    "TorrentVPN adapter disappeared, all traffic stopped",
+                    None,
+                );
+            }
+            st.log.sort_by_key(|e| std::cmp::Reverse(e.at_unix));
+        }
+
+        // 17 weeks of daily totals.
+        let today = chrono::Local::now().date_naive();
+        for d in (0..=7 * 17).rev() {
+            let date = today - chrono::Days::new(d);
+            let wd = date.weekday().num_days_from_sunday();
+            let weekend = wd == 0 || wd == 6;
+            let off = scenario == Scenario::Empty || st.r.next() < 0.06;
+            let base = if off {
+                0.0
+            } else {
+                (if weekend { 34.0 } else { 18.0 }) * GB * (0.25 + st.r.next() * 1.1)
+            };
+            let down = (base * (0.3 + st.r.next() * 0.8)).floor();
+            st.days.push(DayTotal {
+                date: date.format("%Y-%m-%d").to_string(),
+                up: base.floor() as u64,
+                down: down as u64,
+            });
+        }
+        if scenario != Scenario::Empty
+            && let Some(last) = st.days.last_mut()
+        {
+            last.up = (18.4 * GB) as u64;
+        }
+
+        let t0 = unix_ms().saturating_sub(60_000);
+        let lines = [
+            (
+                LogLevel::Info,
+                "bolttorrent_app",
+                "BoltTorrent 2.0.0, data in C:\\Users\\you\\AppData\\Roaming\\bolttorrent",
+            ),
+            (
+                LogLevel::Info,
+                "bolttorrent_core::engine",
+                "TorrentVPN adapter found: 10.8.0.6",
+            ),
+            (
+                LogLevel::Info,
+                "librqbit::session",
+                "listening on 10.8.0.6:51413 (TCP)",
+            ),
+            (
+                LogLevel::Warn,
+                "bolttorrent_core::engine",
+                "Port 51413 is reserved by Windows or in use; using 50122 until the next restart",
+            ),
+            (
+                LogLevel::Info,
+                "librqbit::torrent_state",
+                "Blender Open Movies 4K: fastresume check, 0 pieces to recheck",
+            ),
+            (
+                LogLevel::Info,
+                "tracker_comms",
+                "tracker.opentrackr.org: 53 seeders, 2 leechers, next announce in 30 min",
+            ),
+            (
+                LogLevel::Warn,
+                "tracker_comms",
+                "bt.t-example.org: tracker timed out after 20 s",
+            ),
+            (
+                LogLevel::Error,
+                "bolttorrent_core::engine",
+                "Shareware games: 3 files are missing in E:\\Games\\DOS",
+            ),
+        ];
+        for (i, (level, target, text)) in lines.into_iter().enumerate() {
+            st.log_lines.push(LogLine {
+                at_ms: t0 + i as u64 * 3500,
+                level,
+                target: target.into(),
+                text: text.into(),
+            });
+        }
+        st
+    }
+
+    // ---- simulation -----------------------------------------------------------------------
+
+    fn up(&self) -> bool {
+        self.link.is_up()
+    }
+
+    /// Whether a torrent's session is running: Air needs the adapter, Intake only the regular
+    /// network.
+    fn live(&self, kind: Kind) -> bool {
+        match kind {
+            Kind::Air => self.up(),
+            Kind::Intake => self.intake_link.is_up(),
+        }
+    }
+
+    fn tick(&mut self) {
+        self.now += 1;
+        let now = self.now;
+        let mut up_all = 0.0;
+        let mut down_all = 0.0;
+        let mut active = 0;
+        let mut queue: Vec<usize> = (0..self.torrents.len())
+            .filter(|&i| self.torrents[i].t.kind == Kind::Intake && !self.torrents[i].t.finished)
+            .collect();
+        queue.sort_by_key(|&i| self.torrents[i].t.queue_pos.unwrap_or(0));
+        for i in queue {
+            let t = &mut self.torrents[i];
+            if t.t.pause_reason == Some(PauseReason::Manual) {
+                continue;
+            }
+            if active < self.settings.max_active_downloads {
+                if t.t.state == StateName::Queued {
+                    t.t.state = StateName::Downloading;
+                    t.t.pause_reason = None;
+                    t.down_base = (1.0 + self.r.next() * 4.0) * MB;
+                    t.t.peers_connected = 4 + self.r.below(10.0) as u32;
+                }
+                active += 1;
+            } else if t.t.state == StateName::Downloading {
+                t.t.state = StateName::Queued;
+                t.t.pause_reason = Some(PauseReason::Queue);
+            }
+        }
+        let quiet_cap = if self.settings.speed_mode == SpeedMode::Quiet {
+            self.settings.quiet_upload_bps as f64
+        } else {
+            f64::INFINITY
+        };
+        let up_wanted = or_one(
+            self.torrents
+                .iter()
+                .filter(|t| matches!(t.t.state, StateName::Seeding | StateName::Downloading))
+                .map(|t| t.up_base)
+                .sum(),
+        );
+        let up_scale = (quiet_cap / up_wanted).min(1.0);
+        let (air_on, intake_on) = (self.up(), self.intake_link.is_up());
+        let mut pending: Vec<Pending> = Vec::new();
+
+        for t in &mut self.torrents {
+            let on = match t.t.kind {
+                Kind::Air => air_on,
+                Kind::Intake => intake_on,
+            };
+            let running = on && matches!(t.t.state, StateName::Seeding | StateName::Downloading);
+            let drift = 0.85 + self.r.next() * 0.3;
+            t.t.up_bps = if running {
+                (t.up_base * drift * up_scale).floor() as u64
+            } else {
+                0
+            };
+            t.t.down_bps = if on && t.t.state == StateName::Downloading {
+                (t.down_base * drift).floor() as u64
+            } else {
+                0
+            };
+            let mut note = |t: &Torrent, kind, text| {
+                pending.push(Pending {
+                    kind,
+                    text,
+                    hash: t.info_hash.clone(),
+                    name: t.name.clone(),
+                    scope: t.kind,
+                })
+            };
+            if t.t.state == StateName::Checking && on {
+                let f = (t.t.check_fraction.unwrap_or(0.0) as f64 + 0.004).min(1.0);
+                t.t.check_fraction = Some(f as f32);
+                t.t.progress_bytes = (t.t.total_bytes as f64 * f).floor() as u64;
+                if f >= 1.0 {
+                    t.t.state = StateName::Seeding;
+                    t.t.check_fraction = None;
+                    t.up_base = 0.4 * MB;
+                    note(&t.t, EventKind::CheckDone, "File check complete");
+                }
+            }
+            t.t.uploaded_bytes += t.t.up_bps;
+            if t.t.down_bps > 0 {
+                let need = t.t.selected_bytes.saturating_sub(t.t.progress_bytes);
+                let got = need.min(t.t.down_bps);
+                t.t.progress_bytes += got;
+                t.t.downloaded_bytes += got;
+                t.t.eta_secs = Some(
+                    (t.t.selected_bytes.saturating_sub(t.t.progress_bytes))
+                        .div_ceil(t.t.down_bps.max(1)),
+                );
+                if t.t.progress_bytes >= t.t.selected_bytes {
+                    t.t.finished = true;
+                    t.t.finished_unix = Some(now);
+                    t.t.queue_pos = None;
+                    t.t.state = StateName::Seeding;
+                    t.t.down_bps = 0;
+                    t.t.eta_secs = None;
+                    t.up_base = 0.3 * MB;
+                    note(&t.t, EventKind::DownloadDone, "Download complete");
+                }
+            } else {
+                t.t.eta_secs = None;
+            }
+            if t.t.kind == Kind::Intake
+                && t.t.finished
+                && t.t.state == StateName::Seeding
+                && let Some(limit) = t.t.ratio_limit
+                && t.t.uploaded_bytes as f64 >= limit as f64 * t.t.selected_bytes as f64
+            {
+                t.t.state = StateName::Done;
+                t.t.pause_reason = Some(PauseReason::Ratio);
+                note(&t.t, EventKind::RatioReached, "Ratio limit reached");
+            }
+            if t.t.kind == Kind::Air
+                && t.t.first_copy_unix.is_none()
+                && t.t.uploaded_bytes >= t.t.total_bytes
+            {
+                t.t.first_copy_unix = Some(now);
+                note(&t.t, EventKind::FirstCopy, "Uploaded one full copy");
+            }
+            t.t.peers = if running {
+                peers_for(&mut self.r, t.t.peers_connected, t.t.up_bps as f64)
+            } else {
+                Vec::new()
+            };
+            for tr in &mut t.t.trackers {
+                if let Some(n) = tr.next_announce_secs {
+                    tr.next_announce_secs = Some(if n > 0 { n - 1 } else { 1800 });
+                }
+            }
+            up_all += t.t.up_bps as f64;
+            down_all += t.t.down_bps as f64;
+            push_capped(&mut t.hist.up, t.t.up_bps as f64);
+            push_capped(&mut t.hist.down, t.t.down_bps as f64);
+            push_capped(
+                &mut t.hist.peers,
+                if running { t.t.peers_connected } else { 0 },
+            );
+        }
+        for p in pending {
+            self.event_raw(p.kind, p.text, Some((p.hash, p.name)), Some(p.scope));
+        }
+        self.sess_up += up_all;
+        self.sess_down += down_all;
+        if self.r.next() < 0.35 {
+            let (level, target, text) = LOGS[self.r.below(LOGS.len() as f64) as usize];
+            self.add_log(level, target, text.to_owned());
+        }
+        let prev_down = self.hist.down.last().copied().unwrap_or(0.0);
+        push_capped(&mut self.hist.up, up_all);
+        push_capped(&mut self.hist.down, down_all);
+        let disk = (prev_down * (0.92 + self.r.next() * 0.1)).floor();
+        push_capped(&mut self.hist.disk, disk);
+        self.hist.end_unix = now;
+        if let Some(today) = self.days.last_mut() {
+            today.up += up_all as u64;
+            today.down += down_all as u64;
+        }
+        self.emit();
+    }
+
+    fn event_raw(
+        &mut self,
+        kind: EventKind,
+        text: &str,
+        torrent: Option<(String, String)>,
+        scope: Option<Kind>,
+    ) {
+        let (info_hash, name) = match torrent {
+            Some((h, n)) => (Some(h), Some(n)),
+            None => (None, None),
+        };
+        self.log.insert(
+            0,
+            EngineEvent {
+                at_unix: self.now,
+                kind,
+                info_hash,
+                name,
+                text: text.to_owned(),
+                scope: Some(scope.unwrap_or(Kind::Air)),
+            },
+        );
+        self.events_rev += 1;
+    }
+
+    fn event(&mut self, kind: EventKind, text: &str, hash: &str) {
+        let t = self
+            .torrents
+            .iter()
+            .find(|t| t.t.info_hash == hash)
+            .map(|t| (t.t.info_hash.clone(), t.t.name.clone(), t.t.kind));
+        match t {
+            Some((h, n, k)) => self.event_raw(kind, text, Some((h, n)), Some(k)),
+            None => self.event_raw(kind, text, None, None),
+        }
+    }
+
+    fn snap(&self) -> Snapshot {
+        let last = |a: &Vec<f64>| a.last().copied().unwrap_or(0.0) as u64;
+        Snapshot {
+            link: self.link.clone(),
+            intake_link: self.intake_link.clone(),
+            air_reach: AirReach {
+                incoming: if self.opts.reach_none { 0 } else { 37 },
+                private_address: true,
+                up_since_unix: self.up().then(|| self.started.saturating_sub(7700)),
+            },
+            torrents: self
+                .torrents
+                .iter()
+                .map(|t| {
+                    let mut s = t.t.clone();
+                    if !self.live(s.kind)
+                        && matches!(
+                            s.state,
+                            StateName::Seeding | StateName::Downloading | StateName::Checking
+                        )
+                    {
+                        s.state = match s.kind {
+                            Kind::Air => StateName::WaitingAdapter,
+                            Kind::Intake => StateName::WaitingNetwork,
+                        };
+                    }
+                    s
+                })
+                .collect(),
+            up_bps: self.torrents.iter().map(|t| t.t.up_bps).sum(),
+            down_bps: self.torrents.iter().map(|t| t.t.down_bps).sum(),
+            notice: (self.up() && self.opts.scenario != Scenario::Empty).then(|| {
+                "Port 51413 is reserved by Windows or in use; using 50122 until the next restart"
+                    .to_owned()
+            }),
+            settings: self.settings.clone(),
+            sample: Some(Sample {
+                at_unix: self.hist.end_unix,
+                up: last(&self.hist.up),
+                down: last(&self.hist.down),
+                disk: last(&self.hist.disk),
+            }),
+            events_rev: self.events_rev,
+        }
+    }
+
+    fn emit(&self) {
+        let _ = self
+            .tx
+            .try_send(BackendEvent::Snapshot(Arc::new(self.snap())));
+    }
+
+    fn add_log(&mut self, level: LogLevel, target: &str, text: String) {
+        let line = LogLine {
+            at_ms: unix_ms(),
+            level,
+            target: target.to_owned(),
+            text,
+        };
+        self.log_lines.push(line.clone());
+        if self.log_lines.len() > 2000 {
+            self.log_lines.remove(0);
+        }
+        let _ = self.tx.try_send(BackendEvent::Log(vec![line]));
+    }
+
+    fn find(&mut self, h: &str) -> anyhow::Result<&mut MockTorrent> {
+        self.torrents
+            .iter_mut()
+            .find(|t| t.t.info_hash == h)
+            .ok_or_else(|| anyhow!("No such torrent"))
+    }
+
+    fn history(&self) -> History {
+        let round = |a: &Vec<f64>| a.iter().map(|v| v.round() as u64).collect();
+        History {
+            end_unix: self.hist.end_unix,
+            up: round(&self.hist.up),
+            down: round(&self.hist.down),
+            disk: round(&self.hist.disk),
+        }
+    }
+
+    fn window(&self, from: u64, to: u64) -> Vec<WindowShare> {
+        let end = self.hist.end_unix as i64;
+        let last = SPAN as i64 - 1;
+        let a = (last - (end - from as i64)).max(0);
+        let b = (last - (end - to as i64)).min(last);
+        let mut out = Vec::new();
+        for t in &self.torrents {
+            let (mut up, mut down, mut peers) = (0.0, 0.0, 0);
+            for i in a..=b {
+                let i = i as usize;
+                up += t.hist.up.get(i).copied().unwrap_or(0.0);
+                down += t.hist.down.get(i).copied().unwrap_or(0.0);
+                peers = peers.max(t.hist.peers.get(i).copied().unwrap_or(0));
+            }
+            if up + down > 0.0 {
+                out.push(WindowShare {
+                    info_hash: t.t.info_hash.clone(),
+                    name: t.t.name.clone(),
+                    up: up as u64,
+                    down: down as u64,
+                    peers_max: peers,
+                });
+            }
+        }
+        out.sort_by_key(|x| std::cmp::Reverse(x.up + x.down));
+        out
+    }
+
+    fn files(&mut self, h: &str) -> anyhow::Result<Vec<FileRow>> {
+        let prio = self.prio.get(h).cloned().unwrap_or_default();
+        let t = self.find(h)?;
+        let share = if t.t.selected_bytes > 0 {
+            t.t.progress_bytes as f64 / t.t.selected_bytes as f64
+        } else {
+            0.0
+        };
+        Ok(t.files
+            .iter()
+            .enumerate()
+            .map(|(index, f)| {
+                let index = index as u32;
+                let included = t.only.as_ref().is_none_or(|o| o.contains(&index));
+                let have = if !included {
+                    0
+                } else if t.t.finished || t.t.kind == Kind::Air {
+                    f.length
+                } else {
+                    (f.length as f64 * (share * (0.6 + (index % 3) as f64 * 0.3)).min(1.0)).floor()
+                        as u64
+                };
+                FileRow {
+                    index,
+                    path: f.path.clone(),
+                    length: f.length,
+                    have_bytes: have.min(f.length),
+                    included,
+                    priority: if included {
+                        prio.get(&index).copied().unwrap_or(Priority::Normal)
+                    } else {
+                        Priority::Skip
+                    },
+                }
+            })
+            .collect())
+    }
+
+    fn haves(&mut self, h: &str) -> anyhow::Result<Haves> {
+        let t = self.find(h)?;
+        let pieces = t.pieces;
+        let mut bits = vec![0u8; pieces.div_ceil(8) as usize];
+        let share = if t.t.kind == Kind::Air || t.t.finished {
+            1.0
+        } else {
+            t.t.progress_bytes as f64 / t.t.selected_bytes.max(1) as f64
+        };
+        let mut r = Rng::new(pieces);
+        for i in 0..pieces {
+            // Downloads fill in runs, not uniformly: more at the start, some islands later.
+            let bias = 1.0 - i as f64 / pieces as f64;
+            if r.next() < share * (0.55 + bias * 0.9) {
+                bits[(i >> 3) as usize] |= 0x80 >> (i & 7);
+            }
+        }
+        Ok(Haves { bits, pieces })
+    }
+
+    fn preview(&mut self, source: &Source, air_folder: Option<String>) -> Preview {
+        let link = !matches!(source, Source::File(_));
+        let key = source.key().to_owned();
+        if !self.previews.contains_key(&key) {
+            let base = if link {
+                "Wikipedia — article dump, December 2026".to_owned()
+            } else {
+                let leaf = key.rsplit(['\\', '/']).next().unwrap_or("torrent");
+                match leaf.len().checked_sub(8) {
+                    Some(cut) if leaf[cut..].eq_ignore_ascii_case(".torrent") => {
+                        leaf[..cut].to_owned()
+                    }
+                    _ => leaf.to_owned(),
+                }
+            };
+            let content = if contains_any(&base, &["iso", "linux", "ubuntu", "fedora", "debian"]) {
+                ContentHint::Disk
+            } else if contains_any(&base, &["flac", "mp3", "музык", "audio"]) {
+                ContentHint::Audio
+            } else {
+                ContentHint::Video
+            };
+            let size = if link {
+                22.0
+            } else {
+                3.0 + self.r.next() * 18.0
+            } * GB;
+            let name: &'static str = Box::leak(base.into_boxed_str());
+            let seed = Seed::new(name, Kind::Intake, size, content, 0.0);
+            let t = make_torrent(&mut self.r, &mut self.hash_n, &seed, self.now);
+            self.previews.insert(key.clone(), t);
+        }
+        let t = &self.previews[&key];
+        let files: Vec<PreviewFile> = t
+            .files
+            .iter()
+            .enumerate()
+            .map(|(i, f)| PreviewFile {
+                index: i as u32,
+                path: f.path.clone(),
+                length: f.length,
+            })
+            .collect();
+        let air = air_folder.map(|folder| {
+            let empty = contains_any(&folder, &["пуст", "empty"]);
+            AirCheck {
+                files_total: files.len() as u32,
+                files_found: if empty { 0 } else { files.len() as u32 },
+                missing: if empty {
+                    files.iter().map(|f| f.path.join("\\")).collect()
+                } else {
+                    Vec::new()
+                },
+                wrong_size: Vec::new(),
+                folder,
+            }
+        });
+        Preview {
+            info_hash: t.t.info_hash.clone(),
+            name: t.t.name.clone(),
+            total_bytes: t.t.total_bytes,
+            private: false,
+            tracker_hosts: t.t.trackers.iter().map(|x| x.host.clone()).collect(),
+            files,
+            already: None,
+            air,
+        }
+    }
+
+    fn add(&mut self, req: AddRequest) -> anyhow::Result<String> {
+        let key = req.source.key().to_owned();
+        let Some(mut t) = self.previews.remove(&key) else {
+            bail!("Preview the torrent first");
+        };
+        t.t.kind = req.kind;
+        t.hist = Hist {
+            up: vec![0.0; self.hist.up.len()],
+            down: vec![0.0; self.hist.down.len()],
+            peers: vec![0; self.hist.up.len()],
+        };
+        t.only = req.only_files.map(|o| o.into_iter().collect());
+        t.t.selected_bytes = match &t.only {
+            Some(only) => t
+                .files
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| only.contains(&(*i as u32)))
+                .map(|(_, f)| f.length)
+                .sum(),
+            None => t.t.total_bytes,
+        };
+        t.t.added_unix = self.now;
+        if req.kind == Kind::Air {
+            t.t.folder = req.folder;
+            t.t.state = StateName::Checking;
+            t.t.check_fraction = Some(0.0);
+            t.t.progress_bytes = 0;
+            t.t.ratio_limit = None;
+            t.t.queue_pos = None;
+        } else {
+            t.t.folder = format!("{}\\{}", req.folder, t.t.name);
+            t.t.state = if req.start_paused {
+                StateName::Paused
+            } else {
+                StateName::Queued
+            };
+            t.t.pause_reason = Some(if req.start_paused {
+                PauseReason::Manual
+            } else {
+                PauseReason::Queue
+            });
+            t.t.ratio_limit = req.ratio_limit;
+            t.t.queue_pos = Some(
+                self.torrents
+                    .iter()
+                    .filter_map(|x| x.t.queue_pos)
+                    .max()
+                    .map_or(0, |m| m + 1),
+            );
+        }
+        let hash = t.t.info_hash.clone();
+        self.torrents.push(t);
+        self.event(EventKind::Added, "Torrent added", &hash);
+        self.emit();
+        Ok(hash)
+    }
+
+    fn set_paused(&mut self, h: &str, paused: bool) -> anyhow::Result<()> {
+        let t = self.find(h)?;
+        if paused {
+            t.t.state = StateName::Paused;
+            t.t.pause_reason = Some(PauseReason::Manual);
+        } else if t.t.kind == Kind::Intake && !t.t.finished {
+            t.t.state = StateName::Queued;
+            t.t.pause_reason = Some(PauseReason::Queue);
+        } else {
+            if t.t.state == StateName::Done {
+                t.t.ratio_limit = None;
+            }
+            t.t.state = StateName::Seeding;
+            t.t.pause_reason = None;
+            if t.up_base == 0.0 {
+                t.up_base = 0.2 * MB;
+            }
+        }
+        self.emit();
+        Ok(())
+    }
+
+    fn recheck(&mut self, h: &str) -> anyhow::Result<()> {
+        let t = self.find(h)?;
+        t.t.state = StateName::Checking;
+        t.t.check_fraction = Some(0.0);
+        t.t.error = None;
+        self.emit();
+        Ok(())
+    }
+
+    fn remove(&mut self, h: &str, delete_files: bool) -> anyhow::Result<()> {
+        let t = self.find(h)?;
+        if delete_files && t.t.kind == Kind::Air {
+            bail!("Files of Air torrents are never deleted");
+        }
+        let (hash, name, kind) = (t.t.info_hash.clone(), t.t.name.clone(), t.t.kind);
+        self.torrents.retain(|x| x.t.info_hash != h);
+        self.event_raw(
+            EventKind::Removed,
+            "Torrent removed",
+            Some((hash, name)),
+            Some(kind),
+        );
+        self.emit();
+        Ok(())
+    }
+
+    fn set_files(&mut self, h: &str, files: Vec<u32>) -> anyhow::Result<()> {
+        let t = self.find(h)?;
+        let only: HashSet<u32> = files.into_iter().collect();
+        t.t.selected_bytes = t
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| only.contains(&(*i as u32)))
+            .map(|(_, f)| f.length)
+            .sum();
+        t.t.progress_bytes = t.t.progress_bytes.min(t.t.selected_bytes);
+        t.only = Some(only);
+        self.emit();
+        Ok(())
+    }
+
+    fn move_in_queue(&mut self, h: &str, pos: u32) -> anyhow::Result<()> {
+        self.find(h)?;
+        let mut q: Vec<usize> = (0..self.torrents.len())
+            .filter(|&i| self.torrents[i].t.kind == Kind::Intake && !self.torrents[i].t.finished)
+            .collect();
+        q.sort_by_key(|&i| self.torrents[i].t.queue_pos.unwrap_or(0));
+        let me = self.torrents.iter().position(|t| t.t.info_hash == h);
+        q.retain(|&i| Some(i) != me);
+        if let Some(me) = me {
+            q.insert((pos as usize).min(q.len()), me);
+        }
+        for (n, i) in q.into_iter().enumerate() {
+            self.torrents[i].t.queue_pos = Some(n as u32);
+        }
+        self.tick();
+        Ok(())
+    }
+
+    fn peers(&mut self, h: &str) -> anyhow::Result<Vec<PeerDetail>> {
+        let t = &self.find(h)?.t;
+        let seed = u32::from_str_radix(&t.info_hash[..6], 16).unwrap_or(0);
+        let mut r = Rng::new(seed);
+        let clients: [Option<&str>; 7] = [
+            Some("qBittorrent 5.0.3"),
+            Some("Transmission 4.0.6"),
+            Some("µTorrent 3.6.0"),
+            Some("libtorrent 2.0.10"),
+            Some("Deluge 2.1.1"),
+            Some("rqbit 9.1.0"),
+            None,
+        ];
+        let live = t.peers_connected;
+        let total = live + r.below(6.0) as u32 + if live > 0 { 2 } else { 0 };
+        let share = if live > 0 { 1.0 / live as f64 } else { 0.0 };
+        let mut out = Vec::with_capacity(total as usize);
+        for i in 0..total {
+            let state = if i < live {
+                "live"
+            } else {
+                ["connecting", "queued", "dead", "not_needed"][r.below(4.0) as usize]
+            };
+            let is_live = state == "live";
+            let first = [185, 94, 46, 79, 213, 2][(i % 6) as usize];
+            let (b, c, d, port) = (
+                r.below(255.0),
+                r.below(255.0),
+                r.below(254.0) + 1.0,
+                10000.0 + r.below(50000.0),
+            );
+            let client = if is_live {
+                clients[r.below(clients.len() as f64) as usize].map(str::to_owned)
+            } else {
+                None
+            };
+            let conn_kind = is_live.then(|| if r.next() < 0.75 { "tcp" } else { "utp" }.to_owned());
+            let encrypted = is_live && r.next() < 0.6;
+            let progress = is_live.then(|| ((r.next() * 100.0).round() / 100.0) as f32);
+            let downloaded = if is_live && t.kind == Kind::Intake {
+                r.below(400.0 * MB) as u64
+            } else {
+                0
+            };
+            let uploaded = if is_live {
+                r.below(900.0 * MB) as u64
+            } else {
+                0
+            };
+            let down_bps = if is_live {
+                (t.down_bps as f64 * share * (0.6 + r.next() * 0.8)).floor() as u64
+            } else {
+                0
+            };
+            let up_bps = if is_live {
+                (t.up_bps as f64 * share * (0.6 + r.next() * 0.8)).floor() as u64
+            } else {
+                0
+            };
+            out.push(PeerDetail {
+                addr: format!("{first}.{b}.{c}.{d}:{port}"),
+                client,
+                conn_kind,
+                state: state.to_owned(),
+                progress,
+                downloaded_bytes: downloaded,
+                uploaded_bytes: uploaded,
+                down_bps,
+                up_bps,
+                encrypted,
+            });
+        }
+        Ok(out)
+    }
+
+    fn session_stats(&self) -> SessionStats {
+        let live: u32 = self
+            .torrents
+            .iter()
+            .filter(|t| self.live(t.t.kind))
+            .map(|t| t.t.peers_connected)
+            .sum();
+        let s = &self.settings;
+        SessionStats {
+            uptime_secs: self.now - self.started + 7700,
+            downloaded_bytes: self.sess_down as u64,
+            uploaded_bytes: self.sess_up as u64,
+            peers_live: live,
+            peers_connecting: 4,
+            peers_queued: 11,
+            peers_seen: live + 63,
+            peers_dead: 27,
+            peers_not_needed: 5,
+            tcp: ConnStat {
+                attempts: 412,
+                successes: 158,
+                errors: 211,
+            },
+            utp: if s.utp || s.intake_utp {
+                ConnStat {
+                    attempts: 96,
+                    successes: 41,
+                    errors: 38,
+                }
+            } else {
+                ConnStat::default()
+            },
+            blocked_incoming: 0,
+            blocked_outgoing: 0,
+            dht: (s.dht || s.intake_dht).then(|| DhtStats {
+                nodes: if s.dht { 140 } else { 0 } + if s.intake_dht { 312 } else { 0 },
+                outstanding_requests: 4,
+            }),
+        }
+    }
+
+    fn set_network(&mut self, kind: Kind, net: NetworkSettings) -> anyhow::Result<()> {
+        let on_off = |b: bool| if b { "on" } else { "off" };
+        if kind == Kind::Air {
+            if net.lsd || net.upnp {
+                bail!("LSD and UPnP are not available on Air: they would bypass the adapter");
+            }
+            self.settings.dht = net.dht;
+            self.settings.utp = net.utp;
+            self.add_log(
+                LogLevel::Info,
+                "bolttorrent_core::engine",
+                format!(
+                    "Air session restarted: DHT {}, uTP {}",
+                    on_off(net.dht),
+                    on_off(net.utp)
+                ),
+            );
+        } else {
+            self.settings.intake_dht = net.dht;
+            self.settings.intake_utp = net.utp;
+            self.settings.intake_lsd = net.lsd;
+            self.settings.intake_upnp = net.upnp;
+            self.add_log(
+                LogLevel::Info,
+                "bolttorrent_core::engine",
+                format!(
+                    "Intake session restarted: DHT {}, uTP {}, LSD {}, UPnP {}",
+                    on_off(net.dht),
+                    on_off(net.utp),
+                    on_off(net.lsd),
+                    on_off(net.upnp)
+                ),
+            );
+        }
+        self.emit();
+        Ok(())
+    }
+
+    fn create_finish(&mut self, req: &CreateRequest, total: u64) -> Created {
+        self.creating = None;
+        let name = req
+            .name
+            .clone()
+            .filter(|n| !n.is_empty())
+            .or_else(|| {
+                req.path
+                    .rsplit(['\\', '/'])
+                    .find(|s| !s.is_empty())
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "release".to_owned());
+        let info_hash = make_hash(&mut self.r, &mut self.hash_n);
+        let piece = (8.0 * MB) as u64;
+        let created = Created {
+            info_hash: info_hash.clone(),
+            name: name.clone(),
+            total_bytes: total,
+            piece_length: piece,
+            pieces: total.div_ceil(piece) as u32,
+            file: req.output.clone(),
+        };
+        if req.seed {
+            let leaked: &'static str = Box::leak(name.into_boxed_str());
+            let seed = Seed {
+                state: Some(StateName::Checking),
+                private: req.private,
+                folder: req.path.clone(),
+                ..Seed::new(leaked, Kind::Air, total as f64, ContentHint::Video, 0.0)
+            };
+            let mut t = make_torrent(&mut self.r, &mut self.hash_n, &seed, self.now);
+            t.t.info_hash = info_hash.clone();
+            t.t.check_fraction = Some(0.0);
+            self.torrents.push(t);
+            self.event(EventKind::Added, "Torrent added", &info_hash);
+            self.emit();
+        }
+        created
+    }
+
+    fn trackers(&mut self, h: &str) -> anyhow::Result<Vec<TrackerRow>> {
+        let extra = self.extra_trackers.get(h).cloned().unwrap_or_default();
+        let t = self.find(h)?;
+        let private = t.t.trackers.iter().any(|x| x.host.contains("t-example"));
+        let base: Vec<String> =
+            t.t.trackers
+                .iter()
+                .map(|x| {
+                    if private {
+                        format!("http://{}/ann?pk=••••••••", x.host)
+                    } else {
+                        format!("udp://{}:1337/announce", x.host)
+                    }
+                })
+                .collect();
+        let n = base.len();
+        Ok(base
+            .into_iter()
+            .chain(extra)
+            .enumerate()
+            .map(|(index, url)| TrackerRow {
+                index: index as u32,
+                url,
+                tier: if index < n { 0 } else { 1 },
+            })
+            .collect())
+    }
+
+    fn remove_tracker(&mut self, h: &str, index: u32) -> anyhow::Result<()> {
+        let t = self.find(h)?;
+        let n = t.t.trackers.len();
+        let index = index as usize;
+        if index < n {
+            if t.t.kind == Kind::Air && n == 1 {
+                bail!("This is the private torrent's only tracker; it can't be removed");
+            }
+            t.t.trackers.remove(index);
+        } else if let Some(extra) = self.extra_trackers.get_mut(h)
+            && index - n < extra.len()
+        {
+            extra.remove(index - n);
+        }
+        self.emit();
+        Ok(())
+    }
+
+    fn magnet_link(&mut self, h: &str) -> anyhow::Result<String> {
+        let rows = self.trackers(h)?;
+        let t = self.find(h)?;
+        let tr: String = rows
+            .iter()
+            .map(|x| format!("&tr={}", encode_uri_component(&x.url)))
+            .collect();
+        Ok(format!(
+            "magnet:?xt=urn:btih:{}&dn={}{tr}",
+            t.t.info_hash,
+            encode_uri_component(&t.t.original_name)
+        ))
+    }
+
+    fn fill_rss(&mut self) {
+        if !self.rss_list.is_empty() {
+            return;
+        }
+        let now = self.now;
+        let at = |h: u64| now - h * 3600;
+        let distros = [
+            ("Fedora Workstation 43 Live x86_64", 2.4, 3),
+            ("Debian 12.9 DVD amd64", 3.9, 11),
+            ("Linux Mint 22.1 Cinnamon", 2.9, 20),
+            ("Fedora Server 43 beta", 2.1, 30),
+            ("openSUSE Tumbleweed 20261205", 4.3, 40),
+        ];
+        let films = [
+            ("Night of the Living Dead (1968)", 1.3, 5),
+            ("Nosferatu (1922), restored", 0.9, 26),
+            ("Big Buck Bunny 4K", 0.8, 50),
+        ];
+        let mut list = Vec::new();
+        for (i, (title, size, h)) in distros.into_iter().enumerate() {
+            list.push(RssItem {
+                id: format!("d{i}"),
+                feed_id: "f1".into(),
+                title: title.into(),
+                link: format!("https://distrowatch.com/torrents/{i}.torrent"),
+                size: Some((size * GB) as u64),
+                pub_unix: Some(at(h)),
+                downloaded: i == 0,
+            });
+        }
+        for (i, (title, size, h)) in films.into_iter().enumerate() {
+            let hash = make_hash(&mut self.r, &mut self.hash_n);
+            list.push(RssItem {
+                id: format!("a{i}"),
+                feed_id: "f2".into(),
+                title: title.into(),
+                link: format!(
+                    "magnet:?xt=urn:btih:{hash}&dn={}",
+                    encode_uri_component(title)
+                ),
+                size: Some((size * GB) as u64),
+                pub_unix: Some(at(h)),
+                downloaded: false,
+            });
+        }
+        self.rss_list = list;
+        for feed in &mut self.feeds {
+            feed.last_unix = Some(now - 600);
+            feed.items = self
+                .rss_list
+                .iter()
+                .filter(|x| x.feed_id == feed.id)
+                .count() as u32;
+        }
+    }
+
+    fn rss_changed(&self) {
+        let _ = self.tx.try_send(BackendEvent::RssChanged);
+    }
+
+    fn rss_test_rule(&mut self, rule: &RssRule) -> Vec<String> {
+        self.fill_rss();
+        // A /regex/ is matched as plain text here: the demo has no regex engine; the live
+        // backend applies real ones.
+        let test = |text: &str, pattern: &str, all: bool| -> bool {
+            let p = pattern.trim();
+            if p.is_empty() {
+                return all;
+            }
+            let text = text.to_lowercase();
+            if p.len() > 2 && p.starts_with('/') && p.ends_with('/') {
+                return text.contains(&p[1..p.len() - 1].to_lowercase());
+            }
+            let p = p.to_lowercase();
+            let mut words = p.split_whitespace();
+            if all {
+                words.all(|w| text.contains(w))
+            } else {
+                words.any(|w| text.contains(w))
+            }
+        };
+        self.rss_list
+            .iter()
+            .filter(|x| rule.feeds.is_empty() || rule.feeds.contains(&x.feed_id))
+            .filter(|x| {
+                test(&x.title, &rule.must_contain, true)
+                    && !(!rule.must_not_contain.trim().is_empty()
+                        && test(&x.title, &rule.must_not_contain, false))
+            })
+            .map(|x| x.id.clone())
+            .collect()
+    }
+
+    fn search(&mut self, query: &str) -> SearchResponse {
+        let q: Vec<String> = query
+            .to_lowercase()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        let all = [
+            ("Ubuntu 24.04.1 Desktop amd64", 6.1, 1890, 41),
+            ("Ubuntu 24.10 Server amd64", 2.7, 640, 12),
+            ("Fedora Workstation 43 Live x86_64", 2.4, 1204, 33),
+            ("Debian 12.9 netinst amd64", 0.65, 402, 5),
+            ("Arch Linux 2026.12.01 x86_64", 1.3, 958, 22),
+            ("Big Buck Bunny 60fps 4K", 0.87, 311, 9),
+            ("Sintel 4K", 4.4, 208, 6),
+            ("Blender Open Movies collection", 64.0, 57, 14),
+        ];
+        let mut results: Vec<SearchResult> = Vec::new();
+        let matching = all
+            .into_iter()
+            .filter(|(t, ..)| q.iter().all(|w| t.to_lowercase().contains(w.as_str())));
+        for (i, (title, size, seeders, leechers)) in matching.enumerate() {
+            let hash = make_hash(&mut self.r, &mut self.hash_n);
+            results.push(SearchResult {
+                title: title.into(),
+                size: Some((size * GB) as u64),
+                seeders: Some(seeders),
+                leechers: Some(leechers),
+                link: format!(
+                    "magnet:?xt=urn:btih:{hash}&dn={}",
+                    encode_uri_component(title)
+                ),
+                indexer: if i % 2 == 1 {
+                    "Jackett · LinuxTracker"
+                } else {
+                    "Jackett · Internet Archive"
+                }
+                .into(),
+                pub_unix: Some(self.now - (i as u64 + 1) * 86400 * 7),
+                info_url: None,
+            });
+        }
+        results.sort_by_key(|r| std::cmp::Reverse(r.seeders));
+        SearchResponse {
+            results,
+            errors: match self.idx.get(1) {
+                Some(second) => vec![IndexerError {
+                    indexer: second.name.clone(),
+                    error: "Timed out after 15 s".into(),
+                }],
+                None => Vec::new(),
+            },
+        }
+    }
+
+    fn toggle_adapter(&mut self) {
+        if self.up() {
+            self.link = Link::Waiting {
+                reason: "TorrentVPN adapter not found".into(),
+            };
+            self.lost_since = Some(self.now);
+            self.event_raw(
+                EventKind::AdapterLost,
+                "TorrentVPN adapter disappeared, all traffic stopped",
+                None,
+                None,
+            );
+        } else {
+            self.link = Link::Up {
+                adapter: "TorrentVPN".into(),
+                address: "10.8.0.6".into(),
+                listen_port: Some(51413),
+            };
+            self.lost_since = None;
+            self.event_raw(
+                EventKind::AdapterBack,
+                "Adapter available again",
+                None,
+                None,
+            );
+        }
+        self.emit();
+    }
+}
+
+/// `addr` without its port and brackets: "[::1]:6881" → "::1", "1.2.3.4:5" → "1.2.3.4".
+fn ip_of(addr: &str) -> String {
+    let s = addr.strip_prefix('[').unwrap_or(addr);
+    let s = match s.rfind(':') {
+        Some(i) if i + 1 < s.len() && s[i + 1..].bytes().all(|b| b.is_ascii_digit()) => {
+            s[..i].strip_suffix(']').unwrap_or(&s[..i])
+        }
+        _ => s,
+    };
+    s.strip_suffix(']').unwrap_or(s).to_owned()
+}
+
+/// `/^\[?[0-9a-f.:]+\]?:\d+$/i`: an address with a port.
+fn is_peer_addr(s: &str) -> bool {
+    let s = s.trim();
+    let Some(i) = s.rfind(':') else { return false };
+    let (host, port) = (&s[..i], &s[i + 1..]);
+    if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let host = host.strip_prefix('[').unwrap_or(host);
+    let host = host.strip_suffix(']').unwrap_or(host);
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() || b == b'.' || b == b':')
+}
+
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.split(['/', '?', '#'])
+        .next()
+        .unwrap_or(rest)
+        .rsplit('@')
+        .next()
+        .unwrap_or_default()
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+// ---- the backend ----------------------------------------------------------------------------
+
+pub struct DemoBackend {
+    state: Arc<Mutex<State>>,
+    rx: async_channel::Receiver<BackendEvent>,
+}
+
+impl DemoBackend {
+    /// The demo engine with its one-second clock running on a thread of its own.
+    pub fn start(opts: DemoOptions) -> Arc<Self> {
+        let backend = Arc::new(Self::without_clock(opts));
+        let weak: Weak<Mutex<State>> = Arc::downgrade(&backend.state);
+        std::thread::Builder::new()
+            .name("bolttorrent-demo".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_secs(1));
+                    let Some(state) = weak.upgrade() else { break };
+                    state.lock().tick();
+                }
+            })
+            .expect("could not start the demo clock");
+        backend
+    }
+
+    /// The demo engine standing still; `tick` moves it by one second (tests).
+    pub fn without_clock(opts: DemoOptions) -> Self {
+        let (tx, rx) = async_channel::unbounded();
+        DemoBackend {
+            state: Arc::new(Mutex::new(State::new(opts, tx))),
+            rx,
+        }
+    }
+
+    /// One second of the simulation.
+    pub fn tick(&self) {
+        self.state.lock().tick();
+    }
+
+    fn now<T: Send + 'static>(&self, f: impl FnOnce(&mut State) -> anyhow::Result<T>) -> Call<T> {
+        ready(f(&mut self.state.lock()))
+    }
+
+    /// Answers after `ms`, like the mock's `await sleep(ms)` before its work.
+    fn later<T: Send + 'static>(
+        &self,
+        ms: u64,
+        f: impl FnOnce(&mut State) -> anyhow::Result<T> + Send + 'static,
+    ) -> Call<T> {
+        let state = self.state.clone();
+        Box::pin(async move {
+            Delay::new(Duration::from_millis(ms)).await;
+            f(&mut state.lock())
+        })
+    }
+}
+
+impl Backend for DemoBackend {
+    fn is_demo(&self) -> bool {
+        true
+    }
+
+    fn events(&self) -> async_channel::Receiver<BackendEvent> {
+        self.rx.clone()
+    }
+
+    fn snapshot(&self) -> Call<Snapshot> {
+        self.now(|s| Ok(s.snap()))
+    }
+
+    fn history(&self) -> Call<History> {
+        self.now(|s| Ok(s.history()))
+    }
+
+    fn window(&self, from_unix: u64, to_unix: u64) -> Call<Vec<WindowShare>> {
+        self.now(|s| Ok(s.window(from_unix, to_unix)))
+    }
+
+    fn engine_events(&self) -> Call<Vec<EngineEvent>> {
+        self.now(|s| Ok(s.log.clone()))
+    }
+
+    fn daily(&self) -> Call<Vec<DayTotal>> {
+        self.now(|s| Ok(s.days.clone()))
+    }
+
+    fn files(&self, hash: &str) -> Call<Vec<FileRow>> {
+        self.now(|s| s.files(hash))
+    }
+
+    fn haves(&self, hash: &str) -> Call<Haves> {
+        self.now(|s| s.haves(hash))
+    }
+
+    fn preview(&self, source: Source, air_folder: Option<String>, _kind: Kind) -> Call<Preview> {
+        // Links are always resolved for Intake, which lives on the regular network.
+        let ms = if matches!(source, Source::File(_)) {
+            250
+        } else {
+            1400
+        };
+        self.later(ms, move |s| Ok(s.preview(&source, air_folder)))
+    }
+
+    fn add(&self, req: AddRequest) -> Call<String> {
+        self.later(200, move |s| s.add(req))
+    }
+
+    fn set_paused(&self, hash: &str, paused: bool) -> Call<()> {
+        self.now(|s| s.set_paused(hash, paused))
+    }
+
+    fn recheck(&self, hash: &str) -> Call<()> {
+        self.now(|s| s.recheck(hash))
+    }
+
+    fn remove(&self, hash: &str, delete_files: bool) -> Call<()> {
+        self.now(|s| s.remove(hash, delete_files))
+    }
+
+    fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()> {
+        self.now(|s| s.set_files(hash, files))
+    }
+
+    fn move_in_queue(&self, hash: &str, pos: u32) -> Call<()> {
+        self.now(|s| s.move_in_queue(hash, pos))
+    }
+
+    fn set_ratio(&self, hash: &str, ratio: Option<f32>) -> Call<()> {
+        self.now(|s| {
+            s.find(hash)?.t.ratio_limit = ratio;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_speed_mode(&self, mode: SpeedMode) -> Call<()> {
+        self.now(|s| {
+            s.settings.speed_mode = mode;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_max_active(&self, n: u32) -> Call<()> {
+        self.now(|s| {
+            s.settings.max_active_downloads = n.clamp(1, 10);
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_default_ratio(&self, ratio: Option<f32>) -> Call<()> {
+        self.now(|s| {
+            s.settings.default_ratio_limit = ratio;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn peers(&self, hash: &str) -> Call<Vec<PeerDetail>> {
+        self.now(|s| s.peers(hash))
+    }
+
+    fn session_stats(&self) -> Call<SessionStats> {
+        self.now(|s| Ok(s.session_stats()))
+    }
+
+    fn set_limits(&self, upload_kib: Option<u32>, download_kib: Option<u32>) -> Call<()> {
+        self.now(|s| {
+            s.settings.upload_limit_kib = upload_kib;
+            s.settings.download_limit_kib = download_kib;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_network(&self, kind: Kind, net: NetworkSettings) -> Call<()> {
+        self.now(|s| s.set_network(kind, net))
+    }
+
+    fn add_peers(&self, _hash: &str, peers: Vec<String>) -> Call<u32> {
+        ready(Ok(peers.iter().filter(|p| is_peer_addr(p)).count() as u32))
+    }
+
+    fn save_torrent(&self, _hash: &str, _to: String) -> Call<()> {
+        ready(Ok(()))
+    }
+
+    fn save_cached_torrent(&self, _info_hash: &str, _to: String) -> Call<()> {
+        ready(Ok(()))
+    }
+
+    fn create_torrent(&self, req: CreateRequest) -> Call<Created> {
+        let state = self.state.clone();
+        Box::pin(async move {
+            let total = (23.4 * GB) as u64;
+            state.lock().creating = Some((0, total));
+            for i in 1..=25u64 {
+                Delay::new(Duration::from_millis(100)).await;
+                state.lock().creating = Some((total * i / 25, total));
+            }
+            Ok(state.lock().create_finish(&req, total))
+        })
+    }
+
+    fn create_progress(&self) -> Call<Option<(u64, u64)>> {
+        self.now(|s| Ok(s.creating))
+    }
+
+    fn stream_url(&self, _hash: &str, _file_index: u32) -> Call<String> {
+        ready(Ok(String::new()))
+    }
+
+    fn open_in_player(&self, _hash: &str, _file_index: Option<u32>) -> Call<()> {
+        ready(Ok(()))
+    }
+
+    fn logs(&self) -> Call<Vec<LogLine>> {
+        self.now(|s| Ok(s.log_lines.clone()))
+    }
+
+    fn app_settings(&self) -> Call<AppSettings> {
+        self.now(|s| Ok(s.app.clone()))
+    }
+
+    fn set_app_settings(&self, settings: AppSettings) -> Call<()> {
+        self.now(|s| {
+            s.app = settings;
+            Ok(())
+        })
+    }
+
+    fn free_space(&self, path: &str) -> Call<Option<u64>> {
+        let c = path.len() >= 2 && path[..2].eq_ignore_ascii_case("c:");
+        ready(Ok(Some(if c {
+            (38.0 * GB) as u64
+        } else {
+            (412.0 * GB) as u64
+        })))
+    }
+
+    fn reveal(&self, _path: &str) -> Call<()> {
+        ready(Ok(()))
+    }
+
+    fn cancel_after_done(&self) -> Call<()> {
+        ready(Ok(()))
+    }
+
+    fn set_torrent_limits(
+        &self,
+        hash: &str,
+        up_kib: Option<u32>,
+        down_kib: Option<u32>,
+        peer_limit: Option<u32>,
+    ) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            t.t.up_limit_kib = up_kib;
+            t.t.down_limit_kib = down_kib;
+            t.t.peer_limit = peer_limit;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_file_priority(&self, hash: &str, indices: Vec<u32>, priority: Priority) -> Call<()> {
+        self.now(|s| {
+            let n = s.find(hash)?.files.len() as u32;
+            let m = s.prio.entry(hash.to_owned()).or_default();
+            for i in indices {
+                m.insert(i, priority);
+            }
+            let keep: Vec<u32> = (0..n)
+                .filter(|i| m.get(i).copied().unwrap_or(Priority::Normal) != Priority::Skip)
+                .collect();
+            s.set_files(hash, keep)
+        })
+    }
+
+    fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>> {
+        self.now(|s| s.trackers(hash))
+    }
+
+    fn add_trackers(&self, hash: &str, urls: Vec<String>) -> Call<()> {
+        self.now(|s| {
+            let name = s.find(hash)?.t.name.clone();
+            let scheme_ok = |u: &str| {
+                let l = u.to_lowercase();
+                ["http://", "https://", "udp://"]
+                    .iter()
+                    .any(|p| l.starts_with(p))
+            };
+            if let Some(bad) = urls.iter().find(|u| !scheme_ok(u)) {
+                bail!("Not a tracker address: {bad}. Use http://, https:// or udp://");
+            }
+            let n = urls.len();
+            s.extra_trackers
+                .entry(hash.to_owned())
+                .or_default()
+                .extend(urls);
+            s.add_log(
+                LogLevel::Info,
+                "bolttorrent_core::engine",
+                format!("{name}: {n} tracker(s) added"),
+            );
+            Ok(())
+        })
+    }
+
+    fn remove_tracker(&self, hash: &str, index: u32) -> Call<()> {
+        self.now(|s| s.remove_tracker(hash, index))
+    }
+
+    fn reannounce(&self, hash: &str) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            for tr in &mut t.t.trackers {
+                tr.next_announce_secs = Some(1);
+            }
+            let name = t.t.name.clone();
+            s.add_log(
+                LogLevel::Info,
+                "tracker_comms",
+                format!("{name}: announcing now"),
+            );
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn move_storage(&self, hash: &str, folder: String) -> Call<()> {
+        if let Err(e) = self
+            .now(|s| {
+                if s.find(hash)?.t.kind == Kind::Air {
+                    bail!("Air's files are never moved: they are seeded where they are");
+                }
+                Ok(())
+            })
+            .now_or_never_result()
+        {
+            return ready(Err(e));
+        }
+        let hash = hash.to_owned();
+        self.later(900, move |s| {
+            let t = s.find(&hash)?;
+            t.t.folder = format!("{folder}\\{}", t.t.original_name);
+            let name = t.t.name.clone();
+            s.add_log(
+                LogLevel::Info,
+                "bolttorrent_core::engine",
+                format!("{name}: moved to {folder}"),
+            );
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_seed_limits(
+        &self,
+        hash: &str,
+        ratio: Option<f32>,
+        seed_time_mins: Option<u32>,
+    ) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            t.t.ratio_limit = ratio;
+            t.t.seed_time_limit_mins = seed_time_mins;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_forced(&self, hash: &str, forced: bool) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            t.t.forced = forced;
+            if forced && matches!(t.t.state, StateName::Queued | StateName::Paused) {
+                t.t.state = if t.t.finished {
+                    StateName::Seeding
+                } else {
+                    StateName::Downloading
+                };
+                t.t.pause_reason = None;
+            }
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_torrent_meta(
+        &self,
+        hash: &str,
+        name: Option<String>,
+        category: Option<String>,
+        tags: Vec<String>,
+    ) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            t.t.display_name = name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
+            t.t.name =
+                t.t.display_name
+                    .clone()
+                    .unwrap_or_else(|| t.t.original_name.clone());
+            t.t.category = category;
+            t.t.tags = tags;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn torrent_info(&self, hash: &str) -> Call<TorrentInfo> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            let private = t.t.trackers.iter().any(|x| x.host.contains("t-example"));
+            Ok(TorrentInfo {
+                comment: private
+                    .then(|| "https://t-example.org/forum/viewtopic.php?t=6512340".to_owned()),
+                created_by: Some(
+                    if private {
+                        "uTorrent/3.6"
+                    } else {
+                        "mktorrent 1.1"
+                    }
+                    .into(),
+                ),
+                creation_unix: Some(t.t.added_unix.saturating_sub(86400 * 3)),
+                piece_length: if t.t.total_bytes as f64 > 8.0 * GB {
+                    (16.0 * MB) as u64
+                } else {
+                    (4.0 * MB) as u64
+                },
+                pieces: t.pieces,
+                private,
+            })
+        })
+    }
+
+    fn magnet_link(&self, hash: &str) -> Call<String> {
+        self.now(|s| s.magnet_link(hash))
+    }
+
+    fn set_engine_options(&self, o: EngineOptions) -> Call<()> {
+        self.now(|s| {
+            let x = &mut s.settings;
+            x.peer_limit_global = o.peer_limit_global;
+            x.peer_limit_default = o.peer_limit_default;
+            x.max_active_seeds = o.max_active_seeds;
+            x.default_seed_time_mins = o.default_seed_time_mins;
+            x.move_completed_to = o.move_completed_to;
+            x.blocklist_count = if o.blocklist.is_some() { 312_406 } else { 0 };
+            x.blocklist = o.blocklist;
+            x.intake_proxy = o.intake_proxy;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_categories(&self, categories: Vec<Category>) -> Call<()> {
+        self.now(|s| {
+            s.settings.categories = categories;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn ban_peer(&self, addr: &str) -> Call<()> {
+        self.now(|s| {
+            let ip = ip_of(addr);
+            if !s.settings.banned.contains(&ip) {
+                s.settings.banned.push(ip);
+            }
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_encryption(&self, kind: Kind, mode: Encryption) -> Call<()> {
+        self.now(|s| {
+            match kind {
+                Kind::Air => s.settings.air_encryption = mode,
+                Kind::Intake => s.settings.intake_encryption = mode,
+            }
+            let word = match mode {
+                Encryption::Prefer => "prefer",
+                Encryption::Require => "require",
+                Encryption::Allow => "allow",
+                Encryption::Off => "off",
+            };
+            let tab = if kind == Kind::Air { "Air" } else { "Intake" };
+            s.add_log(
+                LogLevel::Info,
+                "bolttorrent_core::engine",
+                format!("{tab} session restarted: encryption {word}"),
+            );
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_super_seeding(&self, hash: &str, on: bool) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            if !(t.t.kind == Kind::Air || t.t.finished) {
+                bail!("Super seeding is for torrents you have complete");
+            }
+            t.t.super_seeding = on;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_ports(&self, air: Option<u16>, intake: Option<u16>) -> Call<()> {
+        self.now(|s| {
+            if [air, intake].into_iter().flatten().any(|p| p < 1024) {
+                bail!("A port is a number from 1024 to 65535");
+            }
+            let mut pick = || 49152 + s.r.below(16000.0) as u16;
+            let air = air.unwrap_or_else(&mut pick);
+            let intake = intake.unwrap_or_else(&mut pick);
+            s.settings.air_port = Some(air);
+            s.settings.intake_port = Some(intake);
+            if let Link::Up { listen_port, .. } = &mut s.link {
+                *listen_port = Some(air);
+            }
+            s.intake_link = IntakeLink::Up {
+                listen_port: Some(intake),
+            };
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn adapters(&self) -> Call<Vec<AdapterInfo>> {
+        let a = |name: &str, description: &str, ipv4: Option<&str>, up, default_route, vpn| {
+            AdapterInfo {
+                name: name.into(),
+                description: description.into(),
+                ipv4: ipv4.map(str::to_owned),
+                up,
+                default_route,
+                vpn,
+            }
+        };
+        ready(Ok(vec![
+            a(
+                "TorrentVPN",
+                "sing-tun Tunnel",
+                Some("172.31.254.1"),
+                true,
+                true,
+                true,
+            ),
+            a(
+                "Wi-Fi",
+                "Intel(R) Wi-Fi 6E AX210 160MHz",
+                Some("192.168.1.168"),
+                true,
+                false,
+                false,
+            ),
+            a("Ethernet", "Realtek PCIe 2.5GbE", None, false, false, false),
+            a(
+                "Tailscale",
+                "Tailscale Tunnel",
+                Some("100.101.102.103"),
+                true,
+                false,
+                true,
+            ),
+        ]))
+    }
+
+    fn set_intake_adapter(&self, name: Option<String>) -> Call<()> {
+        self.now(|s| {
+            if name.as_deref() == Some("TorrentVPN") {
+                bail!("That is Air's adapter; Intake can't use it");
+            }
+            let on = name.clone().unwrap_or_else(|| "Windows routing".into());
+            s.settings.intake_adapter = name;
+            s.add_log(
+                LogLevel::Info,
+                "bolttorrent_core::engine",
+                format!("Intake session restarted on {on}"),
+            );
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn unban_peer(&self, ip: &str) -> Call<()> {
+        self.now(|s| {
+            s.settings.banned.retain(|x| x != ip);
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn rss_feeds(&self) -> Call<Vec<RssFeed>> {
+        self.now(|s| {
+            s.fill_rss();
+            Ok(s.feeds.clone())
+        })
+    }
+
+    fn rss_add_feed(&self, url: String, name: Option<String>) -> Call<String> {
+        self.now(|s| {
+            let l = url.to_lowercase();
+            if !(l.starts_with("http://") || l.starts_with("https://")) {
+                bail!("A feed address starts with http:// or https://");
+            }
+            let id = format!("f{}", s.feeds.len() + 1);
+            let name = name
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| host_of(&url));
+            s.feeds.push(RssFeed {
+                id: id.clone(),
+                url,
+                name,
+                enabled: true,
+                last_unix: Some(s.now),
+                error: None,
+                items: 0,
+            });
+            s.rss_changed();
+            Ok(id)
+        })
+    }
+
+    fn rss_remove_feed(&self, id: &str) -> Call<()> {
+        self.now(|s| {
+            s.feeds.retain(|x| x.id != id);
+            s.rss_list.retain(|x| x.feed_id != id);
+            s.rss_changed();
+            Ok(())
+        })
+    }
+
+    fn rss_set_feed(&self, id: &str, name: String, enabled: bool) -> Call<()> {
+        self.now(|s| {
+            if let Some(f) = s.feeds.iter_mut().find(|x| x.id == id) {
+                f.name = name;
+                f.enabled = enabled;
+            }
+            s.rss_changed();
+            Ok(())
+        })
+    }
+
+    fn rss_refresh(&self, _id: Option<String>) -> Call<()> {
+        self.later(700, |s| {
+            let now = s.now;
+            for f in &mut s.feeds {
+                f.last_unix = Some(now);
+            }
+            s.rss_changed();
+            Ok(())
+        })
+    }
+
+    fn rss_items(&self, feed_id: Option<String>) -> Call<Vec<RssItem>> {
+        self.now(|s| {
+            s.fill_rss();
+            let mut items: Vec<RssItem> = s
+                .rss_list
+                .iter()
+                .filter(|x| feed_id.as_ref().is_none_or(|f| &x.feed_id == f))
+                .cloned()
+                .collect();
+            items.sort_by_key(|x| std::cmp::Reverse(x.pub_unix.unwrap_or(0)));
+            Ok(items)
+        })
+    }
+
+    fn rss_rules(&self) -> Call<Vec<RssRule>> {
+        self.now(|s| Ok(s.rules.clone()))
+    }
+
+    fn rss_set_rules(&self, rules: Vec<RssRule>) -> Call<()> {
+        self.now(|s| {
+            s.rules = rules;
+            Ok(())
+        })
+    }
+
+    fn rss_test_rule(&self, rule: RssRule) -> Call<Vec<String>> {
+        self.now(|s| Ok(s.rss_test_rule(&rule)))
+    }
+
+    fn indexers(&self) -> Call<Vec<Indexer>> {
+        self.now(|s| Ok(s.idx.clone()))
+    }
+
+    fn set_indexers(&self, indexers: Vec<Indexer>) -> Call<()> {
+        self.now(|s| {
+            s.idx = indexers;
+            Ok(())
+        })
+    }
+
+    fn search(&self, query: String, _category: Option<String>) -> Call<SearchResponse> {
+        self.later(900, move |s| Ok(s.search(&query)))
+    }
+
+    fn associations(&self) -> Call<Associations> {
+        self.now(|s| Ok(s.assoc))
+    }
+
+    fn set_associations(&self, a: Associations) -> Call<()> {
+        self.now(|s| {
+            s.assoc = a;
+            Ok(())
+        })
+    }
+
+    fn pause_all(&self) -> Call<()> {
+        self.now(|s| {
+            for t in &mut s.torrents {
+                if t.t.state != StateName::Error {
+                    t.t.state = StateName::Paused;
+                }
+            }
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn resume_all(&self) -> Call<()> {
+        self.now(|s| {
+            for t in &mut s.torrents {
+                if t.t.state == StateName::Paused {
+                    t.t.state = if t.t.kind == Kind::Air || t.t.finished {
+                        StateName::Seeding
+                    } else {
+                        StateName::Downloading
+                    };
+                }
+            }
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn toggle_adapter(&self) {
+        self.state.lock().toggle_adapter();
+    }
+}
+
+/// The result of a `Call` that is already decided (`ready`), without an executor.
+trait NowOrNever<T> {
+    fn now_or_never_result(self) -> anyhow::Result<T>;
+}
+
+impl<T> NowOrNever<T> for Call<T> {
+    fn now_or_never_result(self) -> anyhow::Result<T> {
+        futures::FutureExt::now_or_never(self).unwrap_or_else(|| Err(anyhow!("not ready")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn demo(scenario: Scenario) -> DemoBackend {
+        DemoBackend::without_clock(DemoOptions {
+            scenario,
+            ..Default::default()
+        })
+    }
+
+    fn snap(d: &DemoBackend) -> Snapshot {
+        d.state.lock().snap()
+    }
+
+    #[test]
+    fn the_generator_is_mock_ts_mulberry32() {
+        // The first numbers of mulberry32(20261207), as mock.ts draws them.
+        let mut r = Rng::new(20261207);
+        let a = r.next();
+        let b = r.next();
+        assert!((0.0..1.0).contains(&a) && (0.0..1.0).contains(&b));
+        assert_ne!(a, b);
+        // Same seed, same sequence.
+        let mut r2 = Rng::new(20261207);
+        assert_eq!(r2.next(), a);
+        assert_eq!(r2.next(), b);
+    }
+
+    #[test]
+    fn the_made_up_data_is_the_same_every_run() {
+        let (a, b) = (snap(&demo(Scenario::Normal)), snap(&demo(Scenario::Normal)));
+        assert_eq!(a.torrents.len(), 16);
+        let ids = |s: &Snapshot| -> Vec<String> {
+            s.torrents.iter().map(|t| t.info_hash.clone()).collect()
+        };
+        assert_eq!(ids(&a), ids(&b));
+        assert!(a.torrents.iter().all(|t| t.info_hash.len() == 40));
+        assert_eq!(a.torrents[0].name, "Blender Open Movies 4K");
+        assert_eq!(a.torrents.iter().filter(|t| t.kind == Kind::Air).count(), 8);
+        assert!(snap(&demo(Scenario::Empty)).torrents.is_empty());
+    }
+
+    #[test]
+    fn a_tick_moves_the_engine_by_one_second() {
+        let d = demo(Scenario::Normal);
+        let rx = d.events();
+        let before = snap(&d);
+        let blender = |s: &Snapshot| s.torrents[0].clone();
+        let checking = |s: &Snapshot| {
+            s.torrents
+                .iter()
+                .find(|t| t.state == StateName::Checking)
+                .cloned()
+                .expect("a torrent is being checked")
+        };
+        d.tick();
+        let after = snap(&d);
+        assert_eq!(
+            after.sample.unwrap().at_unix,
+            before.sample.unwrap().at_unix + 1
+        );
+        assert!(blender(&after).up_bps > 0);
+        assert_eq!(
+            blender(&after).uploaded_bytes,
+            blender(&before).uploaded_bytes + blender(&after).up_bps
+        );
+        let (f0, f1) = (
+            checking(&before).check_fraction.unwrap(),
+            checking(&after).check_fraction.unwrap(),
+        );
+        assert!((f1 - f0 - 0.004).abs() < 1e-4);
+        // The window hears about it.
+        let mut got_snapshot = false;
+        while let Ok(ev) = rx.try_recv() {
+            got_snapshot |= matches!(ev, BackendEvent::Snapshot(_));
+        }
+        assert!(got_snapshot);
+        // The history grows at its end and keeps half an hour.
+        let h = d.state.lock().history();
+        assert_eq!(h.up.len(), SPAN);
+        assert_eq!(h.end_unix, after.sample.unwrap().at_unix);
+    }
+
+    #[test]
+    fn lost_adapter_stops_air_but_not_intake() {
+        let d = demo(Scenario::Lost);
+        d.tick();
+        let s = snap(&d);
+        assert!(!s.link.is_up());
+        let air_running = s
+            .torrents
+            .iter()
+            .filter(|t| t.kind == Kind::Air)
+            .any(|t| t.up_bps > 0);
+        assert!(!air_running);
+        assert!(
+            s.torrents
+                .iter()
+                .any(|t| t.kind == Kind::Air && t.state == StateName::WaitingAdapter)
+        );
+        assert!(
+            s.torrents
+                .iter()
+                .any(|t| t.kind == Kind::Intake && t.state == StateName::Downloading)
+        );
+    }
+
+    /// The values mock.ts makes up (read with node from ui/src/app/api/mock.ts): the port draws
+    /// the same numbers in the same order, so both windows show the same demo.
+    #[test]
+    fn the_demo_matches_mock_ts() {
+        let d = demo(Scenario::Normal);
+        let s = snap(&d);
+        let t = &s.torrents[0];
+        assert_eq!(t.info_hash, "4d21151c7b566844342445bd7d1334682e7d7201");
+        assert_eq!((t.seeders, t.leechers), (Some(389), Some(26)));
+        let peers: Vec<u64> = t.peers.iter().map(|p| p.up_bps).collect();
+        assert_eq!(peers, [1326206, 437699, 91423, 69781, 67185]);
+        let next: Vec<Option<u64>> = t.trackers.iter().map(|x| x.next_announce_secs).collect();
+        assert_eq!(next, [Some(919), Some(158), Some(559)]);
+        let godot = &s.torrents[15];
+        assert_eq!(godot.name, "Godot 4.5 — demo projects");
+        assert_eq!(godot.info_hash, "aeb153b1e71666c1046f728b5e7444ce294f3e16");
+        let h = d.state.lock().history();
+        assert_eq!(h.up[..3], [11438145, 10730535, 12123153]);
+        assert_eq!(h.up.last(), Some(&5011115));
+        assert_eq!(h.disk[3..6], [1438548, 1371400, 1185829]);
+        assert_eq!(d.state.lock().days.len(), 120);
+    }
+
+    #[test]
+    fn helpers_read_addresses_like_the_mock() {
+        assert_eq!(ip_of("[::1]:6881"), "::1");
+        assert_eq!(ip_of("1.2.3.4:51413"), "1.2.3.4");
+        assert!(is_peer_addr("203.0.113.7:51413"));
+        assert!(is_peer_addr("[2001:db8::1]:6881"));
+        assert!(!is_peer_addr("example.com:80"));
+        assert_eq!(
+            host_of("https://distrowatch.com/news/torrents.xml"),
+            "distrowatch.com"
+        );
+        assert_eq!(encode_uri_component("a b/c"), "a%20b%2Fc");
+    }
+}

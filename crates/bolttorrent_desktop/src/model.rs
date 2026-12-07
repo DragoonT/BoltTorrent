@@ -1,0 +1,1105 @@
+//! The window's state: ui/src/app/store.ts as one GPUI entity. It holds what the engine said
+//! (snapshot, history, events, daily totals, app settings, log lines) and the state of the UI
+//! (tab, selection, filters, open dialogs, toasts). Views read it and change it through its
+//! methods; engine calls go through `act`, which turns a failure into a toast.
+
+use std::{rc::Rc, sync::Arc, time::Duration};
+
+use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
+
+use crate::{
+    api::{
+        AfterDone, AppSettings, Backend, BackendEvent, Call, DayTotal, EngineEvent, History, Kind,
+        LogLine, Snapshot, Source, StateName, Torrent, WindowShare,
+    },
+    format::duration,
+    i18n::{L, Lang, lang},
+    prefs::Prefs,
+};
+
+/// Seconds of history the hero shows: half an hour.
+pub const SPAN: usize = 1800;
+/// Log lines kept for the log window.
+const LOG_LINES: usize = 2000;
+
+/// One value per tab.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PerKind<T> {
+    pub air: T,
+    pub intake: T,
+}
+
+impl<T> PerKind<T> {
+    pub fn get(&self, k: Kind) -> &T {
+        match k {
+            Kind::Air => &self.air,
+            Kind::Intake => &self.intake,
+        }
+    }
+
+    pub fn get_mut(&mut self, k: Kind) -> &mut T {
+        match k {
+            Kind::Air => &mut self.air,
+            Kind::Intake => &mut self.intake,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SortKey {
+    #[default]
+    State,
+    Name,
+    Speed,
+    Size,
+    Progress,
+    Added,
+    Ratio,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ViewMode {
+    #[default]
+    Rows,
+    Table,
+}
+
+/// All, or one group of states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Filter {
+    #[default]
+    All,
+    Active,
+    Waiting,
+    Done,
+    Attention,
+}
+
+/// The tabs of the details drawer, in their order (`--tab 1..5`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum DetailsTab {
+    #[default]
+    Overview,
+    Files,
+    Peers,
+    Trackers,
+    Options,
+}
+
+impl DetailsTab {
+    pub const ALL: [DetailsTab; 5] = [
+        DetailsTab::Overview,
+        DetailsTab::Files,
+        DetailsTab::Peers,
+        DetailsTab::Trackers,
+        DetailsTab::Options,
+    ];
+}
+
+/// The sections of Settings, in their order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SettingsSection {
+    #[default]
+    General,
+    Windows,
+    Speed,
+    Schedule,
+    Connections,
+    Network,
+    Privacy,
+    Folders,
+    Search,
+    Access,
+    Logs,
+    Keys,
+}
+
+impl SettingsSection {
+    pub const ALL: [SettingsSection; 12] = [
+        SettingsSection::General,
+        SettingsSection::Windows,
+        SettingsSection::Speed,
+        SettingsSection::Schedule,
+        SettingsSection::Connections,
+        SettingsSection::Network,
+        SettingsSection::Privacy,
+        SettingsSection::Folders,
+        SettingsSection::Search,
+        SettingsSection::Access,
+        SettingsSection::Logs,
+        SettingsSection::Keys,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            SettingsSection::General => "general",
+            SettingsSection::Windows => "windows",
+            SettingsSection::Speed => "speed",
+            SettingsSection::Schedule => "schedule",
+            SettingsSection::Connections => "connections",
+            SettingsSection::Network => "network",
+            SettingsSection::Privacy => "privacy",
+            SettingsSection::Folders => "folders",
+            SettingsSection::Search => "search",
+            SettingsSection::Access => "access",
+            SettingsSection::Logs => "logs",
+            SettingsSection::Keys => "keys",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<SettingsSection> {
+        Self::ALL.into_iter().find(|x| x.key() == s)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SettingsSection::General => L("General", "Общие"),
+            SettingsSection::Windows => L("Windows", "Windows"),
+            SettingsSection::Speed => L("Speed", "Скорость"),
+            SettingsSection::Schedule => L("Schedule", "Расписание"),
+            SettingsSection::Connections => L("Connections", "Соединения"),
+            SettingsSection::Network => L("Network", "Сеть"),
+            SettingsSection::Privacy => L("Privacy", "Приватность"),
+            SettingsSection::Folders => L("Folders", "Папки"),
+            SettingsSection::Search => L("Search", "Поиск"),
+            SettingsSection::Access => L("Access", "Доступ"),
+            SettingsSection::Logs => L("Log", "Журнал"),
+            SettingsSection::Keys => L("Shortcuts", "Клавиши"),
+        }
+    }
+}
+
+/// A stretch of the hero's graph picked with the mouse (unix seconds).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Brush {
+    pub from: u64,
+    pub to: u64,
+}
+
+/// The add dialog: the tab it adds to and what it adds (None: it asks for a file or link).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gate {
+    pub kind: Kind,
+    pub source: Option<Source>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToastTone {
+    Info,
+    Ok,
+    Error,
+}
+
+/// What a toast's button does.
+pub type ToastRun = Rc<dyn Fn(&mut AppModel, &mut Context<AppModel>)>;
+
+/// A button on a toast ("Cancel" of the after-done countdown).
+#[derive(Clone)]
+pub struct ToastAction {
+    pub label: String,
+    pub run: ToastRun,
+}
+
+#[derive(Clone)]
+pub struct Toast {
+    pub id: u64,
+    pub text: String,
+    pub tone: ToastTone,
+    pub action: Option<ToastAction>,
+    /// Seconds; 0 keeps it until closed.
+    pub ttl: u32,
+}
+
+/// What the window can be asked to show at start: the demo address options of the React window
+/// (`#mode=intake&open=details&pick=arch&tab=5`) as command-line flags.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StartOptions {
+    pub mode: Option<Kind>,
+    /// details | gate | settings | logs | rss | search | create | player | addpeers | remove
+    pub open: Option<String>,
+    /// A part of a torrent's name; else the first one that is not in error.
+    pub pick: Option<String>,
+    /// The details tab, 1-based.
+    pub tab: Option<usize>,
+    pub view: Option<ViewMode>,
+    pub section: Option<SettingsSection>,
+    /// "a-b": minutes ago, from and to.
+    pub brush: Option<(u64, u64)>,
+    /// The search window's query.
+    pub q: Option<String>,
+    /// `src=none`: the add dialog opens on its first step.
+    pub src_none: bool,
+    /// Pick this many rows.
+    pub bulk: usize,
+}
+
+/// News for views that is not state: they subscribe with `cx.subscribe(&model, ...)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiEvent {
+    /// Ctrl+F: the list's search box takes the focus.
+    FocusSearch,
+}
+
+pub struct AppModel {
+    backend: Arc<dyn Backend>,
+    pub snap: Option<Arc<Snapshot>>,
+    pub history: Option<History>,
+    /// The engine's journal, newest first.
+    pub events: Vec<EngineEvent>,
+    events_rev: Option<u64>,
+    pub daily: Vec<DayTotal>,
+    pub app: Option<AppSettings>,
+    /// The log as it comes (`logs()` then `BackendEvent::Log`), oldest first.
+    pub log_lines: Vec<LogLine>,
+    /// Bumped when feeds or their items change: the RSS window reloads them.
+    pub rss_rev: u64,
+
+    pub mode: Kind,
+    pub selected: PerKind<Option<String>>,
+    /// The torrent whose details drawer is open.
+    pub details: Option<String>,
+    /// The tab the drawer opens at next (the row menu asks for Options).
+    pub details_tab: Option<DetailsTab>,
+    pub search: String,
+    pub brush: Option<Brush>,
+    pub shares: Option<Vec<WindowShare>>,
+    pub gate: Option<Gate>,
+    /// Dropped or passed files waiting for the add dialog, one after another.
+    pub inbox: Vec<Source>,
+    pub settings_open: bool,
+    pub settings_section: SettingsSection,
+    pub removing: Option<Vec<String>>,
+    /// Rows picked with Ctrl/Shift for an action on several at once.
+    pub picked: Vec<String>,
+    pub filter: PerKind<Filter>,
+    pub sort: PerKind<SortKey>,
+    pub view: ViewMode,
+    /// The side column in the table view, opened on demand.
+    pub side_open: bool,
+    pub logs_open: bool,
+    pub rss_open: bool,
+    pub search_open: bool,
+    /// The search window's query.
+    pub search_query: String,
+    pub create_open: bool,
+    pub add_peers_for: Option<String>,
+    pub toasts: Vec<Toast>,
+    next_toast: u64,
+    /// The toast of the after-done countdown, to replace when it is cancelled.
+    countdown: Option<u64>,
+
+    /// Language and theme; saved in window.json unless this is the demo.
+    pub prefs: Prefs,
+    start: Option<StartOptions>,
+}
+
+impl EventEmitter<UiEvent> for AppModel {}
+
+impl AppModel {
+    pub fn new(
+        backend: Arc<dyn Backend>,
+        prefs: Prefs,
+        start: StartOptions,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut m = AppModel {
+            backend,
+            snap: None,
+            history: None,
+            events: Vec::new(),
+            events_rev: None,
+            daily: Vec::new(),
+            app: None,
+            log_lines: Vec::new(),
+            rss_rev: 0,
+            mode: start.mode.unwrap_or_default(),
+            selected: PerKind::default(),
+            details: None,
+            details_tab: None,
+            search: String::new(),
+            brush: None,
+            shares: None,
+            gate: None,
+            inbox: Vec::new(),
+            settings_open: false,
+            settings_section: SettingsSection::General,
+            removing: None,
+            picked: Vec::new(),
+            filter: PerKind::default(),
+            sort: PerKind::default(),
+            view: start.view.unwrap_or_default(),
+            side_open: false,
+            logs_open: false,
+            rss_open: false,
+            search_open: false,
+            search_query: String::new(),
+            create_open: false,
+            add_peers_for: None,
+            toasts: Vec::new(),
+            next_toast: 0,
+            countdown: None,
+            prefs,
+            start: Some(start),
+        };
+        m.connect(cx);
+        m
+    }
+
+    /// The engine, for calls: `model.act(what, model.backend().set_paused(h, true), cx)`.
+    pub fn backend(&self) -> Arc<dyn Backend> {
+        self.backend.clone()
+    }
+
+    pub fn is_demo(&self) -> bool {
+        self.backend.is_demo()
+    }
+
+    // ---- reading ---------------------------------------------------------------------------
+
+    /// The torrents of a tab, in the engine's order.
+    pub fn torrents_of(&self, kind: Kind) -> Vec<&Torrent> {
+        self.snap
+            .as_deref()
+            .map(|s| s.torrents.iter().filter(|t| t.kind == kind).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn torrent(&self, hash: &str) -> Option<&Torrent> {
+        self.snap
+            .as_deref()?
+            .torrents
+            .iter()
+            .find(|t| t.info_hash == hash)
+    }
+
+    /// The tab a torrent is in, for `present::event_for`.
+    pub fn kind_of(&self, hash: &str) -> Option<Kind> {
+        self.torrent(hash).map(|t| t.kind)
+    }
+
+    /// The selected torrent of the open tab.
+    pub fn selected_torrent(&self) -> Option<&Torrent> {
+        self.torrent(self.selected.get(self.mode).as_deref()?)
+    }
+
+    /// The torrent of the open drawer.
+    pub fn details_torrent(&self) -> Option<&Torrent> {
+        self.torrent(self.details.as_deref()?)
+    }
+
+    /// How many torrents of a tab are busy: giving something away (Air) or downloading
+    /// (Intake). The title bar's mode switch shows it.
+    pub fn busy_count(&self, kind: Kind) -> usize {
+        self.torrents_of(kind)
+            .into_iter()
+            .filter(|t| match kind {
+                Kind::Air => t.up_bps > 0,
+                Kind::Intake => t.state == StateName::Downloading,
+            })
+            .count()
+    }
+
+    // ---- engine calls ---------------------------------------------------------------------
+
+    /// Runs an engine call; a failure becomes the toast "`what`: reason." (like `act` of
+    /// store.ts). `what` reads like "Couldn't pause": pass `L(..)`. Detach the task unless
+    /// you await its answer.
+    pub fn act<T: Send + 'static>(
+        &mut self,
+        what: impl Into<String>,
+        call: Call<T>,
+        cx: &mut Context<Self>,
+    ) -> Task<Option<T>> {
+        let what = what.into();
+        cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match call.await {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    let _ = this.update(cx, |m, cx| m.failed(&what, &e, cx));
+                    None
+                }
+            },
+        )
+    }
+
+    /// The toast of a failed call: "Couldn't …: reason." and, where the reason is known, what
+    /// to do about it.
+    pub fn failed(&mut self, what: &str, e: &anyhow::Error, cx: &mut Context<Self>) {
+        let why = format!("{e:#}");
+        let why = why.trim_end_matches('.');
+        let lower = why.to_lowercase();
+        let hint = if lower.contains("adapter") || lower.contains("адаптер") {
+            L(
+                " Wait for the adapter and try again.",
+                " Дождитесь адаптера и повторите.",
+            )
+        } else {
+            ""
+        };
+        self.toast(
+            format!("{what}: {why}.{hint}"),
+            ToastTone::Error,
+            None,
+            None,
+            cx,
+        );
+    }
+
+    fn connect(&mut self, cx: &mut Context<Self>) {
+        let b = self.backend.clone();
+        let rx = b.events();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let first =
+                futures::future::try_join4(b.snapshot(), b.history(), b.app_settings(), b.logs())
+                    .await;
+            let ok = this.update(cx, |m, cx| match first {
+                Ok((snap, history, app, logs)) => m.connected(snap, history, app, logs, cx),
+                Err(e) => {
+                    let text = match lang() {
+                        Lang::En => format!("The engine did not answer: {e:#}"),
+                        Lang::Ru => format!("Движок не ответил: {e:#}"),
+                    };
+                    m.toast(text, ToastTone::Error, Some(0), None, cx);
+                }
+            });
+            if ok.is_err() {
+                return;
+            }
+            while let Ok(ev) = rx.recv().await {
+                if this.update(cx, |m, cx| m.on_event(ev, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        // Daily totals change slowly: once a minute is enough.
+        let b = self.backend.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(60))
+                    .await;
+                let Ok(daily) = b.daily().await else { continue };
+                if this
+                    .update(cx, |m, cx| {
+                        m.daily = daily;
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn connected(
+        &mut self,
+        snap: Snapshot,
+        history: History,
+        app: AppSettings,
+        logs: Vec<LogLine>,
+        cx: &mut Context<Self>,
+    ) {
+        let rev = snap.events_rev;
+        self.snap = Some(Arc::new(snap));
+        self.history = Some(history);
+        self.app = Some(app);
+        self.log_lines = logs;
+        self.refresh_events(rev, cx);
+        let daily = self.backend.daily();
+        let what = L(
+            "Couldn't load the daily history",
+            "Не удалось загрузить историю по дням",
+        );
+        let task = self.act(what, daily, cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Some(daily) = task.await {
+                let _ = this.update(cx, |m, cx| {
+                    m.daily = daily;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+        if let Some(start) = self.start.take() {
+            self.apply_start(start, cx);
+        }
+        cx.notify();
+    }
+
+    fn on_event(&mut self, ev: BackendEvent, cx: &mut Context<Self>) {
+        match ev {
+            BackendEvent::Snapshot(s) => {
+                self.history = with_sample(self.history.take(), &s);
+                if self.events_rev != Some(s.events_rev) {
+                    self.refresh_events(s.events_rev, cx);
+                }
+                // A drawer whose torrent is gone closes.
+                if let Some(h) = &self.details
+                    && !s.torrents.iter().any(|t| &t.info_hash == h)
+                {
+                    self.details = None;
+                }
+                self.snap = Some(s);
+            }
+            BackendEvent::Log(lines) => {
+                self.log_lines.extend(lines);
+                if self.log_lines.len() > LOG_LINES {
+                    let extra = self.log_lines.len() - LOG_LINES;
+                    self.log_lines.drain(..extra);
+                }
+            }
+            BackendEvent::RssChanged => self.rss_rev += 1,
+            BackendEvent::Dropped(items) | BackendEvent::Opened(items) => {
+                self.take_incoming(&items, cx)
+            }
+            BackendEvent::AfterDone { action, seconds } => self.countdown(action, seconds, cx),
+            BackendEvent::AfterDoneCancelled => {
+                if let Some(id) = self.countdown.take() {
+                    self.dismiss(id, cx);
+                }
+                self.toast(
+                    L(
+                        "Countdown cancelled: a new download started. BoltTorrent waits for it too.",
+                        "Отсчёт отменён: началась новая загрузка. Подождём и её.",
+                    ),
+                    ToastTone::Info,
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+        cx.notify();
+    }
+
+    fn refresh_events(&mut self, rev: u64, cx: &mut Context<Self>) {
+        self.events_rev = Some(rev);
+        let call = self.backend.engine_events();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Ok(events) = call.await {
+                let _ = this.update(cx, |m, cx| {
+                    m.events = events;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn countdown(&mut self, action: AfterDone, seconds: u64, cx: &mut Context<Self>) {
+        let d = duration(seconds);
+        let text = match (lang(), action) {
+            (Lang::En, AfterDone::Shutdown) => {
+                format!("All downloaded. The computer shuts down in {d}.")
+            }
+            (Lang::En, _) => format!("All downloaded. The computer goes to sleep in {d}."),
+            (Lang::Ru, AfterDone::Shutdown) => {
+                format!("Всё скачано. Через {d} компьютер выключится.")
+            }
+            (Lang::Ru, _) => format!("Всё скачано. Через {d} компьютер уснёт."),
+        };
+        let cancel = ToastAction {
+            label: L("Cancel", "Отменить").to_owned(),
+            run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
+                let call = m.backend.cancel_after_done();
+                m.act(L("Couldn't cancel", "Не удалось отменить"), call, cx)
+                    .detach();
+            }),
+        };
+        if let Some(id) = self.countdown.take() {
+            self.dismiss(id, cx);
+        }
+        let id = self.toast(
+            text,
+            ToastTone::Info,
+            Some(seconds.min(u32::MAX as u64) as u32),
+            Some(cancel),
+            cx,
+        );
+        self.countdown = Some(id);
+    }
+
+    // ---- incoming files and links ------------------------------------------------------------
+
+    /// Dropped paths, pasted text or command-line items for the add dialog.
+    pub fn take_incoming(&mut self, items: &[String], cx: &mut Context<Self>) {
+        let sources: Vec<Source> = items.iter().filter_map(|s| source_of(s)).collect();
+        if sources.is_empty() {
+            if !items.is_empty() {
+                self.toast(
+                    L(
+                        "Drop a .torrent file or a magnet link",
+                        "Перетащите .torrent-файл или magnet-ссылку",
+                    ),
+                    ToastTone::Info,
+                    None,
+                    None,
+                    cx,
+                );
+            }
+            return;
+        }
+        if sources.len() > 1 || self.gate.is_some() {
+            let n = sources.len();
+            let text = match lang() {
+                Lang::En => format!("Adding {n} one by one, after the current window"),
+                Lang::Ru => format!("Добавим по очереди: {n} — после текущего окна"),
+            };
+            self.toast(text, ToastTone::Info, None, None, cx);
+        }
+        self.receive(sources, cx);
+    }
+
+    /// Files or links to add: the first opens the dialog, the rest wait their turn.
+    pub fn receive(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
+        let mut it = sources.into_iter();
+        if self.gate.is_some() {
+            self.inbox.extend(it);
+        } else if let Some(first) = it.next() {
+            self.gate = Some(Gate {
+                kind: self.mode,
+                source: Some(first),
+            });
+            self.inbox.extend(it);
+        }
+        cx.notify();
+    }
+
+    // ---- UI state (store.ts setters) -----------------------------------------------------
+
+    pub fn set_mode(&mut self, m: Kind, cx: &mut Context<Self>) {
+        self.mode = m;
+        self.details = None;
+        self.search.clear();
+        self.picked.clear();
+        cx.notify();
+    }
+
+    pub fn select(&mut self, hash: Option<String>, cx: &mut Context<Self>) {
+        *self.selected.get_mut(self.mode) = hash;
+        cx.notify();
+    }
+
+    pub fn open_details(
+        &mut self,
+        hash: Option<String>,
+        tab: Option<DetailsTab>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(h) = &hash {
+            *self.selected.get_mut(self.mode) = Some(h.clone());
+        }
+        self.details = hash;
+        self.details_tab = tab;
+        cx.notify();
+    }
+
+    pub fn set_search(&mut self, s: String, cx: &mut Context<Self>) {
+        self.search = s;
+        cx.notify();
+    }
+
+    /// Picks a stretch of the graph and asks the engine what moved in it.
+    pub fn set_brush(&mut self, brush: Option<Brush>, cx: &mut Context<Self>) {
+        self.brush = brush;
+        self.shares = None;
+        cx.notify();
+        let Some(b) = brush else { return };
+        let call = self.backend.window(b.from, b.to);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Ok(shares) = call.await {
+                let _ = this.update(cx, |m, cx| {
+                    // Drop a late answer for a band that was moved meanwhile.
+                    if m.brush == Some(b) {
+                        m.shares = Some(shares);
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Opens or closes the add dialog; closing it opens the next waiting file, if any.
+    pub fn open_gate(&mut self, gate: Option<Gate>, cx: &mut Context<Self>) {
+        self.gate = match gate {
+            None if !self.inbox.is_empty() => Some(Gate {
+                kind: self.mode,
+                source: Some(self.inbox.remove(0)),
+            }),
+            g => g,
+        };
+        cx.notify();
+    }
+
+    pub fn open_settings(
+        &mut self,
+        open: bool,
+        section: Option<SettingsSection>,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_open = open;
+        if let Some(s) = section {
+            self.settings_section = s;
+        }
+        cx.notify();
+    }
+
+    pub fn ask_remove(&mut self, hashes: Option<Vec<String>>, cx: &mut Context<Self>) {
+        self.removing = hashes;
+        cx.notify();
+    }
+
+    pub fn set_picked(&mut self, hashes: Vec<String>, cx: &mut Context<Self>) {
+        self.picked = hashes;
+        cx.notify();
+    }
+
+    pub fn set_filter(&mut self, f: Filter, cx: &mut Context<Self>) {
+        *self.filter.get_mut(self.mode) = f;
+        self.picked.clear();
+        cx.notify();
+    }
+
+    pub fn set_sort(&mut self, k: SortKey, cx: &mut Context<Self>) {
+        *self.sort.get_mut(self.mode) = k;
+        cx.notify();
+    }
+
+    pub fn set_view(&mut self, v: ViewMode, cx: &mut Context<Self>) {
+        self.view = v;
+        cx.notify();
+    }
+
+    pub fn toggle_side(&mut self, cx: &mut Context<Self>) {
+        self.side_open = !self.side_open;
+        cx.notify();
+    }
+
+    pub fn open_logs(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.logs_open = open;
+        cx.notify();
+    }
+
+    pub fn open_rss(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.rss_open = open;
+        cx.notify();
+    }
+
+    pub fn open_search(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.search_open = open;
+        cx.notify();
+    }
+
+    pub fn open_create(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.create_open = open;
+        cx.notify();
+    }
+
+    pub fn ask_add_peers(&mut self, hash: Option<String>, cx: &mut Context<Self>) {
+        self.add_peers_for = hash;
+        cx.notify();
+    }
+
+    /// Whether a dialog is open: the global shortcuts wait while one is.
+    pub fn modal_open(&self) -> bool {
+        self.gate.is_some()
+            || self.settings_open
+            || self.removing.is_some()
+            || self.logs_open
+            || self.rss_open
+            || self.search_open
+            || self.create_open
+            || self.add_peers_for.is_some()
+    }
+
+    /// Closes the dialog on top, if one is open (in the order they are drawn, top first).
+    /// Ported dialogs that handle Esc themselves never get here.
+    pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.removing.take().is_some()
+            || self.add_peers_for.take().is_some()
+            || std::mem::take(&mut self.search_open)
+            || std::mem::take(&mut self.rss_open)
+            || std::mem::take(&mut self.logs_open)
+            || std::mem::take(&mut self.create_open)
+            || std::mem::take(&mut self.settings_open)
+        {
+            cx.notify();
+            return true;
+        }
+        if self.gate.is_some() {
+            self.open_gate(None, cx);
+            return true;
+        }
+        false
+    }
+
+    /// Esc: closes the dialog on top; outside dialogs the drawer, else the brush.
+    pub fn escape(&mut self, cx: &mut Context<Self>) {
+        if self.close_top_dialog(cx) {
+            return;
+        }
+        if self.details.is_some() {
+            self.open_details(None, None, cx);
+        } else if self.brush.is_some() {
+            self.set_brush(None, cx);
+        }
+    }
+
+    /// Ctrl+F: asks the list to focus its search box.
+    pub fn focus_search(&mut self, cx: &mut Context<Self>) {
+        cx.emit(UiEvent::FocusSearch);
+    }
+
+    /// The language changes for every text; saved unless this is the demo.
+    pub fn set_lang(&mut self, l: Lang, cx: &mut Context<Self>) {
+        crate::i18n::set_lang(l);
+        self.prefs.lang = l;
+        self.save_prefs();
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    /// The theme choice; the root view applies it. Saved unless this is the demo.
+    pub fn set_theme(&mut self, t: crate::api::ThemePref, cx: &mut Context<Self>) {
+        self.prefs.theme = t;
+        self.save_prefs();
+        cx.notify();
+    }
+
+    fn save_prefs(&self) {
+        if self.is_demo() {
+            return;
+        }
+        if let Err(e) = self.prefs.save() {
+            eprintln!("Could not save the window's settings: {e:#}");
+        }
+    }
+
+    // ---- toasts ------------------------------------------------------------------------------
+
+    /// Shows a toast; `ttl` seconds (None: 4, errors stay until closed). Returns its id.
+    pub fn toast(
+        &mut self,
+        text: impl Into<String>,
+        tone: ToastTone,
+        ttl: Option<u32>,
+        action: Option<ToastAction>,
+        cx: &mut Context<Self>,
+    ) -> u64 {
+        self.next_toast += 1;
+        let id = self.next_toast;
+        let ttl = ttl.unwrap_or(if tone == ToastTone::Error { 0 } else { 4 });
+        self.toasts.push(Toast {
+            id,
+            text: text.into(),
+            tone,
+            action,
+            ttl,
+        });
+        // Keep four; drop the oldest plain ones first, so a countdown with its Cancel stays.
+        while self.toasts.len() > 4 {
+            let i = self
+                .toasts
+                .iter()
+                .position(|t| t.action.is_none())
+                .unwrap_or(0);
+            self.toasts.remove(i);
+        }
+        if ttl > 0 {
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_secs(ttl as u64))
+                    .await;
+                let _ = this.update(cx, |m, cx| m.dismiss(id, cx));
+            })
+            .detach();
+        }
+        cx.notify();
+        id
+    }
+
+    pub fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.toasts.retain(|t| t.id != id);
+        if self.countdown == Some(id) {
+            self.countdown = None;
+        }
+        cx.notify();
+    }
+
+    /// Runs a toast's button and closes the toast.
+    pub fn run_toast_action(&mut self, id: u64, cx: &mut Context<Self>) {
+        let action = self
+            .toasts
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| t.action.clone());
+        if let Some(a) = action {
+            (a.run)(self, cx);
+        }
+        self.dismiss(id, cx);
+    }
+
+    // ---- the demo address -------------------------------------------------------------------
+
+    /// What `--mode/--open/--pick/...` asked for, once the first snapshot is here.
+    fn apply_start(&mut self, o: StartOptions, cx: &mut Context<Self>) {
+        if let Some(m) = o.mode {
+            self.mode = m;
+        }
+        let list = self.torrents_of(self.mode);
+        let pick = match &o.pick {
+            Some(p) => {
+                let p = p.to_lowercase();
+                list.iter().find(|t| t.name.to_lowercase().contains(&p))
+            }
+            None => list.iter().find(|t| t.state != StateName::Error),
+        }
+        .or(list.first())
+        .map(|t| t.info_hash.clone());
+        let bulk: Vec<String> = list
+            .iter()
+            .filter(|t| t.state != StateName::Error)
+            .take(o.bulk)
+            .map(|t| t.info_hash.clone())
+            .collect();
+        if let Some(h) = &pick {
+            *self.selected.get_mut(self.mode) = Some(h.clone());
+        }
+        let tab = o
+            .tab
+            .and_then(|n| DetailsTab::ALL.get(n.saturating_sub(1)).copied());
+        match o.open.as_deref() {
+            Some("details") if pick.is_some() => self.open_details(pick.clone(), tab, cx),
+            Some("gate") => {
+                self.gate = Some(Gate {
+                    kind: self.mode,
+                    source: (!o.src_none).then(|| {
+                        Source::File(
+                            "C:\\Users\\you\\Downloads\\Fedora-Workstation-Live-43.torrent".into(),
+                        )
+                    }),
+                })
+            }
+            Some("settings") => self.open_settings(true, o.section, cx),
+            Some("logs") => self.logs_open = true,
+            Some("rss") => self.rss_open = true,
+            Some("search") => {
+                self.search_open = true;
+                self.search_query = o.q.clone().unwrap_or_default();
+            }
+            Some("create") => self.create_open = true,
+            Some("addpeers") => self.add_peers_for = pick.clone(),
+            Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
+            // "player": the in-window player is gone; Play opens the owner's player.
+            _ => {}
+        }
+        if let Some(v) = o.view {
+            self.view = v;
+        }
+        if !bulk.is_empty() {
+            self.picked = bulk;
+        }
+        if let (Some((a, b)), Some(h)) = (o.brush, &self.history) {
+            let end = h.end_unix;
+            let brush = Brush {
+                from: end.saturating_sub(a * 60),
+                to: end.saturating_sub(b * 60),
+            };
+            self.set_brush(Some(brush), cx);
+        }
+        cx.notify();
+    }
+}
+
+/// A dropped path, pasted text or command-line item as something to add.
+pub fn source_of(item: &str) -> Option<Source> {
+    let s = item.trim();
+    let lower = s.to_lowercase();
+    if lower.starts_with("magnet:?") {
+        return Some(Source::Magnet(s.to_owned()));
+    }
+    if (lower.starts_with("http://") || lower.starts_with("https://"))
+        && !s.contains(char::is_whitespace)
+    {
+        return Some(Source::Url(s.to_owned()));
+    }
+    if lower.ends_with(".torrent") {
+        return Some(Source::File(s.to_owned()));
+    }
+    None
+}
+
+/// Appends the snapshot's one-second sample to the local copy of the history.
+pub fn with_sample(h: Option<History>, s: &Snapshot) -> Option<History> {
+    let Some(smp) = s.sample else { return h };
+    let mut h = h?;
+    if smp.at_unix <= h.end_unix {
+        return Some(h);
+    }
+    // No history yet: start from this second instead of padding half an hour with zeros.
+    if h.up.is_empty() {
+        return Some(History {
+            end_unix: smp.at_unix,
+            up: vec![smp.up],
+            down: vec![smp.down],
+            disk: vec![smp.disk],
+        });
+    }
+    let gap = ((smp.at_unix - h.end_unix) as usize).min(SPAN);
+    let grow = |a: &mut Vec<u64>, v: u64| {
+        a.extend(std::iter::repeat_n(0, gap - 1));
+        a.push(v);
+        if a.len() > SPAN {
+            a.drain(..a.len() - SPAN);
+        }
+    };
+    grow(&mut h.up, smp.up);
+    grow(&mut h.down, smp.down);
+    grow(&mut h.disk, smp.disk);
+    h.end_unix = smp.at_unix;
+    Some(h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{Backend, demo::DemoBackend};
+
+    #[test]
+    fn links_and_files_become_sources() {
+        assert_eq!(
+            source_of(" magnet:?xt=urn:btih:abc "),
+            Some(Source::Magnet("magnet:?xt=urn:btih:abc".into()))
+        );
+        assert_eq!(
+            source_of("https://example.org/a.torrent"),
+            Some(Source::Url("https://example.org/a.torrent".into()))
+        );
+        assert_eq!(
+            source_of("C:\\x\\Ubuntu.TORRENT"),
+            Some(Source::File("C:\\x\\Ubuntu.TORRENT".into()))
+        );
+        assert_eq!(source_of("hello"), None);
+    }
+
+    #[test]
+    fn samples_extend_the_history() {
+        let demo = DemoBackend::without_clock(Default::default());
+        let h = futures::executor::block_on(demo.history()).unwrap();
+        demo.tick();
+        demo.tick();
+        let s = futures::executor::block_on(demo.snapshot()).unwrap();
+        let h2 = with_sample(Some(h.clone()), &s).unwrap();
+        assert_eq!(h2.end_unix, h.end_unix + 2);
+        assert_eq!(h2.up.len(), SPAN);
+        // The skipped second is a zero, the new one is the sample.
+        assert_eq!(h2.up[SPAN - 2], 0);
+        assert_eq!(h2.up[SPAN - 1], s.sample.unwrap().up);
+        // An old sample changes nothing.
+        assert_eq!(with_sample(Some(h2.clone()), &s), Some(h2));
+    }
+}
