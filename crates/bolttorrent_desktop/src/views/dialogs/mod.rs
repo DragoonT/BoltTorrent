@@ -412,7 +412,7 @@ pub fn check(
                     10.,
                 )),
         )
-        .child(div().whitespace_nowrap().child(label))
+        .child(div().min_w_0().child(label))
 }
 
 /// `.input` (and `.g-mask input`, `.field textarea`): the frame around a gpui-component input
@@ -618,7 +618,7 @@ pub fn select<V: 'static>(
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
         .cursor_pointer()
-        .child(div().whitespace_nowrap().child(label))
+        .child(div().min_w_0().whitespace_nowrap().child(label))
         .child(glyph_el(glyph::CHEVRON_DOWN, 9.).text_color(p.text_2))
         .on_mouse_down(
             MouseButton::Left,

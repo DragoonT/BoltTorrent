@@ -783,7 +783,60 @@ mod tests {
             glyph::OPEN,
             glyph::CREATE,
         ] {
-            assert!(svg_for_glyph(g).is_some(), "missing svg mapping for {g:?}");
+            let path = svg_for_glyph(g).unwrap_or_else(|| panic!("missing svg mapping for {g:?}"));
+            let bytes = gpui_kit::AssetSource::load(&gpui_kit::assets::AllAssets, path)
+                .expect("AllAssets load error")
+                .unwrap_or_else(|| panic!("missing AllAssets entry for {path}"));
+            assert!(!bytes.is_empty(), "empty svg asset for {path}");
+        }
+    }
+
+    #[test]
+    fn all_direct_svg_icons_exist_in_all_assets() {
+        for name in [
+            "loader-circle",
+            "panel-right",
+            "info",
+            "folder",
+            "folder-open",
+            "users",
+            "radio",
+            "sliders-horizontal",
+            "film",
+            "music",
+            "file",
+            "monitor",
+            "moon",
+            "sun",
+            "gauge",
+            "clock",
+            "shield-check",
+            "lock",
+            "search",
+            "terminal",
+            "scroll-text",
+            "keyboard",
+            "activity",
+            "power",
+            "layers",
+            "circle-check",
+            "minus",
+            "plus",
+            "triangle-alert",
+            "gamepad-2",
+            "flame",
+            "archive",
+            "camera",
+            "leaf",
+            "feather",
+            "zap",
+            "rss",
+        ] {
+            let path = format!("icons/{name}.svg");
+            let bytes = gpui_kit::AssetSource::load(&gpui_kit::assets::AllAssets, &path)
+                .expect("AllAssets load error")
+                .unwrap_or_else(|| panic!("missing AllAssets entry for {path}"));
+            assert!(!bytes.is_empty(), "empty svg asset for {path}");
         }
     }
 }
