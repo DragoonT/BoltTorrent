@@ -14,7 +14,6 @@ use parking_lot::Mutex;
 use regex::{Regex, RegexBuilder};
 use bolttorrent_core::{AddRequest, Kind, Source};
 use serde::{Deserialize, Serialize};
-use tauri::State;
 use tokio::sync::{Notify, watch};
 
 use crate::{
@@ -98,7 +97,7 @@ struct Data {
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
-pub struct FeedDto {
+pub struct RssFeed {
     pub id: String,
     pub url: String,
     pub name: String,
@@ -109,7 +108,7 @@ pub struct FeedDto {
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
-pub struct ItemDto {
+pub struct RssItem {
     pub id: String,
     pub feed_id: String,
     pub title: String,
@@ -254,11 +253,11 @@ impl Rss {
         self.changed.send_modify(|v| *v = v.wrapping_add(1));
     }
 
-    pub fn feeds(&self) -> Vec<FeedDto> {
+    pub fn feeds(&self) -> Vec<RssFeed> {
         let d = self.data.lock();
         d.feeds
             .iter()
-            .map(|f| FeedDto {
+            .map(|f| RssFeed {
                 id: f.id.clone(),
                 url: f.url.clone(),
                 name: display_name(f),
@@ -332,7 +331,7 @@ impl Rss {
     }
 
     /// Items of one feed or of all, newest first.
-    pub fn items(&self, feed_id: Option<&str>) -> Vec<ItemDto> {
+    pub fn items(&self, feed_id: Option<&str>) -> Vec<RssItem> {
         let d = self.data.lock();
         let done: HashSet<&str> = d.downloaded.iter().map(String::as_str).collect();
         let mut list: Vec<&Item> = d
@@ -342,7 +341,7 @@ impl Rss {
             .collect();
         list.sort_by_key(|i| std::cmp::Reverse(i.when()));
         list.into_iter()
-            .map(|i| ItemDto {
+            .map(|i| RssItem {
                 id: i.id.clone(),
                 feed_id: i.feed_id.clone(),
                 title: i.title.clone(),
@@ -691,11 +690,7 @@ async fn refresh_all(state: &Arc<AppState>, ids: Vec<String>) -> Vec<anyhow::Res
 /// Runs `refresh` for every feed at once, results in the order of `ids`. A refresh that panics
 /// still leaves an error and the time on its feed, so the feed waits its turn instead of being
 /// fetched (and panicking) again on every pass.
-async fn refresh_each<F, Fut>(
-    rss: &Rss,
-    ids: Vec<String>,
-    refresh: F,
-) -> Vec<anyhow::Result<usize>>
+async fn refresh_each<F, Fut>(rss: &Rss, ids: Vec<String>, refresh: F) -> Vec<anyhow::Result<usize>>
 where
     F: Fn(String) -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<usize>> + Send + 'static,
@@ -748,72 +743,62 @@ pub async fn run(state: Arc<AppState>) {
     }
 }
 
-// ---- commands ------------------------------------------------------------------------------
-
-type St<'a> = State<'a, Arc<AppState>>;
-type Res<T> = Result<T, String>;
-
-fn err(e: anyhow::Error) -> String {
-    format!("{e:#}")
-}
-
-#[tauri::command]
-pub fn rss_feeds(state: St) -> Vec<FeedDto> {
-    state.rss.feeds()
-}
-
-#[tauri::command]
-pub fn rss_add_feed(state: St, url: String, name: Option<String>) -> Res<String> {
-    state.rss.add_feed(&url, name).map_err(err)
-}
-
-#[tauri::command]
-pub fn rss_remove_feed(state: St, id: String) -> Res<()> {
-    state.rss.remove_feed(&id).map_err(err)
-}
-
-#[tauri::command]
-pub fn rss_set_feed(state: St, id: String, name: Option<String>, enabled: bool) -> Res<()> {
-    state.rss.set_feed(&id, name, enabled).map_err(err)
-}
-
-/// Fetches one feed now (its error comes back) or every enabled feed, then applies the rules.
-#[tauri::command]
-pub async fn rss_refresh(state: St<'_>, id: Option<String>) -> Res<()> {
-    let st = state.inner().clone();
-    let one = id.is_some();
-    let ids = id.map_or_else(|| st.rss.enabled_ids(), |id| vec![id]);
-    let results = refresh_all(&st, ids).await;
-    let st2 = st.clone();
-    st.rt.spawn(async move { apply_rules(&st2).await });
-    match results.into_iter().next() {
-        Some(Err(e)) if one => Err(err(e)),
-        _ => Ok(()),
+impl crate::Services {
+    pub fn rss_feeds(&self) -> Vec<RssFeed> {
+        self.state.rss.feeds()
     }
-}
 
-#[tauri::command]
-pub fn rss_items(state: St, feed_id: Option<String>) -> Vec<ItemDto> {
-    state.rss.items(feed_id.as_deref())
-}
+    pub fn rss_add_feed(&self, url: &str, name: Option<String>) -> anyhow::Result<String> {
+        self.state.rss.add_feed(url, name)
+    }
 
-#[tauri::command]
-pub fn rss_rules(state: St) -> Vec<Rule> {
-    state.rss.rules()
-}
+    pub fn rss_remove_feed(&self, id: &str) -> anyhow::Result<()> {
+        self.state.rss.remove_feed(id)
+    }
 
-/// Keeps the rules and applies them to the items there are now.
-#[tauri::command]
-pub fn rss_set_rules(state: St, rules: Vec<Rule>) -> Res<Vec<Rule>> {
-    let saved = state.rss.set_rules(rules).map_err(err)?;
-    let st = state.inner().clone();
-    state.rt.spawn(async move { apply_rules(&st).await });
-    Ok(saved)
-}
+    pub fn rss_set_feed(
+        &self,
+        id: &str,
+        name: Option<String>,
+        enabled: bool,
+    ) -> anyhow::Result<()> {
+        self.state.rss.set_feed(id, name, enabled)
+    }
 
-#[tauri::command]
-pub fn rss_test_rule(state: St, rule: Rule) -> Res<Vec<String>> {
-    state.rss.test_rule(&rule).map_err(err)
+    /// Fetches one feed now (its error comes back) or every enabled feed, then applies the rules.
+    pub async fn rss_refresh(&self, id: Option<String>) -> anyhow::Result<()> {
+        let st = &self.state;
+        let one = id.is_some();
+        let ids = id.map_or_else(|| st.rss.enabled_ids(), |id| vec![id]);
+        let results = refresh_all(st, ids).await;
+        let st2 = st.clone();
+        st.rt.spawn(async move { apply_rules(&st2).await });
+        match results.into_iter().next() {
+            Some(Err(e)) if one => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn rss_items(&self, feed_id: Option<&str>) -> Vec<RssItem> {
+        self.state.rss.items(feed_id)
+    }
+
+    pub fn rss_rules(&self) -> Vec<Rule> {
+        self.state.rss.rules()
+    }
+
+    /// Keeps the rules and applies them to the items there are now.
+    pub fn rss_set_rules(&self, rules: Vec<Rule>) -> anyhow::Result<Vec<Rule>> {
+        let st = &self.state;
+        let saved = st.rss.set_rules(rules)?;
+        let st2 = st.clone();
+        st.rt.spawn(async move { apply_rules(&st2).await });
+        Ok(saved)
+    }
+
+    pub fn rss_test_rule(&self, rule: &Rule) -> anyhow::Result<Vec<String>> {
+        self.state.rss.test_rule(rule)
+    }
 }
 
 #[cfg(test)]

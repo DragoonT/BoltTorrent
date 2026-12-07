@@ -14,9 +14,9 @@ use std::{
 use parking_lot::Mutex;
 use bolttorrent_core::{Engine, Kind, PauseReason, SeedState, Snapshot, TorrentRow};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tokio::sync::{OnceCell, broadcast};
 
-use crate::{dto::ContentCache, schedule::Schedule, sys};
+use crate::{ServiceEvent, content::ContentCache, schedule::Schedule, sys};
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
@@ -157,14 +157,15 @@ pub fn saved_log_level(data_dir: &Path) -> String {
 }
 
 pub struct AppState {
-    pub engine: Engine,
+    pub engine: Arc<Engine>,
     pub rt: tokio::runtime::Handle,
     pub settings: Mutex<AppSettings>,
     pub content: ContentCache,
     pub quiet_upload_bps: u64,
-    pub offscreen: bool,
-    /// Items from the command line, handed to the window once it is ready.
-    pub pending: Mutex<Vec<String>>,
+    pub background: bool,
+    pub events: broadcast::Sender<ServiceEvent>,
+    pub started: OnceCell<()>,
+    pub settings_lock: tokio::sync::Mutex<()>,
     /// Bumped to cancel a running countdown.
     pub after_gen: AtomicU64,
     /// Downloads seen under way and not finished yet; the countdown starts when all of them are.
@@ -185,10 +186,6 @@ pub struct AppState {
     pub rss: crate::rss::Rss,
     pub indexers: crate::search::Indexers,
     pub schedule: crate::schedule::Scheduler,
-    /// Started with `--minimized` (by Windows at sign-in).
-    pub start_minimized: bool,
-    /// The window was shown once; "start minimized" applies to the first time only.
-    pub shown_once: AtomicBool,
     settings_file: PathBuf,
 }
 
@@ -202,13 +199,11 @@ fn default_download_dir() -> String {
 
 impl AppState {
     pub fn new(
-        engine: Engine,
+        engine: Arc<Engine>,
         rt: tokio::runtime::Handle,
         config_path: &Path,
-        offscreen: bool,
-        pending: Vec<String>,
+        background: bool,
         logging: crate::logs::Logging,
-        start_minimized: bool,
     ) -> Self {
         let data_dir = engine.data_dir().to_path_buf();
         let settings_file = data_dir.join("window.json");
@@ -255,8 +250,10 @@ impl AppState {
             settings: Mutex::new(settings),
             content: ContentCache::default(),
             quiet_upload_bps,
-            offscreen,
-            pending: Mutex::new(pending),
+            background,
+            events: broadcast::channel(64).0,
+            started: OnceCell::new(),
+            settings_lock: tokio::sync::Mutex::new(()),
             after_gen: AtomicU64::new(0),
             waiting: Mutex::new(HashSet::new()),
             busy_now: AtomicBool::new(false),
@@ -269,8 +266,6 @@ impl AppState {
             rss: crate::rss::Rss::load(&data_dir),
             indexers: crate::search::Indexers::load(&data_dir),
             schedule: crate::schedule::Scheduler::load(&data_dir),
-            start_minimized,
-            shown_once: AtomicBool::new(false),
             settings_file,
         }
     }
@@ -279,11 +274,11 @@ impl AppState {
     /// quick saves never undo each other. Returns the settings before and the merged ones.
     pub fn update_settings(
         &self,
-        incoming: serde_json::Value,
+        edit: impl FnOnce(&AppSettings) -> anyhow::Result<AppSettings>,
     ) -> anyhow::Result<(AppSettings, AppSettings)> {
         let mut cur = self.settings.lock();
         let before = cur.clone();
-        let next = merge_settings(&before, incoming)?;
+        let next = edit(&before)?;
         self.store_settings(&mut cur, next.clone())?;
         Ok((before, next))
     }
@@ -397,7 +392,7 @@ pub fn downloads_done(waiting: &mut HashSet<String>, snap: &Snapshot) -> bool {
 }
 
 /// Starts the countdown when Intake is up and the last download has finished.
-pub fn watch_after_done(app: &AppHandle, state: &Arc<AppState>, snap: &Snapshot) {
+pub fn watch_after_done(state: &Arc<AppState>, snap: &Snapshot) {
     if !snap.intake_link.is_up() {
         return;
     }
@@ -406,10 +401,7 @@ pub fn watch_after_done(app: &AppHandle, state: &Arc<AppState>, snap: &Snapshot)
     // a new download during the countdown cancels it: the computer waits for that one too
     if busy_any && state.counting.swap(false, Ordering::SeqCst) {
         state.after_gen.fetch_add(1, Ordering::SeqCst);
-        let _ = app.emit(
-            "after-done",
-            serde_json::json!({ "action": "cancelled", "seconds": 0 }),
-        );
+        let _ = state.events.send(ServiceEvent::AfterDoneCancelled);
     }
     let done = downloads_done(&mut state.waiting.lock(), snap);
     let action = state.settings.lock().after_done;
@@ -418,11 +410,11 @@ pub fn watch_after_done(app: &AppHandle, state: &Arc<AppState>, snap: &Snapshot)
     }
     let generation = state.after_gen.fetch_add(1, Ordering::SeqCst) + 1;
     state.counting.store(true, Ordering::SeqCst);
-    let _ = app.emit(
-        "after-done",
-        serde_json::json!({ "action": action, "seconds": COUNTDOWN }),
-    );
-    let (state, app) = (state.clone(), app.clone());
+    let _ = state.events.send(ServiceEvent::AfterDone {
+        action,
+        seconds: COUNTDOWN,
+    });
+    let state = state.clone();
     state.rt.clone().spawn(async move {
         tokio::time::sleep(Duration::from_secs(COUNTDOWN)).await;
         // the last look before acting: nothing started, nothing waiting (a failed download
@@ -449,7 +441,7 @@ pub fn watch_after_done(app: &AppHandle, state: &Arc<AppState>, snap: &Snapshot)
                 if let Err(e) = sys::shutdown() {
                     tracing::warn!("shutdown failed: {e}");
                 }
-                app.exit(0);
+                let _ = state.events.send(ServiceEvent::ExitRequested);
             }
             AfterDone::Nothing => {}
         }

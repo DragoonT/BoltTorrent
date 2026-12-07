@@ -236,7 +236,7 @@ fn toast(title: &str, text: &str, icon: Option<&Path>) {
 fn toast(_title: &str, _text: &str, _icon: Option<&Path>) {}
 
 pub fn register_sender(state: &AppState, on: bool) {
-    if state.offscreen || cfg!(test) {
+    if state.background || cfg!(test) {
         return;
     }
     let root = crate::winint::Root::user();
@@ -254,7 +254,7 @@ pub fn register_sender(state: &AppState, on: bool) {
 }
 
 pub fn on_adapter_lost(state: &AppState) {
-    if state.offscreen || cfg!(test) || !state.settings.lock().notify_adapter {
+    if state.background || cfg!(test) || !state.settings.lock().notify_adapter {
         return;
     }
     let adapter = &state.engine.config().interface;
@@ -282,7 +282,7 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
         }
         _ => None,
     };
-    if state.offscreen {
+    if state.background || cfg!(test) {
         return;
     }
     let (notify, program) = {
@@ -386,13 +386,8 @@ mod tests {
 
     #[test]
     fn placeholders_are_filled_in_one_pass() {
-        let (_, args) = build_command(
-            "x.exe %N %F %H 100% %%N %X",
-            "Show %H %F",
-            "D:\\%N",
-            "abc",
-        )
-        .unwrap();
+        let (_, args) =
+            build_command("x.exe %N %F %H 100% %%N %X", "Show %H %F", "D:\\%N", "abc").unwrap();
         assert_eq!(
             args,
             ["Show %H %F", "D:\\%N", "abc", "100%", "%Show %H %F", "%X"]

@@ -1,36 +1,29 @@
-//! BoltTorrent 2: the Air and Intake window. A Tauri 2 shell around bolttorrent-core; the page is
+//! BoltTorrent 2: the Air and Intake window. A Tauri 2 shell around bolttorrent-services; the page is
 //! the React app in `ui/` (built into `ui/dist` and embedded in the exe).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod automation;
 mod commands;
 mod dto;
 mod dto2;
-mod feed;
-mod files;
-mod logs;
-mod notify;
-mod rss;
-mod schedule;
-mod search;
-mod server;
-mod state;
 mod sys;
-#[cfg(test)]
-mod testserver;
 mod tray;
-mod watch;
-mod winint;
 
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, atomic::AtomicBool},
 };
 
+use parking_lot::Mutex;
 use bolttorrent_core::{AdapterProbe, Config, Engine, SystemProbe};
+use bolttorrent_services::{Logging, ServiceEvent, Services};
 use tauri::{Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, window::Color};
 
-use crate::state::AppState;
+struct WindowState {
+    offscreen: bool,
+    minimized: bool,
+    shown_once: AtomicBool,
+    pending: Mutex<Vec<String>>,
+}
 
 const HELP: &str =
     "bolttorrent: seed through your VPN adapter in Air and download on the regular network in Intake
@@ -136,14 +129,9 @@ fn run() -> anyhow::Result<()> {
     // Two engines on one data folder are prevented by the folder lock in `start`.
     if !offscreen {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
-            let items = items_of(&argv, Path::new(&cwd));
-            if !items.is_empty() {
-                let _ = app.emit("open", items);
+            tray::show_window(app);
+            if let Some(services) = app.try_state::<Services>() {
+                services.open_items(items_of(&argv, Path::new(&cwd)));
             }
         }));
     }
@@ -211,22 +199,22 @@ fn run() -> anyhow::Result<()> {
             commands::set_categories,
             commands::ban_peer,
             commands::unban_peer,
-            rss::rss_feeds,
-            rss::rss_add_feed,
-            rss::rss_remove_feed,
-            rss::rss_set_feed,
-            rss::rss_refresh,
-            rss::rss_items,
-            rss::rss_rules,
-            rss::rss_set_rules,
-            rss::rss_test_rule,
-            search::indexers,
-            search::set_indexers,
-            search::search,
-            automation::associations,
-            automation::set_associations,
-            automation::pause_all,
-            automation::resume_all,
+            commands::rss_feeds,
+            commands::rss_add_feed,
+            commands::rss_remove_feed,
+            commands::rss_set_feed,
+            commands::rss_refresh,
+            commands::rss_items,
+            commands::rss_rules,
+            commands::rss_set_rules,
+            commands::rss_test_rule,
+            commands::indexers,
+            commands::set_indexers,
+            commands::search,
+            commands::associations,
+            commands::set_associations,
+            commands::pause_all,
+            commands::resume_all,
         ])
         .setup(move |app| {
             // Tauri turns an error returned here into a panic with no word to the user
@@ -243,39 +231,11 @@ fn run() -> anyhow::Result<()> {
     app.run(move |app, event| {
         if let RunEvent::Exit = event {
             // close the session cleanly: saves the list and stops announcing
-            if let Some(state) = app.try_state::<Arc<AppState>>() {
-                quit.block_on(state.engine.shutdown());
+            if let Some(services) = app.try_state::<Services>() {
+                quit.block_on(services.shutdown());
             }
         }
     });
-    Ok(())
-}
-
-/// Turns the local API on or off to match the settings (also after a port change).
-pub async fn sync_api(state: Arc<AppState>) -> anyhow::Result<()> {
-    // one change at a time, and the settings are read under the lock: a later "off" always wins
-    let _turn = state.api_lock.lock().await;
-    let (on, port) = {
-        let s = state.settings.lock();
-        (s.api_enabled, s.api_port)
-    };
-    let old = state.api_task.lock().take();
-    if let Some(task) = old {
-        task.abort();
-        // let the old listener close before the port is taken again
-        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    }
-    if on {
-        let token = state
-            .streams
-            .lock()
-            .as_ref()
-            .map(|s| s.token.clone())
-            .unwrap_or_else(server::token);
-        let task = server::start_api(state.clone(), port, token).await?;
-        *state.api_task.lock() = Some(task);
-        tracing::info!("Local API: http://127.0.0.1:{port}/");
-    }
     Ok(())
 }
 
@@ -289,14 +249,14 @@ fn start(
 ) -> anyhow::Result<()> {
     let cfg = Config::load_or_create(config_path)?;
     // the first BoltTorrent window takes the same lock: never two engines on one list
-    if !sys::single_instance(&cfg.data_dir().to_string_lossy()) {
+    if !bolttorrent_services::sys::single_instance(&cfg.data_dir().to_string_lossy()) {
         anyhow::bail!(
             "BoltTorrent is already running with these settings (data folder: {}). Close the other BoltTorrent window.",
             cfg.data_dir().display()
         );
     }
     // the log captures everything from here on, at the level the window last chose
-    let logging = logs::Logging::install(&state::saved_log_level(&cfg.data_dir()));
+    let logging = Logging::install(&bolttorrent_services::saved_log_level(&cfg.data_dir()));
     tracing::info!(
         "BoltTorrent {}, data folder: {}",
         env!("CARGO_PKG_VERSION"),
@@ -304,35 +264,22 @@ fn start(
     );
     let probe: Arc<dyn AdapterProbe> = Arc::new(SystemProbe::new(cfg.interface.clone()));
     let engine = Engine::start(cfg, probe, handle.clone())?;
-    let state = Arc::new(AppState::new(
-        engine,
+    let services = Services::new(
+        Arc::new(engine),
         handle.clone(),
         config_path,
-        offscreen,
-        items,
         logging,
+        offscreen,
+    );
+    let events = services.subscribe();
+    app.manage(services.clone());
+    app.manage(WindowState {
+        offscreen,
         minimized,
-    ));
-    app.manage(state.clone());
-
-    // players get files over 127.0.0.1 with a secret in the path
-    let token = server::token();
-    let (port, _player) = handle.block_on(server::start_player(state.clone(), token.clone()))?;
-    *state.streams.lock() = Some(server::Streams { port, token });
-    handle.spawn(watch::run(state.clone()));
-    if let Err(e) = handle.block_on(sync_api(state.clone())) {
-        tracing::warn!("Could not start local API: {e:#}");
-    }
-    let (app_handle, st) = (app.handle().clone(), state.clone());
-    handle.spawn(async move {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            let fresh = st.logging.buffer.take_fresh();
-            if !fresh.is_empty() {
-                let _ = app_handle.emit("log", fresh);
-            }
-        }
+        shown_once: AtomicBool::new(false),
+        pending: Mutex::new(items),
     });
+    handle.block_on(services.start())?;
 
     let mut win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("BoltTorrent")
@@ -350,23 +297,54 @@ fn start(
     // offscreen: the window stays hidden until `ui_ready`, which moves it off every screen
     // with a Win32 call before showing it (the builder's position is not reliable that far out)
     let win = win.build()?;
-    tray::close_to_tray(&win, state.clone());
-    automation::start(app.handle(), &state);
+    tray::close_to_tray(&win, services.clone(), offscreen);
+    tray::sync(app.handle(), &services, offscreen);
+    handle.spawn(forward_events(
+        app.handle().clone(),
+        services,
+        events,
+        offscreen,
+    ));
+    Ok(())
+}
 
-    // a snapshot to the page whenever the engine publishes one (twice a second)
-    let app_handle = app.handle().clone();
-    handle.spawn(async move {
-        let mut rx = state.engine.subscribe();
-        loop {
-            let snap = rx.borrow_and_update().clone();
-            state::watch_after_done(&app_handle, &state, &snap);
-            let _ = app_handle.emit("snapshot", commands::snapshot_dto(&state));
-            if rx.changed().await.is_err() {
+async fn forward_events(
+    app: tauri::AppHandle,
+    services: Services,
+    mut events: tokio::sync::broadcast::Receiver<ServiceEvent>,
+    offscreen: bool,
+) {
+    use tokio::sync::broadcast::error::RecvError;
+
+    loop {
+        let result = match events.recv().await {
+            Ok(ServiceEvent::Snapshot(snap)) => {
+                app.emit("snapshot", commands::snapshot_dto(&services, &snap))
+            }
+            Ok(ServiceEvent::Log(lines)) => app.emit("log", lines),
+            Ok(ServiceEvent::RssChanged) => app.emit("rss-changed", ()),
+            Ok(ServiceEvent::AfterDone { action, seconds }) => app.emit(
+                "after-done",
+                serde_json::json!({ "action": action, "seconds": seconds }),
+            ),
+            Ok(ServiceEvent::AfterDoneCancelled) => app.emit(
+                "after-done",
+                serde_json::json!({ "action": "cancelled", "seconds": 0 }),
+            ),
+            Ok(ServiceEvent::OpenItems(items)) => app.emit("open", items),
+            Ok(ServiceEvent::AppSettingsChanged) => {
+                tray::sync(&app, &services, offscreen);
+                continue;
+            }
+            Ok(ServiceEvent::ExitRequested) => {
+                app.exit(0);
                 break;
             }
-        }
-    });
-    Ok(())
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => break,
+        };
+        let _ = result;
+    }
 }
 
 #[cfg(test)]

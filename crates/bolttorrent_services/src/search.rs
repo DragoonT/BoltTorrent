@@ -3,16 +3,14 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
     time::Duration,
 };
 
 use anyhow::bail;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tauri::State;
 
-use crate::{feed, files, state::AppState};
+use crate::{feed, files};
 
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -189,45 +187,36 @@ pub async fn ask_all(
     found
 }
 
-// ---- commands ------------------------------------------------------------------------------
-
-type St<'a> = State<'a, Arc<AppState>>;
-
-#[tauri::command]
-pub fn indexers(state: St) -> Vec<Indexer> {
-    state.indexers.list()
-}
-
-#[tauri::command]
-pub fn set_indexers(state: St, indexers: Vec<Indexer>) -> Result<(), String> {
-    state.indexers.set(indexers).map_err(|e| format!("{e:#}"))
-}
-
-#[tauri::command]
-pub async fn search(
-    state: St<'_>,
-    query: String,
-    category: Option<String>,
-) -> Result<Found, String> {
-    let on: Vec<Indexer> = state
-        .indexers
-        .list()
-        .into_iter()
-        .filter(|i| i.enabled)
-        .collect();
-    if on.is_empty() {
-        return Err(
-            "No search indexers are switched on. Add a Jackett or Prowlarr indexer in Settings"
-                .to_owned(),
-        );
+impl crate::Services {
+    pub fn indexers(&self) -> Vec<Indexer> {
+        self.state.indexers.list()
     }
-    let found = ask_all(&state.http, on, &query, category.as_deref(), SEARCH_TIMEOUT).await;
-    tracing::info!(
-        "Search: {} results, {} indexer errors",
-        found.results.len(),
-        found.errors.len()
-    );
-    Ok(found)
+
+    pub fn set_indexers(&self, indexers: Vec<Indexer>) -> anyhow::Result<()> {
+        self.state.indexers.set(indexers)
+    }
+
+    pub async fn search(&self, query: &str, category: Option<&str>) -> anyhow::Result<Found> {
+        let on: Vec<Indexer> = self
+            .state
+            .indexers
+            .list()
+            .into_iter()
+            .filter(|i| i.enabled)
+            .collect();
+        if on.is_empty() {
+            anyhow::bail!(
+                "No search indexers are switched on. Add a Jackett or Prowlarr indexer in Settings"
+            );
+        }
+        let found = ask_all(&self.state.http, on, query, category, SEARCH_TIMEOUT).await;
+        tracing::info!(
+            "Search: {} results, {} indexer errors",
+            found.results.len(),
+            found.errors.len()
+        );
+        Ok(found)
+    }
 }
 
 #[cfg(test)]

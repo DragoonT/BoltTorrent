@@ -2,7 +2,9 @@
 //! the tray, and the first showing of the window (normal, minimized or straight to the tray).
 //! None of it exists in background checks (`--offscreen`).
 
-use std::sync::{Arc, atomic::Ordering};
+use std::sync::atomic::Ordering;
+
+use bolttorrent_services::Services;
 
 use tauri::{
     AppHandle, Manager, WebviewWindow, WindowEvent,
@@ -10,7 +12,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-use crate::state::AppState;
+use crate::WindowState;
 
 const TRAY_ID: &str = "bolttorrent";
 
@@ -37,12 +39,16 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
             "show" => show_window(app),
             "pause_all" | "resume_all" => {
                 let pause = event.id().as_ref() == "pause_all";
-                let Some(state) = app.try_state::<Arc<AppState>>() else {
+                let Some(services) = app.try_state::<Services>() else {
                     return;
                 };
-                let state = state.inner().clone();
-                state.rt.clone().spawn(async move {
-                    crate::automation::pause_everything(&state, pause).await;
+                let services = services.inner().clone();
+                tauri::async_runtime::spawn(async move {
+                    if pause {
+                        services.pause_all().await;
+                    } else {
+                        services.resume_all().await;
+                    }
                 });
             }
             "quit" => app.exit(0),
@@ -66,11 +72,11 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Shows or removes the tray icon to match the setting.
-pub fn sync(app: &AppHandle, state: &AppState) {
-    if state.offscreen {
+pub fn sync(app: &AppHandle, services: &Services, offscreen: bool) {
+    if offscreen {
         return;
     }
-    let on = state.settings.lock().tray;
+    let on = services.app_settings().tray;
     let present = app.tray_by_id(TRAY_ID).is_some();
     if on && !present {
         if let Err(e) = build(app) {
@@ -84,12 +90,12 @@ pub fn sync(app: &AppHandle, state: &AppState) {
 }
 
 /// With the tray on, the close button hides the window instead of quitting.
-pub fn close_to_tray(window: &WebviewWindow, state: Arc<AppState>) {
+pub fn close_to_tray(window: &WebviewWindow, services: Services, offscreen: bool) {
     let w = window.clone();
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event
-            && !state.offscreen
-            && state.settings.lock().tray
+            && !offscreen
+            && services.app_settings().tray
             && w.app_handle().tray_by_id(TRAY_ID).is_some()
         {
             api.prevent_close();
@@ -100,15 +106,16 @@ pub fn close_to_tray(window: &WebviewWindow, state: Arc<AppState>) {
 
 /// The window's first showing once the page is ready: normal and focused; or, when started
 /// minimized, left in the tray (tray on) or minimized on the taskbar without focus.
-pub fn first_show(window: &WebviewWindow, state: &AppState) {
-    let first = !state.shown_once.swap(true, Ordering::SeqCst);
-    let minimized = first && (state.start_minimized || state.settings.lock().start_minimized);
+pub fn first_show(window: &WebviewWindow, services: &Services, shell: &WindowState) {
+    let first = !shell.shown_once.swap(true, Ordering::SeqCst);
+    let settings = services.app_settings();
+    let minimized = first && (shell.minimized || settings.start_minimized);
     if !minimized {
         let _ = window.show();
         let _ = window.set_focus();
         return;
     }
-    let in_tray = state.settings.lock().tray && window.app_handle().tray_by_id(TRAY_ID).is_some();
+    let in_tray = settings.tray && window.app_handle().tray_by_id(TRAY_ID).is_some();
     if !in_tray {
         // minimizing may already put the hidden window on the taskbar; show it only if not
         let _ = window.minimize();

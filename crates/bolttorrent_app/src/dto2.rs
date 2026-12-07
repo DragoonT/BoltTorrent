@@ -1,6 +1,7 @@
 //! The data added with rqbit's features: full peers, session stats, created torrents.
 
-use bolttorrent_core::{Created, PeerDetail, SessionStats};
+use bolttorrent_core::{Created, PeerDetail};
+pub use bolttorrent_services::wire::{SessionStatsDto, stats};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
@@ -32,66 +33,6 @@ impl From<PeerDetail> for PeerDetailDto {
             down_bps: p.down_bps,
             up_bps: p.up_bps,
         }
-    }
-}
-
-#[derive(Serialize)]
-pub struct ConnStatDto {
-    attempts: u64,
-    successes: u64,
-    errors: u64,
-}
-
-#[derive(Serialize)]
-pub struct DhtDto {
-    nodes: u32,
-    outstanding_requests: u32,
-    port: u16,
-}
-
-#[derive(Serialize)]
-pub struct SessionStatsDto {
-    uptime_secs: u64,
-    downloaded_bytes: u64,
-    uploaded_bytes: u64,
-    peers_live: u32,
-    peers_connecting: u32,
-    peers_queued: u32,
-    peers_seen: u32,
-    peers_dead: u32,
-    peers_not_needed: u32,
-    tcp: ConnStatDto,
-    utp: ConnStatDto,
-    blocked_incoming: u64,
-    blocked_outgoing: u64,
-    dht: Option<DhtDto>,
-}
-
-pub fn stats(s: &SessionStats) -> SessionStatsDto {
-    let conn = |c: &bolttorrent_core::ConnStat| ConnStatDto {
-        attempts: c.attempts,
-        successes: c.successes,
-        errors: c.errors,
-    };
-    SessionStatsDto {
-        uptime_secs: s.uptime_secs,
-        downloaded_bytes: s.downloaded_bytes,
-        uploaded_bytes: s.uploaded_bytes,
-        peers_live: s.peers_live,
-        peers_connecting: s.peers_connecting,
-        peers_queued: s.peers_queued,
-        peers_seen: s.peers_seen,
-        peers_dead: s.peers_dead,
-        peers_not_needed: s.peers_not_needed,
-        tcp: conn(&s.tcp),
-        utp: conn(&s.utp),
-        blocked_incoming: s.blocked_incoming,
-        blocked_outgoing: s.blocked_outgoing,
-        dht: s.dht.as_ref().map(|d| DhtDto {
-            nodes: d.nodes,
-            outstanding_requests: d.outstanding_requests,
-            port: d.port,
-        }),
     }
 }
 

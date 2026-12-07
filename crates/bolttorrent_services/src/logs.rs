@@ -114,7 +114,7 @@ fn filter_for(level: &str) -> EnvFilter {
     };
     // our crates at the chosen level; the noisy ones underneath one step quieter
     EnvFilter::new(format!(
-        "warn,bolttorrent={level},bolttorrent_core={level},bolttorrent_app={level},librqbit={level},tracker_comms={level}"
+        "warn,bolttorrent={level},bolttorrent_core={level},bolttorrent_app={level},bolttorrent_services={level},bolttorrent_desktop={level},librqbit={level},tracker_comms={level}"
     ))
 }
 

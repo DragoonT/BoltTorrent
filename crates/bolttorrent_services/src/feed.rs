@@ -54,7 +54,9 @@ struct Raw {
 
 fn is_magnet(s: &str) -> bool {
     // `get`: a guid like "Сериал-1" has no character boundary at byte 7
-    s.len() > 7 && s.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("magnet:"))
+    s.len() > 7
+        && s.get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("magnet:"))
 }
 
 fn is_http(s: &str) -> bool {

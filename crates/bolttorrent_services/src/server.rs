@@ -16,7 +16,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-use crate::{commands::snapshot_dto, state::AppState};
+use crate::{state::AppState, wire};
 
 /// Who may use a listener: the player listener needs the random token in the path; the API
 /// listener serves rqbit's paths too.
@@ -379,7 +379,15 @@ async fn handle(
             )
             .await
         }
-        ("GET", ["torrents"]) => json(&mut stream, &snapshot_dto(state)).await,
+        ("GET", ["torrents"]) => {
+            let snapshot = wire::snapshot(
+                &state.engine.snapshot(),
+                state.quiet_upload_bps,
+                state.engine.network(),
+                |t| state.content_hint(t),
+            );
+            json(&mut stream, &snapshot).await
+        }
         ("GET", ["torrents", "playlist"]) => {
             let snap = state.engine.snapshot();
             let mut out = String::from("#EXTM3U\n");
@@ -398,7 +406,7 @@ async fn handle(
                 .iter()
                 .find(|t| t.info_hash == *hash)
                 .context("Torrent not found")?;
-            json(&mut stream, &crate::dto::torrent(t, crate::commands::content_hint(state, t))).await
+            json(&mut stream, &wire::torrent(t, state.content_hint(t))).await
         }
         ("GET" | "HEAD", ["torrents", hash, "stream", idx]) => {
             let idx: usize = idx.parse().context("Invalid file index")?;
@@ -409,7 +417,7 @@ async fn handle(
             let body = playlist(state, hash, |i| format!("http://127.0.0.1:{port}/torrents/{hash}/stream/{i}"))?;
             reply(&mut stream, "200 OK", "audio/x-mpegurl", body.as_bytes()).await
         }
-        ("GET", ["stats"]) => json(&mut stream, &crate::dto2::stats(&state.engine.session_stats())).await,
+        ("GET", ["stats"]) => json(&mut stream, &wire::stats(&state.engine.session_stats())).await,
         ("GET", ["metrics"]) => {
             let s = state.engine.session_stats();
             let snap = state.engine.snapshot();

@@ -1,38 +1,31 @@
-//! Starts the automation (RSS, the speed schedule, what happens when a download finishes, the
-//! tray) and holds the window's commands for the parts that touch Windows: the settings kept in
-//! the registry, pause and resume all, file associations.
+//! RSS and speed schedule jobs, completion hooks, pause and resume all, and Windows integration.
 
 use std::{sync::Arc, time::Duration};
 
 use bolttorrent_core::{EventKind, PauseReason};
-use tauri::{AppHandle, Emitter, State};
 
 use crate::{
+    ServiceEvent, Services,
     files::now_unix,
     notify::{self, DoneWatch},
     state::AppState,
-    tray,
     winint::{self, Assoc, Root},
 };
 
-type St<'a> = State<'a, Arc<AppState>>;
-type Res<T> = Result<T, String>;
-
-pub fn start(app: &AppHandle, state: &Arc<AppState>) {
+pub fn start(state: &Arc<AppState>) {
     let rt = state.rt.clone();
     rt.spawn(crate::rss::run(state.clone()));
     rt.spawn(crate::schedule::run(state.clone()));
 
     // `rss-changed` to the window, a burst of changes as one event
-    let (h, mut rx) = (app.clone(), state.rss.changed.subscribe());
+    let (events, mut rx) = (state.events.clone(), state.rss.changed.subscribe());
     rt.spawn(async move {
         while rx.changed().await.is_ok() {
             tokio::time::sleep(Duration::from_millis(250)).await;
             rx.borrow_and_update();
-            let _ = h.emit("rss-changed", ());
+            let _ = events.send(ServiceEvent::RssChanged);
         }
     });
-
     let starts_with_notifications = {
         let settings = state.settings.lock();
         settings.notify_done || settings.notify_adapter
@@ -68,8 +61,6 @@ pub fn start(app: &AppHandle, state: &Arc<AppState>) {
             }
         }
     });
-
-    tray::sync(app, state);
 }
 
 /// Pauses every torrent, or resumes every one paused by hand. Returns how many changed.
@@ -100,15 +91,14 @@ pub async fn pause_everything(state: &Arc<AppState>, pause: bool) -> usize {
 }
 
 /// Keeps the settings, then changes what lives in Windows only where the user changed it:
-/// "start with Windows" and the notification sender's name in the registry, the tray icon.
+/// "start with Windows" and the notification sender's name in the registry.
 pub fn apply_settings(
-    app: &AppHandle,
-    state: &Arc<AppState>,
-    incoming: serde_json::Value,
+    state: &AppState,
+    edit: impl FnOnce(&crate::AppSettings) -> anyhow::Result<crate::AppSettings>,
 ) -> anyhow::Result<()> {
-    let (cur, next) = state.update_settings(incoming)?;
+    let (cur, next) = state.update_settings(edit)?;
     let mut problem = None;
-    if !state.offscreen {
+    if !state.background && !cfg!(test) {
         let root = Root::user();
         if next.start_with_windows != cur.start_with_windows {
             let exe = std::env::current_exe()?;
@@ -121,7 +111,7 @@ pub fn apply_settings(
             notify::register_sender(state, next.notify_done || next.notify_adapter);
         }
     }
-    tray::sync(app, state);
+    let _ = state.events.send(ServiceEvent::AppSettingsChanged);
     state.schedule.wake.notify_one();
     if next.rss_refresh_mins != cur.rss_refresh_mins {
         state.rss.wake.notify_one();
@@ -132,36 +122,32 @@ pub fn apply_settings(
     }
 }
 
-#[tauri::command]
-pub async fn pause_all(state: St<'_>) -> Res<()> {
-    pause_everything(state.inner(), true).await;
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn resume_all(state: St<'_>) -> Res<()> {
-    pause_everything(state.inner(), false).await;
-    Ok(())
-}
-
-fn exe() -> Res<std::path::PathBuf> {
-    std::env::current_exe().map_err(|e| format!("Could not find BoltTorrent's own file: {e}"))
-}
-
-#[tauri::command]
-pub fn associations() -> Res<Assoc> {
-    Ok(winint::associations(&Root::user(), &exe()?))
-}
-
-#[tauri::command]
-pub fn set_associations(state: St, torrent: bool, magnet: bool) -> Res<Assoc> {
-    if state.offscreen {
-        return Err("Not changed in a background check".to_owned());
+impl Services {
+    pub async fn pause_all(&self) {
+        pause_everything(&self.state, true).await;
     }
-    let (root, exe) = (Root::user(), exe()?);
-    winint::set_associations(&root, &exe, Assoc { torrent, magnet })
-        .map_err(|e| format!("Could not change the file associations: {e}"))?;
-    winint::refresh_shell();
-    tracing::info!("File associations: .torrent {torrent}, magnet {magnet}");
-    Ok(winint::associations(&root, &exe))
+
+    pub async fn resume_all(&self) {
+        pause_everything(&self.state, false).await;
+    }
+
+    pub fn associations(&self) -> anyhow::Result<Assoc> {
+        Ok(winint::associations(&Root::user(), &exe()?))
+    }
+
+    pub fn set_associations(&self, torrent: bool, magnet: bool) -> anyhow::Result<Assoc> {
+        if self.state.background || cfg!(test) {
+            anyhow::bail!("Not changed in a background check");
+        }
+        let (root, exe) = (Root::user(), exe()?);
+        winint::set_associations(&root, &exe, Assoc { torrent, magnet })
+            .map_err(|e| anyhow::anyhow!("Could not change the file associations: {e}"))?;
+        winint::refresh_shell();
+        tracing::info!("File associations: .torrent {torrent}, magnet {magnet}");
+        Ok(winint::associations(&root, &exe))
+    }
+}
+
+fn exe() -> anyhow::Result<std::path::PathBuf> {
+    std::env::current_exe().map_err(|e| anyhow::anyhow!("Could not find BoltTorrent's own file: {e}"))
 }

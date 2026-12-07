@@ -1,26 +1,32 @@
-//! What the window can ask. Errors travel as one line of plain text.
+//! Tauri commands and their wire conversions.
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{path::PathBuf, time::Duration};
 
-use bolttorrent_core::{AddRequest, EngineOptions, Source, SpeedMode};
-use tauri::{AppHandle, Emitter, State, WebviewWindow};
+use bolttorrent_core::{AddRequest, EngineOptions, Snapshot, Source, SpeedMode};
+use bolttorrent_services::{
+    AppSettings, Assoc, Found, Indexer, LogLine, RssFeed, RssItem, Rule, Services,
+};
+use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::{
+    WindowState,
     dto::{
         self, AddDto, CategoryDto, DayDto, EventDto, FileDto, FilePriorityDto, HavesDto,
         HistoryDto, KindDto, PreviewDto, SnapshotDto, SourceDto, TorrentInfoDto, TrackerEntryDto,
         WindowShareDto,
     },
-    state::{AppSettings, AppState},
-    sys,
 };
 
 type Res<T> = Result<T, String>;
-type St<'a> = State<'a, Arc<AppState>>;
+type St<'a> = State<'a, Services>;
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
+}
+
+fn full(e: anyhow::Error) -> String {
+    format!("{e:#}")
 }
 
 fn source(s: SourceDto) -> Source {
@@ -30,41 +36,29 @@ fn source(s: SourceDto) -> Source {
     }
 }
 
-/// What the biggest chosen file of a torrent is (video, audio…), computed once per torrent.
-pub fn content_hint(state: &AppState, t: &bolttorrent_core::TorrentRow) -> &'static str {
-    state.content.get_or(&t.info_hash, || {
-        let files = state.engine.files(&t.info_hash).ok()?;
-        let list: Vec<_> = files
-            .into_iter()
-            .filter(|f| f.included)
-            .map(|f| (f.path, f.length))
-            .collect();
-        Some(dto::content_of(&list))
-    })
-}
-
-pub fn snapshot_dto(state: &AppState) -> SnapshotDto {
-    let snap = state.engine.snapshot();
-    dto::snapshot(&snap, state.quiet_upload_bps, state.engine.network(), |t| {
-        content_hint(state, t)
-    })
+pub fn snapshot_dto(services: &Services, snapshot: &Snapshot) -> SnapshotDto {
+    dto::snapshot(
+        snapshot,
+        services.quiet_upload_bps(),
+        services.network(),
+        |t| services.content_hint(t),
+    )
 }
 
 #[tauri::command]
 pub fn snapshot(state: St) -> SnapshotDto {
-    snapshot_dto(&state)
+    snapshot_dto(&state, &state.snapshot())
 }
 
 #[tauri::command]
 pub fn history(state: St) -> HistoryDto {
-    state.engine.history().into()
+    state.history().into()
 }
 
 #[tauri::command]
 pub fn window_shares(state: St, from_unix: u64, to_unix: u64) -> Vec<WindowShareDto> {
     state
-        .engine
-        .window(from_unix, to_unix)
+        .window_shares(from_unix, to_unix)
         .into_iter()
         .map(Into::into)
         .collect()
@@ -72,13 +66,12 @@ pub fn window_shares(state: St, from_unix: u64, to_unix: u64) -> Vec<WindowShare
 
 #[tauri::command]
 pub fn events(state: St) -> Vec<EventDto> {
-    state.engine.events().into_iter().map(Into::into).collect()
+    state.events().into_iter().map(Into::into).collect()
 }
 
 #[tauri::command]
 pub fn daily(state: St) -> Vec<DayDto> {
     state
-        .engine
         .daily()
         .into_iter()
         .map(|(date, d)| DayDto {
@@ -92,7 +85,6 @@ pub fn daily(state: St) -> Vec<DayDto> {
 #[tauri::command]
 pub fn files(state: St, hash: String) -> Res<Vec<FileDto>> {
     Ok(state
-        .engine
         .files(&hash)
         .map_err(err)?
         .into_iter()
@@ -109,7 +101,7 @@ pub fn files(state: St, hash: String) -> Res<Vec<FileDto>> {
 
 #[tauri::command]
 pub fn haves(state: St, hash: String) -> Res<HavesDto> {
-    let (bits, pieces) = state.engine.haves(&hash).map_err(err)?;
+    let (bits, pieces) = state.haves(&hash).map_err(err)?;
     Ok(HavesDto { bits, pieces })
 }
 
@@ -120,16 +112,15 @@ pub async fn preview(
     air_folder: Option<String>,
     kind: KindDto,
 ) -> Res<PreviewDto> {
-    let p = state
-        .engine
-        .preview_for(
-            kind.into(),
+    state
+        .preview(
             self::source(source),
             air_folder.map(PathBuf::from),
+            kind.into(),
         )
         .await
-        .map_err(|e| format!("{e:#}"))?;
-    Ok(p.into())
+        .map(Into::into)
+        .map_err(full)
 }
 
 #[tauri::command]
@@ -142,123 +133,75 @@ pub async fn add(state: St<'_>, req: AddDto) -> Res<String> {
         start_paused: req.start_paused,
         ratio_limit: req.ratio_limit,
     };
-    state
-        .engine
-        .add_request(req)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.add(req).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn set_paused(state: St<'_>, hash: String, paused: bool) -> Res<()> {
-    state
-        .engine
-        .set_paused(&hash, paused)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.set_paused(&hash, paused).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn recheck(state: St<'_>, hash: String) -> Res<()> {
-    state
-        .engine
-        .recheck(&hash)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.recheck(&hash).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn remove(state: St<'_>, hash: String, delete_files: bool) -> Res<()> {
-    state
-        .engine
-        .remove(&hash, delete_files)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.remove(&hash, delete_files).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn set_files(state: St<'_>, hash: String, files: Vec<usize>) -> Res<()> {
-    state
-        .engine
-        .set_only_files(&hash, files)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.set_files(&hash, files).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn move_in_queue(state: St<'_>, hash: String, pos: usize) -> Res<()> {
-    state
-        .engine
-        .move_in_queue(&hash, pos)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.move_in_queue(&hash, pos).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn set_ratio(state: St<'_>, hash: String, ratio: Option<f32>) -> Res<()> {
-    state
-        .engine
-        .set_ratio_limit(&hash, ratio)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.set_ratio(&hash, ratio).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn set_speed_mode(state: St<'_>, mode: String) -> Res<()> {
-    let mode = match mode.as_str() {
-        "quiet" => SpeedMode::Quiet,
-        _ => SpeedMode::Full,
+    let mode = if mode == "quiet" {
+        SpeedMode::Quiet
+    } else {
+        SpeedMode::Full
     };
-    state
-        .engine
-        .set_speed_mode(mode)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.set_speed_mode(mode).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn set_max_active(state: St<'_>, n: u32) -> Res<()> {
-    state
-        .engine
-        .set_max_active(n.clamp(1, 10))
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.set_max_active(n).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn set_default_ratio(state: St<'_>, ratio: Option<f32>) -> Res<()> {
-    state
-        .engine
-        .set_default_ratio(ratio)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.set_default_ratio(ratio).await.map_err(full)
 }
 
 #[tauri::command]
 pub fn app_settings(state: St) -> AppSettings {
-    state.settings.lock().clone()
-}
-
-/// Takes the settings as sent; keys the page leaves out keep their values.
-#[tauri::command]
-pub async fn set_app_settings(
-    app: AppHandle,
-    state: St<'_>,
-    settings: serde_json::Value,
-) -> Res<()> {
-    crate::automation::apply_settings(&app, state.inner(), settings)
-        .map_err(|e| format!("{e:#}"))?;
-    crate::sync_api(state.inner().clone())
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.app_settings()
 }
 
 #[tauri::command]
-pub async fn free_space(path: String) -> Option<u64> {
-    tauri::async_runtime::spawn_blocking(move || sys::free_space(&PathBuf::from(path)))
+pub async fn set_app_settings(state: St<'_>, settings: serde_json::Value) -> Res<()> {
+    state
+        .edit_app_settings(|cur| bolttorrent_services::merge_settings(cur, settings))
         .await
-        .ok()
-        .flatten()
+        .map_err(full)
+}
+
+#[tauri::command]
+pub async fn free_space(state: St<'_>, path: String) -> Res<Option<u64>> {
+    Ok(state.free_space(PathBuf::from(path)).await)
 }
 
 #[tauri::command]
@@ -283,7 +226,7 @@ pub async fn pick_folder(app: AppHandle, start: Option<String>) -> Option<String
         let mut d = app.dialog().file().set_title("Choose a folder");
         if let Some(dir) = start
             .as_deref()
-            .and_then(|s| sys::existing(&PathBuf::from(s)))
+            .and_then(|s| bolttorrent_services::sys::existing(&PathBuf::from(s)))
         {
             d = d.set_directory(dir);
         }
@@ -297,53 +240,42 @@ pub async fn pick_folder(app: AppHandle, start: Option<String>) -> Option<String
 }
 
 #[tauri::command]
-pub async fn reveal(path: String) -> Res<()> {
-    tauri::async_runtime::spawn_blocking(move || sys::reveal(&PathBuf::from(path)))
-        .await
-        .map_err(err)?
-        .map_err(err)
+pub async fn reveal(state: St<'_>, path: String) -> Res<()> {
+    state.reveal(PathBuf::from(path)).await.map_err(err)
 }
 
 #[tauri::command]
 pub fn cancel_after_done(state: St) {
-    state
-        .after_gen
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    state
-        .counting
-        .store(false, std::sync::atomic::Ordering::SeqCst);
+    state.cancel_after_done();
 }
 
-/// The first frame is painted: show the window (without taking focus in a background check)
-/// and hand over what came on the command line.
+/// Shows the first frame and hands off the original launch's files and links.
+
 #[tauri::command]
-pub fn ui_ready(app: AppHandle, window: WebviewWindow, state: St) {
-    if state.offscreen {
+pub fn ui_ready(window: WebviewWindow, state: St, shell: State<'_, WindowState>) {
+    if shell.offscreen {
         #[cfg(windows)]
         if let Ok(h) = window.hwnd() {
-            sys::show_offscreen(h.0);
+            crate::sys::show_offscreen(h.0);
         }
     } else {
-        crate::tray::first_show(&window, &state);
+        crate::tray::first_show(&window, &state, &shell);
     }
-    let items = std::mem::take(&mut *state.pending.lock());
+    let items = std::mem::take(&mut *shell.pending.lock());
     if !items.is_empty() {
-        // give the page a moment to subscribe
-        state.rt.spawn(async move {
+        let services = state.inner().clone();
+        tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_millis(600)).await;
-            let _ = app.emit("open", items);
+            services.open_items(items);
         });
     }
 }
 
-// ---- rqbit's features ------------------------------------------------------------------------
-
 #[tauri::command]
 pub fn peers(state: St, hash: String) -> Res<Vec<crate::dto2::PeerDetailDto>> {
     Ok(state
-        .engine
         .peers(&hash)
-        .map_err(|e| format!("{e:#}"))?
+        .map_err(full)?
         .into_iter()
         .map(Into::into)
         .collect())
@@ -351,7 +283,7 @@ pub fn peers(state: St, hash: String) -> Res<Vec<crate::dto2::PeerDetailDto>> {
 
 #[tauri::command]
 pub fn session_stats(state: St) -> crate::dto2::SessionStatsDto {
-    crate::dto2::stats(&state.engine.session_stats())
+    crate::dto2::stats(&state.session_stats())
 }
 
 #[tauri::command]
@@ -361,25 +293,24 @@ pub async fn set_limits(
     download_kib: Option<u32>,
 ) -> Res<()> {
     state
-        .engine
         .set_limits(upload_kib, download_kib)
         .await
-        .map_err(|e| format!("{e:#}"))
+        .map_err(full)
 }
 
 #[tauri::command]
 pub async fn set_ports(state: St<'_>, air: Option<i64>, intake: Option<i64>) -> Res<()> {
-    state.engine.set_ports(air, intake).await.map_err(err)
+    state.set_ports(air, intake).await.map_err(err)
 }
 
 #[tauri::command]
-pub fn adapters(state: St<'_>) -> Res<Vec<bolttorrent_core::AdapterRow>> {
-    state.engine.adapters().map_err(err)
+pub fn adapters(state: St) -> Res<Vec<bolttorrent_core::AdapterRow>> {
+    state.adapters().map_err(err)
 }
 
 #[tauri::command]
 pub async fn set_intake_adapter(state: St<'_>, name: Option<String>) -> Res<()> {
-    state.engine.set_intake_adapter(name).await.map_err(err)
+    state.set_intake_adapter(name).await.map_err(err)
 }
 
 #[tauri::command]
@@ -392,47 +323,25 @@ pub async fn set_network(
     upnp: bool,
 ) -> Res<()> {
     state
-        .engine
         .set_network(kind.into(), dht, utp, lsd, upnp)
         .await
-        .map_err(|e| format!("{e:#}"))
+        .map_err(full)
 }
 
-/// `mode`: "prefer", "require", "allow" or "off". Restarts that tab's session.
 #[tauri::command]
 pub async fn set_encryption(state: St<'_>, kind: KindDto, mode: String) -> Res<()> {
     let mode = mode.parse().map_err(|e| format!("{e:#}"))?;
-    state
-        .engine
-        .set_encryption(kind.into(), mode)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.set_encryption(kind.into(), mode).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn set_super_seeding(state: St<'_>, hash: String, on: bool) -> Res<()> {
-    state
-        .engine
-        .set_super_seeding(&hash, on)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.set_super_seeding(&hash, on).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn add_peers(state: St<'_>, hash: String, peers: Vec<String>) -> Res<usize> {
-    let mut addrs = Vec::new();
-    for p in &peers {
-        addrs.push(
-            p.trim()
-                .parse::<std::net::SocketAddr>()
-                .map_err(|_| format!("Invalid address: {p}. Use an address like 1.2.3.4:51413"))?,
-        );
-    }
-    state
-        .engine
-        .add_peers(&hash, addrs)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.add_peers(&hash, peers).await.map_err(full)
 }
 
 fn safe_file_name(name: &str) -> String {
@@ -481,14 +390,11 @@ pub async fn save_torrent(
     hash: String,
     name: String,
 ) -> Res<Option<String>> {
-    let from = state
-        .engine
-        .torrent_file(&hash)
-        .map_err(|e| format!("{e:#}"))?;
+    let torrent = state.save_torrent(&hash).map_err(full)?;
     let Some(to) = ask_save(&app, &name).await else {
         return Ok(None);
     };
-    std::fs::copy(&from, &to).map_err(|e| format!("Could not write {}: {e}", to.display()))?;
+    torrent.write_to(&to).map_err(full)?;
     Ok(Some(to.display().to_string()))
 }
 
@@ -499,14 +405,11 @@ pub async fn save_cached_torrent(
     info_hash: String,
     name: String,
 ) -> Res<Option<String>> {
-    let bytes = state
-        .engine
-        .cached_torrent(&info_hash)
-        .ok_or("The file list for this link is no longer available. Open the link again")?;
+    let torrent = state.save_cached_torrent(&info_hash).map_err(full)?;
     let Some(to) = ask_save(&app, &name).await else {
         return Ok(None);
     };
-    std::fs::write(&to, bytes).map_err(|e| format!("Could not write {}: {e}", to.display()))?;
+    torrent.write_to(&to).map_err(full)?;
     Ok(Some(to.display().to_string()))
 }
 
@@ -526,16 +429,15 @@ pub async fn create_torrent(
         seed: req.seed,
     };
     state
-        .engine
         .create_torrent(req)
         .await
         .map(Into::into)
-        .map_err(|e| format!("{e:#}"))
+        .map_err(full)
 }
 
 #[tauri::command]
 pub fn create_progress(state: St) -> Option<(u64, u64)> {
-    state.engine.create_progress()
+    state.create_progress()
 }
 
 #[tauri::command]
@@ -544,7 +446,7 @@ pub async fn pick_file(app: AppHandle, start: Option<String>) -> Option<String> 
         let mut d = app.dialog().file().set_title("Choose a file");
         if let Some(dir) = start
             .as_deref()
-            .and_then(|s| sys::existing(&PathBuf::from(s)))
+            .and_then(|s| bolttorrent_services::sys::existing(&PathBuf::from(s)))
         {
             d = d.set_directory(dir);
         }
@@ -566,46 +468,17 @@ pub async fn pick_save_torrent(app: AppHandle, default_name: String) -> Option<S
 
 #[tauri::command]
 pub fn stream_url(state: St, hash: String, file_index: usize) -> Res<String> {
-    let streams = state.streams.lock();
-    let s = streams
-        .as_ref()
-        .ok_or("Player is still starting. Try again in a second")?;
-    Ok(s.stream_url(&hash, file_index))
+    state.stream_url(&hash, file_index).map_err(full)
 }
 
-/// Writes a playlist next to the other temporary files and opens it in the default player.
 #[tauri::command]
 pub async fn open_in_player(state: St<'_>, hash: String, file_index: Option<usize>) -> Res<()> {
-    let streams = state
-        .streams
-        .lock()
-        .clone()
-        .ok_or("Player is still starting. Try again in a second")?;
-    let url = |i: usize| streams.stream_url(&hash, i);
-    let body = match file_index {
-        Some(i) => format!("#EXTM3U\n{}\n", url(i)),
-        None => crate::server::playlist(&state, &hash, url).map_err(|e| format!("{e:#}"))?,
-    };
-    let file = std::env::temp_dir().join(format!(
-        "bolttorrent-{}-{}.m3u8",
-        &hash[..8.min(hash.len())],
-        file_index.map_or("all".to_owned(), |i| i.to_string())
-    ));
-    std::fs::write(&file, body).map_err(|e| format!("Could not write playlist: {e}"))?;
-    sys::shell_open(&file).map_err(|e| {
-        format!("Windows could not find an app for .m3u8 files ({e}). Install a player such as VLC")
-    })
+    state.open_in_player(&hash, file_index).await.map_err(full)
 }
 
 #[tauri::command]
-pub fn logs(state: St) -> Vec<crate::logs::LogLine> {
-    state.logging.buffer.all()
-}
-
-// ---- per-torrent controls --------------------------------------------------------------------
-
-fn text(s: Option<String>) -> Option<String> {
-    s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+pub fn logs(state: St) -> Vec<LogLine> {
+    state.logs()
 }
 
 #[tauri::command]
@@ -617,10 +490,9 @@ pub async fn set_torrent_limits(
     peer_limit: Option<u32>,
 ) -> Res<()> {
     state
-        .engine
         .set_torrent_limits(&hash, up_kib, down_kib, peer_limit)
         .await
-        .map_err(|e| format!("{e:#}"))
+        .map_err(full)
 }
 
 #[tauri::command]
@@ -631,18 +503,16 @@ pub async fn set_file_priority(
     priority: FilePriorityDto,
 ) -> Res<()> {
     state
-        .engine
         .set_file_priority(&hash, indices, priority.into())
         .await
-        .map_err(|e| format!("{e:#}"))
+        .map_err(full)
 }
 
 #[tauri::command]
 pub fn trackers(state: St, hash: String) -> Res<Vec<TrackerEntryDto>> {
     Ok(state
-        .engine
         .trackers(&hash)
-        .map_err(|e| format!("{e:#}"))?
+        .map_err(full)?
         .into_iter()
         .map(Into::into)
         .collect())
@@ -650,35 +520,25 @@ pub fn trackers(state: St, hash: String) -> Res<Vec<TrackerEntryDto>> {
 
 #[tauri::command]
 pub async fn add_trackers(state: St<'_>, hash: String, urls: Vec<String>) -> Res<()> {
-    state
-        .engine
-        .add_trackers(&hash, urls)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.add_trackers(&hash, urls).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn remove_tracker(state: St<'_>, hash: String, index: usize) -> Res<()> {
-    state
-        .engine
-        .remove_tracker(&hash, index)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.remove_tracker(&hash, index).await.map_err(full)
 }
 
 #[tauri::command]
 pub fn reannounce(state: St, hash: String) -> Res<()> {
-    state.engine.reannounce(&hash).map_err(|e| format!("{e:#}"))
+    state.reannounce(&hash).map_err(full)
 }
 
-/// Returns when the files are moved; long moves report progress in the log.
 #[tauri::command]
 pub async fn move_storage(state: St<'_>, hash: String, folder: String) -> Res<()> {
     state
-        .engine
         .move_storage(&hash, PathBuf::from(folder.trim()))
         .await
-        .map_err(|e| format!("{e:#}"))
+        .map_err(full)
 }
 
 #[tauri::command]
@@ -689,19 +549,14 @@ pub async fn set_seed_limits(
     seed_time_mins: Option<u32>,
 ) -> Res<()> {
     state
-        .engine
         .set_seed_limits(&hash, ratio, seed_time_mins)
         .await
-        .map_err(|e| format!("{e:#}"))
+        .map_err(full)
 }
 
 #[tauri::command]
 pub async fn set_forced(state: St<'_>, hash: String, forced: bool) -> Res<()> {
-    state
-        .engine
-        .set_forced(&hash, forced)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.set_forced(&hash, forced).await.map_err(full)
 }
 
 #[tauri::command]
@@ -713,27 +568,23 @@ pub async fn set_torrent_meta(
     tags: Vec<String>,
 ) -> Res<()> {
     state
-        .engine
         .set_torrent_meta(&hash, name, category, tags)
         .await
-        .map_err(|e| format!("{e:#}"))
+        .map_err(full)
 }
 
 #[tauri::command]
 pub fn torrent_info(state: St, hash: String) -> Res<TorrentInfoDto> {
-    state
-        .engine
-        .torrent_info(&hash)
-        .map(Into::into)
-        .map_err(|e| format!("{e:#}"))
+    state.torrent_info(&hash).map(Into::into).map_err(full)
 }
 
 #[tauri::command]
 pub fn magnet_link(state: St, hash: String) -> Res<String> {
-    state
-        .engine
-        .magnet_link(&hash)
-        .map_err(|e| format!("{e:#}"))
+    state.magnet_link(&hash).map_err(full)
+}
+
+fn text(s: Option<String>) -> Option<String> {
+    s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -757,36 +608,108 @@ pub async fn set_engine_options(
         blocklist: text(blocklist),
         intake_proxy: text(intake_proxy),
     };
-    state
-        .engine
-        .set_engine_options(opts)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.set_engine_options(opts).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn set_categories(state: St<'_>, categories: Vec<CategoryDto>) -> Res<()> {
     state
-        .engine
         .set_categories(categories.into_iter().map(Into::into).collect())
         .await
-        .map_err(|e| format!("{e:#}"))
+        .map_err(full)
 }
 
 #[tauri::command]
 pub async fn ban_peer(state: St<'_>, addr: String) -> Res<()> {
-    state
-        .engine
-        .ban_peer(&addr)
-        .await
-        .map_err(|e| format!("{e:#}"))
+    state.ban_peer(&addr).await.map_err(full)
 }
 
 #[tauri::command]
 pub async fn unban_peer(state: St<'_>, ip: String) -> Res<()> {
+    state.unban_peer(&ip).await.map_err(full)
+}
+
+#[tauri::command]
+pub fn rss_feeds(state: St) -> Vec<RssFeed> {
+    state.rss_feeds()
+}
+
+#[tauri::command]
+pub fn rss_add_feed(state: St, url: String, name: Option<String>) -> Res<String> {
+    state.rss_add_feed(&url, name).map_err(full)
+}
+
+#[tauri::command]
+pub fn rss_remove_feed(state: St, id: String) -> Res<()> {
+    state.rss_remove_feed(&id).map_err(full)
+}
+
+#[tauri::command]
+pub fn rss_set_feed(state: St, id: String, name: Option<String>, enabled: bool) -> Res<()> {
+    state.rss_set_feed(&id, name, enabled).map_err(full)
+}
+
+#[tauri::command]
+pub async fn rss_refresh(state: St<'_>, id: Option<String>) -> Res<()> {
+    state.rss_refresh(id).await.map_err(full)
+}
+
+#[tauri::command]
+pub fn rss_items(state: St, feed_id: Option<String>) -> Vec<RssItem> {
+    state.rss_items(feed_id.as_deref())
+}
+
+#[tauri::command]
+pub fn rss_rules(state: St) -> Vec<Rule> {
+    state.rss_rules()
+}
+
+#[tauri::command]
+pub fn rss_set_rules(state: St, rules: Vec<Rule>) -> Res<Vec<Rule>> {
+    state.rss_set_rules(rules).map_err(full)
+}
+
+#[tauri::command]
+pub fn rss_test_rule(state: St, rule: Rule) -> Res<Vec<String>> {
+    state.rss_test_rule(&rule).map_err(full)
+}
+
+#[tauri::command]
+pub fn indexers(state: St) -> Vec<Indexer> {
+    state.indexers()
+}
+
+#[tauri::command]
+pub fn set_indexers(state: St, indexers: Vec<Indexer>) -> Res<()> {
+    state.set_indexers(indexers).map_err(full)
+}
+
+#[tauri::command]
+pub async fn search(state: St<'_>, query: String, category: Option<String>) -> Res<Found> {
     state
-        .engine
-        .unban_peer(&ip)
+        .search(&query, category.as_deref())
         .await
-        .map_err(|e| format!("{e:#}"))
+        .map_err(full)
+}
+
+#[tauri::command]
+pub fn associations(state: St) -> Res<Assoc> {
+    state.associations().map_err(full)
+}
+
+#[tauri::command]
+pub fn set_associations(state: St, torrent: bool, magnet: bool) -> Res<Assoc> {
+    state.set_associations(torrent, magnet).map_err(full)
+}
+
+#[tauri::command]
+pub async fn pause_all(state: St<'_>) -> Res<()> {
+    state.pause_all().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn resume_all(state: St<'_>) -> Res<()> {
+    state.resume_all().await;
+    Ok(())
 }

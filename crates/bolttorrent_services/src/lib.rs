@@ -1,1 +1,222 @@
-//! BoltTorrent app services, shared by the window (bolttorrent_desktop) and the old Tauri shell.
+//! BoltTorrent app services shared by desktop windows.
+
+mod automation;
+mod commands;
+mod content;
+mod feed;
+mod files;
+mod logs;
+mod notify;
+mod rss;
+mod schedule;
+mod search;
+mod server;
+mod state;
+pub mod sys;
+#[cfg(test)]
+mod testserver;
+mod watch;
+mod winint;
+pub mod wire;
+
+use std::{path::Path, sync::Arc, time::Duration};
+
+use bolttorrent_core::{Engine, Snapshot, TorrentRow};
+use tokio::{runtime::Handle, sync::broadcast};
+
+pub use commands::TorrentExport;
+pub use logs::{LogLine, Logging};
+pub use rss::{RssFeed, RssItem, Rule};
+pub use schedule::Schedule;
+pub use search::{Found, Hit, Indexer, IndexerError};
+pub use state::{AfterDone, AppSettings, merge_settings, saved_log_level};
+pub use winint::Assoc;
+
+use state::AppState;
+
+#[derive(Clone)]
+pub enum ServiceEvent {
+    Snapshot(Arc<Snapshot>),
+    Log(Vec<LogLine>),
+    RssChanged,
+    AfterDone { action: AfterDone, seconds: u64 },
+    AfterDoneCancelled,
+    OpenItems(Vec<String>),
+    AppSettingsChanged,
+    ExitRequested,
+}
+
+/// Shared application state. Background tasks use the supplied runtime for their lifetime.
+#[derive(Clone)]
+pub struct Services {
+    state: Arc<AppState>,
+}
+
+impl Services {
+    /// Settings are loaded from the engine's data directory. Background mode suppresses
+    /// desktop notifications, completion programs and changes to Windows integration.
+    pub fn new(
+        engine: Arc<Engine>,
+        rt: Handle,
+        config_path: &Path,
+        logging: Logging,
+        background: bool,
+    ) -> Self {
+        Self {
+            state: Arc::new(AppState::new(engine, rt, config_path, background, logging)),
+        }
+    }
+
+    /// Starts the loopback listeners and background jobs. Call subscribe first to receive the
+    /// initial snapshot and startup events. Repeated calls share the same listeners and jobs.
+    pub async fn start(&self) -> anyhow::Result<()> {
+        let state = self.state.clone();
+        self.state
+            .rt
+            .spawn(async move {
+                state
+                    .started
+                    .get_or_try_init(|| start_tasks(&state))
+                    .await?;
+                Ok(())
+            })
+            .await?
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<ServiceEvent> {
+        self.state.events.subscribe()
+    }
+
+    /// Forwards paths and magnets received from a launch to the attached window.
+    pub fn open_items(&self, items: Vec<String>) {
+        if !items.is_empty() {
+            let _ = self.state.events.send(ServiceEvent::OpenItems(items));
+        }
+    }
+
+    pub fn quiet_upload_bps(&self) -> u64 {
+        self.state.quiet_upload_bps
+    }
+
+    pub fn network(&self) -> (bool, bool) {
+        self.state.engine.network()
+    }
+
+    pub fn content_hint(&self, torrent: &TorrentRow) -> &'static str {
+        self.state.content_hint(torrent)
+    }
+
+    /// Saves the torrent list and stops the engine's sessions before the runtime is dropped.
+    pub async fn shutdown(&self) {
+        self.state.engine.shutdown().await;
+    }
+}
+
+async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
+    let token = server::token();
+    let (port, _) = server::start_player(state.clone(), token.clone()).await?;
+    *state.streams.lock() = Some(server::Streams { port, token });
+    state.rt.spawn(watch::run(state.clone()));
+    if let Err(e) = sync_api(state).await {
+        tracing::warn!("Could not start local API: {e:#}");
+    }
+    automation::start(state);
+
+    let st = state.clone();
+    state.rt.spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let fresh = st.logging.buffer.take_fresh();
+            if !fresh.is_empty() {
+                let _ = st.events.send(ServiceEvent::Log(fresh));
+            }
+        }
+    });
+    let st = state.clone();
+    state.rt.spawn(async move {
+        let mut rx = st.engine.subscribe();
+        loop {
+            let snap = rx.borrow_and_update().clone();
+            state::watch_after_done(&st, &snap);
+            let _ = st.events.send(ServiceEvent::Snapshot(snap));
+            if rx.changed().await.is_err() {
+                break;
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Turns the local API on or off to match the settings (also after a port change).
+async fn sync_api(state: &Arc<AppState>) -> anyhow::Result<()> {
+    let _turn = state.api_lock.lock().await;
+    let (on, port) = {
+        let s = state.settings.lock();
+        (s.api_enabled, s.api_port)
+    };
+    let old = state.api_task.lock().take();
+    if let Some(task) = old {
+        task.abort();
+        // Let the old listener close before the port is taken again.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    if on {
+        let token = state
+            .streams
+            .lock()
+            .as_ref()
+            .map(|s| s.token.clone())
+            .unwrap_or_else(server::token);
+        let task = server::start_api(state.clone(), port, token).await?;
+        *state.api_task.lock() = Some(task);
+        tracing::info!("Local API: http://127.0.0.1:{port}/");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bolttorrent_core::{Config, SystemProbe};
+
+    #[tokio::test]
+    async fn startup_publishes_to_subscribers_and_reuses_the_player() {
+        let data = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: Some(data.path().into()),
+            ..Config::default()
+        };
+        let rt = Handle::current();
+        let probe = Arc::new(SystemProbe::new(config.interface.clone()));
+        let engine = Arc::new(Engine::start_offline(config, probe, rt.clone()).unwrap());
+        let services = Services::new(
+            engine,
+            rt,
+            &data.path().join("config.toml"),
+            Logging::install("info"),
+            true,
+        );
+        let mut events = services.subscribe();
+        services.start().await.unwrap();
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(2), events.recv())
+                .await
+                .unwrap()
+                .unwrap(),
+            ServiceEvent::Snapshot(_)
+        ));
+
+        let url = services.stream_url("hash", 0).unwrap();
+        services.clone().start().await.unwrap();
+        assert_eq!(services.stream_url("hash", 0).unwrap(), url);
+
+        let mut events = services.subscribe();
+        let items = vec!["a.torrent".to_owned(), "magnet:?xt=1".to_owned()];
+        services.open_items(items.clone());
+        assert!(matches!(
+            events.try_recv().unwrap(),
+            ServiceEvent::OpenItems(opened) if opened == items
+        ));
+        services.shutdown().await;
+    }
+}
