@@ -11,3 +11,6 @@ docs/internal/
 # leftovers
 *.torrent.tmp
 *.log
+
+# agent worktrees
+.claude/worktrees/

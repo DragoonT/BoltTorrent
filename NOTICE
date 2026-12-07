@@ -11,8 +11,14 @@ Changes made to rqbit for bolttorrent:
   * crates/dht, crates/librqbit: DHT and uTP bound to the adapter, DHT names resolved through the
     adapter's DNS, .torrent links fetched through the adapter, torrents created with the private
     flag, a comment and one tracker per tier;
-  * crates/bolttorrent_core: the engine (Эфир: seeding own files read-only; Приёмная: downloads with
-    a queue and a ratio limit), kill switch, history and events;
+  * crates/librqbit, crates/tracker_comms: a second, unbound session for Intake beside the
+    adapter-bound one; one upload limiter shared by both; per-torrent speed and peer limits
+    changed live; a session-wide peer cap; file priorities (high files picked first); tracker
+    lists changed in place and "announce now"; a blocklist loaded from a URL or a file and
+    swapped live, with banned peers; forgetting a torrent while keeping its fastresume data;
+  * crates/bolttorrent_core: the engine (Air: seeding own files read-only through the adapter;
+    Intake: downloads on the regular network with a queue, ratio and time limits, categories),
+    kill switch, history and events;
   * ui/: the window's page, started from rqbit's web UI (React, Vite, Tailwind, zustand) and
     rewritten for bolttorrent; the file tree, the piece map and the dialog base come from it;
   * crates/bolttorrent_app: the desktop shell (Tauri 2, Apache-2.0/MIT) in place of rqbit's desktop app;
