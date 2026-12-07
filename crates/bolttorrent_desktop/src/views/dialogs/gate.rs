@@ -4,8 +4,7 @@
 //! opens the next waiting file (`AppModel::open_gate(None)`).
 
 use std::{
-    cmp::Ordering,
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     rc::Rc,
 };
 
@@ -23,9 +22,12 @@ use crate::{
     i18n::{L, Lang, count, lang},
     model::{AppModel, Gate, ToastTone},
     theme::{self, Palette, glyph},
-    views::dialogs::{
-        Btn, DialogFocus, Frame, Menus, Size, btn, check, dialog, downloads_dir, field_err,
-        file_safe, folder_box, glyph_el, hint, input_frame, note, rich, select, tinted, wait,
+    views::{
+        dialogs::{
+            self, Btn, DialogFocus, Frame, Menus, Size, btn, check, dialog, field_err, folder_box,
+            glyph_el, hint, input_frame, note, rich, select, tinted, wait,
+        },
+        tree::{Node, TreeFile, build as build_tree},
     },
 };
 
@@ -86,107 +88,12 @@ pub fn mask_matcher(mask: &str) -> Result<regex::Regex, regex::Error> {
         .build()
 }
 
-/// Names in the order of `localeCompare(…, { numeric: true })`: case-blind, runs of digits by
-/// their value ("part 2" before "part 10").
-pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
-    loop {
-        match (x.peek().copied(), y.peek().copied()) {
-            (None, None) => return a.cmp(b),
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
-                let mut n = String::new();
-                while let Some(c) = x.peek().copied().filter(char::is_ascii_digit) {
-                    n.push(c);
-                    x.next();
-                }
-                let mut m = String::new();
-                while let Some(d) = y.peek().copied().filter(char::is_ascii_digit) {
-                    m.push(d);
-                    y.next();
-                }
-                let (n, m) = (n.trim_start_matches('0'), m.trim_start_matches('0'));
-                let o = n.len().cmp(&m.len()).then_with(|| n.cmp(m));
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            (Some(c), Some(d)) => {
-                let o = c.to_lowercase().cmp(d.to_lowercase());
-                if o != Ordering::Equal {
-                    return o;
-                }
-                x.next();
-                y.next();
-            }
-        }
-    }
-}
-
 /// Before adding to Air: is the file on disk with the right size.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Status {
     Ok,
     Missing,
     Size,
-}
-
-#[derive(Clone)]
-struct TreeFile {
-    index: u32,
-    path: Vec<String>,
-    length: u64,
-    status: Option<Status>,
-}
-
-/// A folder of the tree (`build` of FileTree.tsx): sub-folders and files, by name.
-struct Node {
-    id: String,
-    name: String,
-    dirs: Vec<Node>,
-    files: Vec<TreeFile>,
-}
-
-impl Node {
-    fn build(files: &[TreeFile]) -> Node {
-        fn inner(name: String, id: String, list: Vec<TreeFile>, depth: usize) -> Node {
-            let mut direct = Vec::new();
-            let mut groups: Vec<(String, Vec<TreeFile>)> = Vec::new();
-            for f in list {
-                if depth + 1 >= f.path.len() {
-                    direct.push(f);
-                } else {
-                    let k = f.path[depth].clone();
-                    match groups.iter_mut().find(|(g, _)| *g == k) {
-                        Some((_, v)) => v.push(f),
-                        None => groups.push((k, vec![f])),
-                    }
-                }
-            }
-            let last = |f: &TreeFile| f.path.get(depth).cloned().unwrap_or_default();
-            direct.sort_by(|a, b| natural_cmp(&last(a), &last(b)));
-            groups.sort_by(|a, b| natural_cmp(&a.0, &b.0));
-            let dirs = groups
-                .into_iter()
-                .enumerate()
-                .map(|(i, (k, v))| inner(k, format!("{id}.{i}"), v, depth + 1))
-                .collect();
-            Node {
-                name,
-                id,
-                dirs,
-                files: direct,
-            }
-        }
-        inner(String::new(), "root".into(), files.to_vec(), 0)
-    }
-
-    fn all(&self) -> Vec<&TreeFile> {
-        let mut v: Vec<&TreeFile> = self.dirs.iter().flat_map(Node::all).collect();
-        v.extend(self.files.iter());
-        v
-    }
 }
 
 struct Inputs {
@@ -218,9 +125,12 @@ pub struct GateView {
     busy: bool,
     /// The torrent whose files are on screen: switching Air/Intake keeps the choice.
     last_hash: Option<String>,
-    /// Counters that drop late answers to an older preview or free-space question.
+    /// Counters that drop late answers to an older preview or free-space question, and a
+    /// generation counter so closing/reopening the dialog drops in-flight add completion side
+    /// effects.
     req: u64,
     free_req: u64,
+    gate_gen: u64,
     /// Folders opened or closed by hand (the default: open down to the second level).
     toggled: HashSet<String>,
     menus: Menus,
@@ -253,6 +163,7 @@ impl GateView {
             last_hash: None,
             req: 0,
             free_req: 0,
+            gate_gen: 0,
             toggled: HashSet::new(),
             menus: Menus::default(),
         }
@@ -325,6 +236,7 @@ impl GateView {
         self.ratio = ratio;
         self.busy = false;
         self.last_hash = None;
+        self.gate_gen += 1;
         self.toggled.clear();
         self.menus = Menus::default();
         if let Some(i) = &self.inputs {
@@ -337,6 +249,7 @@ impl GateView {
 
     /// Asks for the list of files (and, for Air, checks the chosen folder).
     fn load(&mut self, cx: &mut Context<Self>) {
+        self.preview = None;
         let Some(source) = self.source.clone() else {
             return;
         };
@@ -408,6 +321,9 @@ impl GateView {
 
     fn set_source(&mut self, s: Source, cx: &mut Context<Self>) {
         self.source = Some(s);
+        self.sel.clear();
+        self.last_hash = None;
+        self.toggled.clear();
         self.load(cx);
         cx.notify();
     }
@@ -528,40 +444,14 @@ impl GateView {
 
     fn save_torrent(&mut self, cx: &mut Context<Self>) {
         let Some(p) = &self.preview else { return };
-        let (hash, name) = (p.info_hash.clone(), p.name.clone());
-        let rx = cx.prompt_for_new_path(
-            &downloads_dir(),
-            Some(&format!("{}.torrent", file_safe(&name))),
+        dialogs::save_torrent_dialog(
+            self.model.clone(),
+            p.info_hash.clone(),
+            &p.name,
+            dialogs::downloads_dir(),
+            true,
+            cx,
         );
-        let model = self.model.clone();
-        cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let what = L(
-                "Couldn't save the .torrent",
-                "Не удалось сохранить .torrent",
-            );
-            let path = match rx.await {
-                Ok(Ok(Some(path))) => path.to_string_lossy().into_owned(),
-                Ok(Err(e)) => {
-                    model.update(cx, |m, cx| m.failed(what, &e, cx));
-                    return;
-                }
-                _ => return,
-            };
-            let task = model.update(cx, |m, cx| {
-                let call = m.backend().save_cached_torrent(&hash, path.clone());
-                m.act(what, call, cx)
-            });
-            if task.await.is_some() {
-                let text = match lang() {
-                    Lang::En => format!("Saved: {path}"),
-                    Lang::Ru => format!("Сохранено: {path}"),
-                };
-                model.update(cx, |m, cx| {
-                    m.toast(text, ToastTone::Ok, None, None, cx);
-                });
-            }
-        })
-        .detach();
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
@@ -570,6 +460,7 @@ impl GateView {
         };
         let air = self.kind == Kind::Air;
         let kind = self.kind;
+        let gate_gen = self.gate_gen;
         let req = AddRequest {
             source,
             kind,
@@ -602,8 +493,10 @@ impl GateView {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let hash = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.busy = false;
-                cx.notify();
+                if this.gate_gen == gate_gen {
+                    this.busy = false;
+                    cx.notify();
+                }
             });
             let Some(hash) = hash else { return };
             if let Some(cat) = category {
@@ -627,10 +520,15 @@ impl GateView {
                 (Lang::En, false) => format!("“{}” — queued in Intake", p.name),
                 (Lang::Ru, false) => format!("«{}» — в очереди Приёмной", p.name),
             };
+            let same_gate = this
+                .update(cx, |this, _| this.gate_gen == gate_gen)
+                .unwrap_or(false);
             model.update(cx, |m, cx| {
-                m.open_gate(None, cx);
-                m.set_mode(kind, cx);
-                m.select(Some(hash), cx);
+                if same_gate {
+                    m.open_gate(None, cx);
+                    m.set_mode(kind, cx);
+                    m.select(Some(hash), cx);
+                }
                 m.toast(text, ToastTone::Ok, None, None, cx);
             });
         })
@@ -952,6 +850,7 @@ impl GateView {
         node: &Node,
         depth: usize,
         editable: bool,
+        statuses: &HashMap<u32, Status>,
         p: &Palette,
         cx: &mut Context<Self>,
         out: &mut Vec<AnyElement>,
@@ -1061,7 +960,7 @@ impl GateView {
                 .child(size_cell(bytes(size), p));
             out.push(row.into_any_element());
             if open {
-                self.tree_rows(d, depth + 1, editable, p, cx, out);
+                self.tree_rows(d, depth + 1, editable, statuses, p, cx, out);
             }
         }
         for f in &node.files {
@@ -1105,20 +1004,23 @@ impl GateView {
                         this.child(div().flex_1().min_w_0().truncate().child(name.clone()))
                     }
                 })
-                .when_some(f.status.filter(|s| *s != Status::Ok), |this, s| {
-                    this.child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(11.))
-                            .whitespace_nowrap()
-                            .text_color(p.red)
-                            .child(if s == Status::Missing {
-                                L("missing on disk", "нет на диске")
-                            } else {
-                                L("size differs", "другой размер")
-                            }),
-                    )
-                })
+                .when_some(
+                    statuses.get(&f.index).copied().filter(|s| *s != Status::Ok),
+                    |this, s| {
+                        this.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_size(px(11.))
+                                .whitespace_nowrap()
+                                .text_color(p.red)
+                                .child(if s == Status::Missing {
+                                    L("missing on disk", "нет на диске")
+                                } else {
+                                    L("size differs", "другой размер")
+                                }),
+                        )
+                    },
+                )
                 .child(size_cell(bytes(f.length), p));
             out.push(row.into_any_element());
         }
@@ -1149,6 +1051,8 @@ impl Render for GateView {
             self.seen = gate.clone();
             if let Some(g) = gate.clone() {
                 self.reset(g, window, cx);
+            } else {
+                self.gate_gen += 1;
             }
         }
         if gate.is_none() {
@@ -1179,27 +1083,29 @@ impl Render for GateView {
 
         let preview = self.preview.clone();
         let check_res = preview.as_ref().and_then(|p| p.air.clone());
+        let mut statuses = HashMap::new();
         let files: Vec<TreeFile> = preview
             .as_ref()
             .map(|pv| {
                 pv.files
                     .iter()
                     .map(|f| {
-                        let rel = f.path.join("\\");
-                        let status = check_res.as_ref().map(|c| {
-                            if c.missing.contains(&rel) {
+                        if let Some(c) = check_res.as_ref() {
+                            let rel = f.path.join("\\");
+                            let status = if c.missing.contains(&rel) {
                                 Status::Missing
                             } else if c.wrong_size.contains(&rel) {
                                 Status::Size
                             } else {
                                 Status::Ok
-                            }
-                        });
+                            };
+                            statuses.insert(f.index, status);
+                        }
                         TreeFile {
                             index: f.index,
                             path: f.path.clone(),
                             length: f.length,
-                            status,
+                            have: None,
                         }
                     })
                     .collect()
@@ -1552,14 +1458,9 @@ impl Render for GateView {
                     }
                 }
                 // `.g-files`: the tree, a lone top folder unwrapped.
-                let root = Node::build(&files);
-                let top = if root.files.is_empty() && root.dirs.len() == 1 {
-                    &root.dirs[0]
-                } else {
-                    &root
-                };
+                let top = build_tree(files);
                 let mut rows = Vec::new();
-                self.tree_rows(top, 0, !air, &p, cx, &mut rows);
+                self.tree_rows(&top, 0, !air, &statuses, &p, cx, &mut rows);
                 b = b.child(
                     div()
                         .id("g-files")
@@ -1817,36 +1718,5 @@ mod tests {
         assert!(r.is_match("x/PART 1.iso"));
         assert!(!r.is_match("x/part 3.iso"));
         assert!(mask_matcher("/(/").is_err());
-    }
-
-    #[test]
-    fn names_sort_naturally() {
-        let mut v = vec!["part 10", "Part 2", "part 1", "a"];
-        v.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(v, vec!["a", "part 1", "Part 2", "part 10"]);
-    }
-
-    #[test]
-    fn a_lone_top_folder_is_unwrapped() {
-        let f = |i: u32, p: &[&str]| TreeFile {
-            index: i,
-            path: p.iter().map(|s| s.to_string()).collect(),
-            length: 1,
-            status: None,
-        };
-        let root = Node::build(&[
-            f(0, &["Top", "b.iso"]),
-            f(1, &["Top", "a.iso"]),
-            f(2, &["Top", "Sub", "c"]),
-        ]);
-        assert!(root.files.is_empty());
-        assert_eq!(root.dirs.len(), 1);
-        let top = &root.dirs[0];
-        assert_eq!(
-            top.files.iter().map(|f| f.index).collect::<Vec<_>>(),
-            vec![1, 0]
-        );
-        assert_eq!(top.dirs[0].name, "Sub");
-        assert_eq!(top.all().len(), 3);
     }
 }

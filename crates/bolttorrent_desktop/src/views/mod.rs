@@ -39,6 +39,7 @@ pub mod side;
 pub mod status_bar;
 pub mod title_bar;
 pub mod toasts;
+pub mod tree;
 
 use gpui_kit::{
     Div, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div, px,

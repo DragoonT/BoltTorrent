@@ -776,9 +776,12 @@ fn netstat_table(pid: u32) -> Vec<String> {
         .filter_map(|line| {
             let f: Vec<&str> = line.split_whitespace().collect();
             match f.as_slice() {
-                ["TCP", local, remote, st, p] if *p == pid => {
-                    Some(format!("TCP {} {} -> {}", state(st), addr(local), addr(remote)))
-                }
+                ["TCP", local, remote, st, p] if *p == pid => Some(format!(
+                    "TCP {} {} -> {}",
+                    state(st),
+                    addr(local),
+                    addr(remote)
+                )),
                 ["UDP", local, _, p] if *p == pid => Some(format!("UDP {}", addr(local))),
                 _ => None,
             }

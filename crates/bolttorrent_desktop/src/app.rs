@@ -328,6 +328,7 @@ const MICA_BUILD: u32 = 22621;
 /// What `run` needs besides the engine.
 pub struct RunOptions {
     pub prefs: Prefs,
+    pub prefs_path: Option<std::path::PathBuf>,
     pub start: StartOptions,
     pub offscreen: bool,
     /// Logical size of the window.
@@ -343,6 +344,7 @@ pub struct LiveRun {
     pub rt: tokio::runtime::Handle,
     pub win_tx: async_channel::Sender<WindowAction>,
     pub win_rx: async_channel::Receiver<WindowAction>,
+    pub starts_minimized: bool,
 }
 
 impl LiveRun {
@@ -381,7 +383,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 cx.set_global(tray::Tray::default());
                 live.sync_tray(o.offscreen, cx);
             }
-            let starts_minimized = o.live.is_some() && tray::starts_minimized();
+            let starts_minimized = o.live.as_ref().is_some_and(|l| l.starts_minimized);
             let show = !o.offscreen && !starts_minimized;
 
             // Size and display are chosen together: with several monitors of different scale
@@ -409,9 +411,10 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 window_min_size: Some(size(px(min_w), px(min_h))),
                 ..TitleBar::window_options()
             };
-            let (prefs, start) = (o.prefs, o.start.clone());
+            let (prefs, prefs_path, start) = (o.prefs, o.prefs_path, o.start.clone());
             let opened = cx.open_window(options, move |window, cx| {
-                let model = cx.new(|cx| AppModel::new(backend, prefs, start, cx));
+                let model =
+                    cx.new(|cx| AppModel::new_with_prefs(backend, prefs, prefs_path, start, cx));
                 let view = cx.new(|cx| AppView::new(model, mica, window, cx));
                 let focus = view.read(cx).focus_handle();
                 window.focus(&focus, cx);

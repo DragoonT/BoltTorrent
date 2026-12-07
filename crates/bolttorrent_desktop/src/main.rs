@@ -48,7 +48,7 @@ fn main() {
     let offscreen = args.offscreen;
     let code = if args.demo {
         let (scenario, reach_none) = (args.scenario, args.reach_none);
-        let options = run_options(args);
+        let options = run_options(args, None);
         let backend = DemoBackend::start(DemoOptions {
             scenario,
             reach_none,
@@ -71,8 +71,8 @@ fn main() {
     std::process::exit(code);
 }
 
-fn run_options(args: cli::Args) -> app::RunOptions {
-    let mut prefs = prefs::Prefs::load();
+fn run_options(args: cli::Args, prefs_path: Option<std::path::PathBuf>) -> app::RunOptions {
+    let mut prefs = prefs::Prefs::load_from(prefs_path.as_deref());
     // `--lang` and `--theme` are for this run: the saved choice changes only in Settings.
     if let Some(l) = args.lang {
         prefs.lang = l;
@@ -84,6 +84,7 @@ fn run_options(args: cli::Args) -> app::RunOptions {
 
     app::RunOptions {
         prefs,
+        prefs_path,
         start: args.start,
         offscreen: args.offscreen,
         size: args.size.unwrap_or(theme::size::WINDOW_DEFAULT),
@@ -146,17 +147,16 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
                 }
             }
         })?;
-        tray::set_starts_minimized(
-            cfg!(windows)
-                && !offscreen
-                && (args.minimized || services.app_settings().start_minimized),
-        );
-        let mut options = run_options(args);
+        let starts_minimized = cfg!(windows)
+            && !offscreen
+            && (args.minimized || services.app_settings().start_minimized);
+        let mut options = run_options(args, Some(data_dir.join("window.json")));
         options.live = Some(app::LiveRun {
             services: services.clone(),
             rt: handle.clone(),
             win_tx,
             win_rx,
+            starts_minimized,
         });
         let code = app::run(backend, options);
         #[cfg(windows)]

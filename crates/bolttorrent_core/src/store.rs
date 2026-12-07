@@ -395,7 +395,10 @@ mod tests {
         let seed = &s.seeds[0];
         assert_eq!(seed.kind, Kind::Intake);
         assert_eq!(seed.queue_pos, 3);
-        assert_eq!((seed.up_limit_kib, seed.down_limit_kib, seed.peer_limit), (None, None, None));
+        assert_eq!(
+            (seed.up_limit_kib, seed.down_limit_kib, seed.peer_limit),
+            (None, None, None)
+        );
         assert!(seed.high_files.is_empty() && seed.trackers.is_none());
         assert_eq!((seed.seed_time_limit_mins, seed.seeding_secs), (None, 0));
         assert!(!seed.forced);

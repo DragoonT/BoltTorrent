@@ -566,54 +566,9 @@ pub struct RssItem {
     pub downloaded: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct RssRule {
-    pub id: String,
-    pub name: String,
-    pub enabled: bool,
-    /// Empty = every feed.
-    pub feeds: Vec<String>,
-    /// Words that must all appear, or /regex/.
-    pub must_contain: String,
-    pub must_not_contain: String,
-    pub category: Option<String>,
-    pub folder: Option<String>,
-    pub paused: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Indexer {
-    pub name: String,
-    /// A Torznab API endpoint (Jackett, Prowlarr).
-    pub url: String,
-    pub api_key: String,
-    pub enabled: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct SearchResult {
-    pub title: String,
-    pub size: Option<u64>,
-    pub seeders: Option<u32>,
-    pub leechers: Option<u32>,
-    /// magnet: or an http(s) link to a .torrent
-    pub link: String,
-    pub indexer: String,
-    pub pub_unix: Option<u64>,
-    pub info_url: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct IndexerError {
-    pub indexer: String,
-    pub error: String,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct SearchResponse {
-    pub results: Vec<SearchResult>,
-    pub errors: Vec<IndexerError>,
-}
+pub use bolttorrent_services::{
+    Found as SearchResponse, Hit as SearchResult, Indexer, IndexerError, Rule as RssRule,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Associations {

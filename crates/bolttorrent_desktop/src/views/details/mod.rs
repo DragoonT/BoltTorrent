@@ -12,12 +12,10 @@ mod overview;
 mod peers;
 mod pieces;
 mod trackers;
-mod tree;
 mod ui;
 
 use std::{
     collections::{BTreeSet, HashMap},
-    path::PathBuf,
     rc::Rc,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -149,36 +147,6 @@ fn step_tab(cur: DetailsTab, right: bool) -> DetailsTab {
     let i = all.iter().position(|x| *x == cur).unwrap_or(0);
     let n = all.len();
     all[(i + if right { 1 } else { n - 1 }) % n]
-}
-
-/// Where a saved .torrent goes first: Downloads, else the torrent's folder.
-fn save_dir(folder: &str) -> PathBuf {
-    if let Some(home) = std::env::var_os("USERPROFILE") {
-        let d = PathBuf::from(home).join("Downloads");
-        if d.is_dir() {
-            return d;
-        }
-    }
-    let f = PathBuf::from(folder);
-    if f.is_dir() { f } else { PathBuf::from(".") }
-}
-
-/// A torrent name as a Windows file name.
-fn file_safe(name: &str) -> String {
-    let s: String = name
-        .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    let s = s.trim().trim_end_matches('.').to_owned();
-    if s.is_empty() {
-        "torrent".to_owned()
-    } else {
-        s
-    }
 }
 
 /// Two texts with the same values; the one of the current language.
@@ -809,34 +777,14 @@ impl DetailsView {
 
     /// Asks where to save the .torrent and copies it there.
     fn save_torrent(&self, hash: String, folder: &str, name: &str, cx: &mut Context<Self>) {
-        let dir = save_dir(folder);
-        let file = format!("{}.torrent", file_safe(name));
-        let rx = cx.prompt_for_new_path(&dir, Some(&file));
-        let model = self.model.clone();
-        cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok(Ok(Some(path))) = rx.await else {
-                return;
-            };
-            let to = path.to_string_lossy().into_owned();
-            let task = model.update(cx, |m, cx| {
-                let call = m.backend().save_torrent(&hash, to.clone());
-                m.act(
-                    L(
-                        "Couldn't save the .torrent",
-                        "Не удалось сохранить .torrent",
-                    ),
-                    call,
-                    cx,
-                )
-            });
-            if task.await.is_some() {
-                let text = l2(format!("Saved: {to}"), format!("Сохранено: {to}"));
-                model.update(cx, |m, cx| {
-                    m.toast(text, ToastTone::Ok, None, None, cx);
-                });
-            }
-        })
-        .detach();
+        crate::views::dialogs::save_torrent_dialog(
+            self.model.clone(),
+            hash,
+            name,
+            crate::views::dialogs::save_dir(folder),
+            false,
+            cx,
+        );
     }
 
     fn render_tabs(
@@ -1001,11 +949,5 @@ mod tests {
         assert_eq!(step_tab(DetailsTab::Overview, true), DetailsTab::Files);
         assert_eq!(step_tab(DetailsTab::Overview, false), DetailsTab::Options);
         assert_eq!(step_tab(DetailsTab::Options, true), DetailsTab::Overview);
-    }
-
-    #[test]
-    fn names_become_file_names() {
-        assert_eq!(file_safe("a: b/c?"), "a_ b_c_");
-        assert_eq!(file_safe(" .. "), "torrent");
     }
 }

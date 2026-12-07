@@ -1,21 +1,9 @@
 //! The live window's Windows tray and visibility controls.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 pub enum WindowAction {
     Show,
     SettingsChanged,
     Quit,
-}
-
-static STARTS_MINIMIZED: AtomicBool = AtomicBool::new(false);
-
-pub fn set_starts_minimized(minimized: bool) {
-    STARTS_MINIMIZED.store(minimized, Ordering::Relaxed);
-}
-
-pub fn starts_minimized() -> bool {
-    STARTS_MINIMIZED.load(Ordering::Relaxed)
 }
 
 #[cfg(windows)]
@@ -90,18 +78,7 @@ mod imp {
     }
 
     fn icon() -> anyhow::Result<Icon> {
-        // The bundled ICO contains a PNG at each size. Use its 32×32 BoltTorrent mark.
-        let ico = include_bytes!("../../bolttorrent_app/icons/icon.ico");
-        let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
-        let entry = ico[6..6 + count * 16]
-            .as_chunks::<16>()
-            .0
-            .iter()
-            .find(|entry| entry[..2] == [32, 32])
-            .ok_or_else(|| anyhow::anyhow!("The BoltTorrent icon has no 32×32 image"))?;
-        let len = u32::from_le_bytes(entry[8..12].try_into()?) as usize;
-        let start = u32::from_le_bytes(entry[12..16].try_into()?) as usize;
-        let mut reader = png::Decoder::new(Cursor::new(&ico[start..start + len])).read_info()?;
+        let mut reader = png::Decoder::new(Cursor::new(bolttorrent_services::ICON_PNG)).read_info()?;
         let size = reader
             .output_buffer_size()
             .ok_or_else(|| anyhow::anyhow!("The BoltTorrent icon is too large"))?;

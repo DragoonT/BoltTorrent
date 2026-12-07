@@ -16,7 +16,7 @@ pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};
 pub use config::{Config, DnsServer};
 pub use engine::{
     AddRequest, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview, PreviewFile,
-    Source,
+    Source, validate_proxy,
 };
 pub use preflight::{Analysis, analyze};
 pub use status::{

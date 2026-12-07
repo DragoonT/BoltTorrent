@@ -145,8 +145,38 @@ struct Saved {
     watch_dirs: Option<Vec<String>>,
     schedule: Option<Schedule>,
     rss_refresh_mins: Option<u32>,
-    #[serde(flatten)]
-    extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Serialises every read-modify-write of `window.json` across `AppState` and `Prefs`.
+static WINDOW_JSON_LOCK: Mutex<()> = Mutex::new(());
+
+/// Atomically updates `window.json` while keeping every unknown key intact. Fails instead of
+/// dropping keys if an existing file cannot be read or parsed.
+pub fn update_window_json(
+    path: &Path,
+    edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
+) -> anyhow::Result<()> {
+    let _guard = WINDOW_JSON_LOCK.lock();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut map = match std::fs::read(path) {
+        Ok(bytes) if bytes.trim_ascii().is_empty() => serde_json::Map::new(),
+        Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes)? {
+            serde_json::Value::Object(m) => m,
+            _ => anyhow::bail!("{} is not a JSON object", path.display()),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+        Err(e) => return Err(e.into()),
+    };
+    edit(&mut map);
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(
+        &tmp,
+        serde_json::to_vec_pretty(&serde_json::Value::Object(map))?,
+    )?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
 }
 
 /// The log level the window last chose, read before anything logs.
@@ -328,12 +358,6 @@ impl AppState {
             self.logging.set_level(&next.log_level)?;
             cur.log_level = next.log_level;
         }
-        // Keep unknown keys written by the window (such as `"lang"` in window.json).
-        let extra = std::fs::read(&self.settings_file)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
-            .map(|s| s.extra)
-            .unwrap_or_default();
         let saved = Saved {
             theme: Some(cur.theme.clone()),
             download_dir: Some(cur.download_dir.clone()),
@@ -350,11 +374,16 @@ impl AppState {
             watch_dirs: Some(cur.watch_dirs.clone()),
             schedule: Some(cur.schedule.clone()),
             rss_refresh_mins: Some(cur.rss_refresh_mins),
-            extra,
         };
-        let tmp = self.settings_file.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&saved)?)?;
-        std::fs::rename(&tmp, &self.settings_file)?;
+        let value = serde_json::to_value(&saved)?;
+        let serde_json::Value::Object(fields) = value else {
+            anyhow::bail!("unexpected serialized settings");
+        };
+        update_window_json(&self.settings_file, |map| {
+            for (k, v) in fields {
+                map.insert(k, v);
+            }
+        })?;
         Ok(())
     }
 }
@@ -611,14 +640,29 @@ mod tests {
     }
 
     #[test]
-    fn saved_preserves_window_keys_such_as_lang() {
-        let mut s: Saved =
-            serde_json::from_str(r#"{"theme":"dark","lang":"ru","custom":42}"#).unwrap();
-        assert_eq!(s.extra.get("lang").and_then(|v| v.as_str()), Some("ru"));
-        s.theme = Some("light".into());
-        let out = serde_json::to_value(&s).unwrap();
-        assert_eq!(out["theme"], "light");
+    fn update_window_json_preserves_unknown_keys_and_refuses_corrupt_json() {
+        let dir = std::env::temp_dir().join(format!("sb-wjson-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("window.json");
+        std::fs::write(&file, r#"{"lang":"ru","custom":42}"#).unwrap();
+        update_window_json(&file, |m| {
+            m.insert("theme".into(), serde_json::json!("dark"));
+        })
+        .unwrap();
+        let out: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(out["theme"], "dark");
         assert_eq!(out["lang"], "ru");
         assert_eq!(out["custom"], 42);
+
+        std::fs::write(&file, "{broken").unwrap();
+        assert!(
+            update_window_json(&file, |m| {
+                m.insert("theme".into(), serde_json::json!("light"));
+            })
+            .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

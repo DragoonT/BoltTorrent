@@ -40,39 +40,45 @@ impl Prefs {
         }
     }
 
-    /// `existing` with this language and theme, the other keys untouched.
+    /// The saved choices; the file is created with the defaults when it is missing.
+    pub fn load_from(path: Option<&std::path::Path>) -> Prefs {
+        let owned = path.map(PathBuf::from).or_else(self::path);
+        let Some(path) = owned else {
+            return Prefs::default();
+        };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => Prefs::from_json(&text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let p = Prefs::default();
+                if let Err(e) = p.save_to(Some(&path)) {
+                    eprintln!("Could not create {}: {e:#}", path.display());
+                }
+                p
+            }
+            Err(e) => {
+                eprintln!("Could not read {}: {e:#}", path.display());
+                Prefs::default()
+            }
+        }
+    }
+
+    pub fn save_to(self, path: Option<&std::path::Path>) -> anyhow::Result<()> {
+        let owned = path
+            .map(PathBuf::from)
+            .or_else(self::path)
+            .ok_or_else(|| anyhow::anyhow!("APPDATA is not set"))?;
+        bolttorrent_services::update_window_json(&owned, |m| {
+            m.insert("lang".into(), self.lang.as_str().into());
+            m.insert("theme".into(), self.theme.as_str().into());
+        })
+    }
+
+    #[cfg(test)]
     fn merged_into(self, existing: Option<&str>) -> String {
         let mut m = object(existing);
         m.insert("lang".into(), self.lang.as_str().into());
         m.insert("theme".into(), self.theme.as_str().into());
         serde_json::to_string_pretty(&Value::Object(m)).unwrap_or_default()
-    }
-
-    /// The saved choices; the file is created with the defaults when it is missing.
-    pub fn load() -> Prefs {
-        let Some(path) = path() else {
-            return Prefs::default();
-        };
-        match std::fs::read_to_string(&path) {
-            Ok(text) => Prefs::from_json(&text),
-            Err(_) => {
-                let p = Prefs::default();
-                if let Err(e) = p.save() {
-                    eprintln!("Could not create {}: {e:#}", path.display());
-                }
-                p
-            }
-        }
-    }
-
-    pub fn save(self) -> anyhow::Result<()> {
-        let path = path().ok_or_else(|| anyhow::anyhow!("APPDATA is not set"))?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let existing = std::fs::read_to_string(&path).ok();
-        std::fs::write(&path, self.merged_into(existing.as_deref()))?;
-        Ok(())
     }
 }
 

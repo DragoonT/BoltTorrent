@@ -149,19 +149,10 @@ pub fn split_peers(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// `^(\[[0-9a-f:]+\]|[0-9.]+):\d{1,5}$`, case-insensitive: an IPv4 or a bracketed IPv6 and a
-/// port of one to five digits.
+/// An IPv4 or bracketed IPv6 address and a non-zero port.
 pub fn is_peer_addr(s: &str) -> bool {
-    let Some((host, port)) = s.rsplit_once(':') else {
-        return false;
-    };
-    let port_ok = (1..=5).contains(&port.len()) && port.bytes().all(|b| b.is_ascii_digit());
-    let host_ok = if let Some(inner) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
-        !inner.is_empty() && inner.chars().all(|c| c.is_ascii_hexdigit() || c == ':')
-    } else {
-        !host.is_empty() && host.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-    };
-    port_ok && host_ok
+    s.parse::<std::net::SocketAddr>()
+        .is_ok_and(|addr| addr.port() > 0)
 }
 
 impl Render for AddPeersView {

@@ -483,40 +483,18 @@ impl SettingsView {
 
     // ---- saving ----------------------------------------------------------------------------
 
-    /// `save` of Settings.tsx: the window shows the new settings at once and sends them.
-    fn save_app(&mut self, next: AppSettings, cx: &mut Context<Self>) {
+    /// The app's settings as they are now, with some changed.
+    fn edit_app(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut AppSettings)) {
         self.model.update(cx, |m, cx| {
-            m.app = Some(next.clone());
-            let call = m.backend().set_app_settings(next);
-            let task = m.act(
+            m.save_app_settings(
                 L(
                     "Couldn't save the settings",
                     "Не удалось сохранить настройки",
                 ),
-                call,
+                edit,
                 cx,
             );
-            cx.notify();
-            // The app writes its settings over window.json without the window's "lang" key:
-            // write the window's own choices back after it.
-            let (prefs, demo) = (m.prefs, m.is_demo());
-            cx.spawn(async move |_: WeakEntity<AppModel>, _: &mut AsyncApp| {
-                if task.await.is_some()
-                    && !demo
-                    && let Err(e) = prefs.save()
-                {
-                    eprintln!("Could not save the window's settings: {e:#}");
-                }
-            })
-            .detach();
         });
-    }
-
-    /// The app's settings as they are now, with some changed.
-    fn edit_app(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut AppSettings)) {
-        let Some(mut next) = self.app(cx) else { return };
-        edit(&mut next);
-        self.save_app(next, cx);
     }
 
     /// `saveEngine`: set_engine_options takes every option, read at call time.
@@ -526,13 +504,9 @@ impl SettingsView {
         cx: &mut Context<Self>,
         edit: impl FnOnce(&mut EngineOptions),
     ) {
-        let Some(s) = self.engine(cx) else { return };
-        let mut o = engine_options(&s);
-        edit(&mut o);
         let what = what.to_owned();
         self.model.update(cx, |m, cx| {
-            let call = m.backend().set_engine_options(o);
-            m.act(what, call, cx).detach();
+            m.save_engine_options(what, edit, cx);
         });
     }
 
@@ -987,19 +961,6 @@ impl Render for SettingsView {
 
 // ---- values and checks ---------------------------------------------------------------------
 
-/// Every engine option as it is now: set_engine_options takes all of them.
-fn engine_options(s: &EngineSettings) -> EngineOptions {
-    EngineOptions {
-        peer_limit_global: s.peer_limit_global,
-        peer_limit_default: s.peer_limit_default,
-        max_active_seeds: s.max_active_seeds,
-        default_seed_time_mins: s.default_seed_time_mins,
-        move_completed_to: s.move_completed_to.clone(),
-        blocklist: s.blocklist.clone(),
-        intake_proxy: s.intake_proxy.clone(),
-    }
-}
-
 /// The saved value behind a number box.
 fn number_value(key: Key, s: &EngineSettings, app: &AppSettings) -> Option<u32> {
     match key {
@@ -1114,52 +1075,9 @@ fn list_check(t: &str) -> Option<String> {
     }
 }
 
-/// `^socks5h?://(?:[^\s@/]+@)?(\[[0-9a-f:.]+\]|[^\s:@/[\]]+):(\d{1,5})/?$` (any case), port
-/// 1–65535.
+/// SOCKS5 / SOCKS5h URL with host and port 1–65535.
 fn is_socks5(t: &str) -> bool {
-    let lower = t.to_ascii_lowercase();
-    let Some(rest) = lower
-        .strip_prefix("socks5://")
-        .or_else(|| lower.strip_prefix("socks5h://"))
-    else {
-        return false;
-    };
-    let rest = rest.strip_suffix('/').unwrap_or(rest);
-    let hostport = match rest.split_once('@') {
-        Some((user, hp)) => {
-            if user.is_empty() || user.chars().any(|c| c.is_whitespace() || c == '/') {
-                return false;
-            }
-            hp
-        }
-        None => rest,
-    };
-    let (host_ok, port) = if let Some(inner) = hostport.strip_prefix('[') {
-        let Some((ip, after)) = inner.split_once(']') else {
-            return false;
-        };
-        let ok = !ip.is_empty()
-            && ip
-                .chars()
-                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.');
-        (ok, after.strip_prefix(':'))
-    } else {
-        match hostport.rsplit_once(':') {
-            Some((host, port)) => (
-                !host.is_empty()
-                    && !host
-                        .chars()
-                        .any(|c| c.is_whitespace() || matches!(c, ':' | '@' | '/' | '[' | ']')),
-                Some(port),
-            ),
-            None => (false, None),
-        }
-    };
-    let Some(port) = port else { return false };
-    host_ok
-        && (1..=5).contains(&port.len())
-        && port.bytes().all(|b| b.is_ascii_digit())
-        && matches!(port.parse::<u32>(), Ok(1..=65535))
+    bolttorrent_core::validate_proxy(t).is_ok()
 }
 
 fn proxy_check(t: &str) -> Option<String> {

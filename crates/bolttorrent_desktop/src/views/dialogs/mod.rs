@@ -12,20 +12,22 @@ pub mod gate;
 pub mod logs;
 pub mod remove;
 
-use std::{f32::consts::PI, rc::Rc, time::Duration};
+use std::{f32::consts::PI, path::PathBuf, rc::Rc, time::Duration};
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, App, Context, Div, FocusHandle, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
-    PathBuilder, Pixels, Point, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px,
+    Animation, AnimationExt as _, AnyElement, AnyView, App, AsyncApp, Context, Div, Entity,
+    FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement as _, PathBuilder, PathPromptOptions, Pixels, Point,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::Kind,
     app::CloseTop,
-    i18n::L,
+    i18n::{L, Lang, lang},
+    model::{AppModel, ToastTone},
     theme::{self, Palette, glyph, size as sz},
     views::smoke,
 };
@@ -762,13 +764,132 @@ pub fn file_safe(name: &str) -> String {
     }
 }
 
+/// Where "Save .torrent…" starts: Downloads, else the torrent's folder.
+pub fn save_dir(folder: &str) -> PathBuf {
+    if let Some(home) = std::env::var_os("USERPROFILE") {
+        let d = PathBuf::from(home).join("Downloads");
+        if d.is_dir() {
+            return d;
+        }
+    }
+    let f = PathBuf::from(folder);
+    if !folder.is_empty() && f.is_dir() {
+        f
+    } else {
+        PathBuf::from(".")
+    }
+}
+
 /// Where a save dialog opens: the user's Downloads, else the home folder.
-pub fn downloads_dir() -> std::path::PathBuf {
+pub fn downloads_dir() -> PathBuf {
     let home = std::env::var_os("USERPROFILE")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("C:\\"));
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\"));
     let d = home.join("Downloads");
     if d.is_dir() { d } else { home }
+}
+
+/// Asks where to save a `.torrent` file and exports either an existing torrent (`cached == false`)
+/// or a previewed torrent from the gate cache (`cached == true`).
+pub fn save_torrent_dialog<V: 'static>(
+    model: Entity<AppModel>,
+    hash: String,
+    name: &str,
+    dir: PathBuf,
+    cached: bool,
+    cx: &mut Context<V>,
+) {
+    let file = format!("{}.torrent", file_safe(name));
+    let rx = cx.prompt_for_new_path(&dir, Some(&file));
+    cx.spawn(async move |_: WeakEntity<V>, cx: &mut AsyncApp| {
+        let what = L(
+            "Couldn't save the .torrent",
+            "Не удалось сохранить .torrent",
+        );
+        let to = match rx.await {
+            Ok(Ok(Some(path))) => path.to_string_lossy().into_owned(),
+            Ok(Err(e)) => {
+                model.update(cx, |m, cx| m.failed(what, &e, cx));
+                return;
+            }
+            _ => return,
+        };
+        let task = model.update(cx, |m, cx| {
+            let call = if cached {
+                m.backend().save_cached_torrent(&hash, to.clone())
+            } else {
+                m.backend().save_torrent(&hash, to.clone())
+            };
+            m.act(what, call, cx)
+        });
+        if task.await.is_some() {
+            let text = match lang() {
+                Lang::En => format!("Saved: {to}"),
+                Lang::Ru => format!("Сохранено: {to}"),
+            };
+            model.update(cx, |m, cx| {
+                m.toast(text, ToastTone::Ok, None, None, cx);
+            });
+        }
+    })
+    .detach();
+}
+
+/// Asks for a folder and moves a torrent's files there, reporting progress via `on_moving`.
+pub fn move_storage_dialog<V: 'static>(
+    model: Entity<AppModel>,
+    hash: String,
+    on_moving: impl Fn(&mut V, bool, &mut Context<V>) + 'static,
+    cx: &mut Context<V>,
+) {
+    let rx = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: None,
+    });
+    cx.spawn(async move |this: WeakEntity<V>, cx: &mut AsyncApp| {
+        let picked = match rx.await {
+            Ok(Ok(Some(paths))) => paths.into_iter().next(),
+            Ok(Err(e)) => {
+                model.update(cx, |m, cx| {
+                    m.failed(
+                        L(
+                            "Couldn't open the folder picker",
+                            "Не удалось открыть выбор папки",
+                        ),
+                        &e,
+                        cx,
+                    )
+                });
+                None
+            }
+            _ => None,
+        };
+        let Some(dir) = picked else { return };
+        let to = dir.to_string_lossy().into_owned();
+        let _ = this.update(cx, |this, cx| on_moving(this, true, cx));
+        let task = model.update(cx, |m, cx| {
+            let call = m.backend().move_storage(&hash, to.clone());
+            m.act(
+                L("Couldn't move the files", "Не удалось перенести файлы"),
+                call,
+                cx,
+            )
+        });
+        let ok = task.await.is_some();
+        let _ = this.update(cx, |this, cx| on_moving(this, false, cx));
+        if ok {
+            let text = match lang() {
+                Lang::En => format!("Moved to {to}"),
+                Lang::Ru => format!("Перенесено в {to}"),
+            };
+            model.update(cx, |m, cx| {
+                m.toast(text, ToastTone::Ok, None, None, cx);
+            });
+        }
+    })
+    .detach();
 }
 
 #[cfg(test)]

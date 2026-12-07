@@ -21,20 +21,9 @@ use crate::{
 
 use super::{
     DetailsView, OnPick, Popup, l2,
-    tree::{Node, TreeFile, build},
     ui::{self, Variant, button, check_box, icon, icon_button},
 };
-
-const MEDIA: [&str; 15] = [
-    "mkv", "mp4", "m4v", "webm", "avi", "mov", "ts", "m2ts", "mp3", "flac", "m4a", "ogg", "opus",
-    "wav", "aac",
-];
-
-/// A file the owner's player can play while it downloads.
-pub fn is_media(name: &str) -> bool {
-    name.rsplit_once('.')
-        .is_some_and(|(_, ext)| MEDIA.contains(&ext.to_ascii_lowercase().as_str()))
-}
+use crate::views::tree::{Node, TreeFile, build};
 
 /// What one frame of the tree reads.
 struct TreeCtx<'a> {
@@ -74,9 +63,11 @@ impl DetailsView {
                 have: Some(f.have_bytes),
             })
             .collect();
-        let any_media = files
-            .iter()
-            .any(|f| f.path.last().is_some_and(|n| is_media(n)));
+        let any_media = files.iter().any(|f| {
+            f.path
+                .last()
+                .is_some_and(|n| bolttorrent_services::is_media(n))
+        });
         let top = build(files);
 
         let mut head = div()
@@ -470,7 +461,7 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let p = tc.p;
-        let media = on && is_media(name);
+        let media = on && bolttorrent_services::is_media(name);
         let row = tc.rows.iter().find(|r| r.index == f.index);
         let prio = (tc.editable && on).then_some(()).and(row).map(|r| {
             let hi = r.priority == Priority::High;
@@ -576,13 +567,11 @@ fn size_cell(text: String, p: &Palette) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn media_is_known_by_its_extension() {
-        assert!(is_media("01 — part 1.MKV"));
-        assert!(is_media("song.flac"));
-        assert!(!is_media("readme.txt"));
-        assert!(!is_media("mkv"));
+        assert!(bolttorrent_services::is_media("01 — part 1.MKV"));
+        assert!(bolttorrent_services::is_media("song.flac"));
+        assert!(!bolttorrent_services::is_media("readme.txt"));
+        assert!(!bolttorrent_services::is_media("mkv"));
     }
 }

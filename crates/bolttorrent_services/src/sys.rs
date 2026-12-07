@@ -19,7 +19,7 @@ mod imp {
     use std::{os::windows::process::CommandExt, path::Path, process::Command};
 
     use windows_sys::Win32::{
-        Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
+        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE},
         Storage::FileSystem::GetDiskFreeSpaceExW,
         System::{Power::SetSuspendState, Threading::CreateMutexW},
     };
@@ -97,19 +97,48 @@ mod imp {
             .map(|_| ())
     }
 
-    /// False when another BoltTorrent (old or new window) already uses the same data folder.
-    pub fn single_instance(key: &str) -> bool {
-        // the same name the first BoltTorrent window uses, so the two never run on one list
+    pub struct InstanceLock(HANDLE);
+
+    impl Drop for InstanceLock {
+        fn drop(&mut self) {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    pub fn instance_key(prefix: &str, key: &str) -> String {
         let mut h: u64 = 0xcbf29ce484222325;
         for b in key.bytes() {
             h = (h ^ b as u64).wrapping_mul(0x100000001b3);
         }
-        let name = wide(&format!("Local\\bolttorrent-{h:016x}"));
-        unsafe {
-            let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-            // The handle stays open until the process ends: that is the lock.
-            let _ = handle;
-            GetLastError() != ERROR_ALREADY_EXISTS
+        format!("{prefix}-{h:016x}")
+    }
+
+    /// Acquires a named Windows local mutex (`Local\<name>`). Returns `None` if already held.
+    pub fn claim_lock(name: &str) -> anyhow::Result<Option<InstanceLock>> {
+        let wide_name = wide(&format!("Local\\{name}"));
+        let (handle, status) = unsafe {
+            let handle = CreateMutexW(std::ptr::null(), 0, wide_name.as_ptr());
+            (handle, GetLastError())
+        };
+        if handle.is_null() {
+            return Err(std::io::Error::from_raw_os_error(status as i32).into());
+        }
+        let lock = InstanceLock(handle);
+        Ok((status != ERROR_ALREADY_EXISTS).then_some(lock))
+    }
+
+    /// False when another BoltTorrent (old or new window) already uses the same data folder.
+    pub fn single_instance(key: &str) -> bool {
+        // the same name the first BoltTorrent window uses, so the two never run on one list
+        let name = instance_key("bolttorrent", key);
+        match claim_lock(&name) {
+            Ok(Some(lock)) => {
+                // Keep the handle open until the process ends: that is the lock.
+                std::mem::forget(lock);
+                true
+            }
+            Ok(None) => false,
+            Err(_) => false,
         }
     }
 }
@@ -131,6 +160,17 @@ mod imp {
     }
     pub fn shutdown() -> std::io::Result<()> {
         Ok(())
+    }
+    pub struct InstanceLock;
+    pub fn instance_key(prefix: &str, key: &str) -> String {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in key.bytes() {
+            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+        }
+        format!("{prefix}-{h:016x}")
+    }
+    pub fn claim_lock(_name: &str) -> anyhow::Result<Option<InstanceLock>> {
+        Ok(Some(InstanceLock))
     }
     pub fn single_instance(_key: &str) -> bool {
         true

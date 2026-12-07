@@ -16,7 +16,7 @@ mod imp {
 
     use anyhow::{Context as _, bail};
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, RECT},
+        Foundation::{HWND, LPARAM, RECT},
         Graphics::{
             Dwm::{
                 DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
@@ -31,7 +31,6 @@ mod imp {
         System::{
             Console::{ATTACH_PARENT_PROCESS, AttachConsole},
             Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW},
-            Threading::CreateMutexW,
         },
         UI::{
             HiDpi::GetDpiForWindow,
@@ -305,27 +304,7 @@ mod imp {
         }
     }
 
-    pub struct InstanceLock(HANDLE);
-
-    impl Drop for InstanceLock {
-        fn drop(&mut self) {
-            unsafe { CloseHandle(self.0) };
-        }
-    }
-
-    pub fn instance_lock(name: &str) -> anyhow::Result<Option<InstanceLock>> {
-        let name = wide(&format!("Local\\{name}"));
-        // Existence of the named mutex is the lock. Keep the handle alive through shutdown.
-        let (handle, status) = unsafe {
-            let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-            (handle, GetLastError())
-        };
-        if handle.is_null() {
-            return Err(std::io::Error::from_raw_os_error(status as i32).into());
-        }
-        let lock = InstanceLock(handle);
-        Ok((status != ERROR_ALREADY_EXISTS).then_some(lock))
-    }
+    pub type InstanceLock = bolttorrent_services::sys::InstanceLock;
 }
 
 #[cfg(not(windows))]
@@ -381,13 +360,12 @@ mod launches {
             std::fs::create_dir_all(dir)
                 .with_context(|| format!("Could not create {}", dir.display()))?;
             let path = dir.canonicalize()?;
-            let mut hash = 0xcbf29ce484222325u64;
-            for byte in path.to_string_lossy().to_lowercase().bytes() {
-                hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
-            }
-            let key = format!("bolttorrent-gpui-{hash:016x}");
+            let key = bolttorrent_services::sys::instance_key(
+                "bolttorrent-gpui",
+                &path.to_string_lossy().to_lowercase(),
+            );
             let pipe = format!(r"\\.\pipe\{key}");
-            if let Some(lock) = super::instance_lock(&key)? {
+            if let Some(lock) = bolttorrent_services::sys::claim_lock(&key)? {
                 return Ok(Some(Self { pipe, _lock: lock }));
             }
 

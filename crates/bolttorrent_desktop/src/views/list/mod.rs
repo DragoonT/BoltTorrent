@@ -13,7 +13,6 @@ mod ui;
 
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -22,10 +21,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, ClickEvent, ClipboardItem, Context, Entity,
     FocusHandle, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, KeyBinding,
-    MouseButton, ParentElement as _, PathPromptOptions, Pixels, Point, Render, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun,
-    WeakEntity, Window, actions, anchored, deferred, div, font, point, prelude::FluentBuilder as _,
-    px,
+    MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun, WeakEntity, Window,
+    actions, anchored, deferred, div, font, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -380,12 +378,6 @@ impl ListView {
         .detach();
     }
 
-    fn toast_ok(model: &Entity<AppModel>, text: String, cx: &mut AsyncApp) {
-        model.update(cx, |m, cx| {
-            m.toast(text, ToastTone::Ok, None, None, cx);
-        });
-    }
-
     fn run_row(&mut self, act: RowAct, hash: &str, cx: &mut Context<Self>) {
         let Some(t) = self.model.read(cx).torrent(hash).cloned() else {
             return;
@@ -403,36 +395,14 @@ impl ListView {
                     cx,
                 )
                 .detach(),
-            RowAct::SaveTorrent => {
-                let dir = save_dir(&t.folder);
-                let name = format!("{}.torrent", file_safe(&t.name));
-                let rx = cx.prompt_for_new_path(&dir, Some(&name));
-                cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-                    let Ok(Ok(Some(path))) = rx.await else {
-                        return;
-                    };
-                    let to = path.to_string_lossy().into_owned();
-                    let task = model.update(cx, |m, cx| {
-                        let call = m.backend().save_torrent(&h, to.clone());
-                        m.act(
-                            L(
-                                "Couldn't save the .torrent",
-                                "Не удалось сохранить .torrent",
-                            ),
-                            call,
-                            cx,
-                        )
-                    });
-                    if task.await.is_some() {
-                        let text = match lang() {
-                            Lang::En => format!("Saved: {to}"),
-                            Lang::Ru => format!("Сохранено: {to}"),
-                        };
-                        Self::toast_ok(&model, text, cx);
-                    }
-                })
-                .detach();
-            }
+            RowAct::SaveTorrent => crate::views::dialogs::save_torrent_dialog(
+                model,
+                h,
+                &t.name,
+                crate::views::dialogs::save_dir(&t.folder),
+                false,
+                cx,
+            ),
             RowAct::AddPeers => model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx)),
             RowAct::Options => model.update(cx, |m, cx| {
                 m.open_details(Some(h), Some(DetailsTab::Options), cx)
@@ -475,49 +445,7 @@ impl ListView {
                 .detach();
             }
             RowAct::MoveFiles => {
-                let rx = cx.prompt_for_paths(PathPromptOptions {
-                    files: false,
-                    directories: true,
-                    multiple: false,
-                    prompt: None,
-                });
-                cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-                    let picked = match rx.await {
-                        Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                        Ok(Err(e)) => {
-                            model.update(cx, |m, cx| {
-                                m.failed(
-                                    L(
-                                        "Couldn't open the folder picker",
-                                        "Не удалось открыть выбор папки",
-                                    ),
-                                    &e,
-                                    cx,
-                                )
-                            });
-                            None
-                        }
-                        _ => None,
-                    };
-                    let Some(dir) = picked else { return };
-                    let to = dir.to_string_lossy().into_owned();
-                    let task = model.update(cx, |m, cx| {
-                        let call = m.backend().move_storage(&h, to.clone());
-                        m.act(
-                            L("Couldn't move the files", "Не удалось перенести файлы"),
-                            call,
-                            cx,
-                        )
-                    });
-                    if task.await.is_some() {
-                        let text = match lang() {
-                            Lang::En => format!("Moved to {to}"),
-                            Lang::Ru => format!("Перенесено в {to}"),
-                        };
-                        Self::toast_ok(&model, text, cx);
-                    }
-                })
-                .detach();
+                crate::views::dialogs::move_storage_dialog(model, h, |_, _, _| {}, cx);
             }
             RowAct::QueueUp => {
                 let pos = t.queue_pos.unwrap_or(0);
@@ -1558,36 +1486,6 @@ fn fit_width(window: &mut Window, labels: &[&str]) -> f32 {
         .fold(0.0f32, f32::max);
     // padding 8 + 6, the gap and the chevron, the border
     (widest + 8. + 6. + 6. + 9. + 2.).ceil()
-}
-
-/// Where "Save .torrent…" starts: Downloads, else the torrent's folder.
-fn save_dir(folder: &str) -> PathBuf {
-    if let Some(home) = std::env::var_os("USERPROFILE") {
-        let d = PathBuf::from(home).join("Downloads");
-        if d.is_dir() {
-            return d;
-        }
-    }
-    let f = PathBuf::from(folder);
-    if f.is_dir() { f } else { PathBuf::from(".") }
-}
-
-/// A torrent name as a Windows file name.
-fn file_safe(name: &str) -> String {
-    let s: String = name
-        .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    let s = s.trim().trim_end_matches('.').to_owned();
-    if s.is_empty() {
-        "torrent".to_owned()
-    } else {
-        s
-    }
 }
 
 impl Render for ListView {

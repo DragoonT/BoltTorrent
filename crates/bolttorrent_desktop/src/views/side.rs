@@ -577,21 +577,14 @@ impl SideView {
             p,
             &self.model,
             |m, v, cx| {
-                // Shown at once; the engine is told after.
-                let Some(app) = m.app.as_mut() else { return };
-                app.after_done = v;
-                let next = app.clone();
-                cx.notify();
-                let call = m.backend().set_app_settings(next);
-                m.act(
+                m.save_app_settings(
                     L(
                         "Couldn't save the setting",
                         "Не удалось сохранить настройку",
                     ),
-                    call,
+                    move |app| app.after_done = v,
                     cx,
-                )
-                .detach();
+                );
             },
         );
 

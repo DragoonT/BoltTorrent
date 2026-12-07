@@ -3,14 +3,14 @@
 //! (tab, selection, filters, open dialogs, toasts). Views read it and change it through its
 //! methods; engine calls go through `act`, which turns a failure into a toast.
 
-use std::{rc::Rc, sync::Arc, time::Duration};
+use std::{path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use crate::{
     api::{
-        AfterDone, AppSettings, Backend, BackendEvent, Call, DayTotal, EngineEvent, History, Kind,
-        LogLine, Snapshot, Source, StateName, Torrent, WindowShare,
+        AfterDone, AppSettings, Backend, BackendEvent, Call, DayTotal, EngineEvent, EngineOptions,
+        EngineSettings, History, Kind, LogLine, Snapshot, Source, StateName, Torrent, WindowShare,
     },
     format::duration,
     i18n::{L, Lang, lang},
@@ -253,6 +253,16 @@ pub struct AppModel {
     events_rev: Option<u64>,
     pub daily: Vec<DayTotal>,
     pub app: Option<AppSettings>,
+    confirmed_app: Option<AppSettings>,
+    app_in_flight: bool,
+    app_dirty: bool,
+    pending_app_what: String,
+    snap_gen: u64,
+    pending_engine: Option<EngineOptions>,
+    engine_in_flight: bool,
+    engine_dirty: bool,
+    pending_engine_what: String,
+    engine_sent_gen: u64,
     /// The log as it comes (`logs()` then `BackendEvent::Log`), oldest first.
     pub log_lines: Vec<LogLine>,
     /// Bumped when feeds or their items change: the RSS window reloads them.
@@ -296,15 +306,17 @@ pub struct AppModel {
 
     /// Language and theme; saved in window.json unless this is the demo.
     pub prefs: Prefs,
+    prefs_path: Option<PathBuf>,
     start: Option<StartOptions>,
 }
 
 impl EventEmitter<UiEvent> for AppModel {}
 
 impl AppModel {
-    pub fn new(
+    pub fn new_with_prefs(
         backend: Arc<dyn Backend>,
         prefs: Prefs,
+        prefs_path: Option<PathBuf>,
         start: StartOptions,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -316,6 +328,16 @@ impl AppModel {
             events_rev: None,
             daily: Vec::new(),
             app: None,
+            confirmed_app: None,
+            app_in_flight: false,
+            app_dirty: false,
+            pending_app_what: String::new(),
+            snap_gen: 0,
+            pending_engine: None,
+            engine_in_flight: false,
+            engine_dirty: false,
+            pending_engine_what: String::new(),
+            engine_sent_gen: 0,
             log_lines: Vec::new(),
             rss_rev: 0,
             rss_start: None,
@@ -346,6 +368,7 @@ impl AppModel {
             next_toast: 0,
             countdown: None,
             prefs,
+            prefs_path,
             start: Some(start),
         };
         m.connect(cx);
@@ -506,8 +529,10 @@ impl AppModel {
     ) {
         let rev = snap.events_rev;
         self.snap = Some(Arc::new(snap));
+        self.snap_gen += 1;
         self.history = Some(history);
-        self.app = Some(app);
+        self.app = Some(app.clone());
+        self.confirmed_app = Some(app);
         self.log_lines = logs;
         self.refresh_events(rev, cx);
         let daily = self.backend.daily();
@@ -545,6 +570,13 @@ impl AppModel {
                     self.details = None;
                 }
                 self.snap = Some(s);
+                self.snap_gen += 1;
+                if !self.engine_in_flight
+                    && !self.engine_dirty
+                    && self.snap_gen > self.engine_sent_gen
+                {
+                    self.pending_engine = None;
+                }
             }
             BackendEvent::Log(lines) => {
                 self.log_lines.extend(lines);
@@ -874,9 +906,130 @@ impl AppModel {
         if self.is_demo() {
             return;
         }
-        if let Err(e) = self.prefs.save() {
+        if let Err(e) = self.prefs.save_to(self.prefs_path.as_deref()) {
             eprintln!("Could not save the window's settings: {e:#}");
         }
+    }
+
+    /// Serialises app-settings changes, updating optimistically and rolling back to the last
+    /// server-confirmed copy if a save fails.
+    pub fn save_app_settings(
+        &mut self,
+        what: impl Into<String>,
+        edit: impl FnOnce(&mut AppSettings),
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut next) = self.app.clone() else {
+            return;
+        };
+        edit(&mut next);
+        self.app = Some(next);
+        self.app_dirty = true;
+        self.pending_app_what = what.into();
+        cx.notify();
+        self.flush_app_settings(cx);
+    }
+
+    fn flush_app_settings(&mut self, cx: &mut Context<Self>) {
+        if self.app_in_flight || !self.app_dirty {
+            return;
+        }
+        let Some(sending) = self.app.clone() else {
+            self.app_dirty = false;
+            return;
+        };
+        self.app_dirty = false;
+        self.app_in_flight = true;
+        let what = self.pending_app_what.clone();
+        let backend = self.backend.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let res = backend.set_app_settings(sending.clone()).await;
+            let fresh = if res.is_ok() {
+                backend.app_settings().await.ok()
+            } else {
+                None
+            };
+            let _ = this.update(cx, |m, cx| {
+                m.app_in_flight = false;
+                match res {
+                    Ok(()) => {
+                        let confirmed = fresh.unwrap_or(sending);
+                        m.confirmed_app = Some(confirmed.clone());
+                        if m.app_dirty {
+                            m.flush_app_settings(cx);
+                        } else {
+                            m.app = Some(confirmed);
+                        }
+                    }
+                    Err(e) => {
+                        m.app_dirty = false;
+                        m.app = m.confirmed_app.clone();
+                        m.failed(&what, &e, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Serialises engine-options changes against the latest pending values so quick edits in
+    /// different fields never overwrite each other.
+    pub fn save_engine_options(
+        &mut self,
+        what: impl Into<String>,
+        edit: impl FnOnce(&mut EngineOptions),
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut opts) = self
+            .pending_engine
+            .clone()
+            .or_else(|| self.snap.as_deref().map(|s| engine_options_of(&s.settings)))
+        else {
+            return;
+        };
+        edit(&mut opts);
+        self.pending_engine = Some(opts);
+        self.engine_dirty = true;
+        self.pending_engine_what = what.into();
+        self.flush_engine_options(cx);
+    }
+
+    fn flush_engine_options(&mut self, cx: &mut Context<Self>) {
+        if self.engine_in_flight || !self.engine_dirty {
+            return;
+        }
+        let Some(sending) = self.pending_engine.clone() else {
+            self.engine_dirty = false;
+            return;
+        };
+        self.engine_dirty = false;
+        self.engine_in_flight = true;
+        self.engine_sent_gen = self.snap_gen;
+        let what = self.pending_engine_what.clone();
+        let backend = self.backend.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let res = backend.set_engine_options(sending).await;
+            let _ = this.update(cx, |m, cx| {
+                m.engine_in_flight = false;
+                match res {
+                    Ok(()) => {
+                        if m.engine_dirty {
+                            m.flush_engine_options(cx);
+                        } else if m.snap_gen > m.engine_sent_gen {
+                            m.pending_engine = None;
+                        }
+                    }
+                    Err(e) => {
+                        m.engine_dirty = false;
+                        m.pending_engine = None;
+                        m.failed(&what, &e, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     // ---- toasts ------------------------------------------------------------------------------
@@ -1016,7 +1169,7 @@ impl AppModel {
         if let Some(t) = o.toast.as_deref() {
             self.demo_toasts(t, cx);
         }
-        if o.indexers_none {
+        if o.indexers_none && self.is_demo() {
             // The demo engine answers at once: the search window reads the empty list.
             let call = self.backend.set_indexers(Vec::new());
             self.act(
@@ -1049,6 +1202,19 @@ impl AppModel {
         if all || which == "countdown" {
             self.countdown(AfterDone::Sleep, 60, cx);
         }
+    }
+}
+
+/// Builds a full `EngineOptions` snapshot payload for `set_engine_options`.
+pub fn engine_options_of(s: &EngineSettings) -> EngineOptions {
+    EngineOptions {
+        peer_limit_global: s.peer_limit_global,
+        peer_limit_default: s.peer_limit_default,
+        max_active_seeds: s.max_active_seeds,
+        default_seed_time_mins: s.default_seed_time_mins,
+        move_completed_to: s.move_completed_to.clone(),
+        blocklist: s.blocklist.clone(),
+        intake_proxy: s.intake_proxy.clone(),
     }
 }
 

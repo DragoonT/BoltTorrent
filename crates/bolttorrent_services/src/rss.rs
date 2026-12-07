@@ -156,6 +156,11 @@ impl Filter {
     }
 }
 
+/// Checks whether a rule's `must_contain` / `must_not_contain` pattern compiles (plain words or `/regex/`).
+pub fn validate_pattern(text: &str, what: &str) -> anyhow::Result<()> {
+    Filter::new(text, what).map(|_| ())
+}
+
 struct Matcher {
     feeds: Vec<String>,
     contain: Filter,

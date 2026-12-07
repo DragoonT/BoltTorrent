@@ -7,31 +7,30 @@ use std::rc::Rc;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{
-    AnyElement, AsyncApp, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
+    AnyElement, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use crate::{
     api::{Kind, Torrent},
     i18n::L,
-    model::ToastTone,
     theme::{Palette, glyph},
 };
 
 use super::{
-    DetailsView, OnPick, Popup, l2,
+    DetailsView, OnPick, Popup,
     ui::{self, Variant, button, check_box},
 };
 
-/// "" or anything that is not a positive number means "no limit".
-pub fn num(s: &str) -> Option<u32> {
+/// "" means "no limit"; any non-empty value that is not a positive number is invalid.
+pub fn num(s: &str) -> Result<Option<u32>, ()> {
     let s = s.trim();
+    if s.is_empty() {
+        return Ok(None);
+    }
     match s.parse::<f64>() {
-        Ok(n) if !s.is_empty() && n.is_finite() && n > 0. => {
-            Some(n.round().min(u32::MAX as f64) as u32)
-        }
-        _ => None,
+        Ok(n) if n.is_finite() && n > 0. => Ok(Some(n.round().min(u32::MAX as f64) as u32)),
+        _ => Err(()),
     }
 }
 
@@ -147,8 +146,13 @@ impl DetailsView {
         let meta_dirty = name != t.display_name.clone().unwrap_or_default()
             || self.category != t.category.clone().unwrap_or_default()
             || tag_v != t.tags;
-        let limits_dirty =
-            up != t.up_limit_kib || down != t.down_limit_kib || peers != t.peer_limit;
+        let down_eff = if intake { down } else { Ok(None) };
+        let limits_dirty = match (up, down_eff, peers) {
+            (Ok(u), Ok(d), Ok(pr)) => {
+                u != t.up_limit_kib || d != t.down_limit_kib || pr != t.peer_limit
+            }
+            _ => true,
+        };
         let kib_hint = L(
             "KiB/s; empty = only the overall limit",
             "КиБ/с; пусто — только общий предел",
@@ -308,27 +312,40 @@ impl DetailsView {
         )));
         body = body.child(limits);
         if limits_dirty {
-            let h = t.info_hash.clone();
-            let down = if intake { down } else { None };
-            body = body.child(apply_line(
-                button(
-                    "to-limits",
-                    Variant::Primary,
-                    true,
-                    None,
-                    L("Apply limits", "Применить пределы"),
-                    false,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let h = h.clone();
-                    this.fire(
-                        L("Couldn't set the limits", "Не удалось задать пределы"),
-                        move |b| b.set_torrent_limits(&h, up, down, peers),
-                        cx,
-                    );
-                })),
-            ));
+            if let (Ok(up), Ok(down), Ok(peers)) = (up, down_eff, peers) {
+                let h = t.info_hash.clone();
+                let down = if intake { down } else { None };
+                body = body.child(apply_line(
+                    button(
+                        "to-limits",
+                        Variant::Primary,
+                        true,
+                        None,
+                        L("Apply limits", "Применить пределы"),
+                        false,
+                        p,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let h = h.clone();
+                        this.fire(
+                            L("Couldn't set the limits", "Не удалось задать пределы"),
+                            move |b| b.set_torrent_limits(&h, up, down, peers),
+                            cx,
+                        );
+                    })),
+                ));
+            } else {
+                body = body.child(
+                    div()
+                        .mt(px(4.))
+                        .text_size(px(12.))
+                        .text_color(p.red)
+                        .child(L(
+                            "Enter a positive number, or leave empty for no limit.",
+                            "Введите положительное число или оставьте поле пустым — без предела.",
+                        )),
+                );
+            }
         }
 
         if intake {
@@ -342,7 +359,10 @@ impl DetailsView {
                 .items_center()
                 .gap(px(8.))
                 .child(div().w(px(120.)).child(boxed(&seed_s, cx)));
-            if seed != t.seed_time_limit_mins {
+            let seed_bad = seed.is_err();
+            if let Ok(seed) = seed
+                && seed != t.seed_time_limit_mins
+            {
                 let (h, ratio) = (t.info_hash.clone(), t.ratio_limit);
                 inline = inline.child(
                     button(
@@ -376,6 +396,18 @@ impl DetailsView {
                 )),
                 p,
             ));
+            if seed_bad {
+                body = body.child(
+                    div()
+                        .mt(px(4.))
+                        .text_size(px(12.))
+                        .text_color(p.red)
+                        .child(L(
+                            "Enter a positive number, or leave empty for no limit.",
+                            "Введите положительное число или оставьте поле пустым — без предела.",
+                        )),
+                );
+            }
         }
 
         if t.kind == Kind::Air || t.finished {
@@ -481,58 +513,15 @@ impl DetailsView {
 
     /// Asks for a folder and moves the files there.
     fn move_files(&mut self, hash: String, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: None,
-        });
-        let model = self.model.clone();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let picked = match rx.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                Ok(Err(e)) => {
-                    model.update(cx, |m, cx| {
-                        m.failed(
-                            L(
-                                "Couldn't open the folder picker",
-                                "Не удалось открыть выбор папки",
-                            ),
-                            &e,
-                            cx,
-                        )
-                    });
-                    None
-                }
-                _ => None,
-            };
-            let Some(dir) = picked else { return };
-            let to = dir.to_string_lossy().into_owned();
-            let _ = this.update(cx, |this, cx| {
-                this.moving = true;
+        crate::views::dialogs::move_storage_dialog(
+            self.model.clone(),
+            hash,
+            |this, busy, cx| {
+                this.moving = busy;
                 cx.notify();
-            });
-            let task = model.update(cx, |m, cx| {
-                let call = m.backend().move_storage(&hash, to.clone());
-                m.act(
-                    L("Couldn't move the files", "Не удалось перенести файлы"),
-                    call,
-                    cx,
-                )
-            });
-            let ok = task.await.is_some();
-            let _ = this.update(cx, |this, cx| {
-                this.moving = false;
-                cx.notify();
-            });
-            if ok {
-                let text = l2(format!("Moved to {to}"), format!("Перенесено в {to}"));
-                model.update(cx, |m, cx| {
-                    m.toast(text, ToastTone::Ok, None, None, cx);
-                });
-            }
-        })
-        .detach();
+            },
+            cx,
+        );
     }
 }
 
@@ -541,14 +530,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn blank_and_bad_numbers_mean_no_limit() {
-        assert_eq!(num(""), None);
-        assert_eq!(num("  "), None);
-        assert_eq!(num("0"), None);
-        assert_eq!(num("-5"), None);
-        assert_eq!(num("abc"), None);
-        assert_eq!(num("12.6"), Some(13));
-        assert_eq!(num(" 500 "), Some(500));
+    fn blank_means_no_limit_and_bad_numbers_are_rejected() {
+        assert_eq!(num(""), Ok(None));
+        assert_eq!(num("  "), Ok(None));
+        assert_eq!(num("0"), Err(()));
+        assert_eq!(num("-5"), Err(()));
+        assert_eq!(num("abc"), Err(()));
+        assert_eq!(num("12.6"), Ok(Some(13)));
+        assert_eq!(num(" 500 "), Ok(Some(500)));
     }
 
     #[test]

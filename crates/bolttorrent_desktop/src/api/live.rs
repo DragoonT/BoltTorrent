@@ -411,12 +411,13 @@ impl Backend for LiveBackend {
             s.set_categories(
                 categories
                     .into_iter()
-                    .map(|c| {
-                        service::wire::CategoryDto {
-                            name: c.name,
-                            folder: c.folder,
-                        }
-                        .into()
+                    .map(|c| core::Category {
+                        name: c.name,
+                        folder: c
+                            .folder
+                            .map(|f| f.trim().to_owned())
+                            .filter(|f| !f.is_empty())
+                            .map(PathBuf::from),
                     })
                     .collect(),
             )
@@ -487,30 +488,27 @@ impl Backend for LiveBackend {
     }
 
     fn rss_rules(&self) -> Call<Vec<RssRule>> {
-        self.call(async move |s| Ok(s.rss_rules().into_iter().map(Into::into).collect()))
+        self.call(async move |s| Ok(s.rss_rules()))
     }
 
     fn rss_set_rules(&self, rules: Vec<RssRule>) -> Call<()> {
-        self.call(async move |s| {
-            s.rss_set_rules(rules.into_iter().map(Into::into).collect())
-                .map(|_| ())
-        })
+        self.call(async move |s| s.rss_set_rules(rules).map(|_| ()))
     }
 
     fn rss_test_rule(&self, rule: RssRule) -> Call<Vec<String>> {
-        self.call(async move |s| s.rss_test_rule(&rule.into()))
+        self.call(async move |s| s.rss_test_rule(&rule))
     }
 
     fn indexers(&self) -> Call<Vec<Indexer>> {
-        self.call(async move |s| Ok(s.indexers().into_iter().map(Into::into).collect()))
+        self.call(async move |s| Ok(s.indexers()))
     }
 
     fn set_indexers(&self, indexers: Vec<Indexer>) -> Call<()> {
-        self.call(async move |s| s.set_indexers(indexers.into_iter().map(Into::into).collect()))
+        self.call(async move |s| s.set_indexers(indexers))
     }
 
     fn search(&self, query: String, category: Option<String>) -> Call<SearchResponse> {
-        self.call(async move |s| s.search(&query, category.as_deref()).await.map(Into::into))
+        self.call(async move |s| s.search(&query, category.as_deref()).await)
     }
 
     fn associations(&self) -> Call<Associations> {
@@ -616,12 +614,9 @@ fn convert_snapshot(
             categories: settings
                 .categories
                 .iter()
-                .map(|c| {
-                    let wire = service::wire::CategoryDto::from(c);
-                    Category {
-                        name: wire.name,
-                        folder: wire.folder,
-                    }
+                .map(|c| Category {
+                    name: c.name.clone(),
+                    folder: c.folder.as_ref().map(|p| p.display().to_string()),
                 })
                 .collect(),
             blocklist: settings.blocklist.clone(),
@@ -1066,91 +1061,6 @@ impl From<service::RssItem> for RssItem {
             size: v.size,
             pub_unix: v.pub_unix,
             downloaded: v.downloaded,
-        }
-    }
-}
-
-impl From<service::Rule> for RssRule {
-    fn from(v: service::Rule) -> Self {
-        Self {
-            id: v.id,
-            name: v.name,
-            enabled: v.enabled,
-            feeds: v.feeds,
-            must_contain: v.must_contain,
-            must_not_contain: v.must_not_contain,
-            category: v.category,
-            folder: v.folder,
-            paused: v.paused,
-        }
-    }
-}
-
-impl From<RssRule> for service::Rule {
-    fn from(v: RssRule) -> Self {
-        Self {
-            id: v.id,
-            name: v.name,
-            enabled: v.enabled,
-            feeds: v.feeds,
-            must_contain: v.must_contain,
-            must_not_contain: v.must_not_contain,
-            category: v.category,
-            folder: v.folder,
-            paused: v.paused,
-        }
-    }
-}
-
-impl From<service::Indexer> for Indexer {
-    fn from(v: service::Indexer) -> Self {
-        Self {
-            name: v.name,
-            url: v.url,
-            api_key: v.api_key,
-            enabled: v.enabled,
-        }
-    }
-}
-
-impl From<Indexer> for service::Indexer {
-    fn from(v: Indexer) -> Self {
-        Self {
-            name: v.name,
-            url: v.url,
-            api_key: v.api_key,
-            enabled: v.enabled,
-        }
-    }
-}
-
-impl From<service::Hit> for SearchResult {
-    fn from(v: service::Hit) -> Self {
-        Self {
-            title: v.title,
-            size: v.size,
-            seeders: v.seeders,
-            leechers: v.leechers,
-            link: v.link,
-            indexer: v.indexer,
-            pub_unix: v.pub_unix,
-            info_url: v.info_url,
-        }
-    }
-}
-
-impl From<service::Found> for SearchResponse {
-    fn from(v: service::Found) -> Self {
-        Self {
-            results: v.results.into_iter().map(Into::into).collect(),
-            errors: v
-                .errors
-                .into_iter()
-                .map(|e| IndexerError {
-                    indexer: e.indexer,
-                    error: e.error,
-                })
-                .collect(),
         }
     }
 }

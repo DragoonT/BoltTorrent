@@ -205,7 +205,10 @@ async fn json(stream: &mut BufReader<TcpStream>, v: &impl serde::Serialize) -> a
 }
 
 fn mime(name: &str) -> &'static str {
-    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let Some((_, ext)) = name.rsplit_once('.') else {
+        return "application/octet-stream";
+    };
+    let ext = ext.to_ascii_lowercase();
     match ext.as_str() {
         "mp4" | "m4v" => "video/mp4",
         "webm" => "video/webm",
@@ -222,7 +225,7 @@ fn mime(name: &str) -> &'static str {
     }
 }
 
-fn is_media(name: &str) -> bool {
+pub fn is_media(name: &str) -> bool {
     mime(name) != "application/octet-stream"
 }
 

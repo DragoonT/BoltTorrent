@@ -218,7 +218,7 @@ fn icon_file(data_dir: &Path) -> PathBuf {
     data_dir.join("notify-icon.png")
 }
 
-const ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
+pub const ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 
 #[cfg(windows)]
 fn toast(title: &str, text: &str, icon: Option<&Path>) {

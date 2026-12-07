@@ -55,7 +55,11 @@ fn air_listen(engine: &Engine) -> std::net::SocketAddr {
 }
 
 /// A client on 127.0.0.1 that downloads `torrent` slowly from `peer`.
-async fn slow_client(dir: &Path, torrent: &SingleTorrent, peer: std::net::SocketAddr) -> Arc<Session> {
+async fn slow_client(
+    dir: &Path,
+    torrent: &SingleTorrent,
+    peer: std::net::SocketAddr,
+) -> Arc<Session> {
     let client = Session::new_with_opts(
         dir.to_owned(),
         SessionOptions {
@@ -260,14 +264,20 @@ async fn trackers_are_added_removed_and_announced_now() {
     let engine = start(&cfg).await;
     engine.add(&tor.torrent_file, tmp.path()).await.unwrap();
     let hash = tor.hash.clone();
-    wait_until("seeding", 20, || row(&engine, &hash).state == SeedState::Seeding).await;
+    wait_until("seeding", 20, || {
+        row(&engine, &hash).state == SeedState::Seeding
+    })
+    .await;
     wait_until("first announce", 10, || {
         !first.announces_for(&hash).is_empty()
     })
     .await;
     let list = engine.trackers(&hash).unwrap();
     assert_eq!(list.len(), 1);
-    assert_eq!((list[0].index, list[0].url.as_str(), list[0].tier), (0, first.url().as_str(), 0));
+    assert_eq!(
+        (list[0].index, list[0].url.as_str(), list[0].tier),
+        (0, first.url().as_str(), 0)
+    );
 
     let keyed = format!("{}?uk=SECRET123", second.url());
     engine
@@ -289,7 +299,10 @@ async fn trackers_are_added_removed_and_announced_now() {
         .add_trackers(&hash, vec!["ftp://tracker.invalid/announce".into()])
         .await
         .unwrap_err();
-    assert!(format!("{err:#}").contains("not a tracker address"), "{err:#}");
+    assert!(
+        format!("{err:#}").contains("not a tracker address"),
+        "{err:#}"
+    );
 
     // The interval is ten minutes: only "announce now" makes another announce this soon.
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -318,7 +331,10 @@ async fn trackers_are_added_removed_and_announced_now() {
     assert_eq!(first.announces_for(&hash).len(), first_count, "removed");
 
     let magnet = engine.magnet_link(&hash).unwrap();
-    assert!(magnet.starts_with(&format!("magnet:?xt=urn:btih:{hash}")), "{magnet}");
+    assert!(
+        magnet.starts_with(&format!("magnet:?xt=urn:btih:{hash}")),
+        "{magnet}"
+    );
     let parsed = librqbit::Magnet::parse(&magnet).unwrap();
     assert_eq!(parsed.trackers, vec![keyed.clone()]);
 
@@ -381,13 +397,19 @@ async fn move_storage_moves_a_download_and_refuses_air() {
     engine.move_storage(&hash, moved_dir.clone()).await.unwrap();
     let new = moved_dir.join(name);
     assert!(!old.exists(), "the old file is gone");
-    assert_eq!(std::fs::read(&new).unwrap(), std::fs::read(&tor.source_file).unwrap());
+    assert_eq!(
+        std::fs::read(&new).unwrap(),
+        std::fs::read(&tor.source_file).unwrap()
+    );
     assert_eq!(row(&engine, &hash).folder, moved_dir);
     let bitv = cfg
         .data_dir()
         .join("session-intake")
         .join(format!("{:?}.bitv", Id20::from_str(&hash).unwrap()));
-    assert!(bitv.is_file(), "the saved pieces are kept for the new folder");
+    assert!(
+        bitv.is_file(),
+        "the saved pieces are kept for the new folder"
+    );
     wait_until("seeding from the new folder", 20, || {
         let r = row(&engine, &hash);
         r.state == SeedState::Seeding && r.finished
@@ -436,7 +458,10 @@ async fn move_storage_moves_a_download_and_refuses_air() {
         .move_storage(&other, air_root.clone())
         .await
         .unwrap_err();
-    assert!(format!("{err:#}").contains("being seeded in Air"), "{err:#}");
+    assert!(
+        format!("{err:#}").contains("being seeded in Air"),
+        "{err:#}"
+    );
     assert_eq!(std::fs::read(&air.source_file).unwrap(), air_bytes);
     assert_eq!(row(&engine, &other).folder, tmp.path().join("dl2"));
 
@@ -576,7 +601,10 @@ async fn a_dead_saved_blocklist_does_not_block_other_options() {
         blocklist: Some(blocklist.to_owned()),
         ..Default::default()
     };
-    engine.set_engine_options(with(None, &source)).await.unwrap();
+    engine
+        .set_engine_options(with(None, &source))
+        .await
+        .unwrap();
     assert_eq!(engine.snapshot().blocklist_count, 1);
     engine.shutdown().await;
 
@@ -645,7 +673,12 @@ async fn intake_behind_a_proxy_fetches_local_links_directly() {
         .await
         .unwrap();
     assert_eq!(hash, tor.hash);
-    assert!(http.hits.lock().iter().any(|(path, _)| path == "/dl/1.torrent"));
+    assert!(
+        http.hits
+            .lock()
+            .iter()
+            .any(|(path, _)| path == "/dl/1.torrent")
+    );
     engine.shutdown().await;
 }
 
@@ -700,13 +733,20 @@ async fn seeding_limits_take_turns_and_stop_on_time() {
         row(&engine, &h2).state == SeedState::Seeding && row(&engine, &h2).forced
     })
     .await;
-    assert_eq!(row(&engine, &h1).state, SeedState::Seeding, "a forced one takes no place");
+    assert_eq!(
+        row(&engine, &h1).state,
+        SeedState::Seeding,
+        "a forced one takes no place"
+    );
 
     wait_until("seeding time is counted", 10, || {
         row(&engine, &h1).seeding_secs >= 2
     })
     .await;
-    engine.set_seed_limits(&h1, Some(2.0), Some(0)).await.unwrap();
+    engine
+        .set_seed_limits(&h1, Some(2.0), Some(0))
+        .await
+        .unwrap();
     wait_until("the time limit stops seeding", 10, || {
         let r = row(&engine, &h1);
         r.state == SeedState::Done && r.pause_reason == Some(PauseReason::Ratio)
@@ -719,7 +759,12 @@ async fn seeding_limits_take_turns_and_stop_on_time() {
     let air = make_single(tmp.path(), 3, &tracker).await;
     engine.add(&air.torrent_file, tmp.path()).await.unwrap();
     assert!(engine.set_forced(&air.hash, true).await.is_err());
-    assert!(engine.set_seed_limits(&air.hash, None, Some(5)).await.is_err());
+    assert!(
+        engine
+            .set_seed_limits(&air.hash, None, Some(5))
+            .await
+            .is_err()
+    );
     engine.shutdown().await;
     source_one.stop().await;
     source_two.stop().await;
@@ -853,7 +898,11 @@ async fn names_categories_tags_and_engine_options_are_kept() {
     ] {
         assert!(engine.set_engine_options(bad).await.is_err());
     }
-    assert_eq!(engine.snapshot().settings.blocklist, None, "a failed load is not kept");
+    assert_eq!(
+        engine.snapshot().settings.blocklist,
+        None,
+        "a failed load is not kept"
+    );
     let options = EngineOptions {
         peer_limit_global: Some(50),
         peer_limit_default: Some(40),
@@ -876,7 +925,10 @@ async fn names_categories_tags_and_engine_options_are_kept() {
     .await;
     let second = make_single(tmp.path(), 2, &tracker).await;
     let second_hash = engine
-        .add_request(paused(Source::File(second.torrent_file.clone()), tmp.path().join("dl")))
+        .add_request(paused(
+            Source::File(second.torrent_file.clone()),
+            tmp.path().join("dl"),
+        ))
         .await
         .unwrap();
     let r = row(&engine, &second_hash);
@@ -914,7 +966,10 @@ async fn names_categories_tags_and_engine_options_are_kept() {
         .await
         .unwrap();
     let r = row(&engine, &hash);
-    assert_eq!((r.name.as_str(), r.display_name.as_deref()), ("payload-1.bin", None));
+    assert_eq!(
+        (r.name.as_str(), r.display_name.as_deref()),
+        ("payload-1.bin", None)
+    );
     assert_eq!(r.kind, Kind::Intake);
     engine.shutdown().await;
 }
@@ -929,7 +984,10 @@ async fn a_banned_peer_is_refused_and_unbanning_lets_it_in() {
     let cfg = test_config(tmp.path());
     let engine = start(&cfg).await;
     engine.add(&tor.torrent_file, tmp.path()).await.unwrap();
-    wait_until("seeding", 20, || row(&engine, &tor.hash).state == SeedState::Seeding).await;
+    wait_until("seeding", 20, || {
+        row(&engine, &tor.hash).state == SeedState::Seeding
+    })
+    .await;
     let listen = air_listen(&engine);
     let live = |engine: &Engine| {
         engine
@@ -963,7 +1021,10 @@ async fn a_banned_peer_is_refused_and_unbanning_lets_it_in() {
     assert_eq!(engine.snapshot().settings.banned, ["127.0.0.1"]);
     engine.unban_peer("127.0.0.1").await.unwrap();
     assert!(engine.snapshot().settings.banned.is_empty());
-    wait_until("seeding again", 20, || row(&engine, &tor.hash).state == SeedState::Seeding).await;
+    wait_until("seeding again", 20, || {
+        row(&engine, &tor.hash).state == SeedState::Seeding
+    })
+    .await;
     let listen = air_listen(&engine);
     let third = slow_client(&tmp.path().join("c3"), &tor, listen).await;
     wait_until("an unbanned peer connects", 20, || live(&engine)).await;

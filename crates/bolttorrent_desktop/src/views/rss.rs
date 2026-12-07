@@ -356,23 +356,16 @@ pub(crate) fn text_box(
 
 /// What is wrong with a "/regex/" pattern, or None for plain words and a valid pattern.
 pub fn pattern_error(p: &str) -> Option<String> {
-    let t = p.trim();
-    if t.len() < 3 || !t.starts_with('/') || !t.ends_with('/') {
-        return None;
-    }
-    let inner = &t[1..t.len() - 1];
-    let e = regex::RegexBuilder::new(inner)
-        .case_insensitive(true)
-        .build()
-        .err()?;
-    let why = match &e {
-        regex::Error::Syntax(s) => s
+    let err = bolttorrent_services::validate_pattern(p, "pattern").err()?;
+    let why = match err.chain().find_map(|c| c.downcast_ref::<regex::Error>()) {
+        Some(regex::Error::Syntax(s)) => s
             .lines()
             .rev()
             .find_map(|l| l.trim().strip_prefix("error: "))
             .unwrap_or("invalid pattern")
             .to_owned(),
-        other => other.to_string(),
+        Some(other) => other.to_string(),
+        None => err.root_cause().to_string(),
     };
     Some(l2(
         format!("This /regex/ has an error: {why}. Fix it or use plain words."),

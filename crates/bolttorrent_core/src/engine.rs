@@ -1066,7 +1066,8 @@ impl Engine {
     pub fn magnet_link(&self, hash: &str) -> anyhow::Result<String> {
         let seed = self.shared.seed(hash)?;
         let meta = self.shared.metainfo(hash)?;
-        let encode = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
+        let encode =
+            |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
         let mut link = format!("magnet:?xt=urn:btih:{}", seed.info_hash);
         if !meta.name.is_empty() {
             link.push_str("&dn=");
@@ -1990,10 +1991,13 @@ impl Shared {
             max_connected_peers: settings.peer_limit_global.map(|n| n as usize),
             // Peers and HTTP trackers through the proxy; what cannot go through it is off
             // (`IntakeNet`), udp:// trackers are skipped (`session_trackers`). Air never gets one.
-            connect: settings.intake_proxy.clone().map(|proxy_url| ConnectionOptions {
-                proxy_url: Some(proxy_url),
-                ..Default::default()
-            }),
+            connect: settings
+                .intake_proxy
+                .clone()
+                .map(|proxy_url| ConnectionOptions {
+                    proxy_url: Some(proxy_url),
+                    ..Default::default()
+                }),
             encryption: settings.intake_encryption,
             ..Default::default()
         }
@@ -3253,10 +3257,9 @@ impl Shared {
             (&session, torrent_handle(session.as_ref(), &seed.info_hash))
         {
             self.collect(seed.kind, session);
-            session
-                .update_trackers(&handle, urls)
-                .await
-                .context("Saved, but the torrent could not switch to the new trackers. Pause and resume it")?;
+            session.update_trackers(&handle, urls).await.context(
+                "Saved, but the torrent could not switch to the new trackers. Pause and resume it",
+            )?;
         }
         self.finish_action(seed.kind, session.as_ref()).await
     }
@@ -3351,9 +3354,7 @@ impl Shared {
             opts.peer_limit_global != Some(0) && opts.peer_limit_default != Some(0),
             "Peer limits must be at least 1. Leave the field empty for no limit"
         );
-        let move_completed_to = opts
-            .move_completed_to
-            .filter(|p| !p.as_os_str().is_empty());
+        let move_completed_to = opts.move_completed_to.filter(|p| !p.as_os_str().is_empty());
         if let Some(folder) = &move_completed_to {
             ensure!(
                 folder.is_absolute(),
@@ -3419,7 +3420,8 @@ impl Shared {
             self.udp_skipped.lock().clear();
         }
         if before.peer_limit_global != after.peer_limit_global {
-            self.restart_session(Kind::Air, "Changing the peer limit").await;
+            self.restart_session(Kind::Air, "Changing the peer limit")
+                .await;
             self.restart_session(Kind::Intake, "Changing the peer limit")
                 .await;
         } else if before.intake_proxy != after.intake_proxy {
@@ -3511,10 +3513,12 @@ impl Shared {
         let run_move = |from: PathBuf, to: PathBuf| {
             let (files, name) = (files.clone(), name.clone());
             async move {
-                tokio::task::spawn_blocking(move || move_files(&from, &to, &files, multi_file, &name))
-                    .await
-                    .map_err(|e| anyhow!("Internal error: {e}"))
-                    .and_then(|r| r)
+                tokio::task::spawn_blocking(move || {
+                    move_files(&from, &to, &files, multi_file, &name)
+                })
+                .await
+                .map_err(|e| anyhow!("Internal error: {e}"))
+                .and_then(|r| r)
             }
         };
         let moved = run_move(seed.folder.clone(), new_folder.clone()).await;
@@ -3567,7 +3571,10 @@ impl Shared {
                 continue;
             };
             for (rel, _) in meta.paths() {
-                others.insert(path_key(&other.folder.join(rel))?, other.shown_name().to_owned());
+                others.insert(
+                    path_key(&other.folder.join(rel))?,
+                    other.shown_name().to_owned(),
+                );
             }
         }
         // The files other moves are putting in place right now. Only the same file counts:
@@ -3661,8 +3668,7 @@ impl Shared {
             }
             return;
         };
-        if self.pending_moves.lock().is_empty() || self.move_worker.swap(true, Ordering::SeqCst)
-        {
+        if self.pending_moves.lock().is_empty() || self.move_worker.swap(true, Ordering::SeqCst) {
             return;
         }
         let sh = self.clone();
@@ -3825,7 +3831,8 @@ impl Shared {
                 telemetry.record_event(EventKind::TrackerError, Some(seed), &text);
             }
             if has_pieces && stats.finished {
-                let just_done = seed.kind == Kind::Intake && previous_finished == Some(false);                let mut queued = false;
+                let just_done = seed.kind == Kind::Intake && previous_finished == Some(false);
+                let mut queued = false;
                 if seed.finished_unix.is_none() {
                     seed.finished_unix = Some(unix_now());
                     changed = true;
@@ -4302,11 +4309,14 @@ fn parse_tracker_url(url: &str) -> Option<url::Url> {
         .filter(|u| matches!(u.scheme(), "http" | "https" | "udp") && u.has_host())
 }
 
-fn validate_proxy(proxy: &str) -> anyhow::Result<()> {
+/// Checks that a SOCKS5 proxy URL has a valid scheme, host, and non-zero port.
+pub fn validate_proxy(proxy: &str) -> anyhow::Result<()> {
     let url = url::Url::parse(proxy).ok();
     ensure!(
         url.as_ref().is_some_and(|u| {
-            matches!(u.scheme(), "socks5" | "socks5h") && u.has_host() && u.port().is_some()
+            matches!(u.scheme(), "socks5" | "socks5h")
+                && u.has_host()
+                && u.port().is_some_and(|p| p > 0)
         }),
         "The proxy must look like socks5://host:port or socks5h://host:port"
     );
@@ -4421,7 +4431,9 @@ async fn fetch_local_torrent(link: &str) -> anyhow::Result<LocalFetch> {
                 .get(reqwest::header::LOCATION)
                 .and_then(|v| v.to_str().ok())
                 .context("the server redirected without saying where")?;
-            let next = url.join(location).context("the server redirected to a bad address")?;
+            let next = url
+                .join(location)
+                .context("the server redirected to a bad address")?;
             if is_loopback_url(next.as_str()) {
                 url = next;
                 continue;
@@ -4520,7 +4532,9 @@ fn move_files(
                 }
             }
             remove_empty_dirs(to, files, multi_file);
-            return Err(e.context(format!("Could not move \"{name}\". Its files stay where they were")));
+            return Err(e.context(format!(
+                "Could not move \"{name}\". Its files stay where they were"
+            )));
         }
         moved.push(rel.as_path());
         progress.done = progress.done.saturating_add(*len).min(total);
@@ -4554,7 +4568,8 @@ impl MoveProgress<'_> {
 
 fn move_file(src: &Path, dst: &Path, progress: &mut MoveProgress) -> anyhow::Result<()> {
     if let Some(dir) = dst.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("Could not create {}", dir.display()))?;
+        std::fs::create_dir_all(dir)
+            .with_context(|| format!("Could not create {}", dir.display()))?;
     }
     ensure!(
         std::fs::symlink_metadata(dst).is_err(),
@@ -4564,8 +4579,9 @@ fn move_file(src: &Path, dst: &Path, progress: &mut MoveProgress) -> anyhow::Res
     match std::fs::rename(src, dst) {
         Ok(()) => return Ok(()),
         // 17: ERROR_NOT_SAME_DEVICE (Windows), 18: EXDEV.
-        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices
-            || matches!(e.raw_os_error(), Some(17 | 18)) => {}
+        Err(e)
+            if e.kind() == std::io::ErrorKind::CrossesDevices
+                || matches!(e.raw_os_error(), Some(17 | 18)) => {}
         Err(e) => {
             return Err(e).with_context(|| format!("Could not move {}", src.display()));
         }
@@ -4595,14 +4611,14 @@ fn move_file(src: &Path, dst: &Path, progress: &mut MoveProgress) -> anyhow::Res
     };
     if let Err(e) = copy() {
         let _ = std::fs::remove_file(dst);
-        return Err(e).with_context(|| {
-            format!("Could not copy {} to {}", src.display(), dst.display())
-        });
+        return Err(e)
+            .with_context(|| format!("Could not copy {} to {}", src.display(), dst.display()));
     }
     if let Err(e) = std::fs::remove_file(src) {
         // The original is still whole: the copy goes.
         let _ = std::fs::remove_file(dst);
-        return Err(e).with_context(|| format!("Could not delete {} after copying it", src.display()));
+        return Err(e)
+            .with_context(|| format!("Could not delete {} after copying it", src.display()));
     }
     Ok(())
 }
@@ -4968,7 +4984,10 @@ mod tests {
         assert_eq!(skipped, 2);
         assert_eq!(
             kept,
-            ["http://tracker.example/announce", "https://t.example/a?passkey=1"]
+            [
+                "http://tracker.example/announce",
+                "https://t.example/a?passkey=1"
+            ]
         );
 
         let (link, skipped) = filter_magnet_trackers(
