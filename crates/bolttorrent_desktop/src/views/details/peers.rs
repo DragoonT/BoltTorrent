@@ -1,0 +1,357 @@
+//! The Peers tab (`Peers` of Details.tsx): the full peer table rqbit shows (address, client,
+//! TCP/uTP, state, what it has, traffic both ways), sortable, live peers or all of them, a ban
+//! per row and "Add peers…".
+
+use std::cmp::Ordering;
+
+use gpui_kit::{
+    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    prelude::FluentBuilder as _, px,
+};
+
+use crate::{
+    api::{Kind, PeerDetail, StateName, Torrent},
+    format::{bytes, percent, speed},
+    i18n::L,
+    theme::{self, Palette, glyph},
+};
+
+use super::{
+    DetailsView, l2,
+    ui::{self, Variant, button, icon, icon_button},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeerSort {
+    Addr,
+    Client,
+    Progress,
+    Down,
+    Up,
+    Got,
+    Sent,
+}
+
+/// Column widths; the table is wider than the drawer and scrolls sideways, as in React.
+const W_ADDR: f32 = 168.;
+const W_CLIENT: f32 = 112.;
+const W_HAS: f32 = 36.;
+const W_SPEED: f32 = 72.;
+const W_TOTAL: f32 = 66.;
+const W_ACT: f32 = 34.;
+const PAD: f32 = 6.;
+
+fn state_word(s: &str) -> String {
+    match s {
+        "live" => L("connected", "на связи"),
+        "connecting" => L("connecting", "подключается"),
+        "queued" => L("queued", "ждёт"),
+        "dead" => L("dropped", "отвалился"),
+        "not_needed" => L("not needed", "не нужен"),
+        other => other,
+    }
+    .to_owned()
+}
+
+/// The peers in the table's order: the chosen column, biggest first for numbers.
+pub fn sorted(rows: &[PeerDetail], key: PeerSort, all: bool) -> Vec<PeerDetail> {
+    let mut v: Vec<PeerDetail> = rows
+        .iter()
+        .filter(|p| all || p.state == "live")
+        .cloned()
+        .collect();
+    let num = |p: &PeerDetail| -> f64 {
+        match key {
+            PeerSort::Progress => -(p.progress.map(|x| x as f64).unwrap_or(-1.)),
+            PeerSort::Down => -(p.down_bps as f64),
+            PeerSort::Up => -(p.up_bps as f64),
+            PeerSort::Got => -(p.downloaded_bytes as f64),
+            PeerSort::Sent => -(p.uploaded_bytes as f64),
+            PeerSort::Addr | PeerSort::Client => 0.,
+        }
+    };
+    v.sort_by(|a, b| match key {
+        PeerSort::Addr => a.addr.to_lowercase().cmp(&b.addr.to_lowercase()),
+        PeerSort::Client => a
+            .client
+            .as_deref()
+            .unwrap_or("")
+            .to_lowercase()
+            .cmp(&b.client.as_deref().unwrap_or("").to_lowercase()),
+        _ => num(a).partial_cmp(&num(b)).unwrap_or(Ordering::Equal),
+    });
+    v
+}
+
+fn cell(w: f32, right: bool) -> Div {
+    div()
+        .w(px(w))
+        .flex_shrink_0()
+        .px(px(PAD))
+        .flex()
+        .flex_col()
+        .when(right, |s| s.items_end())
+        .whitespace_nowrap()
+}
+
+fn sub(text: String, p: &Palette) -> Div {
+    div()
+        .mt(px(1.))
+        .text_size(px(12.))
+        .text_color(p.text_3)
+        .child(text)
+}
+
+impl DetailsView {
+    pub(super) fn render_peers(
+        &mut self,
+        t: &Torrent,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let body = div().pt(px(14.)).px(px(16.)).pb(px(20.)).flex().flex_col();
+        let Some(rows) = self.peers.clone() else {
+            return body
+                .child(ui::note(L("Loading peers…", "Загружаем пиров…"), p))
+                .into_any_element();
+        };
+        let live = rows.iter().filter(|x| x.state == "live").count();
+        let known = rows.len();
+        let all = self.peers_all;
+        let h = t.info_hash.clone();
+        let head = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .mb(px(10.))
+            .text_size(px(12.))
+            .child(div().text_color(p.text_3).child(l2(
+                format!("{live} connected, {known} known"),
+                format!("на связи {live}, всего известно {known}"),
+            )))
+            .child(div().flex_1())
+            .child(
+                div()
+                    .id("dt-peers-all")
+                    .text_color(p.k)
+                    .underline()
+                    .cursor_pointer()
+                    .child(if all {
+                        L("Show connected only", "Только на связи")
+                    } else {
+                        L("Show all", "Показать всех")
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.peers_all = !this.peers_all;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                button(
+                    "dt-add-peers",
+                    Variant::Ghost,
+                    true,
+                    Some(glyph::PEOPLE),
+                    L("Add peers…", "Добавить пиров…"),
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.model
+                        .update(cx, |m, cx| m.ask_add_peers(Some(h), cx));
+                })),
+            );
+        let shown = sorted(&rows, self.peer_sort, all);
+        if shown.is_empty() {
+            let text = if matches!(t.state, StateName::Seeding | StateName::Downloading) {
+                L(
+                    "No one has connected yet. The tracker is sharing our address — peers will come on their own.",
+                    "Пока никто не подключился. Трекер раздаёт наш адрес — пиры придут сами.",
+                )
+            } else {
+                L("The torrent isn't running.", "Раздача не запущена.")
+            };
+            return body
+                .child(head)
+                .child(ui::note(text, p))
+                .into_any_element();
+        }
+
+        let intake = t.kind == Kind::Intake;
+        let sort = self.peer_sort;
+        let th = |key: PeerSort, label: &str, w: f32, right: bool, cx: &mut Context<Self>| {
+            let on = sort == key;
+            cell(w, right).child(
+                div()
+                    .id(SharedString::from(format!("dt-th-{key:?}")))
+                    .cursor_pointer()
+                    .text_color(if on { p.text } else { p.text_3 })
+                    .child(label.to_owned())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.peer_sort = key;
+                        cx.notify();
+                    })),
+            )
+        };
+        let speed_key = if intake { PeerSort::Down } else { PeerSort::Up };
+        let total_key = if intake { PeerSort::Got } else { PeerSort::Sent };
+        let header = div()
+            .flex()
+            .py(px(6.))
+            .border_b_1()
+            .border_color(p.line)
+            .text_size(px(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(th(PeerSort::Addr, L("Address", "Адрес"), W_ADDR, false, cx))
+            .child(th(PeerSort::Client, L("Client", "Клиент"), W_CLIENT, false, cx))
+            .child(th(PeerSort::Progress, L("Has", "Есть"), W_HAS, true, cx))
+            .child(th(speed_key, L("Speed ↓ ↑", "Скорость ↓ ↑"), W_SPEED, true, cx))
+            .child(th(total_key, L("Total ↓ ↑", "Всего ↓ ↑"), W_TOTAL, true, cx))
+            .child(cell(W_ACT, true));
+
+        let mut table = div()
+            .w(px(W_ADDR + W_CLIENT + W_HAS + W_SPEED + W_TOTAL + W_ACT))
+            .flex()
+            .flex_col()
+            .text_size(px(12.))
+            .line_height(px(17.))
+            .child(header);
+        for (i, x) in shown.into_iter().enumerate() {
+            table = table.child(self.peer_row(i, x, p, cx));
+        }
+        body.child(head)
+            .child(
+                div()
+                    .id("dt-peers-wrap")
+                    .mx(px(-16.))
+                    .px(px(16.))
+                    .overflow_x_scroll()
+                    .child(table),
+            )
+            .into_any_element()
+    }
+
+    fn peer_row(&self, i: usize, x: PeerDetail, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let live = x.state == "live";
+        let dash = |v: u64, f: fn(u64) -> String| if v > 0 { f(v) } else { "—".to_owned() };
+        let kind = x.conn_kind.as_deref().map(str::to_uppercase).unwrap_or_default();
+        let st = if live { String::new() } else { state_word(&x.state) };
+        let addr = x.addr.clone();
+        let mut first = div().flex().items_center();
+        if x.encrypted {
+            first = first.child(
+                div()
+                    .id(SharedString::from(format!("dt-enc-{i}")))
+                    .mr(px(4.))
+                    .text_color(p.green)
+                    .child(icon(glyph::LOCK, 11.))
+                    .tooltip(ui::tip(L("Encrypted connection", "Зашифрованное соединение"))),
+            );
+        }
+        first = first.child(
+            div()
+                .font_family(theme::font_mono())
+                .text_size(px(12.))
+                .child(x.addr.clone()),
+        );
+        let client = match &x.client {
+            Some(c) => div()
+                .id(SharedString::from(format!("dt-client-{i}")))
+                .truncate()
+                .child(c.clone())
+                .tooltip(ui::tip(c.clone()))
+                .into_any_element(),
+            None => div().text_color(p.text_3).child("—").into_any_element(),
+        };
+        div()
+            .id(SharedString::from(format!("dt-peer-{i}")))
+            .flex()
+            .py(px(5.))
+            .border_b_1()
+            .border_color(p.line)
+            .text_color(if live { p.text } else { p.text_3 })
+            .child(
+                cell(W_ADDR, false)
+                    .child(first)
+                    .child(sub(format!("{kind} {st}").trim().to_owned(), p)),
+            )
+            .child(cell(W_CLIENT, false).overflow_hidden().child(client))
+            .child(cell(W_HAS, true).child(match x.progress {
+                Some(v) => percent(v as f64),
+                None => "—".to_owned(),
+            }))
+            .child(
+                cell(W_SPEED, true)
+                    .child(format!("↓ {}", dash(x.down_bps, speed)))
+                    .child(sub(format!("↑ {}", dash(x.up_bps, speed)), p)),
+            )
+            .child(
+                cell(W_TOTAL, true)
+                    .child(format!("↓ {}", dash(x.downloaded_bytes, bytes)))
+                    .child(sub(format!("↑ {}", dash(x.uploaded_bytes, bytes)), p)),
+            )
+            .child(
+                cell(W_ACT, true).child(
+                    icon_button(
+                        SharedString::from(format!("dt-ban-{i}")),
+                        glyph::CANCEL,
+                        false,
+                        &l2(format!("Ban {addr}"), format!("Заблокировать {addr}")),
+                        p,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let a = addr.clone();
+                        let ok = l2(
+                            format!("Banned {a}. Unban it in Settings → Privacy."),
+                            format!(
+                                "{a} заблокирован. Снять блокировку — в настройках, «Приватность»."
+                            ),
+                        );
+                        this.fire_then_toast(
+                            L("Couldn't ban the peer", "Не удалось заблокировать пира"),
+                            move |b| b.ban_peer(&a),
+                            ok,
+                            cx,
+                        );
+                    })),
+                ),
+            )
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peer(addr: &str, state: &str, up: u64) -> PeerDetail {
+        PeerDetail {
+            addr: addr.into(),
+            client: None,
+            conn_kind: Some("tcp".into()),
+            state: state.into(),
+            progress: None,
+            downloaded_bytes: 0,
+            uploaded_bytes: 0,
+            down_bps: 0,
+            up_bps: up,
+            encrypted: false,
+        }
+    }
+
+    #[test]
+    fn the_fastest_come_first_and_dead_ones_hide() {
+        let rows = vec![
+            peer("1.1.1.1:1", "live", 10),
+            peer("2.2.2.2:2", "live", 30),
+            peer("3.3.3.3:3", "dead", 99),
+        ];
+        let v = sorted(&rows, PeerSort::Up, false);
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].addr, "2.2.2.2:2");
+        assert_eq!(sorted(&rows, PeerSort::Up, true)[0].addr, "3.3.3.3:3");
+        assert_eq!(sorted(&rows, PeerSort::Addr, true)[0].addr, "1.1.1.1:1");
+    }
+}
