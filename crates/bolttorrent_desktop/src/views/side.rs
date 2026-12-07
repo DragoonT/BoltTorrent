@@ -648,7 +648,7 @@ impl SideView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_3()
+                    .gap(px(10.))
                     .child(
                         card(L("When done", "После завершения"), Some(when_aside), p)
                             .child(after_seg)
@@ -825,7 +825,7 @@ impl SideView {
                     .relative()
                     .flex_1()
                     .min_w_0()
-                    .min_h(px(108.))
+                    .min_h(px(78.))
                     .rounded(px(8.))
                     .flex()
                     .flex_col()

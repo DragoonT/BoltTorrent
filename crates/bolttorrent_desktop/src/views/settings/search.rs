@@ -4,9 +4,8 @@
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Div, Entity, Focusable as _, FontWeight,
-    InteractiveElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
-    prelude::FluentBuilder as _, px,
+    InteractiveElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use super::{IdxRow, Load, SettingsView, is_http_url, tr, ui};
@@ -30,30 +29,36 @@ impl SettingsView {
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().indexers();
             m.act(
-                L("Couldn't read the indexers", "Не удалось прочитать индексаторы"),
+                L(
+                    "Couldn't read the indexers",
+                    "Не удалось прочитать индексаторы",
+                ),
                 call,
                 cx,
             )
         });
-        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-            let got = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if this.load_gen != gen_ {
-                    return;
-                }
-                // Without the saved list an empty editor could overwrite it: offer a retry.
-                match got {
-                    Some(list) => {
-                        this.idx_subs.clear();
-                        let rows = list.iter().map(|x| this.idx_row(x, window, cx)).collect();
-                        this.idx_saved = list;
-                        this.idx = Some(Load::Ready(rows));
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let got = task.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if this.load_gen != gen_ {
+                        return;
                     }
-                    None => this.idx = Some(Load::Failed),
-                }
-                cx.notify();
-            });
-        })
+                    // Without the saved list an empty editor could overwrite it: offer a retry.
+                    match got {
+                        Some(list) => {
+                            this.idx_subs.clear();
+                            let rows = list.iter().map(|x| this.idx_row(x, window, cx)).collect();
+                            this.idx_saved = list;
+                            this.idx = Some(Load::Ready(rows));
+                        }
+                        None => this.idx = Some(Load::Failed),
+                    }
+                    cx.notify();
+                });
+            },
+        )
         .detach();
     }
 
@@ -141,9 +146,19 @@ impl SettingsView {
         for (i, x) in list.iter().enumerate() {
             let n = x.name.trim().to_lowercase();
             if n.is_empty() {
-                errors.insert((i, false), L("Name it, for example Jackett.", "Дайте название, например Jackett.").to_owned());
+                errors.insert(
+                    (i, false),
+                    L(
+                        "Name it, for example Jackett.",
+                        "Дайте название, например Jackett.",
+                    )
+                    .to_owned(),
+                );
             } else if names.contains(&n) {
-                errors.insert((i, false), L("Another indexer has this name.", "Такое название уже есть.").to_owned());
+                errors.insert(
+                    (i, false),
+                    L("Another indexer has this name.", "Такое название уже есть.").to_owned(),
+                );
             }
             names.insert(n);
             if errors.contains_key(&(i, false)) && first.is_none() {
@@ -189,43 +204,66 @@ impl SettingsView {
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().set_indexers(send);
             m.act(
-                L("Couldn't save the indexers", "Не удалось сохранить индексаторы"),
+                L(
+                    "Couldn't save the indexers",
+                    "Не удалось сохранить индексаторы",
+                ),
                 call,
                 cx,
             )
         });
-        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-            let ok = task.await.is_some();
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.idx_busy = false;
-                if ok {
-                    // The trimmed values go back in the boxes.
-                    if let Some(Load::Ready(rows)) = &this.idx {
-                        for (r, x) in rows.iter().zip(&next) {
-                            r.name.update(cx, |s, cx| s.set_value(x.name.clone(), window, cx));
-                            r.url.update(cx, |s, cx| s.set_value(x.url.clone(), window, cx));
-                            r.key.update(cx, |s, cx| s.set_value(x.api_key.clone(), window, cx));
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let ok = task.await.is_some();
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.idx_busy = false;
+                    if ok {
+                        // The trimmed values go back in the boxes.
+                        if let Some(Load::Ready(rows)) = &this.idx {
+                            for (r, x) in rows.iter().zip(&next) {
+                                r.name
+                                    .update(cx, |s, cx| s.set_value(x.name.clone(), window, cx));
+                                r.url
+                                    .update(cx, |s, cx| s.set_value(x.url.clone(), window, cx));
+                                r.key
+                                    .update(cx, |s, cx| s.set_value(x.api_key.clone(), window, cx));
+                            }
                         }
+                        this.idx_saved = next;
+                        this.model.update(cx, |m, cx| {
+                            m.toast(
+                                L("Indexers saved", "Индексаторы сохранены"),
+                                ToastTone::Ok,
+                                None,
+                                None,
+                                cx,
+                            )
+                        });
                     }
-                    this.idx_saved = next;
-                    this.model.update(cx, |m, cx| {
-                        m.toast(L("Indexers saved", "Индексаторы сохранены"), ToastTone::Ok, None, None, cx)
-                    });
-                }
-                cx.notify();
-            });
-        })
+                    cx.notify();
+                });
+            },
+        )
         .detach();
     }
 
-    pub(super) fn indexers(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn indexers(
+        &mut self,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let rows_len = match &self.idx {
             Some(Load::Ready(rows)) => rows.len(),
             Some(Load::Failed) => {
                 return div().flex().flex_col().child(
                     ui::empty(
                         glyph::WARNING,
-                        L("Couldn't read the indexers.", "Не удалось прочитать индексаторы."),
+                        L(
+                            "Couldn't read the indexers.",
+                            "Не удалось прочитать индексаторы.",
+                        ),
                         p,
                     )
                     .child(
@@ -317,17 +355,46 @@ impl SettingsView {
     }
 
     /// `.idx`: one indexer's card.
-    fn idx_card(&mut self, i: usize, x: &Indexer, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn idx_card(
+        &mut self,
+        i: usize,
+        x: &Indexer,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let Some(Load::Ready(rows)) = &self.idx else {
             return div();
         };
-        let (name_s, url_s, key_s) = (rows[i].name.clone(), rows[i].url.clone(), rows[i].key.clone());
+        let (name_s, url_s, key_s) = (
+            rows[i].name.clone(),
+            rows[i].url.clone(),
+            rows[i].key.clone(),
+        );
         let shown = self.idx_reveal.contains(&i);
         let name_err = self.idx_errors.get(&(i, false)).cloned();
         let url_err = self.idx_errors.get(&(i, true)).cloned();
-        let focused = |s: &Entity<InputState>, cx: &Context<Self>| s.read(cx).focus_handle(cx).is_focused(window);
-        let name_box = ui::input_box(&name_s, focused(&name_s, cx), name_err.is_some(), false, None, 32., p);
-        let url_box = ui::input_box(&url_s, focused(&url_s, cx), url_err.is_some(), true, None, 32., p);
+        let focused = |s: &Entity<InputState>, cx: &Context<Self>| {
+            s.read(cx).focus_handle(cx).is_focused(window)
+        };
+        let name_box = ui::input_box(
+            &name_s,
+            focused(&name_s, cx),
+            name_err.is_some(),
+            false,
+            None,
+            32.,
+            p,
+        );
+        let url_box = ui::input_box(
+            &url_s,
+            focused(&url_s, cx),
+            url_err.is_some(),
+            true,
+            None,
+            32.,
+            p,
+        );
         let key_box = ui::input_box(&key_s, focused(&key_s, cx), false, true, None, 32., p);
         let remove_label = if x.name.is_empty() {
             L("Remove this indexer", "Удалить этот индексатор").to_owned()
@@ -351,7 +418,11 @@ impl SettingsView {
                 .child(control)
                 .when_some(err, |this, e| this.child(field_err(e, p).mt(px(0.))))
         };
-        let show_label = if shown { L("Hide", "Скрыть") } else { L("Show", "Показать") };
+        let show_label = if shown {
+            L("Hide", "Скрыть")
+        } else {
+            L("Show", "Показать")
+        };
         let show_tip = if shown {
             L("Hide the API key", "Скрыть API-ключ")
         } else {
@@ -385,7 +456,10 @@ impl SettingsView {
                                 div()
                                     .text_size(px(13.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(L("Search in this indexer", "Искать в этом индексаторе")),
+                                    .child(L(
+                                        "Search in this indexer",
+                                        "Искать в этом индексаторе",
+                                    )),
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(Load::Ready(rows)) = &mut this.idx
@@ -398,55 +472,65 @@ impl SettingsView {
                     )
                     .child(div().flex_1())
                     .child(
-                        ui::icon_btn(SharedString::from(format!("set-idx-del-{i}")), glyph::DELETE, remove_label, p)
-                            .on_click(cx.listener(move |this, _, _, cx| this.idx_remove(i, cx))),
+                        ui::icon_btn(
+                            SharedString::from(format!("set-idx-del-{i}")),
+                            glyph::DELETE,
+                            remove_label,
+                            p,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.idx_remove(i, cx))),
                     ),
             )
             .child(
                 div()
                     .flex()
                     .gap(px(12.))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .w(px(170.))
-                            .child(field(L("Name", "Название"), div().flex().child(name_box), name_err)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(field(L("Torznab address", "Адрес Torznab"), div().flex().child(url_box), url_err)),
-                    ),
+                    .child(div().flex_shrink_0().w(px(170.)).child(field(
+                        L("Name", "Название"),
+                        div().flex().child(name_box),
+                        name_err,
+                    )))
+                    .child(div().flex_1().min_w_0().child(field(
+                        L("Torznab address", "Адрес Torznab"),
+                        div().flex().child(url_box),
+                        url_err,
+                    ))),
             )
             .child(field(
                 L("API key", "API-ключ"),
-                div().flex().items_center().gap(px(8.)).child(key_box).child(
-                    btn(
-                        SharedString::from(format!("set-idx-show-{i}")),
-                        Btn::Ghost,
-                        Size::Sm,
-                        None,
-                        show_label,
-                        false,
-                        p,
-                    )
-                    .tooltip(crate::views::dialogs::tip(show_tip))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        let now = this.idx_reveal.contains(&i);
-                        if now {
-                            this.idx_reveal.retain(|k| *k != i);
-                        } else {
-                            this.idx_reveal.push(i);
-                        }
-                        if let Some(Load::Ready(rows)) = &this.idx
-                            && let Some(r) = rows.get(i)
-                        {
-                            r.key.update(cx, |s, cx| s.set_masked(now, window, cx));
-                        }
-                        cx.notify();
-                    })),
-                ),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(key_box)
+                    .child(
+                        btn(
+                            SharedString::from(format!("set-idx-show-{i}")),
+                            Btn::Ghost,
+                            Size::Sm,
+                            None,
+                            show_label,
+                            false,
+                            p,
+                        )
+                        .tooltip(crate::views::dialogs::tip(show_tip))
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                let now = this.idx_reveal.contains(&i);
+                                if now {
+                                    this.idx_reveal.retain(|k| *k != i);
+                                } else {
+                                    this.idx_reveal.push(i);
+                                }
+                                if let Some(Load::Ready(rows)) = &this.idx
+                                    && let Some(r) = rows.get(i)
+                                {
+                                    r.key.update(cx, |s, cx| s.set_masked(now, window, cx));
+                                }
+                                cx.notify();
+                            },
+                        )),
+                    ),
                 None,
             ))
     }

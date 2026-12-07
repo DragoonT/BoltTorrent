@@ -4,8 +4,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use super::{Key, SettingsView, tr, ui};
@@ -173,9 +172,15 @@ pub(super) fn keys(p: &Palette) -> Div {
         ("↑ ↓, Enter", L("select, details", "выбор, подробнее")),
         (
             "Shift+↑ ↓, Ctrl+A",
-            L("select several, select all", "выбрать несколько, выбрать все"),
+            L(
+                "select several, select all",
+                "выбрать несколько, выбрать все",
+            ),
         ),
-        (L("Space, Del", "Пробел, Del"), L("pause, remove", "пауза, убрать")),
+        (
+            L("Space, Del", "Пробел, Del"),
+            L("pause, remove", "пауза, убрать"),
+        ),
         ("Alt+↑ ↓", L("queue order", "порядок очереди")),
         ("Ctrl+F, Esc", L("search, close", "поиск, закрыть")),
         ("Ctrl+L", L("app log", "журнал программы")),

@@ -8,8 +8,8 @@ use gpui_kit::Focusable as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{
     AnyElement, AsyncApp, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, div, px,
+    ParentElement as _, PathPromptOptions, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, px,
 };
 
 use crate::{
@@ -164,7 +164,11 @@ impl DetailsView {
             .pb(px(20.))
             .flex()
             .flex_col()
-            .child(ui::h4(L("Name and category", "Название и категория"), 4., p))
+            .child(ui::h4(
+                L("Name and category", "Название и категория"),
+                4.,
+                p,
+            ))
             .child(field(
                 L("Name in the list", "Название в списке"),
                 boxed(&name_s, cx),
@@ -181,7 +185,13 @@ impl DetailsView {
             .read(cx)
             .snap
             .as_deref()
-            .map(|s| s.settings.categories.iter().map(|c| c.name.clone()).collect())
+            .map(|s| {
+                s.settings
+                    .categories
+                    .iter()
+                    .map(|c| c.name.clone())
+                    .collect()
+            })
             .unwrap_or_default();
         if !self.category.is_empty() && !cats.contains(&self.category) {
             cats.push(self.category.clone());
@@ -190,15 +200,14 @@ impl DetailsView {
         let mut choices = vec![(L("No category", "Без категории").to_owned(), cur.is_empty())];
         choices.extend(cats.iter().map(|c| (c.clone(), *c == cur)));
         let cats_rc = Rc::new(cats);
-        let pick: OnPick =
-            Rc::new(move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
-                this.category = if i == 0 {
-                    String::new()
-                } else {
-                    cats_rc.get(i - 1).cloned().unwrap_or_default()
-                };
-                cx.notify();
-            });
+        let pick: OnPick = Rc::new(move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
+            this.category = if i == 0 {
+                String::new()
+            } else {
+                cats_rc.get(i - 1).cloned().unwrap_or_default()
+            };
+            cx.notify();
+        });
         let label = if cur.is_empty() {
             L("No category", "Без категории").to_owned()
         } else {
@@ -207,13 +216,27 @@ impl DetailsView {
         // Half of the 428 px row, less half the gap.
         let half = (428. - 12.) / 2.;
         let select = self.select_with_popup(
-            "to-cat", &label, false, false, half, Popup::Category, choices, pick, window, p, cx,
+            "to-cat",
+            &label,
+            false,
+            false,
+            half,
+            Popup::Category,
+            choices,
+            pick,
+            window,
+            p,
+            cx,
         );
         body = body.child(
             div()
                 .flex()
                 .gap(px(12.))
-                .child(div().w(px(half)).child(field(L("Category", "Категория"), select, None, p)))
+                .child(
+                    div()
+                        .w(px(half))
+                        .child(field(L("Category", "Категория"), select, None, p)),
+                )
                 .child(div().flex_1().min_w_0().child(field(
                     L("Tags", "Метки"),
                     boxed(&tags_s, cx),
@@ -225,38 +248,50 @@ impl DetailsView {
             let h = t.info_hash.clone();
             let (name, cat, tags) = (name.trim().to_owned(), self.category.clone(), tag_v.clone());
             body = body.child(apply_line(
-                button("to-save", Variant::Primary, true, None, L("Save", "Сохранить"), false, p)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let (h, name, cat, tags) =
-                            (h.clone(), name.clone(), cat.clone(), tags.clone());
-                        this.fire(
-                            L(
-                                "Couldn't save the name and category",
-                                "Не удалось сохранить название и категорию",
-                            ),
-                            move |b| {
-                                b.set_torrent_meta(
-                                    &h,
-                                    (!name.is_empty()).then_some(name),
-                                    (!cat.is_empty()).then_some(cat),
-                                    tags,
-                                )
-                            },
-                            cx,
-                        );
-                    })),
+                button(
+                    "to-save",
+                    Variant::Primary,
+                    true,
+                    None,
+                    L("Save", "Сохранить"),
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let (h, name, cat, tags) = (h.clone(), name.clone(), cat.clone(), tags.clone());
+                    this.fire(
+                        L(
+                            "Couldn't save the name and category",
+                            "Не удалось сохранить название и категорию",
+                        ),
+                        move |b| {
+                            b.set_torrent_meta(
+                                &h,
+                                (!name.is_empty()).then_some(name),
+                                (!cat.is_empty()).then_some(cat),
+                                tags,
+                            )
+                        },
+                        cx,
+                    );
+                })),
             ));
         }
 
-        body = body.child(ui::h4(L("Limits for this torrent", "Пределы этой раздачи"), 18., p));
-        let mut limits = div().flex().gap(px(12.)).child(
-            div().flex_1().min_w_0().child(field(
+        body = body.child(ui::h4(
+            L("Limits for this torrent", "Пределы этой раздачи"),
+            18.,
+            p,
+        ));
+        let mut limits = div()
+            .flex()
+            .gap(px(12.))
+            .child(div().flex_1().min_w_0().child(field(
                 L("Upload", "Отдача"),
                 boxed(&up_s, cx),
                 Some(kib_hint),
                 p,
-            )),
-        );
+            )));
         if intake {
             limits = limits.child(div().flex_1().min_w_0().child(field(
                 L("Download", "Приём"),
@@ -310,18 +345,26 @@ impl DetailsView {
             if seed != t.seed_time_limit_mins {
                 let (h, ratio) = (t.info_hash.clone(), t.ratio_limit);
                 inline = inline.child(
-                    button("to-seed", Variant::Primary, true, None, L("Apply", "Применить"), false, p)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let h = h.clone();
-                            this.fire(
-                                L(
-                                    "Couldn't set the seeding time",
-                                    "Не удалось задать время раздачи",
-                                ),
-                                move |b| b.set_seed_limits(&h, ratio, seed),
-                                cx,
-                            );
-                        })),
+                    button(
+                        "to-seed",
+                        Variant::Primary,
+                        true,
+                        None,
+                        L("Apply", "Применить"),
+                        false,
+                        p,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let h = h.clone();
+                        this.fire(
+                            L(
+                                "Couldn't set the seeding time",
+                                "Не удалось задать время раздачи",
+                            ),
+                            move |b| b.set_seed_limits(&h, ratio, seed),
+                            cx,
+                        );
+                    })),
                 );
             }
             body = body.child(field(
@@ -471,7 +514,11 @@ impl DetailsView {
             });
             let task = model.update(cx, |m, cx| {
                 let call = m.backend().move_storage(&hash, to.clone());
-                m.act(L("Couldn't move the files", "Не удалось перенести файлы"), call, cx)
+                m.act(
+                    L("Couldn't move the files", "Не удалось перенести файлы"),
+                    call,
+                    cx,
+                )
             });
             let ok = task.await.is_some();
             let _ = this.update(cx, |this, cx| {

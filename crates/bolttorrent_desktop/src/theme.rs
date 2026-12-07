@@ -351,7 +351,6 @@ pub mod glyph {
     pub const RESTORE: char = '\u{E923}';
     pub const CODE: char = '\u{E943}';
     pub const INFO: char = '\u{E946}';
-    pub const SHIELD: char = '\u{EA18}';
     pub const ERROR: char = '\u{EA39}';
     pub const PHOTO: char = '\u{EB9F}';
     pub const MUSIC: char = '\u{EC4F}';
@@ -368,7 +367,6 @@ pub mod glyph {
     pub const STATS: char = '\u{E9D9}';
     pub const OPEN: char = '\u{E8A7}';
     pub const CREATE: char = '\u{E8F4}';
-    pub const SELECT_ALL: char = '\u{E8B3}';
 }
 
 /// A Segoe Fluent glyph as an element (`.fi` of app.css).

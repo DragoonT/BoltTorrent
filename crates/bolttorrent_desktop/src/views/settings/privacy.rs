@@ -2,8 +2,9 @@
 //! where finished downloads move, categories).
 
 use gpui_kit::{
-    AnyElement, AsyncWindowContext, Context, Div, IntoElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, AsyncWindowContext, Context, Div, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::{Key, SettingsView, fmt_num, same_path, tr, ui};
@@ -30,10 +31,20 @@ impl SettingsView {
             )
             .to_owned()
         } else if n > 0 {
-            let word = plural(n, ["range", "ranges"], ["диапазон", "диапазона", "диапазонов"]);
+            let word = plural(
+                n,
+                ["range", "ranges"],
+                ["диапазон", "диапазона", "диапазонов"],
+            );
             tr(
-                format!("{} {word} loaded. BoltTorrent doesn't connect to peers in them.", fmt_num(n)),
-                format!("Загружено: {} {word}. BoltTorrent не соединяется с пирами из них.", fmt_num(n)),
+                format!(
+                    "{} {word} loaded. BoltTorrent doesn't connect to peers in them.",
+                    fmt_num(n)
+                ),
+                format!(
+                    "Загружено: {} {word}. BoltTorrent не соединяется с пирами из них.",
+                    fmt_num(n)
+                ),
             )
         } else {
             L(
@@ -54,7 +65,10 @@ impl SettingsView {
         .on_click(cx.listener(|this, _, _, cx| {
             this.pick_path(false, cx, |this, f, cx| {
                 this.save_engine(
-                    L("Couldn't change the blocklist", "Не удалось сменить чёрный список"),
+                    L(
+                        "Couldn't change the blocklist",
+                        "Не удалось сменить чёрный список",
+                    ),
                     cx,
                     |o| o.blocklist = Some(f),
                 )
@@ -66,7 +80,10 @@ impl SettingsView {
             L("List of IP ranges", "Список диапазонов IP"),
             list_hint.into(),
             s.blocklist.clone(),
-            L("https://… or C:\\Lists\\blocklist.p2p", "https://… или C:\\Lists\\blocklist.p2p"),
+            L(
+                "https://… or C:\\Lists\\blocklist.p2p",
+                "https://… или C:\\Lists\\blocklist.p2p",
+            ),
             Some(file_btn),
             p,
             window,
@@ -101,14 +118,16 @@ impl SettingsView {
                                 false,
                                 p,
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let ip = ip_c.clone();
-                                let what = tr(
-                                    format!("Couldn't unban {ip}"),
-                                    format!("Не удалось разблокировать {ip}"),
-                                );
-                                this.call(&what, cx, move |b| b.unban_peer(&ip));
-                            })),
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    let ip = ip_c.clone();
+                                    let what = tr(
+                                        format!("Couldn't unban {ip}"),
+                                        format!("Не удалось разблокировать {ip}"),
+                                    );
+                                    this.call(&what, cx, move |b| b.unban_peer(&ip));
+                                },
+                            )),
                         ),
                 );
             }
@@ -139,7 +158,11 @@ impl SettingsView {
             .child(blocklist)
             .child(ui::sub(L("Banned peers", "Заблокированные пиры"), false, p))
             .child(banned)
-            .child(ui::sub(L("Proxy · Intake only", "Прокси · только Приёмная"), false, p))
+            .child(ui::sub(
+                L("Proxy · Intake only", "Прокси · только Приёмная"),
+                false,
+                p,
+            ))
             .child(proxy)
     }
 
@@ -162,28 +185,36 @@ impl SettingsView {
             "Couldn't change where finished downloads go",
             "Не удалось сменить папку готовых загрузок",
         );
-        let mut acts = div().flex_shrink_0().flex().items_center().gap(px(6.)).child(
-            btn(
-                "set-move-pick",
-                Btn::Ghost,
-                Size::Sm,
-                Some(glyph::FOLDER),
-                L("Choose…", "Выбрать…"),
-                false,
-                p,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.pick_path(true, cx, move |this, f, cx| {
-                    this.save_engine(move_what, cx, |o| o.move_completed_to = Some(f))
-                });
-            })),
-        );
+        let mut acts = div()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                btn(
+                    "set-move-pick",
+                    Btn::Ghost,
+                    Size::Sm,
+                    Some(glyph::FOLDER),
+                    L("Choose…", "Выбрать…"),
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pick_path(true, cx, move |this, f, cx| {
+                        this.save_engine(move_what, cx, |o| o.move_completed_to = Some(f))
+                    });
+                })),
+            );
         if s.move_completed_to.is_some() {
             acts = acts.child(
                 ui::icon_btn(
                     "set-move-off",
                     glyph::CANCEL,
-                    L("Don't move finished downloads", "Не переносить готовые загрузки"),
+                    L(
+                        "Don't move finished downloads",
+                        "Не переносить готовые загрузки",
+                    ),
                     p,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -204,7 +235,10 @@ impl SettingsView {
             .child(
                 ui::row(p)
                     .child(ui::label(
-                        L("Move finished downloads to", "Переносить готовые загрузки в"),
+                        L(
+                            "Move finished downloads to",
+                            "Переносить готовые загрузки в",
+                        ),
                         Some((move_line.into(), p.text_3)),
                         p,
                     ))
@@ -221,28 +255,39 @@ impl SettingsView {
         let mut list = ui::list(true, p).when(!app.watch_enabled, |this| this.opacity(0.6));
         if dirs.is_empty() {
             list = list.child(ui::none(
-                L("No folders yet. Add one below.", "Папок пока нет. Добавьте ниже."),
+                L(
+                    "No folders yet. Add one below.",
+                    "Папок пока нет. Добавьте ниже.",
+                ),
                 p,
             ));
         }
         let last = dirs.len().saturating_sub(1);
         for (i, d) in dirs.iter().enumerate() {
-            let label = tr(format!("Stop watching {d}"), format!("Перестать следить за {d}"));
+            let label = tr(
+                format!("Stop watching {d}"),
+                format!("Перестать следить за {d}"),
+            );
             list = list.child(
                 ui::item(i == last, p)
                     .child(crate::theme::icon(glyph::FOLDER, 14., p.text_3))
                     .child(ui::item_text(d.clone(), None, false, p))
                     .child(
-                        ui::icon_btn(SharedString::from(format!("set-watch-del-{i}")), glyph::DELETE, label, p)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.edit_app(cx, |a| {
-                                    let mut dirs = watched(a);
-                                    if i < dirs.len() {
-                                        dirs.remove(i);
-                                    }
-                                    set_watched(a, dirs);
-                                })
-                            })),
+                        ui::icon_btn(
+                            SharedString::from(format!("set-watch-del-{i}")),
+                            glyph::DELETE,
+                            label,
+                            p,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.edit_app(cx, |a| {
+                                let mut dirs = watched(a);
+                                if i < dirs.len() {
+                                    dirs.remove(i);
+                                }
+                                set_watched(a, dirs);
+                            })
+                        })),
                     ),
             );
         }
@@ -326,7 +371,10 @@ impl SettingsView {
                     ui::icon_btn(
                         SharedString::from(format!("set-cat-dir-{i}")),
                         glyph::FOLDER,
-                        tr(format!("Choose a folder for {name}"), format!("Выбрать папку для «{name}»")),
+                        tr(
+                            format!("Choose a folder for {name}"),
+                            format!("Выбрать папку для «{name}»"),
+                        ),
                         p,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -363,7 +411,10 @@ impl SettingsView {
                 ui::icon_btn(
                     SharedString::from(format!("set-cat-del-{i}")),
                     glyph::DELETE,
-                    tr(format!("Remove category {name}"), format!("Удалить категорию «{name}»")),
+                    tr(
+                        format!("Remove category {name}"),
+                        format!("Удалить категорию «{name}»"),
+                    ),
                     p,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -445,8 +496,13 @@ impl SettingsView {
             );
         }
         add = add.child(
-            ui::tint_btn("set-cat-add", Some(glyph::ADD), L("Add category", "Добавить категорию"), p)
-                .on_click(cx.listener(|this, _, window, cx| this.add_category(window, cx))),
+            ui::tint_btn(
+                "set-cat-add",
+                Some(glyph::ADD),
+                L("Add category", "Добавить категорию"),
+                p,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.add_category(window, cx))),
         );
 
         ui::group(p)
@@ -468,7 +524,10 @@ impl SettingsView {
         let mut next = s.categories.clone();
         edit(&mut next);
         self.call(
-            L("Couldn't save the categories", "Не удалось сохранить категории"),
+            L(
+                "Couldn't save the categories",
+                "Не удалось сохранить категории",
+            ),
             cx,
             move |b| b.set_categories(next),
         );
@@ -480,12 +539,19 @@ impl SettingsView {
         let n = self.text_of(Key::CatName, cx).trim().to_owned();
         if n.is_empty() {
             self.cat_error = Some(
-                L("Type a name for the new category.", "Введите название новой категории.").to_owned(),
+                L(
+                    "Type a name for the new category.",
+                    "Введите название новой категории.",
+                )
+                .to_owned(),
             );
             cx.notify();
             return;
         }
-        if s.categories.iter().any(|c| c.name.to_lowercase() == n.to_lowercase()) {
+        if s.categories
+            .iter()
+            .any(|c| c.name.to_lowercase() == n.to_lowercase())
+        {
             self.cat_error = Some(tr(
                 format!("There is already a category “{n}”."),
                 format!("Категория «{n}» уже есть."),
@@ -502,23 +568,29 @@ impl SettingsView {
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().set_categories(next);
             m.act(
-                L("Couldn't save the categories", "Не удалось сохранить категории"),
+                L(
+                    "Couldn't save the categories",
+                    "Не удалось сохранить категории",
+                ),
                 call,
                 cx,
             )
         });
-        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-            if task.await.is_none() {
-                return;
-            }
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.cat_folder = None;
-                if let Some(f) = this.fields.get(&Key::CatName) {
-                    f.state.update(cx, |s, cx| s.set_value("", window, cx));
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                if task.await.is_none() {
+                    return;
                 }
-                cx.notify();
-            });
-        })
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.cat_folder = None;
+                    if let Some(f) = this.fields.get(&Key::CatName) {
+                        f.state.update(cx, |s, cx| s.set_value("", window, cx));
+                    }
+                    cx.notify();
+                });
+            },
+        )
         .detach();
         cx.notify();
     }

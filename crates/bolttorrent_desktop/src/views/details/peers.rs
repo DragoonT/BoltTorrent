@@ -5,9 +5,9 @@
 use std::cmp::Ordering;
 
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
+    px,
 };
 
 use crate::{
@@ -159,8 +159,7 @@ impl DetailsView {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let h = h.clone();
-                    this.model
-                        .update(cx, |m, cx| m.ask_add_peers(Some(h), cx));
+                    this.model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx));
                 })),
             );
         let shown = sorted(&rows, self.peer_sort, all);
@@ -173,10 +172,7 @@ impl DetailsView {
             } else {
                 L("The torrent isn't running.", "Раздача не запущена.")
             };
-            return body
-                .child(head)
-                .child(ui::note(text, p))
-                .into_any_element();
+            return body.child(head).child(ui::note(text, p)).into_any_element();
         }
 
         let intake = t.kind == Kind::Intake;
@@ -196,7 +192,11 @@ impl DetailsView {
             )
         };
         let speed_key = if intake { PeerSort::Down } else { PeerSort::Up };
-        let total_key = if intake { PeerSort::Got } else { PeerSort::Sent };
+        let total_key = if intake {
+            PeerSort::Got
+        } else {
+            PeerSort::Sent
+        };
         let header = div()
             .flex()
             .py(px(6.))
@@ -205,10 +205,28 @@ impl DetailsView {
             .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .child(th(PeerSort::Addr, L("Address", "Адрес"), W_ADDR, false, cx))
-            .child(th(PeerSort::Client, L("Client", "Клиент"), W_CLIENT, false, cx))
+            .child(th(
+                PeerSort::Client,
+                L("Client", "Клиент"),
+                W_CLIENT,
+                false,
+                cx,
+            ))
             .child(th(PeerSort::Progress, L("Has", "Есть"), W_HAS, true, cx))
-            .child(th(speed_key, L("Speed ↓ ↑", "Скорость ↓ ↑"), W_SPEED, true, cx))
-            .child(th(total_key, L("Total ↓ ↑", "Всего ↓ ↑"), W_TOTAL, true, cx))
+            .child(th(
+                speed_key,
+                L("Speed ↓ ↑", "Скорость ↓ ↑"),
+                W_SPEED,
+                true,
+                cx,
+            ))
+            .child(th(
+                total_key,
+                L("Total ↓ ↑", "Всего ↓ ↑"),
+                W_TOTAL,
+                true,
+                cx,
+            ))
             .child(cell(W_ACT, true));
 
         let mut table = div()
@@ -236,8 +254,16 @@ impl DetailsView {
     fn peer_row(&self, i: usize, x: PeerDetail, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let live = x.state == "live";
         let dash = |v: u64, f: fn(u64) -> String| if v > 0 { f(v) } else { "—".to_owned() };
-        let kind = x.conn_kind.as_deref().map(str::to_uppercase).unwrap_or_default();
-        let st = if live { String::new() } else { state_word(&x.state) };
+        let kind = x
+            .conn_kind
+            .as_deref()
+            .map(str::to_uppercase)
+            .unwrap_or_default();
+        let st = if live {
+            String::new()
+        } else {
+            state_word(&x.state)
+        };
         let addr = x.addr.clone();
         let mut first = div().flex().items_center();
         if x.encrypted {
@@ -247,7 +273,10 @@ impl DetailsView {
                     .mr(px(4.))
                     .text_color(p.green)
                     .child(icon(glyph::LOCK, 11.))
-                    .tooltip(ui::tip(L("Encrypted connection", "Зашифрованное соединение"))),
+                    .tooltip(ui::tip(L(
+                        "Encrypted connection",
+                        "Зашифрованное соединение",
+                    ))),
             );
         }
         first = first.child(

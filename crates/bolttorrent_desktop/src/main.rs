@@ -1,9 +1,6 @@
 //! bolttorrent-gpui: BoltTorrent's window on GPUI + GPUI Kit, the port of the React window in `ui/`
 //! (plan: docs/internal/gpui-port.md). At the switch it becomes bolttorrent.exe.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-// The foundation of the port: the engine API, the model and the helpers are complete, the views
-// that use most of them come next. Remove this once the views are ported.
-#![allow(dead_code)]
 
 mod api;
 mod app;

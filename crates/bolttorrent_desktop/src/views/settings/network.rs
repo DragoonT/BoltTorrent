@@ -56,23 +56,48 @@ impl SettingsView {
     }
 
     /// The encryption list of one tab.
-    fn enc_select(&mut self, kind: Kind, now: Encryption, p: &Palette, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let id = if kind == Kind::Air { "set-enc-air" } else { "set-enc-intake" };
+    fn enc_select(
+        &mut self,
+        kind: Kind,
+        now: Encryption,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let id = if kind == Kind::Air {
+            "set-enc-air"
+        } else {
+            "set-enc-intake"
+        };
         let choices: Vec<String> = ENC.iter().map(|e| enc_label(*e).to_owned()).collect();
         let chosen = ENC.iter().position(|e| *e == now).unwrap_or(0);
         let pick: OnPick<Self> = Rc::new(move |this: &mut Self, i, _, cx| {
-            let Some(mode) = ENC.get(i).copied() else { return };
+            let Some(mode) = ENC.get(i).copied() else {
+                return;
+            };
             if mode == now {
                 return;
             }
             this.call(
-                L("Couldn't change encryption", "Не удалось сменить шифрование"),
+                L(
+                    "Couldn't change encryption",
+                    "Не удалось сменить шифрование",
+                ),
                 cx,
                 move |b| b.set_encryption(kind, mode),
             );
         });
         let open = self.menus.open == Some(id);
-        select(id, &choices, chosen, 30., p, cx, |this: &mut Self| &mut this.menus, pick, open)
+        select(
+            id,
+            &choices,
+            chosen,
+            30.,
+            p,
+            cx,
+            |this: &mut Self| &mut this.menus,
+            pick,
+            open,
+        )
     }
 
     pub(super) fn network(
@@ -108,13 +133,19 @@ impl SettingsView {
         );
         let config = app.config_path.clone();
         let (dht, utp) = (s.dht, s.utp);
-        let air_toggle = |id: &'static str, on: bool, title: &str, text: &str, next: NetworkSettings, what: &'static str, cx: &mut Context<Self>, p: &Palette| {
+        let air_toggle = |id: &'static str,
+                          on: bool,
+                          title: &str,
+                          text: &str,
+                          next: NetworkSettings,
+                          what: &'static str,
+                          cx: &mut Context<Self>,
+                          p: &Palette| {
             ui::toggle_row(
-                ui::check_label(id, on, title.to_owned(), Some(text.to_owned().into()), p).on_click(
-                    cx.listener(move |this, _, _, cx| {
+                ui::check_label(id, on, title.to_owned(), Some(text.to_owned().into()), p)
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.call(what, cx, move |b| b.set_network(Kind::Air, next));
-                    }),
-                ),
+                    })),
                 p,
             )
         };
@@ -126,8 +157,16 @@ impl SettingsView {
                 "Finds peers without a tracker. Private trackers don't use it. Air's session restarts.",
                 "Находит пиров без трекера. Закрытые трекеры его не используют. Сессия Эфира перезапустится.",
             ),
-            NetworkSettings { dht: !dht, utp, lsd: false, upnp: false },
-            L("Couldn't switch DHT on or off", "Не удалось переключить DHT"),
+            NetworkSettings {
+                dht: !dht,
+                utp,
+                lsd: false,
+                upnp: false,
+            },
+            L(
+                "Couldn't switch DHT on or off",
+                "Не удалось переключить DHT",
+            ),
             cx,
             p,
         );
@@ -139,8 +178,16 @@ impl SettingsView {
                 "Peer connections over UDP in addition to TCP. Air's session restarts.",
                 "Соединения с пирами по UDP в дополнение к TCP. Сессия Эфира перезапустится.",
             ),
-            NetworkSettings { dht, utp: !utp, lsd: false, upnp: false },
-            L("Couldn't switch uTP on or off", "Не удалось переключить uTP"),
+            NetworkSettings {
+                dht,
+                utp: !utp,
+                lsd: false,
+                upnp: false,
+            },
+            L(
+                "Couldn't switch uTP on or off",
+                "Не удалось переключить uTP",
+            ),
             cx,
             p,
         );
@@ -148,8 +195,12 @@ impl SettingsView {
 
         let port_line = match s.air_port {
             Some(n) => tr(
-                format!("{n}, kept across restarts. A VPN that forwards a port to you must forward this one (or set listen_port in config.toml)."),
-                format!("{n}, не меняется при перезапуске. VPN с пробросом порта должен пробрасывать именно его (или задайте listen_port в config.toml)."),
+                format!(
+                    "{n}, kept across restarts. A VPN that forwards a port to you must forward this one (or set listen_port in config.toml)."
+                ),
+                format!(
+                    "{n}, не меняется при перезапуске. VPN с пробросом порта должен пробрасывать именно его (или задайте listen_port в config.toml)."
+                ),
             ),
             None => L(
                 "Chosen when Air starts, then kept.",
@@ -157,8 +208,21 @@ impl SettingsView {
             )
             .to_owned(),
         };
-        let port_ph = s.air_port.map(|n| n.to_string()).unwrap_or_else(|| "51413".into());
-        let (port_box, _) = self.input(Key::AirPort, None, &port_ph, false, Some(96.), 32., p, window, cx);
+        let port_ph = s
+            .air_port
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "51413".into());
+        let (port_box, _) = self.input(
+            Key::AirPort,
+            None,
+            &port_ph,
+            false,
+            Some(96.),
+            32.,
+            p,
+            window,
+            cx,
+        );
         let port_text = self.text_of(Key::AirPort, cx);
         let port_empty = port_text.trim().is_empty();
         let intake_port = s.intake_port;
@@ -186,7 +250,11 @@ impl SettingsView {
             .unwrap_or(0);
         let reach_bad = up && reach.incoming == 0 && up_for > 600;
         let reach_text = if !up {
-            L("Air isn't running: the adapter is not there.", "Эфир не работает: адаптера нет.").to_owned()
+            L(
+                "Air isn't running: the adapter is not there.",
+                "Эфир не работает: адаптера нет.",
+            )
+            .to_owned()
         } else if up_for <= 600 {
             L(
                 "Checking: Air started less than 10 minutes ago.",
@@ -195,8 +263,14 @@ impl SettingsView {
             .to_owned()
         } else if reach.incoming > 0 {
             tr(
-                format!("Yes: {} incoming connections since Air started.", reach.incoming),
-                format!("Да: {} входящих подключений с запуска Эфира.", reach.incoming),
+                format!(
+                    "Yes: {} incoming connections since Air started.",
+                    reach.incoming
+                ),
+                format!(
+                    "Да: {} входящих подключений с запуска Эфира.",
+                    reach.incoming
+                ),
             )
         } else if reach.private_address {
             L(
@@ -215,14 +289,25 @@ impl SettingsView {
         // ---- Intake
         let session = match &snap.intake_link {
             IntakeLink::Up { listen_port } => {
-                let port_en = listen_port.map(|n| format!(", port {n}")).unwrap_or_default();
-                let port_ru = listen_port.map(|n| format!(", порт {n}")).unwrap_or_default();
+                let port_en = listen_port
+                    .map(|n| format!(", port {n}"))
+                    .unwrap_or_default();
+                let port_ru = listen_port
+                    .map(|n| format!(", порт {n}"))
+                    .unwrap_or_default();
                 tr(
-                    format!("Running{port_en}. Not the VPN: downloads keep going when the adapter is gone."),
-                    format!("Работает{port_ru}. Не через VPN: без адаптера загрузки не останавливаются."),
+                    format!(
+                        "Running{port_en}. Not the VPN: downloads keep going when the adapter is gone."
+                    ),
+                    format!(
+                        "Работает{port_ru}. Не через VPN: без адаптера загрузки не останавливаются."
+                    ),
                 )
             }
-            IntakeLink::Error { reason } => tr(format!("Stopped: {reason}"), format!("Остановлена: {reason}")),
+            IntakeLink::Error { reason } => tr(
+                format!("Stopped: {reason}"),
+                format!("Остановлена: {reason}"),
+            ),
             IntakeLink::Starting { .. } => L("Starting…", "Запускается…").to_owned(),
         } + L(
             " The port is intake_listen_port in config.toml.",
@@ -242,16 +327,30 @@ impl SettingsView {
                 format!("Приёмная выходит только через {name}."),
             ),
             (None, Some(d)) if d.vpn => tr(
-                format!("Windows sends traffic through {}, a VPN, so Intake goes through it too. Pick your Wi-Fi or Ethernet to keep downloads off the VPN.", d.name),
-                format!("Windows отправляет трафик через {} — это VPN, значит, и Приёмная идёт через него. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.", d.name),
+                format!(
+                    "Windows sends traffic through {}, a VPN, so Intake goes through it too. Pick your Wi-Fi or Ethernet to keep downloads off the VPN.",
+                    d.name
+                ),
+                format!(
+                    "Windows отправляет трафик через {} — это VPN, значит, и Приёмная идёт через него. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.",
+                    d.name
+                ),
             ),
             (None, Some(d)) => tr(
                 format!("Windows sends Intake through {}.", d.name),
                 format!("Windows отправляет Приёмную через {}.", d.name),
             ),
-            (None, None) => L("Intake follows Windows routing.", "Приёмная идёт так, как решит Windows.").to_owned(),
+            (None, None) => L(
+                "Intake follows Windows routing.",
+                "Приёмная идёт так, как решит Windows.",
+            )
+            .to_owned(),
         };
-        let adapter_color: Hsla = if on_vpn || chosen_vpn { p.amber } else { p.text_3 };
+        let adapter_color: Hsla = if on_vpn || chosen_vpn {
+            p.amber
+        } else {
+            p.text_3
+        };
 
         // The list of adapters: Windows' choice first, then each one but Air's own; one without
         // an address can't be picked.
@@ -288,7 +387,10 @@ impl SettingsView {
             }
             let next = next.clone();
             this.call(
-                L("Couldn't change Intake's adapter", "Не удалось сменить адаптер Приёмной"),
+                L(
+                    "Couldn't change Intake's adapter",
+                    "Не удалось сменить адаптер Приёмной",
+                ),
                 cx,
                 move |b| b.set_intake_adapter(next),
             );
@@ -321,7 +423,10 @@ impl SettingsView {
                     "More peers, and magnet links work without a tracker.",
                     "Больше пиров, magnet-ссылки работают без трекера.",
                 ),
-                NetworkSettings { dht: !net.dht, ..net },
+                NetworkSettings {
+                    dht: !net.dht,
+                    ..net
+                },
             ),
             (
                 "set-in-upnp",
@@ -331,17 +436,26 @@ impl SettingsView {
                     "Asks your router to open the port, so more peers can connect to you.",
                     "Просит роутер открыть порт, чтобы к вам подключалось больше пиров.",
                 ),
-                NetworkSettings { upnp: !net.upnp, ..net },
+                NetworkSettings {
+                    upnp: !net.upnp,
+                    ..net
+                },
             ),
             (
                 "set-in-lsd",
                 s.intake_lsd,
-                L("Peers on your home network (LSD)", "Пиры в домашней сети (LSD)"),
+                L(
+                    "Peers on your home network (LSD)",
+                    "Пиры в домашней сети (LSD)",
+                ),
                 L(
                     "Finds computers on your local network that have the same torrent.",
                     "Находит компьютеры в вашей сети с той же раздачей.",
                 ),
-                NetworkSettings { lsd: !net.lsd, ..net },
+                NetworkSettings {
+                    lsd: !net.lsd,
+                    ..net
+                },
             ),
             (
                 "set-in-utp",
@@ -351,7 +465,10 @@ impl SettingsView {
                     "Peer connections over UDP in addition to TCP.",
                     "Соединения с пирами по UDP в дополнение к TCP.",
                 ),
-                NetworkSettings { utp: !net.utp, ..net },
+                NetworkSettings {
+                    utp: !net.utp,
+                    ..net
+                },
             ),
         ];
         let intake_enc = self.enc_select(Kind::Intake, s.intake_encryption, p, cx);
@@ -429,15 +546,17 @@ impl SettingsView {
             );
         for (id, on, title, text, next) in intake_switches {
             body = body.child(ui::toggle_row(
-                ui::check_label(id, on, title.to_owned(), Some(text.to_owned().into()), p).on_click(
-                    cx.listener(move |this, _, _, cx| {
+                ui::check_label(id, on, title.to_owned(), Some(text.to_owned().into()), p)
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.call(
-                            L("Couldn't change the download network", "Не удалось изменить сеть загрузок"),
+                            L(
+                                "Couldn't change the download network",
+                                "Не удалось изменить сеть загрузок",
+                            ),
                             cx,
                             move |b| b.set_network(Kind::Intake, next),
                         );
-                    }),
-                ),
+                    })),
                 p,
             ));
         }
@@ -457,7 +576,13 @@ impl SettingsView {
     }
 
     /// "Set": fixes Air's port and empties the box, whatever the answer.
-    fn set_air_port(&mut self, text: String, intake: Option<u16>, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_air_port(
+        &mut self,
+        text: String,
+        intake: Option<u16>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let what = L("Couldn't change the port", "Не удалось сменить порт");
         let task = match text.trim().parse::<u16>() {
             Ok(n) if n > 0 => Some(self.model.update(cx, |m, cx| {

@@ -67,7 +67,11 @@ impl LiveBackend {
                 }
             }
         });
-        Arc::new(Self { services, rt, events })
+        Arc::new(Self {
+            services,
+            rt,
+            events,
+        })
     }
 
     fn call<T, F>(&self, f: impl FnOnce(Services) -> F + Send + 'static) -> Call<T>
@@ -99,7 +103,12 @@ impl Backend for LiveBackend {
     }
 
     fn window(&self, from_unix: u64, to_unix: u64) -> Call<Vec<WindowShare>> {
-        self.call(async move |s| Ok(s.window_shares(from_unix, to_unix).into_iter().map(Into::into).collect()))
+        self.call(async move |s| {
+            Ok(s.window_shares(from_unix, to_unix)
+                .into_iter()
+                .map(Into::into)
+                .collect())
+        })
     }
 
     fn engine_events(&self) -> Call<Vec<EngineEvent>> {
@@ -107,11 +116,16 @@ impl Backend for LiveBackend {
     }
 
     fn daily(&self) -> Call<Vec<DayTotal>> {
-        self.call(async move |s| Ok(s.daily().into_iter().map(|(date, d)| DayTotal {
-            date,
-            up: d.up,
-            down: d.down,
-        }).collect()))
+        self.call(async move |s| {
+            Ok(s.daily()
+                .into_iter()
+                .map(|(date, d)| DayTotal {
+                    date,
+                    up: d.up,
+                    down: d.down,
+                })
+                .collect())
+        })
     }
 
     fn files(&self, hash: &str) -> Call<Vec<FileRow>> {
@@ -128,18 +142,25 @@ impl Backend for LiveBackend {
     }
 
     fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview> {
-        self.call(async move |s| s.preview(source.into(), air_folder.map(PathBuf::from), kind.into()).await.map(Into::into))
+        self.call(async move |s| {
+            s.preview(source.into(), air_folder.map(PathBuf::from), kind.into())
+                .await
+                .map(Into::into)
+        })
     }
 
     fn add(&self, req: AddRequest) -> Call<String> {
-        self.call(async move |s| s.add(core::AddRequest {
-            source: req.source.into(),
-            kind: req.kind.into(),
-            folder: req.folder.into(),
-            only_files: req.only_files.map(indices),
-            start_paused: req.start_paused,
-            ratio_limit: req.ratio_limit,
-        }).await)
+        self.call(async move |s| {
+            s.add(core::AddRequest {
+                source: req.source.into(),
+                kind: req.kind.into(),
+                folder: req.folder.into(),
+                only_files: req.only_files.map(indices),
+                start_paused: req.start_paused,
+                ratio_limit: req.ratio_limit,
+            })
+            .await
+        })
     }
 
     fn set_paused(&self, hash: &str, paused: bool) -> Call<()> {
@@ -198,7 +219,10 @@ impl Backend for LiveBackend {
     }
 
     fn set_network(&self, kind: Kind, net: NetworkSettings) -> Call<()> {
-        self.call(async move |s| s.set_network(kind.into(), net.dht, net.utp, net.lsd, net.upnp).await)
+        self.call(async move |s| {
+            s.set_network(kind.into(), net.dht, net.utp, net.lsd, net.upnp)
+                .await
+        })
     }
 
     fn add_peers(&self, hash: &str, peers: Vec<String>) -> Call<u32> {
@@ -234,7 +258,9 @@ impl Backend for LiveBackend {
                 comment: req.comment,
                 output: req.output.into(),
                 seed: req.seed,
-            }).await.map(Into::into)
+            })
+            .await
+            .map(Into::into)
         })
     }
 
@@ -242,14 +268,12 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.create_progress()))
     }
 
-    fn stream_url(&self, hash: &str, file_index: u32) -> Call<String> {
-        let hash = hash.to_owned();
-        self.call(async move |s| s.stream_url(&hash, file_index as usize))
-    }
-
     fn open_in_player(&self, hash: &str, file_index: Option<u32>) -> Call<()> {
         let hash = hash.to_owned();
-        self.call(async move |s| s.open_in_player(&hash, file_index.map(|i| i as usize)).await)
+        self.call(async move |s| {
+            s.open_in_player(&hash, file_index.map(|i| i as usize))
+                .await
+        })
     }
 
     fn logs(&self) -> Call<Vec<LogLine>> {
@@ -281,14 +305,26 @@ impl Backend for LiveBackend {
         })
     }
 
-    fn set_torrent_limits(&self, hash: &str, up_kib: Option<u32>, down_kib: Option<u32>, peer_limit: Option<u32>) -> Call<()> {
+    fn set_torrent_limits(
+        &self,
+        hash: &str,
+        up_kib: Option<u32>,
+        down_kib: Option<u32>,
+        peer_limit: Option<u32>,
+    ) -> Call<()> {
         let hash = hash.to_owned();
-        self.call(async move |s| s.set_torrent_limits(&hash, up_kib, down_kib, peer_limit).await)
+        self.call(async move |s| {
+            s.set_torrent_limits(&hash, up_kib, down_kib, peer_limit)
+                .await
+        })
     }
 
     fn set_file_priority(&self, hash: &str, files: Vec<u32>, priority: Priority) -> Call<()> {
         let hash = hash.to_owned();
-        self.call(async move |s| s.set_file_priority(&hash, indices(files), priority.into()).await)
+        self.call(async move |s| {
+            s.set_file_priority(&hash, indices(files), priority.into())
+                .await
+        })
     }
 
     fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>> {
@@ -316,7 +352,12 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.move_storage(&hash, folder.into()).await)
     }
 
-    fn set_seed_limits(&self, hash: &str, ratio: Option<f32>, seed_time_mins: Option<u32>) -> Call<()> {
+    fn set_seed_limits(
+        &self,
+        hash: &str,
+        ratio: Option<f32>,
+        seed_time_mins: Option<u32>,
+    ) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_seed_limits(&hash, ratio, seed_time_mins).await)
     }
@@ -326,7 +367,13 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_forced(&hash, forced).await)
     }
 
-    fn set_torrent_meta(&self, hash: &str, name: Option<String>, category: Option<String>, tags: Vec<String>) -> Call<()> {
+    fn set_torrent_meta(
+        &self,
+        hash: &str,
+        name: Option<String>,
+        category: Option<String>,
+        tags: Vec<String>,
+    ) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_torrent_meta(&hash, name, category, tags).await)
     }
@@ -345,21 +392,36 @@ impl Backend for LiveBackend {
         fn text(s: Option<String>) -> Option<String> {
             s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
         }
-        self.call(async move |s| s.set_engine_options(core::EngineOptions {
-            peer_limit_global: o.peer_limit_global,
-            peer_limit_default: o.peer_limit_default,
-            max_active_seeds: o.max_active_seeds,
-            default_seed_time_mins: o.default_seed_time_mins,
-            move_completed_to: text(o.move_completed_to).map(PathBuf::from),
-            blocklist: text(o.blocklist),
-            intake_proxy: text(o.intake_proxy),
-        }).await)
+        self.call(async move |s| {
+            s.set_engine_options(core::EngineOptions {
+                peer_limit_global: o.peer_limit_global,
+                peer_limit_default: o.peer_limit_default,
+                max_active_seeds: o.max_active_seeds,
+                default_seed_time_mins: o.default_seed_time_mins,
+                move_completed_to: text(o.move_completed_to).map(PathBuf::from),
+                blocklist: text(o.blocklist),
+                intake_proxy: text(o.intake_proxy),
+            })
+            .await
+        })
     }
 
     fn set_categories(&self, categories: Vec<Category>) -> Call<()> {
-        self.call(async move |s| s.set_categories(categories.into_iter().map(|c| {
-            service::wire::CategoryDto { name: c.name, folder: c.folder }.into()
-        }).collect()).await)
+        self.call(async move |s| {
+            s.set_categories(
+                categories
+                    .into_iter()
+                    .map(|c| {
+                        service::wire::CategoryDto {
+                            name: c.name,
+                            folder: c.folder,
+                        }
+                        .into()
+                    })
+                    .collect(),
+            )
+            .await
+        })
     }
 
     fn ban_peer(&self, addr: &str) -> Call<()> {
@@ -416,7 +478,12 @@ impl Backend for LiveBackend {
     }
 
     fn rss_items(&self, feed_id: Option<String>) -> Call<Vec<RssItem>> {
-        self.call(async move |s| Ok(s.rss_items(feed_id.as_deref()).into_iter().map(Into::into).collect()))
+        self.call(async move |s| {
+            Ok(s.rss_items(feed_id.as_deref())
+                .into_iter()
+                .map(Into::into)
+                .collect())
+        })
     }
 
     fn rss_rules(&self) -> Call<Vec<RssRule>> {
@@ -453,20 +520,6 @@ impl Backend for LiveBackend {
     fn set_associations(&self, a: Associations) -> Call<()> {
         self.call(async move |s| s.set_associations(a.torrent, a.magnet).map(|_| ()))
     }
-
-    fn pause_all(&self) -> Call<()> {
-        self.call(async move |s| {
-            s.pause_all().await;
-            Ok(())
-        })
-    }
-
-    fn resume_all(&self) -> Call<()> {
-        self.call(async move |s| {
-            s.resume_all().await;
-            Ok(())
-        })
-    }
 }
 
 fn indices(files: Vec<u32>) -> Vec<usize> {
@@ -501,8 +554,12 @@ fn convert_snapshot(
     content: impl Fn(&core::TorrentRow) -> &'static str,
 ) -> Snapshot {
     let link = match &s.link {
-        core::Link::Starting { reason } => Link::Starting { reason: reason.clone() },
-        core::Link::Waiting { reason } => Link::Waiting { reason: reason.clone() },
+        core::Link::Starting { reason } => Link::Starting {
+            reason: reason.clone(),
+        },
+        core::Link::Waiting { reason } => Link::Waiting {
+            reason: reason.clone(),
+        },
         core::Link::Up { adapter, listen } => Link::Up {
             adapter: adapter.name.clone(),
             address: adapter.addresses(),
@@ -510,9 +567,15 @@ fn convert_snapshot(
         },
     };
     let intake_link = match &s.intake_link {
-        core::IntakeLink::Starting { reason } => IntakeLink::Starting { reason: reason.clone() },
-        core::IntakeLink::Error { reason } => IntakeLink::Error { reason: reason.clone() },
-        core::IntakeLink::Up { listen_port } => IntakeLink::Up { listen_port: *listen_port },
+        core::IntakeLink::Starting { reason } => IntakeLink::Starting {
+            reason: reason.clone(),
+        },
+        core::IntakeLink::Error { reason } => IntakeLink::Error {
+            reason: reason.clone(),
+        },
+        core::IntakeLink::Up { listen_port } => IntakeLink::Up {
+            listen_port: *listen_port,
+        },
     };
     let settings = &s.settings;
     Snapshot {
@@ -546,11 +609,21 @@ fn convert_snapshot(
             air_port: settings.air_port,
             intake_port: settings.intake_port,
             speed_mode: settings.speed_mode.into(),
-            move_completed_to: settings.move_completed_to.as_ref().map(|p| p.display().to_string()),
-            categories: settings.categories.iter().map(|c| {
-                let wire = service::wire::CategoryDto::from(c);
-                Category { name: wire.name, folder: wire.folder }
-            }).collect(),
+            move_completed_to: settings
+                .move_completed_to
+                .as_ref()
+                .map(|p| p.display().to_string()),
+            categories: settings
+                .categories
+                .iter()
+                .map(|c| {
+                    let wire = service::wire::CategoryDto::from(c);
+                    Category {
+                        name: wire.name,
+                        folder: wire.folder,
+                    }
+                })
+                .collect(),
             blocklist: settings.blocklist.clone(),
             blocklist_count: s.blocklist_count as u64,
             banned: settings.banned.clone(),
@@ -559,7 +632,12 @@ fn convert_snapshot(
             intake_encryption: settings.intake_encryption.into(),
             intake_adapter: settings.intake_adapter.clone(),
         },
-        sample: s.sample.map(|p| Sample { at_unix: p.at_unix, up: p.up, down: p.down, disk: p.disk }),
+        sample: s.sample.map(|p| Sample {
+            at_unix: p.at_unix,
+            up: p.up,
+            down: p.down,
+            disk: p.disk,
+        }),
         events_rev: s.events_rev,
     }
 }
@@ -614,16 +692,27 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         up_bps: t.up_speed_bps,
         down_bps: t.down_speed_bps,
         folder: t.folder.display().to_string(),
-        peers: t.peers.iter().map(|p| Peer { progress: p.progress, up_bps: p.up_bps }).collect(),
-        trackers: t.trackers.iter().map(|x| Tracker {
-            host: x.host.clone(),
-            seeders: x.seeders,
-            leechers: x.leechers,
-            last_ok_secs: x.last_ok_secs,
-            next_announce_secs: x.next_announce_secs,
-            error: x.error.clone(),
-            contacted: x.contacted,
-        }).collect(),
+        peers: t
+            .peers
+            .iter()
+            .map(|p| Peer {
+                progress: p.progress,
+                up_bps: p.up_bps,
+            })
+            .collect(),
+        trackers: t
+            .trackers
+            .iter()
+            .map(|x| Tracker {
+                host: x.host.clone(),
+                seeders: x.seeders,
+                leechers: x.leechers,
+                last_ok_secs: x.last_ok_secs,
+                next_announce_secs: x.next_announce_secs,
+                error: x.error.clone(),
+                contacted: x.contacted,
+            })
+            .collect(),
         pause_reason: t.pause_reason.map(Into::into),
         content: match content {
             "video" => ContentHint::Video,
@@ -832,11 +921,15 @@ impl From<core::Preview> for Preview {
             total_bytes: v.total_bytes,
             private: v.private,
             tracker_hosts: v.tracker_hosts,
-            files: v.files.into_iter().map(|f| PreviewFile {
-                index: f.index as u32,
-                path: f.path,
-                length: f.length,
-            }).collect(),
+            files: v
+                .files
+                .into_iter()
+                .map(|f| PreviewFile {
+                    index: f.index as u32,
+                    path: f.path,
+                    length: f.length,
+                })
+                .collect(),
             already: v.already.map(Into::into),
             air: v.air.map(|a| AirCheck {
                 folder: a.folder.display().to_string(),
@@ -882,7 +975,10 @@ impl From<core::SessionStats> for SessionStats {
             blocked_outgoing: v.blocked_outgoing,
             tcp: v.tcp.into(),
             utp: v.utp.into(),
-            dht: v.dht.map(|d| DhtStats { nodes: d.nodes, outstanding_requests: d.outstanding_requests }),
+            dht: v.dht.map(|d| DhtStats {
+                nodes: d.nodes,
+                outstanding_requests: d.outstanding_requests,
+            }),
         }
     }
 }
@@ -1047,7 +1143,14 @@ impl From<service::Found> for SearchResponse {
     fn from(v: service::Found) -> Self {
         Self {
             results: v.results.into_iter().map(Into::into).collect(),
-            errors: v.errors.into_iter().map(|e| IndexerError { indexer: e.indexer, error: e.error }).collect(),
+            errors: v
+                .errors
+                .into_iter()
+                .map(|e| IndexerError {
+                    indexer: e.indexer,
+                    error: e.error,
+                })
+                .collect(),
         }
     }
 }
@@ -1170,11 +1273,14 @@ mod tests {
         });
 
         let converted = convert_snapshot(&source, 2048, (true, false), |_| "video");
-        assert_eq!(converted.link, Link::Up {
-            adapter: "Loopback".into(),
-            address: "127.0.0.1".into(),
-            listen_port: Some(51413),
-        });
+        assert_eq!(
+            converted.link,
+            Link::Up {
+                adapter: "Loopback".into(),
+                address: "127.0.0.1".into(),
+                listen_port: Some(51413),
+            }
+        );
         assert!(converted.settings.dht && !converted.settings.utp);
         assert_eq!(converted.settings.quiet_upload_bps, 2048);
         assert_eq!(converted.settings.speed_mode, SpeedMode::Quiet);

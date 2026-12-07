@@ -8,9 +8,8 @@
 use std::{collections::BTreeSet, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use crate::{
@@ -171,7 +170,11 @@ impl DetailsView {
             .filter(|f| sel.contains(&f.index))
             .map(|f| f.length)
             .sum();
-        let n = count(sel.len() as u64, ["file", "files"], ["файл", "файла", "файлов"]);
+        let n = count(
+            sel.len() as u64,
+            ["file", "files"],
+            ["файл", "файла", "файлов"],
+        );
         let s = bytes(size);
         let empty = sel.is_empty();
         let h = t.info_hash.clone();
@@ -196,14 +199,16 @@ impl DetailsView {
                     move |b| b.set_files(&h, pick),
                     cx,
                 );
-                cx.spawn(async move |this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
-                    if task.await.is_some() {
-                        let _ = this.update(cx, |this, cx| {
-                            this.dirty = false;
-                            this.reload_files(cx);
-                        });
-                    }
-                })
+                cx.spawn(
+                    async move |this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                        if task.await.is_some() {
+                            let _ = this.update(cx, |this, cx| {
+                                this.dirty = false;
+                                this.reload_files(cx);
+                            });
+                        }
+                    },
+                )
                 .detach();
             }));
         }
@@ -218,15 +223,10 @@ impl DetailsView {
                 .border_t_1()
                 .border_color(p.line)
                 .text_size(px(13.))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_color(p.text_2)
-                        .child(l2(
-                            format!("{n} selected, {s}"),
-                            format!("Выбрано {n}, {s}"),
-                        )),
-                )
+                .child(div().flex_1().text_color(p.text_2).child(l2(
+                    format!("{n} selected, {s}"),
+                    format!("Выбрано {n}, {s}"),
+                )))
                 .child(
                     button(
                         "dt-discard",
@@ -239,9 +239,10 @@ impl DetailsView {
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.dirty = false;
-                        this.sel = this.files.as_ref().map(|r| {
-                            r.iter().filter(|f| f.included).map(|f| f.index).collect()
-                        });
+                        this.sel = this
+                            .files
+                            .as_ref()
+                            .map(|r| r.iter().filter(|f| f.included).map(|f| f.index).collect());
                         this.reload_files(cx);
                         cx.notify();
                     })),
@@ -308,9 +309,9 @@ impl DetailsView {
                 .cursor_pointer()
                 .child(check_box(all_on, some_on, p))
                 .child(name)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_ticks(indices.clone(), !all_on, cx)
-                }))
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.set_ticks(indices.clone(), !all_on, cx)),
+                )
                 .into_any_element()
         } else {
             name.flex_1().into_any_element()
@@ -474,24 +475,29 @@ impl DetailsView {
         let prio = (tc.editable && on).then_some(()).and(row).map(|r| {
             let hi = r.priority == Priority::High;
             let idx = f.index;
-            let pick: OnPick =
-                Rc::new(move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
-                    let Some(h) = this.hash.clone() else { return };
-                    let to = if i == 1 { Priority::High } else { Priority::Normal };
-                    let task = this.call(
-                        L("Couldn't change the priority", "Не удалось сменить приоритет"),
-                        move |b| b.set_file_priority(&h, vec![idx], to),
-                        cx,
-                    );
-                    cx.spawn(
-                        async move |this: gpui_kit::WeakEntity<Self>,
-                                    cx: &mut gpui_kit::AsyncApp| {
-                            task.await;
-                            let _ = this.update(cx, |this, cx| this.reload_files(cx));
-                        },
-                    )
-                    .detach();
-                });
+            let pick: OnPick = Rc::new(move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
+                let Some(h) = this.hash.clone() else { return };
+                let to = if i == 1 {
+                    Priority::High
+                } else {
+                    Priority::Normal
+                };
+                let task = this.call(
+                    L(
+                        "Couldn't change the priority",
+                        "Не удалось сменить приоритет",
+                    ),
+                    move |b| b.set_file_priority(&h, vec![idx], to),
+                    cx,
+                );
+                cx.spawn(
+                    async move |this: gpui_kit::WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
+                        task.await;
+                        let _ = this.update(cx, |this, cx| this.reload_files(cx));
+                    },
+                )
+                .detach();
+            });
             let width = match lang() {
                 Lang::En => 70.,
                 Lang::Ru => 86.,
@@ -533,15 +539,21 @@ impl DetailsView {
             let idx = f.index;
             let tip = l2(format!("Play “{name}”"), format!("Смотреть «{name}»"));
             act = act.child(
-                icon_button(SharedString::from(format!("ft-play-{idx}")), glyph::PLAY, true, &tip, p)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let h = h.clone();
-                        this.fire(
-                            L("Couldn't open the player", "Не удалось открыть плеер"),
-                            move |b| b.open_in_player(&h, Some(idx)),
-                            cx,
-                        );
-                    })),
+                icon_button(
+                    SharedString::from(format!("ft-play-{idx}")),
+                    glyph::PLAY,
+                    true,
+                    &tip,
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.fire(
+                        L("Couldn't open the player", "Не удалось открыть плеер"),
+                        move |b| b.open_in_player(&h, Some(idx)),
+                        cx,
+                    );
+                })),
             );
         }
         Some(act.into_any_element())

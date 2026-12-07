@@ -80,14 +80,19 @@ impl DetailsView {
             .text_size(px(13.))
             .line_height(px(18.6))
             .child(
-            div()
-                .flex()
-                .border_b_1()
-                .border_color(p.line)
-                .child(th(L("Tracker", "Трекер"), None, false, p))
-                .child(th(L("Swarm", "Рой"), Some(W_SWARM), false, p))
-                .child(th(L("Next announce", "Следующий раз"), Some(W_NEXT), true, p)),
-        );
+                div()
+                    .flex()
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(th(L("Tracker", "Трекер"), None, false, p))
+                    .child(th(L("Swarm", "Рой"), Some(W_SWARM), false, p))
+                    .child(th(
+                        L("Next announce", "Следующий раз"),
+                        Some(W_NEXT),
+                        true,
+                        p,
+                    )),
+            );
         for (i, x) in t.trackers.iter().enumerate() {
             let host_c = if x.error.is_some() {
                 p.red
@@ -106,32 +111,33 @@ impl DetailsView {
             if let Some(e) = &x.error {
                 subline = subline.tooltip(ui::tip(e.clone()));
             }
-            table = table.child(
-                div()
-                    .flex()
-                    .border_b_1()
-                    .border_color(p.line)
-                    .child(
-                        td(None, false)
-                            .child(div().truncate().text_color(host_c).child(x.host.clone()))
-                            .child(subline),
-                    )
-                    .child(td(Some(W_SWARM), false).whitespace_nowrap().child(
-                        match x.seeders {
-                            Some(s) => format!("{s} / {}", x.leechers.unwrap_or(0)),
-                            None => "—".to_owned(),
-                        },
-                    ))
-                    .child(td(Some(W_NEXT), true).whitespace_nowrap().child(
-                        match x.next_announce_secs {
-                            Some(s) => {
-                                let d = duration(s);
-                                l2(format!("in {d}"), format!("через {d}"))
-                            }
-                            None => "—".to_owned(),
-                        },
-                    )),
-            );
+            table =
+                table.child(
+                    div()
+                        .flex()
+                        .border_b_1()
+                        .border_color(p.line)
+                        .child(
+                            td(None, false)
+                                .child(div().truncate().text_color(host_c).child(x.host.clone()))
+                                .child(subline),
+                        )
+                        .child(td(Some(W_SWARM), false).whitespace_nowrap().child(
+                            match x.seeders {
+                                Some(s) => format!("{s} / {}", x.leechers.unwrap_or(0)),
+                                None => "—".to_owned(),
+                            },
+                        ))
+                        .child(td(Some(W_NEXT), true).whitespace_nowrap().child(
+                            match x.next_announce_secs {
+                                Some(s) => {
+                                    let d = duration(s);
+                                    l2(format!("in {d}"), format!("через {d}"))
+                                }
+                                None => "—".to_owned(),
+                            },
+                        )),
+                );
         }
         div()
             .pt(px(14.))
@@ -217,19 +223,27 @@ impl DetailsView {
                                     &l2(format!("Remove {url}"), format!("Убрать {url}")),
                                     p,
                                 )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let h = h.clone();
-                                    let task = this.call(
-                                        L("Couldn't remove the tracker", "Не удалось убрать трекер"),
-                                        move |b| b.remove_tracker(&h, index),
-                                        cx,
-                                    );
-                                    cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                                        task.await;
-                                        let _ = this.update(cx, |this, cx| this.load_trackers(cx));
-                                    })
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        let h = h.clone();
+                                        let task = this.call(
+                                            L(
+                                                "Couldn't remove the tracker",
+                                                "Не удалось убрать трекер",
+                                            ),
+                                            move |b| b.remove_tracker(&h, index),
+                                            cx,
+                                        );
+                                        cx.spawn(
+                                        async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                                            task.await;
+                                            let _ =
+                                                this.update(cx, |this, cx| this.load_trackers(cx));
+                                        },
+                                    )
                                     .detach();
-                                })),
+                                    },
+                                )),
                             ),
                     );
                 }
@@ -311,6 +325,9 @@ mod tests {
         x.last_ok_secs = Some(600);
         assert_eq!(tracker_sub(&x), "replied 10 min ago");
         x.error = Some("retracker.local · failed to lookup address".into());
-        assert_eq!(tracker_sub(&x), "retracker.local: the tracker's address was not found");
+        assert_eq!(
+            tracker_sub(&x),
+            "retracker.local: the tracker's address was not found"
+        );
     }
 }

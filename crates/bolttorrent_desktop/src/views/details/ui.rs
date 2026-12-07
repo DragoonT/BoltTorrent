@@ -6,9 +6,8 @@ use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, AnyView, App, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
-    StatefulInteractiveElement as _,
-    ParentElement as _, SharedString, Stateful, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -258,7 +257,10 @@ pub fn select_box(
     let (border, fg) = if open {
         (p.k, p.text)
     } else if hi {
-        (super::ui::mix_over(p.k, gpui_kit::transparent_black(), 0.4), p.k)
+        (
+            super::ui::mix_over(p.k, gpui_kit::transparent_black(), 0.4),
+            p.k,
+        )
     } else if small {
         (p.line_2, p.text_2)
     } else {
@@ -309,7 +311,12 @@ pub fn popup_card(id: impl Into<SharedString>, min_w: f32, p: &Palette) -> State
 }
 
 /// One choice of `popup_card`.
-pub fn popup_item(id: impl Into<SharedString>, label: &str, on: bool, p: &Palette) -> Stateful<Div> {
+pub fn popup_item(
+    id: impl Into<SharedString>,
+    label: &str,
+    on: bool,
+    p: &Palette,
+) -> Stateful<Div> {
     let hover = p.raise_2;
     div()
         .id(id.into())

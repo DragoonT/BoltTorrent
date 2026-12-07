@@ -2,12 +2,12 @@
 //! `.set-block`, `.set-check`, `.seg`, `.chip`, `.lim`, `.set-list` / `.set-item`,
 //! `.set-empty`, `.ibtn`, `.btn-tint`, `.keys`.
 
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    Div, Entity, FontWeight, Hsla, InteractiveElement as _, MouseButton,
-    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    Div, Entity, FontWeight, Hsla, InteractiveElement as _, MouseButton, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
     prelude::FluentBuilder as _, px,
 };
-use gpui_kit::component::input::{Input, InputState};
 
 use crate::{
     theme::{self, Palette, glyph},
@@ -60,7 +60,11 @@ pub fn small(text: impl Into<SharedString>, color: Hsla) -> Div {
 }
 
 /// `.set-row > div:first-child`: the title and, under it, a line.
-pub fn label(title_text: impl Into<SharedString>, line: Option<(SharedString, Hsla)>, p: &Palette) -> Div {
+pub fn label(
+    title_text: impl Into<SharedString>,
+    line: Option<(SharedString, Hsla)>,
+    p: &Palette,
+) -> Div {
     div()
         .flex_1()
         .min_w_0()
@@ -150,7 +154,12 @@ pub fn seg(p: &Palette) -> Div {
 }
 
 /// `.seg > button`; attach the click.
-pub fn seg_item(id: impl Into<SharedString>, text: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div> {
+pub fn seg_item(
+    id: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    on: bool,
+    p: &Palette,
+) -> Stateful<Div> {
     let on_bg = if p.dark { p.raise_3 } else { gpui_kit::white() };
     let hover = p.text;
     div()
@@ -169,15 +178,18 @@ pub fn seg_item(id: impl Into<SharedString>, text: impl Into<SharedString>, on: 
         .cursor_pointer()
         .map(|this| {
             if on {
-                this.bg(on_bg).text_color(p.text).shadow(vec![gpui_kit::BoxShadow {
-                    color: gpui_kit::black().opacity(if p.dark { 0.2 } else { 0.12 }),
-                    offset: gpui_kit::point(px(0.), px(1.)),
-                    blur_radius: px(2.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }])
+                this.bg(on_bg)
+                    .text_color(p.text)
+                    .shadow(vec![gpui_kit::BoxShadow {
+                        color: gpui_kit::black().opacity(if p.dark { 0.2 } else { 0.12 }),
+                        offset: gpui_kit::point(px(0.), px(1.)),
+                        blur_radius: px(2.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
             } else {
-                this.text_color(p.text_2).hover(move |s| s.text_color(hover))
+                this.text_color(p.text_2)
+                    .hover(move |s| s.text_color(hover))
             }
         })
         .child(text.into())
@@ -231,7 +243,12 @@ pub fn input_box(
 }
 
 /// `.ibtn`: a 30 px glyph button with its label as a tooltip; attach the click.
-pub fn icon_btn(id: impl Into<SharedString>, g: char, label: impl Into<SharedString>, p: &Palette) -> Stateful<Div> {
+pub fn icon_btn(
+    id: impl Into<SharedString>,
+    g: char,
+    label: impl Into<SharedString>,
+    p: &Palette,
+) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
     div()
         .id(id.into())
@@ -249,7 +266,12 @@ pub fn icon_btn(id: impl Into<SharedString>, g: char, label: impl Into<SharedStr
 }
 
 /// `.btn.btn-sm.btn-tint`: the tab colour, quietly; attach the click.
-pub fn tint_btn(id: impl Into<SharedString>, g: Option<char>, text: impl Into<SharedString>, p: &Palette) -> Stateful<Div> {
+pub fn tint_btn(
+    id: impl Into<SharedString>,
+    g: Option<char>,
+    text: impl Into<SharedString>,
+    p: &Palette,
+) -> Stateful<Div> {
     let (bg, fg, hover) = if p.dark {
         (p.k.opacity(0.15), p.k, p.k.opacity(0.24))
     } else {
@@ -282,7 +304,12 @@ pub fn tint_btn(id: impl Into<SharedString>, g: Option<char>, text: impl Into<Sh
 }
 
 /// `.chip` (`.sch-days .chip`: at least 42 px, centred); attach the click.
-pub fn chip(id: impl Into<SharedString>, text: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div> {
+pub fn chip(
+    id: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    on: bool,
+    p: &Palette,
+) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
     div()
         .id(id.into())
@@ -382,7 +409,12 @@ pub fn item(last: bool, p: &Palette) -> Div {
 }
 
 /// `.set-item-t`: the bold line (cut with an ellipsis) and an optional quiet one.
-pub fn item_text(b: impl Into<SharedString>, line: Option<SharedString>, mono: bool, p: &Palette) -> Div {
+pub fn item_text(
+    b: impl Into<SharedString>,
+    line: Option<SharedString>,
+    mono: bool,
+    p: &Palette,
+) -> Div {
     div()
         .flex_1()
         .min_w_0()
@@ -471,5 +503,11 @@ pub fn key_line(keys: impl Into<SharedString>, what: impl Into<SharedString>, p:
                 .text_color(p.text_2)
                 .child(keys.into()),
         )
-        .child(div().flex_1().min_w_0().text_color(p.text_3).child(what.into()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(p.text_3)
+                .child(what.into()),
+        )
 }

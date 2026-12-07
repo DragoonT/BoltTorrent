@@ -13,8 +13,8 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, Bounds, Context, ContentMask, DispatchPhase, Entity, FocusHandle, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    AnyElement, Bounds, ContentMask, Context, DispatchPhase, Entity, FocusHandle, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, fill, linear_color_stop,
     linear_gradient, point, prelude::FluentBuilder as _, px, size,
@@ -231,7 +231,10 @@ fn paint_scene(s: Scene, bounds: Bounds<Pixels>, window: &mut Window) {
         if b <= a {
             continue;
         }
-        let rect = Bounds::new(at(a, TOP - 8.), size(px((b - a).max(2.)), px(BASE - TOP + 8.)));
+        let rect = Bounds::new(
+            at(a, TOP - 8.),
+            size(px((b - a).max(2.)), px(BASE - TOP + 8.)),
+        );
         window.paint_quad(fill(rect, s.red.opacity(0.08)));
         window.with_content_mask(Some(ContentMask { bounds: rect }), |window| {
             hatch(window, rect, 6., 1.5, s.red.opacity(0.35), true);
@@ -301,8 +304,11 @@ fn paint_scene(s: Scene, bounds: Bounds<Pixels>, window: &mut Window) {
     {
         for (r, c) in [(7., s.k.opacity(0.25)), (3.5, s.k)] {
             window.paint_quad(
-                fill(Bounds::new(at(x - r, y - r), size(px(2. * r), px(2. * r))), c)
-                    .corner_radii(px(r)),
+                fill(
+                    Bounds::new(at(x - r, y - r), size(px(2. * r), px(2. * r))),
+                    c,
+                )
+                .corner_radii(px(r)),
             );
         }
     }
@@ -489,9 +495,7 @@ impl Render for HeroView {
             Vec::new()
         };
         // Only the latest loss is labelled: two labels side by side would run into each other.
-        let labelled = marks
-            .iter()
-            .position(|e| e.kind == EventKind::AdapterLost);
+        let labelled = marks.iter().position(|e| e.kind == EventKind::AdapterLost);
 
         let band = match (self.drag, m.brush) {
             (Some((x0, x1)), _) => Some((x0.min(x1), x0.max(x1))),
@@ -650,11 +654,16 @@ impl Render for HeroView {
             }))
             // `.hero`: a soft glow of the tab's colour in the top left over --bg-2.
             .child(
-                div().absolute().top_0().left_0().size_full().bg(linear_gradient(
-                    135.,
-                    linear_color_stop(p.k.opacity(0.06), 0.),
-                    linear_color_stop(p.k.opacity(0.), 0.6),
-                )),
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .bg(linear_gradient(
+                        135.,
+                        linear_color_stop(p.k.opacity(0.06), 0.),
+                        linear_color_stop(p.k.opacity(0.), 0.6),
+                    )),
             )
             .child(graph)
             .when_some(peak_y.filter(|_| has_data), |el, y| {
@@ -906,13 +915,7 @@ fn event_mark(
 
 /// `.ov`: the tab's name, the big number and the line under it, and the warning when nobody
 /// can reach Air.
-fn overlay(
-    m: &AppModel,
-    mode: Kind,
-    p: &Palette,
-    w: f32,
-    cx: &Context<HeroView>,
-) -> AnyElement {
+fn overlay(m: &AppModel, mode: Kind, p: &Palette, w: f32, cx: &Context<HeroView>) -> AnyElement {
     let snap = m.snap.as_deref();
     let now = now_unix();
     let list = m.torrents_of(mode);
@@ -955,7 +958,11 @@ fn overlay(
                         )
                     }
                 }
-                _ => L("Starting the download session…", "Запускаем сессию загрузок…").to_owned(),
+                _ => L(
+                    "Starting the download session…",
+                    "Запускаем сессию загрузок…",
+                )
+                .to_owned(),
             }
         }
         Kind::Air if matches!(air_link, None | Some(Link::Starting { .. })) => {
@@ -1172,17 +1179,18 @@ fn bubble(
         .filter(|s| kind_of(&s.info_hash) == Some(mode) && moved(s) > 0)
         .collect();
 
-    let bold = |t: String| div().text_color(p.text).font_weight(FontWeight::BOLD).child(t);
+    let bold = |t: String| {
+        div()
+            .text_color(p.text)
+            .font_weight(FontWeight::BOLD)
+            .child(t)
+    };
     let plain = |t: String| div().child(t);
-    let mut first = div()
-        .flex()
-        .flex_wrap()
-        .gap(px(4.))
-        .child(bold(format!(
-            "{}–{}",
-            clock(brush.from, false),
-            clock(brush.to, false)
-        )));
+    let mut first = div().flex().flex_wrap().gap(px(4.)).child(bold(format!(
+        "{}–{}",
+        clock(brush.from, false),
+        clock(brush.to, false)
+    )));
     if mode == Kind::Air {
         first = first
             .child(plain(format!("· {}", L("sent", "ушло"))))
@@ -1191,7 +1199,11 @@ fn bubble(
         first = first
             .child(plain(format!("· {}", L("received", "пришло"))))
             .child(bold(bytes(sum)))
-            .child(plain(format!("· {} {}", L("to disk", "на диск"), bytes(sum_disk))));
+            .child(plain(format!(
+                "· {} {}",
+                L("to disk", "на диск"),
+                bytes(sum_disk)
+            )));
     }
 
     let second = match (shares, mine.first()) {
@@ -1320,7 +1332,10 @@ mod tests {
             ev(300, EventKind::AdapterBack),
             ev(100, EventKind::AdapterLost),
         ];
-        assert_eq!(lost_spans(&events, 900, false), vec![(100, 300), (500, 900)]);
+        assert_eq!(
+            lost_spans(&events, 900, false),
+            vec![(100, 300), (500, 900)]
+        );
         // The adapter is back up: the open loss is not drawn to now.
         assert_eq!(lost_spans(&events, 900, true), vec![(100, 300)]);
     }

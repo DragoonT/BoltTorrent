@@ -2255,6 +2255,7 @@ impl DemoBackend {
     }
 
     /// One second of the simulation.
+    #[cfg(test)]
     pub fn tick(&self) {
         self.state.lock().tick();
     }
@@ -2428,10 +2429,6 @@ impl Backend for DemoBackend {
 
     fn create_progress(&self) -> Call<Option<(u64, u64)>> {
         self.now(|s| Ok(s.creating))
-    }
-
-    fn stream_url(&self, _hash: &str, _file_index: u32) -> Call<String> {
-        ready(Ok(String::new()))
     }
 
     fn open_in_player(&self, _hash: &str, _file_index: Option<u32>) -> Call<()> {
@@ -2932,34 +2929,6 @@ impl Backend for DemoBackend {
     fn set_associations(&self, a: Associations) -> Call<()> {
         self.now(|s| {
             s.assoc = a;
-            Ok(())
-        })
-    }
-
-    fn pause_all(&self) -> Call<()> {
-        self.now(|s| {
-            for t in &mut s.torrents {
-                if t.t.state != StateName::Error {
-                    t.t.state = StateName::Paused;
-                }
-            }
-            s.emit();
-            Ok(())
-        })
-    }
-
-    fn resume_all(&self) -> Call<()> {
-        self.now(|s| {
-            for t in &mut s.torrents {
-                if t.t.state == StateName::Paused {
-                    t.t.state = if t.t.kind == Kind::Air || t.t.finished {
-                        StateName::Seeding
-                    } else {
-                        StateName::Downloading
-                    };
-                }
-            }
-            s.emit();
             Ok(())
         })
     }

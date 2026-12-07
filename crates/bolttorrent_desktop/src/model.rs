@@ -206,8 +206,6 @@ pub struct Toast {
     pub text: String,
     pub tone: ToastTone,
     pub action: Option<ToastAction>,
-    /// Seconds; 0 keeps it until closed.
-    pub ttl: u32,
 }
 
 /// What the window can be asked to show at start: the demo address options of the React window
@@ -386,11 +384,6 @@ impl AppModel {
         self.torrent(hash).map(|t| t.kind)
     }
 
-    /// The selected torrent of the open tab.
-    pub fn selected_torrent(&self) -> Option<&Torrent> {
-        self.torrent(self.selected.get(self.mode).as_deref()?)
-    }
-
     /// The torrent of the open drawer.
     pub fn details_torrent(&self) -> Option<&Torrent> {
         self.torrent(self.details.as_deref()?)
@@ -561,9 +554,7 @@ impl AppModel {
                 }
             }
             BackendEvent::RssChanged => self.rss_rev += 1,
-            BackendEvent::Dropped(items) | BackendEvent::Opened(items) => {
-                self.take_incoming(&items, cx)
-            }
+            BackendEvent::Opened(items) => self.take_incoming(&items, cx),
             BackendEvent::AfterDone { action, seconds } => self.countdown(action, seconds, cx),
             BackendEvent::AfterDoneCancelled => {
                 if let Some(id) = self.countdown.take() {
@@ -907,7 +898,6 @@ impl AppModel {
             text: text.into(),
             tone,
             action,
-            ttl,
         });
         // Keep four; drop the oldest plain ones first, so a countdown with its Cancel stays.
         while self.toasts.len() > 4 {

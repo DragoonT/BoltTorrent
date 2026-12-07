@@ -1,7 +1,7 @@
 //! How a torrent reads in the list: its colour and its one-line story (ui/src/app/present.ts).
 
 use crate::{
-    api::{ContentHint, EngineEvent, EventKind, Kind, Link, StateName, Torrent},
+    api::{ContentHint, EngineEvent, EventKind, Kind, StateName, Torrent},
     format::{bytes, count, duration, percent, ratio},
     i18n::{L, Lang, lang},
     theme::glyph,
@@ -313,15 +313,6 @@ pub fn event_tone(e: &EngineEvent) -> EventTone {
         EventKind::FirstCopy | EventKind::AdapterBack | EventKind::CheckDone => EventTone::Green,
         EventKind::DownloadDone | EventKind::Added => EventTone::Blue,
         _ => EventTone::Gray,
-    }
-}
-
-/// Whether Air's adapter is up, and what to say about it.
-pub fn link_text(link: Option<&Link>) -> (bool, String) {
-    match link {
-        None => (false, L("starting…", "запуск…").to_owned()),
-        Some(Link::Up { adapter, .. }) => (true, adapter.clone()),
-        Some(Link::Starting { reason } | Link::Waiting { reason }) => (false, reason.clone()),
     }
 }
 

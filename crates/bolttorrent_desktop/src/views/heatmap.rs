@@ -50,7 +50,11 @@ fn cells(days: &[DayTotal], up: bool, today: NaiveDate) -> Vec<Cell> {
 
 /// The values at the 25th, 50th and 80th percentile of the days that moved anything.
 fn steps(cells: &[Cell]) -> [u64; 3] {
-    let mut vals: Vec<u64> = cells.iter().filter_map(|c| c.v).filter(|&v| v > 0).collect();
+    let mut vals: Vec<u64> = cells
+        .iter()
+        .filter_map(|c| c.v)
+        .filter(|&v| v > 0)
+        .collect();
     vals.sort_unstable();
     let q = |p: f64| {
         if vals.is_empty() {
@@ -141,9 +145,13 @@ impl Render for HeatmapView {
         let steps = steps(&cells);
         let last = last_day(&cells);
         let total: u64 = cells.iter().filter_map(|c| c.v).sum();
-        let best = cells
-            .iter()
-            .fold(cells[0], |a, c| if c.v.unwrap_or(0) > a.v.unwrap_or(0) { *c } else { a });
+        let best = cells.iter().fold(cells[0], |a, c| {
+            if c.v.unwrap_or(0) > a.v.unwrap_or(0) {
+                *c
+            } else {
+                a
+            }
+        });
 
         // The tip: the active day wins over the hovered one while the keys are in use.
         let tip_at = self
@@ -160,7 +168,15 @@ impl Render for HeatmapView {
             )
         });
 
-        let labels = [weekday_short(1), "", weekday_short(3), "", weekday_short(5), "", ""];
+        let labels = [
+            weekday_short(1),
+            "",
+            weekday_short(3),
+            "",
+            weekday_short(5),
+            "",
+            "",
+        ];
         let columns: Vec<AnyElement> = (0..WEEKS)
             .map(|w| {
                 div()
@@ -267,16 +283,12 @@ impl Render for HeatmapView {
                     .text_color(p.text_3)
                     .whitespace_nowrap()
                     .child(
-                        div()
-                            .flex()
-                            .gap(px(4.))
-                            .child(L("total", "всего"))
-                            .child(
-                                div()
-                                    .text_color(p.text_2)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(bytes(total)),
-                            ),
+                        div().flex().gap(px(4.)).child(L("total", "всего")).child(
+                            div()
+                                .text_color(p.text_2)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(bytes(total)),
+                        ),
                     )
                     .when_some(best.v.filter(|&v| v > 0), |el, v| {
                         el.child(format!(

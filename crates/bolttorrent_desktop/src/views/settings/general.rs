@@ -2,8 +2,8 @@
 //! a program after each download, file associations).
 
 use gpui_kit::{
-    AsyncApp, Context, Div, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    AsyncApp, Context, Div, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div,
 };
 
 use super::{Key, Load, SettingsView, ui};
@@ -15,7 +15,12 @@ use crate::{
 };
 
 impl SettingsView {
-    pub(super) fn general(&mut self, app: &AppSettings, p: &Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn general(
+        &mut self,
+        app: &AppSettings,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let theme_now = self.model.read(cx).prefs.theme;
         let themes = [
             (ThemePref::System, L("Match Windows", "Как в Windows")),
@@ -25,12 +30,16 @@ impl SettingsView {
         let mut theme_seg = ui::seg(p);
         for (t, label) in themes {
             theme_seg = theme_seg.child(
-                ui::seg_item(format!("set-theme-{}", t.as_str()), label, t == theme_now, p).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.model.update(cx, |m, cx| m.set_theme(t, cx));
-                        this.edit_app(cx, |a| a.theme = t);
-                    }),
-                ),
+                ui::seg_item(
+                    format!("set-theme-{}", t.as_str()),
+                    label,
+                    t == theme_now,
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.model.update(cx, |m, cx| m.set_theme(t, cx));
+                    this.edit_app(cx, |a| a.theme = t);
+                })),
             );
         }
         // Each language is named in itself, so it reads the same in both.
@@ -178,7 +187,10 @@ impl SettingsView {
             (
                 "set-notify-done",
                 app.notify_done,
-                L("Notify when a download finishes", "Сообщать о готовой загрузке"),
+                L(
+                    "Notify when a download finishes",
+                    "Сообщать о готовой загрузке",
+                ),
                 L(
                     "A Windows notification for each finished Intake download.",
                     "Уведомление Windows о каждой готовой загрузке Приёмной.",
@@ -284,13 +296,22 @@ impl SettingsView {
                     })),
                 );
             }
-            _ => return wait("set-assoc-wait", L("Asking Windows…", "Спрашиваем Windows…"), p),
+            _ => {
+                return wait(
+                    "set-assoc-wait",
+                    L("Asking Windows…", "Спрашиваем Windows…"),
+                    p,
+                );
+            }
         };
         let rows: [(&str, bool, &str, &str, bool); 2] = [
             (
                 "set-assoc-torrent",
                 a.torrent,
-                L("Open .torrent files in BoltTorrent", "Открывать .torrent в BoltTorrent"),
+                L(
+                    "Open .torrent files in BoltTorrent",
+                    "Открывать .torrent в BoltTorrent",
+                ),
                 L(
                     "A double click on a .torrent file opens the add window.",
                     "Двойной щелчок по .torrent-файлу открывает окно добавления.",
@@ -300,7 +321,10 @@ impl SettingsView {
             (
                 "set-assoc-magnet",
                 a.magnet,
-                L("Open magnet links in BoltTorrent", "Открывать magnet-ссылки в BoltTorrent"),
+                L(
+                    "Open magnet links in BoltTorrent",
+                    "Открывать magnet-ссылки в BoltTorrent",
+                ),
                 L(
                     "A magnet link clicked in the browser opens the add window.",
                     "Magnet-ссылка, нажатая в браузере, открывает окно добавления.",
@@ -314,9 +338,15 @@ impl SettingsView {
                 ui::check_label(id, on, title, Some(SharedString::from(text.to_owned())), p)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let next = if torrent {
-                            Associations { torrent: !a.torrent, ..a }
+                            Associations {
+                                torrent: !a.torrent,
+                                ..a
+                            }
                         } else {
-                            Associations { magnet: !a.magnet, ..a }
+                            Associations {
+                                magnet: !a.magnet,
+                                ..a
+                            }
                         };
                         this.put_associations(a, next, cx);
                     })),

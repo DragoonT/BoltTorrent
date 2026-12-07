@@ -4,8 +4,9 @@
 
 use chrono::Datelike as _;
 use gpui_kit::{
-    AnyElement, AsyncApp, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, div, px,
+    AnyElement, AsyncApp, ClipboardItem, Context, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    div, px,
 };
 
 use crate::{
@@ -81,7 +82,10 @@ pub fn kv_rows(t: &Torrent, now: u64) -> Vec<(String, String)> {
         kv.push((L("Completed", "Скачано").into(), ago(at, now)));
     }
     if let Some(at) = t.first_copy_unix {
-        kv.push((L("First copy uploaded", "Первая копия").into(), ago(at, now)));
+        kv.push((
+            L("First copy uploaded", "Первая копия").into(),
+            ago(at, now),
+        ));
     }
     kv
 }
@@ -161,16 +165,22 @@ impl DetailsView {
                 .child(t.folder.clone())
                 .tooltip(ui::tip(t.folder.clone()))
                 .into_any_element(),
-            icon_button("dt-reveal", glyph::FOLDER, false, L("Open folder", "Открыть папку"), p)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let f = folder.clone();
-                    this.fire(
-                        L("Couldn't open the folder", "Не удалось открыть папку"),
-                        move |b| b.reveal(&f),
-                        cx,
-                    );
-                }))
-                .into_any_element(),
+            icon_button(
+                "dt-reveal",
+                glyph::FOLDER,
+                false,
+                L("Open folder", "Открыть папку"),
+                p,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let f = folder.clone();
+                this.fire(
+                    L("Couldn't open the folder", "Не удалось открыть папку"),
+                    move |b| b.reveal(&f),
+                    cx,
+                );
+            }))
+            .into_any_element(),
             p,
         ));
         let hash = t.info_hash.clone();
@@ -206,9 +216,7 @@ impl DetailsView {
             let r = ratio_label(t.ratio_limit);
             body = body.child(ui::note(
                 l2(
-                    format!(
-                        "Ratio limit {r}: seeding stops by itself once this much is uploaded."
-                    ),
+                    format!("Ratio limit {r}: seeding stops by itself once this much is uploaded."),
                     format!("Предел {r}: когда отдадим столько, раздача остановится сама."),
                 ),
                 p,
@@ -219,8 +227,12 @@ impl DetailsView {
 
     /// `.dt-ratio`: "After download, seed up to" and 1× 2× 3× ∞.
     fn render_ratio(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let choices: [(Option<f32>, &str); 4] =
-            [(Some(1.), "1×"), (Some(2.), "2×"), (Some(3.), "3×"), (None, "∞")];
+        let choices: [(Option<f32>, &str); 4] = [
+            (Some(1.), "1×"),
+            (Some(2.), "2×"),
+            (Some(3.), "3×"),
+            (None, "∞"),
+        ];
         let same = |a: Option<f32>, b: Option<f32>| match (a, b) {
             (None, None) => true,
             (Some(a), Some(b)) => (a - b).abs() < 1e-3,
@@ -290,7 +302,10 @@ impl DetailsView {
         let len = bytes(info.piece_length);
         rows.push((
             L("Pieces", "Куски").into(),
-            text(l2(format!("{pieces} of {len}"), format!("{pieces} по {len}"))),
+            text(l2(
+                format!("{pieces} of {len}"),
+                format!("{pieces} по {len}"),
+            )),
         ));
         if t.web_seeds > 0 {
             let n = t.web_seeds;
@@ -306,7 +321,13 @@ impl DetailsView {
         if info.private {
             rows.push((
                 L("Private", "Закрытый").into(),
-                text(L("yes: no DHT and no peer exchange", "да: без DHT и обмена пирами").into()),
+                text(
+                    L(
+                        "yes: no DHT and no peer exchange",
+                        "да: без DHT и обмена пирами",
+                    )
+                    .into(),
+                ),
             ));
         }
         if let Some(c) = &info.comment {
@@ -385,7 +406,11 @@ mod tests {
         let keys: Vec<String> = kv_rows(arch, unix_now()).into_iter().map(|r| r.0).collect();
         assert_eq!(&keys[..3], ["Size", "Downloaded", "Download speed"]);
         // "Time left" only while something comes in.
-        let after = if arch.down_bps > 0 && arch.eta_secs.is_some() { 4 } else { 3 };
+        let after = if arch.down_bps > 0 && arch.eta_secs.is_some() {
+            4
+        } else {
+            3
+        };
         assert_eq!(keys[after], "Uploaded");
         let blender = snap
             .torrents
@@ -395,7 +420,10 @@ mod tests {
         let rows = kv_rows(blender, unix_now());
         assert_eq!(rows[0].0, "Size");
         assert_eq!(rows[1].0, "Uploaded");
-        assert!(rows.iter().any(|r| r.0 == "Peers" && r.1.starts_with("5 connected · ")));
+        assert!(
+            rows.iter()
+                .any(|r| r.0 == "Peers" && r.1.starts_with("5 connected · "))
+        );
         assert_eq!(ratio_label(None), "no limit");
     }
 }

@@ -145,6 +145,8 @@ struct Saved {
     watch_dirs: Option<Vec<String>>,
     schedule: Option<Schedule>,
     rss_refresh_mins: Option<u32>,
+    #[serde(flatten)]
+    extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The log level the window last chose, read before anything logs.
@@ -326,6 +328,12 @@ impl AppState {
             self.logging.set_level(&next.log_level)?;
             cur.log_level = next.log_level;
         }
+        // Keep unknown keys written by the window (such as `"lang"` in window.json).
+        let extra = std::fs::read(&self.settings_file)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
+            .map(|s| s.extra)
+            .unwrap_or_default();
         let saved = Saved {
             theme: Some(cur.theme.clone()),
             download_dir: Some(cur.download_dir.clone()),
@@ -342,6 +350,7 @@ impl AppState {
             watch_dirs: Some(cur.watch_dirs.clone()),
             schedule: Some(cur.schedule.clone()),
             rss_refresh_mins: Some(cur.rss_refresh_mins),
+            extra,
         };
         let tmp = self.settings_file.with_extension("json.tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(&saved)?)?;
@@ -599,5 +608,17 @@ mod tests {
             &mut w,
             &snap(vec![row("a", SeedState::Seeding, true)])
         ));
+    }
+
+    #[test]
+    fn saved_preserves_window_keys_such_as_lang() {
+        let mut s: Saved =
+            serde_json::from_str(r#"{"theme":"dark","lang":"ru","custom":42}"#).unwrap();
+        assert_eq!(s.extra.get("lang").and_then(|v| v.as_str()), Some("ru"));
+        s.theme = Some("light".into());
+        let out = serde_json::to_value(&s).unwrap();
+        assert_eq!(out["theme"], "light");
+        assert_eq!(out["lang"], "ru");
+        assert_eq!(out["custom"], 42);
     }
 }

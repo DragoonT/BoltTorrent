@@ -31,9 +31,6 @@ pub enum BackendEvent {
     Log(Vec<LogLine>),
     /// Feeds or their items changed (`onRssChanged`).
     RssChanged,
-    /// Files dropped on the window outside GPUI, e.g. on the tray icon (`onDrop`). Drops on the
-    /// window itself come from GPUI as `ExternalPaths`.
-    Dropped(Vec<String>),
     /// Paths and magnet links passed on the command line of a second launch (`onOpen`).
     Opened(Vec<String>),
     /// All downloads are done and the computer will sleep or shut down in `seconds`
@@ -94,8 +91,6 @@ pub trait Backend: Send + Sync + 'static {
     fn create_torrent(&self, req: CreateRequest) -> Call<Created>;
     /// (done, total) bytes while a .torrent is being created.
     fn create_progress(&self) -> Call<Option<(u64, u64)>>;
-    /// An http://127.0.0.1 address of the local stream server; pieces are fetched first as needed.
-    fn stream_url(&self, hash: &str, file_index: u32) -> Call<String>;
     /// Opens the file (or, without an index, a playlist of the torrent) in the default player.
     fn open_in_player(&self, hash: &str, file_index: Option<u32>) -> Call<()>;
     fn logs(&self) -> Call<Vec<LogLine>>;
@@ -169,8 +164,6 @@ pub trait Backend: Send + Sync + 'static {
     fn search(&self, query: String, category: Option<String>) -> Call<SearchResponse>;
     fn associations(&self) -> Call<Associations>;
     fn set_associations(&self, a: Associations) -> Call<()>;
-    fn pause_all(&self) -> Call<()>;
-    fn resume_all(&self) -> Call<()>;
 
     /// Demo only: drop or bring back the adapter (Ctrl+Shift+L). The live engine ignores it.
     fn toggle_adapter(&self) {}

@@ -32,8 +32,10 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Backend, Call, FileRow, Haves, Kind, PeerDetail, StateName, Torrent, TorrentInfo,
-        TrackerRow},
+    api::{
+        Backend, Call, FileRow, Haves, Kind, PeerDetail, StateName, Torrent, TorrentInfo,
+        TrackerRow,
+    },
     i18n::{L, Lang, lang},
     model::{AppModel, DetailsTab, ToastTone},
     present::tone,
@@ -172,7 +174,11 @@ fn file_safe(name: &str) -> String {
         })
         .collect();
     let s = s.trim().trim_end_matches('.').to_owned();
-    if s.is_empty() { "torrent".to_owned() } else { s }
+    if s.is_empty() {
+        "torrent".to_owned()
+    } else {
+        s
+    }
 }
 
 /// Two texts with the same values; the one of the current language.
@@ -364,7 +370,12 @@ impl DetailsView {
 
     fn got_files(&mut self, rows: Vec<FileRow>, cx: &mut Context<Self>) {
         if !(self.dirty && self.sel.is_some()) {
-            self.sel = Some(rows.iter().filter(|f| f.included).map(|f| f.index).collect());
+            self.sel = Some(
+                rows.iter()
+                    .filter(|f| f.included)
+                    .map(|f| f.index)
+                    .collect(),
+            );
         }
         self.files = Some(rows);
         cx.notify();
@@ -412,16 +423,16 @@ impl DetailsView {
             return;
         };
         let call = self.model.read(cx).backend().torrent_info(&hash);
-        self.info_task = Some(cx.spawn(
-            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        self.info_task = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 if let Ok(info) = call.await {
                     let _ = this.update(cx, |this, cx| {
                         this.info = Some(info);
                         cx.notify();
                     });
                 }
-            },
-        ));
+            }),
+        );
     }
 
     /// Sets a flag now and clears it 1.5 s later (the tick on "copied" buttons).
@@ -454,8 +465,13 @@ impl DetailsView {
     }
 
     /// The model opened, changed or closed the drawer: load the new torrent and move the focus.
-    fn follow(&mut self, want: Option<String>, tab: Option<DetailsTab>, window: &mut Window,
-        cx: &mut Context<Self>) {
+    fn follow(
+        &mut self,
+        want: Option<String>,
+        tab: Option<DetailsTab>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let was_open = self.hash.is_some();
         self.hash = want;
         self.reset_for_torrent();
@@ -480,11 +496,12 @@ impl DetailsView {
         }
         let mut make = |cx: &mut Context<Self>| {
             let s = cx.new(|cx| InputState::new(window, cx));
-            self.subs.push(cx.subscribe(&s, |_, _, ev: &InputEvent, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    cx.notify();
-                }
-            }));
+            self.subs
+                .push(cx.subscribe(&s, |_, _, ev: &InputEvent, cx| {
+                    if matches!(ev, InputEvent::Change) {
+                        cx.notify();
+                    }
+                }));
             s
         };
         let name = make(cx);
@@ -494,14 +511,14 @@ impl DetailsView {
         let peers = make(cx);
         let seed_time = make(cx);
         let trackers = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder("udp://tracker.example.org:1337/announce")
+            TextareaState::new(window, cx).placeholder("udp://tracker.example.org:1337/announce")
         });
-        self.subs.push(cx.subscribe(&trackers, |_, _, ev: &InputEvent, cx| {
-            if matches!(ev, InputEvent::Change) {
-                cx.notify();
-            }
-        }));
+        self.subs
+            .push(cx.subscribe(&trackers, |_, _, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            }));
         self.inputs = Some(Inputs {
             name,
             tags,
@@ -526,8 +543,16 @@ impl DetailsView {
         let Some(i) = &self.inputs else { return };
         let num = |n: Option<u32>| n.map(|v| v.to_string()).unwrap_or_default();
         let fields: [(&Entity<InputState>, String, String); 6] = [
-            (&i.name, t.display_name.clone().unwrap_or_default(), t.original_name.clone()),
-            (&i.tags, t.tags.join(", "), L("e.g. linux, iso", "например, linux, iso").to_owned()),
+            (
+                &i.name,
+                t.display_name.clone().unwrap_or_default(),
+                t.original_name.clone(),
+            ),
+            (
+                &i.tags,
+                t.tags.join(", "),
+                L("e.g. linux, iso", "например, linux, iso").to_owned(),
+            ),
             (&i.up, num(t.up_limit_kib), "∞".into()),
             (&i.down, num(t.down_limit_kib), "∞".into()),
             (&i.peers, num(t.peer_limit), "∞".into()),
@@ -675,11 +700,17 @@ impl DetailsView {
                     ),
             )
             .child(
-                icon_button("dr-close", glyph::CLOSE, false, L("Close (Esc)", "Закрыть (Esc)"), p)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.model
-                            .update(cx, |m, cx| m.open_details(None, None, cx));
-                    })),
+                icon_button(
+                    "dr-close",
+                    glyph::CLOSE,
+                    false,
+                    L("Close (Esc)", "Закрыть (Esc)"),
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.model
+                        .update(cx, |m, cx| m.open_details(None, None, cx));
+                })),
             )
             .into_any_element()
     }
@@ -790,7 +821,10 @@ impl DetailsView {
             let task = model.update(cx, |m, cx| {
                 let call = m.backend().save_torrent(&hash, to.clone());
                 m.act(
-                    L("Couldn't save the .torrent", "Не удалось сохранить .torrent"),
+                    L(
+                        "Couldn't save the .torrent",
+                        "Не удалось сохранить .torrent",
+                    ),
                     call,
                     cx,
                 )
@@ -805,8 +839,13 @@ impl DetailsView {
         .detach();
     }
 
-    fn render_tabs(&self, t: &Torrent, window: &Window, p: &Palette, cx: &mut Context<Self>)
-        -> AnyElement {
+    fn render_tabs(
+        &self,
+        t: &Torrent,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let focused = self.tabs_focus.is_focused(window);
         let mut strip = div()
             .id("dr-tabs")

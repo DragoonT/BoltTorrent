@@ -21,10 +21,11 @@ use std::collections::HashMap;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncApp, BoxShadow, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
-    PathPromptOptions, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, WeakEntity, Window, div, point, prelude::FluentBuilder as _, px,
+    AnyElement, AppContext as _, AsyncApp, BoxShadow, Context, Div, Entity, FocusHandle,
+    Focusable as _, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    ParentElement as _, PathPromptOptions, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, point,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -208,7 +209,8 @@ impl SettingsView {
         if let Some(v) = value
             && f.synced.as_deref() != Some(v.as_str())
         {
-            f.state.update(cx, |s, cx| s.set_value(v.clone(), window, cx));
+            f.state
+                .update(cx, |s, cx| s.set_value(v.clone(), window, cx));
             f.synced = Some(v);
             f.error = None;
         }
@@ -263,7 +265,8 @@ impl SettingsView {
     /// Puts the saved value back in the box.
     fn reset(&mut self, key: Key, value: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(f) = self.fields.get_mut(&key) {
-            f.state.update(cx, |s, cx| s.set_value(value.clone(), window, cx));
+            f.state
+                .update(cx, |s, cx| s.set_value(value.clone(), window, cx));
             f.synced = Some(value);
             f.error = None;
         }
@@ -342,7 +345,10 @@ impl SettingsView {
                     (
                         v,
                         s.download_limit_kib,
-                        L("Couldn't change the upload limit", "Не удалось сменить предел отдачи"),
+                        L(
+                            "Couldn't change the upload limit",
+                            "Не удалось сменить предел отдачи",
+                        ),
                     )
                 } else {
                     (
@@ -362,12 +368,18 @@ impl SettingsView {
             Key::SchUp => self.edit_app(cx, |a| a.schedule.up_kib = v),
             Key::SchDown => self.edit_app(cx, |a| a.schedule.down_kib = v),
             Key::PeersGlobal => self.save_engine(
-                L("Couldn't change the peer limit", "Не удалось сменить предел пиров"),
+                L(
+                    "Couldn't change the peer limit",
+                    "Не удалось сменить предел пиров",
+                ),
                 cx,
                 |o| o.peer_limit_global = v,
             ),
             Key::PeersDefault => self.save_engine(
-                L("Couldn't change the peer limit", "Не удалось сменить предел пиров"),
+                L(
+                    "Couldn't change the peer limit",
+                    "Не удалось сменить предел пиров",
+                ),
                 cx,
                 |o| o.peer_limit_default = v,
             ),
@@ -415,7 +427,10 @@ impl SettingsView {
         let next = (!t.is_empty()).then(|| t.to_owned());
         match key {
             Key::Blocklist if next != s.blocklist => self.save_engine(
-                L("Couldn't change the blocklist", "Не удалось сменить чёрный список"),
+                L(
+                    "Couldn't change the blocklist",
+                    "Не удалось сменить чёрный список",
+                ),
                 cx,
                 |o| o.blocklist = next,
             ),
@@ -474,7 +489,10 @@ impl SettingsView {
             m.app = Some(next.clone());
             let call = m.backend().set_app_settings(next);
             let task = m.act(
-                L("Couldn't save the settings", "Не удалось сохранить настройки"),
+                L(
+                    "Couldn't save the settings",
+                    "Не удалось сохранить настройки",
+                ),
                 call,
                 cx,
             );
@@ -552,9 +570,15 @@ impl SettingsView {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
                 Ok(Err(e)) => {
                     let what = if folder {
-                        L("Couldn't open the folder picker", "Не удалось открыть выбор папки")
+                        L(
+                            "Couldn't open the folder picker",
+                            "Не удалось открыть выбор папки",
+                        )
                     } else {
-                        L("Couldn't open the file picker", "Не удалось открыть выбор файла")
+                        L(
+                            "Couldn't open the file picker",
+                            "Не удалось открыть выбор файла",
+                        )
                     };
                     model.update(cx, |m, cx| m.failed(what, &e, cx));
                     None
@@ -682,9 +706,9 @@ impl SettingsView {
         let card = div()
             .id("settings-dlg")
             .track_focus(&focus)
-            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
-                this.close(window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &crate::app::CloseTop, window, cx| this.close(window, cx)),
+            )
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 let k = &e.keystroke;
                 if k.modifiers.modified() || !this.focus.handle.is_focused(window) {
@@ -805,7 +829,17 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let text = value.map(|v| v.to_string()).unwrap_or_default();
-        let (boxed, error) = self.input(key, Some(text), empty, false, Some(120.), 32., p, window, cx);
+        let (boxed, error) = self.input(
+            key,
+            Some(text),
+            empty,
+            false,
+            Some(120.),
+            32.,
+            p,
+            window,
+            cx,
+        );
         let line = match error {
             Some(e) => (SharedString::from(e), p.red),
             None => (hint, p.text_3),
@@ -1065,7 +1099,8 @@ fn is_http_url(t: &str) -> bool {
 /// `listCheck`: an http(s) address or a full path (`C:\`, `\\server`, `/`).
 fn list_check(t: &str) -> Option<String> {
     let b = t.as_bytes();
-    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    let drive =
+        b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
     if is_http_url(t) || drive || t.starts_with("\\\\") || t.starts_with('/') {
         None
     } else {
