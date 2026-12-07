@@ -1,0 +1,426 @@
+//! The order and the groups of the list (`sorted`, `ORDER`, `filters`, `sorts` and the steady
+//! order key of List.tsx). Plain functions over torrents, so they are tested without a window.
+
+use std::{
+    cmp::Ordering,
+    collections::hash_map::DefaultHasher,
+    hash::{Hash as _, Hasher as _},
+};
+
+use crate::{
+    api::{Kind, StateName, Torrent},
+    i18n::L,
+    model::{Filter, SortKey},
+    present::copies,
+};
+
+/// Where a state stands in Air's default order (`ORDER` of List.tsx): trouble first.
+fn order_of(s: StateName) -> u8 {
+    match s {
+        StateName::Error => 0,
+        StateName::WaitingAdapter | StateName::WaitingNetwork => 1,
+        StateName::Checking => 2,
+        StateName::Downloading => 3,
+        StateName::Seeding => 4,
+        StateName::Queued => 5,
+        StateName::Paused => 6,
+        StateName::Done => 7,
+    }
+}
+
+/// How much of a torrent is there (`shareOf` of List.tsx): the check while checking, else the
+/// chosen bytes on disk; and, once finished with a ratio limit, how far it is to that limit.
+pub fn share_of(t: &Torrent) -> (f64, Option<f64>) {
+    let share = if t.state == StateName::Checking {
+        t.check_fraction.unwrap_or(0.0) as f64
+    } else if t.selected_bytes > 0 {
+        t.progress_bytes as f64 / t.selected_bytes as f64
+    } else {
+        0.0
+    };
+    let seed = match t.ratio_limit {
+        Some(limit) if t.finished && limit != 0.0 => Some((copies(t) / limit as f64).min(1.0)),
+        _ => None,
+    };
+    (share, seed)
+}
+
+/// Paused or done: the play button resumes it (`pausedNow`).
+pub fn paused_now(t: &Torrent) -> bool {
+    matches!(t.state, StateName::Paused | StateName::Done)
+}
+
+/// Splits a name into runs of digits and of everything else, for the numeric name order.
+fn chunks(s: &str) -> Vec<(bool, String)> {
+    let mut out: Vec<(bool, String)> = Vec::new();
+    for c in s.chars() {
+        let digit = c.is_ascii_digit();
+        match out.last_mut() {
+            Some((d, run)) if *d == digit => run.push(c),
+            _ => out.push((digit, c.to_string())),
+        }
+    }
+    out
+}
+
+/// `localeCompare`: letters without regard to case first, then case as a tie-break; with
+/// `numeric`, runs of digits compare as numbers ("Part 2" before "Part 10").
+pub fn cmp_names(a: &str, b: &str, numeric: bool) -> Ordering {
+    let (la, lb) = (a.to_lowercase(), b.to_lowercase());
+    let base = if numeric {
+        let (ca, cb) = (chunks(&la), chunks(&lb));
+        let mut ord = Ordering::Equal;
+        for (x, y) in ca.iter().zip(cb.iter()) {
+            ord = match (x.0, y.0) {
+                (true, true) => {
+                    let (nx, ny) = (x.1.trim_start_matches('0'), y.1.trim_start_matches('0'));
+                    nx.len().cmp(&ny.len()).then_with(|| nx.cmp(ny))
+                }
+                _ => x.1.cmp(&y.1),
+            };
+            if ord != Ordering::Equal {
+                break;
+            }
+        }
+        ord.then_with(|| ca.len().cmp(&cb.len()))
+    } else {
+        la.cmp(&lb)
+    };
+    base.then_with(|| b.cmp(a))
+}
+
+/// The tab's torrents in the order of `key` (`sorted` of List.tsx).
+pub fn sorted<'a>(list: &[&'a Torrent], kind: Kind, key: SortKey) -> Vec<&'a Torrent> {
+    let mut v: Vec<&Torrent> = list.to_vec();
+    let by = |v: &mut Vec<&Torrent>, f: &dyn Fn(&Torrent) -> f64| {
+        v.sort_by(|a, b| {
+            f(b).partial_cmp(&f(a))
+                .unwrap_or(Ordering::Equal)
+                .then_with(|| cmp_names(&a.name, &b.name, false))
+        })
+    };
+    match key {
+        SortKey::Name => v.sort_by(|a, b| cmp_names(&a.name, &b.name, true)),
+        SortKey::Speed => by(&mut v, &|t| match kind {
+            Kind::Intake => t.down_bps as f64 * 1e3 + t.up_bps as f64,
+            Kind::Air => t.up_bps as f64,
+        }),
+        SortKey::Size => by(&mut v, &|t| match kind {
+            Kind::Intake => t.selected_bytes as f64,
+            Kind::Air => t.total_bytes as f64,
+        }),
+        SortKey::Progress => by(&mut v, &|t| share_of(t).0),
+        SortKey::Added => by(&mut v, &|t| t.added_unix as f64),
+        SortKey::Ratio => by(&mut v, &copies),
+        SortKey::State => match kind {
+            // Unfinished in queue order first, then the finished ones, newest first.
+            Kind::Intake => v.sort_by(|a, b| {
+                if a.finished != b.finished {
+                    return if a.finished {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Less
+                    };
+                }
+                if !a.finished {
+                    return a.queue_pos.unwrap_or(0).cmp(&b.queue_pos.unwrap_or(0));
+                }
+                b.finished_unix
+                    .unwrap_or(0)
+                    .cmp(&a.finished_unix.unwrap_or(0))
+            }),
+            Kind::Air => v.sort_by(|a, b| {
+                order_of(a.state)
+                    .cmp(&order_of(b.state))
+                    .then_with(|| b.up_bps.cmp(&a.up_bps))
+                    .then_with(|| cmp_names(&a.name, &b.name, false))
+            }),
+        },
+    }
+    v
+}
+
+/// When the order is worth working out again: for the keys that do not move with the speeds,
+/// whenever a state, the set or the queue changes; for the others, every five seconds or when
+/// the set grows or shrinks. So rows do not jump while speeds wiggle.
+pub fn order_key(list: &[&Torrent], key: SortKey, now_unix: u64) -> u64 {
+    let mut h = DefaultHasher::new();
+    match key {
+        SortKey::State | SortKey::Name | SortKey::Added | SortKey::Size => {
+            for t in list {
+                t.info_hash.hash(&mut h);
+                (t.state as u8).hash(&mut h);
+                t.queue_pos.hash(&mut h);
+                t.finished.hash(&mut h);
+            }
+        }
+        _ => {
+            // List.tsx keys these on the count alone; the set itself is cheap and keeps a
+            // swapped torrent from going missing until the next tick.
+            for t in list {
+                t.info_hash.hash(&mut h);
+            }
+            (now_unix / 5).hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+/// The filter chips of a tab, in their order (`filters` of List.tsx). Air has no "done".
+pub fn filters(kind: Kind) -> &'static [Filter] {
+    match kind {
+        Kind::Air => &[
+            Filter::All,
+            Filter::Active,
+            Filter::Waiting,
+            Filter::Attention,
+        ],
+        Kind::Intake => &[
+            Filter::All,
+            Filter::Active,
+            Filter::Waiting,
+            Filter::Done,
+            Filter::Attention,
+        ],
+    }
+}
+
+pub fn filter_label(kind: Kind, f: Filter) -> &'static str {
+    match (kind, f) {
+        (_, Filter::All) => L("All", "Все"),
+        (Kind::Air, Filter::Active) => L("Seeding", "Отдают"),
+        (Kind::Air, Filter::Waiting) => L("Stopped", "Стоят"),
+        (Kind::Intake, Filter::Active) => L("Downloading", "Качаются"),
+        (Kind::Intake, Filter::Waiting) => L("Waiting", "Ждут"),
+        (_, Filter::Done) => L("Done", "Готово"),
+        (_, Filter::Attention) => L("Errors", "Ошибки"),
+    }
+}
+
+/// Whether a torrent is in a filter's group. A filter the tab has not (Done on Air) passes
+/// nothing, as `filters()[mode].find(..)` would fall back to all; it never comes up there.
+pub fn passes(kind: Kind, f: Filter, t: &Torrent) -> bool {
+    use StateName as S;
+    match (kind, f) {
+        (_, Filter::All) => true,
+        (Kind::Air, Filter::Active) => matches!(t.state, S::Seeding | S::Checking),
+        (Kind::Air, Filter::Waiting) => matches!(t.state, S::Paused | S::WaitingAdapter),
+        (Kind::Air, Filter::Done) => true,
+        (Kind::Intake, Filter::Active) => {
+            !t.finished && matches!(t.state, S::Downloading | S::Checking)
+        }
+        (Kind::Intake, Filter::Waiting) => {
+            !t.finished && matches!(t.state, S::Queued | S::Paused | S::WaitingNetwork)
+        }
+        (Kind::Intake, Filter::Done) => t.finished,
+        (_, Filter::Attention) => t.state == S::Error,
+    }
+}
+
+/// The choices of the sort select (`sorts` of List.tsx); Air has no "by progress".
+pub fn sorts(kind: Kind) -> Vec<SortKey> {
+    [
+        SortKey::State,
+        SortKey::Name,
+        SortKey::Speed,
+        SortKey::Size,
+        SortKey::Progress,
+        SortKey::Ratio,
+        SortKey::Added,
+    ]
+    .into_iter()
+    .filter(|k| kind == Kind::Intake || *k != SortKey::Progress)
+    .collect()
+}
+
+pub fn sort_label(k: SortKey) -> &'static str {
+    match k {
+        SortKey::State => L("By state", "по состоянию"),
+        SortKey::Name => L("By name", "по названию"),
+        SortKey::Speed => L("By speed", "по скорости"),
+        SortKey::Size => L("By size", "по размеру"),
+        SortKey::Progress => L("By progress", "по готовности"),
+        SortKey::Ratio => L("By amount shared", "по отданному"),
+        SortKey::Added => L("By date added", "по дате добавления"),
+    }
+}
+
+/// The place in line of each queued torrent, from 1 (`queueNo` of List.tsx).
+pub fn queue_numbers(all: &[&Torrent]) -> Vec<(String, u32)> {
+    let mut q: Vec<&Torrent> = all
+        .iter()
+        .copied()
+        .filter(|t| t.state == StateName::Queued)
+        .collect();
+    q.sort_by_key(|t| t.queue_pos.unwrap_or(0));
+    q.iter()
+        .enumerate()
+        .map(|(i, t)| (t.info_hash.clone(), i as u32 + 1))
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::api::ContentHint;
+
+    pub fn torrent(name: &str, kind: Kind, state: StateName) -> Torrent {
+        Torrent {
+            info_hash: name.to_lowercase().replace(' ', "-"),
+            name: name.to_owned(),
+            kind,
+            state,
+            check_fraction: None,
+            total_bytes: 100,
+            selected_bytes: 100,
+            progress_bytes: 0,
+            uploaded_bytes: 0,
+            downloaded_bytes: 0,
+            up_bps: 0,
+            down_bps: 0,
+            eta_secs: None,
+            seeders: None,
+            leechers: None,
+            peers_connected: 0,
+            peers: Vec::new(),
+            folder: String::new(),
+            error: None,
+            trackers: Vec::new(),
+            added_unix: 0,
+            finished: false,
+            finished_unix: None,
+            queue_pos: None,
+            ratio_limit: None,
+            pause_reason: None,
+            first_copy_unix: None,
+            content: ContentHint::Other,
+            up_limit_kib: None,
+            down_limit_kib: None,
+            peer_limit: None,
+            seed_time_limit_mins: None,
+            seeding_secs: 0,
+            forced: false,
+            category: None,
+            tags: Vec::new(),
+            display_name: None,
+            original_name: name.to_owned(),
+            super_seeding: false,
+            web_seeds: 0,
+        }
+    }
+
+    fn names(v: &[&Torrent]) -> Vec<String> {
+        v.iter().map(|t| t.name.clone()).collect()
+    }
+
+    #[test]
+    fn air_puts_trouble_first_then_the_busiest() {
+        let mut a = torrent("b seeding slow", Kind::Air, StateName::Seeding);
+        a.up_bps = 10;
+        let mut b = torrent("a seeding fast", Kind::Air, StateName::Seeding);
+        b.up_bps = 99;
+        let c = torrent("paused one", Kind::Air, StateName::Paused);
+        let d = torrent("broken", Kind::Air, StateName::Error);
+        let list = [&a, &b, &c, &d];
+        let got = sorted(&list, Kind::Air, SortKey::State);
+        assert_eq!(
+            names(&got),
+            ["broken", "a seeding fast", "b seeding slow", "paused one"]
+        );
+    }
+
+    #[test]
+    fn intake_follows_the_queue_then_the_newest_finished() {
+        let mut q1 = torrent("q1", Kind::Intake, StateName::Queued);
+        q1.queue_pos = Some(1);
+        let mut q0 = torrent("q0", Kind::Intake, StateName::Downloading);
+        q0.queue_pos = Some(0);
+        let mut old = torrent("old", Kind::Intake, StateName::Done);
+        old.finished = true;
+        old.finished_unix = Some(10);
+        let mut new = torrent("new", Kind::Intake, StateName::Seeding);
+        new.finished = true;
+        new.finished_unix = Some(20);
+        let list = [&old, &q1, &new, &q0];
+        let got = sorted(&list, Kind::Intake, SortKey::State);
+        assert_eq!(names(&got), ["q0", "q1", "new", "old"]);
+    }
+
+    #[test]
+    fn names_sort_numbers_as_numbers() {
+        let a = torrent("Part 10", Kind::Air, StateName::Seeding);
+        let b = torrent("part 2", Kind::Air, StateName::Seeding);
+        let c = torrent("Alpha", Kind::Air, StateName::Seeding);
+        let list = [&a, &b, &c];
+        assert_eq!(
+            names(&sorted(&list, Kind::Air, SortKey::Name)),
+            ["Alpha", "part 2", "Part 10"]
+        );
+    }
+
+    #[test]
+    fn speed_on_intake_weighs_the_download_first() {
+        let mut a = torrent("up only", Kind::Intake, StateName::Seeding);
+        a.up_bps = 5_000_000;
+        let mut b = torrent("down", Kind::Intake, StateName::Downloading);
+        b.down_bps = 10_000;
+        let list = [&a, &b];
+        assert_eq!(
+            names(&sorted(&list, Kind::Intake, SortKey::Speed)),
+            ["down", "up only"]
+        );
+    }
+
+    #[test]
+    fn the_order_stays_while_speeds_change() {
+        let mut a = torrent("a", Kind::Air, StateName::Seeding);
+        let b = torrent("b", Kind::Air, StateName::Seeding);
+        let k1 = order_key(&[&a, &b], SortKey::State, 100);
+        a.up_bps = 12345;
+        assert_eq!(k1, order_key(&[&a, &b], SortKey::State, 107));
+        a.state = StateName::Paused;
+        assert_ne!(k1, order_key(&[&a, &b], SortKey::State, 100));
+        let s1 = order_key(&[&a, &b], SortKey::Speed, 100);
+        assert_eq!(s1, order_key(&[&a, &b], SortKey::Speed, 104));
+        assert_ne!(s1, order_key(&[&a, &b], SortKey::Speed, 105));
+    }
+
+    #[test]
+    fn filters_split_the_tab_by_state() {
+        let mut done = torrent("d", Kind::Intake, StateName::Seeding);
+        done.finished = true;
+        let q = torrent("q", Kind::Intake, StateName::Queued);
+        assert!(passes(Kind::Intake, Filter::Done, &done));
+        assert!(!passes(Kind::Intake, Filter::Waiting, &done));
+        assert!(passes(Kind::Intake, Filter::Waiting, &q));
+        let w = torrent("w", Kind::Air, StateName::WaitingAdapter);
+        assert!(passes(Kind::Air, Filter::Waiting, &w));
+        assert!(!filters(Kind::Air).contains(&Filter::Done));
+        assert!(!sorts(Kind::Air).contains(&SortKey::Progress));
+        assert!(sorts(Kind::Intake).contains(&SortKey::Progress));
+    }
+
+    #[test]
+    fn queue_numbers_count_only_the_queued() {
+        let mut a = torrent("a", Kind::Intake, StateName::Queued);
+        a.queue_pos = Some(5);
+        let mut b = torrent("b", Kind::Intake, StateName::Queued);
+        b.queue_pos = Some(3);
+        let mut c = torrent("c", Kind::Intake, StateName::Downloading);
+        c.queue_pos = Some(0);
+        let q = queue_numbers(&[&a, &b, &c]);
+        assert_eq!(q, vec![("b".to_owned(), 1), ("a".to_owned(), 2)]);
+    }
+
+    #[test]
+    fn share_reaches_toward_the_ratio_limit() {
+        let mut t = torrent("t", Kind::Intake, StateName::Seeding);
+        t.progress_bytes = 100;
+        t.uploaded_bytes = 50;
+        t.finished = true;
+        t.ratio_limit = Some(2.0);
+        let (share, seed) = share_of(&t);
+        assert!((share - 1.0).abs() < 1e-9);
+        assert!((seed.unwrap() - 0.25).abs() < 1e-9);
+    }
+}
