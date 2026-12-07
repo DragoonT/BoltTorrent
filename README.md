@@ -1,191 +1,241 @@
+<div align="center">
+
 # BoltTorrent
 
-Личный торрент-клиент с двумя вкладками, и обе ходят в сеть **только через выбранный сетевой адаптер**
-(у вас это `TorrentVPN`). Пропал адаптер — клиент закрывает все сокеты, ничего не отправляет по обычному
-каналу и ждёт, пока адаптер вернётся.
+**A Windows torrent client that can only reach the internet through one network adapter.**
 
-* **Эфир** — раздача своих релизов (например, на закрытом трекере). Файлы открываются только на чтение: клиент их
-  не создаёт, не дописывает и ничего не скачивает в эту вкладку.
-* **Приёмная** — обычные загрузки: `.torrent` или magnet-ссылка, выбор файлов, очередь, после загрузки
-  раздача до предела (по умолчанию 2,0×), потом остановка.
+Point it at your VPN adapter. If the adapter goes away, every socket closes and nothing leaks out the normal route.
 
-Основа — открытый клиент [rqbit](https://github.com/ikatson/rqbit) 9.1.0 (Rust, Apache-2.0): протокол
-BitTorrent заново не писался. Окно — его же React-клиент, переписанный под BoltTorrent, в оболочке Tauri 2
-(WebView2 есть в Windows 11). Один файл `bolttorrent.exe`, установщика нет.
+![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)
+![Rust](https://img.shields.io/badge/engine-Rust%20%C2%B7%20rqbit%209.1-B7410E?logo=rust&logoColor=white)
+![Tauri 2](https://img.shields.io/badge/window-Tauri%202%20%C2%B7%20React%2019-24C8DB?logo=tauri&logoColor=white)
+![License](https://img.shields.io/badge/license-Apache--2.0-3DA639)
 
-Из rqbit перенесено всё, что не выходит за адаптер: просмотр видео во время загрузки с перемоткой и
-плейлист для своего плеера, полная таблица пиров, статистика сессии, живой журнал, пределы скорости приёма
-и отдачи, DHT и uTP (через адаптер), добавление по http-ссылке и выбор файлов по маске, ручное добавление
-пиров, сохранение .torrent, создание .torrent из папки (с флагом private), слежение за папкой с .torrent,
-локальный HTTP API с метриками Prometheus, таблица с сортировкой, фильтры и действия над несколькими
-раздачами. Не перенесено то, что работает через локальную сеть и не пошло бы через адаптер: поиск пиров
-в локальной сети (LSD), проброс порта на роутере (UPnP), медиасервер для телевизоров, mDNS и SOCKS.
+![BoltTorrent, the Air tab: upload over the last 30 minutes, the list of seeds and the journal](docs/screenshots/v2/air.png)
 
-![Эфир](docs/screenshots/v2/air.png)
+</div>
 
-![Приёмная, открыты подробности загрузки](docs/screenshots/v2/intake-details.png)
+## Why
 
-Итоги работы (что решено, что проверено и что нет): [docs/STATUS.md](docs/STATUS.md).
+Most clients let you *prefer* an interface. BoltTorrent binds every socket to it: trackers, peers, DNS, DHT
+and uTP all leave from the adapter's own address, with `IP_UNICAST_IF` set, so Windows has no other route
+to pick. When the adapter disappears or changes its address, the session stops within a second and comes
+back on its own when the adapter does.
 
-Первый запуск: Windows может спросить про брандмауэр (клиент слушает порт на адресе адаптера):
-разрешите, иначе входящие соединения не пройдут.
+It also keeps two jobs apart that ordinary clients mix up:
 
-## Как добавить
+| Tab | What it is for | What it never does |
+| --- | --- | --- |
+| **Air** | Seeding your own files, for example a release you published on a private tracker | Write to those files. Storage is opened read-only and downloading is switched off per torrent |
+| **Intake** | Ordinary downloads: `.torrent`, magnet or http link, file selection, a queue, then seeding up to a ratio limit (2.0× by default) | Touch Air's files. A download that would land on them is refused |
 
-Перетащите `.torrent` в окно, нажмите **«Раздать файлы»** / **«Добавить»** (Ctrl+O) или вставьте
-magnet-ссылку (Ctrl+V). Откроется окно **«Перед запуском»**:
+Both tabs share one session and one adapter.
 
-1. **Что делаем** — «Скачать в Приёмную» или «Раздать свои файлы в Эфир».
-2. **Сеть** — напоминание, что всё идёт только через адаптер.
-3. **Файлы** — для Эфира укажите папку с исходными файлами (подойдёт и папка релиза, и папка, в которой она
-   лежит): клиент сразу покажет, все ли файлы на месте и совпадают ли размеры. Для Приёмной — папка загрузок,
-   свободное место и галочки у файлов; ниже предел раздачи и «Начать сразу».
+## Features
 
-Для раздачи на трекере скачайте `.torrent` **со страницы своей темы** уже после публикации: в нём ваш личный
-ключ. Клиент сверит файлы по хэшам и встанет на раздачу, трекеру уйдёт «источник полный» (`left=0`) —
-именно этого не хватало, когда тема закрывалась со статусом «Полный источник: не было никогда».
+**Everything rqbit does that stays on the adapter**
 
-Magnet-ссылка открывается внутри той же сессии через адаптер: список файлов приходит от трекеров из ссылки
-(`tr=`) и, если DHT включён в настройках, из DHT. Ссылка на `.torrent` по http(s) скачивается тоже через
-адаптер и его DNS. В окне добавления файлы можно отметить по маске (`*.mkv`, `серия 0?` или `/регулярное/`).
+- Watch video or listen to audio while it downloads: needed pieces come first, seeking works, and there is
+  an `.m3u8` playlist for VLC and similar players
+- Full peer table (address, client, TCP or uTP, progress, speeds, totals) and adding peers by hand
+- Session stats, a live engine log with level filter and search, download and upload limits
+- DHT and uTP, both off by default and bound to the adapter when on
+- Add by http(s) link, pick files by mask (`*.mkv`, `episode 0?` or `/regex/`)
+- Save the `.torrent` of any item, create a `.torrent` from a file or folder (with the private flag)
+- A watch folder: a new `.torrent` there goes to Intake by itself and is renamed to `.added`
+- A local HTTP API with Prometheus metrics, on `127.0.0.1` only and off by default
 
-## Что в окне
+**What BoltTorrent adds on top**
 
-* **Сверху** переключатель «Эфир / Приёмная» и плашка сети: «Только TorrentVPN · killswitch» или красная
-  «Нет адаптера · обмен остановлен».
-* **График за 30 минут** на всю ширину: отдача (Эфир) или приём и запись на диск (Приёмная), большая текущая
-  скорость, отметки событий (адаптер пропал, порт заменён, первая полная копия, загрузка готова), штриховкой —
-  время без адаптера. **Протяните мышью по графику** — появится выделение и подсказка: сколько ушло или пришло
-  за этот промежуток и кому больше всего; эти строки подсвечиваются в списке. Esc снимает выделение.
-* **Список.** Цвет полоски слева: зелёный — отдаёт, синий — проверка или загрузка, серый — стоит, ждёт или
-  готово, красный — нужно посмотреть. В Эфире — сколько **полных копий** отдано (пять клеток и число), в
-  Приёмной — прогресс загрузки, а после неё — путь к пределу раздачи. При наведении: пауза, папка, меню; правый
-  клик — то же меню (порядок очереди, проверка, убрать). Двойной клик или Enter — подробности.
-* **Справа в Эфире:** отдача по дням за 16 недель, скорость «🐇 Полная / 🐢 Тихо» (тихо — до `quiet_upload_kib`),
-  журнал событий. **Справа в Приёмной:** «После завершения» (ничего / сон / выключить, с минутой на отмену),
-  сколько качать одновременно и предел раздачи для новых загрузок, плитки «Готово» — открыть папку в один клик.
-* **Подробности** (панель справа): карта кусков, цифры, предел раздачи; файлы (в Приёмной можно снять
-  галочки), пиры (сколько у каждого есть и с какой скоростью ему отдаём), трекеры (когда ответили, когда
-  следующий анонс; личный ключ из адреса не показывается).
-* **Над списком** фильтры по состоянию, порядок, вид «Строки / Таблица» (плотная таблица со столбцами, их
-  заголовки сортируют). Ctrl или Shift + щелчок, Shift+↑ ↓, Ctrl+A — выбрать несколько: появится полоса
-  «Пауза · Продолжить · Проверить · Убрать».
-* **В подробностях** вкладка «Пиры» показывает всех: адрес, клиент, TCP или uTP, сколько у него есть,
-  скорости и сколько получено и отдано; можно добавить пиров вручную. Во вкладке «Файлы» у видео и музыки
-  ▶ — смотреть прямо в окне (нужные куски качаются первыми, перемотка работает) или открыть в своём плеере;
-  «Плейлист в плеере» — все файлы раздачи для VLC и похожих. Значок дискеты сохраняет .torrent.
-* **«Создать .torrent»** (в Эфире): файл или папка, трекеры по одному в строке, размер куска, комментарий,
-  «закрытая раздача» (private) и «сразу раздавать». Для закрытого трекера после публикации всё равно скачайте
-  .torrent со страницы темы — в нём личный ключ.
-* **Строка внизу**: скорости, пиры, соединения TCP/uTP, узлы DHT, принятое и отданное за сессию, время
-  сессии, действующие пределы скорости и кнопка «Журнал» (Ctrl+L) — живой поток сообщений движка с
-  фильтром по важности и поиском.
-* **Настройки** (Ctrl+,): тема и папка загрузок; пределы приёма и отдачи; DHT и uTP через адаптер; слежение
-  за папкой с .torrent (новый файл сам уходит в Приёмную и переименовывается в `.added`); локальный HTTP
-  API на 127.0.0.1 (по умолчанию выключен); подробность журнала; список клавиш.
-* Клавиши: Ctrl+1 / Ctrl+2 — вкладки, ↑ ↓ — выбор, Пробел — пауза, Del — убрать, Alt+↑ ↓ — очередь,
-  Ctrl+F — поиск, Ctrl+L — журнал, Ctrl+, — настройки, Esc — закрыть. На графике (Tab до него): ← → —
-  время, Shift — выделить промежуток.
+- A 30-minute graph per tab with event marks and the time without the adapter hatched out. Drag across it
+  to see how much moved in that span and which items moved it; they light up in the list
+- Copies-given-away cells for Air, ratio progress for Intake, a 16-week upload heatmap
+- Quiet mode: one switch caps upload so games and calls keep the network
+- After the queue finishes: do nothing, sleep or shut down, with a minute to cancel
+- Rows or a dense sortable table, filters, multi-select with bulk pause, resume, check and remove
+- Keyboard first: every action has a key, the graph and the heatmap included
 
-## Локальный HTTP API
+**Left out on purpose**: local peer discovery (LSD), UPnP port mapping, the DLNA media server, mDNS and
+SOCKS. They talk to the local network, not through the adapter.
 
-Включается в настройках, раздел «Доступ», и слушает только `127.0.0.1` (порт по умолчанию 3030). Пути как
-у rqbit: `GET /torrents`, `/torrents/{hash}`, `/torrents/{hash}/stream/{файл}` (с Range — для VLC и
-перемотки), `/torrents/{hash}/playlist`, `/torrents/playlist`, `/stats`, `/metrics` (Prometheus),
-`POST /torrents` (тело — magnet, http-ссылка или путь к .torrent; добавляется в Приёмную),
-`POST /torrents/{hash}/pause|start|forget|delete`. Запросы с чужим заголовком `Host` отклоняются.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/v2/intake-details.png" alt="Intake with a download's details open: piece map, numbers and ratio limit"></td>
+    <td width="50%"><img src="docs/screenshots/v2/air-brush.png" alt="A span selected on the Air graph, with who sent the most in it"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Intake, a download's details</sub></td>
+    <td align="center"><sub>A span selected on the graph</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/v2/intake-table.png" alt="Intake as a dense table with sortable columns"></td>
+    <td><img src="docs/screenshots/v2/air-gate.png" alt="The window before adding a torrent to Air: the folder check"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Table view</sub></td>
+    <td align="center"><sub>Before adding: BoltTorrent checks your files</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/v2/air-lost.png" alt="The adapter is gone: traffic stopped, the time without it hatched on the graph"></td>
+    <td><img src="docs/screenshots/v2/air-light.png" alt="The Air tab in the light theme"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>No adapter: everything stops</sub></td>
+    <td align="center"><sub>Light theme</sub></td>
+  </tr>
+</table>
 
-Убрать раздачу из Эфира можно, файлы при этом остаются на месте: клиент их не удаляет вообще. Загрузку из
-Приёмной можно убрать вместе со скачанными файлами (отдельная галочка, без корзины).
+## Quick start
 
-## Как задать адаптер
+1. Build it (see [Build](#build)) or take `bolttorrent.exe` from `dist\`. It is a single file with no
+   installer; WebView2 ships with Windows 11.
+2. Run it once. It writes `%APPDATA%\bolttorrent\config.toml` with comments.
+3. Set `interface` to your adapter's name and restart. Names are listed by
+   `Get-NetAdapter | Format-Table Name, Status`.
+4. If Windows asks about the firewall, allow it: BoltTorrent listens on the adapter's address, and incoming
+   connections need the rule.
+5. Drop a `.torrent` on the window, or paste a magnet or http link with Ctrl+V.
 
-Настройки лежат в `%APPDATA%\bolttorrent\config.toml` (создаётся при первом запуске, с комментариями):
+The interface is in English. Russian is one switch away in **Settings → General → Language**.
+
+## Adding a torrent
+
+Drop a `.torrent`, press **Seed files** / **Add** (Ctrl+O) or paste a link. The window that opens asks three
+things:
+
+1. **What to do**: download to Intake, or seed your own files on Air.
+2. **Network**: a reminder that all of it goes through the adapter.
+3. **Files**. For Air, the folder with the source files (the release folder or the one it sits in); BoltTorrent
+   shows at once whether every file is there and has the right size. For Intake, the download folder, free
+   space, checkboxes per file, the ratio limit and *Start now*.
+
+Seeding to a private tracker: download the `.torrent` **from your own topic's page** after you publish. That
+copy carries your personal key. BoltTorrent verifies the pieces and reports a complete source (`left=0`) to the
+tracker. Personal keys never show up in the window or the log.
+
+Magnet links are resolved inside the running session, through the adapter: files come from the trackers in
+the link (`tr=`) and, if DHT is on, from DHT. Without the adapter a link cannot be opened.
+
+## Configuration
+
+`%APPDATA%\bolttorrent\config.toml`, or your own file with `bolttorrent.exe --config D:\bolttorrent\config.toml`:
 
 ```toml
-interface = "TorrentVPN"   # имя адаптера из «Сетевых подключений»
-listen_port = 0            # порт для входящих (на адресе адаптера); 0 = любой свободный
-dns = ["1.1.1.1"]          # DNS для имён трекеров ("адрес" или "адрес:порт"); запросы идут через адаптер
-quiet_upload_kib = 256     # предел отдачи в режиме «Тихо», КиБ/с
+interface = "TorrentVPN"   # the adapter's name from Network Connections
+listen_port = 0            # incoming port on the adapter's address; 0 picks a free one
+# announce_port = 50122    # if the port is seen outside under another number
+dns = ["1.1.1.1"]          # DNS for tracker names ("address" or "address:port"), queried through the adapter
+quiet_upload_kib = 256     # upload cap in Quiet mode, KiB/s
+# peer_id_prefix = "-qB4650-"   # exactly 8 characters, if a tracker rejects rqbit's id
+# data_dir = "D:\\bolttorrent"     # where the list and history live
 ```
 
-Посмотреть имена адаптеров: `Get-NetAdapter | Format-Table Name, Status`. Свой `config.toml` можно
-передать так: `bolttorrent.exe --config D:\bolttorrent\config.toml`. После правки перезапустите клиент.
+Theme, download folder, speed limits, DHT, uTP, the watch folder, the local API and log detail are set in
+the window (Ctrl+,). Windows reserves port ranges for Hyper-V and WSL; if the port you set is one of them,
+BoltTorrent takes a random one and says so in the journal.
 
-Если мост пробрасывает порт, укажите его в `listen_port` (а если снаружи он виден под другим номером —
-в `announce_port`). Без проброса клиент работает на исходящих соединениях. Windows резервирует диапазоны
-портов под Hyper-V и WSL (на этом ПК, например, 51345–51544): если заданный порт запрещён, клиент берёт
-случайный и пишет об этом в журнале.
+## What is guaranteed
 
-## Что гарантируется
-
-| Что | Как |
+| What | How |
 | --- | --- |
-| Исходящие сокеты (трекеры, пиры, DNS) | закреплены за адаптером: свой IP адаптера как адрес отправителя плюс `IP_UNICAST_IF`, поэтому маршрут через другой интерфейс невозможен |
-| Входящие | слушаем только на адресе адаптера, не на `0.0.0.0` |
-| Имена трекеров | разрешаются своим DNS-клиентом через адаптер, системный DNS не используется |
-| Magnet- и http-ссылки | только внутри живой сессии: трекеры, DHT (если включён) и скачивание .torrent по http идут через адаптер и его DNS; без адаптера ссылку не открыть |
-| DHT и uTP | выключены по умолчанию; включённые — на адресе адаптера, имена узлов DHT — через DNS адаптера; у закрытых раздач DHT и обмена пирами нет |
-| Просмотр и API | сервер только на 127.0.0.1: для плеера — со случайным ключом в адресе, API — по желанию |
-| Адаптер пропал или сменился IP | сессия останавливается (проверка раз в секунду), порт закрывается, анонсов нет; вернулся — сессия поднимается сама |
-| LSD, UPnP, mDNS, SOCKS, медиасервер | выключены: они говорят с локальной сетью, а не через адаптер |
-| Файлы Эфира | хранилище **только на чтение** и запрет скачивания у каждой такой раздачи; не сошлись хэши — «Ошибка», трекеру ничего не сообщается |
-| Файлы Приёмной | пишутся только в выбранную папку загрузки; загрузку, которая попала бы на файлы Эфира, клиент не добавит и не запустит, а удаление загрузки с файлами их не тронет |
-| Перезапуск | список восстанавливает BoltTorrent, а не rqbit: ни одна раздача не стартует раньше, чем ей назначены вид, хранилище и место в очереди |
+| Outgoing sockets (trackers, peers, DNS) | Bound to the adapter: its IP as the source address plus `IP_UNICAST_IF`, so no other interface can carry them |
+| Incoming connections | Listened for on the adapter's address only, never `0.0.0.0` |
+| Tracker names | Resolved by BoltTorrent's own DNS client through the adapter; the system resolver is not used |
+| Magnet and http links | Only inside a live session: trackers, DHT and the http fetch all go through the adapter and its DNS |
+| DHT and uTP | Off by default; when on, bound to the adapter. Private torrents get no DHT and no peer exchange |
+| Player and API | A server on `127.0.0.1` only: random token in the player's paths, the API is opt-in and checks `Host` |
+| Adapter lost or its IP changed | Checked every second. The session stops, the port closes, no announces; it restarts by itself when the adapter is back |
+| Air files | Read-only storage and no downloading for every Air torrent. A hash mismatch is an error, and nothing is reported to the tracker |
+| Intake files | Written only to the chosen download folder. Deleting a download with its files never touches Air's files |
+| Restart | BoltTorrent, not rqbit, restores the list: nothing starts before it has its tab, storage and place in the queue |
 
-## Если трекер отклоняет клиента
+## Keyboard
 
-В поле `peer_id_prefix` (ровно 8 символов, например `-qB4650-`) можно задать префикс идентификатора
-клиента. По умолчанию используется идентификатор rqbit.
+| Keys | Action |
+| --- | --- |
+| Ctrl+1 / Ctrl+2 | Air / Intake |
+| Ctrl+O, Ctrl+V | Add a torrent, paste a link |
+| ↑ ↓, Enter | Move in the list, open details |
+| Space, Del | Pause or resume, remove |
+| Ctrl+click, Shift+click, Ctrl+A | Select several |
+| Alt+↑ ↓ | Move in the queue |
+| Ctrl+F, Ctrl+L, Ctrl+, | Search, log, settings |
+| ← → on the graph, Shift to select | Move in time, select a span |
 
-## Сборка
+## Local HTTP API
 
-Нужны Rust (MSVC), Visual Studio 2022 Build Tools с Windows SDK, CMake в `PATH` и Node.js.
+Off by default. Turn it on in **Settings → Access**; it listens on `127.0.0.1` (port 3030 unless you change
+it) and keeps rqbit's paths:
 
-```powershell
-cd ui; npm install; npm run build; cd ..     # страница окна → ui\dist (встраивается в exe)
-cargo build --release -p bolttorrent-app        # target\release\bolttorrent.exe
-cargo build --release -p bolttorrent            # прежнее окно: target\release\bolttorrent-classic.exe
+```text
+GET  /torrents                         GET  /stats
+GET  /torrents/{hash}                  GET  /metrics            (Prometheus)
+GET  /torrents/{hash}/stream/{file}    Range supported, for players and seeking
+GET  /torrents/{hash}/playlist         GET  /torrents/playlist
+POST /torrents                         body: magnet, http link or path to a .torrent; goes to Intake
+POST /torrents/{hash}/pause|start|forget|delete
 ```
 
-Готовые файлы лежат в `dist\`. Если сборка падает с `LNK1104` (слишком длинный путь к `target`), задайте
-короткий путь: `$env:CARGO_TARGET_DIR = "C:\sb-target"`.
+Requests with a foreign `Host` header, or sent by a web page (`Origin`, `Sec-Fetch-Site`), are refused.
 
-## Проверки (окна на экране не появляются)
+## Build
 
-```powershell
-cargo test -p librqbit-dualstack-sockets   # привязка к адаптеру
-cargo test -p bolttorrent-core                # движок: Эфир и Приёмная в одной сессии, очередь, предел раздачи,
-                                           # счётчики через паузы, старый seeds.json, killswitch, DNS, порт
-cargo test -p bolttorrent-app                 # оболочка окна
-cargo test --workspace                     # всё вместе, включая тесты rqbit
-```
-
-Окно без движка, в браузере: `cd ui; npm run dev` и <http://localhost:3031> — демонстрационный движок с
-правдоподобными данными. Вид задаётся адресом: `#mode=intake`, `#scenario=lost|empty`, `#theme=light`,
-`#open=gate|details|settings`, `#brush=10-6` (выделение с 10-й по 6-ю минуту назад). Ctrl+Shift+L в демо
-роняет и возвращает адаптер. Снимки всех видов headless-браузером: `tools\ui-shots.ps1` (нужен
-`npx vite preview` в `ui`).
-
-Настоящее окно с настоящим движком, за пределами экрана и без фокуса: `tools\app-check.ps1 -Exe
-target\debug\bolttorrent.exe -Config <свой config.toml с отдельной data_dir> -Steps steps.json -Out <папка>` —
-выполняет шаги внутри страницы через порт отладки WebView2 и делает снимки.
-
-Проверка на настоящем адаптере (трафик не выходит за пределы компьютера):
+You need Rust (MSVC toolchain), Visual Studio 2022 Build Tools with the Windows SDK, CMake on `PATH`, and
+Node.js.
 
 ```powershell
-$env:BOLTTORRENT_REAL_ADAPTER = "TorrentVPN"
-cargo test -p bolttorrent-core --test seed real_adapter -- --ignored --nocapture
+cd ui; npm install; npm run build; cd ..     # the window's page, embedded into the exe
+cargo build --release -p bolttorrent-app        # bolttorrent.exe
+cargo build --release -p bolttorrent            # the classic GPUI window, bolttorrent-classic.exe
 ```
 
-## Устройство
+`tools\deploy.ps1` does all three and replaces the build in `dist\`. The previous `.exe` files move to
+`dist\old\<time>\`, so a copy that is running keeps running. If the linker fails with `LNK1104` (the path
+to `target` is too long), use a short one: `$env:CARGO_TARGET_DIR = "C:\sb-target"`.
 
-* `crates/librqbit` и соседние — rqbit 9.1.0 с правками (см. `NOTICE`).
-* `crates/dualstack_sockets` — привязка к адаптеру на Windows.
-* `crates/bolttorrent_core` — движок: сессия, killswitch, Эфир и Приёмная, очередь, история, журнал,
-  хранение списка (`seeds.json`).
-* `crates/bolttorrent_app` — окно: оболочка Tauri 2, команды для страницы, «после завершения».
-* `ui/` — страница окна (React 19, Vite, Tailwind 4, zustand); демонстрационный движок для браузера.
-* `crates/bolttorrent` — прежнее окно (GPUI), `bolttorrent-classic.exe`.
+## Tests and checks
 
-Лицензия: Apache-2.0, как у rqbit.
+None of these open a window on screen.
+
+```powershell
+cargo test -p librqbit-dualstack-sockets   # binding to the adapter
+cargo test -p bolttorrent-core                # engine: both tabs in one session, queue, ratio limit, kill switch, DNS, port
+cargo test -p bolttorrent-app                 # the window's shell and local server
+cargo test --workspace                     # everything, rqbit's tests included
+```
+
+- **The window without the engine**: `cd ui; npm run dev`, then <http://localhost:3031>. A demo engine
+  with believable data stands in. The address picks the view: `#mode=intake`, `#scenario=lost|empty`,
+  `#theme=light`, `#lang=ru`, `#open=gate|details|settings|logs|create`, `#brush=10-6`. Ctrl+Shift+L drops
+  and restores the adapter.
+- **Screenshots of every view**: `tools\ui-shots.ps1` (headless Edge; needs `npx vite preview` in `ui`).
+  `-Lang ru` takes them in Russian.
+- **The real window with the real engine, off screen and without focus**: `tools\app-check.ps1 -Exe
+  target\debug\bolttorrent.exe -Config <config.toml with its own data_dir> -Steps steps.json -Out <folder>`
+  runs steps inside the page through WebView2's debugging port and takes screenshots.
+- **On a real adapter** (traffic stays on this computer):
+
+  ```powershell
+  $env:BOLTTORRENT_REAL_ADAPTER = "TorrentVPN"
+  cargo test -p bolttorrent-core --test seed real_adapter -- --ignored --nocapture
+  ```
+
+## Layout
+
+| Path | What lives there |
+| --- | --- |
+| `crates/librqbit` and its neighbours | rqbit 9.1.0 with BoltTorrent's changes (listed in `NOTICE`) |
+| `crates/dualstack_sockets` | Binding sockets to the adapter on Windows |
+| `crates/bolttorrent_core` | The engine: session, kill switch, Air and Intake, queue, history, journal, `seeds.json` |
+| `crates/bolttorrent_app` | The window's Tauri 2 shell: commands, the local server, the watch folder, *when done* |
+| `ui/` | The window's page (React 19, Vite, Tailwind 4, zustand) and the demo engine |
+| `crates/bolttorrent` | The classic GPUI window, `bolttorrent-classic.exe` |
+
+Development notes, what was checked and what was not: [docs/STATUS.md](docs/STATUS.md) (in Russian).
+
+## Credits and license
+
+BoltTorrent is built on [rqbit](https://github.com/ikatson/rqbit) by Igor Katson: the BitTorrent engine and the
+starting point of the window's React client. Changes to rqbit are listed in [NOTICE](NOTICE).
+
+Apache-2.0, like rqbit. See [LICENSE](LICENSE).
