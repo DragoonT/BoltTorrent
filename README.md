@@ -189,9 +189,11 @@ cargo build --release -p bolttorrent-app        # bolttorrent.exe
 cargo build --release -p bolttorrent            # the classic GPUI window, bolttorrent-classic.exe
 ```
 
-`tools\deploy.ps1` does all three and replaces the build in `dist\`. The previous `.exe` files move to
-`dist\old\<time>\`, so a copy that is running keeps running. If the linker fails with `LNK1104` (the path
-to `target` is too long), use a short one: `$env:CARGO_TARGET_DIR = "C:\sb-target"`.
+`tools\deploy.ps1` does all three, replaces the build in `dist\` and restarts BoltTorrent: a copy started
+from `dist\` is closed the way its own Close button does it (the list is saved), and the new build opens.
+The previous `.exe` files move to `dist\old\<time>\`. `-NoRestart` leaves a running copy alone. If the
+linker fails with `LNK1104` (the path to `target` is too long), use a short one:
+`$env:CARGO_TARGET_DIR = "C:\sb-target"`.
 
 ## Tests and checks
 
