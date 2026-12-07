@@ -1,14 +1,14 @@
-# Screenshots of the GPUI window (bolttorrent-gpui.exe) on the demo engine, with the same views and
-# names as tools\ui-shots.ps1. Each picture is taken by the program itself: it runs with
-# --offscreen (window parked off screen, transparent, no focus, no taskbar button) and
-# --shot <png> (PrintWindow after a delay, then exit). Every process is started hidden and
-# waited for; one that hangs is stopped by its own PID.
+# Screenshots of the GPUI window (bolttorrent.exe) on the demo engine, covering all views.
+# Each picture is taken by the program itself: it runs with --offscreen (window parked off
+# screen, transparent, no focus, no taskbar button) and --shot <png> (PrintWindow after a delay,
+# then exit). Every process is started hidden and waited for; one that hangs is stopped by its
+# own PID.
 #
 #   tools\gpui-shots.ps1                          # all views into docs\screenshots\gpui
 #   tools\gpui-shots.ps1 -Only air,intake         # some of them
 #   tools\gpui-shots.ps1 -Lang ru -Out docs\screenshots\gpui-ru
 param(
-    [string]$Exe = "D:\sb-gpui-foundation\debug\bolttorrent-gpui.exe",
+    [string]$Exe = (Join-Path $PSScriptRoot "..\dist\bolttorrent.exe"),
     [string]$Out = (Join-Path $PSScriptRoot "..\docs\screenshots\gpui"),
     [string[]]$Only = @(),
     [int]$Width = 1200,

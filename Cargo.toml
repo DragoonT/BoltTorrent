@@ -15,7 +15,6 @@ members = [
     "crates/dualstack_sockets",
     "crates/bolttorrent_core",
     "crates/bolttorrent",
-    "crates/bolttorrent_app",
     "crates/bolttorrent_services",
     "crates/bolttorrent_desktop",
 ]

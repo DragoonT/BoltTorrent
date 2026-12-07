@@ -9,7 +9,7 @@ normal route. Downloads live in Intake and use your regular internet connection.
 
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)
 ![Rust](https://img.shields.io/badge/engine-Rust%20%C2%B7%20rqbit%209.1-B7410E?logo=rust&logoColor=white)
-![Tauri 2](https://img.shields.io/badge/window-Tauri%202%20%C2%B7%20React%2019-24C8DB?logo=tauri&logoColor=white)
+![GPUI](https://img.shields.io/badge/window-Rust%20%C2%B7%20GPUI%20Kit-24C8DB?logo=rust&logoColor=white)
 ![License](https://img.shields.io/badge/license-Apache--2.0-3DA639)
 
 ![BoltTorrent, the Air tab: upload over the last 30 minutes, the list of seeds and the journal](docs/screenshots/v2/air.png)
@@ -121,8 +121,8 @@ would not go through the adapter.
 
 ## Quick start
 
-1. Build it (see [Build](#build)) or take `bolttorrent.exe` from `dist\`. It is a single file with no
-   installer; WebView2 ships with Windows 11.
+1. Build it (see [Build](#build)) or take `bolttorrent.exe` from `dist\`. It is a single native executable
+   with no installer or browser runtime.
 2. Run it once. It writes `%APPDATA%\bolttorrent\config.toml` with comments.
 3. Set `interface` to your adapter's name and restart: Air seeds only through it. Names are listed by
    `Get-NetAdapter | Format-Table Name, Status`. Intake needs nothing set up.
@@ -231,16 +231,14 @@ Requests with a foreign `Host` header, or sent by a web page (`Origin`, `Sec-Fet
 
 ## Build
 
-You need Rust (MSVC toolchain), Visual Studio 2022 Build Tools with the Windows SDK, CMake on `PATH`, and
-Node.js.
+You need Rust (MSVC toolchain), Visual Studio 2022 Build Tools with the Windows SDK, and CMake on `PATH`.
 
 ```powershell
-cd ui; npm install; npm run build; cd ..     # the window's page, embedded into the exe
-cargo build --release -p bolttorrent-app        # bolttorrent.exe
+cargo build --release -p bolttorrent-desktop    # bolttorrent.exe
 cargo build --release -p bolttorrent            # the classic GPUI window, bolttorrent-classic.exe
 ```
 
-`tools\deploy.ps1` does all three, replaces the build in `dist\` and restarts BoltTorrent: a copy started
+`tools\deploy.ps1` builds both exes, replaces the build in `dist\` and restarts BoltTorrent: a copy started
 from `dist\` is closed the way its own Close button does it (the list is saved), and the new build opens.
 The previous `.exe` files move to `dist\old\<time>\`. `-NoRestart` leaves a running copy alone. If the
 linker fails with `LNK1104` (the path to `target` is too long), use a short one:
@@ -251,21 +249,15 @@ linker fails with `LNK1104` (the path to `target` is too long), use a short one:
 None of these open a window on screen.
 
 ```powershell
-cargo test -p librqbit-dualstack-sockets   # binding to the adapter
-cargo test -p bolttorrent-core                # engine: Air on the adapter, Intake apart, queue, ratio limit, kill switch, DNS, port
-cargo test -p bolttorrent-app                 # the window's shell and local server
-cargo test --workspace                     # everything, rqbit's tests included
+cargo test -p librqbit-dualstack-sockets                       # binding to the adapter
+cargo test -p bolttorrent-core                                    # engine: Air on the adapter, Intake apart, queue, ratio limit, kill switch, DNS, port
+cargo test -p bolttorrent-services -p bolttorrent-desktop            # services, local server, GPUI window logic
+cargo test --workspace                                         # everything, rqbit's tests included
 ```
 
-- **The window without the engine**: `cd ui; npm run dev`, then <http://localhost:3031>. A demo engine
-  with believable data stands in. The address picks the view: `#mode=intake`, `#scenario=lost|empty`,
-  `#theme=light`, `#lang=ru`, `#open=gate|details|settings|logs|create`, `#brush=10-6`. Ctrl+Shift+L drops
-  and restores the adapter.
-- **Screenshots of every view**: `tools\ui-shots.ps1` (headless Edge; needs `npx vite preview` in `ui`).
-  `-Lang ru` takes them in Russian.
-- **The real window with the real engine, off screen and without focus**: `tools\app-check.ps1 -Exe
-  target\debug\bolttorrent.exe -Config <config.toml with its own data_dir> -Steps steps.json -Out <folder>`
-  runs steps inside the page through WebView2's debugging port and takes screenshots.
+- **The window without the engine**: run `bolttorrent.exe --demo` (or pass flags like `--mode intake --scenario lost|empty --theme light --lang ru --open gate|details|settings|logs|create|rss|search --brush 10-6`). A demo engine with believable data stands in.
+- **Screenshots of every view**: `tools\gpui-shots.ps1` (`--offscreen --shot`). `-Lang ru` takes them in Russian.
+- **The real window with the real engine, off screen and without focus**: `bolttorrent.exe --config <config.toml with its own data_dir> --offscreen --shot <out.png>` takes screenshots of the live build without focusing or showing a window.
 - **On a real adapter** (traffic stays on this computer):
 
   ```powershell
@@ -280,15 +272,15 @@ cargo test --workspace                     # everything, rqbit's tests included
 | `crates/librqbit` and its neighbours | rqbit 9.1.0 with BoltTorrent's changes (listed in `NOTICE`) |
 | `crates/dualstack_sockets` | Binding sockets to the adapter on Windows |
 | `crates/bolttorrent_core` | The engine: Air's adapter-bound session with the kill switch, Intake's session, queue, history, journal, `seeds.json` |
-| `crates/bolttorrent_app` | The window's Tauri 2 shell: commands, the local server, the watch folder, *when done* |
-| `ui/` | The window's page (React 19, Vite, Tailwind 4, zustand) and the demo engine |
-| `crates/bolttorrent` | The classic GPUI window, `bolttorrent-classic.exe` |
+| `crates/bolttorrent_services` | Shared desktop services: app settings, RSS & feeds, Torznab search, local stream/API server, watch folders, notifications, Windows integration |
+| `crates/bolttorrent_desktop` | The main GPUI + GPUI Kit window (`bolttorrent.exe`), single-instance IPC, system tray, views |
+| `crates/bolttorrent` | The classic GPUI window (`bolttorrent-classic.exe`) |
 
 Development notes, what was checked and what was not: [docs/STATUS.md](docs/STATUS.md) (in Russian).
 
 ## Credits and license
 
-BoltTorrent is built on [rqbit](https://github.com/ikatson/rqbit) by Igor Katson: the BitTorrent engine and the
-starting point of the window's React client. Changes to rqbit are listed in [NOTICE](NOTICE).
+BoltTorrent is built on [rqbit](https://github.com/ikatson/rqbit) by Igor Katson (the BitTorrent engine).
+Its desktop window is built in Rust with [GPUI Kit](https://gpui-kit.com) and GPUI. Changes to rqbit are listed in [NOTICE](NOTICE).
 
 Apache-2.0, like rqbit. See [LICENSE](LICENSE).

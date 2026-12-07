@@ -1,7 +1,7 @@
 //! The window's own choices that outlive it: language and theme, in
-//! `%APPDATA%\bolttorrent\window.json` (the React window kept the language in localStorage).
+//! `%APPDATA%\bolttorrent\window.json`.
 //!
-//! The file is shared: the app's settings (crates/bolttorrent_app/src/state.rs: theme, download
+//! The file is shared: the app's settings (crates/bolttorrent_services/src/state.rs: theme, download
 //! folder, watch folders, local API, …) live in it too. Only the "lang" and "theme" keys are
 //! written here; every other key is kept as it is. The engine's own files next to it
 //! (config.toml, seeds.json) are never touched.

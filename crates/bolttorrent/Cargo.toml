@@ -7,7 +7,7 @@ publish = false
 description = "Personal seed-only torrent client that only talks through one network adapter"
 
 [[bin]]
-# the first window (GPUI); the main one is crates/bolttorrent_app
+# the first window (GPUI); the main one is crates/bolttorrent_desktop
 name = "bolttorrent-classic"
 path = "src/main.rs"
 

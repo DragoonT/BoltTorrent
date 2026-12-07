@@ -1,5 +1,4 @@
-//! bolttorrent-gpui: BoltTorrent's window on GPUI + GPUI Kit, the port of the React window in `ui/`
-//! (plan: docs/internal/gpui-port.md). At the switch it becomes bolttorrent.exe.
+//! bolttorrent: BoltTorrent's window on GPUI + GPUI Kit.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api;

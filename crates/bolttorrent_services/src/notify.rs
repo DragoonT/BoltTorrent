@@ -11,7 +11,7 @@ use bolttorrent_core::{Event, EventKind, Kind};
 
 use crate::state::AppState;
 
-/// The id Windows files our notifications under (the app's identifier in tauri.conf.json).
+/// The id Windows files our notifications under.
 const APP_ID: &str = "dev.bolttorrent.app";
 
 /// Picks the downloads that finished since the last look out of the engine's events, each once,

@@ -35,9 +35,9 @@ pub struct Args {
     pub help: bool,
 }
 
-pub const HELP: &str = "bolttorrent-gpui: BoltTorrent's window on GPUI (the port of the React window)
+pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
 
-  bolttorrent-gpui [file.torrent | magnet-link]...
+  bolttorrent [file.torrent | magnet-link]...
   --demo                     open the window on made-up data (the engine is not touched)
   --offscreen                keep the window off screen, without focus or taskbar button
   --minimized                start minimized, or in the tray when enabled
@@ -222,7 +222,7 @@ mod tests {
 
     fn p(args: &[&str]) -> Result<Args, String> {
         parse(
-            std::iter::once("bolttorrent-gpui")
+            std::iter::once("bolttorrent")
                 .chain(args.iter().copied())
                 .map(Into::into),
         )

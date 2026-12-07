@@ -360,8 +360,9 @@ mod launches {
             std::fs::create_dir_all(dir)
                 .with_context(|| format!("Could not create {}", dir.display()))?;
             let path = dir.canonicalize()?;
+            // Keep this prefix distinct from `"bolttorrent"` used by `bolttorrent_services::sys::single_instance`.
             let key = bolttorrent_services::sys::instance_key(
-                "bolttorrent-gpui",
+                "bolttorrent-ipc",
                 &path.to_string_lossy().to_lowercase(),
             );
             let pipe = format!(r"\\.\pipe\{key}");

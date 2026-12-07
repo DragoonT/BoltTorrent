@@ -1104,7 +1104,7 @@ impl State {
         let lines = [
             (
                 LogLevel::Info,
-                "bolttorrent_app",
+                "bolttorrent_desktop",
                 "BoltTorrent 2.0.0, data in C:\\Users\\you\\AppData\\Roaming\\bolttorrent",
             ),
             (

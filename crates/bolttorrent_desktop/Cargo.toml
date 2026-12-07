@@ -7,8 +7,7 @@ publish = false
 description = "BoltTorrent's window on GPUI + GPUI Kit"
 
 [[bin]]
-# becomes bolttorrent.exe when the port is done
-name = "bolttorrent-gpui"
+name = "bolttorrent"
 path = "src/main.rs"
 
 [dependencies]

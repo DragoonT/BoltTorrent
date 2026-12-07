@@ -19,10 +19,10 @@ Changes made to rqbit for bolttorrent:
   * crates/bolttorrent_core: the engine (Air: seeding own files read-only through the adapter;
     Intake: downloads on the regular network with a queue, ratio and time limits, categories),
     kill switch, history and events;
-  * ui/: the window's page, started from rqbit's web UI (React, Vite, Tailwind, zustand) and
-    rewritten for bolttorrent; the file tree, the piece map and the dialog base come from it;
-  * crates/bolttorrent_app: the desktop shell (Tauri 2, Apache-2.0/MIT) in place of rqbit's desktop app;
+  * crates/bolttorrent_services: desktop automation services (app state, local stream/API server,
+    watch folders, RSS feeds & rules, Torznab search, schedule, notifications, Windows integration);
+  * crates/bolttorrent_desktop: the desktop window on GPUI + GPUI Kit (`bolttorrent.exe`);
   * crates/bolttorrent: the first window, kept as bolttorrent-classic.exe.
 
-The classic window uses GPUI Kit (https://gpui-kit.com, Apache-2.0), built on GPUI from Zed
+The windows use GPUI Kit (https://gpui-kit.com, Apache-2.0), built on GPUI from Zed
 Industries (Apache-2.0), with Lucide icons (ISC).
