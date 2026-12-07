@@ -50,6 +50,14 @@ let failed = false;
 let last = null;
 for (const s of steps) {
   if (s.wait) await new Promise((r) => setTimeout(r, s.wait * 1000));
+  // any DevTools call, e.g. Page.addScriptToEvaluateOnNewDocument to catch errors from the first render
+  if (s.cdp) {
+    const r = await send(s.cdp, s.params ?? {});
+    if (r.error) {
+      failed = true;
+      console.log(`FAIL ${s.name ?? s.cdp}: ${JSON.stringify(r.error)}`);
+    } else console.log(`ok   ${s.name ?? s.cdp}`);
+  }
   if (s.js) {
     const r = await send("Runtime.evaluate", {
       expression: `(async () => { ${s.js} })()`,

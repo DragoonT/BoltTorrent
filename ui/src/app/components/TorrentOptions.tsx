@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { Torrent, TorrentInfo, TrackerRow } from "../api/types";
 import { bytes, day } from "../format";
 import { count, L } from "../i18n";
-import { act, getApi, useStore } from "../store";
+import { act, getApi, NO_CATEGORIES, useStore } from "../store";
 import { Button, Check, G, IconButton } from "./ui";
 
 /** "" or anything that is not a positive number means "no limit". */
@@ -27,7 +27,7 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
 
 export function TorrentOptions({ t }: { t: Torrent }) {
   const api = getApi();
-  const categories = useStore((s) => s.snap?.settings.categories ?? []);
+  const categories = useStore((s) => s.snap?.settings.categories ?? NO_CATEGORIES);
   const toast = useStore((s) => s.toast);
   const intake = t.kind === "intake";
   const [name, setName] = useState(t.display_name ?? "");

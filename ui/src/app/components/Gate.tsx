@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Kind, Preview, Source } from "../api/types";
 import { bytes } from "../format";
 import { count, L } from "../i18n";
-import { act, errorText, getApi, useStore } from "../store";
+import { act, errorText, getApi, NO_CATEGORIES, useStore } from "../store";
 import { Dialog } from "./Dialog";
 import { FileTree, type TreeFile } from "./FileTree";
 import { Button, Check, G, Icon, Spinner } from "./ui";
@@ -110,7 +110,7 @@ export function Gate() {
   const [startNow, setStartNow] = useState(true);
   const [ratio, setRatio] = useState<number | null>(2);
   const [category, setCategory] = useState("");
-  const categories = useStore((s) => s.snap?.settings.categories ?? []);
+  const categories = useStore((s) => s.snap?.settings.categories ?? NO_CATEGORIES);
   const [free, setFree] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);

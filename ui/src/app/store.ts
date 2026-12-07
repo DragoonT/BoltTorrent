@@ -3,6 +3,7 @@ import { L } from "./i18n";
 import type { Api } from "./api/api";
 import type {
   AppSettings,
+  Category,
   DayTotal,
   EngineEvent,
   History,
@@ -287,6 +288,9 @@ export async function act<T>(what: string, f: () => Promise<T>): Promise<T | und
     return undefined;
   }
 }
+
+/** One empty list for selectors: a new [] on every call would re-render forever. */
+export const NO_CATEGORIES: Category[] = [];
 
 export const torrentsOf = (snap: Snapshot | null, kind: Kind): Torrent[] =>
   snap ? snap.torrents.filter((t) => t.kind === kind) : [];
