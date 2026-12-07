@@ -81,10 +81,10 @@ fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palet
         .bg(p.raise)
         .border_1()
         .border_color(p.line)
-        .rounded(px(10.))
-        .pt(px(12.))
-        .px(px(14.))
-        .pb(px(14.))
+        .rounded(px(12.))
+        .pt(px(10.))
+        .px(px(12.))
+        .pb(px(11.))
         .when(!p.dark, |this| this.shadow(shadow(0x0f17200a, 1., 2.)))
         .child(
             div()
@@ -92,7 +92,7 @@ fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palet
                 .items_baseline()
                 .justify_between()
                 .gap_2()
-                .mb(px(10.))
+                .mb(px(8.))
                 .child(
                     div()
                         .flex()
@@ -125,9 +125,9 @@ fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palet
 /// `.cs`: the quiet explanation under a control.
 fn note(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
-        .mt_2()
-        .text_size(px(12.))
-        .line_height(px(17.))
+        .mt(px(6.))
+        .text_size(px(11.5))
+        .line_height(px(16.))
         .text_color(p.text_3)
         .child(text.into())
 }
@@ -639,7 +639,7 @@ impl SideView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(
                         card(
                             L("When done", "После завершения"),
@@ -827,13 +827,13 @@ impl SideView {
                     .relative()
                     .flex_1()
                     .min_w_0()
-                    .min_h(px(78.))
+                    .min_h(px(66.))
                     .rounded(px(8.))
                     .flex()
                     .flex_col()
                     .justify_end()
                     .items_start()
-                    .p_2()
+                    .p(px(8.))
                     .overflow_hidden()
                     .text_color(white)
                     .cursor_pointer()
@@ -849,21 +849,21 @@ impl SideView {
                     .child(
                         div()
                             .absolute()
-                            .top_2()
-                            .right_2()
+                            .top(px(7.))
+                            .right(px(7.))
                             .opacity(0.55)
-                            .child(theme::icon(content_glyph(t.content), 22., white)),
+                            .child(theme::icon(content_glyph(t.content), 18., white)),
                     )
                     .child(
                         div()
                             .w_full()
+                            .truncate()
                             .text_size(px(12.))
                             .line_height(px(15.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .line_clamp(2)
                             .child(t.name.clone()),
                     )
-                    .child(div().text_size(px(11.)).opacity(0.75).child(bytes(t.size)))
+                    .child(div().text_size(px(11.)).opacity(0.8).child(bytes(t.size)))
                     .tooltip(tip(hint))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let folder = folder.clone();

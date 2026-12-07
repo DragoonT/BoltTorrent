@@ -1043,19 +1043,7 @@ impl ListView {
                 cx,
             ));
         }
-        bar = bar
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.))
-                    .text_color(p.text_3)
-                    .child(L(
-                        "Ctrl or Shift + click to select several",
-                        "Ctrl или Shift + щелчок — выбрать несколько",
-                    )),
-            )
-            .child(div().flex_1());
+        bar = bar.child(div().flex_1());
         if f.mode == Kind::Intake {
             bar = bar
                 .child(

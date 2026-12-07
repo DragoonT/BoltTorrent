@@ -117,7 +117,7 @@ impl ListView {
 
         // `.row`, `.row:hover`, `.row.sel`, `.row.hl`, `.row.pk` and their light forms.
         let white = gpui_kit::white();
-        let (mut bg, mut border) = (p.raise, gpui_kit::transparent_black());
+        let (mut bg, mut border) = (p.raise, p.line);
         if marks.selected {
             bg = if p.dark { p.raise_3 } else { white };
             border = if p.dark { p.line_2 } else { p.k.opacity(0.5) };
@@ -245,7 +245,14 @@ impl ListView {
         let (hp, hf, hd, hm) = (h.clone(), h.clone(), h.clone(), h.clone());
         let actions = div()
             .flex()
+            .items_center()
             .gap(px(2.))
+            .px(px(3.))
+            .py(px(2.))
+            .rounded(px(8.))
+            .bg(p.bg_2)
+            .border_1()
+            .border_color(p.line)
             .flex_shrink_0()
             .map(|s| {
                 if show_actions {
@@ -321,15 +328,15 @@ impl ListView {
 
         let kind_badge = div()
             .flex_shrink_0()
-            .size(px(30.))
-            .rounded(px(8.))
+            .size(px(34.))
+            .rounded(px(9.))
             .bg(c.opacity(if sp > 0 { 0.14 } else { 0.08 }))
             .border_1()
-            .border_color(c.opacity(0.20))
+            .border_color(c.opacity(0.22))
             .flex()
             .items_center()
             .justify_center()
-            .child(theme::icon(content_glyph(t.content), 14., c));
+            .child(theme::icon(content_glyph(t.content), 15., c));
 
         let hover_line = p.line_2;
         let el = div()
@@ -337,13 +344,13 @@ impl ListView {
             .group("row")
             .relative()
             .flex_shrink_0()
-            .min_h(px(54.))
+            .min_h(px(58.))
             .flex()
             .items_center()
             .gap(px(12.))
-            .pl(px(15.))
-            .pr(px(8.))
-            .rounded(px(8.))
+            .pl(px(16.))
+            .pr(px(10.))
+            .rounded(px(10.))
             .overflow_hidden()
             .bg(bg)
             .border_1()
@@ -360,7 +367,16 @@ impl ListView {
                     }
                 })
             })
-            .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(c))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(4.))
+                    .top(px(8.))
+                    .bottom(px(8.))
+                    .w(px(3.))
+                    .rounded_full()
+                    .bg(c),
+            )
             .when(marks.picked, |s| {
                 s.child(icon(glyph::CHECK, 12.).text_color(p.k).mr(px(-4.)))
             })
@@ -512,7 +528,7 @@ fn progress_meter(t: &Torrent, tn: Tone, p: &Palette) -> AnyElement {
         .child(
             div()
                 .flex_1()
-                .h(px(5.))
+                .h(px(6.))
                 .rounded(px(3.))
                 .bg(p.raise_3)
                 .overflow_hidden()

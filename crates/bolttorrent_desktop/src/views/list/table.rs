@@ -14,8 +14,8 @@ use crate::{
     format::{bytes, duration, percent, ratio, speed, when},
     i18n::{L, Lang, lang},
     model::SortKey,
-    present::{copies, state_word, tone},
-    theme::{Palette, glyph},
+    present::{content_glyph, copies, state_word, tone},
+    theme::{self, Palette, glyph},
 };
 
 use super::{
@@ -224,6 +224,7 @@ impl ListView {
         let mut head = div()
             .flex()
             .flex_shrink_0()
+            .bg(p.bg_2)
             .border_b_1()
             .border_color(p.line_2)
             .child(self.head_cell(
@@ -317,10 +318,52 @@ impl ListView {
                         .when(pk, |s| {
                             s.child(icon(glyph::CHECK, 11.).text_color(p.k).mr(px(6.)))
                         })
+                        .child(
+                            theme::icon(content_glyph(t.content), 13., tone_bar(p, tn)).mr(px(8.)),
+                        )
                         .child(div().min_w_0().truncate().child(t.name.clone())),
                 );
             for (c, w) in cols.iter().zip(&ws) {
                 let state = c.key == Key::State;
+                let done = c.key == Key::Done;
+                let txt = cell_text(c.key, t, q, f.now);
+                let cell_body: AnyElement = if state {
+                    let st_c = tone_text(p, tn);
+                    div()
+                        .max_w_full()
+                        .truncate()
+                        .px(px(7.))
+                        .py(px(2.))
+                        .rounded_full()
+                        .bg(st_c.opacity(0.13))
+                        .border_1()
+                        .border_color(st_c.opacity(0.24))
+                        .text_size(px(11.5))
+                        .line_height(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(st_c)
+                        .child(txt)
+                        .into_any_element()
+                } else if done {
+                    let frac = share_of(t).0.clamp(0.0, 1.0) as f32;
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .w(px(36.))
+                                .h(px(5.))
+                                .rounded_full()
+                                .bg(p.raise_3)
+                                .overflow_hidden()
+                                .child(div().h_full().rounded_full().bg(p.k).w(relative(frac))),
+                        )
+                        .child(div().text_size(px(12.)).text_color(p.text).child(txt))
+                        .into_any_element()
+                } else {
+                    div().min_w_0().truncate().child(txt).into_any_element()
+                };
                 line = line.child(
                     div()
                         .w(relative(*w))
@@ -332,12 +375,7 @@ impl ListView {
                         .overflow_hidden()
                         .when(!state, |s| s.justify_end())
                         .text_color(if state { tone_text(p, tn) } else { p.text })
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .child(cell_text(c.key, t, q, f.now)),
-                        ),
+                        .child(cell_body),
                 );
             }
             body = body.child(self.row_events(line, &h, cx));
@@ -346,6 +384,11 @@ impl ListView {
         div()
             .flex_1()
             .min_h_0()
+            .rounded(px(10.))
+            .bg(p.raise)
+            .border_1()
+            .border_color(p.line)
+            .overflow_hidden()
             .flex()
             .flex_col()
             .child(head)

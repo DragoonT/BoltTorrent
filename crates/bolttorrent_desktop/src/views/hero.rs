@@ -29,6 +29,7 @@ use crate::{
     motion,
     present::{EventTone, event_for, event_text, event_tone},
     theme::{self, Palette, glyph},
+    views::dialogs::tip,
 };
 
 /// Half an hour, in seconds.
@@ -455,6 +456,9 @@ impl Render for HeroView {
 
         let m = self.model.read(cx);
         let mode = m.mode;
+        if m.hero_compact {
+            return render_compact_hero(m, mode, &p, cx).into_any_element();
+        }
         let history: Option<&History> = m.history.as_ref();
         self.end = history.map_or_else(now_unix, |h| h.end_unix);
         let end = self.end;
@@ -549,7 +553,7 @@ impl Render for HeroView {
             })
             .collect();
 
-        let legend = legend(mode, !spans.is_empty(), &p);
+        let legend = legend(mode, !spans.is_empty(), &p, cx);
 
         let scene = Scene {
             line,
@@ -769,11 +773,12 @@ impl Render for HeroView {
                         .border_color(p.k),
                 )
             })
+            .into_any_element()
     }
 }
 
-/// `.legend`: what the colours mean, and the span of the graph.
-fn legend(mode: Kind, lost: bool, p: &Palette) -> impl IntoElement {
+/// `.legend`: what the colours mean, the span of the graph, and a compact collapse button.
+fn legend(mode: Kind, lost: bool, p: &Palette, cx: &Context<HeroView>) -> impl IntoElement {
     let item = |swatch: AnyElement, text: &str| {
         div()
             .flex()
@@ -837,6 +842,31 @@ fn legend(mode: Kind, lost: bool, p: &Palette) -> impl IntoElement {
                 .font_weight(FontWeight::BOLD)
                 .text_color(p.text_3)
                 .child(L("30 min", "30 мин")),
+        )
+        .child(
+            div()
+                .id("hero-collapse")
+                .size(px(22.))
+                .rounded(px(5.))
+                .bg(p.raise_2)
+                .border_1()
+                .border_color(p.line)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(p.text_2)
+                .cursor_pointer()
+                .hover(|s| s.bg(p.raise_3).text_color(p.text))
+                .active(|s| s.opacity(0.82))
+                .child(theme::svg_icon_inherit("chevrons-up", 12.))
+                .tooltip(tip(L(
+                    "Collapse chart (Ctrl+H)",
+                    "Свернуть график (Ctrl+H)",
+                )))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.model.update(cx, |m, cx| m.toggle_hero_compact(cx));
+                })),
         )
 }
 
@@ -943,14 +973,14 @@ fn overlay(m: &AppModel, mode: Kind, p: &Palette, w: f32, cx: &Context<HeroView>
     let key = today_key();
     let day = m.daily.iter().find(|d| d.date == key);
 
-    let mut bad = false;
     let lang_ru = crate::i18n::lang() == crate::i18n::Lang::Ru;
     let air_link = snap.map(|s| &s.link);
-    let sub: String = match mode {
+    let mut bad_msg: Option<String> = None;
+    let mut kpis: Vec<(String, String)> = Vec::new();
+    match mode {
         Kind::Intake if !snap.is_some_and(|s| s.intake_link.is_up()) => {
-            match snap.map(|s| &s.intake_link) {
+            bad_msg = Some(match snap.map(|s| &s.intake_link) {
                 Some(IntakeLink::Error { reason }) => {
-                    bad = true;
                     if lang_ru {
                         format!("Сессия загрузок остановилась: {reason}. BoltTorrent повторит сам.")
                     } else {
@@ -964,19 +994,21 @@ fn overlay(m: &AppModel, mode: Kind, p: &Palette, w: f32, cx: &Context<HeroView>
                     "Запускаем сессию загрузок…",
                 )
                 .to_owned(),
-            }
+            });
         }
         Kind::Air if matches!(air_link, None | Some(Link::Starting { .. })) => {
-            L("Checking the adapter…", "Проверяем адаптер…").to_owned()
+            kpis.push((
+                L("Adapter", "Адаптер").to_owned(),
+                L("checking…", "проверка…").to_owned(),
+            ));
         }
         Kind::Air if matches!(air_link, Some(Link::Waiting { .. })) => {
-            bad = true;
             let ago = m
                 .events
                 .iter()
                 .find(|e| e.kind == EventKind::AdapterLost)
                 .map(|e| duration(now.saturating_sub(e.at_unix)));
-            if lang_ru {
+            bad_msg = Some(if lang_ru {
                 format!(
                     "Адаптера нет — Эфир остановлен{}. Начнём сами, когда адаптер вернётся; загрузки идут.",
                     ago.map(|a| format!(" {a} назад")).unwrap_or_default()
@@ -986,31 +1018,25 @@ fn overlay(m: &AppModel, mode: Kind, p: &Palette, w: f32, cx: &Context<HeroView>
                     "No adapter, so Air is stopped{}. It picks up again when the adapter is back; downloads keep going.",
                     ago.map(|a| format!(" ({a} ago)")).unwrap_or_default()
                 )
-            }
+            });
         }
         Kind::Air => {
             let giving = list.iter().filter(|t| t.up_bps > 0).count();
             let peers: u64 = list.iter().map(|t| t.peers_connected as u64).sum();
-            let ru = lang_ru;
-            let mut parts = Vec::new();
             if let Some(d) = day {
-                parts.push(if ru {
-                    format!("сегодня отдано {}", bytes(d.up))
+                kpis.push((L("Today", "Сегодня").to_owned(), bytes(d.up)));
+            }
+            kpis.push((
+                L("Sending", "Отдают").to_owned(),
+                if list.is_empty() {
+                    "0".to_owned()
                 } else {
-                    format!("{} sent today", bytes(d.up))
-                });
-            }
-            parts.push(if list.is_empty() {
-                L("nothing seeding yet", "раздач пока нет").to_owned()
-            } else if ru {
-                format!("отдают {giving} из {}", list.len())
-            } else {
-                format!("{giving} of {} sending", list.len())
-            });
+                    format!("{giving} / {}", list.len())
+                },
+            ));
             if peers > 0 {
-                parts.push(count(peers, ["peer", "peers"], ["пир", "пира", "пиров"]));
+                kpis.push((L("Peers", "Пиры").to_owned(), peers.to_string()));
             }
-            parts.join(" · ")
         }
         Kind::Intake => {
             let dl: Vec<_> = list
@@ -1023,39 +1049,25 @@ fn overlay(m: &AppModel, mode: Kind, p: &Palette, w: f32, cx: &Context<HeroView>
                 .map(|t| t.selected_bytes.saturating_sub(t.progress_bytes))
                 .sum();
             let rate: u64 = dl.iter().map(|t| t.down_bps).sum();
-            let ru = lang_ru;
-            let mut parts = vec![if dl.is_empty() {
-                L("nothing downloading now", "сейчас ничего не качается").to_owned()
-            } else if ru {
-                format!("качается {}", dl.len())
-            } else {
-                format!("{} downloading", dl.len())
-            }];
-            if queued > 0 {
-                parts.push(if ru {
-                    format!("в очереди {queued}")
+            kpis.push((
+                L("Active", "Активны").to_owned(),
+                if queued > 0 {
+                    format!("{} · +{}", dl.len(), queued)
                 } else {
-                    format!("{queued} queued")
-                });
-            }
+                    dl.len().to_string()
+                },
+            ));
             if rate > 0 && left > 0 {
-                let d = duration(left / rate);
-                parts.push(if ru {
-                    format!("всё будет через ~{d}")
-                } else {
-                    format!("all done in ~{d}")
-                });
+                kpis.push((
+                    L("ETA", "Осталось").to_owned(),
+                    format!("~{}", duration(left / rate)),
+                ));
             }
             if let Some(d) = day {
-                parts.push(if ru {
-                    format!("сегодня пришло {}", bytes(d.down))
-                } else {
-                    format!("{} received today", bytes(d.down))
-                });
+                kpis.push((L("Today", "Сегодня").to_owned(), bytes(d.down)));
             }
-            parts.join(" · ")
         }
-    };
+    }
 
     let open_net = cx.listener(|this, _, _, cx| {
         this.model.update(cx, |m, cx| {
@@ -1067,7 +1079,7 @@ fn overlay(m: &AppModel, mode: Kind, p: &Palette, w: f32, cx: &Context<HeroView>
         .absolute()
         .left(px(24.))
         .top(px(18.))
-        .max_w(px(w * 0.62))
+        .max_w(px(w * 0.64))
         .flex()
         .flex_col()
         .child(
@@ -1115,14 +1127,45 @@ fn overlay(m: &AppModel, mode: Kind, p: &Palette, w: f32, cx: &Context<HeroView>
                         .child(unit),
                 ),
         )
-        .child(
-            div()
-                .mt(px(8.))
-                .text_size(px(13.))
-                .text_color(if bad { p.red } else { p.text_2 })
-                .when(bad, |el| el.font_weight(FontWeight::SEMIBOLD))
-                .child(sub),
-        )
+        .when_some(bad_msg, |el, msg| {
+            el.child(
+                div()
+                    .mt(px(8.))
+                    .text_size(px(13.))
+                    .text_color(p.red)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(msg),
+            )
+        })
+        .when(!kpis.is_empty(), |el| {
+            el.child(
+                div()
+                    .mt(px(8.))
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .children(kpis.into_iter().map(|(label, val)| {
+                        div()
+                            .px(px(9.))
+                            .py(px(3.))
+                            .rounded(px(7.))
+                            .bg(p.raise)
+                            .border_1()
+                            .border_color(p.line)
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
+                            .text_size(px(12.))
+                            .child(div().text_color(p.text_3).child(label))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child(val),
+                            )
+                    })),
+            )
+        })
         .when(unreachable, |el| {
             el.child(
                 div()
@@ -1154,6 +1197,162 @@ fn overlay(m: &AppModel, mode: Kind, p: &Palette, w: f32, cx: &Context<HeroView>
             )
         })
         .into_any_element()
+}
+
+/// Compact 52 px horizontal telemetry bar (`Ctrl+H`) when the chart is collapsed.
+fn render_compact_hero(
+    m: &AppModel,
+    mode: Kind,
+    p: &Palette,
+    cx: &Context<HeroView>,
+) -> impl IntoElement {
+    let snap = m.snap.as_deref();
+    let value = snap.map_or(0, |s| match (mode, s.sample) {
+        (Kind::Air, Some(smp)) => smp.up,
+        (Kind::Intake, Some(smp)) => smp.down,
+        (Kind::Air, None) => s.up_bps,
+        (Kind::Intake, None) => s.down_bps,
+    });
+    let (num, unit) = if value > 0 {
+        speed_parts(value)
+    } else {
+        ("0".to_owned(), L("B/s", "Б/с").to_owned())
+    };
+    let day = m.daily.iter().find(|d| d.date == today_key());
+    let list = m.torrents_of(mode);
+    let mut kpis: Vec<(String, String)> = Vec::new();
+    match mode {
+        Kind::Air => {
+            if let Some(d) = day {
+                kpis.push((L("Today", "Сегодня").to_owned(), bytes(d.up)));
+            }
+            let giving = list.iter().filter(|t| t.up_bps > 0).count();
+            kpis.push((
+                L("Sending", "Отдают").to_owned(),
+                format!("{giving} / {}", list.len()),
+            ));
+        }
+        Kind::Intake => {
+            if let Some(d) = day {
+                kpis.push((L("Today", "Сегодня").to_owned(), bytes(d.down)));
+            }
+            let active = list
+                .iter()
+                .filter(|t| t.state == StateName::Downloading)
+                .count();
+            kpis.push((L("Downloading", "Качается").to_owned(), active.to_string()));
+        }
+    }
+
+    div()
+        .id("hero-compact")
+        .relative()
+        .h(px(52.))
+        .w_full()
+        .flex_shrink_0()
+        .bg(p.bg_2)
+        .border_b_1()
+        .border_color(p.line)
+        .px(px(24.))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(16.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(14.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .when(value > 0, |this| {
+                            this.child(motion::pulse_dot("hero-compact-dot", 6., p.k, true))
+                        })
+                        .child(
+                            div()
+                                .font_family(theme::font_mono())
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(p.k)
+                                .child(if mode == Kind::Air {
+                                    L("AIR · UPLOAD", "ЭФИР · ОТДАЧА")
+                                } else {
+                                    L("INTAKE · DOWNLOAD", "ПРИЁМНАЯ · ПРИЁМ")
+                                }),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(5.))
+                        .font_family(theme::font_display())
+                        .child(
+                            div()
+                                .text_size(px(22.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(if value > 0 { p.text } else { p.text_3 })
+                                .child(num),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.text_2)
+                                .child(unit),
+                        ),
+                )
+                .children(kpis.into_iter().map(|(label, val)| {
+                    div()
+                        .px(px(8.))
+                        .py(px(3.))
+                        .rounded(px(6.))
+                        .bg(p.raise)
+                        .border_1()
+                        .border_color(p.line)
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .text_size(px(12.))
+                        .child(div().text_color(p.text_3).child(label))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child(val),
+                        )
+                })),
+        )
+        .child(
+            div()
+                .id("hero-expand")
+                .h(px(28.))
+                .px(px(9.))
+                .rounded(px(6.))
+                .bg(p.raise_2)
+                .border_1()
+                .border_color(p.line)
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .text_size(px(12.))
+                .text_color(p.text_2)
+                .cursor_pointer()
+                .hover(|s| s.bg(p.raise_3).text_color(p.text))
+                .active(|s| s.opacity(0.84))
+                .child(theme::svg_icon_inherit("chevrons-down", 12.))
+                .child(L("Chart", "График"))
+                .tooltip(tip(L(
+                    "Expand chart (Ctrl+H)",
+                    "Развернуть график (Ctrl+H)",
+                )))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.model.update(cx, |m, cx| m.toggle_hero_compact(cx));
+                })),
+        )
 }
 
 /// `.bubble`: what moved in the brushed stretch and who moved the most.
