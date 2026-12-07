@@ -673,22 +673,45 @@ impl GateView {
             .into_any_element()
     }
 
-    /// `.g-n`: a numbered step, and a note after it.
+    /// `.g-n`: a numbered circular badge + uppercase step label, and an optional note after it.
     fn step(label: &str, aside: Option<String>, p: &Palette) -> Div {
+        let (badge, title) = label
+            .split_once(" · ")
+            .map(|(n, r)| (Some(n), r))
+            .unwrap_or((None, label));
         div()
             .mt(px(16.))
             .mb(px(8.))
             .flex()
-            .items_baseline()
+            .items_center()
             .gap(px(8.))
+            .when_some(badge, |this, n| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .size(px(20.))
+                        .rounded_full()
+                        .bg(p.k.opacity(0.16))
+                        .border_1()
+                        .border_color(p.k.opacity(0.35))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .font_family(theme::font_mono())
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(p.k)
+                        .child(n.to_owned()),
+                )
+            })
             .child(
                 div()
                     .font_family(theme::font_mono())
                     .text_size(px(11.))
                     .line_height(px(11.))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(p.text_3)
-                    .child(label.to_uppercase()),
+                    .text_color(p.text_2)
+                    .child(title.to_uppercase()),
             )
             .when_some(aside, |this, a| {
                 this.child(
@@ -750,16 +773,26 @@ impl GateView {
             })
             .child(
                 div()
-                    .size(px(34.))
-                    .rounded(px(8.))
-                    .bg(if on { c.opacity(0.16) } else { p.raise_2 })
-                    .border_1()
-                    .border_color(if on { c.opacity(0.32) } else { p.line })
+                    .w_full()
                     .flex()
                     .items_center()
-                    .justify_center()
+                    .justify_between()
                     .mb(px(4.))
-                    .child(glyph_el(g, 16.)),
+                    .child(
+                        div()
+                            .size(px(34.))
+                            .rounded(px(8.))
+                            .bg(if on { c.opacity(0.16) } else { p.raise_2 })
+                            .border_1()
+                            .border_color(if on { c.opacity(0.32) } else { p.line })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(glyph_el(g, 16.)),
+                    )
+                    .when(on, |this| {
+                        this.child(theme::svg_icon("circle-check", 16., c))
+                    }),
             )
             .child(
                 div()

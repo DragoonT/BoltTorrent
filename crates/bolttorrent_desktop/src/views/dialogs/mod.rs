@@ -209,7 +209,8 @@ pub fn dialog<V: 'static>(
         .bg(p.surface)
         .border_1()
         .border_color(p.line_2)
-        .rounded(px(12.))
+        .rounded(px(14.))
+        .overflow_hidden()
         .shadow(p.shadow())
         .text_size(px(14.))
         .line_height(px(20.))
@@ -229,13 +230,16 @@ pub fn dialog<V: 'static>(
             this.child(
                 div()
                     .flex_shrink_0()
+                    .bg(p.bg_2)
+                    .border_t_1()
+                    .border_color(p.line)
                     .flex()
                     .items_center()
                     .justify_end()
                     .gap(px(10.))
                     .pt(px(14.))
                     .px(px(24.))
-                    .pb(px(20.))
+                    .pb(px(16.))
                     .children(footer),
             )
         });

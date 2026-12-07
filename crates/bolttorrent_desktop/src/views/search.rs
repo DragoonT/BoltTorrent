@@ -718,17 +718,30 @@ impl SearchView {
                             .whitespace_nowrap()
                             .child(r.size.map(bytes).unwrap_or_else(dash)),
                     )
-                    .child(
-                        cell(Some(W_SEED), true).child(
+                    .child(cell(Some(W_SEED), true).child(match r.seeders {
+                        Some(n) => {
+                            let (fg, bg) = if n >= 50 {
+                                (p.green, p.green.opacity(0.14))
+                            } else if n > 0 {
+                                (p.text_2, p.raise_2)
+                            } else {
+                                (p.amber, p.amber.opacity(0.14))
+                            };
                             div()
-                                .text_color(if r.seeders.unwrap_or(0) > 0 {
-                                    p.green
-                                } else {
-                                    p.text_3
-                                })
-                                .child(r.seeders.map_or_else(dash, |n| n.to_string())),
-                        ),
-                    )
+                                .px(px(7.))
+                                .py(px(2.))
+                                .rounded_full()
+                                .bg(bg)
+                                .border_1()
+                                .border_color(fg.opacity(0.25))
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(fg)
+                                .child(n.to_string())
+                                .into_any_element()
+                        }
+                        None => div().text_color(p.text_3).child(dash()).into_any_element(),
+                    }))
                     .child(
                         cell(Some(W_LEECH), true)
                             .child(r.leechers.map_or_else(dash, |n| n.to_string())),

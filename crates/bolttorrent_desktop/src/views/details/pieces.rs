@@ -14,8 +14,8 @@ use crate::{
 
 use super::ui::note;
 
-const HEIGHT: f32 = 18.;
-const RADIUS: f32 = 4.;
+const HEIGHT: f32 = 10.;
+const RADIUS: f32 = 5.;
 
 /// How many pieces are present.
 pub fn present(h: &Haves) -> u32 {
@@ -129,17 +129,30 @@ pub fn piece_map(haves: Option<&Haves>, failed: bool, k: Hsla, p: &Palette) -> A
     )
     .w_full()
     .h(px(HEIGHT));
-    let mut col = div().w_full().child(map);
+    let mut col = div().w_full().child(
+        div()
+            .w_full()
+            .rounded(px(RADIUS))
+            .border_1()
+            .border_color(p.line)
+            .overflow_hidden()
+            .child(map),
+    );
     if let Some(h) = haves {
         let (n, all) = (present(h), h.pieces);
+        let pct = if all > 0 {
+            (n as f64 / all as f64) * 100.
+        } else {
+            0.
+        };
         col = col.child(
             div()
                 .mt(px(6.))
-                .text_size(px(11.))
+                .text_size(px(11.5))
                 .text_color(p.text_3)
                 .child(match lang() {
-                    Lang::En => format!("{n} of {all} pieces present"),
-                    Lang::Ru => format!("есть {n} из {all} кусков"),
+                    Lang::En => format!("{pct:.1}% · {n} of {all} pieces present"),
+                    Lang::Ru => format!("{pct:.1}% · {n} из {all} кусков"),
                 }),
         );
     }

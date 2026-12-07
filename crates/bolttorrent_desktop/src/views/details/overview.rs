@@ -4,9 +4,9 @@
 
 use chrono::Datelike as _;
 use gpui_kit::{
-    AnyElement, AsyncApp, ClipboardItem, Context, InteractiveElement as _, IntoElement,
+    AnyElement, AsyncApp, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    div, px,
+    div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -140,6 +140,91 @@ impl DetailsView {
             .child(ui::h4(L("Pieces", "Куски"), 14., p))
             .child(piece_map(self.haves.as_ref(), self.haves_failed, p.k, p));
 
+        let size_val = if t.selected_bytes != t.total_bytes {
+            let (a, b) = (bytes(t.selected_bytes), bytes(t.total_bytes));
+            l2(format!("{a} / {b}"), format!("{a} / {b}"))
+        } else {
+            bytes(t.total_bytes)
+        };
+        let (io_label, io_val) = if t.kind == Kind::Intake && !t.finished {
+            let share = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
+            (
+                L("Downloaded", "Скачано"),
+                format!("{} · {}", bytes(t.progress_bytes), percent(share)),
+            )
+        } else {
+            (
+                L("Uploaded", "Отдано"),
+                format!("{} · {}", bytes(t.uploaded_bytes), ratio(copies(t))),
+            )
+        };
+        let (sp_label, sp_val) = if t.kind == Kind::Intake && !t.finished {
+            (L("Download", "Приём"), speed(t.down_bps))
+        } else {
+            (L("Upload", "Отдача"), speed(t.up_bps))
+        };
+        let peers_val = match t.seeders {
+            Some(s) => format!("{} ({s}↑)", t.peers_connected),
+            None => t.peers_connected.to_string(),
+        };
+        let kpi_card = |label: &str, val: String, accent: Option<gpui_kit::Hsla>| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .px(px(12.))
+                .py(px(9.))
+                .rounded(px(9.))
+                .bg(p.raise)
+                .border_1()
+                .border_color(p.line)
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(p.text_3)
+                        .child(label.to_owned()),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(accent.unwrap_or(p.text))
+                        .child(val),
+                )
+        };
+        body = body.child(
+            div()
+                .mt(px(12.))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(kpi_card(L("Size", "Размер"), size_val, None))
+                        .child(kpi_card(io_label, io_val, None)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(kpi_card(
+                            sp_label,
+                            sp_val,
+                            if t.up_bps > 0 || t.down_bps > 0 {
+                                Some(p.k)
+                            } else {
+                                None
+                            },
+                        ))
+                        .child(kpi_card(L("Peers", "Пиры"), peers_val, None)),
+                ),
+        );
+
         let mut rows: Vec<(String, AnyElement)> = vec![(
             L("Status", "Состояние").into(),
             div()
@@ -152,7 +237,17 @@ impl DetailsView {
                 .into_iter()
                 .map(|(k, v)| (k, div().child(v).into_any_element())),
         );
-        body = body.child(ui::kv_list(rows, p));
+        body = body.child(
+            div()
+                .mt(px(10.))
+                .rounded(px(10.))
+                .bg(p.raise)
+                .border_1()
+                .border_color(p.line)
+                .px(px(12.))
+                .py(px(4.))
+                .child(ui::kv_list(rows, p).mt_0()),
+        );
 
         if t.kind == Kind::Intake {
             body = body.child(self.render_ratio(t, p, cx));
@@ -202,6 +297,7 @@ impl DetailsView {
                 L("Copy hash", "Скопировать хеш"),
                 p,
             )
+            .when(self.hash_copied, |this| this.text_color(p.green))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(hash.clone()));
                 this.flash(|this, v| this.hash_copied = v, cx);
@@ -341,7 +437,18 @@ impl DetailsView {
                 .flex_col()
                 .items_start()
                 .child(ui::h4(L("About the torrent", "О торренте"), 14., p))
-                .child(div().w_full().child(ui::kv_list(rows, p).mt_0()))
+                .child(
+                    div()
+                        .mt(px(10.))
+                        .rounded(px(10.))
+                        .bg(p.raise)
+                        .border_1()
+                        .border_color(p.line)
+                        .px(px(12.))
+                        .py(px(4.))
+                        .w_full()
+                        .child(ui::kv_list(rows, p).mt_0()),
+                )
                 .child(
                     div().mt(px(8.)).child(
                         button(
@@ -357,6 +464,7 @@ impl DetailsView {
                             false,
                             p,
                         )
+                        .when(copied, |this| this.text_color(p.green))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let h = h.clone();
                             let task = this.call(
