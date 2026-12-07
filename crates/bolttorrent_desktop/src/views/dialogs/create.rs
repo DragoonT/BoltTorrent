@@ -1,37 +1,741 @@
-//! Create a .torrent (components/Create.tsx): a folder or file, trackers, private flag, piece
-//! size, where to save, and whether to seed it in Air. Stub until ported.
+//! Create a .torrent (components/Create.tsx) from a file or a folder, as rqbit's "create" does:
+//! trackers, piece size, comment, private flag, where to save it, and whether to seed it in Air
+//! right away. While it hashes, the progress is asked for every 400 ms.
 
-use gpui_kit::{Context, Entity, IntoElement, Render, Window, div};
+use std::{rc::Rc, time::Duration};
 
-use crate::{i18n::L, model::AppModel, theme, views::dialog_stub};
+use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::{
+    AnyElement, AppContext as _, AsyncApp, Context, Entity, Focusable as _, FontWeight,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+};
+
+use crate::{
+    api::{CreateRequest, Created, Kind},
+    format::{bytes, percent},
+    i18n::{L, Lang, count, lang},
+    model::{AppModel, ToastTone},
+    theme::{self, glyph},
+    views::dialogs::{
+        Btn, DialogFocus, Frame, Menus, Size, btn, check, dialog, downloads_dir, field, field_err,
+        file_safe, folder_box, hint, input_frame, leaf, note, select, tinted, wait,
+    },
+};
+
+/// The piece sizes of the select; None lets the engine choose.
+const PIECES: [Option<u64>; 6] = [
+    None,
+    Some(256 * 1024),
+    Some(1024 * 1024),
+    Some(4 * 1024 * 1024),
+    Some(8 * 1024 * 1024),
+    Some(16 * 1024 * 1024),
+];
+
+fn piece_labels() -> Vec<String> {
+    [
+        L("automatic", "сам подберу"),
+        L("256 KB", "256 КБ"),
+        L("1 MB", "1 МБ"),
+        L("4 MB", "4 МБ"),
+        L("8 MB", "8 МБ"),
+        L("16 MB", "16 МБ"),
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// `^(https?|udp)://\S+$`, case-insensitive.
+pub fn is_tracker(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    let rest = ["http://", "https://", "udp://"]
+        .iter()
+        .find_map(|p| lower.strip_prefix(p));
+    rest.is_some_and(|r| !r.is_empty() && !r.contains(char::is_whitespace))
+}
+
+#[derive(Default, Clone)]
+struct Errors {
+    path: Option<String>,
+    trackers: Option<String>,
+    form: Option<String>,
+}
+
+struct Inputs {
+    name: Entity<InputState>,
+    trackers: Entity<TextareaState>,
+    comment: Entity<InputState>,
+}
 
 pub struct CreateView {
     model: Entity<AppModel>,
+    focus: DialogFocus,
+    inputs: Option<Inputs>,
+    path: String,
+    private: bool,
+    piece: usize,
+    seed: bool,
+    busy: bool,
+    progress: Option<(u64, u64)>,
+    errors: Errors,
+    done: Option<Created>,
+    menus: Menus,
+    /// The name box's placeholder: the leaf of the chosen path.
+    name_ph: String,
 }
 
 impl CreateView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
-        Self { model }
+        Self {
+            model,
+            focus: DialogFocus::new(cx),
+            inputs: None,
+            path: String::new(),
+            private: true,
+            piece: 0,
+            seed: true,
+            busy: false,
+            progress: None,
+            errors: Errors::default(),
+            done: None,
+            menus: Menus::default(),
+            name_ph: String::new(),
+        }
+    }
+
+    fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.inputs.is_some() {
+            return;
+        }
+        let name = cx.new(|cx| InputState::new(window, cx));
+        let trackers = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(3)
+                .placeholder("http://bt.t-example.org/ann?pk=…")
+        });
+        let comment = cx.new(|cx| InputState::new(window, cx));
+        for s in [&name, &comment] {
+            cx.observe(s, |_, _, cx| cx.notify()).detach();
+        }
+        cx.observe(&trackers, |_, _, cx| cx.notify()).detach();
+        self.inputs = Some(Inputs {
+            name,
+            trackers,
+            comment,
+        });
+    }
+
+    /// A fresh form each time the dialog opens.
+    fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.path.clear();
+        self.private = true;
+        self.piece = 0;
+        self.seed = true;
+        self.busy = false;
+        self.progress = None;
+        self.errors = Errors::default();
+        self.done = None;
+        self.menus = Menus::default();
+        if let Some(i) = &self.inputs {
+            i.name.update(cx, |s, cx| s.set_value("", window, cx));
+            i.trackers.update(cx, |s, cx| s.set_value("", window, cx));
+            i.comment.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+    }
+
+    fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.menus.close() {
+            cx.notify();
+            return;
+        }
+        if self.busy {
+            return;
+        }
+        self.model.update(cx, |m, cx| m.open_create(false, cx));
+    }
+
+    fn pick(&mut self, folder: bool, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: !folder,
+            directories: folder,
+            multiple: false,
+            prompt: None,
+        });
+        let model = self.model.clone();
+        cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match rx.await {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.into_iter().next() {
+                        let _ = this.update(cx, |this, cx| {
+                            this.path = path.to_string_lossy().into_owned();
+                            this.errors.path = None;
+                            cx.notify();
+                        });
+                    }
+                }
+                Ok(Err(e)) => {
+                    let what = if folder {
+                        L(
+                            "Couldn't open the folder picker",
+                            "Не удалось открыть выбор папки",
+                        )
+                    } else {
+                        L(
+                            "Couldn't open the file picker",
+                            "Не удалось открыть выбор файла",
+                        )
+                    };
+                    model.update(cx, |m, cx| m.failed(what, &e, cx));
+                }
+                _ => {}
+            },
+        )
+        .detach();
+    }
+
+    fn submit(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = &self.inputs else { return };
+        let name = i.name.read(cx).value().trim().to_owned();
+        let comment = i.comment.read(cx).value().trim().to_owned();
+        let list: Vec<String> = i
+            .trackers
+            .read(cx)
+            .value()
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let mut e = Errors::default();
+        if self.path.is_empty() {
+            e.path = Some(
+                L(
+                    "Choose the file or folder to make the .torrent from.",
+                    "Выберите файл или папку, из которых делать .torrent.",
+                )
+                .to_owned(),
+            );
+        }
+        if let Some(bad) = list.iter().find(|t| !is_tracker(t)) {
+            e.trackers = Some(match lang() {
+                Lang::En => format!(
+                    "A tracker address starts with http://, https:// or udp:// — this one doesn't: {bad}"
+                ),
+                Lang::Ru => format!(
+                    "Адрес трекера начинается с http://, https:// или udp:// — не подходит: {bad}"
+                ),
+            });
+        }
+        if self.private && list.is_empty() {
+            e.trackers = Some(
+                L(
+                    "A private torrent needs a tracker: paste the announce URL from your tracker.",
+                    "У закрытой раздачи должен быть трекер: вставьте адрес анонса со своего трекера.",
+                )
+                .to_owned(),
+            );
+        }
+        let bad = e.path.is_some() || e.trackers.is_some();
+        self.errors = e;
+        cx.notify();
+        if bad {
+            return;
+        }
+        let base = if !name.is_empty() {
+            name.clone()
+        } else if !leaf(&self.path).is_empty() {
+            leaf(&self.path).to_owned()
+        } else {
+            "release".to_owned()
+        };
+        let file = format!("{}.torrent", file_safe(&base));
+        let rx = cx.prompt_for_new_path(&downloads_dir(), Some(&file));
+        let model = self.model.clone();
+        let mut req = CreateRequest {
+            path: self.path.clone(),
+            name: (!name.is_empty()).then_some(name),
+            trackers: list,
+            private: self.private,
+            piece_length: PIECES[self.piece],
+            comment: (!comment.is_empty()).then_some(comment),
+            output: String::new(),
+            seed: self.seed,
+        };
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let output = match rx.await {
+                Ok(Ok(Some(path))) => path.to_string_lossy().into_owned(),
+                Ok(Err(e)) => {
+                    model.update(cx, |m, cx| {
+                        m.failed(
+                            L("Couldn't open the save dialog", "Не удалось открыть выбор места"),
+                            &e,
+                            cx,
+                        )
+                    });
+                    return;
+                }
+                _ => return,
+            };
+            req.output = output;
+            let seed = req.seed;
+            let backend = model.read_with(cx, |m, _| m.backend());
+            if this
+                .update(cx, |this, cx| {
+                    this.busy = true;
+                    this.progress = None;
+                    cx.notify();
+                })
+                .is_err()
+            {
+                return;
+            }
+            // Ask how far the hashing got while it runs.
+            let poll = backend.clone();
+            cx.spawn({
+                let this = this.clone();
+                async move |cx: &mut AsyncApp| {
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(400))
+                            .await;
+                        let busy = this.update(cx, |this, _| this.busy).unwrap_or(false);
+                        if !busy {
+                            break;
+                        }
+                        if let Ok(p) = poll.create_progress().await {
+                            let _ = this.update(cx, |this, cx| {
+                                if this.busy {
+                                    this.progress = p;
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    }
+                }
+            })
+            .detach();
+            let res = backend.create_torrent(req).await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.progress = None;
+                match res {
+                    Ok(done) => {
+                        let text = match (lang(), seed) {
+                            (Lang::En, true) => {
+                                format!("“{}” created and seeding in Air", done.name)
+                            }
+                            (Lang::Ru, true) => format!("«{}» создан и раздаётся в Эфире", done.name),
+                            (Lang::En, false) => format!("“{}” created", done.name),
+                            (Lang::Ru, false) => format!("«{}» создан", done.name),
+                        };
+                        let hash = done.info_hash.clone();
+                        this.done = Some(done);
+                        model.update(cx, |m, cx| {
+                            if seed {
+                                m.set_mode(Kind::Air, cx);
+                                m.select(Some(hash), cx);
+                            }
+                            m.toast(text, ToastTone::Ok, None, None, cx);
+                        });
+                    }
+                    Err(err) => {
+                        let why = format!("{err:#}");
+                        let why = why.trim_end_matches('.');
+                        this.errors = Errors {
+                            form: Some(match lang() {
+                                Lang::En => format!(
+                                    "Couldn't create the .torrent: {why}. Check that the files can be read."
+                                ),
+                                Lang::Ru => format!(
+                                    "Не получилось создать .torrent: {why}. Проверьте, что файлы доступны для чтения."
+                                ),
+                            }),
+                            ..Errors::default()
+                        };
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn render_done(&self, done: &Created, p: &theme::Palette) -> AnyElement {
+        div()
+            .flex()
+            .items_start()
+            .gap(px(14.))
+            .py(px(12.))
+            .child(theme::icon(glyph::CHECK, 22., p.green))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(p.text)
+                            .child(done.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(4.))
+                            .text_color(p.text_3)
+                            .child(format!(
+                                "{} · {}",
+                                bytes(done.total_bytes),
+                                L("hash", "хеш")
+                            ))
+                            .child(
+                                div()
+                                    .font_family(theme::font_mono())
+                                    .text_size(px(12.))
+                                    .child(done.info_hash.clone()),
+                            ),
+                    )
+                    .child(div().text_color(p.text_3).child(done.file.clone())),
+            )
+            .into_any_element()
     }
 }
 
 impl Render for CreateView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.model.read(cx).create_open {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let open = self.model.read(cx).create_open;
+        let opened = self.focus.sync(open, window, cx);
+        self.ensure_inputs(window, cx);
+        if opened {
+            self.reset(window, cx);
+        }
+        if !open {
             return div().into_any_element();
         }
-        let p = theme::colors(cx);
-        dialog_stub(
-            "create",
-            L("Create a .torrent", "Создать .torrent"),
-            L(
-                "A folder or file, trackers, private flag, piece size, where to save.",
-                "Папка или файл, трекеры, приватность, размер куска, куда сохранить.",
-            ),
-            600.,
+        // `.gate-air`: Create is always in Air's green.
+        let p = tinted(&theme::colors(cx), Kind::Air);
+        let Some(i) = &self.inputs else {
+            return div().into_any_element();
+        };
+        let (name_s, trackers_s, comment_s) =
+            (i.name.clone(), i.trackers.clone(), i.comment.clone());
+        let busy = self.busy;
+
+        let body = if let Some(done) = &self.done {
+            self.render_done(done, &p)
+        } else {
+            let leaf_name = leaf(&self.path).to_owned();
+            let placeholder = if leaf_name.is_empty() {
+                L("same as the folder", "как у папки").to_owned()
+            } else {
+                leaf_name
+            };
+            if self.name_ph != placeholder {
+                self.name_ph = placeholder.clone();
+                name_s.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
+            }
+            let what = folder_box(
+                self.errors.path.as_ref().map(|_| false),
+                if self.path.is_empty() {
+                    L("Nothing chosen", "Ничего не выбрано").to_owned()
+                } else {
+                    self.path.clone()
+                },
+                self.errors.path.clone().map(Into::into),
+                vec![
+                    btn(
+                        "cr-folder",
+                        Btn::Ghost,
+                        Size::Sm,
+                        None,
+                        L("Folder…", "Папка…"),
+                        false,
+                        &p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.pick(true, cx)))
+                    .into_any_element(),
+                    btn(
+                        "cr-file",
+                        Btn::Ghost,
+                        Size::Sm,
+                        None,
+                        L("File…", "Файл…"),
+                        false,
+                        &p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.pick(false, cx)))
+                    .into_any_element(),
+                ],
+                &p,
+            )
+            .mb_0();
+            let name_focused = name_s.focus_handle(cx).contains_focused(window, cx);
+            let tr_focused = trackers_s.focus_handle(cx).contains_focused(window, cx);
+            let cm_focused = comment_s.focus_handle(cx).contains_focused(window, cx);
+            let name_box = input_frame(name_focused, false, &p)
+                .h(px(32.))
+                .px(px(10.))
+                .child(
+                    Input::new(&name_s)
+                        .appearance(false)
+                        .bordered(false)
+                        .h(px(30.))
+                        .px_0()
+                        .text_size(px(13.)),
+                );
+            // The text box keeps its own padding (8 px 10 px at the medium size, as `.field
+            // textarea`), so the frame has none.
+            let trackers_box = input_frame(tr_focused, self.errors.trackers.is_some(), &p).child(
+                Textarea::new(&trackers_s)
+                    .appearance(false)
+                    .bordered(false)
+                    .font_family(theme::font_mono())
+                    .text_size(px(13.))
+                    .line_height(px(19.))
+                    .h(px(3. * 19. + 16.)),
+            );
+            let comment_box = input_frame(cm_focused, false, &p)
+                .h(px(32.))
+                .px(px(10.))
+                .child(
+                    Input::new(&comment_s)
+                        .appearance(false)
+                        .bordered(false)
+                        .h(px(30.))
+                        .px_0()
+                        .text_size(px(13.)),
+                );
+            let pieces = select(
+                "cr-piece",
+                &piece_labels(),
+                self.piece,
+                32.,
+                &p,
+                cx,
+                |this: &mut Self| &mut this.menus,
+                Rc::new(|this: &mut Self, i, _, cx| {
+                    this.piece = i;
+                    cx.notify();
+                }),
+                self.menus.open == Some("cr-piece"),
+            );
+            let mut form = div()
+                .flex()
+                .flex_col()
+                .child(field(L("What to seed", "Что раздавать"), what, &p))
+                .child(field(L("Name", "Название"), name_box, &p))
+                .child(field(
+                    L("Trackers, one per line", "Трекеры, по одному в строке"),
+                    trackers_box,
+                    &p,
+                ));
+            form = match &self.errors.trackers {
+                Some(e) => form.child(field_err(e.clone(), &p)),
+                None => form.child(hint(
+                    L(
+                        "For private trackers, use the announce URL from the tracker's rules. After posting, still download the .torrent from the topic page: it holds your personal key.",
+                        "Для закрытых трекеров — адрес анонса из правил трекера. После публикации всё равно скачайте .torrent со страницы темы: в нём ваш личный ключ.",
+                    ),
+                    &p,
+                )),
+            };
+            form = form
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        .child(field(L("Piece size", "Размер куска"), pieces, &p))
+                        .child(field(L("Comment", "Комментарий"), comment_box, &p).flex_1()),
+                )
+                .child(
+                    div().mt(px(12.)).flex().child(
+                        check(
+                            "cr-private",
+                            self.private,
+                            false,
+                            L(
+                                "Private torrent: no DHT or peer exchange, tracker only",
+                                "Закрытая раздача (private): без DHT и обмена пирами, только трекер",
+                            ),
+                            &p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.private = !this.private;
+                            cx.notify();
+                        })),
+                    ),
+                )
+                .child(
+                    div().mt(px(12.)).flex().child(
+                        check(
+                            "cr-seed",
+                            self.seed,
+                            false,
+                            L(
+                                "Seed in Air from this folder right away",
+                                "Сразу раздавать в Эфире из этой папки",
+                            ),
+                            &p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.seed = !this.seed;
+                            cx.notify();
+                        })),
+                    ),
+                );
+            if busy {
+                let text = match self.progress {
+                    Some((done, total)) => {
+                        let share = percent(done as f64 / total.max(1) as f64);
+                        let total = bytes(total);
+                        match lang() {
+                            Lang::En => format!("Hashing: {share} of {total}"),
+                            Lang::Ru => format!("Считаем хеши: {share} из {total}"),
+                        }
+                    }
+                    None => L("Getting ready…", "Готовимся…").to_owned(),
+                };
+                form = form.child(wait("cr-spin", text, &p));
+            }
+            if let Some(e) = &self.errors.form {
+                form = form.child(div().mt(px(12.)).child(note(false, e.clone(), &p)));
+            }
+            form.into_any_element()
+        };
+
+        let footer = if let Some(done) = &self.done {
+            let sum = {
+                let pieces = count(
+                    done.pieces as u64,
+                    ["piece", "pieces"],
+                    ["кусок", "куска", "кусков"],
+                );
+                let size = bytes(done.piece_length);
+                match lang() {
+                    Lang::En => format!("Done: {pieces} of {size}"),
+                    Lang::Ru => format!("Готово: {pieces} по {size}"),
+                }
+            };
+            let file = done.file.clone();
+            vec![
+                div()
+                    .flex_1()
+                    .text_size(px(13.))
+                    .text_color(p.text_2)
+                    .child(sum)
+                    .into_any_element(),
+                btn(
+                    "cr-show",
+                    Btn::Ghost,
+                    Size::Md,
+                    Some(glyph::FOLDER),
+                    L("Show file", "Показать файл"),
+                    false,
+                    &p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let file = file.clone();
+                    this.model.update(cx, |m, cx| {
+                        let call = m.backend().reveal(&file);
+                        m.act(
+                            L("Couldn't open the folder", "Не удалось открыть папку"),
+                            call,
+                            cx,
+                        )
+                        .detach();
+                    });
+                }))
+                .into_any_element(),
+                btn(
+                    "cr-close",
+                    Btn::Primary,
+                    Size::Md,
+                    None,
+                    L("Close", "Закрыть"),
+                    false,
+                    &p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.model.update(cx, |m, cx| m.open_create(false, cx));
+                }))
+                .into_any_element(),
+            ]
+        } else {
+            vec![
+                btn(
+                    "cr-cancel",
+                    Btn::Ghost,
+                    Size::Md,
+                    None,
+                    L("Cancel", "Отмена"),
+                    busy,
+                    &p,
+                )
+                .when(!busy, |b| {
+                    b.on_click(cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.open_create(false, cx));
+                    }))
+                })
+                .into_any_element(),
+                btn(
+                    "cr-go",
+                    Btn::Primary,
+                    Size::Lg,
+                    Some(glyph::CREATE),
+                    if busy {
+                        L("Creating…", "Создаём…")
+                    } else {
+                        L("Create .torrent", "Создать .torrent")
+                    },
+                    busy,
+                    &p,
+                )
+                .when(!busy, |b| {
+                    b.on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+                })
+                .into_any_element(),
+            ]
+        };
+
+        dialog(
+            Frame {
+                id: "create",
+                width: 620.,
+                title: L("Create .torrent", "Создать .torrent").into(),
+                sub: Some(
+                    L(
+                        "From your own file or folder, for example for a new release on a tracker.",
+                        "Из своего файла или папки, например для новой раздачи на трекере.",
+                    )
+                    .into(),
+                ),
+                body,
+                footer: Some(footer),
+            },
+            &self.focus.handle,
             &p,
-            cx.listener(|this, _, _, cx| this.model.update(cx, |m, cx| m.open_create(false, cx))),
+            window,
+            cx,
+            Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tracker_addresses() {
+        assert!(is_tracker("http://bt.t-example.org/ann?pk=1"));
+        assert!(is_tracker("UDP://tracker.opentrackr.org:1337/announce"));
+        assert!(!is_tracker("bt.t-example.org/ann"));
+        assert!(!is_tracker("http://"));
+        assert!(!is_tracker("https://a b"));
     }
 }

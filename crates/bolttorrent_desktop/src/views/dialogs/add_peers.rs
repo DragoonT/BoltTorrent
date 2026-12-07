@@ -1,36 +1,279 @@
 //! Add peers by address (`AddPeersDialog` of components/Overlays.tsx): "ip:port" per line for
-//! one torrent. Stub until ported.
+//! one torrent; Air's peers are reached through the adapter only.
 
-use gpui_kit::{Context, Entity, IntoElement, Render, Window, div};
+use std::rc::Rc;
 
-use crate::{i18n::L, model::AppModel, theme, views::dialog_stub};
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::{
+    AppContext as _, AsyncApp, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
+    Render, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
+    px,
+};
+
+use crate::{
+    api::Kind,
+    i18n::{L, Lang, lang},
+    model::{AppModel, ToastTone},
+    theme::{self, glyph},
+    views::dialogs::{
+        Btn, DialogFocus, Frame, Size, btn, dialog, field, field_err, hint, input_frame,
+    },
+};
+
+const PLACEHOLDER: &str = "203.0.113.7:51413\n[2001:db8::1]:6881";
 
 pub struct AddPeersView {
     model: Entity<AppModel>,
+    focus: DialogFocus,
+    text: Option<Entity<TextareaState>>,
+    _sub: Option<Subscription>,
+    error: Option<String>,
+    /// The torrent the dialog was opened for: a new one empties the box.
+    for_hash: Option<String>,
 }
 
 impl AddPeersView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
-        Self { model }
+        Self {
+            model,
+            focus: DialogFocus::new(cx),
+            text: None,
+            _sub: None,
+            error: None,
+            for_hash: None,
+        }
+    }
+
+    fn ensure_text(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TextareaState> {
+        if let Some(t) = &self.text {
+            return t.clone();
+        }
+        let t = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(6)
+                .placeholder(PLACEHOLDER)
+        });
+        self._sub = Some(cx.subscribe(&t, |this, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) && this.error.take().is_some() {
+                cx.notify();
+            }
+        }));
+        self.text = Some(t.clone());
+        t
+    }
+
+    fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.model.update(cx, |m, cx| m.ask_add_peers(None, cx));
+    }
+
+    fn submit(&mut self, cx: &mut Context<Self>) {
+        let Some(hash) = self.for_hash.clone() else {
+            return;
+        };
+        let text = self
+            .text
+            .as_ref()
+            .map(|t| t.read(cx).value().to_string())
+            .unwrap_or_default();
+        let lines = split_peers(&text);
+        let bad: Vec<&String> = lines.iter().filter(|l| !is_peer_addr(l)).collect();
+        if lines.is_empty() || !bad.is_empty() {
+            self.error = Some(if lines.is_empty() {
+                L(
+                    "Enter at least one address, like 1.2.3.4:51413.",
+                    "Впишите хотя бы один адрес в виде 1.2.3.4:51413.",
+                )
+                .to_owned()
+            } else {
+                let few = bad
+                    .iter()
+                    .take(3)
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                match lang() {
+                    Lang::En => format!(
+                        "Not an address: {few}. Use the form 1.2.3.4:51413 or [2001:db8::1]:51413."
+                    ),
+                    Lang::Ru => format!(
+                        "Не похоже на адрес: {few}. Нужен вид 1.2.3.4:51413 или [2001:db8::1]:51413."
+                    ),
+                }
+            });
+            cx.notify();
+            return;
+        }
+        let model = self.model.clone();
+        let air = model.read(cx).kind_of(&hash) == Some(Kind::Air);
+        let total = lines.len();
+        let task = model.update(cx, |m, cx| {
+            let call = m.backend().add_peers(&hash, lines);
+            m.act(
+                L("Couldn't add peers", "Не удалось добавить пиров"),
+                call,
+                cx,
+            )
+        });
+        cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let Some(n) = task.await else { return };
+            let text = match (lang(), air) {
+                (Lang::En, true) => {
+                    format!("Peers accepted: {n} of {total}. They connect through the adapter.")
+                }
+                (Lang::En, false) => format!("Peers accepted: {n} of {total}."),
+                (Lang::Ru, true) => {
+                    format!("Пиров принято: {n} из {total}. Соединение пойдёт через адаптер.")
+                }
+                (Lang::Ru, false) => format!("Пиров принято: {n} из {total}."),
+            };
+            model.update(cx, |m, cx| {
+                m.ask_add_peers(None, cx);
+                m.toast(text, ToastTone::Ok, None, None, cx);
+            });
+        })
+        .detach();
     }
 }
 
+/// The addresses typed in the box: split at spaces, new lines, commas and semicolons.
+pub fn split_peers(text: &str) -> Vec<String> {
+    text.split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `^(\[[0-9a-f:]+\]|[0-9.]+):\d{1,5}$`, case-insensitive: an IPv4 or a bracketed IPv6 and a
+/// port of one to five digits.
+pub fn is_peer_addr(s: &str) -> bool {
+    let Some((host, port)) = s.rsplit_once(':') else {
+        return false;
+    };
+    let port_ok = (1..=5).contains(&port.len()) && port.bytes().all(|b| b.is_ascii_digit());
+    let host_ok = if let Some(inner) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+        !inner.is_empty() && inner.chars().all(|c| c.is_ascii_hexdigit() || c == ':')
+    } else {
+        !host.is_empty() && host.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+    };
+    port_ok && host_ok
+}
+
 impl Render for AddPeersView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::colors(cx);
         let m = self.model.read(cx);
-        let Some(hash) = &m.add_peers_for else {
+        let hash = m.add_peers_for.clone();
+        let t = hash.as_deref().and_then(|h| m.torrent(h)).cloned();
+        let open = t.is_some();
+        self.focus.sync(open, window, cx);
+        let text = self.ensure_text(window, cx);
+        if hash != self.for_hash {
+            self.for_hash = hash;
+            self.error = None;
+            text.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        let Some(t) = t else {
             return div().into_any_element();
         };
-        let detail = m.torrent(hash).map(|t| t.name.clone()).unwrap_or_default();
-        let p = theme::colors(cx);
-        dialog_stub(
-            "add-peers",
-            L("Add peers", "Добавить пиров"),
-            detail,
-            480.,
+        let focused = text.focus_handle(cx).contains_focused(window, cx);
+        let bad = self.error.is_some();
+        let area = input_frame(focused, bad, &p)
+            .font_family(theme::font_mono())
+            .child(
+                Textarea::new(&text)
+                    .appearance(false)
+                    .bordered(false)
+                    .font_family(theme::font_mono())
+                    .text_size(px(13.))
+                    .line_height(px(19.))
+                    .h(px(6. * 19. + 16.)),
+            );
+        let mut body = div().flex().flex_col().child(field(
+            L("Addresses, one per line", "Адреса, по одному в строке"),
+            area,
             &p,
-            cx.listener(|this, _, _, cx| this.model.update(cx, |m, cx| m.ask_add_peers(None, cx))),
+        ));
+        body = match &self.error {
+            Some(e) => body.child(field_err(e.clone(), &p)),
+            None => body.child(hint(
+                if t.kind == Kind::Air {
+                    L(
+                        "Useful when the tracker is silent but you know a peer's address. Connections go only through the adapter.",
+                        "Пригодится, если трекер молчит, а адрес пира известен. Подключение идёт только через адаптер.",
+                    )
+                } else {
+                    L(
+                        "Useful when the tracker is silent but you know a peer's address.",
+                        "Пригодится, если трекер молчит, а адрес пира известен.",
+                    )
+                },
+                &p,
+            )),
+        };
+        let footer = vec![
+            btn(
+                "ap-cancel",
+                Btn::Ghost,
+                Size::Md,
+                None,
+                L("Cancel", "Отмена"),
+                false,
+                &p,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
+            .into_any_element(),
+            btn(
+                "ap-go",
+                Btn::Primary,
+                Size::Md,
+                Some(glyph::PEOPLE),
+                L("Add peers", "Добавить пиров"),
+                false,
+                &p,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+            .into_any_element(),
+        ];
+        dialog(
+            Frame {
+                id: "add-peers",
+                width: 480.,
+                title: L("Add peers", "Добавить пиров").into(),
+                sub: Some(t.name.clone().into()),
+                body: body.into_any_element(),
+                footer: Some(footer),
+            },
+            &self.focus.handle,
+            &p,
+            window,
+            cx,
+            Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn peer_addresses() {
+        assert!(is_peer_addr("203.0.113.7:51413"));
+        assert!(is_peer_addr("[2001:db8::1]:6881"));
+        assert!(is_peer_addr("[2001:DB8::1]:6881"));
+        assert!(!is_peer_addr("203.0.113.7"));
+        assert!(!is_peer_addr("host.example:80"));
+        assert!(!is_peer_addr("1.2.3.4:123456"));
+        assert!(!is_peer_addr("[]:80"));
+        assert_eq!(
+            split_peers("1.2.3.4:1, 5.6.7.8:2;\n [::1]:3 "),
+            vec!["1.2.3.4:1", "5.6.7.8:2", "[::1]:3"]
+        );
     }
 }

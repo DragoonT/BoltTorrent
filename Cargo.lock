@@ -8367,6 +8367,7 @@ dependencies = [
  "gpui-kit",
  "parking_lot",
  "png",
+ "regex",
  "bolttorrent-core",
  "bolttorrent-services",
  "serde_json",

@@ -1,58 +1,1852 @@
 //! The add dialog (components/Gate.tsx): a .torrent, magnet or link → preview → where and what
 //! → add, for the tab it was opened on (green Air, blue Intake). Files dropped on the window,
-//! Ctrl+O, Ctrl+V with a link and a second launch open it (`AppModel::receive`). Stub until
-//! ported; pick files with `cx.prompt_for_paths`.
+//! Ctrl+O, Ctrl+V with a link and a second launch open it (`AppModel::receive`); closing it
+//! opens the next waiting file (`AppModel::open_gate(None)`).
 
-use gpui_kit::{Context, Entity, IntoElement, Render, Window, div};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeSet, HashSet},
+    rc::Rc,
+};
+
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::{
+    AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
+    div, prelude::FluentBuilder as _, px,
+};
 
 use crate::{
-    api::{Kind, Source},
-    i18n::{L, Lang, lang},
-    model::AppModel,
-    theme,
-    views::dialog_stub,
+    api::{AddRequest, Kind, Link, Preview, Source},
+    format::bytes,
+    i18n::{L, Lang, count, lang},
+    model::{AppModel, Gate, ToastTone},
+    theme::{self, Palette, glyph},
+    views::dialogs::{
+        Btn, DialogFocus, Frame, Menus, Size, btn, check, dialog, downloads_dir, field_err,
+        file_safe, folder_box, glyph_el, hint, input_frame, note, rich, select, tinted, wait,
+    },
 };
+
+/// A magnet or an http(s) link to a .torrent, as typed or pasted (`linkSource` of Gate.tsx).
+pub fn link_source(s: &str) -> Option<Source> {
+    let t = s.trim();
+    let lower = t.to_ascii_lowercase();
+    if lower.starts_with("magnet:?") {
+        return Some(Source::Magnet(t.to_owned()));
+    }
+    let rest = lower
+        .strip_prefix("http://")
+        .or_else(|| lower.strip_prefix("https://"));
+    match rest {
+        Some(r) if !r.is_empty() && !r.contains(char::is_whitespace) => {
+            Some(Source::Url(t.to_owned()))
+        }
+        _ => None,
+    }
+}
+
+/// "*.mkv, episode 0?" as globs, "/…/flags" as a regular expression; matches a file's path
+/// joined with "/" (`applyMask` of Gate.tsx). Err: the regular expression does not parse.
+pub fn mask_matcher(mask: &str) -> Result<regex::Regex, regex::Error> {
+    let m = mask.trim();
+    let last = m.rfind('/');
+    if m.starts_with('/')
+        && let Some(end) = last.filter(|&i| i > 0)
+    {
+        let flags = &m[end + 1..];
+        return regex::RegexBuilder::new(&m[1..end])
+            .case_insensitive(flags.is_empty() || flags.contains('i'))
+            .multi_line(flags.contains('m'))
+            .dot_matches_new_line(flags.contains('s'))
+            .build();
+    }
+    let alts: Vec<String> = m
+        .split(',')
+        .map(str::trim)
+        .map(|g| {
+            let mut out = String::new();
+            for c in g.chars() {
+                match c {
+                    '*' => out.push_str(".*"),
+                    '?' => out.push('.'),
+                    c if ".+^${}()|[]\\".contains(c) => {
+                        out.push('\\');
+                        out.push(c);
+                    }
+                    c => out.push(c),
+                }
+            }
+            format!("(^|/){out}$")
+        })
+        .collect();
+    regex::RegexBuilder::new(&alts.join("|"))
+        .case_insensitive(true)
+        .build()
+}
+
+/// Names in the order of `localeCompare(…, { numeric: true })`: case-blind, runs of digits by
+/// their value ("part 2" before "part 10").
+pub fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (x.peek().copied(), y.peek().copied()) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
+                let mut n = String::new();
+                while let Some(c) = x.peek().copied().filter(char::is_ascii_digit) {
+                    n.push(c);
+                    x.next();
+                }
+                let mut m = String::new();
+                while let Some(d) = y.peek().copied().filter(char::is_ascii_digit) {
+                    m.push(d);
+                    y.next();
+                }
+                let (n, m) = (n.trim_start_matches('0'), m.trim_start_matches('0'));
+                let o = n.len().cmp(&m.len()).then_with(|| n.cmp(m));
+                if o != Ordering::Equal {
+                    return o;
+                }
+            }
+            (Some(c), Some(d)) => {
+                let o = c.to_lowercase().cmp(d.to_lowercase());
+                if o != Ordering::Equal {
+                    return o;
+                }
+                x.next();
+                y.next();
+            }
+        }
+    }
+}
+
+/// Before adding to Air: is the file on disk with the right size.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Status {
+    Ok,
+    Missing,
+    Size,
+}
+
+#[derive(Clone)]
+struct TreeFile {
+    index: u32,
+    path: Vec<String>,
+    length: u64,
+    status: Option<Status>,
+}
+
+/// A folder of the tree (`build` of FileTree.tsx): sub-folders and files, by name.
+struct Node {
+    id: String,
+    name: String,
+    dirs: Vec<Node>,
+    files: Vec<TreeFile>,
+}
+
+impl Node {
+    fn build(files: &[TreeFile]) -> Node {
+        fn inner(name: String, id: String, list: Vec<TreeFile>, depth: usize) -> Node {
+            let mut direct = Vec::new();
+            let mut groups: Vec<(String, Vec<TreeFile>)> = Vec::new();
+            for f in list {
+                if depth + 1 >= f.path.len() {
+                    direct.push(f);
+                } else {
+                    let k = f.path[depth].clone();
+                    match groups.iter_mut().find(|(g, _)| *g == k) {
+                        Some((_, v)) => v.push(f),
+                        None => groups.push((k, vec![f])),
+                    }
+                }
+            }
+            let last = |f: &TreeFile| f.path.get(depth).cloned().unwrap_or_default();
+            direct.sort_by(|a, b| natural_cmp(&last(a), &last(b)));
+            groups.sort_by(|a, b| natural_cmp(&a.0, &b.0));
+            let dirs = groups
+                .into_iter()
+                .enumerate()
+                .map(|(i, (k, v))| inner(k, format!("{id}.{i}"), v, depth + 1))
+                .collect();
+            Node {
+                name,
+                id,
+                dirs,
+                files: direct,
+            }
+        }
+        inner(String::new(), "root".into(), files.to_vec(), 0)
+    }
+
+    fn all(&self) -> Vec<&TreeFile> {
+        let mut v: Vec<&TreeFile> = self.dirs.iter().flat_map(Node::all).collect();
+        v.extend(self.files.iter());
+        v
+    }
+}
+
+struct Inputs {
+    link: Entity<InputState>,
+    mask: Entity<InputState>,
+    _subs: Vec<Subscription>,
+}
 
 pub struct GateView {
     model: Entity<AppModel>,
+    focus: DialogFocus,
+    inputs: Option<Inputs>,
+    /// The gate this state was set up for: a new one starts over.
+    seen: Option<Gate>,
+    kind: Kind,
+    source: Option<Source>,
+    preview: Option<Preview>,
+    loading: bool,
+    error: Option<String>,
+    /// The link box's complaint.
+    src_error: Option<String>,
+    folder: String,
+    air_folder: Option<String>,
+    sel: BTreeSet<u32>,
+    start_now: bool,
+    ratio: Option<f32>,
+    category: String,
+    free: Option<u64>,
+    busy: bool,
+    /// The torrent whose files are on screen: switching Air/Intake keeps the choice.
+    last_hash: Option<String>,
+    /// Counters that drop late answers to an older preview or free-space question.
+    req: u64,
+    free_req: u64,
+    /// Folders opened or closed by hand (the default: open down to the second level).
+    toggled: HashSet<String>,
+    menus: Menus,
 }
+
+const RATIOS: [Option<f32>; 5] = [Some(1.0), Some(1.5), Some(2.0), Some(3.0), None];
 
 impl GateView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
-        Self { model }
+        Self {
+            model,
+            focus: DialogFocus::new(cx),
+            inputs: None,
+            seen: None,
+            kind: Kind::Intake,
+            source: None,
+            preview: None,
+            loading: false,
+            error: None,
+            src_error: None,
+            folder: String::new(),
+            air_folder: None,
+            sel: BTreeSet::new(),
+            start_now: true,
+            ratio: Some(2.0),
+            category: String::new(),
+            free: None,
+            busy: false,
+            last_hash: None,
+            req: 0,
+            free_req: 0,
+            toggled: HashSet::new(),
+            menus: Menus::default(),
+        }
+    }
+
+    fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.inputs.is_some() {
+            return;
+        }
+        let link = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(L(
+                "magnet:?xt=urn:btih:… or https://…/file.torrent",
+                "magnet:?xt=urn:btih:… или https://…/file.torrent",
+            ))
+        });
+        let mask = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(L(
+                "mask: *.mkv, episode 0?, or /regex/",
+                "маска: *.mkv, серия 0?, или /регулярное/",
+            ))
+        });
+        let subs = vec![
+            cx.subscribe(&link, |this, _, ev: &InputEvent, cx| match ev {
+                InputEvent::Change => {
+                    if this.src_error.take().is_some() {
+                        cx.notify();
+                    }
+                }
+                InputEvent::PressEnter { .. } => this.open_link(cx),
+                _ => {}
+            }),
+            cx.subscribe(&mask, |this, _, ev: &InputEvent, cx| match ev {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { .. } => this.apply_mask(cx),
+                _ => {}
+            }),
+        ];
+        self.inputs = Some(Inputs {
+            link,
+            mask,
+            _subs: subs,
+        });
+    }
+
+    /// A new gate: everything from what it was opened with.
+    fn reset(&mut self, g: Gate, window: &mut Window, cx: &mut Context<Self>) {
+        let (dir, ratio) = {
+            let m = self.model.read(cx);
+            (
+                m.app
+                    .as_ref()
+                    .map(|a| a.download_dir.clone())
+                    .unwrap_or_default(),
+                m.snap
+                    .as_deref()
+                    .map(|s| s.settings.default_ratio_limit)
+                    .unwrap_or(Some(2.0)),
+            )
+        };
+        self.kind = g.kind;
+        self.source = g.source;
+        self.preview = None;
+        self.loading = false;
+        self.error = None;
+        self.src_error = None;
+        self.air_folder = None;
+        self.folder = dir;
+        self.category.clear();
+        self.start_now = true;
+        self.ratio = ratio;
+        self.busy = false;
+        self.last_hash = None;
+        self.toggled.clear();
+        self.menus = Menus::default();
+        if let Some(i) = &self.inputs {
+            i.link.update(cx, |s, cx| s.set_value("", window, cx));
+            i.mask.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        self.load(cx);
+        self.load_free(cx);
+    }
+
+    /// Asks for the list of files (and, for Air, checks the chosen folder).
+    fn load(&mut self, cx: &mut Context<Self>) {
+        let Some(source) = self.source.clone() else {
+            return;
+        };
+        self.req += 1;
+        let req = self.req;
+        self.loading = true;
+        self.error = None;
+        let air = self.kind == Kind::Air;
+        let call = self.model.read(cx).backend().preview(
+            source,
+            if air { self.air_folder.clone() } else { None },
+            self.kind,
+        );
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let r = call.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.req != req {
+                    return;
+                }
+                match r {
+                    Ok(p) => {
+                        let same = this.last_hash.as_deref() == Some(p.info_hash.as_str());
+                        this.last_hash = Some(p.info_hash.clone());
+                        if !(same && !this.sel.is_empty()) {
+                            this.sel = p.files.iter().map(|f| f.index).collect();
+                        }
+                        this.preview = Some(p);
+                    }
+                    Err(e) => this.error = Some(format!("{e:#}")),
+                }
+                this.loading = false;
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Free space in Intake's folder.
+    fn load_free(&mut self, cx: &mut Context<Self>) {
+        self.free_req += 1;
+        let req = self.free_req;
+        if self.folder.is_empty() || self.kind == Kind::Air {
+            self.free = None;
+            return;
+        }
+        let call = self.model.read(cx).backend().free_space(&self.folder);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let r = call.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.free_req == req {
+                    this.free = r.ok().flatten();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn set_kind(&mut self, kind: Kind, cx: &mut Context<Self>) {
+        if self.kind == kind {
+            return;
+        }
+        self.kind = kind;
+        self.load(cx);
+        self.load_free(cx);
+        cx.notify();
+    }
+
+    fn set_source(&mut self, s: Source, cx: &mut Context<Self>) {
+        self.source = Some(s);
+        self.load(cx);
+        cx.notify();
+    }
+
+    fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.menus.close() {
+            cx.notify();
+            return;
+        }
+        self.model.update(cx, |m, cx| m.open_gate(None, cx));
+    }
+
+    fn open_link(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = &self.inputs else { return };
+        let text = i.link.read(cx).value().to_string();
+        match link_source(&text) {
+            Some(s) => self.set_source(s, cx),
+            None => {
+                self.src_error = Some(
+                    L(
+                        "Paste a link that starts with magnet:? or with http:// / https:// and points to a .torrent.",
+                        "Вставьте ссылку, которая начинается с magnet:? или с http:// / https:// и ведёт на .torrent.",
+                    )
+                    .to_owned(),
+                );
+                cx.notify();
+            }
+        }
+    }
+
+    /// A file or folder picker; `then` gets the chosen path.
+    fn pick(
+        &mut self,
+        folder: bool,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, String, &mut Context<Self>) + 'static,
+    ) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: !folder,
+            directories: folder,
+            multiple: false,
+            prompt: None,
+        });
+        let model = self.model.clone();
+        cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match rx.await {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.into_iter().next() {
+                        let path = path.to_string_lossy().into_owned();
+                        let _ = this.update(cx, |this, cx| then(this, path, cx));
+                    }
+                }
+                Ok(Err(e)) => {
+                    let what = if folder {
+                        L(
+                            "Couldn't open the folder picker",
+                            "Не удалось открыть выбор папки",
+                        )
+                    } else {
+                        L(
+                            "Couldn't open the file picker",
+                            "Не удалось открыть выбор файла",
+                        )
+                    };
+                    model.update(cx, |m, cx| m.failed(what, &e, cx));
+                }
+                _ => {}
+            },
+        )
+        .detach();
+    }
+
+    fn toast(&self, text: impl Into<String>, tone: ToastTone, cx: &mut Context<Self>) {
+        let text = text.into();
+        self.model.update(cx, |m, cx| {
+            m.toast(text, tone, None, None, cx);
+        });
+    }
+
+    fn apply_mask(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = &self.inputs else { return };
+        let m = i.mask.read(cx).value().trim().to_owned();
+        if m.is_empty() {
+            return;
+        }
+        let Some(p) = &self.preview else { return };
+        let re = match mask_matcher(&m) {
+            Ok(re) => re,
+            Err(_) => {
+                self.toast(
+                    L(
+                        "Couldn't read the mask: check the brackets in the regular expression",
+                        "Маска не разобралась: проверьте скобки в регулярном выражении",
+                    ),
+                    ToastTone::Error,
+                    cx,
+                );
+                return;
+            }
+        };
+        let hit: BTreeSet<u32> = p
+            .files
+            .iter()
+            .filter(|f| re.is_match(&f.path.join("/")))
+            .map(|f| f.index)
+            .collect();
+        if hit.is_empty() {
+            let text = match lang() {
+                Lang::En => format!("No files match “{m}”"),
+                Lang::Ru => format!("По маске «{m}» ни одного файла"),
+            };
+            self.toast(text, ToastTone::Info, cx);
+        } else {
+            self.sel = hit;
+            cx.notify();
+        }
+    }
+
+    fn save_torrent(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = &self.preview else { return };
+        let (hash, name) = (p.info_hash.clone(), p.name.clone());
+        let rx = cx.prompt_for_new_path(
+            &downloads_dir(),
+            Some(&format!("{}.torrent", file_safe(&name))),
+        );
+        let model = self.model.clone();
+        cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let what = L(
+                "Couldn't save the .torrent",
+                "Не удалось сохранить .torrent",
+            );
+            let path = match rx.await {
+                Ok(Ok(Some(path))) => path.to_string_lossy().into_owned(),
+                Ok(Err(e)) => {
+                    model.update(cx, |m, cx| m.failed(what, &e, cx));
+                    return;
+                }
+                _ => return,
+            };
+            let task = model.update(cx, |m, cx| {
+                let call = m.backend().save_cached_torrent(&hash, path.clone());
+                m.act(what, call, cx)
+            });
+            if task.await.is_some() {
+                let text = match lang() {
+                    Lang::En => format!("Saved: {path}"),
+                    Lang::Ru => format!("Сохранено: {path}"),
+                };
+                model.update(cx, |m, cx| {
+                    m.toast(text, ToastTone::Ok, None, None, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn start(&mut self, cx: &mut Context<Self>) {
+        let (Some(p), Some(source)) = (self.preview.clone(), self.source.clone()) else {
+            return;
+        };
+        let air = self.kind == Kind::Air;
+        let kind = self.kind;
+        let req = AddRequest {
+            source,
+            kind,
+            folder: if air {
+                p.air
+                    .as_ref()
+                    .map(|c| c.folder.clone())
+                    .or_else(|| self.air_folder.clone())
+                    .unwrap_or_default()
+            } else {
+                self.folder.clone()
+            },
+            only_files: (!air && self.sel.len() != p.files.len())
+                .then(|| self.sel.iter().copied().collect()),
+            start_paused: !air && !self.start_now,
+            ratio_limit: if air { None } else { self.ratio },
+        };
+        let category = (!air && !self.category.is_empty()).then(|| self.category.clone());
+        self.busy = true;
+        cx.notify();
+        let model = self.model.clone();
+        let task = model.update(cx, |m, cx| {
+            let call = m.backend().add(req);
+            m.act(
+                L("Couldn't add the torrent", "Не удалось добавить"),
+                call,
+                cx,
+            )
+        });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let hash = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                cx.notify();
+            });
+            let Some(hash) = hash else { return };
+            if let Some(cat) = category {
+                let t = model.update(cx, |m, cx| {
+                    let call = m
+                        .backend()
+                        .set_torrent_meta(&hash, None, Some(cat), Vec::new());
+                    m.act(
+                        L("Couldn't set the category", "Не удалось задать категорию"),
+                        call,
+                        cx,
+                    )
+                });
+                t.await;
+            }
+            let text = match (lang(), air) {
+                (Lang::En, true) => {
+                    format!("“{}” — checking the files, then seeding in Air", p.name)
+                }
+                (Lang::Ru, true) => format!("«{}» — проверяем файлы и выходим в эфир", p.name),
+                (Lang::En, false) => format!("“{}” — queued in Intake", p.name),
+                (Lang::Ru, false) => format!("«{}» — в очереди Приёмной", p.name),
+            };
+            model.update(cx, |m, cx| {
+                m.open_gate(None, cx);
+                m.set_mode(kind, cx);
+                m.select(Some(hash), cx);
+                m.toast(text, ToastTone::Ok, None, None, cx);
+            });
+        })
+        .detach();
+    }
+
+    // ---- drawing ------------------------------------------------------------------------------
+
+    fn render_source(
+        &self,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(i) = &self.inputs else {
+            return div().into_any_element();
+        };
+        let link = i.link.clone();
+        let focused = link.focus_handle(cx).contains_focused(window, cx);
+        let air = self.kind == Kind::Air;
+        let drop = div()
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .p(px(18.))
+            .rounded(px(10.))
+            .border_1()
+            .border_dashed()
+            .border_color(p.line_2)
+            .child(theme::icon(glyph::DOCUMENT, 26., p.k))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(p.text)
+                            .child(L(
+                                "Drop a .torrent on the window",
+                                "Перетащите .torrent в окно",
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_color(p.text_3)
+                            .child(L("or choose a file on disk", "или выберите файл на диске")),
+                    ),
+            )
+            .child(
+                btn(
+                    "g-choose",
+                    Btn::Ghost,
+                    Size::Md,
+                    Some(glyph::FOLDER),
+                    L("Choose .torrent…", "Выбрать .torrent…"),
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.pick(false, cx, |this, f, cx| {
+                        this.set_source(Source::File(f), cx)
+                    })
+                })),
+            );
+        let magnet = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .pl(px(12.))
+            .pr(px(6.))
+            .py(px(6.))
+            .rounded(px(8.))
+            .bg(p.raise_2)
+            .border_1()
+            .border_color(if self.src_error.is_some() {
+                p.red
+            } else if focused {
+                p.k
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .text_color(p.text_3)
+            .child(glyph_el(glyph::LINK, 14.))
+            .child(
+                div().flex_1().min_w_0().text_color(p.text).child(
+                    Input::new(&link)
+                        .appearance(false)
+                        .bordered(false)
+                        .h(px(30.))
+                        .px_0()
+                        .font_family(theme::font_mono())
+                        .text_size(px(13.)),
+                ),
+            )
+            .child(
+                btn(
+                    "g-open-link",
+                    Btn::Primary,
+                    Size::Md,
+                    None,
+                    L("Open link", "Открыть ссылку"),
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.open_link(cx))),
+            );
+        let below = match &self.src_error {
+            Some(e) => field_err(e.clone(), p),
+            None => hint(
+                if air {
+                    L(
+                        "For Air the link opens through the adapter: the file list comes from the link's trackers (and from DHT if it's on for Air), and a .torrent over http downloads through the adapter too.",
+                        "Для Эфира ссылка открывается через адаптер: список файлов приходит от трекеров из ссылки (и из DHT, если он включён для Эфира), .torrent по http скачивается тоже через адаптер.",
+                    )
+                } else {
+                    L(
+                        "The file list comes from the link's trackers and DHT, over your regular internet connection.",
+                        "Список файлов приходит от трекеров из ссылки и из DHT, через обычный интернет.",
+                    )
+                },
+                p,
+            ),
+        };
+        div()
+            .pt(px(8.))
+            .pb(px(4.))
+            .flex()
+            .flex_col()
+            .child(drop)
+            .child(
+                div()
+                    .my(px(10.))
+                    .text_center()
+                    .text_size(px(12.))
+                    .text_color(p.text_3)
+                    .child(L("or", "или")),
+            )
+            .child(magnet)
+            .child(below)
+            .into_any_element()
+    }
+
+    /// `.g-n`: a numbered step, and a note after it.
+    fn step(label: &str, aside: Option<String>, p: &Palette) -> Div {
+        div()
+            .mt(px(16.))
+            .mb(px(8.))
+            .flex()
+            .items_baseline()
+            .gap(px(8.))
+            .child(
+                div()
+                    .font_family(theme::font_mono())
+                    .text_size(px(11.))
+                    .line_height(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(p.text_3)
+                    .child(label.to_uppercase()),
+            )
+            .when_some(aside, |this, a| {
+                this.child(
+                    div()
+                        .text_size(px(12.))
+                        .line_height(px(12.))
+                        .text_color(p.text_3)
+                        .child(a),
+                )
+            })
+    }
+
+    /// `.gc`: one of the two choices of step 1.
+    fn choice(&self, kind: Kind, p: &Palette, cx: &mut Context<Self>) -> gpui_kit::Stateful<Div> {
+        let on = self.kind == kind;
+        let (c, _) = p.accent(kind);
+        let hover = p.raise_2;
+        let (g, title, text) = match kind {
+            Kind::Intake => (
+                glyph::DOWNLOAD,
+                L("Download to Intake", "Скачать в Приёмную"),
+                L(
+                    "you don't have the files yet — download them, then seed up to the ratio limit",
+                    "файлов ещё нет — скачаем, потом раздадим до предела",
+                ),
+            ),
+            Kind::Air => (
+                glyph::UPLOAD,
+                L("Seed your own files in Air", "Раздать свои файлы в Эфир"),
+                L(
+                    "only what's already on disk; nothing is written",
+                    "только то, что уже лежит на диске; ничего не пишем",
+                ),
+            ),
+        };
+        div()
+            .id(match kind {
+                Kind::Intake => "gc-intake",
+                Kind::Air => "gc-air",
+            })
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(4.))
+            .p(px(12.))
+            .rounded(px(10.))
+            .border_1()
+            .cursor_pointer()
+            .map(|this| {
+                if on {
+                    this.border_color(c).bg(c.opacity(0.12)).text_color(c)
+                } else {
+                    this.border_color(p.line_2)
+                        .text_color(p.text_2)
+                        .hover(move |s| s.bg(hover))
+                }
+            })
+            .child(glyph_el(g, 18.).mb(px(4.)))
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(p.text)
+                    .child(title),
+            )
+            .child(div().text_size(px(12.)).line_height(px(16.)).child(text))
+            .on_click(cx.listener(move |this, _, _, cx| this.set_kind(kind, cx)))
+    }
+
+    fn render_net(&self, link_up: bool, adapter: Option<String>, p: &Palette) -> Div {
+        let air = self.kind == Kind::Air;
+        let (c, bg) = if !link_up {
+            (p.amber, p.amber.opacity(0.12))
+        } else if air {
+            (p.green, p.green.opacity(0.10))
+        } else {
+            (p.blue, p.blue.opacity(0.10))
+        };
+        let g = if !air {
+            glyph::GLOBE
+        } else if link_up {
+            glyph::LOCK
+        } else {
+            glyph::CLOCK
+        };
+        let adapter = adapter.unwrap_or_else(|| L("the adapter", "адаптер").to_owned());
+        let text = if !air {
+            let tail = if link_up {
+                L(
+                    " · keeps working when the adapter is gone",
+                    " · работает и без адаптера",
+                )
+            } else {
+                L(
+                    " · the download session is starting; the torrent waits for it",
+                    " · сессия загрузок запускается, раздача подождёт её",
+                )
+            };
+            rich(
+                &[
+                    (
+                        L(
+                            "Regular internet connection, not the VPN",
+                            "Обычный интернет, не VPN",
+                        ),
+                        None,
+                    ),
+                    (tail, None),
+                ],
+                p.text_2,
+            )
+        } else if link_up {
+            rich(
+                &[
+                    (L("Only through ", "Только через "), None),
+                    (adapter.as_str(), Some((c, FontWeight::BOLD))),
+                    (
+                        L(
+                            " · kill switch: if the adapter goes away, traffic stops at once",
+                            " · killswitch: если адаптер пропадёт, обмен сразу остановится",
+                        ),
+                        None,
+                    ),
+                ],
+                p.text_2,
+            )
+        } else {
+            rich(
+                &[(
+                    L(
+                        "The adapter isn't up right now. The torrent goes on the list, and traffic starts when the adapter appears.",
+                        "Адаптера сейчас нет. Добавим в список, а обмен начнётся, когда он появится.",
+                    ),
+                    None,
+                )],
+                p.text_2,
+            )
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(10.))
+            .rounded(px(8.))
+            .bg(bg)
+            .text_size(px(13.))
+            .line_height(px(18.))
+            .text_color(c)
+            .child(glyph_el(g, 13.))
+            .child(div().flex_1().min_w_0().text_size(px(13.)).child(text))
+    }
+
+    /// The rows of the file tree (FileTree.tsx), flattened.
+    #[allow(clippy::too_many_arguments)]
+    fn tree_rows(
+        &self,
+        node: &Node,
+        depth: usize,
+        editable: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+        out: &mut Vec<AnyElement>,
+    ) {
+        let hover = p.raise;
+        for d in &node.dirs {
+            let files: Vec<u32> = d.all().iter().map(|f| f.index).collect();
+            let size_all: u64 = d.all().iter().map(|f| f.length).sum();
+            let on: Vec<u32> = if editable {
+                files
+                    .iter()
+                    .copied()
+                    .filter(|i| self.sel.contains(i))
+                    .collect()
+            } else {
+                files.clone()
+            };
+            let size: u64 = if editable {
+                d.all()
+                    .iter()
+                    .filter(|f| self.sel.contains(&f.index))
+                    .map(|f| f.length)
+                    .sum()
+            } else {
+                size_all
+            };
+            let open = (depth < 2) != self.toggled.contains(&d.id);
+            let id = d.id.clone();
+            let label = div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .min_w_0()
+                .child(glyph_el(glyph::FOLDER, 13.).text_color(p.text_3).mr(px(2.)))
+                .child(div().min_w_0().truncate().child(d.name.clone()));
+            let all_on = on.len() == files.len();
+            let twisty_hover = p.raise_2;
+            let row = div()
+                .id(SharedString::from(format!("ft-{}", d.id)))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .pl(px(depth as f32 * 18.))
+                .pr(px(12.))
+                .py(px(3.))
+                .min_h(px(30.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(13.))
+                .hover(move |s| s.bg(hover))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("ft-tw-{}", d.id)))
+                        .flex_shrink_0()
+                        .size(px(24.))
+                        .ml(px(-4.))
+                        .rounded(px(4.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(p.text_3)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(twisty_hover))
+                        .child(glyph_el(
+                            if open {
+                                glyph::CHEVRON_DOWN
+                            } else {
+                                glyph::CHEVRON_RIGHT
+                            },
+                            9.,
+                        ))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.toggled.remove(&id) {
+                                this.toggled.insert(id.clone());
+                            }
+                            cx.notify();
+                        })),
+                )
+                .map(|this| {
+                    if editable {
+                        let files = files.clone();
+                        this.child(
+                            check(
+                                SharedString::from(format!("ft-ck-{}", d.id)),
+                                all_on,
+                                !on.is_empty(),
+                                label,
+                                p,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    for f in &files {
+                                        if all_on {
+                                            this.sel.remove(f);
+                                        } else {
+                                            this.sel.insert(*f);
+                                        }
+                                    }
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                    } else {
+                        this.child(label.flex_1())
+                    }
+                })
+                .child(size_cell(bytes(size), p));
+            out.push(row.into_any_element());
+            if open {
+                self.tree_rows(d, depth + 1, editable, p, cx, out);
+            }
+        }
+        for f in &node.files {
+            let name = f.path.last().cloned().unwrap_or_default();
+            let on = !editable || self.sel.contains(&f.index);
+            let index = f.index;
+            let row = div()
+                .id(SharedString::from(format!("ft-f-{}", f.index)))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .pl(px(depth as f32 * 18. + 24.))
+                .pr(px(12.))
+                .py(px(3.))
+                .min_h(px(30.))
+                .text_size(px(13.))
+                .hover(move |s| s.bg(hover))
+                .map(|this| {
+                    if editable {
+                        this.child(
+                            check(
+                                SharedString::from(format!("ft-fc-{}", f.index)),
+                                on,
+                                false,
+                                div()
+                                    .text_color(if on { p.text } else { p.text_3 })
+                                    .child(name.clone()),
+                                p,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    if !this.sel.remove(&index) {
+                                        this.sel.insert(index);
+                                    }
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                    } else {
+                        this.child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                    }
+                })
+                .when_some(f.status.filter(|s| *s != Status::Ok), |this, s| {
+                    this.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(11.))
+                            .whitespace_nowrap()
+                            .text_color(p.red)
+                            .child(if s == Status::Missing {
+                                L("missing on disk", "нет на диске")
+                            } else {
+                                L("size differs", "другой размер")
+                            }),
+                    )
+                })
+                .child(size_cell(bytes(f.length), p));
+            out.push(row.into_any_element());
+        }
     }
 }
 
+/// `.ft-sz`.
+fn size_cell(text: String, p: &Palette) -> Div {
+    div()
+        .ml_auto()
+        .w(px(64.))
+        .flex_shrink_0()
+        .flex()
+        .justify_end()
+        .whitespace_nowrap()
+        .text_size(px(12.))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(p.text_3)
+        .child(text)
+}
+
 impl Render for GateView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = theme::colors(cx);
-        let m = self.model.read(cx);
-        let Some(gate) = m.gate.clone() else {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let gate = self.model.read(cx).gate.clone();
+        self.focus.sync(gate.is_some(), window, cx);
+        self.ensure_inputs(window, cx);
+        if gate != self.seen {
+            self.seen = gate.clone();
+            if let Some(g) = gate.clone() {
+                self.reset(g, window, cx);
+            }
+        }
+        if gate.is_none() {
             return div().into_any_element();
+        }
+        let p = tinted(&theme::colors(cx), self.kind);
+        let air = self.kind == Kind::Air;
+
+        let (link_up, adapter, categories) = {
+            let m = self.model.read(cx);
+            let snap = m.snap.as_deref();
+            let up = snap.is_some_and(|s| {
+                if air {
+                    s.link.is_up()
+                } else {
+                    s.intake_link.is_up()
+                }
+            });
+            let adapter = snap.and_then(|s| match &s.link {
+                Link::Up { adapter, .. } => Some(adapter.clone()),
+                _ => None,
+            });
+            let cats = snap
+                .map(|s| s.settings.categories.clone())
+                .unwrap_or_default();
+            (up, adapter, cats)
         };
-        let tab = match gate.kind {
-            Kind::Air => L("Air", "Эфир"),
-            Kind::Intake => L("Intake", "Приёмная"),
+
+        let preview = self.preview.clone();
+        let check_res = preview.as_ref().and_then(|p| p.air.clone());
+        let files: Vec<TreeFile> = preview
+            .as_ref()
+            .map(|pv| {
+                pv.files
+                    .iter()
+                    .map(|f| {
+                        let rel = f.path.join("\\");
+                        let status = check_res.as_ref().map(|c| {
+                            if c.missing.contains(&rel) {
+                                Status::Missing
+                            } else if c.wrong_size.contains(&rel) {
+                                Status::Size
+                            } else {
+                                Status::Ok
+                            }
+                        });
+                        TreeFile {
+                            index: f.index,
+                            path: f.path.clone(),
+                            length: f.length,
+                            status,
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let chosen: Vec<&TreeFile> = if air {
+            files.iter().collect()
+        } else {
+            files
+                .iter()
+                .filter(|f| self.sel.contains(&f.index))
+                .collect()
         };
-        let what = match &gate.source {
-            None => L("no file yet", "файл ещё не выбран").to_owned(),
-            Some(Source::File(f)) => f.clone(),
-            Some(Source::Magnet(_)) => L("a magnet link", "magnet-ссылка").to_owned(),
-            Some(Source::Url(u)) => u.clone(),
+        let size: u64 = chosen.iter().map(|f| f.length).sum();
+        let air_ready = air
+            && check_res
+                .as_ref()
+                .is_some_and(|c| c.files_found == c.files_total);
+        let already = preview.as_ref().and_then(|p| p.already);
+        let ready = preview.is_some()
+            && !self.loading
+            && !self.busy
+            && already.is_none()
+            && if air {
+                air_ready
+            } else {
+                !self.sel.is_empty() && !self.folder.is_empty()
+            };
+
+        let n_files = |n: usize| count(n as u64, ["file", "files"], ["файл", "файла", "файлов"]);
+        let mut summary = String::new();
+        if let Some(pv) = &preview {
+            if !air {
+                let n = n_files(chosen.len());
+                let b = bytes(size);
+                summary = match lang() {
+                    Lang::En => format!("Will download {n}, {b}"),
+                    Lang::Ru => format!("Скачаем {n}, {b}"),
+                };
+            } else if let Some(c) = &check_res {
+                summary = if air_ready {
+                    let n = n_files(files.len());
+                    let b = bytes(pv.total_bytes);
+                    match lang() {
+                        Lang::En => format!("Will seed {n}, {b} — read-only"),
+                        Lang::Ru => format!("Раздадим {n}, {b} — только чтение"),
+                    }
+                } else {
+                    let miss = c.files_total - c.files_found;
+                    match lang() {
+                        Lang::En => format!("Missing {miss} of {}", c.files_total),
+                        Lang::Ru => format!("Не хватает {miss} из {}", c.files_total),
+                    }
+                };
+            } else {
+                summary = L(
+                    "Choose the folder with the files",
+                    "Укажите папку с файлами",
+                )
+                .to_owned();
+            }
+        }
+
+        let sub: SharedString = match (&preview, &self.source) {
+            (Some(pv), _) => pv.name.clone().into(),
+            (None, Some(_)) => L("Getting the file list…", "получаем список файлов…").into(),
+            (None, None) => L("What are you adding?", "что добавляем?").into(),
         };
-        let waiting = m.inbox.len();
-        let detail = match lang() {
-            Lang::En => format!("Add to {tab}: {what} · {waiting} waiting"),
-            Lang::Ru => format!("Добавить в «{tab}»: {what} · ждут {waiting}"),
+
+        let body = if self.source.is_none() {
+            self.render_source(&p, window, cx)
+        } else {
+            let source = self.source.clone();
+            let mut b = div().flex().flex_col();
+            b = b
+                .child(Self::step(L("1 · What to do", "1 · Что делаем"), None, &p))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(10.))
+                        .child(self.choice(Kind::Intake, &p, cx))
+                        .child(self.choice(Kind::Air, &p, cx)),
+                )
+                .child(Self::step(L("2 · Network", "2 · Сеть"), None, &p))
+                .child(self.render_net(link_up, adapter, &p));
+            let aside = preview.as_ref().map(|pv| {
+                let mut s = format!("{}, {}", n_files(pv.files.len()), bytes(pv.total_bytes));
+                if pv.private {
+                    s.push_str(L(" · private tracker", " · закрытый трекер"));
+                }
+                s
+            });
+            b = b.child(Self::step(L("3 · Files", "3 · Файлы"), aside, &p));
+            if self.loading {
+                let text = match (&source, air) {
+                    (Some(Source::Magnet(_)), true) => L(
+                        "Asking the link's trackers through the adapter…",
+                        "Спрашиваем трекеры из ссылки через адаптер…",
+                    ),
+                    (Some(Source::Magnet(_)), false) => L(
+                        "Asking the link's trackers and DHT…",
+                        "Спрашиваем трекеры из ссылки и DHT…",
+                    ),
+                    _ => L("Reading the .torrent…", "Читаем .torrent…"),
+                };
+                b = b.child(wait("g-spin", text, &p));
+            }
+            if let Some(e) = &self.error {
+                b = b.child(
+                    note(false, e.clone(), &p).child(
+                        btn(
+                            "g-retry",
+                            Btn::Ghost,
+                            Size::Sm,
+                            None,
+                            L("Retry", "Повторить"),
+                            false,
+                            &p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
+                    ),
+                );
+            }
+            if let Some(k) = already {
+                b = b.child(note(
+                    true,
+                    if k == Kind::Air {
+                        L(
+                            "This torrent is already in Air.",
+                            "Эта раздача уже есть в Эфире.",
+                        )
+                    } else {
+                        L(
+                            "This torrent is already in Intake.",
+                            "Эта раздача уже есть в Приёмной.",
+                        )
+                    },
+                    &p,
+                ));
+            }
+            if preview.is_some() && !self.loading {
+                if air {
+                    let small: SharedString = match &check_res {
+                        None => L(
+                            "Choose the folder — we'll check that every file is there and the sizes match",
+                            "Укажите папку — проверим, что все файлы на месте и размеры совпадают",
+                        )
+                        .into(),
+                        Some(c) if air_ready => match lang() {
+                            Lang::En => format!(
+                                "All {} are in place and the sizes match. The contents are verified after the start.",
+                                c.files_total
+                            ),
+                            Lang::Ru => format!(
+                                "Все {} на месте, размеры совпадают. Содержимое сверим после запуска.",
+                                c.files_total
+                            ),
+                        }
+                        .into(),
+                        Some(c) => match lang() {
+                            Lang::En => format!(
+                                "Found {} of {}. Files marked red are missing or have a different size.",
+                                c.files_found, c.files_total
+                            ),
+                            Lang::Ru => format!(
+                                "Найдено {} из {}. Отмеченные красным не найдены или другого размера.",
+                                c.files_found, c.files_total
+                            ),
+                        }
+                        .into(),
+                    };
+                    b = b.child(folder_box(
+                        check_res.as_ref().map(|_| air_ready),
+                        check_res
+                            .as_ref()
+                            .map(|c| c.folder.clone())
+                            .unwrap_or_else(|| {
+                                L("Where are the files?", "Где лежат файлы?").to_owned()
+                            }),
+                        Some(small),
+                        vec![
+                            btn(
+                                "g-air-folder",
+                                Btn::Ghost,
+                                Size::Sm,
+                                None,
+                                if check_res.is_some() {
+                                    L("Choose another folder…", "Другая папка…")
+                                } else {
+                                    L("Choose folder…", "Выбрать папку…")
+                                },
+                                false,
+                                &p,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pick(true, cx, |this, f, cx| {
+                                    this.air_folder = Some(f);
+                                    this.load(cx);
+                                })
+                            }))
+                            .into_any_element(),
+                        ],
+                        &p,
+                    ));
+                } else {
+                    let short = self.free.is_some_and(|f| f < size);
+                    let small: SharedString = match self.free {
+                        Some(f) if f < size => match lang() {
+                            Lang::En => format!(
+                                "Not enough space: {} free, {} needed. Choose another folder or fewer files.",
+                                bytes(f),
+                                bytes(size)
+                            ),
+                            Lang::Ru => format!(
+                                "Не хватает места: свободно {}, нужно {}",
+                                bytes(f),
+                                bytes(size)
+                            ),
+                        }
+                        .into(),
+                        Some(f) => match lang() {
+                            Lang::En => format!("{} free — enough", bytes(f)),
+                            Lang::Ru => format!("Свободно {} — хватит", bytes(f)),
+                        }
+                        .into(),
+                        None => L(
+                            "A multi-file torrent goes into its own subfolder",
+                            "Многофайловая раздача ляжет в свою подпапку",
+                        )
+                        .into(),
+                    };
+                    b = b.child(folder_box(
+                        short.then_some(false),
+                        if self.folder.is_empty() {
+                            L("No folder chosen", "Папка не выбрана").to_owned()
+                        } else {
+                            self.folder.clone()
+                        },
+                        Some(small),
+                        vec![
+                            btn(
+                                "g-folder",
+                                Btn::Ghost,
+                                Size::Sm,
+                                None,
+                                L("Change…", "Изменить…"),
+                                false,
+                                &p,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pick(true, cx, |this, f, cx| {
+                                    this.folder = f;
+                                    this.load_free(cx);
+                                    cx.notify();
+                                })
+                            }))
+                            .into_any_element(),
+                        ],
+                        &p,
+                    ));
+                    if let Some(i) = &self.inputs {
+                        let mask = i.mask.clone();
+                        let focused = mask.focus_handle(cx).contains_focused(window, cx);
+                        let empty = mask.read(cx).value().trim().is_empty();
+                        b = b.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .mb(px(8.))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .text_color(p.text_3)
+                                        .child(glyph_el(glyph::FILTER, 13.))
+                                        .child(
+                                            input_frame(focused, false, &p)
+                                                .flex_1()
+                                                .min_w_0()
+                                                .h(px(28.))
+                                                .px(px(10.))
+                                                .child(
+                                                    Input::new(&mask)
+                                                        .appearance(false)
+                                                        .bordered(false)
+                                                        .h(px(26.))
+                                                        .px_0()
+                                                        .text_size(px(12.)),
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    btn(
+                                        "g-mask",
+                                        Btn::Ghost,
+                                        Size::Sm,
+                                        None,
+                                        L("Select", "Выбрать"),
+                                        empty,
+                                        &p,
+                                    )
+                                    .when(!empty, |x| {
+                                        x.on_click(
+                                            cx.listener(|this, _, _, cx| this.apply_mask(cx)),
+                                        )
+                                    }),
+                                )
+                                .child(
+                                    btn(
+                                        "g-all",
+                                        Btn::Quiet,
+                                        Size::Sm,
+                                        None,
+                                        L("All", "Все"),
+                                        false,
+                                        &p,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            if let Some(pv) = &this.preview {
+                                                this.sel =
+                                                    pv.files.iter().map(|f| f.index).collect();
+                                            }
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    btn(
+                                        "g-none",
+                                        Btn::Quiet,
+                                        Size::Sm,
+                                        None,
+                                        L("None", "Ничего"),
+                                        false,
+                                        &p,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.sel.clear();
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
+                        );
+                    }
+                }
+                // `.g-files`: the tree, a lone top folder unwrapped.
+                let root = Node::build(&files);
+                let top = if root.files.is_empty() && root.dirs.len() == 1 {
+                    &root.dirs[0]
+                } else {
+                    &root
+                };
+                let mut rows = Vec::new();
+                self.tree_rows(top, 0, !air, &p, cx, &mut rows);
+                b = b.child(
+                    div()
+                        .id("g-files")
+                        .max_h(px(190.))
+                        .overflow_y_scroll()
+                        .py(px(4.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(p.line)
+                        .children(rows),
+                );
+                if !air {
+                    b = b.child(self.render_opts(&categories, &p, cx));
+                }
+            }
+            b.into_any_element()
         };
-        dialog_stub(
-            "gate",
-            L("Add a torrent", "Добавить торрент"),
-            detail,
-            640.,
+
+        let footer = self.source.as_ref().map(|source| {
+            let mut f = vec![
+                div()
+                    .flex_1()
+                    .text_size(px(13.))
+                    .text_color(p.text_2)
+                    .child(summary.clone())
+                    .into_any_element(),
+            ];
+            if preview.is_some() && !matches!(source, Source::File(_)) {
+                f.push(
+                    btn(
+                        "g-save",
+                        Btn::Quiet,
+                        Size::Md,
+                        Some(glyph::SAVE),
+                        L("Save .torrent…", "Сохранить .torrent…"),
+                        false,
+                        &p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.save_torrent(cx)))
+                    .into_any_element(),
+                );
+            }
+            f.push(
+                btn(
+                    "g-cancel",
+                    Btn::Ghost,
+                    Size::Md,
+                    None,
+                    L("Cancel", "Отмена"),
+                    false,
+                    &p,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
+                .into_any_element(),
+            );
+            let label = if self.busy {
+                L("Starting…", "Запускаем…")
+            } else if air {
+                L("Seed", "Раздать")
+            } else if self.start_now {
+                L("Download", "Скачать")
+            } else {
+                L("Add paused", "Добавить на паузе")
+            };
+            f.push(
+                btn(
+                    "g-start",
+                    Btn::Primary,
+                    Size::Lg,
+                    Some(if air { glyph::UPLOAD } else { glyph::DOWNLOAD }),
+                    label,
+                    !ready,
+                    &p,
+                )
+                .when(ready, |b| {
+                    b.on_click(cx.listener(|this, _, _, cx| this.start(cx)))
+                })
+                .into_any_element(),
+            );
+            f
+        });
+
+        dialog(
+            Frame {
+                id: "gate",
+                width: 640.,
+                title: L("Before you start", "Перед запуском").into(),
+                sub: Some(sub),
+                body,
+                footer,
+            },
+            &self.focus.handle,
             &p,
-            cx.listener(|this, _, _, cx| this.model.update(cx, |m, cx| m.open_gate(None, cx))),
+            window,
+            cx,
+            Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
         )
+    }
+}
+
+impl GateView {
+    /// `.g-opts`: start now, the category and the ratio limit (Intake).
+    fn render_opts(
+        &self,
+        categories: &[crate::api::Category],
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // When the three do not fit in one line (longer Russian labels), the last ones move
+        // to a second line instead of overlapping.
+        let mut row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .gap_y(px(8.))
+            .mt(px(12.))
+            .text_size(px(13.))
+            .child(
+                check(
+                    "g-start-now",
+                    self.start_now,
+                    false,
+                    L(
+                        "Start now (in queue order)",
+                        "Начать сразу (в порядке очереди)",
+                    ),
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.start_now = !this.start_now;
+                    cx.notify();
+                })),
+            );
+        if !categories.is_empty() {
+            let mut choices = vec![L("None", "Без категории").to_owned()];
+            choices.extend(categories.iter().map(|c| c.name.clone()));
+            let chosen = categories
+                .iter()
+                .position(|c| c.name == self.category)
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            let cats: Vec<crate::api::Category> = categories.to_vec();
+            let sel = select(
+                "g-cat",
+                &choices,
+                chosen,
+                30.,
+                p,
+                cx,
+                |this: &mut Self| &mut this.menus,
+                Rc::new(move |this: &mut Self, i, _, cx| {
+                    if i == 0 {
+                        this.category.clear();
+                    } else if let Some(c) = cats.get(i - 1) {
+                        this.category = c.name.clone();
+                        // A category with its own folder downloads there.
+                        if let Some(f) = c.folder.clone().filter(|f| !f.is_empty()) {
+                            this.folder = f;
+                            this.load_free(cx);
+                        }
+                    }
+                    cx.notify();
+                }),
+                self.menus.open == Some("g-cat"),
+            );
+            row = row.child(
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_color(p.text_2)
+                    .child(div().flex_shrink_0().child(L("Category", "Категория")))
+                    .child(sel),
+            );
+        }
+        let labels: Vec<String> = [
+            L("1.0×", "1,0×"),
+            L("1.5×", "1,5×"),
+            L("2.0×", "2,0×"),
+            L("3.0×", "3,0×"),
+            L("no limit", "без предела"),
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let chosen = RATIOS
+            .iter()
+            .position(|r| match (r, self.ratio) {
+                (Some(a), Some(b)) => (a - b).abs() < 0.01,
+                (None, None) => true,
+                _ => false,
+            })
+            .unwrap_or(0);
+        let ratio = select(
+            "g-ratio",
+            &labels,
+            chosen,
+            30.,
+            p,
+            cx,
+            |this: &mut Self| &mut this.menus,
+            Rc::new(|this: &mut Self, i, _, cx| {
+                this.ratio = RATIOS[i];
+                cx.notify();
+            }),
+            self.menus.open == Some("g-ratio"),
+        );
+        row.child(
+            div()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_color(p.text_2)
+                .child(L(
+                    "After download, seed up to",
+                    "Раздавать после загрузки до",
+                ))
+                .child(ratio),
+        )
+        .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_are_magnets_or_http() {
+        assert_eq!(
+            link_source(" magnet:?xt=urn:btih:abc "),
+            Some(Source::Magnet("magnet:?xt=urn:btih:abc".into()))
+        );
+        assert_eq!(
+            link_source("HTTPS://x.org/a.torrent"),
+            Some(Source::Url("HTTPS://x.org/a.torrent".into()))
+        );
+        assert_eq!(link_source("https://a b"), None);
+        assert_eq!(link_source("C:\\a.torrent"), None);
+        assert_eq!(link_source("https://"), None);
+    }
+
+    #[test]
+    fn masks_are_globs_or_regexes() {
+        let m = mask_matcher("*.mkv, episode 0?").unwrap();
+        assert!(m.is_match("Show/S01/a.MKV"));
+        assert!(m.is_match("Show/episode 03"));
+        assert!(!m.is_match("Show/episode 10"));
+        assert!(!m.is_match("Show/a.mkv.txt"));
+        let r = mask_matcher("/part [12]\\.iso/").unwrap();
+        assert!(r.is_match("x/PART 1.iso"));
+        assert!(!r.is_match("x/part 3.iso"));
+        assert!(mask_matcher("/(/").is_err());
+    }
+
+    #[test]
+    fn names_sort_naturally() {
+        let mut v = vec!["part 10", "Part 2", "part 1", "a"];
+        v.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(v, vec!["a", "part 1", "Part 2", "part 10"]);
+    }
+
+    #[test]
+    fn a_lone_top_folder_is_unwrapped() {
+        let f = |i: u32, p: &[&str]| TreeFile {
+            index: i,
+            path: p.iter().map(|s| s.to_string()).collect(),
+            length: 1,
+            status: None,
+        };
+        let root = Node::build(&[
+            f(0, &["Top", "b.iso"]),
+            f(1, &["Top", "a.iso"]),
+            f(2, &["Top", "Sub", "c"]),
+        ]);
+        assert!(root.files.is_empty());
+        assert_eq!(root.dirs.len(), 1);
+        let top = &root.dirs[0];
+        assert_eq!(
+            top.files.iter().map(|f| f.index).collect::<Vec<_>>(),
+            vec![1, 0]
+        );
+        assert_eq!(top.dirs[0].name, "Sub");
+        assert_eq!(top.all().len(), 3);
     }
 }
