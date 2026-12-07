@@ -1,0 +1,16 @@
+[package]
+name = "bolttorrent-desktop"
+version = "2.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "BoltTorrent's window on GPUI + GPUI Kit"
+
+[[bin]]
+# becomes bolttorrent.exe when the port is done
+name = "bolttorrent-gpui"
+path = "src/main.rs"
+
+[dependencies]
+bolttorrent-core = { path = "../bolttorrent_core" }
+gpui-kit = "0.12.0"
