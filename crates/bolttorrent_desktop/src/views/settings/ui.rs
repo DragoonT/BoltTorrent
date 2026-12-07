@@ -160,6 +160,27 @@ pub fn seg_item(
     on: bool,
     p: &Palette,
 ) -> Stateful<Div> {
+    seg_item_inner(id, None, text, on, p)
+}
+
+/// `.seg > button` with a leading Lucide icon.
+pub fn seg_item_icon(
+    id: impl Into<SharedString>,
+    svg: &'static str,
+    text: impl Into<SharedString>,
+    on: bool,
+    p: &Palette,
+) -> Stateful<Div> {
+    seg_item_inner(id, Some(svg), text, on, p)
+}
+
+fn seg_item_inner(
+    id: impl Into<SharedString>,
+    svg: Option<&'static str>,
+    text: impl Into<SharedString>,
+    on: bool,
+    p: &Palette,
+) -> Stateful<Div> {
     let on_bg = if p.dark { p.raise_3 } else { gpui_kit::white() };
     let hover = p.text;
     div()
@@ -168,6 +189,7 @@ pub fn seg_item(
         .flex()
         .items_center()
         .justify_center()
+        .gap(px(6.))
         .py(px(5.))
         .px(px(8.))
         .rounded(px(6.))
@@ -190,7 +212,11 @@ pub fn seg_item(
             } else {
                 this.text_color(p.text_2)
                     .hover(move |s| s.text_color(hover))
+                    .active(|s| s.opacity(0.84))
             }
+        })
+        .when_some(svg, |this, icon| {
+            this.child(crate::theme::svg_icon_inherit(icon, 13.))
         })
         .child(text.into())
 }

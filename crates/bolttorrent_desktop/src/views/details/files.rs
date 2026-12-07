@@ -25,6 +25,15 @@ use super::{
 };
 use crate::views::tree::{Node, TreeFile, build};
 
+fn file_svg(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "mkv" | "mp4" | "webm" | "avi" | "mov" | "m4v" | "ts" | "wmv" => "film",
+        "mp3" | "flac" | "ogg" | "opus" | "wav" | "m4a" | "aac" => "music",
+        _ => "file",
+    }
+}
+
 /// What one frame of the tree reads.
 struct TreeCtx<'a> {
     rows: &'a [FileRow],
@@ -287,7 +296,10 @@ impl DetailsView {
             .items_center()
             .gap(px(4.))
             .min_w_0()
-            .child(icon(glyph::FOLDER, 13.).text_color(p.text_3).mr(px(2.)))
+            .child(
+                crate::theme::svg_icon(if open { "folder-open" } else { "folder" }, 13., p.text_3)
+                    .mr(px(2.)),
+            )
             .child(div().min_w_0().truncate().child(node.name.clone()));
         let label: AnyElement = if tc.editable {
             div()
@@ -399,9 +411,17 @@ impl DetailsView {
                 .child(
                     div()
                         .min_w_0()
-                        .truncate()
-                        .text_color(if on { p.text } else { p.text_3 })
-                        .child(name.clone()),
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(crate::theme::svg_icon(file_svg(&name), 12., p.text_3))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(if on { p.text } else { p.text_3 })
+                                .child(name.clone()),
+                        ),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.set_ticks(vec![idx], !on, cx)))
                 .into_any_element()
@@ -409,8 +429,11 @@ impl DetailsView {
             div()
                 .flex_1()
                 .min_w_0()
-                .truncate()
-                .child(name.clone())
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(crate::theme::svg_icon(file_svg(&name), 12., p.text_3))
+                .child(div().min_w_0().truncate().child(name.clone()))
                 .into_any_element()
         };
         let mut row = div()
@@ -537,6 +560,7 @@ impl DetailsView {
                     &tip,
                     p,
                 )
+                .pl(px(1.))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let h = h.clone();
                     this.fire(

@@ -748,7 +748,19 @@ impl GateView {
                         .hover(move |s| s.bg(hover))
                 }
             })
-            .child(glyph_el(g, 18.).mb(px(4.)))
+            .child(
+                div()
+                    .size(px(34.))
+                    .rounded(px(8.))
+                    .bg(if on { c.opacity(0.16) } else { p.raise_2 })
+                    .border_1()
+                    .border_color(if on { c.opacity(0.32) } else { p.line })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .mb(px(4.))
+                    .child(glyph_el(g, 16.)),
+            )
             .child(
                 div()
                     .font_weight(FontWeight::BOLD)
@@ -756,6 +768,7 @@ impl GateView {
                     .child(title),
             )
             .child(div().text_size(px(12.)).line_height(px(16.)).child(text))
+            .active(|s| s.opacity(0.88))
             .on_click(cx.listener(move |this, _, _, cx| this.set_kind(kind, cx)))
     }
 
@@ -884,7 +897,14 @@ impl GateView {
                 .items_center()
                 .gap(px(4.))
                 .min_w_0()
-                .child(glyph_el(glyph::FOLDER, 13.).text_color(p.text_3).mr(px(2.)))
+                .child(
+                    crate::theme::svg_icon(
+                        if open { "folder-open" } else { "folder" },
+                        13.,
+                        p.text_3,
+                    )
+                    .mr(px(2.)),
+                )
                 .child(div().min_w_0().truncate().child(d.name.clone()));
             let all_on = on.len() == files.len();
             let twisty_hover = p.raise_2;

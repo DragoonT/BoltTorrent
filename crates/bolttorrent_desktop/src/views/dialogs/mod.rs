@@ -12,15 +12,14 @@ pub mod gate;
 pub mod logs;
 pub mod remove;
 
-use std::{f32::consts::PI, path::PathBuf, rc::Rc, time::Duration};
+use std::{path::PathBuf, rc::Rc};
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, App, AsyncApp, Context, Div, Entity,
-    FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, PathBuilder, PathPromptOptions, Pixels, Point,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
-    anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px,
+    AnyElement, AnyView, App, AsyncApp, Context, Div, Entity, FocusHandle, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
+    PathPromptOptions, Pixels, Point, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, anchored, deferred, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -245,7 +244,7 @@ pub fn dialog<V: 'static>(
         .top_0()
         .left_0()
         .size_full()
-        .child(
+        .child(crate::motion::enter_smoke(
             smoke(id, p)
                 // Clicks on the smoke close the dialog; the window buttons keep working.
                 .child(
@@ -268,7 +267,8 @@ pub fn dialog<V: 'static>(
                         .bottom_0()
                         .on_click(cx.listener(move |this, _, window, cx| c4(this, window, cx))),
                 ),
-        )
+            SharedString::from(format!("{id}-smoke-anim")),
+        ))
         .child(
             div()
                 .absolute()
@@ -279,7 +279,12 @@ pub fn dialog<V: 'static>(
                 .items_center()
                 .justify_center()
                 .p(px(24.))
-                .child(card),
+                .child(crate::motion::enter_fade_slide_y(
+                    card,
+                    SharedString::from(format!("{id}-card-anim")),
+                    10.,
+                    crate::motion::MEDIUM,
+                )),
         )
         .into_any_element()
 }
@@ -353,6 +358,7 @@ pub fn btn(
             } else {
                 this.cursor_pointer()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                    .active(|s| s.opacity(0.84))
             }
         })
         .when_some(g, |this, g| this.child(glyph_el(g, 13.)))
@@ -550,52 +556,9 @@ pub fn wait(id: &'static str, text: impl Into<SharedString>, p: &Palette) -> Div
         .child(text.into())
 }
 
-/// `.spin`: a ring of `--raise-3` with a quarter in the tab colour, turning once in 0.8 s.
+/// `.spin`: crisp Lucide `loader-circle` rotating smoothly.
 pub fn spinner(id: &'static str, size: f32, p: &Palette) -> AnyElement {
-    let (ring, arc) = (p.raise_3, p.k);
-    div()
-        .flex_shrink_0()
-        .size(px(size))
-        .with_animation(
-            id,
-            Animation::new(Duration::from_millis(800)).repeat(),
-            move |this, t| {
-                this.child(
-                    canvas(
-                        |_, _, _| {},
-                        move |b, _, window, _| {
-                            let r = b.size.width.as_f32() / 2. - 1.;
-                            let c = point(
-                                b.origin.x + b.size.width / 2.,
-                                b.origin.y + b.size.height / 2.,
-                            );
-                            stroke_arc(window, c, r, 0., 2. * PI, ring);
-                            let start = t * 2. * PI - PI / 2.;
-                            stroke_arc(window, c, r, start, start + PI / 2., arc);
-                        },
-                    )
-                    .size_full(),
-                )
-            },
-        )
-        .into_any_element()
-}
-
-fn stroke_arc(window: &mut Window, c: Point<Pixels>, r: f32, from: f32, to: f32, color: Hsla) {
-    let steps = (((to - from).abs() / (2. * PI)) * 48.).ceil().max(4.) as usize;
-    let mut b = PathBuilder::stroke(px(2.));
-    for i in 0..=steps {
-        let a = from + (to - from) * i as f32 / steps as f32;
-        let at = point(c.x + px(r * a.cos()), c.y + px(r * a.sin()));
-        if i == 0 {
-            b.move_to(at);
-        } else {
-            b.line_to(at);
-        }
-    }
-    if let Ok(path) = b.build() {
-        window.paint_path(path, color);
-    }
+    crate::motion::spinner(id, size, p.k).into_any_element()
 }
 
 // ---- select -------------------------------------------------------------------------------

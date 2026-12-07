@@ -10,9 +10,16 @@ use gpui_kit::{
 
 pub const FAST: Duration = Duration::from_millis(150);
 pub const MEDIUM: Duration = Duration::from_millis(220);
+pub const PANEL: Duration = Duration::from_millis(260);
+pub const SMOKE: Duration = Duration::from_millis(180);
 pub const PULSE: Duration = Duration::from_millis(2200);
 pub const SPIN: Duration = Duration::from_millis(900);
 pub const SHIMMER: Duration = Duration::from_millis(1800);
+
+pub fn ease_out_cubic(t: f32) -> f32 {
+    let u = 1. - t.clamp(0., 1.);
+    1. - u * u * u
+}
 
 /// Fades in while gliding upward by `offset_px` over `duration`.
 pub fn enter_fade_slide_y<E: Styled + IntoElement + 'static>(
@@ -28,6 +35,31 @@ pub fn enter_fade_slide_y<E: Styled + IntoElement + 'static>(
             let shift = offset_px * (1. - delta);
             this.opacity(delta).mt(px(shift)).mb(px(-shift))
         },
+    )
+}
+
+/// Slides a right-docked drawer smoothly in from the right edge.
+pub fn enter_drawer<E: Styled + IntoElement + 'static>(
+    el: E,
+    id: impl Into<ElementId>,
+    offset_px: f32,
+) -> impl IntoElement {
+    el.with_animation(
+        id,
+        Animation::new(PANEL).with_easing(ease_out_quint()),
+        move |this, delta| this.opacity(delta).mr(px(-offset_px * (1. - delta))),
+    )
+}
+
+/// Smoothly fades a dimmed modal backdrop in.
+pub fn enter_smoke<E: Styled + IntoElement + 'static>(
+    el: E,
+    id: impl Into<ElementId>,
+) -> impl IntoElement {
+    el.with_animation(
+        id,
+        Animation::new(SMOKE).with_easing(ease_out_cubic),
+        |this, delta| this.opacity(delta),
     )
 }
 

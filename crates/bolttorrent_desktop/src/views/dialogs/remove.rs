@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AsyncApp, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -209,15 +210,34 @@ impl Render for RemoveView {
                 ),
             };
             body = body.child(para.child(text)).child(
-                div().flex().child(
-                    check("rm-files", with_files, false, label, &p)
-                        .text_color(p.text)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.with_files = !this.with_files;
-                            cx.notify();
-                        })),
-                ),
+                div()
+                    .when(with_files, |d| {
+                        d.px(px(10.))
+                            .py(px(8.))
+                            .rounded(px(8.))
+                            .bg(p.red.opacity(0.08))
+                            .border_1()
+                            .border_color(p.red.opacity(0.28))
+                    })
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        check("rm-files", with_files, false, label, &p)
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(if with_files { p.red } else { p.text })
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.with_files = !this.with_files;
+                                cx.notify();
+                            })),
+                    )
+                    .when(with_files, |d| {
+                        d.child(
+                            crate::theme::svg_icon("triangle-alert", 15., p.red).flex_shrink_0(),
+                        )
+                    }),
             );
         }
 

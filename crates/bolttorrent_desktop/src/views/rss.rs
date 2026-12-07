@@ -191,17 +191,31 @@ pub(crate) fn empty_state(
         .border_dashed()
         .border_color(p.line_2)
         .rounded(px(12.))
-        .child(
+        .child(crate::motion::enter_fade_slide_y(
             div()
-                .size(px(52.))
-                .rounded(px(14.))
+                .size(px(60.))
+                .rounded(px(16.))
+                .bg(p.k.opacity(0.08))
+                .border_1()
+                .border_color(p.k.opacity(0.18))
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(p.k.opacity(0.14))
-                .text_color(p.k)
-                .child(glyph_el(g, 22.)),
-        )
+                .child(
+                    div()
+                        .size(px(44.))
+                        .rounded(px(11.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(p.k.opacity(0.15))
+                        .text_color(p.k)
+                        .child(glyph_el(g, 20.)),
+                ),
+            "empty-rss-anim",
+            8.,
+            crate::motion::MEDIUM,
+        ))
         .child(
             div()
                 .font_family(theme::font_text())

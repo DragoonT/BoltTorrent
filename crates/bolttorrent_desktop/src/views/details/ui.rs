@@ -66,6 +66,7 @@ pub fn button(
             } else {
                 this.cursor_pointer()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                    .active(|s| s.opacity(0.84))
             }
         })
         .when_some(g, |this, g| this.child(icon(g, 13.)))
@@ -97,6 +98,7 @@ pub fn icon_button(
         .text_color(p.text_2)
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .active(|s| s.opacity(0.84))
         .child(icon(g, if small { 11. } else { 13. }))
         .tooltip(tip(label.to_owned()))
 }

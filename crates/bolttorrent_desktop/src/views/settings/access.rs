@@ -160,13 +160,30 @@ impl SettingsView {
 
 /// `dl.keys`: the shortcuts of the window.
 pub(super) fn keys(p: &Palette) -> Div {
-    let lines: [(&str, &str); 9] = [
+    let lines: [(&str, &str); 14] = [
         ("Ctrl+1 / Ctrl+2", L("Air / Intake", "Эфир / Приёмная")),
         (
             "Ctrl+O, Ctrl+V",
             L(
                 "add a .torrent, paste a magnet or http link",
                 "добавить .torrent, вставить magnet- или http-ссылку",
+            ),
+        ),
+        ("Ctrl+Shift+N", L("create a .torrent", "создать .torrent")),
+        ("Ctrl+K", L("search trackers", "поиск по трекерам")),
+        ("Ctrl+R", L("RSS feeds", "RSS-ленты")),
+        (
+            "Ctrl+Shift+Q",
+            L(
+                "quiet mode (reduced speeds)",
+                "тихий режим (снизить скорости)",
+            ),
+        ),
+        (
+            "Ctrl+Shift+T",
+            L(
+                "cycle theme (System / Dark / Light)",
+                "переключить тему (Система / Тёмная / Светлая)",
             ),
         ),
         ("↑ ↓, Enter", L("select, details", "выбор, подробнее")),

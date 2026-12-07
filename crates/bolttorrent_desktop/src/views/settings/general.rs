@@ -23,15 +23,20 @@ impl SettingsView {
     ) -> Div {
         let theme_now = self.model.read(cx).prefs.theme;
         let themes = [
-            (ThemePref::System, L("Match Windows", "Как в Windows")),
-            (ThemePref::Dark, L("Dark", "Тёмная")),
-            (ThemePref::Light, L("Light", "Светлая")),
+            (
+                ThemePref::System,
+                "monitor",
+                L("Match Windows", "Как в Windows"),
+            ),
+            (ThemePref::Dark, "moon", L("Dark", "Тёмная")),
+            (ThemePref::Light, "sun", L("Light", "Светлая")),
         ];
         let mut theme_seg = ui::seg(p);
-        for (t, label) in themes {
+        for (t, svg, label) in themes {
             theme_seg = theme_seg.child(
-                ui::seg_item(
+                ui::seg_item_icon(
                     format!("set-theme-{}", t.as_str()),
+                    svg,
                     label,
                     t == theme_now,
                     p,

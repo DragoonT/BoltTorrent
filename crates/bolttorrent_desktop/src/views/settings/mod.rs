@@ -84,6 +84,23 @@ struct IdxRow {
     key: Entity<InputState>,
 }
 
+fn section_svg(s: SettingsSection) -> &'static str {
+    match s {
+        SettingsSection::General => "sliders-horizontal",
+        SettingsSection::Windows => "monitor",
+        SettingsSection::Speed => "gauge",
+        SettingsSection::Schedule => "clock",
+        SettingsSection::Connections => "users",
+        SettingsSection::Network => "shield-check",
+        SettingsSection::Privacy => "lock",
+        SettingsSection::Folders => "folder",
+        SettingsSection::Search => "search",
+        SettingsSection::Access => "terminal",
+        SettingsSection::Logs => "scroll-text",
+        SettingsSection::Keys => "keyboard",
+    }
+}
+
 pub struct SettingsView {
     model: Entity<AppModel>,
     focus: DialogFocus,
@@ -592,6 +609,9 @@ impl SettingsView {
                     .py(px(7.))
                     .px(px(10.))
                     .rounded(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
                     .text_size(px(13.))
                     .line_height(px(18.))
                     .cursor_pointer()
@@ -610,8 +630,10 @@ impl SettingsView {
                         } else {
                             this.text_color(p.text_2)
                                 .hover(move |st| st.bg(hover_bg).text_color(hover_fg))
+                                .active(|st| st.opacity(0.84))
                         }
                     })
+                    .child(theme::svg_icon_inherit(section_svg(s), 14.))
                     .child(s.label())
                     .on_click(cx.listener(move |this, _, window, cx| this.go(s, window, cx))),
             );
@@ -744,7 +766,7 @@ impl SettingsView {
             .top_0()
             .left_0()
             .size_full()
-            .child(
+            .child(crate::motion::enter_smoke(
                 smoke("settings", p)
                     .child(
                         div()
@@ -772,7 +794,8 @@ impl SettingsView {
                                 this.close(window, cx)
                             })),
                     ),
-            )
+                "settings-smoke-anim",
+            ))
             .child(
                 div()
                     .absolute()
@@ -783,7 +806,12 @@ impl SettingsView {
                     .items_center()
                     .justify_center()
                     .p(px(24.))
-                    .child(card),
+                    .child(crate::motion::enter_fade_slide_y(
+                        card,
+                        "settings-card-anim",
+                        10.,
+                        crate::motion::MEDIUM,
+                    )),
             )
             .into_any_element()
     }

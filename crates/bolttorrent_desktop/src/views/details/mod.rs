@@ -75,6 +75,7 @@ pub struct DetailsView {
     back: Option<FocusHandle>,
     /// The torrent shown, and the open tab.
     hash: Option<String>,
+    open_gen: u64,
     tab: DetailsTab,
     scroll: ScrollHandle,
     /// The loads of the open tab; dropping the task stops them.
@@ -128,6 +129,16 @@ fn tab_name(t: DetailsTab) -> &'static str {
     }
 }
 
+fn tab_svg(t: DetailsTab) -> &'static str {
+    match t {
+        DetailsTab::Overview => "info",
+        DetailsTab::Files => "folder",
+        DetailsTab::Peers => "users",
+        DetailsTab::Trackers => "radio",
+        DetailsTab::Options => "sliders-horizontal",
+    }
+}
+
 /// The label of a tab, with the peer count and a mark for a tracker in error.
 fn tab_label(k: DetailsTab, t: &Torrent) -> String {
     match k {
@@ -166,6 +177,7 @@ impl DetailsView {
             tabs_focus: cx.focus_handle().tab_stop(true),
             back: None,
             hash: None,
+            open_gen: 0,
             tab: DetailsTab::Overview,
             scroll: ScrollHandle::new(),
             poll: None,
@@ -447,6 +459,7 @@ impl DetailsView {
         self.scroll.set_offset(point(px(0.), px(0.)));
         if self.hash.is_some() {
             if !was_open {
+                self.open_gen += 1;
                 self.back = window.focused(cx);
             }
             window.focus(&self.focus, cx);
@@ -820,10 +833,14 @@ impl DetailsView {
                 div()
                     .id(SharedString::from(format!("dr-tab-{i}")))
                     .pt(px(8.))
-                    .px(px(10.))
+                    .px(px(8.))
                     .pb(px(10.))
                     .mb(px(-1.))
                     .border_b_2()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .whitespace_nowrap()
                     .text_size(px(13.))
                     .line_height(px(18.))
                     .font_weight(FontWeight::SEMIBOLD)
@@ -838,6 +855,7 @@ impl DetailsView {
                         }
                     })
                     .when(on && focused, |this| this.bg(p.raise_2).rounded_t(px(4.)))
+                    .child(crate::theme::svg_icon_inherit(tab_svg(k), 12.))
                     .child(tab_label(k, t))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.tabs_focus, cx);
@@ -899,7 +917,7 @@ impl Render for DetailsView {
             .then(|| self.render_files_apply(&t, &p, cx))
             .flatten();
 
-        div()
+        let drawer = div()
             .id("drawer")
             .track_focus(&self.focus)
             .occlude()
@@ -935,8 +953,13 @@ impl Render for DetailsView {
                     .track_scroll(&self.scroll)
                     .child(body),
             )
-            .children(footer)
-            .into_any_element()
+            .children(footer);
+        crate::motion::enter_drawer(
+            drawer,
+            SharedString::from(format!("drawer-anim-{}", self.open_gen)),
+            36.,
+        )
+        .into_any_element()
     }
 }
 
