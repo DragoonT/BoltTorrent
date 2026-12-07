@@ -26,6 +26,7 @@ use crate::{
     api::{Backend, Kind, Source, ThemePref},
     i18n::L,
     model::{AppModel, Gate, StartOptions, ViewMode, source_of},
+    motion,
     prefs::Prefs,
     sys,
     theme::{self, size as sz},
@@ -63,6 +64,16 @@ actions!(
         OpenLog,
         /// Ctrl+,
         OpenSettings,
+        /// Ctrl+R
+        OpenRss,
+        /// Ctrl+K
+        OpenSearch,
+        /// Ctrl+Shift+N
+        OpenCreate,
+        /// Ctrl+Shift+Q
+        ToggleQuiet,
+        /// Ctrl+Shift+T
+        CycleTheme,
         /// Esc
         CloseTop,
         /// Ctrl+V with a magnet or http(s) link (or a .torrent path) outside a text box
@@ -83,6 +94,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-f", FindTorrent, None),
         KeyBinding::new("ctrl-l", OpenLog, None),
         KeyBinding::new("ctrl-,", OpenSettings, None),
+        KeyBinding::new("ctrl-r", OpenRss, None),
+        KeyBinding::new("ctrl-k", OpenSearch, None),
+        KeyBinding::new("ctrl-shift-n", OpenCreate, None),
+        KeyBinding::new("ctrl-shift-q", ToggleQuiet, None),
+        KeyBinding::new("ctrl-shift-t", CycleTheme, None),
         KeyBinding::new("escape", CloseTop, None),
         KeyBinding::new("ctrl-v", PasteLink, None),
         KeyBinding::new("ctrl-shift-l", ToggleAdapter, None),
@@ -243,12 +259,35 @@ impl Render for AppView {
             div()
                 .flex_1()
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
-                .text_color(p.text_3)
-                .child(L("Starting…", "Запуск…"))
+                .gap_3()
+                .child(
+                    div()
+                        .size(px(44.))
+                        .rounded(px(12.))
+                        .bg(p.k.opacity(0.14))
+                        .border_1()
+                        .border_color(p.k.opacity(0.28))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(theme::svg_icon("radio", 22., p.k)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_color(p.text_2)
+                        .child(motion::spinner("app-boot-spin", 14., p.k))
+                        .child(L("Starting BoltTorrent…", "Запуск BoltTorrent…")),
+                )
         };
 
+        let drop_border = p.k;
+        let drop_bg = theme::mix(p.k, p.window_bg(), 0.08);
         div()
             .id("app")
             .key_context("BoltTorrent")
@@ -262,6 +301,9 @@ impl Render for AppView {
             .text_color(p.text)
             .font_family(theme::font_text())
             .text_size(px(14.))
+            .drag_over::<ExternalPaths>(move |s, _, _, _| {
+                s.border_2().border_color(drop_border).bg(drop_bg)
+            })
             .on_action(cx.listener(|this, _: &ShowAir, _, cx| {
                 if this.free(cx) {
                     this.model.update(cx, |m, cx| m.set_mode(Kind::Air, cx));
@@ -297,6 +339,31 @@ impl Render for AppView {
                 if this.free(cx) {
                     this.model
                         .update(cx, |m, cx| m.open_settings(true, None, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OpenRss, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.open_rss(true, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OpenSearch, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.open_search(true, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OpenCreate, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.open_create(true, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ToggleQuiet, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.toggle_quiet(cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CycleTheme, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.cycle_theme(cx));
                 }
             }))
             .on_action(cx.listener(|this, _: &CloseTop, _, cx| {

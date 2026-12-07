@@ -226,11 +226,13 @@ impl Palette {
     }
 
     pub fn shadow(&self) -> Vec<BoxShadow> {
-        vec![shadow_of(self.shadow)]
+        let tight = if self.dark { 0x00000055 } else { 0x0f17201a };
+        vec![shadow_of((tight, 2., 8.)), shadow_of(self.shadow)]
     }
 
     pub fn shadow_sm(&self) -> Vec<BoxShadow> {
-        vec![shadow_of(self.shadow_sm)]
+        let tight = if self.dark { 0x00000044 } else { 0x0f172012 };
+        vec![shadow_of((tight, 1., 3.)), shadow_of(self.shadow_sm)]
     }
 }
 
@@ -369,15 +371,151 @@ pub mod glyph {
     pub const CREATE: char = '\u{E8F4}';
 }
 
-/// A Segoe Fluent glyph as an element (`.fi` of app.css).
+/// Maps BoltTorrent glyph constants to crisp bundled Lucide SVG paths in `gpui-kit-assets`.
+/// Window caption glyphs (`MINIMIZE`, `MAXIMIZE`, `RESTORE`) stay native Segoe Fluent symbols.
+pub fn svg_for_glyph(g: char) -> Option<&'static str> {
+    Some(match g {
+        glyph::ADD => "icons/plus.svg",
+        glyph::CANCEL | glyph::CLOSE => "icons/x.svg",
+        glyph::MORE => "icons/ellipsis.svg",
+        glyph::SETTINGS => "icons/settings.svg",
+        glyph::VIDEO => "icons/film.svg",
+        glyph::PEOPLE => "icons/users.svg",
+        glyph::LINK => "icons/link.svg",
+        glyph::SEARCH => "icons/search.svg",
+        glyph::REFRESH => "icons/refresh-cw.svg",
+        glyph::LOCK => "icons/shield-check.svg",
+        glyph::CHECK => "icons/check.svg",
+        glyph::UP => "icons/arrow-up.svg",
+        glyph::DOWN => "icons/arrow-down.svg",
+        glyph::DELETE => "icons/trash.svg",
+        glyph::PLAY => "icons/play.svg",
+        glyph::PAUSE => "icons/pause.svg",
+        glyph::CHEVRON_DOWN => "icons/chevron-down.svg",
+        glyph::CHEVRON_UP => "icons/chevron-up.svg",
+        glyph::CHEVRON_RIGHT => "icons/chevron-right.svg",
+        glyph::MOON => "icons/moon.svg",
+        glyph::GLOBE => "icons/globe.svg",
+        glyph::WARNING => "icons/triangle-alert.svg",
+        glyph::PAGE => "icons/file-text.svg",
+        glyph::POWER => "icons/power.svg",
+        glyph::CLOCK => "icons/clock.svg",
+        glyph::FOLDER => "icons/folder.svg",
+        glyph::DOWNLOAD => "icons/download.svg",
+        glyph::UPLOAD => "icons/upload.svg",
+        glyph::DOCUMENT => "icons/file.svg",
+        glyph::COPY => "icons/copy.svg",
+        glyph::CODE => "icons/code.svg",
+        glyph::INFO => "icons/info.svg",
+        glyph::ERROR => "icons/circle-x.svg",
+        glyph::PHOTO => "icons/image.svg",
+        glyph::MUSIC => "icons/music.svg",
+        glyph::DRIVE => "icons/hard-drive.svg",
+        glyph::ZIP => "icons/archive.svg",
+        glyph::SPEED_HIGH => "icons/zap.svg",
+        glyph::SPEED_LOW => "icons/feather.svg",
+        glyph::LIST => "icons/list.svg",
+        glyph::TABLE => "icons/table-2.svg",
+        glyph::FILTER => "icons/funnel.svg",
+        glyph::SORT => "icons/arrow-up-down.svg",
+        glyph::SAVE => "icons/save.svg",
+        glyph::LOGS => "icons/scroll-text.svg",
+        glyph::STATS => "icons/chart-column.svg",
+        glyph::OPEN => "icons/external-link.svg",
+        glyph::CREATE => "icons/file-plus.svg",
+        _ => return None,
+    })
+}
+
+/// Renders a Lucide vector SVG icon by its asset name (e.g. `"shield-check"`) in a fixed color.
+pub fn svg_icon(name: &str, size: f32, color: Hsla) -> gpui_kit::Div {
+    use gpui_kit::{ParentElement as _, Styled as _};
+    let s = size.max(11.);
+    gpui_kit::div()
+        .flex_shrink_0()
+        .size(px(s))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            gpui_kit::svg()
+                .path(format!("icons/{name}.svg"))
+                .size(px(s))
+                .flex_shrink_0()
+                .text_color(color),
+        )
+}
+
+/// Renders a Lucide vector SVG icon by its asset name, inheriting the parent's `text_color`
+/// (including hover and active state overrides).
+pub fn svg_icon_inherit(name: &str, size: f32) -> gpui_kit::Div {
+    use gpui_kit::{ParentElement as _, Styled as _};
+    let s = size.max(11.);
+    gpui_kit::div()
+        .flex_shrink_0()
+        .size(px(s))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            gpui_kit::component::Icon::empty()
+                .path(format!("icons/{name}.svg"))
+                .size(px(s)),
+        )
+}
+
+/// A crisp vector icon (Lucide SVG for mapped BoltTorrent glyphs, Segoe Fluent fallback otherwise).
 pub fn icon(g: char, size: f32, color: Hsla) -> gpui_kit::Div {
     use gpui_kit::{ParentElement as _, Styled as _};
+    if let Some(path) = svg_for_glyph(g) {
+        let s = size.max(11.);
+        return gpui_kit::div()
+            .flex_shrink_0()
+            .size(px(s))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                gpui_kit::svg()
+                    .path(path)
+                    .size(px(s))
+                    .flex_shrink_0()
+                    .text_color(color),
+            );
+    }
     gpui_kit::div()
         .flex_shrink_0()
         .font_family(icon_font())
         .text_size(px(size))
         .line_height(px(size))
         .text_color(color)
+        .child(g.to_string())
+}
+
+/// A vector icon that inherits the surrounding element's `text_color` (hover/active included).
+pub fn icon_inherit(g: char, size: f32) -> gpui_kit::Div {
+    use gpui_kit::{ParentElement as _, Styled as _};
+    if let Some(path) = svg_for_glyph(g) {
+        let s = size.max(11.);
+        return gpui_kit::div()
+            .flex_shrink_0()
+            .size(px(s))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(gpui_kit::component::Icon::empty().path(path).size(px(s)));
+    }
+    caption_icon(g, size)
+}
+
+/// Native Windows 11 Segoe Fluent caption glyph (`MINIMIZE`, `MAXIMIZE`, `RESTORE`, `CLOSE`).
+pub fn caption_icon(g: char, size: f32) -> gpui_kit::Div {
+    use gpui_kit::{ParentElement as _, Styled as _};
+    gpui_kit::div()
+        .flex_shrink_0()
+        .font_family(icon_font())
+        .text_size(px(size))
+        .line_height(px(size))
         .child(g.to_string())
 }
 
@@ -591,5 +729,61 @@ mod tests {
     fn mixing_is_linear_in_srgb() {
         let m = mix(gpui_kit::white(), gpui_kit::black(), 0.5).to_rgb();
         assert!((m.r - 0.5).abs() < 0.01 && (m.a - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn every_non_caption_glyph_has_an_svg() {
+        for g in [
+            glyph::ADD,
+            glyph::CANCEL,
+            glyph::MORE,
+            glyph::SETTINGS,
+            glyph::VIDEO,
+            glyph::PEOPLE,
+            glyph::LINK,
+            glyph::SEARCH,
+            glyph::REFRESH,
+            glyph::LOCK,
+            glyph::CHECK,
+            glyph::UP,
+            glyph::DOWN,
+            glyph::DELETE,
+            glyph::PLAY,
+            glyph::PAUSE,
+            glyph::CHEVRON_DOWN,
+            glyph::CHEVRON_UP,
+            glyph::CHEVRON_RIGHT,
+            glyph::MOON,
+            glyph::GLOBE,
+            glyph::WARNING,
+            glyph::PAGE,
+            glyph::POWER,
+            glyph::CLOCK,
+            glyph::FOLDER,
+            glyph::DOWNLOAD,
+            glyph::UPLOAD,
+            glyph::DOCUMENT,
+            glyph::COPY,
+            glyph::CODE,
+            glyph::INFO,
+            glyph::ERROR,
+            glyph::PHOTO,
+            glyph::MUSIC,
+            glyph::DRIVE,
+            glyph::ZIP,
+            glyph::SPEED_HIGH,
+            glyph::SPEED_LOW,
+            glyph::LIST,
+            glyph::TABLE,
+            glyph::FILTER,
+            glyph::SORT,
+            glyph::SAVE,
+            glyph::LOGS,
+            glyph::STATS,
+            glyph::OPEN,
+            glyph::CREATE,
+        ] {
+            assert!(svg_for_glyph(g).is_some(), "missing svg mapping for {g:?}");
+        }
     }
 }

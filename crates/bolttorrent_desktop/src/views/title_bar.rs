@@ -11,9 +11,10 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{IntakeLink, Kind, Link},
+    api::{IntakeLink, Kind, Link, SpeedMode, ThemePref},
     i18n::{L, Lang, lang},
-    model::AppModel,
+    model::{AppModel, SettingsSection},
+    motion,
     theme::{self, Palette, glyph, size},
 };
 
@@ -39,6 +40,7 @@ struct Pill {
     color: Hsla,
     bg: Hsla,
     border: Hsla,
+    spin: bool,
     glyph: char,
     label: String,
     tip: String,
@@ -50,6 +52,7 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
         color: c,
         bg: c.opacity(bg),
         border: c.opacity(border),
+        spin: false,
         glyph,
         label,
         tip,
@@ -58,6 +61,7 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
         color: p.text_2,
         bg: p.raise_2,
         border: p.line,
+        spin: true,
         glyph: glyph::CLOCK,
         label: label.to_owned(),
         tip,
@@ -177,6 +181,12 @@ impl Render for TitleBarView {
         let mode = m.mode;
         let demo = m.is_demo();
         let busy = [m.busy_count(Kind::Air), m.busy_count(Kind::Intake)];
+        let quiet_on = m
+            .snap
+            .as_deref()
+            .is_some_and(|s| s.settings.speed_mode == SpeedMode::Quiet);
+        let theme_pref = m.prefs.theme;
+        let settings_open = m.settings_open;
         let pill = pill(&p, m);
         let maximized = window.is_maximized();
 
@@ -186,13 +196,23 @@ impl Render for TitleBarView {
             .gap(px(10.))
             .child(
                 div()
-                    .size(px(22.))
+                    .size(px(23.))
                     .rounded(px(6.))
                     .bg(p.k)
+                    .border_1()
+                    .border_color(gpui_kit::white().opacity(if p.dark { 0.22 } else { 0.14 }))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(theme::icon(glyph::UPLOAD, 12., p.k_ink)),
+                    .child(theme::svg_icon(
+                        if mode == Kind::Air {
+                            "radio"
+                        } else {
+                            "download"
+                        },
+                        13.,
+                        p.k_ink,
+                    )),
             )
             .child(
                 div()
@@ -241,7 +261,11 @@ impl Render for TitleBarView {
                 ),
             };
             let color = if on { k } else { p.text_3 };
-            let hover = p.text_2;
+            let (hover, hover_bg) = (p.text_2, p.raise_2);
+            let dot_id = match kind {
+                Kind::Air => "mode-dot-air",
+                Kind::Intake => "mode-dot-intake",
+            };
             div()
                 .id(match kind {
                     Kind::Air => "mode-air",
@@ -254,6 +278,12 @@ impl Render for TitleBarView {
                 .px(px(16.))
                 .py(px(5.))
                 .rounded(px(8.))
+                .border_1()
+                .border_color(if on {
+                    k.opacity(0.28)
+                } else {
+                    gpui_kit::transparent_black()
+                })
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color)
                 .cursor_pointer()
@@ -264,15 +294,21 @@ impl Render for TitleBarView {
                         this.bg(gpui_kit::white()).shadow(p.shadow_sm())
                     }
                 })
-                .when(!on, |this| this.hover(move |s| s.text_color(hover)))
-                .child(
+                .when(!on, |this| {
+                    this.hover(move |s| s.text_color(hover).bg(hover_bg))
+                })
+                .active(|s| s.opacity(0.84))
+                .child(if on && count > 0 {
+                    motion::pulse_dot(dot_id, 7., color, true).into_any_element()
+                } else {
                     div()
-                        .size(px(9.))
+                        .size(px(8.))
                         .rounded_full()
                         .border_2()
                         .border_color(color)
-                        .when(on, |this| this.bg(color)),
-                )
+                        .when(on, |this| this.bg(color))
+                        .into_any_element()
+                })
                 .child(label)
                 .when(count > 0, |this| {
                     this.child(
@@ -308,6 +344,7 @@ impl Render for TitleBarView {
             .child(mode_button(Kind::Air, busy[0], cx))
             .child(mode_button(Kind::Intake, busy[1], cx));
 
+        let pill_hover_border = pill.color.opacity(0.55);
         let net = div()
             .id("tb-pill")
             .occlude()
@@ -326,13 +363,90 @@ impl Render for TitleBarView {
             .bg(pill.bg)
             .border_1()
             .border_color(pill.border)
-            .child(theme::icon(pill.glyph, 12., pill.color))
+            .cursor_pointer()
+            .hover(move |s| s.border_color(pill_hover_border))
+            .active(|s| s.opacity(0.84))
+            .child(if pill.spin {
+                motion::spinner("tb-pill-spin", 12., pill.color).into_any_element()
+            } else {
+                theme::icon(pill.glyph, 12., pill.color).into_any_element()
+            })
             .child(pill.label)
-            .when(!pill.tip.is_empty(), |this| this.tooltip(tip(pill.tip)));
+            .when(!pill.tip.is_empty(), |this| this.tooltip(tip(pill.tip)))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.model.update(cx, |m, cx| {
+                    m.open_settings(true, Some(SettingsSection::Network), cx)
+                });
+            }));
 
         let (tool_hover_bg, tool_hover_fg) = (p.raise_2, p.text);
-        let settings = div()
-            .id("tb-settings")
+        let (quiet_bg, quiet_hover_bg, quiet_fg) = if quiet_on {
+            (p.amber.opacity(0.16), p.amber.opacity(0.24), p.amber)
+        } else {
+            (gpui_kit::transparent_black(), tool_hover_bg, p.text_2)
+        };
+        let quiet_btn = div()
+            .id("tb-quiet")
+            .occlude()
+            .flex_shrink_0()
+            .w(px(34.))
+            .h(px(32.))
+            .rounded(px(6.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(quiet_bg)
+            .text_color(quiet_fg)
+            .cursor_pointer()
+            .hover(move |s| {
+                s.bg(quiet_hover_bg)
+                    .text_color(if quiet_on { quiet_fg } else { tool_hover_fg })
+            })
+            .active(|s| s.opacity(0.82))
+            .child(theme::svg_icon_inherit(
+                if quiet_on { "feather" } else { "zap" },
+                14.,
+            ))
+            .tooltip(tip(if quiet_on {
+                L(
+                    "Quiet upload mode is on (Ctrl+Shift+Q)",
+                    "Тихий режим отдачи включён (Ctrl+Shift+Q)",
+                )
+            } else {
+                L(
+                    "Full upload speed — click for Quiet mode (Ctrl+Shift+Q)",
+                    "Полная скорость отдачи — нажмите для «Тихо» (Ctrl+Shift+Q)",
+                )
+            }))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.model.update(cx, |m, cx| m.toggle_quiet(cx));
+            }));
+
+        let (theme_icon, theme_tip) = match theme_pref {
+            ThemePref::Dark => (
+                "moon",
+                L(
+                    "Theme: Dark — click to switch (Ctrl+Shift+T)",
+                    "Тема: тёмная — переключить (Ctrl+Shift+T)",
+                ),
+            ),
+            ThemePref::Light => (
+                "sun",
+                L(
+                    "Theme: Light — click to switch (Ctrl+Shift+T)",
+                    "Тема: светлая — переключить (Ctrl+Shift+T)",
+                ),
+            ),
+            ThemePref::System => (
+                "monitor",
+                L(
+                    "Theme: Match Windows — click to switch (Ctrl+Shift+T)",
+                    "Тема: как в Windows — переключить (Ctrl+Shift+T)",
+                ),
+            ),
+        };
+        let theme_btn = div()
+            .id("tb-theme")
             .occlude()
             .flex_shrink_0()
             .w(px(34.))
@@ -344,13 +458,29 @@ impl Render for TitleBarView {
             .text_color(p.text_2)
             .cursor_pointer()
             .hover(move |s| s.bg(tool_hover_bg).text_color(tool_hover_fg))
-            .child(
-                div()
-                    .font_family(theme::icon_font())
-                    .text_size(px(14.))
-                    .line_height(px(14.))
-                    .child(glyph::SETTINGS.to_string()),
-            )
+            .active(|s| s.opacity(0.82))
+            .child(theme::svg_icon_inherit(theme_icon, 14.))
+            .tooltip(tip(theme_tip))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.model.update(cx, |m, cx| m.cycle_theme(cx));
+            }));
+
+        let settings = div()
+            .id("tb-settings")
+            .occlude()
+            .flex_shrink_0()
+            .w(px(34.))
+            .h(px(32.))
+            .rounded(px(6.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(settings_open, |this| this.bg(tool_hover_bg))
+            .text_color(if settings_open { p.text } else { p.text_2 })
+            .cursor_pointer()
+            .hover(move |s| s.bg(tool_hover_bg).text_color(tool_hover_fg))
+            .active(|s| s.opacity(0.82))
+            .child(theme::svg_icon_inherit("settings", 15.))
             .tooltip(tip(L("Settings (Ctrl+,)", "Настройки (Ctrl+,)")))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model
@@ -374,13 +504,7 @@ impl Render for TitleBarView {
                 .text_color(p.text_2)
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                 .window_control_area(area)
-                .child(
-                    div()
-                        .font_family(theme::icon_font())
-                        .text_size(px(10.))
-                        .line_height(px(10.))
-                        .child(g.to_string()),
-                )
+                .child(theme::caption_icon(g, 10.))
         };
         let caps = div()
             .flex()
@@ -433,6 +557,8 @@ impl Render for TitleBarView {
                     .child(switch)
                     .child(div().flex_1().min_w(px(8.)))
                     .child(net)
+                    .child(quiet_btn)
+                    .child(theme_btn)
                     .child(settings),
             )
             .child(caps)

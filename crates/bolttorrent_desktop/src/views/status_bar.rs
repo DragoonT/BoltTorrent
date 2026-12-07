@@ -9,14 +9,14 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     App, AsyncApp, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
-    px,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::{ConnStat, Link, SessionStats, SpeedMode},
     format::{bytes, duration, speed},
     i18n::{L, Lang, lang},
-    model::AppModel,
+    model::{AppModel, SettingsSection},
     theme::{self, glyph, size},
 };
 
@@ -116,12 +116,14 @@ impl Render for StatusBarView {
             .overflow_hidden()
             .child(
                 part("sb-down", L("Download now", "Приём сейчас").to_owned())
-                    .child(theme::icon(glyph::DOWN, 10., p.text_2))
+                    .when(down > 0, |this| this.text_color(p.blue))
+                    .child(theme::icon_inherit(glyph::DOWN, 11.))
                     .child(speed(down)),
             )
             .child(
                 part("sb-up", L("Upload now", "Отдача сейчас").to_owned())
-                    .child(theme::icon(glyph::UP, 10., p.text_2))
+                    .when(up > 0, |this| this.text_color(p.green))
+                    .child(theme::icon_inherit(glyph::UP, 11.))
                     .child(speed(up)),
             );
 
@@ -153,7 +155,11 @@ impl Render for StatusBarView {
                     format!(" · connecting {}", st.peers_connecting)
                 });
             }
-            bar = bar.child(part("sb-peers", peers_tip).child(peers));
+            bar = bar.child(
+                part("sb-peers", peers_tip)
+                    .child(theme::icon_inherit(glyph::PEOPLE, 11.))
+                    .child(peers),
+            );
             if wide {
                 let utp = settings.as_ref().is_some_and(|s| s.utp);
                 let mut tcp = format!("TCP {}", conn(&st.tcp));
@@ -171,23 +177,50 @@ impl Render for StatusBarView {
                     bytes(st.downloaded_bytes),
                     bytes(st.uploaded_bytes)
                 );
+                let hover_bg = p.raise_2;
+                let hover_fg = p.text;
                 bar = bar
                     .child(
                         part(
                             "sb-conn",
                             L(
-                                "Successful connections out of attempts",
-                                "Удачные соединения из попыток",
+                                "Successful connections out of attempts (click to open Network settings)",
+                                "Удачные соединения из попыток (нажмите, чтобы открыть настройки сети)",
                             )
                             .to_owned(),
                         )
+                        .px(px(6.))
+                        .h(px(22.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.model.update(cx, |m, cx| {
+                                m.open_settings(true, Some(SettingsSection::Network), cx)
+                            });
+                        }))
                         .child(tcp),
                     )
                     .child(
                         part(
                             "sb-dht",
-                            L("DHT nodes in the table", "Узлы DHT в таблице").to_owned(),
+                            L(
+                                "DHT nodes in the table (click to open Network settings)",
+                                "Узлы DHT в таблице (нажмите, чтобы открыть настройки сети)",
+                            )
+                            .to_owned(),
                         )
+                        .px(px(6.))
+                        .h(px(22.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.model.update(cx, |m, cx| {
+                                m.open_settings(true, Some(SettingsSection::Network), cx)
+                            });
+                        }))
+                        .child(theme::icon_inherit(glyph::GLOBE, 11.))
                         .child(dht),
                     )
                     .child(
@@ -204,6 +237,7 @@ impl Render for StatusBarView {
                         "sb-uptime",
                         L("Time since the sessions started", "Сколько идут сессии").to_owned(),
                     )
+                    .child(theme::icon_inherit(glyph::CLOCK, 11.))
                     .child(format!(
                         "{} {}",
                         L("up", "сессия"),
@@ -235,16 +269,28 @@ impl Render for StatusBarView {
                 s.upload_limit_kib
                     .map_or_else(|| L("none", "нет").to_owned(), kib)
             };
+            let amber_hover = p.amber.opacity(0.14);
             bar = bar.child(
                 part(
                     "sb-limits",
                     L(
-                        "Speed limits are in Settings, under Speed",
-                        "Пределы скорости — в настройках, раздел «Скорость»",
+                        "Speed limits are in Settings, under Speed (click to open)",
+                        "Пределы скорости — в настройках, раздел «Скорость» (нажмите, чтобы открыть)",
                     )
                     .to_owned(),
                 )
+                .px(px(6.))
+                .h(px(22.))
+                .rounded(px(4.))
                 .text_color(p.amber)
+                .cursor_pointer()
+                .hover(move |s| s.bg(amber_hover))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.model.update(cx, |m, cx| {
+                        m.open_settings(true, Some(SettingsSection::Speed), cx)
+                    });
+                }))
+                .child(theme::svg_icon("gauge", 11., p.amber))
                 .child(format!("{}: ↓ {down} · ↑ {up}", L("limits", "пределы"))),
             );
         }
@@ -263,14 +309,8 @@ impl Render for StatusBarView {
                 .text_color(p.text_2)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                .child(
-                    // The glyph takes the button's colour, hover included.
-                    div()
-                        .font_family(theme::icon_font())
-                        .text_size(px(10.))
-                        .line_height(px(10.))
-                        .child(glyph::LOGS.to_string()),
-                )
+                .active(|s| s.opacity(0.82))
+                .child(theme::icon_inherit(glyph::LOGS, 11.))
                 .child(L("Log", "Журнал"))
                 .tooltip(tip(L("App log (Ctrl+L)", "Журнал программы (Ctrl+L)")))
                 .on_click(cx.listener(|this, _, _, cx| {

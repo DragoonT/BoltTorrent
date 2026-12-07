@@ -189,15 +189,7 @@ fn segmented<T: Copy + PartialEq + 'static>(
                 }
             })
             .when(!on, |this| this.hover(move |s| s.text_color(hover)))
-            .when_some(o.glyph, |this, g| {
-                this.child(
-                    div()
-                        .font_family(theme::icon_font())
-                        .text_size(px(12.))
-                        .line_height(px(12.))
-                        .child(g.to_string()),
-                )
-            })
+            .when_some(o.glyph, |this, g| this.child(theme::icon_inherit(g, 12.)))
             .child(o.label)
             .when_some(o.hint, |this, h| this.tooltip(tip(h)))
             .on_click(move |_, _, cx: &mut App| {
@@ -228,13 +220,7 @@ fn step_button(
         .justify_center()
         .bg(p.raise_2)
         .text_color(p.text_2)
-        .child(
-            div()
-                .font_family(theme::icon_font())
-                .text_size(px(10.))
-                .line_height(px(10.))
-                .child(g.to_string()),
-        )
+        .child(theme::icon_inherit(g, 11.))
         .tooltip(tip(hint))
         .when(enabled, |this| {
             this.cursor_pointer()

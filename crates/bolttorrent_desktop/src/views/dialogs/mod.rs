@@ -359,15 +359,9 @@ pub fn btn(
         .child(label.into())
 }
 
-/// A glyph in the colour of the text around it.
+/// A vector glyph in the colour of the text around it.
 pub fn glyph_el(g: char, size: f32) -> Div {
-    div()
-        .flex_shrink_0()
-        .font_family(theme::icon_font())
-        .text_size(px(size))
-        .line_height(px(size))
-        .font_weight(FontWeight::NORMAL)
-        .child(g.to_string())
+    theme::icon_inherit(g, size)
 }
 
 /// `.chk`: an 18 px box and its label; `mixed` draws the dash of a part-checked folder.

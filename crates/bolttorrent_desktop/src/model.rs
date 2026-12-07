@@ -10,9 +10,10 @@ use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use crate::{
     api::{
         AfterDone, AppSettings, Backend, BackendEvent, Call, DayTotal, EngineEvent, EngineOptions,
-        EngineSettings, History, Kind, LogLine, Snapshot, Source, StateName, Torrent, WindowShare,
+        EngineSettings, History, Kind, LogLine, Snapshot, Source, SpeedMode, StateName, ThemePref,
+        Torrent, WindowShare,
     },
-    format::duration,
+    format::{duration, speed},
     i18n::{L, Lang, lang},
     prefs::Prefs,
 };
@@ -896,10 +897,71 @@ impl AppModel {
     }
 
     /// The theme choice; the root view applies it. Saved unless this is the demo.
-    pub fn set_theme(&mut self, t: crate::api::ThemePref, cx: &mut Context<Self>) {
+    pub fn set_theme(&mut self, t: ThemePref, cx: &mut Context<Self>) {
         self.prefs.theme = t;
         self.save_prefs();
         cx.notify();
+    }
+
+    /// Toggles `Full` <-> `Quiet` upload speed cap and shows a confirmation toast.
+    pub fn toggle_quiet(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.snap.as_deref() else {
+            return;
+        };
+        let next = match s.settings.speed_mode {
+            SpeedMode::Full => SpeedMode::Quiet,
+            SpeedMode::Quiet => SpeedMode::Full,
+        };
+        let quiet_bps = s.settings.quiet_upload_bps;
+        let call = self.backend.set_speed_mode(next);
+        let task = self.act(
+            L(
+                "Couldn't switch upload speed mode",
+                "Не удалось переключить режим скорости отдачи",
+            ),
+            call,
+            cx,
+        );
+        let text = match (next, lang()) {
+            (SpeedMode::Quiet, Lang::En) => {
+                format!("Quiet mode on (upload capped at {})", speed(quiet_bps))
+            }
+            (SpeedMode::Quiet, Lang::Ru) => {
+                format!("Тихий режим включён (отдача до {})", speed(quiet_bps))
+            }
+            (SpeedMode::Full, Lang::En) => "Full upload speed restored".to_owned(),
+            (SpeedMode::Full, Lang::Ru) => "Полная скорость отдачи восстановлена".to_owned(),
+        };
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if task.await.is_some() {
+                let _ = this.update(cx, |m, cx| m.toast(text, ToastTone::Info, None, None, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Cycles `Dark -> Light -> System` theme and saves it in `window.json` + app settings.
+    pub fn cycle_theme(&mut self, cx: &mut Context<Self>) {
+        let next = match self.prefs.theme {
+            ThemePref::Dark => ThemePref::Light,
+            ThemePref::Light => ThemePref::System,
+            ThemePref::System => ThemePref::Dark,
+        };
+        self.set_theme(next, cx);
+        self.save_app_settings(
+            L("Couldn't save the theme", "Не удалось сохранить тему"),
+            move |a| a.theme = next,
+            cx,
+        );
+        let label = match (next, lang()) {
+            (ThemePref::Dark, Lang::En) => "Theme: Dark",
+            (ThemePref::Dark, Lang::Ru) => "Тема: тёмная",
+            (ThemePref::Light, Lang::En) => "Theme: Light",
+            (ThemePref::Light, Lang::Ru) => "Тема: светлая",
+            (ThemePref::System, Lang::En) => "Theme: Match Windows",
+            (ThemePref::System, Lang::Ru) => "Тема: как в Windows",
+        };
+        self.toast(label, ToastTone::Info, None, None, cx);
     }
 
     fn save_prefs(&self) {

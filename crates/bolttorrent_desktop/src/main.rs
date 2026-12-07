@@ -7,6 +7,7 @@ mod cli;
 mod format;
 mod i18n;
 mod model;
+mod motion;
 mod prefs;
 mod present;
 mod sys;

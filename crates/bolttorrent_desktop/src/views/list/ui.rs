@@ -69,15 +69,9 @@ pub fn button(
         .child(label.into())
 }
 
-/// A glyph that takes the colour of the text around it.
+/// A vector glyph that takes the colour of the text around it.
 pub fn icon(g: char, size: f32) -> Div {
-    div()
-        .flex_shrink_0()
-        .font_family(theme::icon_font())
-        .text_size(px(size))
-        .line_height(px(size))
-        .font_weight(FontWeight::NORMAL)
-        .child(g.to_string())
+    theme::icon_inherit(g, size)
 }
 
 /// `.ibtn`: a 30 px square button with a glyph.
