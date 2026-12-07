@@ -91,7 +91,7 @@ pub struct CreateRequest {
     pub comment: Option<String>,
     /// Where to write the .torrent file.
     pub output: PathBuf,
-    /// Add it to the Эфир right away, seeding from `path`.
+    /// Add it to Air right away, seeding from `path`.
     pub seed: bool,
 }
 
@@ -231,7 +231,7 @@ impl Engine {
             .collect();
         let telemetry = Telemetry::load(&data_dir)?;
         let link = Link::Starting {
-            reason: "запуск…".to_owned(),
+            reason: "Starting…".to_owned(),
         };
         let (snap_tx, _rx) = watch::channel(Arc::new(Snapshot {
             link: link.clone(),
@@ -295,7 +295,7 @@ impl Engine {
         F: Future<Output = anyhow::Result<T>> + Send + 'static,
     {
         let join = self.handle.spawn(fut);
-        async move { join.await.map_err(|e| anyhow!("внутренняя ошибка: {e}"))? }
+        async move { join.await.map_err(|e| anyhow!("Internal error: {e}"))? }
     }
 
     pub async fn preview(
@@ -553,11 +553,11 @@ impl Engine {
         let hash = hash.to_owned();
         self.on_rt(async move {
             sh.seed(&hash)?;
-            let session = sh.session().context("адаптер недоступен")?;
+            let session = sh.session().context("Adapter unavailable")?;
             let live = torrent_handle(Some(&session), &hash)
-                .context("торрент не открыт в сессии")?
+                .context("Torrent is not open in the session")?
                 .live()
-                .context("торрент не запущен")?;
+                .context("Torrent is not running")?;
             let mut added = 0;
             for addr in peers {
                 if addr.port() == 0 || addr.ip().is_unspecified() {
@@ -565,7 +565,7 @@ impl Engine {
                 }
                 if live
                     .add_peer_if_not_seen(addr)
-                    .map_err(|e| anyhow!("торрент не запущен: {e}"))?
+                    .map_err(|e| anyhow!("Torrent is not running: {e}"))?
                 {
                     added += 1;
                 }
@@ -579,7 +579,7 @@ impl Engine {
         let seed = self.shared.seed(hash)?;
         ensure!(
             seed.torrent_file.is_file(),
-            "нет файла {}",
+            "File not found: {}",
             seed.torrent_file.display()
         );
         Ok(seed.torrent_file)
@@ -600,7 +600,7 @@ impl Engine {
     }
 
     /// Makes a .torrent file from a file or a folder (one at a time) and, with `seed`, adds it
-    /// to the Эфир.
+    /// to Air.
     pub async fn create_torrent(&self, req: CreateRequest) -> anyhow::Result<Created> {
         let sh = self.shared.clone();
         self.on_rt(async move { sh.create_torrent(req).await })
@@ -612,7 +612,7 @@ impl Engine {
         self.shared.creating.lock().as_ref().map(|p| p.get())
     }
 
-    /// Reads a file of the torrent while it is open in the session (Эфир or Приёмная). For a
+    /// Reads a file of the torrent while it is open in the session (Air or Intake). For a
     /// download the pieces under the read position are fetched first; a read waits for a piece
     /// that is not there yet (forever while the download is paused or the adapter is gone).
     /// Returns the stream and the file's length.
@@ -623,13 +623,14 @@ impl Engine {
             .files
             .iter()
             .find(|f| f.index == file_index)
-            .context("в торренте нет такого файла")?;
-        let session = self.shared.session().context("адаптер недоступен")?;
-        let handle = torrent_handle(Some(&session), hash).context("торрент не открыт в сессии")?;
+            .context("File not found in torrent")?;
+        let session = self.shared.session().context("Adapter unavailable")?;
+        let handle =
+            torrent_handle(Some(&session), hash).context("Torrent is not open in the session")?;
         let stats = handle.stats();
         match stats.state {
-            TorrentStatsState::Initializing { .. } => bail!("торрент ещё проверяется"),
-            TorrentStatsState::Error => bail!("торрент в состоянии ошибки"),
+            TorrentStatsState::Initializing { .. } => bail!("Torrent is still being checked"),
+            TorrentStatsState::Error => bail!("Torrent is in an error state"),
             TorrentStatsState::Live | TorrentStatsState::Paused => {}
         }
         if seed.kind == Kind::Intake
@@ -641,12 +642,12 @@ impl Engine {
             // A file left out of the download is never fetched: reading it would wait forever.
             ensure!(
                 stats.file_progress.get(file_index) == Some(&file.length),
-                "файл не выбран для загрузки"
+                "File is not selected for download"
             );
         }
         let stream = handle
             .stream_now(file_index)
-            .map_err(|e| anyhow!("не удалось открыть файл: {e:#}"))?;
+            .map_err(|e| anyhow!("Could not open file: {e:#}"))?;
         Ok((stream, file.length))
     }
 
@@ -705,9 +706,9 @@ impl Engine {
     }
 
     pub fn haves(&self, hash: &str) -> anyhow::Result<(Vec<u8>, u32)> {
-        let session = self.shared.session().context("адаптер недоступен")?;
+        let session = self.shared.session().context("Adapter unavailable")?;
         torrent_handle(Some(&session), hash)
-            .context("торрент не открыт в сессии")?
+            .context("Torrent is not open in the session")?
             .have_pieces()
     }
 
@@ -758,7 +759,7 @@ async fn supervise(sh: Arc<Shared>) {
     }
     let _ = background.await;
     let _guard = sh.op_lock.lock().await;
-    sh.stop_session("программа закрыта").await;
+    sh.stop_session("BoltTorrent closed").await;
     sh.publish();
 }
 
@@ -780,8 +781,8 @@ impl Shared {
         match (current, probe) {
             (Some(cur), Ok(now)) if cur == now => {}
             (Some(_), Ok(now)) => {
-                self.adapter_lost("адрес адаптера изменился");
-                self.stop_session("адрес адаптера изменился").await;
+                self.adapter_lost("Adapter address changed");
+                self.stop_session("Adapter address changed").await;
                 self.start_session(now).await;
             }
             (Some(_), Err(reason)) => {
@@ -838,7 +839,7 @@ impl Shared {
 
     async fn set_network(self: &Arc<Self>, dht: bool, utp: bool) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "движок остановлен");
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         let before = self.network();
         {
             let mut store = self.store.lock();
@@ -853,7 +854,7 @@ impl Shared {
         if before != (dht, utp) && self.session().is_some() {
             // Sockets are opened when a session starts, so the session is rebuilt; the
             // torrents come back from the resume data like after the adapter returns.
-            self.stop_session("переключение DHT/uTP…").await;
+            self.stop_session("Changing DHT/uTP settings…").await;
             match self.probe.probe() {
                 Ok(adapter) => self.start_session(adapter).await,
                 Err(reason) => {
@@ -924,15 +925,15 @@ impl Shared {
     }
 
     async fn create_torrent(self: &Arc<Self>, req: CreateRequest) -> anyhow::Result<Created> {
-        ensure!(!self.shutdown.is_cancelled(), "движок остановлен");
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         let path = std::path::absolute(&req.path)
-            .with_context(|| format!("некорректный путь {}", req.path.display()))?;
+            .with_context(|| format!("Invalid path: {}", req.path.display()))?;
         let source = tokio::fs::metadata(&path)
             .await
-            .with_context(|| format!("нет {}", path.display()))?;
+            .with_context(|| format!("Path not found: {}", path.display()))?;
         ensure!(
             source.is_file() || source.is_dir(),
-            "{} — не файл и не папка",
+            "{} is neither a file nor a folder",
             path.display()
         );
         let name = req
@@ -944,7 +945,7 @@ impl Shared {
             validate_component(name)?;
             ensure!(
                 !(source.is_file() && req.seed && path.file_name() != Some(name.as_ref())),
-                "чтобы раздавать файл, имя торрента должно совпадать с именем файла"
+                "To seed a file, the torrent name must match the file name"
             );
         }
         let mut trackers = Vec::new();
@@ -957,11 +958,7 @@ impl Shared {
             let url = url::Url::parse(tracker)
                 .ok()
                 .filter(|u| matches!(u.scheme(), "http" | "https" | "udp") && u.has_host());
-            ensure!(
-                url.is_some(),
-                "некорректный адрес трекера: {}",
-                sanitize(tracker)
-            );
+            ensure!(url.is_some(), "Invalid tracker URL: {}", sanitize(tracker));
             if !trackers.iter().any(|t| t == tracker) {
                 trackers.push(tracker.to_owned());
             }
@@ -969,14 +966,14 @@ impl Shared {
         if let Some(length) = req.piece_length {
             ensure!(
                 length.is_power_of_two() && (16 * 1024..=64 * 1024 * 1024).contains(&length),
-                "размер куска должен быть степенью двойки от 16 КиБ до 64 МиБ"
+                "Piece size must be a power of two from 16 KiB to 64 MiB"
             );
         }
         let output = std::path::absolute(&req.output)
-            .with_context(|| format!("некорректный путь {}", req.output.display()))?;
+            .with_context(|| format!("Invalid path: {}", req.output.display()))?;
         ensure!(
             output.file_name().is_some() && !output.is_dir(),
-            "укажите файл для .torrent"
+            "Choose an output .torrent file"
         );
         {
             let _guard = self.op_lock.lock().await;
@@ -986,7 +983,10 @@ impl Shared {
         let progress = Arc::new(CreateTorrentProgress::default());
         {
             let mut creating = self.creating.lock();
-            ensure!(creating.is_none(), "уже создаётся другой торрент");
+            ensure!(
+                creating.is_none(),
+                "Another torrent is already being created"
+            );
             *creating = Some(progress.clone());
         }
         let _slot = CreatingSlot(&self.creating);
@@ -1008,7 +1008,7 @@ impl Shared {
             &BlockingSpawner::new(1),
         )
         .await
-        .map_err(|e| anyhow!("не удалось создать торрент: {e:#}"))?;
+        .map_err(|e| anyhow!("Could not create torrent: {e:#}"))?;
         let bytes = created.as_bytes()?;
         let info = &created.meta.info.data;
         let piece_length = info.piece_length;
@@ -1016,7 +1016,7 @@ impl Shared {
         let meta = Metainfo::from_torrent(created.meta)?;
         let path = {
             let _guard = self.op_lock.lock().await;
-            ensure!(!self.shutdown.is_cancelled(), "движок остановлен");
+            ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
             let output = output.clone();
             let shared = self.clone();
             tokio::task::spawn_blocking(move || {
@@ -1044,7 +1044,7 @@ impl Shared {
                 ratio_limit: None,
             })
             .await
-            .context("торрент создан, но не добавлен в Эфир")?;
+            .context("Torrent created but could not be added to Air")?;
         }
         Ok(result)
     }
@@ -1058,7 +1058,7 @@ impl Shared {
         {
             let mut v = self.view.lock();
             v.link = Link::Starting {
-                reason: "запуск сессии…".to_owned(),
+                reason: "Starting session…".to_owned(),
             };
         }
         match self.build_and_fill_session(&adapter).await {
@@ -1071,7 +1071,7 @@ impl Shared {
                 }
                 *self.next_start_after.lock() = None;
                 if std::mem::take(&mut *self.adapter_was_down.lock()) {
-                    self.event(EventKind::AdapterBack, None, "Адаптер снова доступен");
+                    self.event(EventKind::AdapterBack, None, "Adapter available again");
                 }
                 if let Some(text) = &notice {
                     self.event(EventKind::PortFallback, None, text);
@@ -1081,10 +1081,7 @@ impl Shared {
                 self.publish();
             }
             Err(e) => {
-                let reason = format!(
-                    "не удалось запустить сессию: {}",
-                    sanitize(&format!("{e:#}"))
-                );
+                let reason = format!("Could not start session: {}", sanitize(&format!("{e:#}")));
                 tracing::error!("{reason}");
                 *self.next_start_after.lock() = Some(Instant::now() + Duration::from_secs(5));
                 let mut v = self.view.lock();
@@ -1189,8 +1186,8 @@ impl Shared {
                 tracing::warn!("listen port {wanted} is not available: {e:#}");
                 if fixed != 0 {
                     notice = Some(format!(
-                        "Порт {wanted} недоступен (зарезервирован Windows или занят), поэтому выбран \
-                         случайный. Для проброса порта укажите другой номер в config.toml."
+                        "Port {wanted} is reserved by Windows or in use. A random port was chosen. \
+                         To use port forwarding, set a different port in config.toml."
                     ));
                 }
                 Session::new_with_opts(
@@ -1225,7 +1222,7 @@ impl Shared {
             .lock()
             .find(hash)
             .cloned()
-            .context("торрента нет в списке")
+            .context("Torrent not found in the list")
     }
 
     fn metainfo(&self, hash: &str) -> anyhow::Result<Arc<Metainfo>> {
@@ -1233,7 +1230,7 @@ impl Shared {
             .lock()
             .get(hash)
             .cloned()
-            .context("метаданные торрента недоступны")
+            .context("Torrent metadata unavailable")
     }
 
     fn event(&self, kind: EventKind, seed: Option<&Seed>, text: &str) {
@@ -1249,25 +1246,32 @@ impl Shared {
         let source_key = path_key(source)?;
         let output_key = path_key(output)?;
         // Renaming replaces the directory entry, even when it points outside the source.
-        let entry_key = path_key(output.parent().context("укажите папку для .torrent")?)?.join(
-            normalize_path_case(output.file_name().context("укажите файл для .torrent")?),
-        );
+        let entry_key = path_key(
+            output
+                .parent()
+                .context("Choose an output folder for the .torrent file")?,
+        )?
+        .join(normalize_path_case(
+            output
+                .file_name()
+                .context("Choose an output .torrent file")?,
+        ));
         if is_dir {
             ensure!(
                 !output_key.starts_with(&source_key) && !entry_key.starts_with(&source_key),
-                "файл .torrent нельзя сохранить внутри исходной папки"
+                "The .torrent file cannot be saved inside the source folder"
             );
         } else {
             ensure!(
                 output_key != source_key && entry_key != source_key,
-                "файл .torrent не может совпадать с исходным файлом"
+                "The .torrent file cannot be the source file"
             );
         }
         let air = self.files_for_kind(Kind::Air)?;
         for key in [&output_key, &entry_key] {
             if let Some(name) = key.ancestors().find_map(|path| air.get(path)) {
                 bail!(
-                    "{} раздаётся в Эфире («{name}»): выберите другой файл для .torrent",
+                    "{} is being seeded in Air ({name}). Choose a different output .torrent file",
                     output.display()
                 );
             }
@@ -1292,7 +1296,10 @@ impl Shared {
                 Err(_) => Arc::new(
                     read_seed_metainfo(seed)
                         .with_context(|| {
-                            format!("не удалось проверить пути файлов торрента «{}»", seed.name)
+                            format!(
+                                "Could not check the file paths for torrent \"{}\"",
+                                seed.name
+                            )
                         })?
                         .1,
                 ),
@@ -1305,14 +1312,14 @@ impl Shared {
     }
 
     /// A download writes to (and may later delete) every file of its torrent in its folder.
-    /// None of them may be a file the Эфир seeds: that file is the user's original.
+    /// None of them may be a file Air seeds: that file is the user's original.
     fn ensure_apart_from_air(&self, folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
         let air = self.files_for_kind(Kind::Air)?;
         for (rel, _) in meta.paths() {
             let path = folder.join(&rel);
             if let Some(name) = air.get(&path_key(&path)?) {
                 anyhow::bail!(
-                    "{} раздаётся в Эфире («{name}»): загрузка его перезаписала бы. Выберите другую папку",
+                    "{} is being seeded in Air ({name}). The download would overwrite it. Choose a different folder",
                     path.display()
                 );
             }
@@ -1326,7 +1333,7 @@ impl Shared {
             let path = folder.join(rel);
             if let Some(name) = intake.get(&path_key(&path)?) {
                 bail!(
-                    "{}: файл принадлежит загрузке «{name}» в Приёмной — сначала уберите её из списка без файлов",
+                    "{} belongs to the download \"{name}\" in Intake. Remove it from the list first and keep its files",
                     path.display()
                 );
             }
@@ -1380,12 +1387,12 @@ impl Shared {
                     LinkScheme::File => url::Url::parse(text.trim())
                         .ok()
                         .and_then(|u| u.to_file_path().ok())
-                        .context("некорректная ссылка file://")?,
+                        .context("Invalid file:// link")?,
                     LinkScheme::None => path.clone(),
                 };
                 let bytes = tokio::fs::read(&path)
                     .await
-                    .with_context(|| format!("не удалось прочитать {}", path.display()))?;
+                    .with_context(|| format!("Could not read {}", path.display()))?;
                 Ok(ResolvedMagnet {
                     bytes: bytes.into(),
                     peers: Vec::new(),
@@ -1398,7 +1405,7 @@ impl Shared {
             Source::Url(url) => {
                 ensure!(
                     link_scheme(url)? == LinkScheme::Http,
-                    "ожидалась ссылка http:// или https:// на .torrent"
+                    "Expected an http:// or https:// link to a .torrent file"
                 );
                 self.load_url(url).await
             }
@@ -1420,17 +1427,17 @@ impl Shared {
                 peers: Vec::new(),
             });
         }
-        let session = self.session().context("адаптер недоступен")?;
+        let session = self.session().context("Adapter unavailable")?;
         let token = session.cancellation_token().clone();
         let bytes = tokio::select! {
             biased;
-            _ = token.cancelled() => bail!("адаптер недоступен"),
+            _ = token.cancelled() => bail!("Adapter unavailable"),
             result = tokio::time::timeout(
                 Duration::from_secs(60),
                 session.fetch_torrent_url(url, MAX_TORRENT_DOWNLOAD, MAX_TORRENT_REDIRECTS),
             ) => result
-                .context("сервер не отдал .torrent за 60 секунд")?
-                .map_err(|e| anyhow!("не удалось скачать .torrent: {}", sanitize(&format!("{e:#}"))))?,
+                .context("The server did not send the .torrent file within 60 seconds")?
+                .map_err(|e| anyhow!("Could not download .torrent file: {}", sanitize(&format!("{e:#}"))))?,
         };
         drop(session);
         let meta = Metainfo::parse(&bytes)?;
@@ -1448,22 +1455,22 @@ impl Shared {
 
     async fn load_magnet(&self, url: &str, preview: bool) -> anyhow::Result<ResolvedMagnet> {
         let url = url.trim();
-        ensure!(url.starts_with("magnet:"), "ожидалась ссылка magnet:");
+        ensure!(url.starts_with("magnet:"), "Expected a magnet: link");
         let hash = Magnet::parse(url)
-            .context("некорректная magnet-ссылка")?
+            .context("Invalid magnet link")?
             .as_id20()
-            .context("magnet-ссылка не содержит BitTorrent v1 info hash")?;
+            .context("Magnet link has no BitTorrent v1 info hash")?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-        let timeout_message = "не удалось получить метаданные magnet за 60 секунд";
+        let timeout_message = "Could not fetch magnet metadata within 60 seconds";
         if preview {
-            ensure!(self.session().is_some(), "адаптер недоступен");
+            ensure!(self.session().is_some(), "Adapter unavailable");
         }
         let _guard = tokio::time::timeout_at(deadline, self.magnet_lock.lock())
             .await
             .context(timeout_message)?;
         let session = self.session();
         if preview {
-            ensure!(session.is_some(), "адаптер недоступен");
+            ensure!(session.is_some(), "Adapter unavailable");
         }
         if let Some(cached) = self.cached_magnet(hash) {
             return Ok(cached);
@@ -1479,11 +1486,11 @@ impl Shared {
                 peers: Vec::new(),
             });
         }
-        let session = session.context("адаптер недоступен")?;
+        let session = session.context("Adapter unavailable")?;
         let token = session.cancellation_token();
         let resolved = tokio::select! {
             biased;
-            _ = token.cancelled() => bail!("адаптер недоступен"),
+            _ = token.cancelled() => bail!("Adapter unavailable"),
             result = tokio::time::timeout_at(deadline, session.add_torrent(
                 AddTorrent::from_url(url.to_owned()),
                 Some(AddTorrentOptions {
@@ -1493,15 +1500,15 @@ impl Shared {
                 }),
             )) => {
                 result.context(timeout_message)?
-                    .context("не удалось получить метаданные magnet")?
+                    .context("Could not fetch magnet metadata")?
             }
         };
         let AddTorrentResponse::ListOnly(resolved) = resolved else {
-            bail!("сессия не вернула метаданные magnet");
+            bail!("The session did not return magnet metadata");
         };
         ensure!(
             resolved.info_hash == hash,
-            "метаданные magnet не совпадают со ссылкой"
+            "Magnet metadata does not match the link"
         );
         let meta = Metainfo::parse(&resolved.torrent_bytes)?;
         let cached = ResolvedMagnet {
@@ -1581,7 +1588,7 @@ impl Shared {
             req.folder
         };
         let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "движок остановлен");
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         if req.kind == Kind::Intake {
             check_output_paths(&folder, &meta)?;
             self.ensure_apart_from_air(&folder, &meta)?;
@@ -1590,7 +1597,7 @@ impl Shared {
         }
         ensure!(
             self.store.lock().find(&hash).is_none(),
-            "«{}» уже есть в списке",
+            "\"{}\" is already in the list",
             meta.name
         );
         let copy = self
@@ -1599,7 +1606,7 @@ impl Shared {
             .join(format!("{hash}.torrent"));
         tokio::fs::write(&copy, &source.bytes)
             .await
-            .with_context(|| format!("не удалось сохранить {}", copy.display()))?;
+            .with_context(|| format!("Could not save {}", copy.display()))?;
         let mut seed = Seed {
             info_hash: hash.clone(),
             name: meta.name.clone(),
@@ -1641,7 +1648,7 @@ impl Shared {
             }
         }
         self.metadata.lock().insert(hash.clone(), meta);
-        self.event(EventKind::Added, Some(&seed), "Торрент добавлен");
+        self.event(EventKind::Added, Some(&seed), "Torrent added");
         let session = self.session();
         if let Some(session) = &session {
             self.attach(session, &seed, source.peers, false).await;
@@ -1694,7 +1701,7 @@ impl Shared {
             output_folder: Some(
                 seed.folder
                     .to_str()
-                    .context("путь должен быть в Unicode")?
+                    .context("Path must be valid Unicode")?
                     .to_owned(),
             ),
             overwrite: true,
@@ -1715,7 +1722,7 @@ impl Shared {
         session
             .add_torrent(AddTorrent::from_bytes(bytes), Some(options))
             .await
-            .context("добавление в сессию")?;
+            .context("Could not add torrent to the session")?;
         if checking {
             self.telemetry
                 .lock()
@@ -1733,7 +1740,9 @@ impl Shared {
         update: impl FnOnce(&mut Seed) -> anyhow::Result<()>,
     ) -> anyhow::Result<Seed> {
         let mut store = self.store.lock();
-        let seed = store.find_mut(hash).context("торрента нет в списке")?;
+        let seed = store
+            .find_mut(hash)
+            .context("Torrent not found in the list")?;
         let previous = seed.clone();
         if let Err(e) = update(seed) {
             *seed = previous;
@@ -1752,7 +1761,7 @@ impl Shared {
         let seed = self.seed(hash)?;
         ensure!(
             !delete_files || seed.kind == Kind::Intake,
-            "файлы раздачи удалять нельзя"
+            "Files seeded in Air cannot be deleted"
         );
         let deletion = if delete_files {
             let meta = match self.metainfo(hash) {
@@ -1775,7 +1784,7 @@ impl Shared {
                 .seeds
                 .iter()
                 .position(|s| s.info_hash == hash)
-                .context("торрента нет в списке")?;
+                .context("Torrent not found in the list")?;
             let seed = store.seeds.remove(pos);
             if let Err(e) = store.save() {
                 store.seeds.insert(pos, seed);
@@ -1797,7 +1806,7 @@ impl Shared {
         self.metadata.lock().remove(hash);
         self.seed_errors.lock().remove(hash);
         self.telemetry.lock().observed.remove(hash);
-        self.event(EventKind::Removed, Some(&seed), "Торрент удалён");
+        self.event(EventKind::Removed, Some(&seed), "Torrent removed");
         let result = deletion.map_or(Ok(()), |meta| delete_intake_files(&seed.folder, &meta));
         self.finish_action(session.as_ref()).await?;
         result
@@ -1822,7 +1831,7 @@ impl Shared {
     async fn recheck(&self, hash: &str) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
         let seed = self.seed(hash)?;
-        let session = self.session().context("адаптер недоступен")?;
+        let session = self.session().context("Adapter unavailable")?;
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
         self.collect(&session);
         if session.get(TorrentIdOrHash::Hash(id)).is_some() {
@@ -1832,7 +1841,7 @@ impl Shared {
                 .downcast_ref::<std::io::Error>()
                 .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
         {
-            return Err(e.context("не удалось сбросить сохранённую карту проверки"));
+            return Err(e.context("Could not clear the saved piece verification data"));
         }
         self.seed_errors.lock().remove(hash);
         self.telemetry.lock().observed.remove(hash);
@@ -1846,7 +1855,7 @@ impl Shared {
         let seed = self.seed(hash)?;
         ensure!(
             seed.kind == Kind::Intake,
-            "выбор файлов доступен только для загрузок"
+            "File selection is available only for downloads"
         );
         self.metainfo(hash)?.validate_selection(&mut files)?;
         if seed.only_files.as_ref() == Some(&files) {
@@ -1913,7 +1922,7 @@ impl Shared {
             let current = indices
                 .iter()
                 .position(|&i| store.seeds[i].info_hash == hash)
-                .context("в очереди можно перемещать только незавершённые загрузки")?;
+                .context("Only incomplete downloads can be moved in the queue")?;
             let positions: Vec<_> = indices
                 .iter()
                 .map(|&i| (i, store.seeds[i].queue_pos))
@@ -1940,7 +1949,7 @@ impl Shared {
         self.edit_seed(hash, |seed| {
             ensure!(
                 seed.kind == Kind::Intake,
-                "лимит раздачи доступен только для загрузок"
+                "The ratio limit is available only for downloads"
             );
             seed.ratio_limit = limit;
             if seed.pause_reason == Some(PauseReason::Ratio)
@@ -1994,11 +2003,11 @@ impl Shared {
         self.store
             .lock()
             .save()
-            .context("не удалось сохранить seeds.json")?;
+            .context("Could not save seeds.json")?;
         self.telemetry
             .lock()
             .save_events()
-            .context("не удалось сохранить events.json")
+            .context("Could not save events.json")
     }
 
     fn save_logged(&self) {
@@ -2046,13 +2055,13 @@ impl Shared {
             let new_error = errored && !obs.errored;
             obs.errored = errored;
             if check_done {
-                telemetry.record_event(EventKind::CheckDone, Some(seed), "Проверка завершена");
+                telemetry.record_event(EventKind::CheckDone, Some(seed), "File check complete");
             }
             if new_error {
                 telemetry.record_event(
                     EventKind::TorrentError,
                     Some(seed),
-                    stats.error.as_deref().unwrap_or("Ошибка торрента"),
+                    stats.error.as_deref().unwrap_or("Torrent error"),
                 );
             }
             for (tracker, error) in handle.take_tracker_failures() {
@@ -2068,7 +2077,7 @@ impl Shared {
                     telemetry.record_event(
                         EventKind::DownloadDone,
                         Some(seed),
-                        "Загрузка завершена",
+                        "Download complete",
                     );
                 }
             } else if has_pieces {
@@ -2088,11 +2097,7 @@ impl Shared {
                 && seed.uploaded_total >= selected_bytes
             {
                 seed.first_copy_unix = Some(unix_now());
-                telemetry.record_event(
-                    EventKind::FirstCopy,
-                    Some(seed),
-                    "Отдан объём одной полной копии",
-                );
+                telemetry.record_event(EventKind::FirstCopy, Some(seed), "Uploaded one full copy");
                 changed = true;
             }
         }
@@ -2136,7 +2141,7 @@ impl Shared {
                         telemetry.record_event(
                             EventKind::RatioReached,
                             Some(seed),
-                            "Достигнут лимит раздачи",
+                            "Ratio limit reached",
                         );
                     } else if !finished && !errored {
                         if occupied < max_active {
@@ -2163,7 +2168,7 @@ impl Shared {
         if let Some(session) = session {
             for (seed, handle) in pause {
                 if let Err(e) = session.pause(&handle).await {
-                    self.record_fault(&seed, e.context("не удалось остановить торрент"));
+                    self.record_fault(&seed, e.context("Could not pause torrent"));
                 }
             }
             for (seed, handle) in resume {
@@ -2176,7 +2181,7 @@ impl Shared {
                         .checking = true;
                 }
                 if let Err(e) = session.unpause(&handle).await {
-                    self.record_fault(&seed, e.context("не удалось запустить торрент"));
+                    self.record_fault(&seed, e.context("Could not start torrent"));
                 }
             }
         }
@@ -2336,11 +2341,11 @@ fn torrent_handle(session: Option<&Arc<Session>>, hash: &str) -> Option<Arc<Mana
 
 fn read_seed_metainfo(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
     let bytes = std::fs::read(&seed.torrent_file)
-        .with_context(|| format!("нет файла {}", seed.torrent_file.display()))?;
+        .with_context(|| format!("File not found: {}", seed.torrent_file.display()))?;
     let meta = Metainfo::parse(&bytes)?;
     ensure!(
         meta.info_hash == seed.info_hash,
-        "сохранённый .torrent не совпадает с записью"
+        "Saved .torrent file does not match the record"
     );
     Ok((bytes.into(), meta))
 }
@@ -2370,7 +2375,7 @@ fn link_scheme(source: &str) -> anyhow::Result<LinkScheme> {
         "http" | "https" => Ok(LinkScheme::Http),
         "file" => Ok(LinkScheme::File),
         _ => bail!(
-            "ссылки «{}://» не поддерживаются: только http(s), magnet и файлы .torrent",
+            "Unsupported link scheme {}://. Use HTTP(S), a magnet link, or a .torrent file",
             sanitize(scheme)
         ),
     }
@@ -2385,7 +2390,7 @@ fn kib_to_bps(kib: Option<u32>) -> Option<NonZeroU32> {
 fn validate_ratio(limit: Option<f32>) -> anyhow::Result<()> {
     ensure!(
         limit.is_none_or(|r| r.is_finite() && r >= 0.0),
-        "лимит раздачи должен быть конечным неотрицательным числом"
+        "The ratio limit must be a finite, non-negative number"
     );
     Ok(())
 }
@@ -2406,14 +2411,14 @@ fn normalize_path_case(part: &std::ffi::OsStr) -> PathBuf {
 }
 
 fn path_key(path: &Path) -> anyhow::Result<PathBuf> {
-    let full = std::path::absolute(path)
-        .with_context(|| format!("некорректный путь {}", path.display()))?;
+    let full =
+        std::path::absolute(path).with_context(|| format!("Invalid path: {}", path.display()))?;
     for ancestor in full.ancestors().take_while(|path| path.is_absolute()) {
         let mut canonical = match std::fs::canonicalize(ancestor) {
             Ok(path) => path,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => {
-                return Err(e).with_context(|| format!("не удалось проверить {}", path.display()));
+                return Err(e).with_context(|| format!("Could not check {}", path.display()));
             }
         };
         let tail = full.strip_prefix(ancestor).expect("ancestor is a prefix");
@@ -2432,9 +2437,10 @@ fn path_key(path: &Path) -> anyhow::Result<PathBuf> {
 }
 
 fn write_torrent_output(output: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let dir = output.parent().context("укажите папку для .torrent")?;
-    std::fs::create_dir_all(dir)
-        .with_context(|| format!("не удалось создать {}", dir.display()))?;
+    let dir = output
+        .parent()
+        .context("Choose an output folder for the .torrent file")?;
+    std::fs::create_dir_all(dir).with_context(|| format!("Could not create {}", dir.display()))?;
     let write = || -> std::io::Result<()> {
         let mut tmp = tempfile::Builder::new()
             .prefix(".bolttorrent-")
@@ -2444,7 +2450,7 @@ fn write_torrent_output(output: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         tmp.persist(output).map_err(|e| e.error)?;
         Ok(())
     };
-    write().with_context(|| format!("не удалось записать {}", output.display()))
+    write().with_context(|| format!("Could not write {}", output.display()))
 }
 
 fn check_output_paths(folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
@@ -2453,7 +2459,7 @@ fn check_output_paths(folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
             Ok(meta) => meta,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(e) => {
-                return Err(e).with_context(|| format!("не удалось проверить {}", path.display()));
+                return Err(e).with_context(|| format!("Could not check {}", path.display()));
             }
         };
         let link = metadata.is_symlink();
@@ -2469,16 +2475,13 @@ fn check_output_paths(folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
                 } else {
                     metadata.is_file()
                 },
-            "небезопасный путь загрузки: {}",
+            "Unsafe download path: {}",
             path.display()
         );
         Ok(())
     }
 
-    ensure!(
-        !folder.as_os_str().is_empty(),
-        "нужно выбрать папку загрузки"
-    );
+    ensure!(!folder.as_os_str().is_empty(), "Choose a download folder");
     check(folder, true)?;
     for (file, _) in meta.paths() {
         let mut path = folder.to_owned();
@@ -2499,7 +2502,7 @@ fn delete_intake_files(folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
-                return Err(e).with_context(|| format!("не удалось удалить {}", path.display()));
+                return Err(e).with_context(|| format!("Could not delete {}", path.display()));
             }
         }
         directories.extend(
@@ -2523,7 +2526,7 @@ fn delete_intake_files(folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
                     std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty
                 ) => {}
             Err(e) => {
-                return Err(e).with_context(|| format!("не удалось удалить {}", dir.display()));
+                return Err(e).with_context(|| format!("Could not delete {}", dir.display()));
             }
         }
     }

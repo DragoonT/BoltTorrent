@@ -39,19 +39,19 @@ impl Analysis {
         let show = |v: &[String]| {
             let mut s = v.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
             if v.len() > 3 {
-                s.push_str(&format!(" и ещё {}", v.len() - 3));
+                s.push_str(&format!(" and {} more", v.len() - 3));
             }
             s
         };
         let mut parts = Vec::new();
         if !self.missing.is_empty() {
-            parts.push(format!("нет файлов: {}", show(&self.missing)));
+            parts.push(format!("missing files: {}", show(&self.missing)));
         }
         if !self.wrong_size.is_empty() {
-            parts.push(format!("размер не совпадает: {}", show(&self.wrong_size)));
+            parts.push(format!("size mismatch: {}", show(&self.wrong_size)));
         }
         Some(format!(
-            "В папке {} найдено {} из {} файлов; {}",
+            "In {}, found {} of {} files. {}",
             self.folder.display(),
             self.files_found,
             self.files_total,
@@ -84,8 +84,7 @@ pub(crate) struct Metainfo {
 
 impl Metainfo {
     pub fn parse(bytes: &[u8]) -> anyhow::Result<Self> {
-        let meta = torrent_from_bytes(bytes)
-            .map_err(|e| anyhow!("это не похоже на .torrent файл ({e})"))?;
+        let meta = torrent_from_bytes(bytes).map_err(|e| anyhow!("Invalid .torrent file ({e})"))?;
         Self::from_torrent(meta)
     }
 
@@ -101,7 +100,7 @@ impl Metainfo {
             .info
             .data
             .validate()
-            .map_err(|e| anyhow!("повреждённый .torrent: {e}"))?;
+            .map_err(|e| anyhow!("Corrupt .torrent file: {e}"))?;
 
         let mut files = Vec::new();
         let mut total_bytes = 0u64;
@@ -124,7 +123,7 @@ impl Metainfo {
                 length: fd.len,
             });
         }
-        anyhow::ensure!(!files.is_empty(), "в .torrent нет файлов");
+        anyhow::ensure!(!files.is_empty(), "The .torrent file contains no files");
 
         let name = info.name().map(|n| n.into_owned()).unwrap_or_default();
         if !name.is_empty() {
@@ -155,11 +154,11 @@ impl Metainfo {
     pub fn validate_selection(&self, selection: &mut Vec<usize>) -> anyhow::Result<()> {
         selection.sort_unstable();
         selection.dedup();
-        anyhow::ensure!(!selection.is_empty(), "выберите хотя бы один файл");
+        anyhow::ensure!(!selection.is_empty(), "Select at least one file");
         for index in selection {
             anyhow::ensure!(
                 self.files.binary_search_by_key(index, |f| f.index).is_ok(),
-                "в .torrent нет доступного файла с индексом {index}"
+                "No selectable file at index {index} in the .torrent file"
             );
         }
         Ok(())
@@ -177,7 +176,7 @@ pub(crate) fn validate_component(name: &str) -> anyhow::Result<()> {
     let mut parts = path.components();
     let normal = matches!(parts.next(), Some(Component::Normal(part)) if part == name);
     if !normal || parts.next().is_some() || name.contains(['/', '\\', '\0']) {
-        bail!("в .torrent есть небезопасное имя: {name}");
+        bail!("Unsafe name in .torrent file: {name}");
     }
     #[cfg(windows)]
     {
@@ -202,7 +201,7 @@ pub(crate) fn validate_component(name: &str) -> anyhow::Result<()> {
             || name.ends_with(['.', ' '])
             || name.chars().any(|c| c < ' ' || ":<>\"|?*".contains(c))
         {
-            bail!("в .torrent есть небезопасное имя Windows: {name}");
+            bail!("Unsafe Windows name in .torrent file: {name}");
         }
     }
     Ok(())

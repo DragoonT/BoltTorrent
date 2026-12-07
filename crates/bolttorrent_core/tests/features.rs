@@ -107,7 +107,10 @@ async fn url_source_is_downloaded_through_the_adapter() {
             .map(|_| ()),
     ] {
         let err = result.expect_err("no adapter, no download");
-        assert!(format!("{err:#}").contains("адаптер недоступен"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("Adapter unavailable"),
+            "{err:#}"
+        );
     }
     assert!(http.hits.lock().is_empty() && dns.queries.lock().is_empty());
     offline.shutdown().await;
@@ -164,7 +167,10 @@ async fn url_source_is_downloaded_through_the_adapter() {
         .preview(Source::Url("ftp://127.0.0.1/x.torrent".into()), None)
         .await
         .unwrap_err();
-    assert!(format!("{err:#}").contains("не поддерживаются"), "{err:#}");
+    assert!(
+        format!("{err:#}").contains("Unsupported link scheme"),
+        "{err:#}"
+    );
     let missing = format!("http://127.0.0.1:{}/nope.torrent", http.addr.port());
     assert!(engine.preview(Source::Url(missing), None).await.is_err());
     engine.shutdown().await;
@@ -414,7 +420,7 @@ async fn download_limit_is_applied_and_lifted() {
 }
 
 /// A private torrent made from a folder carries private=1, the trackers in order and the
-/// comment; rqbit's parser gives the same info hash; with `seed` it seeds from the Эфир.
+/// comment; rqbit's parser gives the same info hash; with `seed` it seeds from Air.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn private_torrent_is_created_and_seeded_in_air() {
     init_logs();
@@ -488,7 +494,7 @@ async fn private_torrent_is_created_and_seeded_in_air() {
         Some("Сделано для теста".as_bytes().to_vec())
     );
 
-    wait_until("seeding from the Эфир", 30, || {
+    wait_until("seeding from Air", 30, || {
         engine
             .snapshot()
             .torrents
@@ -509,9 +515,13 @@ async fn private_torrent_is_created_and_seeded_in_air() {
     let nested = folder.join("sub").join("old.torrent");
     std::fs::write(&nested, b"old torrent in the source").unwrap();
     for (path, output, message) in [
-        (folder.clone(), nested.clone(), "внутри исходной папки"),
-        (nested.clone(), nested.clone(), "совпадать с исходным"),
-        (nested.clone(), folder.join("a.bin"), "раздаётся в Эфире"),
+        (
+            folder.clone(),
+            nested.clone(),
+            "cannot be saved inside the source folder",
+        ),
+        (nested.clone(), nested.clone(), "cannot be the source file"),
+        (nested.clone(), folder.join("a.bin"), "being seeded in Air"),
     ] {
         let error = engine
             .create_torrent(CreateRequest {
@@ -541,11 +551,14 @@ async fn private_torrent_is_created_and_seeded_in_air() {
         })
         .await
         .unwrap_err();
-    assert!(format!("{err:#}").contains("имя"), "{err:#}");
+    assert!(
+        format!("{err:#}").contains("the torrent name must match the file name"),
+        "{err:#}"
+    );
     engine.shutdown().await;
 }
 
-/// Files read as streams match the originals: from the Эфир at once, from a download as its
+/// Files read as streams match the originals: from Air at once, from a download as its
 /// pieces arrive.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stream_reads_seeded_and_downloading_files() {

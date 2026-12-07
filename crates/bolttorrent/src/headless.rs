@@ -57,8 +57,13 @@ pub fn snapshot_json(s: &Snapshot) -> serde_json::Value {
 pub async fn run(engine: Engine, args: Args) -> anyhow::Result<()> {
     for (torrent, folder) in args.add {
         match engine.add(torrent.clone(), folder).await {
-            Ok(a) => println!("добавлено: {} ({} файлов)", a.name, a.files_total),
-            Err(e) => eprintln!("не добавлено {}: {e:#}", torrent.display()),
+            Ok(a) => println!(
+                "Added: {} ({} {})",
+                a.name,
+                a.files_total,
+                crate::fmt::plural(a.files_total as u64, "file", "files")
+            ),
+            Err(e) => eprintln!("Could not add {}: {e:#}", torrent.display()),
         }
     }
     let started = std::time::Instant::now();

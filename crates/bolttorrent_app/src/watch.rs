@@ -1,4 +1,4 @@
-//! "Следить за папкой": a .torrent that lands in the chosen folder goes to the Приёмная on its
+//! "Watch folder": a .torrent that lands in the chosen folder goes to Intake on its
 //! own, like rqbit's --watch-folder. The file is renamed afterwards so it is taken only once.
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -50,19 +50,16 @@ pub async fn run(state: Arc<AppState>) {
             let suffix = match &result {
                 Ok(_) => "added",
                 Err(e) => {
-                    tracing::warn!("следим за папкой: {} не добавлен: {e:#}", path.display());
+                    tracing::warn!("Watch folder: could not add {}: {e:#}", path.display());
                     "error"
                 }
             };
             let mut done = path.clone().into_os_string();
             done.push(format!(".{suffix}"));
             if let Err(e) = std::fs::rename(&path, &done) {
-                tracing::warn!(
-                    "следим за папкой: не удалось переименовать {}: {e}",
-                    path.display()
-                );
+                tracing::warn!("Watch folder: could not rename {}: {e}", path.display());
             } else if result.is_ok() {
-                tracing::info!("следим за папкой: добавлен {}", path.display());
+                tracing::info!("Watch folder: added {}", path.display());
             }
         }
     }

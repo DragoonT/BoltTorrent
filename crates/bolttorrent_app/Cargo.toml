@@ -4,7 +4,7 @@ version = "2.0.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-description = "BoltTorrent 2: the Эфир / Приёмная window (Tauri 2 + React) over bolttorrent-core"
+description = "BoltTorrent 2: the Air and Intake window (Tauri 2 + React) over bolttorrent-core"
 
 [[bin]]
 name = "bolttorrent"

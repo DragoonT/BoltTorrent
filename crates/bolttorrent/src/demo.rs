@@ -33,7 +33,7 @@ fn row(name: &str, state: SeedState, total_gib: f64, uploaded_gib: f64) -> Torre
         state,
         total_bytes: (total_gib * 1024.0 * 1024.0 * 1024.0) as u64,
         uploaded_bytes: (uploaded_gib * 1024.0 * 1024.0 * 1024.0) as u64,
-        folder: PathBuf::from(format!("D:\\Раздачи\\{name}")),
+        folder: PathBuf::from(format!("D:\\Seeds\\{name}")),
         ..TorrentRow::default()
     }
 }
@@ -109,8 +109,8 @@ pub fn snapshot(kind: &str) -> Snapshot {
 
     let mut c = row("Лекции по астрономии, курс 2", SeedState::Error, 42.1, 0.0);
     c.error = Some(
-        "Файлы не совпадают с торрентом: проверено 39,2 из 42,1 ГБ (93.1%). Клиент только раздаёт \
-         и ничего не скачивает: укажите папку с полными оригинальными файлами и повторите проверку"
+        "The files do not match the torrent: verified 39.2 of 42.1 GB (93.1%). This torrent is set \
+         to seed only. Choose the folder with the complete original files and check again"
             .to_owned(),
     );
 
@@ -129,8 +129,8 @@ pub fn snapshot(kind: &str) -> Snapshot {
     let e = row("Документальный фильм 2024", SeedState::Paused, 3.1, 12.7);
 
     snap.notice = Some(
-        "Порт 51413 недоступен (зарезервирован Windows или занят), поэтому выбран случайный. \
-         Для проброса порта укажите другой номер в config.toml."
+        "Port 51413 is reserved by Windows or in use. A random port was chosen. \
+         To use port forwarding, set a different port in config.toml."
             .to_owned(),
     );
     snap.torrents = vec![a, b, c, d, e];
@@ -138,7 +138,7 @@ pub fn snapshot(kind: &str) -> Snapshot {
 
     if kind == "down" {
         snap.link = Link::Waiting {
-            reason: "адаптер «TorrentVPN» не найден".to_owned(),
+            reason: "Adapter \"TorrentVPN\" not found".to_owned(),
         };
         snap.notice = None;
         for t in &mut snap.torrents {
@@ -205,7 +205,7 @@ pub fn add_panel() -> AddPanel {
         torrent: Some(PathBuf::from(
             "C:\\Users\\user\\Downloads\\Field Recordings 2026.torrent",
         )),
-        folder: Some(PathBuf::from("D:\\Раздачи")),
+        folder: Some(PathBuf::from("D:\\Seeds")),
         result: Some(Ok(Analysis {
             info_hash: "ab".repeat(20),
             name: "Полевые записи 2026".to_owned(),
@@ -214,7 +214,7 @@ pub fn add_panel() -> AddPanel {
             files_found: 3,
             missing: Vec::new(),
             wrong_size: Vec::new(),
-            folder: PathBuf::from("D:\\Раздачи\\Полевые записи 2026"),
+            folder: PathBuf::from("D:\\Seeds\\Полевые записи 2026"),
             private: true,
             tracker_hosts: vec!["bt.t-example.org".to_owned(), "bt2.t-example.org".to_owned()],
         })),

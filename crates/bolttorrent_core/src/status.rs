@@ -314,11 +314,11 @@ mod tests {
     #[test]
     fn starting_is_not_a_failure() {
         let starting = Link::Starting {
-            reason: "проверка адаптера…".to_owned(),
+            reason: "Checking adapter…".to_owned(),
         };
         assert!(starting.is_starting());
         assert!(!starting.is_up());
-        let waiting = Snapshot::empty("запуск не удался").link;
+        let waiting = Snapshot::empty("Startup failed").link;
         assert!(!waiting.is_starting());
         assert!(!waiting.is_up());
     }

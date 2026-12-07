@@ -286,7 +286,7 @@ impl AdapterProbe for FakeProbe {
         if self.up.load(Ordering::SeqCst) {
             self.real.probe()
         } else {
-            Err("тест: адаптер отключён".to_owned())
+            Err("Test adapter is down".to_owned())
         }
     }
 }

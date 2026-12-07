@@ -541,7 +541,7 @@ impl ManagedTorrent {
                                 0.0
                             };
                             let err = anyhow::anyhow!(
-                                "Файлы не совпадают с торрентом: проверено {} из {} байт ({pct:.1}%). Клиент только раздаёт и ничего не скачивает: укажите папку с полными оригинальными файлами и повторите проверку",
+                                "The files do not match the torrent: verified {} of {} bytes ({pct:.1}%). This torrent is set to seed only. Choose the folder with the complete original files and check again",
                                 hns.progress(),
                                 hns.total()
                             );

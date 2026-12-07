@@ -51,12 +51,12 @@ impl AdapterProbe for SystemProbe {
                 ipv4: bd.ipv4(),
                 ipv6: bd.ipv6(),
             }),
-            Err(Error::AdapterNotFound(_)) => Err(format!("адаптер «{}» не найден", self.name)),
-            Err(Error::AdapterDown(_)) => Err(format!("адаптер «{}» отключён", self.name)),
+            Err(Error::AdapterNotFound(_)) => Err(format!("Adapter \"{}\" not found", self.name)),
+            Err(Error::AdapterDown(_)) => Err(format!("Adapter \"{}\" is down", self.name)),
             Err(Error::AdapterNoAddress(..)) => {
-                Err(format!("у адаптера «{}» нет IP-адреса", self.name))
+                Err(format!("Adapter \"{}\" has no IP address", self.name))
             }
-            Err(e) => Err(format!("адаптер «{}»: {e}", self.name)),
+            Err(e) => Err(format!("Adapter \"{}\": {e}", self.name)),
         }
     }
 }
@@ -64,6 +64,6 @@ impl AdapterProbe for SystemProbe {
 #[cfg(not(windows))]
 impl AdapterProbe for SystemProbe {
     fn probe(&self) -> Result<AdapterInfo, String> {
-        Err("привязка к адаптеру реализована только для Windows".to_owned())
+        Err("Binding to a network adapter is available only on Windows".to_owned())
     }
 }

@@ -54,7 +54,7 @@ mod imp {
         let Some(target) = super::existing(path) else {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
-                "папки нет",
+                "Folder not found",
             ));
         };
         let mut cmd = Command::new("explorer.exe");
@@ -84,7 +84,7 @@ mod imp {
         if r as isize > 32 {
             Ok(())
         } else {
-            Err(std::io::Error::other(format!("код {}", r as isize)))
+            Err(std::io::Error::other(format!("Error code {}", r as isize)))
         }
     }
 

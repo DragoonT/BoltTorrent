@@ -24,7 +24,7 @@ impl FromStr for DnsServer {
         s.parse::<IpAddr>()
             .map(|ip| Self(SocketAddr::new(ip, 53)))
             .map_err(|_| {
-                format!("«{s}» не похоже на адрес DNS-сервера (пример: 1.1.1.1 или 10.0.0.2:5353)")
+                format!("\"{s}\" is not a valid DNS server address (for example, 1.1.1.1 or 10.0.0.2:5353)")
             })
     }
 }
@@ -142,19 +142,19 @@ ipv6 = false
 # Where the torrent list and resume data are kept (default: %APPDATA%\bolttorrent).
 # data_dir = "D:\\bolttorrent-data"
 
-# DHT для публичных торрентов (для приватных не используется никогда). Сокет DHT
-# привязан к адаптеру, имена начальных узлов разрешаются через DNS из `dns` по адаптеру.
-# Переключается и в окне; это значение действует, пока его там не меняли.
+# DHT for public torrents only. The DHT socket and DNS lookups for bootstrap
+# nodes use the adapter. The DNS servers come from `dns`.
+# This value applies until you change the setting in the window.
 dht = false
 
-# uTP (BitTorrent поверх UDP) вместе с TCP, тоже только на адресе адаптера.
-# Переключается и в окне; это значение действует, пока его там не меняли.
+# Use uTP (BitTorrent over UDP) alongside TCP. Both bind to the adapter address.
+# This value applies until you change the setting in the window.
 utp = false
 
-# Сколько секунд ждать соединения с пиром (без строки — как в библиотеке).
+# Seconds to wait for a peer connection. Omit to use the library default.
 # peer_connect_timeout_secs = 10
 
-# Через сколько секунд молчания пира соединение закрывается (без строки — как в библиотеке).
+# Seconds of peer inactivity before closing the connection. Omit to use the library default.
 # peer_read_write_timeout_secs = 30
 "#;
 

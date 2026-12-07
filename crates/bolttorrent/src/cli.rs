@@ -24,19 +24,19 @@ pub struct Args {
     pub help: bool,
 }
 
-pub const HELP: &str = "bolttorrent: раздача своих торрентов только через выбранный сетевой адаптер
+pub const HELP: &str = "bolttorrent: seed your own torrents through a single network adapter
 
-  bolttorrent-classic.exe               открыть окно (прежнее окно; основное — bolttorrent.exe)
-  --config <файл>                    свой config.toml (по умолчанию %APPDATA%\\bolttorrent\\config.toml)
-  --add <файл.torrent> <папка>       добавить раздачу при запуске (можно несколько раз)
-  --headless                         без окна; остановить: Ctrl+C
-  --run-for <секунд>                 только с --headless: выйти через N секунд
-  --status-file <файл>               только с --headless: писать состояние в JSON каждую секунду
+  bolttorrent-classic.exe               open the classic window (bolttorrent.exe opens the main window)
+  --config <file>                    use a custom config.toml (default: %APPDATA%\\bolttorrent\\config.toml)
+  --add <file.torrent> <folder>       add a torrent on startup (repeatable)
+  --headless                         run without a window (Ctrl+C to stop)
+  --run-for <seconds>                exit after this many seconds (headless only)
+  --status-file <file>               write status as JSON every second (headless only)
   --demo up|down|empty|add|error|remove|details
-                                     показать окно с примерными данными (настоящие раздачи не затрагиваются)
-  --theme auto|light|dark            оформление окна (по умолчанию как в Windows)
-  --offscreen                        открыть окно за пределами экрана, без фокуса (для автоматических проверок)
-  --help                             эта справка
+                                     open the window with sample data (does not affect real torrents)
+  --theme auto|light|dark             set the window theme (defaults to the Windows setting)
+  --offscreen                        open the window off-screen without focus (for automated checks)
+  --help                             show this help
 ";
 
 pub fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args, String> {
@@ -44,51 +44,47 @@ pub fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args,
     let mut it = args.into_iter().skip(1);
     while let Some(a) = it.next() {
         let key = a.to_string_lossy().into_owned();
-        let mut value = |what: &str| {
-            it.next()
-                .ok_or_else(|| format!("после {key} нужно указать {what}"))
-        };
+        let mut value = |what: &str| it.next().ok_or_else(|| format!("{key} requires {what}"));
         match key.as_str() {
             "--headless" => out.headless = true,
             "--offscreen" => out.offscreen = true,
             "--demo" => {
-                let v = value("up, down, empty, add, error, remove или details")?
+                let v = value("up, down, empty, add, error, remove, or details")?
                     .to_string_lossy()
                     .into_owned();
                 if !crate::demo::KINDS.contains(&v.as_str()) {
                     return Err(
-                        "--demo: допустимо up, down, empty, add, error, remove или details"
-                            .to_owned(),
+                        "--demo accepts up, down, empty, add, error, remove, or details".to_owned(),
                     );
                 }
                 out.demo = Some(v);
             }
             "--theme" => {
-                let v = value("auto, light или dark")?
+                let v = value("auto, light, or dark")?
                     .to_string_lossy()
                     .into_owned();
                 if !["auto", "light", "dark"].contains(&v.as_str()) {
-                    return Err("--theme: допустимо auto, light или dark".to_owned());
+                    return Err("--theme accepts auto, light, or dark".to_owned());
                 }
                 out.theme = Some(v);
             }
             "--help" | "-h" | "/?" => out.help = true,
-            "--config" => out.config = Some(PathBuf::from(value("файл")?)),
-            "--status-file" => out.status_file = Some(PathBuf::from(value("файл")?)),
+            "--config" => out.config = Some(PathBuf::from(value("a file path")?)),
+            "--status-file" => out.status_file = Some(PathBuf::from(value("a file path")?)),
             "--run-for" => {
                 out.run_for = Some(
-                    value("число секунд")?
+                    value("a number of seconds")?
                         .to_string_lossy()
                         .parse()
-                        .map_err(|_| "--run-for: нужно целое число секунд".to_owned())?,
+                        .map_err(|_| "--run-for requires a whole number of seconds".to_owned())?,
                 )
             }
             "--add" => {
-                let t = PathBuf::from(value("файл .torrent")?);
-                let f = PathBuf::from(value("папку с файлами")?);
+                let t = PathBuf::from(value("a .torrent file path")?);
+                let f = PathBuf::from(value("a folder path")?);
                 out.add.push((t, f));
             }
-            other => return Err(format!("неизвестный параметр: {other}")),
+            other => return Err(format!("Unknown option: {other}")),
         }
     }
     Ok(out)

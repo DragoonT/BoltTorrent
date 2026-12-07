@@ -73,7 +73,7 @@ pub async fn start_api(
 ) -> anyhow::Result<JoinHandle<()>> {
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .await
-        .with_context(|| format!("порт 127.0.0.1:{port} занят"))?;
+        .with_context(|| format!("Port 127.0.0.1:{port} is in use"))?;
     Ok(tokio::spawn(serve(listener, state, Door::Api, token)))
 }
 
@@ -325,12 +325,16 @@ async fn handle(
     if seg.first() == Some(&"t") && seg.get(1) == Some(&token) && get {
         match &seg[2..] {
             ["stream", hash, idx] => {
-                let idx: usize = idx.parse().context("номер файла")?;
+                let idx: usize = idx.parse().context("Invalid file index")?;
                 return stream_file(&mut stream, state, hash, idx, req.range, head_only).await;
             }
             ["playlist", name] => {
                 let hash = name.trim_end_matches(".m3u8");
-                let streams = state.streams.lock().clone().context("плеер ещё не готов")?;
+                let streams = state
+                    .streams
+                    .lock()
+                    .clone()
+                    .context("Player is not ready yet")?;
                 let body = playlist(state, hash, |i| streams.stream_url(hash, i))?;
                 return reply(&mut stream, "200 OK", "audio/x-mpegurl", body.as_bytes()).await;
             }
@@ -365,7 +369,7 @@ async fn handle(
                         "GET /torrents/playlist": "playlist of everything playable",
                         "GET /stats": "session stats",
                         "GET /metrics": "Prometheus metrics",
-                        "POST /torrents": "add: body is a magnet, an http(s) link or a local .torrent path (to the Приёмная)",
+                        "POST /torrents": "add: body is a magnet, an http(s) link or a local .torrent path (to Intake)",
                         "POST /torrents/{hash}/pause": "pause",
                         "POST /torrents/{hash}/start": "resume",
                         "POST /torrents/{hash}/forget": "remove from the list, keep files",
@@ -393,11 +397,11 @@ async fn handle(
                 .torrents
                 .iter()
                 .find(|t| t.info_hash == *hash)
-                .context("нет такой раздачи")?;
+                .context("Torrent not found")?;
             json(&mut stream, &crate::dto::torrent(t, crate::commands::content_hint(state, t))).await
         }
         ("GET" | "HEAD", ["torrents", hash, "stream", idx]) => {
-            let idx: usize = idx.parse().context("номер файла")?;
+            let idx: usize = idx.parse().context("Invalid file index")?;
             stream_file(&mut stream, state, hash, idx, req.range, head_only).await
         }
         ("GET", ["torrents", hash, "playlist"]) => {

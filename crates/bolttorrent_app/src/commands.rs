@@ -253,8 +253,8 @@ pub async fn pick_torrent(app: AppHandle) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Выберите .torrent")
-            .add_filter("Торрент", &["torrent"])
+            .set_title("Choose a .torrent file")
+            .add_filter("Torrent files", &["torrent"])
             .blocking_pick_file()
             .and_then(|p| p.into_path().ok())
             .map(|p| p.display().to_string())
@@ -267,7 +267,7 @@ pub async fn pick_torrent(app: AppHandle) -> Option<String> {
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle, start: Option<String>) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut d = app.dialog().file().set_title("Выберите папку");
+        let mut d = app.dialog().file().set_title("Choose a folder");
         if let Some(dir) = start
             .as_deref()
             .and_then(|s| sys::existing(&PathBuf::from(s)))
@@ -371,7 +371,7 @@ pub async fn add_peers(state: St<'_>, hash: String, peers: Vec<String>) -> Res<u
         addrs.push(
             p.trim()
                 .parse::<std::net::SocketAddr>()
-                .map_err(|_| format!("не похоже на адрес: {p}. Нужен вид 1.2.3.4:51413"))?,
+                .map_err(|_| format!("Invalid address: {p}. Use an address like 1.2.3.4:51413"))?,
         );
     }
     state
@@ -409,9 +409,9 @@ async fn ask_save(app: &AppHandle, name: &str) -> Option<PathBuf> {
     tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Сохранить .torrent")
+            .set_title("Save .torrent file")
             .set_file_name(&file)
-            .add_filter("Торрент", &["torrent"])
+            .add_filter("Torrent files", &["torrent"])
             .blocking_save_file()
             .and_then(|p| p.into_path().ok())
     })
@@ -434,7 +434,7 @@ pub async fn save_torrent(
     let Some(to) = ask_save(&app, &name).await else {
         return Ok(None);
     };
-    std::fs::copy(&from, &to).map_err(|e| format!("не удалось записать {}: {e}", to.display()))?;
+    std::fs::copy(&from, &to).map_err(|e| format!("Could not write {}: {e}", to.display()))?;
     Ok(Some(to.display().to_string()))
 }
 
@@ -448,11 +448,11 @@ pub async fn save_cached_torrent(
     let bytes = state
         .engine
         .cached_torrent(&info_hash)
-        .ok_or("список файлов этой ссылки уже забыт — откройте её ещё раз")?;
+        .ok_or("The file list for this link is no longer available. Open the link again")?;
     let Some(to) = ask_save(&app, &name).await else {
         return Ok(None);
     };
-    std::fs::write(&to, bytes).map_err(|e| format!("не удалось записать {}: {e}", to.display()))?;
+    std::fs::write(&to, bytes).map_err(|e| format!("Could not write {}: {e}", to.display()))?;
     Ok(Some(to.display().to_string()))
 }
 
@@ -487,7 +487,7 @@ pub fn create_progress(state: St) -> Option<(u64, u64)> {
 #[tauri::command]
 pub async fn pick_file(app: AppHandle, start: Option<String>) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut d = app.dialog().file().set_title("Выберите файл");
+        let mut d = app.dialog().file().set_title("Choose a file");
         if let Some(dir) = start
             .as_deref()
             .and_then(|s| sys::existing(&PathBuf::from(s)))
@@ -515,7 +515,7 @@ pub fn stream_url(state: St, hash: String, file_index: usize) -> Res<String> {
     let streams = state.streams.lock();
     let s = streams
         .as_ref()
-        .ok_or("плеер ещё запускается, попробуйте через секунду")?;
+        .ok_or("Player is still starting. Try again in a second")?;
     Ok(s.stream_url(&hash, file_index))
 }
 
@@ -526,7 +526,7 @@ pub async fn open_in_player(state: St<'_>, hash: String, file_index: Option<usiz
         .streams
         .lock()
         .clone()
-        .ok_or("плеер ещё запускается, попробуйте через секунду")?;
+        .ok_or("Player is still starting. Try again in a second")?;
     let url = |i: usize| streams.stream_url(&hash, i);
     let body = match file_index {
         Some(i) => format!("#EXTM3U\n{}\n", url(i)),
@@ -537,9 +537,9 @@ pub async fn open_in_player(state: St<'_>, hash: String, file_index: Option<usiz
         &hash[..8.min(hash.len())],
         file_index.map_or("all".to_owned(), |i| i.to_string())
     ));
-    std::fs::write(&file, body).map_err(|e| format!("не удалось записать плейлист: {e}"))?;
+    std::fs::write(&file, body).map_err(|e| format!("Could not write playlist: {e}"))?;
     sys::shell_open(&file).map_err(|e| {
-        format!("Windows не нашла программу для .m3u8 ({e}). Установите, например, VLC")
+        format!("Windows could not find an app for .m3u8 files ({e}). Install a player such as VLC")
     })
 }
 

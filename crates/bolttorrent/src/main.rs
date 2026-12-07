@@ -18,7 +18,7 @@ struct NoAdapter;
 
 impl AdapterProbe for NoAdapter {
     fn probe(&self) -> Result<AdapterInfo, String> {
-        Err("демонстрационный режим".to_owned())
+        Err("Demo mode".to_owned())
     }
 }
 
@@ -61,7 +61,7 @@ fn real_main() -> anyhow::Result<()> {
     };
     if !demo && !sys::single_instance(&cfg.data_dir().to_string_lossy()) {
         anyhow::bail!(
-            "BoltTorrent уже запущен с этими настройками (папка данных: {})",
+            "BoltTorrent is already running with these settings (data folder: {})",
             cfg.data_dir().display()
         );
     }

@@ -359,11 +359,11 @@ impl Group {
 
     fn label(self) -> &'static str {
         match self {
-            Group::Attention => "Требуют внимания",
-            Group::Checking => "Проверка файлов",
-            Group::Seeding => "Раздаются",
-            Group::Waiting => "Ждут адаптер",
-            Group::Paused => "Остановлены",
+            Group::Attention => "Needs attention",
+            Group::Checking => "Checking files",
+            Group::Seeding => "Seeding",
+            Group::Waiting => "Waiting for adapter",
+            Group::Paused => "Paused",
         }
     }
 }
@@ -396,6 +396,7 @@ fn tracker_refuses(error: &str) -> bool {
         "not authorized",
         "unauthorized",
         "forbidden",
+        // Some trackers return error messages in Russian.
         "не зарегистрирован",
         "ключ",
     ]
@@ -411,21 +412,23 @@ struct Status {
 
 fn status_of(f: &Fluent, t: &TorrentRow) -> Status {
     let (glyph, color, label) = match &t.state {
-        SeedState::Seeding if trackers_broken(t) => {
-            (glyph::WARNING, f.caution, "Трекер не отвечает".to_owned())
-        }
-        SeedState::Seeding => (glyph::UPLOAD, f.success, "Раздаётся".to_owned()),
-        SeedState::Downloading => (glyph::CLOCK, f.attention, "Загружается".to_owned()),
-        SeedState::Queued => (glyph::CLOCK, f.caution, "В очереди".to_owned()),
-        SeedState::Done => (glyph::PAUSE, f.neutral, "Завершена".to_owned()),
+        SeedState::Seeding if trackers_broken(t) => (
+            glyph::WARNING,
+            f.caution,
+            "Tracker is not responding".to_owned(),
+        ),
+        SeedState::Seeding => (glyph::UPLOAD, f.success, "Seeding".to_owned()),
+        SeedState::Downloading => (glyph::CLOCK, f.attention, "Downloading".to_owned()),
+        SeedState::Queued => (glyph::CLOCK, f.caution, "Queued".to_owned()),
+        SeedState::Done => (glyph::PAUSE, f.neutral, "Complete".to_owned()),
         SeedState::Checking { fraction } => (
             glyph::REFRESH,
             f.attention,
-            format!("Проверка файлов · {}", fmt::percent(*fraction)),
+            format!("Checking files · {}", fmt::percent(*fraction)),
         ),
-        SeedState::Error => (glyph::ERROR, f.critical, "Не раздаётся: ошибка".to_owned()),
-        SeedState::Paused => (glyph::PAUSE, f.neutral, "Остановлена".to_owned()),
-        SeedState::WaitingAdapter => (glyph::CLOCK, f.caution, "Ждёт адаптер".to_owned()),
+        SeedState::Error => (glyph::ERROR, f.critical, "Seeding error".to_owned()),
+        SeedState::Paused => (glyph::PAUSE, f.neutral, "Paused".to_owned()),
+        SeedState::WaitingAdapter => (glyph::CLOCK, f.caution, "Waiting for adapter".to_owned()),
     };
     Status {
         glyph,
@@ -436,18 +439,18 @@ fn status_of(f: &Fluent, t: &TorrentRow) -> Status {
 
 fn peers_text(n: u32) -> String {
     match n {
-        0 => "ждёт пиров".to_owned(),
-        n => format!("{n} {}", fmt::plural(n as u64, "пир", "пира", "пиров")),
+        0 => "Waiting for peers".to_owned(),
+        n => format!("{n} {}", fmt::plural(n as u64, "peer", "peers")),
     }
 }
 
 fn uploaded_text(t: &TorrentRow) -> String {
     if t.uploaded_bytes == 0 {
-        return "ещё ничего не отдано".to_owned();
+        return "Nothing uploaded yet".to_owned();
     }
     match fmt::copies(t.uploaded_bytes, t.total_bytes) {
-        Some(c) => format!("отдано {} · {c}", fmt::bytes(t.uploaded_bytes)),
-        None => format!("отдано {}", fmt::bytes(t.uploaded_bytes)),
+        Some(c) => format!("Uploaded {} · {c}", fmt::bytes(t.uploaded_bytes)),
+        None => format!("Uploaded {}", fmt::bytes(t.uploaded_bytes)),
     }
 }
 
@@ -456,31 +459,28 @@ fn row_line(t: &TorrentRow) -> String {
     match &t.state {
         SeedState::Seeding if trackers_broken(t) => {
             format!(
-                "Трекер не отвечает: {}",
+                "Tracker is not responding: {}",
                 tracker_error(t).unwrap_or_default()
             )
         }
         SeedState::Seeding => format!("{} · {}", peers_text(t.peers_connected), uploaded_text(t)),
         SeedState::Checking { .. } if t.kind == bolttorrent_core::Kind::Intake => {
-            format!(
-                "Проверка имеющихся файлов · {}",
-                fmt::bytes(t.selected_bytes)
-            )
+            format!("Checking existing files · {}", fmt::bytes(t.selected_bytes))
         }
         SeedState::Checking { .. } => format!(
-            "Сверка с торрентом по хэшам · {} · файлы только читаются",
+            "Verifying file hashes · {} · read-only",
             fmt::bytes(t.total_bytes)
         ),
-        SeedState::Error => t.error.clone().unwrap_or_else(|| "Ошибка".to_owned()),
-        SeedState::Paused => format!("Остановлена · {}", uploaded_text(t)),
-        SeedState::WaitingAdapter => format!("Ждёт адаптер · {}", uploaded_text(t)),
+        SeedState::Error => t.error.clone().unwrap_or_else(|| "Error".to_owned()),
+        SeedState::Paused => format!("Paused · {}", uploaded_text(t)),
+        SeedState::WaitingAdapter => format!("Waiting for adapter · {}", uploaded_text(t)),
         SeedState::Downloading => format!(
-            "{} из {}",
+            "{} of {}",
             fmt::bytes(t.progress_bytes),
             fmt::bytes(t.selected_bytes)
         ),
-        SeedState::Queued => "В очереди".to_owned(),
-        SeedState::Done => format!("Лимит раздачи достигнут · {}", uploaded_text(t)),
+        SeedState::Queued => "Queued".to_owned(),
+        SeedState::Done => format!("Ratio limit reached · {}", uploaded_text(t)),
     }
 }
 
@@ -497,11 +497,11 @@ fn breakable(s: &str) -> String {
     out
 }
 
-/// How long a history of one-second samples covers: «40 с», «10 мин».
+/// How long a history of one-second samples covers: "40 s", "10 min".
 fn graph_span(samples: usize) -> String {
     match samples {
-        0..=59 => format!("{samples} с"),
-        n => format!("{} мин", n / 60),
+        0..=59 => format!("{samples} s"),
+        n => format!("{} min", n / 60),
     }
 }
 
@@ -739,7 +739,7 @@ pub struct AppView {
     toast: Option<Toast>,
     confirm_remove: Option<String>,
     history: History,
-    /// When the adapter was found missing (for «без адаптера 3 мин»).
+    /// When the adapter was found missing (for "Adapter offline for 3 min").
     down_since: Option<Instant>,
     /// The notice the user closed: it stays closed until the engine says something new.
     notice_closed: Option<String>,
@@ -908,7 +908,7 @@ impl AppView {
                 self.down_since = None;
                 changed = true;
             }
-            // The «без адаптера N мин» counter moves on its own.
+            // The adapter downtime counter moves on its own.
             (false, Some(_)) => changed = true,
             _ => {}
         }
@@ -962,9 +962,9 @@ impl AppView {
             directories,
             multiple: false,
             prompt: Some(if directories {
-                "Папка с файлами раздачи".into()
+                "Choose the folder to seed".into()
             } else {
-                "Файл .torrent".into()
+                "Choose a .torrent file".into()
             }),
         });
         cx.spawn(async move |this, cx| {
@@ -994,7 +994,7 @@ impl AppView {
             add.result = match (&add.torrent, &add.folder) {
                 (Some(t), Some(f)) => Some(
                     std::fs::read(t)
-                        .map_err(|e| format!("Не удалось прочитать {}: {e}", t.display()))
+                        .map_err(|e| format!("Could not read {}: {e}", t.display()))
                         .and_then(|bytes| analyze(&bytes, f).map_err(|e| format!("{e:#}")))
                         .and_then(|a| match a.problem() {
                             None => Ok(a),
@@ -1024,11 +1024,7 @@ impl AppView {
                 Ok(a) => {
                     this.add = None;
                     this.select(Some(a.info_hash.clone()), cx);
-                    this.show_toast(
-                        format!("«{}» добавлена: идёт проверка файлов", a.name),
-                        false,
-                        cx,
-                    );
+                    this.show_toast(format!("Added \"{}\". Checking files", a.name), false, cx);
                 }
                 Err(e) => {
                     if let Some(add) = this.add.as_mut() {
@@ -1099,7 +1095,7 @@ impl AppView {
                 .items_center()
                 .child(app_mark(f, 16.))
                 .child(caption("BoltTorrent", f.text))
-                .child(caption("раздача своих релизов", f.text3)),
+                .child(caption("Seed your own files", f.text3)),
         )
     }
 
@@ -1135,23 +1131,22 @@ impl AppView {
         let (calm, color, bg, mark, title, text, metrics) = match &snap.link {
             Link::Up { adapter, listen } => {
                 let port = listen
-                    .map(|l| format!(" · порт {}", l.port()))
+                    .map(|l| format!(" · port {}", l.port()))
                     .unwrap_or_default();
                 (
                     true,
                     f.success,
                     f.card,
                     glyph::SHIELD,
-                    format!("Раздаётся только через {}", adapter.name),
+                    format!("Seeding through {} only", adapter.name),
                     format!(
-                        "{}{port}. Пропадёт адаптер — клиент закроет все соединения и ничего не \
-                         отправит мимо него.",
+                        "{}{port}. The kill switch closes all connections if the adapter goes offline.",
                         adapter.addresses()
                     ),
                     vec![
-                        Self::metric(f, "Сейчас", fmt::speed(snap.total_up_speed_bps)),
-                        Self::metric(f, "Отдано всего", fmt::bytes(uploaded)),
-                        Self::metric(f, "Пиров", peers.to_string()),
+                        Self::metric(f, "Current speed", fmt::speed(snap.total_up_speed_bps)),
+                        Self::metric(f, "Total uploaded", fmt::bytes(uploaded)),
+                        Self::metric(f, "Peers", peers.to_string()),
                     ],
                 )
             }
@@ -1160,8 +1155,8 @@ impl AppView {
                 f.attention,
                 f.card,
                 glyph::SHIELD,
-                "Запуск…".to_owned(),
-                "Клиент проверяет адаптер и поднимает сессию через него.".to_owned(),
+                "Starting…".to_owned(),
+                "Checking the adapter and starting the session through it.".to_owned(),
                 Vec::new(),
             ),
             Link::Waiting { reason } => (
@@ -1169,19 +1164,18 @@ impl AppView {
                 f.critical,
                 f.critical_bg,
                 glyph::WARNING,
-                "Трафик остановлен".to_owned(),
+                "Traffic stopped".to_owned(),
                 format!(
-                    "{}. Соединения закрыты, по обычному каналу ничего не уходит. Раздачи \
-                     продолжатся сами, когда адаптер вернётся.",
+                    "{}. The kill switch has closed all connections. Seeding resumes when the adapter is available.",
                     capitalize(reason)
                 ),
                 vec![
                     Self::metric(
                         f,
-                        "Без адаптера",
+                        "Offline for",
                         fmt::span(self.down_since.map(|t| t.elapsed().as_secs()).unwrap_or(0)),
                     ),
-                    Self::metric(f, "Сейчас", fmt::speed(0)),
+                    Self::metric(f, "Current speed", fmt::speed(0)),
                 ],
             ),
         };
@@ -1197,11 +1191,8 @@ impl AppView {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(caption(
-                        format!("{} назад", graph_span(total.len())),
-                        f.text3,
-                    ))
-                    .child(caption("сейчас", f.text3)),
+                    .child(caption(format!("{} ago", graph_span(total.len())), f.text3))
+                    .child(caption("now", f.text3)),
             );
 
         div()
@@ -1280,13 +1271,13 @@ impl AppView {
         let count = |g: Group| snap.torrents.iter().filter(|t| Group::of(t) == g).count();
         let mut parts = vec![format!(
             "{n} {}",
-            fmt::plural(n as u64, "раздача", "раздачи", "раздач")
+            fmt::plural(n as u64, "torrent", "torrents")
         )];
         if count(Group::Seeding) > 0 {
-            parts.push(format!("раздаётся {}", count(Group::Seeding)));
+            parts.push(format!("{} seeding", count(Group::Seeding)));
         }
         if count(Group::Attention) > 0 {
-            parts.push(format!("требуют внимания {}", count(Group::Attention)));
+            parts.push(format!("{} to review", count(Group::Attention)));
         }
         h_flex()
             .gap_4()
@@ -1295,13 +1286,13 @@ impl AppView {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(subtitle("Раздачи", f.text))
+                    .child(subtitle("Torrents", f.text))
                     .when(n > 0, |this| {
                         this.child(caption(parts.join(" · "), f.text2))
                     }),
             )
             .child(
-                button("add", glyph::ADD, "Добавить раздачу")
+                button("add", glyph::ADD, "Add torrent")
                     .primary()
                     .on_click(cx.listener(|this, _, _, cx| this.open_add(cx))),
             )
@@ -1375,7 +1366,7 @@ impl AppView {
                 button(
                     SharedString::from(format!("re-{hash}")),
                     glyph::REFRESH,
-                    "Проверить заново",
+                    "Recheck files",
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.recheck(h.clone(), cx)))
                 .into_any_element()
@@ -1385,7 +1376,7 @@ impl AppView {
                 button(
                     SharedString::from(format!("go-{hash}")),
                     glyph::PLAY,
-                    "Возобновить",
+                    "Resume",
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.set_paused(h.clone(), false, cx)))
                 .into_any_element()
@@ -1449,30 +1440,25 @@ impl AppView {
                 let (h1, h2, h3) = (menu_hash.clone(), menu_hash.clone(), menu_hash.clone());
                 let dir = folder.clone();
                 menu.item(
-                    PopupMenuItem::new(if paused {
-                        "Возобновить"
-                    } else {
-                        "Остановить"
-                    })
-                    .on_click(move |_, _, cx| {
-                        let h = h1.clone();
-                        let _ = w1.update(cx, |this, cx| this.set_paused(h, !paused, cx));
-                    }),
+                    PopupMenuItem::new(if paused { "Resume" } else { "Pause" }).on_click(
+                        move |_, _, cx| {
+                            let h = h1.clone();
+                            let _ = w1.update(cx, |this, cx| this.set_paused(h, !paused, cx));
+                        },
+                    ),
                 )
                 .item(
-                    PopupMenuItem::new("Проверить заново").on_click(move |_, _, cx| {
+                    PopupMenuItem::new("Recheck files").on_click(move |_, _, cx| {
                         let h = h2.clone();
                         let _ = w2.update(cx, |this, cx| this.recheck(h, cx));
                     }),
                 )
-                .item(
-                    PopupMenuItem::new("Открыть папку").on_click(move |_, _, cx| {
-                        let _ = w3.update(cx, |_, cx| cx.reveal_path(&dir));
-                    }),
-                )
+                .item(PopupMenuItem::new("Open folder").on_click(move |_, _, cx| {
+                    let _ = w3.update(cx, |_, cx| cx.reveal_path(&dir));
+                }))
                 .separator()
                 .item(
-                    PopupMenuItem::new("Убрать из списка…")
+                    PopupMenuItem::new("Remove from list…")
                         .danger()
                         .on_click(move |_, _, cx| {
                             let h = h3.clone();
@@ -1530,12 +1516,12 @@ impl AppView {
                         .justify_center()
                         .child(icon(glyph::UPLOAD, 28., f.text2)),
                 )
-                .child(subtitle("Пока нет раздач", f.text))
+                .child(subtitle("No torrents yet", f.text))
                 .child(
                     body(
-                        "Добавьте файл .torrent со страницы своей темы и папку с исходными файлами \
-                         (или перетащите .torrent в окно). Клиент сверит файлы по хэшам и встанет \
-                         на раздачу. Скачивать он ничего не умеет.",
+                        "Add the .torrent file from your forum topic and select the folder with the original files. \
+                         You can also drop the .torrent file here. BoltTorrent verifies the file hashes and starts seeding. \
+                         This window only seeds torrents.",
                         f.text2,
                     )
                     .max_w(px(520.))
@@ -1543,7 +1529,7 @@ impl AppView {
                 )
                 .child(
                     div().pt_2().child(
-                        button("add-empty", glyph::ADD, "Добавить раздачу")
+                        button("add-empty", glyph::ADD, "Add torrent")
                             .primary()
                             .on_click(cx.listener(|this, _, _, cx| this.open_add(cx))),
                     ),
@@ -1578,11 +1564,11 @@ impl AppView {
                     .when_some(notice, |this, text| {
                         let closed = text.clone();
                         this.child(
-                            info_bar(f, Severity::Info, "Порт для входящих изменён", text).child(
+                            info_bar(f, Severity::Info, "Incoming port changed", text).child(
                                 Button::new("notice-close")
                                     .ghost()
                                     .compact()
-                                    .accessibility_label("Закрыть")
+                                    .accessibility_label("Close")
                                     .child(icon(glyph::CLOSE, 12., f.text2))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.notice_closed = Some(closed.clone());
@@ -1605,7 +1591,7 @@ impl AppView {
     fn peers_view(f: &Fluent, t: &TorrentRow) -> Div {
         let mut list = v_flex().gap_2();
         if t.peers.is_empty() {
-            return list.child(body("Сейчас никто не подключён.", f.text2));
+            return list.child(body("No peers connected.", f.text2));
         }
         for p in t.peers.iter().take(8) {
             list = list.child(Self::peer_row(f, p));
@@ -1613,7 +1599,7 @@ impl AppView {
         let shown = t.peers.len().min(8);
         let rest = (t.peers_connected as usize).max(t.peers.len()) - shown;
         if rest > 0 {
-            list = list.child(caption(format!("и ещё {rest}"), f.text3));
+            list = list.child(caption(format!("and {rest} more"), f.text3));
         }
         list
     }
@@ -1629,7 +1615,7 @@ impl AppView {
             .child(
                 caption(
                     match p.progress {
-                        Some(v) if v >= 1.0 => "есть всё".to_owned(),
+                        Some(v) if v >= 1.0 => "Complete".to_owned(),
                         Some(v) => fmt::percent(v),
                         None => "—".to_owned(),
                     },
@@ -1657,36 +1643,34 @@ impl AppView {
         if t.trackers.is_empty() {
             return list.child(body(
                 if t.state == SeedState::Seeding {
-                    "В .torrent трекеры не указаны."
+                    "The .torrent file has no trackers."
                 } else {
-                    "Трекеры опрашиваются, только пока раздача запущена."
+                    "BoltTorrent contacts trackers only while the torrent is running."
                 },
                 f.text2,
             ));
         }
         for k in &t.trackers {
             let (dot, text, color) = match (&k.error, k.last_ok_secs, k.contacted) {
-                (Some(e), _, _) => (f.critical, format!("ошибка: {e}"), f.critical),
+                (Some(e), _, _) => (f.critical, format!("Error: {e}"), f.critical),
                 (None, Some(s), _) => (
                     f.success,
                     match k.next_announce_secs {
-                        Some(n) => format!(
-                            "ответил {} · следующий анонс {}",
-                            fmt::ago(s),
-                            fmt::until(n)
-                        ),
-                        None => format!("ответил {}", fmt::ago(s)),
+                        Some(n) => {
+                            format!("Replied {} · next announce {}", fmt::ago(s), fmt::until(n))
+                        }
+                        None => format!("Replied {}", fmt::ago(s)),
                     },
                     f.text2,
                 ),
-                (None, None, true) => (f.neutral, "ждём ответа…".to_owned(), f.text2),
-                (None, None, false) => (f.neutral, "ещё не опрашивался".to_owned(), f.text2),
+                (None, None, true) => (f.neutral, "Waiting for reply…".to_owned(), f.text2),
+                (None, None, false) => (f.neutral, "Not contacted yet".to_owned(), f.text2),
             };
             let swarm = match (k.seeders, k.leechers) {
                 (Some(s), Some(l)) => Some(format!(
                     "{s} {} · {l} {}",
-                    fmt::plural(s as u64, "сид", "сида", "сидов"),
-                    fmt::plural(l as u64, "личер", "личера", "личеров")
+                    fmt::plural(s as u64, "seeder", "seeders"),
+                    fmt::plural(l as u64, "leecher", "leechers")
                 )),
                 _ => None,
             };
@@ -1735,8 +1719,8 @@ impl AppView {
                         Button::new("pane-close")
                             .ghost()
                             .compact()
-                            .accessibility_label("Закрыть подробности")
-                            .tooltip("Закрыть (Esc)")
+                            .accessibility_label("Close details")
+                            .tooltip("Close (Esc)")
                             .child(icon(glyph::CLOSE, 12., f.text2))
                             .on_click(cx.listener(|this, _, _, cx| this.select(None, cx))),
                     ),
@@ -1753,20 +1737,20 @@ impl AppView {
             );
 
         if let Some(e) = t.error.clone() {
-            content = content.child(info_bar(f, Severity::Critical, "Раздача не запущена", e));
+            content = content.child(info_bar(f, Severity::Critical, "Seeding failed", e));
         } else if let Some(e) = tracker_error(t) {
             let (title, text) = if tracker_refuses(e) {
                 (
-                    "Трекер не принимает раздачу",
+                    "Tracker rejected the torrent",
                     format!(
-                        "{e}. Проверьте, что .torrent скачан со страницы темы уже после \
-                         публикации: в нём ваш личный ключ."
+                        "{e}. Download the .torrent file from the forum topic after publishing it \
+                         to get the file with your personal tracker key."
                     ),
                 )
             } else {
                 (
-                    "Трекер не отвечает",
-                    format!("{e}. Клиент повторит запрос сам; уже подключённым пирам отдача идёт."),
+                    "Tracker is not responding",
+                    format!("{e}. BoltTorrent will retry. Connected peers can still download."),
                 )
             };
             content = content.child(info_bar(f, Severity::Caution, title, text));
@@ -1778,7 +1762,7 @@ impl AppView {
                     .child(progress(f, fraction, f.accent))
                     .child(caption(
                         format!(
-                            "Проверено {} из {}. Файлы только читаются, ничего не меняется.",
+                            "Verified {} of {}. BoltTorrent reads the files without changing them.",
                             fmt::percent(fraction),
                             fmt::bytes(t.total_bytes)
                         ),
@@ -1795,8 +1779,11 @@ impl AppView {
                         .child(
                             h_flex()
                                 .justify_between()
-                                .child(body_strong("Отдача", f.text))
-                                .child(caption(format!("за {}", graph_span(hist.len())), f.text3)),
+                                .child(body_strong("Upload speed", f.text))
+                                .child(caption(
+                                    format!("over {}", graph_span(hist.len())),
+                                    f.text3,
+                                )),
                         )
                         .child(area_graph(bucket(&hist, 90), f.accent, 64.)),
                 ),
@@ -1809,54 +1796,50 @@ impl AppView {
             .map(|(s, l)| {
                 format!(
                     "{s} {} · {l} {}",
-                    fmt::plural(s as u64, "сид", "сида", "сидов"),
-                    fmt::plural(l as u64, "личер", "личера", "личеров")
+                    fmt::plural(s as u64, "seeder", "seeders"),
+                    fmt::plural(l as u64, "leecher", "leechers")
                 )
             })
-            .unwrap_or_else(|| "нет данных".to_owned());
+            .unwrap_or_else(|| "No data".to_owned());
         content = content
             .child(
                 v_flex()
                     .child(property(
                         f,
-                        "Отдано",
+                        "Uploaded",
                         div().child(match fmt::copies(t.uploaded_bytes, t.total_bytes) {
-                            _ if t.uploaded_bytes == 0 => "ещё ничего".to_owned(),
+                            _ if t.uploaded_bytes == 0 => "Nothing yet".to_owned(),
                             Some(c) => format!("{} · {c}", fmt::bytes(t.uploaded_bytes)),
                             None => fmt::bytes(t.uploaded_bytes),
                         }),
                     ))
+                    .child(property(f, "Size", div().child(fmt::bytes(t.total_bytes))))
                     .child(property(
                         f,
-                        "Размер",
-                        div().child(fmt::bytes(t.total_bytes)),
-                    ))
-                    .child(property(
-                        f,
-                        "Подключено",
+                        "Connected",
                         div().child(if t.state == SeedState::Seeding {
                             peers_text(t.peers_connected)
                         } else {
                             "—".to_owned()
                         }),
                     ))
-                    .child(property(f, "На трекере", div().child(swarm)))
+                    .child(property(f, "Tracker swarm", div().child(swarm)))
                     .child(property(
                         f,
-                        "Папка",
+                        "Folder",
                         div().child(breakable(&t.folder.display().to_string())),
                     ))
                     .child(property(
                         f,
-                        "Хэш",
+                        "Info hash",
                         div().text_color(f.text2).child(short_hash(&t.info_hash)),
                     )),
             )
             .when(t.state == SeedState::Seeding, |this| {
-                this.child(Self::section(f, "Кто качает"))
+                this.child(Self::section(f, "Downloading peers"))
                     .child(Self::peers_view(f, t))
             })
-            .child(Self::section(f, "Трекеры"))
+            .child(Self::section(f, "Trackers"))
             .child(Self::trackers_view(f, t))
             .child(
                 h_flex()
@@ -1867,27 +1850,23 @@ impl AppView {
                         button(
                             "pane-pause",
                             if paused { glyph::PLAY } else { glyph::PAUSE },
-                            if paused {
-                                "Возобновить"
-                            } else {
-                                "Остановить"
-                            },
+                            if paused { "Resume" } else { "Pause" },
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set_paused(h_pause.clone(), !paused, cx)
                         })),
                     )
                     .child(
-                        button("pane-recheck", glyph::REFRESH, "Проверить заново").on_click(
+                        button("pane-recheck", glyph::REFRESH, "Recheck files").on_click(
                             cx.listener(move |this, _, _, cx| this.recheck(h_check.clone(), cx)),
                         ),
                     )
                     .child(
-                        button("pane-folder", glyph::FOLDER, "Открыть папку")
+                        button("pane-folder", glyph::FOLDER, "Open folder")
                             .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&folder))),
                     )
                     .child(
-                        button("pane-remove", glyph::DELETE, "Убрать из списка")
+                        button("pane-remove", glyph::DELETE, "Remove from list")
                             .ghost()
                             .text_color(f.critical)
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -2037,7 +2016,7 @@ impl AppView {
         let verdict: Option<Div> = add.result.as_ref().map(|r| match r {
             Ok(a) => {
                 let trackers = if a.tracker_hosts.is_empty() {
-                    "в .torrent не указан".to_owned()
+                    "none listed in the .torrent file".to_owned()
                 } else {
                     a.tracker_hosts.join(", ")
                 };
@@ -2045,25 +2024,25 @@ impl AppView {
                     f,
                     Severity::Success,
                     format!(
-                        "Найдено {} из {} файлов, размеры совпадают ({})",
+                        "Found {} of {} files, all sizes match ({})",
                         a.files_found,
                         a.files_total,
                         fmt::bytes(a.total_bytes)
                     ),
                     format!(
-                        "«{}». Трекер: {}{}. Дальше клиент сверит файлы по хэшам и встанет на \
-                         раздачу. Файлы он не изменяет и ничего не скачивает.",
+                        "\"{}\". Tracker: {}{}. BoltTorrent verifies the file hashes and starts seeding. \
+                         Your files stay as they are.",
                         a.name,
                         trackers,
                         if a.private {
-                            " (приватная раздача)"
+                            " (private torrent)"
                         } else {
                             ""
                         }
                     ),
                 )
             }
-            Err(e) => info_bar(f, Severity::Critical, "Так добавить нельзя", e.clone()),
+            Err(e) => info_bar(f, Severity::Critical, "Could not add torrent", e.clone()),
         });
 
         let can_add = matches!(add.result, Some(Ok(_)));
@@ -2073,26 +2052,26 @@ impl AppView {
             .gap_4()
             .child(Self::path_field(
                 f,
-                "Файл .torrent",
-                Some("Скачайте его со страницы своей темы после публикации. Можно перетащить в окно."),
+                ".torrent file",
+                Some("Download it from the forum topic after publishing it, then drop it into this window or choose the file."),
                 add.torrent.as_ref(),
-                "не выбран",
-                button("pick-torrent", glyph::DOCUMENT, "Выбрать…")
+                "None selected",
+                button("pick-torrent", glyph::DOCUMENT, "Choose…")
                     .on_click(cx.listener(|this, _, _, cx| this.pick(false, cx))),
             ))
             .child(Self::path_field(
                 f,
-                "Папка с исходными файлами",
-                Some("Подойдёт и папка самого релиза, и папка, в которой она лежит."),
+                "Folder with original files",
+                Some("Choose the release folder or its parent."),
                 add.folder.as_ref(),
-                "не выбрана",
-                button("pick-folder", glyph::FOLDER, "Выбрать…")
+                "None selected",
+                button("pick-folder", glyph::FOLDER, "Choose…")
                     .on_click(cx.listener(|this, _, _, cx| this.pick(true, cx))),
             ))
             .children(verdict)
             .when(add.result.is_none(), |this| {
                 this.child(caption(
-                    "Клиент только раздаёт: ничего не скачивает и файлы не меняет.",
+                    "This torrent will only seed. Your files stay as they are.",
                     f.text2,
                 ))
             });
@@ -2100,18 +2079,18 @@ impl AppView {
         let buttons = vec![
             Button::new("add-confirm")
                 .primary()
-                .label("Добавить и раздавать")
+                .label("Add and seed")
                 .disabled(!can_add)
                 .loading(busy)
                 .on_click(cx.listener(|this, _, _, cx| this.confirm_add(cx))),
             Button::new("add-cancel")
-                .label("Отмена")
+                .label("Cancel")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.add = None;
                     cx.notify();
                 })),
         ];
-        Some(self.dialog("add-dialog", f, 560., "Добавить раздачу", content, buttons))
+        Some(self.dialog("add-dialog", f, 560., "Add torrent", content, buttons))
     }
 
     fn remove_dialog(&self, f: &Fluent, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -2127,24 +2106,23 @@ impl AppView {
             .gap_2()
             .child(body_strong(format!("«{name}»"), f.text))
             .child(body(
-                "Раздача пропадёт из списка, и клиент перестанет её раздавать. Файлы на диске не \
-                 удаляются и не меняются.",
+                "BoltTorrent will remove the torrent from the list and stop seeding it. Your files stay as they are.",
                 f.text2,
             ));
         let buttons = vec![
             Button::new("rm-confirm")
                 .danger()
-                .label("Убрать из списка")
+                .label("Remove from list")
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.confirm_remove = None;
                     if this.selected.as_ref() == Some(&hash) {
                         this.selected = None;
                     }
                     let fut = this.engine.remove(&hash, false);
-                    this.run_action("Раздача убрана из списка".into(), fut, cx);
+                    this.run_action("Torrent removed from the list".into(), fut, cx);
                 })),
             Button::new("rm-cancel")
-                .label("Отмена")
+                .label("Cancel")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.confirm_remove = None;
                     cx.notify();
@@ -2154,7 +2132,7 @@ impl AppView {
             "remove-dialog",
             f,
             448.,
-            "Убрать раздачу из списка?",
+            "Remove torrent from the list?",
             content,
             buttons,
         ))
@@ -2267,7 +2245,7 @@ impl Render for AppView {
 /// Registers the two themes of `theme.json` and picks one.
 fn install_theme(pref: ThemePref, themes: &str, cx: &mut App) {
     if let Err(e) = ThemeRegistry::global_mut(cx).load_themes_from_str(themes) {
-        eprintln!("тема оформления не загрузилась, остаётся стандартная: {e:#}");
+        eprintln!("Could not load the theme. Using the default theme: {e:#}");
         return;
     }
     let (light, dark) = {
@@ -2397,7 +2375,7 @@ pub fn run(
                 }
             })
         })
-        .expect("не удалось открыть окно");
+        .expect("Could not open the window");
     });
 }
 
@@ -2498,7 +2476,7 @@ mod tests {
         assert!(!super::tracker_refuses(
             "error sending request: operation timed out"
         ));
-        // «Инди-игра 1.4» of the demo: its only tracker refuses it.
+        // The fourth demo torrent has one tracker, which rejects it.
         let mut t = crate::demo::snapshot("up").torrents.remove(3);
         assert!(super::tracker_error(&t).is_some_and(|e| e.contains("not registered")));
         t.trackers[0].error = None;
@@ -2509,8 +2487,8 @@ mod tests {
 
     #[test]
     fn graph_spans_say_what_they_cover() {
-        assert_eq!(super::graph_span(5), "5 с");
-        assert_eq!(super::graph_span(600), "10 мин");
+        assert_eq!(super::graph_span(5), "5 s");
+        assert_eq!(super::graph_span(600), "10 min");
     }
 
     #[test]

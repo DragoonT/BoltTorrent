@@ -1,4 +1,4 @@
-//! BoltTorrent 2: the «Эфир / Приёмная» window. A Tauri 2 shell around bolttorrent-core; the page is
+//! BoltTorrent 2: the Air and Intake window. A Tauri 2 shell around bolttorrent-core; the page is
 //! the React app in `ui/` (built into `ui/dist` and embedded in the exe).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -22,13 +22,13 @@ use tauri::{Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, window
 use crate::state::AppState;
 
 const HELP: &str =
-    "bolttorrent: Эфир (раздача своих файлов) и Приёмная (загрузки), всё только через один адаптер
+    "bolttorrent: seed your own files in Air and download in Intake, all through one adapter
 
-  bolttorrent.exe [файл.torrent | magnet-ссылка]...
-  --config <файл>   свой config.toml (по умолчанию %APPDATA%\\bolttorrent\\config.toml)
-  --offscreen       открыть окно за пределами экрана, без фокуса и кнопки на панели задач
-                    (для автоматических проверок)
-  --help            эта справка
+  bolttorrent.exe [file.torrent | magnet-link]...
+  --config <file>   use a custom config.toml (default: %APPDATA%\\bolttorrent\\config.toml)
+  --offscreen       open the window off-screen without focus or a taskbar button
+                    (for automated checks)
+  --help            show this help
 ";
 
 #[derive(Default)]
@@ -46,11 +46,13 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "--config" => {
-                out.config = Some(PathBuf::from(it.next().ok_or("после --config нужен файл")?))
+                out.config = Some(PathBuf::from(
+                    it.next().ok_or("--config requires a file path")?,
+                ))
             }
             "--offscreen" => out.offscreen = true,
             "--help" | "-h" | "/?" => out.help = true,
-            s if s.starts_with("--") => return Err(format!("неизвестный ключ {s}")),
+            s if s.starts_with("--") => return Err(format!("Unknown option: {s}")),
             _ => out.items.push(a),
         }
     }
@@ -219,7 +221,7 @@ pub async fn sync_api(state: Arc<AppState>) -> anyhow::Result<()> {
             .unwrap_or_else(server::token);
         let task = server::start_api(state.clone(), port, token).await?;
         *state.api_task.lock() = Some(task);
-        tracing::info!("локальный API: http://127.0.0.1:{port}/");
+        tracing::info!("Local API: http://127.0.0.1:{port}/");
     }
     Ok(())
 }
@@ -236,14 +238,14 @@ fn start(
     // the first BoltTorrent window takes the same lock: never two engines on one list
     if !sys::single_instance(&cfg.data_dir().to_string_lossy()) {
         anyhow::bail!(
-            "BoltTorrent уже запущен с этими настройками (папка данных: {}). Закройте другое окно BoltTorrent.",
+            "BoltTorrent is already running with these settings (data folder: {}). Close the other BoltTorrent window.",
             cfg.data_dir().display()
         );
     }
     // the log captures everything from here on, at the level the window last chose
     let logging = logs::Logging::install(&state::saved_log_level(&cfg.data_dir()));
     tracing::info!(
-        "BoltTorrent {}, данные в {}",
+        "BoltTorrent {}, data folder: {}",
         env!("CARGO_PKG_VERSION"),
         cfg.data_dir().display()
     );
@@ -265,7 +267,7 @@ fn start(
     *state.streams.lock() = Some(server::Streams { port, token });
     handle.spawn(watch::run(state.clone()));
     if let Err(e) = handle.block_on(sync_api(state.clone())) {
-        tracing::warn!("локальный API не запущен: {e:#}");
+        tracing::warn!("Could not start local API: {e:#}");
     }
     let (app_handle, st) = (app.handle().clone(), state.clone());
     handle.spawn(async move {

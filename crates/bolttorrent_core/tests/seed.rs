@@ -248,7 +248,7 @@ async fn damaged_files_are_never_announced_or_repaired() {
     .await;
     let row = engine.snapshot().torrents[0].clone();
     let msg = row.error.clone().expect("error text");
-    assert!(msg.contains("не совпадают"), "{msg}");
+    assert!(msg.contains("The files do not match the torrent"), "{msg}");
 
     // Nothing was announced, and nothing on disk changed.
     tokio::time::sleep(Duration::from_secs(3)).await;
@@ -281,7 +281,7 @@ async fn missing_files_are_rejected_before_adding() {
         .expect_err("must be refused");
     let msg = format!("{err:#}");
     assert!(
-        msg.contains("нет файлов") && msg.contains("notes.txt"),
+        msg.contains("missing files") && msg.contains("notes.txt"),
         "{msg}"
     );
     assert!(engine.snapshot().torrents.is_empty());
@@ -748,7 +748,7 @@ async fn mixed_session_uses_read_only_air_and_downloads_cached_magnet() {
 }
 
 /// A cross-seed of the same release from another tracker (another hash, the same file names)
-/// must not be downloaded over the files the Эфир seeds, nor delete them.
+/// must not be downloaded over the files Air seeds, nor delete them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_download_never_targets_files_seeded_in_air() {
     init_logs();
@@ -789,7 +789,10 @@ async fn a_download_never_targets_files_seeded_in_air() {
         .add_request(intake(Source::File(twin_torrent.clone()), air_dir.clone()))
         .await
         .unwrap_err();
-    assert!(format!("{err:#}").contains("Эфире"), "{err:#}");
+    assert!(
+        format!("{err:#}").contains("being seeded in Air"),
+        "{err:#}"
+    );
     // the same path spelled with other letter case and slashes is still the same file
     let shouted = PathBuf::from(air_dir.to_string_lossy().to_uppercase().replace('\\', "/"));
     use std::os::windows::process::CommandExt;
@@ -809,7 +812,10 @@ async fn a_download_never_targets_files_seeded_in_air() {
         .add_request(intake(Source::File(twin_torrent.clone()), aliased))
         .await
         .unwrap_err();
-    assert!(format!("{error:#}").contains("Эфире"), "{error:#}");
+    assert!(
+        format!("{error:#}").contains("being seeded in Air"),
+        "{error:#}"
+    );
 
     assert!(
         engine
@@ -861,8 +867,11 @@ async fn air_never_takes_a_file_targeted_by_intake() {
         .unwrap();
     let error = engine.add(&air_file, tmp.path()).await.unwrap_err();
     let text = format!("{error:#}");
-    assert!(text.contains("«payload-1.bin» в Приёмной"), "{text}");
-    assert!(text.contains("уберите её из списка без файлов"), "{text}");
+    assert!(text.contains("\"payload-1.bin\" in Intake"), "{text}");
+    assert!(
+        text.contains("Remove it from the list first and keep its files"),
+        "{text}"
+    );
     engine.remove(&hash, false).await.unwrap();
     engine.add(&air_file, tmp.path()).await.unwrap();
     assert!(tor.source_file.is_file());
