@@ -229,7 +229,7 @@ export interface AppSettings {
   interface: string;
   config_path: string;
   data_dir: string;
-  /** Add every .torrent that appears in this folder to the Приёмная. */
+  /** Add every .torrent that appears in this folder to Intake. */
   watch_enabled: boolean;
   watch_dir: string;
   /** The local HTTP API on 127.0.0.1, like rqbit's. */

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { DayTotal } from "../api/types";
-import { bytes, day } from "../format";
+import { bytes, day, weekdayShort } from "../format";
+import { L } from "../i18n";
 
 const WEEKS = 16;
 
@@ -35,7 +36,7 @@ export function Heatmap({ days, field }: { days: DayTotal[]; field: "up" | "down
   return (
     <div className="heat-w">
       <div className="heat-m" aria-hidden="true">
-        {["пн", "", "ср", "", "пт", "", ""].map((d, i) => (
+        {[weekdayShort(1), "", weekdayShort(3), "", weekdayShort(5), "", ""].map((d, i) => (
           <span key={i}>{d}</span>
         ))}
       </div>
@@ -43,7 +44,10 @@ export function Heatmap({ days, field }: { days: DayTotal[]; field: "up" | "down
         className="heat"
         role="group"
         tabIndex={0}
-        aria-label={`За 16 недель ${field === "up" ? "отдано" : "получено"} ${bytes(total)}. Стрелки — по дням`}
+        aria-label={L(
+          `${bytes(total)} ${field === "up" ? "sent" : "received"} in 16 weeks. Arrow keys move by day`,
+          `За 16 недель ${field === "up" ? "отдано" : "получено"} ${bytes(total)}. Стрелки — по дням`,
+        )}
         onMouseLeave={() => setTip(null)}
         onBlur={() => {
           setActive(null);
@@ -85,11 +89,11 @@ export function Heatmap({ days, field }: { days: DayTotal[]; field: "up" | "down
       </div>
       <div className="heat-f">
         <span>
-          всего <b>{bytes(total)}</b>
+          {L("total", "всего")} <b>{bytes(total)}</b>
         </span>
         {best?.v ? (
           <span>
-            лучший день — {day(best.date)}, {bytes(best.v)}
+            {L("best day", "лучший день")} — {day(best.date)}, {bytes(best.v)}
           </span>
         ) : null}
       </div>

@@ -12,6 +12,7 @@ import { StatusBar } from "./components/StatusBar";
 import { Side } from "./components/Side";
 import { TitleBar } from "./components/TitleBar";
 import { duration } from "./format";
+import { L } from "./i18n";
 import { act, getApi, useStore } from "./store";
 
 function useDark(pref: ThemePref | undefined): boolean {
@@ -98,10 +99,13 @@ function useIncoming() {
       const st = useStore.getState();
       const sources = items.map(sourceOf).filter((s): s is Source => !!s);
       if (sources.length === 0) {
-        if (items.length) st.toast("Перетащите .torrent-файл или magnet-ссылку", "info");
+        if (items.length) st.toast(L("Drop a .torrent file or a magnet link", "Перетащите .torrent-файл или magnet-ссылку"), "info");
         return;
       }
-      if (sources.length > 1 || st.gate) st.toast(`Добавим по очереди: ${sources.length} — после текущего окна`, "info");
+      if (sources.length > 1 || st.gate) st.toast(
+          L(`Adding ${sources.length} one by one, after the current window`, `Добавим по очереди: ${sources.length} — после текущего окна`),
+          "info",
+        );
       st.receive(sources);
     };
     const offDrop = api.onDrop(take);
@@ -112,13 +116,19 @@ function useIncoming() {
       if (seconds === 0) {
         if (countdown != null) st.dismiss(countdown);
         countdown = null;
-        st.toast("Отсчёт отменён: началась новая загрузка. Подождём и её.", "info");
+        st.toast(
+          L("Countdown cancelled: a new download started. BoltTorrent waits for it too.", "Отсчёт отменён: началась новая загрузка. Подождём и её."),
+          "info",
+        );
         return;
       }
       countdown = st.toast(
-        `Всё скачано. Через ${duration(seconds)} компьютер ${action === "sleep" ? "уснёт" : "выключится"}.`,
+        L(
+          `All downloaded. The computer ${action === "sleep" ? "goes to sleep" : "shuts down"} in ${duration(seconds)}.`,
+          `Всё скачано. Через ${duration(seconds)} компьютер ${action === "sleep" ? "уснёт" : "выключится"}.`,
+        ),
         "info",
-        { ttl: seconds, action: { label: "Отменить", run: () => act("Не удалось отменить", () => api.cancelAfterDone()) } },
+        { ttl: seconds, action: { label: L("Cancel", "Отменить"), run: () => act(L("Couldn't cancel", "Не удалось отменить"), () => api.cancelAfterDone()) } },
       );
     });
     return () => {
@@ -154,7 +164,7 @@ function useDemoHash() {
       if (open === "settings") s.openSettings(true);
       if (open === "logs") s.openLogs(true);
       if (open === "create") s.openCreate(true);
-      if (open === "player" && t) s.play({ hash: t.info_hash, index: 0, name: "01 — часть 1.mkv" });
+      if (open === "player" && t) s.play({ hash: t.info_hash, index: 0, name: L("01 — part 1.mkv", "01 — часть 1.mkv") });
       if (open === "addpeers" && t) s.askAddPeers(t.info_hash);
       s.setView(p.get("view") === "table" ? "table" : "rows");
       const bulk = Number(p.get("bulk") ?? 0);
@@ -212,7 +222,7 @@ export function App() {
           <StatusBar />
         </>
       ) : (
-        <div className="boot">Запуск…</div>
+        <div className="boot">{L("Starting…", "Запуск…")}</div>
       )}
       <Gate />
       <Settings />

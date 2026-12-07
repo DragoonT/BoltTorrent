@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { L } from "./i18n";
 import type { Api } from "./api/api";
 import type {
   AppSettings,
@@ -194,7 +195,7 @@ export const useStore = create<State>((set, get) => ({
     const t: Toast = { id, text, tone, ttl: opts.ttl ?? (tone === "error" ? 0 : 4), action: opts.action };
     set((s) => {
       const all = [...s.toasts, t];
-      // keep four; drop the oldest plain ones first, so a countdown with «Отменить» stays
+      // keep four; drop the oldest plain ones first, so a countdown with its Cancel stays
       while (all.length > 4) {
         const i = all.findIndex((x) => !x.action);
         all.splice(i < 0 ? 0 : i, 1);
@@ -237,7 +238,7 @@ export async function connect() {
   const [snap, history, app] = await Promise.all([api.snapshot(), api.history(), api.appSettings()]);
   st({ snap, history, app });
   refreshEvents(snap.events_rev);
-  api.daily().then((daily) => st({ daily }), report("история по дням"));
+  api.daily().then((daily) => st({ daily }), report(L("Daily history", "история по дням")));
 
   api.onSnapshot((s) => {
     const prev = useStore.getState();
@@ -267,9 +268,9 @@ export async function act<T>(what: string, f: () => Promise<T>): Promise<T | und
   try {
     return await f();
   } catch (e) {
-    // "Не удалось …: <причина>." and, where the cause is known, what to do about it
+    // "Couldn't …: <cause>." and, where the cause is known, what to do about it
     const why = errorText(e).replace(/\.$/, "");
-    const hint = /адаптер/i.test(why) ? " Дождитесь адаптера и повторите." : "";
+    const hint = /adapter|адаптер/i.test(why) ? L(" Wait for the adapter and try again.", " Дождитесь адаптера и повторите.") : "";
     useStore.getState().toast(`${what}: ${why}.${hint}`, "error");
     return undefined;
   }

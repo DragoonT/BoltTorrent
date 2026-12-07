@@ -81,8 +81,8 @@ function trackersFor(priv: boolean, n: number, broken = false): Tracker[] {
         next_announce_secs: 900 - Math.floor(rand() * 600),
         error:
           host === "retracker.local"
-            ? "не найден адрес retracker.local (это нормально вне сети провайдера)"
-            : "трекер не ответил за 20 с",
+            ? "retracker.local: no such host (normal outside the ISP's network)"
+            : "tracker timed out after 20 s",
         contacted: true,
       };
     return {
@@ -131,7 +131,7 @@ function filesFor(name: string, total: number, content: ContentHint): MockFile[]
     left -= len;
     const dir =
       content === "image" ? String(2019 + (i % 5)) : content === "audio" ? "CD" + (1 + (i % 2)) : "";
-    const file = `${String(i + 1).padStart(2, "0")} — часть ${i + 1}.${ext}`;
+    const file = `${String(i + 1).padStart(2, "0")} — part ${i + 1}.${ext}`;
     files.push({ path: dir ? [name, dir, file] : [name, file], length: Math.max(len, 1) });
   }
   files.push({ path: [name, "readme.txt"], length: 2400 });
@@ -167,32 +167,32 @@ interface Seed {
   finishedAgo?: number;
 }
 
-const DL = "D:\\Загрузки";
+const DL = "D:\\Downloads";
 const seeds: Seed[] = [
-  { name: "Blender Open Movies 4K", kind: "air", size: 64.0 * GB, content: "video", amount: 3.6, up: 1.9 * MB, peers: 5, folder: "E:\\Видео\\Blender Open Movies 4K", agoDays: 210 },
-  { name: "Лекции MIT 18.01 по матанализу, 2024", kind: "air", size: 23.4 * GB, content: "video", priv: true, amount: 1.4, up: 0.9 * MB, peers: 3, folder: "E:\\Учёба\\Матанализ 2024", agoDays: 95 },
-  { name: "Фотоархив 2019–2023 (RAW)", kind: "air", size: 182 * GB, content: "image", priv: true, amount: 0.38, up: 0.6 * MB, peers: 2, folder: "F:\\Фото\\Архив", agoDays: 40 },
+  { name: "Blender Open Movies 4K", kind: "air", size: 64.0 * GB, content: "video", amount: 3.6, up: 1.9 * MB, peers: 5, folder: "E:\\Video\\Blender Open Movies 4K", agoDays: 210 },
+  { name: "MIT 18.01 Calculus lectures, 2024", kind: "air", size: 23.4 * GB, content: "video", priv: true, amount: 1.4, up: 0.9 * MB, peers: 3, folder: "E:\\Study\\Calculus 2024", agoDays: 95 },
+  { name: "Photo archive 2019–2023 (RAW)", kind: "air", size: 182 * GB, content: "image", priv: true, amount: 0.38, up: 0.6 * MB, peers: 2, folder: "F:\\Photos\\Archive", agoDays: 40 },
   { name: "Ubuntu 24.04.1 Desktop amd64", kind: "air", size: 5.8 * GB, content: "disk", amount: 12.2, up: 0.31 * MB, peers: 4, folder: "E:\\ISO", agoDays: 300 },
-  { name: "Моби Дик — аудиокнига (LibriVox)", kind: "air", size: 1.1 * GB, content: "audio", priv: true, amount: 0.6, up: 0, peers: 0, folder: "E:\\Книги\\Аудио", agoDays: 12 },
+  { name: "Moby-Dick, audiobook (LibriVox)", kind: "air", size: 1.1 * GB, content: "audio", priv: true, amount: 0.6, up: 0, peers: 0, folder: "E:\\Books\\Audio", agoDays: 12 },
   { name: "Debian 12.8 DVD 1–3", kind: "air", size: 11.9 * GB, content: "disk", amount: 1.02, up: 0.12 * MB, peers: 1, folder: "E:\\ISO\\Debian", agoDays: 3 },
-  { name: "Записи концертов, 2025", kind: "air", size: 7.6 * GB, content: "audio", priv: true, amount: 0, state: "checking", folder: "E:\\Музыка\\Концерты", agoDays: 0 },
-  { name: "Условно-бесплатные игры", kind: "air", size: 2.4 * GB, content: "archive", amount: 0.2, state: "error", error: "3 файла не найдены в папке E:\\Игры\\DOS: KEEN4.EXE, KEEN4.CK4, …", folder: "E:\\Игры\\DOS", agoDays: 60 },
+  { name: "Live recordings, 2025", kind: "air", size: 7.6 * GB, content: "audio", priv: true, amount: 0, state: "checking", folder: "E:\\Music\\Live", agoDays: 0 },
+  { name: "Shareware games", kind: "air", size: 2.4 * GB, content: "archive", amount: 0.2, state: "error", error: "3 files are missing in E:\\Games\\DOS: KEEN4.EXE, KEEN4.CK4, …", folder: "E:\\Games\\DOS", agoDays: 60 },
 
   { name: "Arch Linux 2026.12.01", kind: "intake", size: 1.3 * GB, content: "disk", amount: 0.64, down: 4.8 * MB, up: 0.2 * MB, queue: 0, peers: 22, folder: DL, agoDays: 0, ratio: 2 },
-  { name: "OpenStreetMap — выгрузка по России", kind: "intake", size: 3.9 * GB, content: "archive", amount: 0.22, down: 2.1 * MB, up: 0.05 * MB, queue: 1, peers: 9, folder: DL, agoDays: 0, ratio: 2 },
-  { name: "Kdenlive — уроки монтажа", kind: "intake", size: 6.2 * GB, content: "video", amount: 0.07, down: 1.2 * MB, queue: 2, peers: 6, folder: DL, agoDays: 0, ratio: 2 },
+  { name: "OpenStreetMap — Europe extract", kind: "intake", size: 3.9 * GB, content: "archive", amount: 0.22, down: 2.1 * MB, up: 0.05 * MB, queue: 1, peers: 9, folder: DL, agoDays: 0, ratio: 2 },
+  { name: "Kdenlive — editing lessons", kind: "intake", size: 6.2 * GB, content: "video", amount: 0.07, down: 1.2 * MB, queue: 2, peers: 6, folder: DL, agoDays: 0, ratio: 2 },
   { name: "Fedora Workstation 43 Live", kind: "intake", size: 2.4 * GB, content: "disk", amount: 0, state: "queued", queue: 3, pause: "queue", folder: DL, agoDays: 0, ratio: 2 },
-  { name: "Freesound — звуки природы", kind: "intake", size: 0.9 * GB, content: "audio", amount: 0.41, state: "paused", queue: 4, pause: "manual", folder: DL, agoDays: 1, ratio: 2 },
+  { name: "Freesound — nature sounds", kind: "intake", size: 0.9 * GB, content: "audio", amount: 0.41, state: "paused", queue: 4, pause: "manual", folder: DL, agoDays: 1, ratio: 2 },
   { name: "Sintel 4K", kind: "intake", size: 4.4 * GB, content: "video", amount: 1, up: 0.7 * MB, state: "seeding", folder: DL, agoDays: 2, ratio: 2, finishedAgo: 3600 * 20, peers: 3 },
   { name: "Big Buck Bunny 60fps", kind: "intake", size: 0.85 * GB, content: "video", amount: 1, state: "done", pause: "ratio", folder: DL, agoDays: 4, ratio: 2, finishedAgo: 3600 * 70 },
-  { name: "Godot 4.5 — демо-проекты", kind: "intake", size: 1.7 * GB, content: "app", amount: 1, up: 0.25 * MB, state: "seeding", folder: DL, agoDays: 0, ratio: 2, finishedAgo: 300, peers: 2 },
+  { name: "Godot 4.5 — demo projects", kind: "intake", size: 1.7 * GB, content: "app", amount: 1, up: 0.25 * MB, state: "seeding", folder: DL, agoDays: 0, ratio: 2, finishedAgo: 300, peers: 2 },
 ];
 
 function makeTorrent(s: Seed, now: number): MockTorrent {
   const files = filesFor(s.name, s.size, s.content);
   const total = files.reduce((a, f) => a + f.length, 0);
   const intake = s.kind === "intake";
-  const progress = intake ? Math.floor(total * s.amount) : total;
+  const progress = intake && s.amount < 1 ? Math.floor(total * s.amount) : total;
   const uploaded = intake
     ? s.state === "done"
       ? total * 2
@@ -284,7 +284,7 @@ class MockEngine implements Api {
     config_path: "C:\\Users\\you\\AppData\\Roaming\\bolttorrent\\config.toml",
     data_dir: "C:\\Users\\you\\AppData\\Roaming\\bolttorrent",
     watch_enabled: false,
-    watch_dir: "D:\\Торренты\\Новые",
+    watch_dir: "D:\\Torrents\\New",
     api_enabled: false,
     api_port: 3030,
     log_level: "info",
@@ -304,11 +304,11 @@ class MockEngine implements Api {
     this.link = { state: "up", adapter: "TorrentVPN", address: "10.8.0.6", listen_port: 51413 };
     if (this.scenario !== "empty") this.torrents = seeds.map((s) => makeTorrent(s, now));
     if (this.scenario === "lost") {
-      this.link = { state: "waiting", reason: "адаптер TorrentVPN не найден" };
+      this.link = { state: "waiting", reason: "TorrentVPN adapter not found" };
       this.lostSince = now - 95;
     }
     if (this.scenario === "starting")
-      this.link = { state: "starting", reason: "проверка адаптера…" };
+      this.link = { state: "starting", reason: "Checking the adapter…" };
 
     // 30 minutes of history, with the adapter gone for 40 seconds 14 minutes ago
     // the made-up past ends where the live numbers start, so the graph has no jump at "now"
@@ -364,16 +364,16 @@ class MockEngine implements Api {
           name: t?.name ?? null,
           text,
         });
-      ev(1650, "first_copy", "отдана первая полная копия", tName("Debian"));
-      ev(840, "adapter_lost", "адаптер TorrentVPN пропал — обмен остановлен");
-      ev(800, "adapter_back", "адаптер TorrentVPN вернулся, адрес 10.8.0.6");
-      ev(799, "port_fallback", "порт 51413 занят, взят 50122 до перезапуска");
-      ev(420, "tracker_error", "bt.t-example.org не ответил за 20 с", tName("Лекции"));
-      ev(300, "download_done", "скачано, раздаётся до 2,0×", tName("Godot"));
-      ev(120, "ratio_reached", "раздано 2,0× — остановлено", tName("Big Buck"));
-      ev(40, "check_done", "проверка файлов началась", tName("Записи концертов"));
+      ev(1650, "first_copy", "Uploaded one full copy", tName("Debian"));
+      ev(840, "adapter_lost", "TorrentVPN adapter disappeared, all traffic stopped");
+      ev(800, "adapter_back", "Adapter available again");
+      ev(799, "port_fallback", "Port 51413 is reserved by Windows or in use; using 50122 until the next restart");
+      ev(420, "tracker_error", "bt.t-example.org · tracker timed out after 20 s", tName("MIT"));
+      ev(300, "download_done", "Download complete", tName("Godot"));
+      ev(120, "ratio_reached", "Ratio limit reached", tName("Big Buck"));
+      ev(40, "check_done", "File check started", tName("Live recordings"));
       if (this.scenario === "lost")
-        ev(95, "adapter_lost", "адаптер TorrentVPN пропал — обмен остановлен");
+        ev(95, "adapter_lost", "TorrentVPN adapter disappeared, all traffic stopped");
       this.log.sort((a, b) => b.at_unix - a.at_unix);
     }
 
@@ -394,14 +394,14 @@ class MockEngine implements Api {
 
     const t0 = Date.now() - 60_000;
     [
-      ["INFO", "bolttorrent_app", "BoltTorrent 2.0.0, данные в C:\\Users\\you\\AppData\\Roaming\\bolttorrent"],
-      ["INFO", "bolttorrent_core::engine", "адаптер TorrentVPN найден: 10.8.0.6"],
-      ["INFO", "librqbit::session", "слушаем 10.8.0.6:51413 (TCP)"],
-      ["WARN", "bolttorrent_core::engine", "порт 51413 занят, взят 50122 до перезапуска"],
-      ["INFO", "librqbit::torrent_state", "Blender Open Movies 4K: проверка по fastresume, 0 кусков к перепроверке"],
-      ["INFO", "tracker_comms", "tracker.opentrackr.org: 53 раздают, 2 качают, следующий анонс через 30 мин"],
-      ["WARN", "tracker_comms", "bt.t-example.org: трекер не ответил за 20 с"],
-      ["ERROR", "bolttorrent_core::engine", "Условно-бесплатные игры: 3 файла не найдены в папке E:\\Игры\\DOS"],
+      ["INFO", "bolttorrent_app", "BoltTorrent 2.0.0, data in C:\\Users\\you\\AppData\\Roaming\\bolttorrent"],
+      ["INFO", "bolttorrent_core::engine", "TorrentVPN adapter found: 10.8.0.6"],
+      ["INFO", "librqbit::session", "listening on 10.8.0.6:51413 (TCP)"],
+      ["WARN", "bolttorrent_core::engine", "Port 51413 is reserved by Windows or in use; using 50122 until the next restart"],
+      ["INFO", "librqbit::torrent_state", "Blender Open Movies 4K: fastresume check, 0 pieces to recheck"],
+      ["INFO", "tracker_comms", "tracker.opentrackr.org: 53 seeders, 2 leechers, next announce in 30 min"],
+      ["WARN", "tracker_comms", "bt.t-example.org: tracker timed out after 20 s"],
+      ["ERROR", "bolttorrent_core::engine", "Shareware games: 3 files are missing in E:\\Games\\DOS"],
     ].forEach(([level, target, text], i) =>
       this.logLines.push({ at_ms: t0 + i * 3500, level: level as LogLine["level"], target, text }),
     );
@@ -457,7 +457,7 @@ class MockEngine implements Api {
           t.state = "seeding";
           t.check_fraction = null;
           t.upBase = 0.4 * MB;
-          this.event("check_done", "файлы совпали, раздача началась", t);
+          this.event("check_done", "File check complete", t);
         }
       }
       t.uploaded_bytes += t.up_bps;
@@ -475,7 +475,7 @@ class MockEngine implements Api {
           t.down_bps = 0;
           t.eta_secs = null;
           t.upBase = 0.3 * MB;
-          this.event("download_done", "скачано, раздаётся до 2,0×", t);
+          this.event("download_done", "Download complete", t);
         }
       } else t.eta_secs = null;
       if (
@@ -487,11 +487,11 @@ class MockEngine implements Api {
       ) {
         t.state = "done";
         t.pause_reason = "ratio";
-        this.event("ratio_reached", "раздано " + t.ratio_limit.toFixed(1).replace(".", ",") + "× — остановлено", t);
+        this.event("ratio_reached", "Ratio limit reached", t);
       }
       if (t.kind === "air" && !t.first_copy_unix && t.uploaded_bytes >= t.total_bytes) {
         t.first_copy_unix = this.now;
-        this.event("first_copy", "отдана первая полная копия", t);
+        this.event("first_copy", "Uploaded one full copy", t);
       }
       t.peers = running ? peersFor(t.peers_connected, t.up_bps) : [];
       for (const tr of t.trackers)
@@ -547,7 +547,7 @@ class MockEngine implements Api {
       down_bps: this.torrents.reduce((a, t) => a + t.down_bps, 0),
       notice:
         this.link.state === "up" && this.scenario !== "empty"
-          ? "порт 51413 занят, взят 50122 до перезапуска"
+          ? "Port 51413 is reserved by Windows or in use; using 50122 until the next restart"
           : null,
       settings: { ...this.settings },
       sample: {
@@ -567,7 +567,7 @@ class MockEngine implements Api {
 
   private find(h: string): MockTorrent {
     const t = this.torrents.find((t) => t.info_hash === h);
-    if (!t) throw new Error("нет такой раздачи");
+    if (!t) throw new Error("No such torrent");
     return t;
   }
 
@@ -638,13 +638,13 @@ class MockEngine implements Api {
   async preview(source: Source, airFolder: string | null): Promise<Preview> {
     const magnet = "magnet" in source || "url" in source;
     await sleep(magnet ? 1400 : 250);
-    if (magnet && !this.up()) throw new Error("адаптер TorrentVPN недоступен — ссылку сейчас не открыть");
+    if (magnet && !this.up()) throw new Error("TorrentVPN adapter is unavailable, so the link can't be opened now");
     const key = "magnet" in source ? source.magnet : "url" in source ? source.url : source.file;
     let t = this.previews.get(key);
     if (!t) {
       const base = magnet
-        ? "Wikipedia — дамп статей, декабрь 2026"
-        : (key.split(/[\\/]/).pop() ?? "раздача").replace(/\.torrent$/i, "");
+        ? "Wikipedia — article dump, December 2026"
+        : (key.split(/[\\/]/).pop() ?? "torrent").replace(/\.torrent$/i, "");
       const content: ContentHint = /iso|linux|ubuntu|fedora|debian/i.test(base)
         ? "disk"
         : /flac|mp3|музык|audio/i.test(base)
@@ -690,7 +690,7 @@ class MockEngine implements Api {
     const key =
       "magnet" in req.source ? req.source.magnet : "url" in req.source ? req.source.url : req.source.file;
     const p = this.previews.get(key);
-    if (!p) throw new Error("сначала нужен предпросмотр");
+    if (!p) throw new Error("Preview the torrent first");
     this.previews.delete(key);
     const t: MockTorrent = { ...p, kind: req.kind, hist: { up: [], down: [], peers: [] } };
     t.hist.up = this.hist.up.map(() => 0);
@@ -716,7 +716,7 @@ class MockEngine implements Api {
       t.queue_pos = Math.max(-1, ...this.torrents.map((x) => x.queue_pos ?? -1)) + 1;
     }
     this.torrents.push(t);
-    this.event("added", req.kind === "air" ? "добавлено в Эфир" : "добавлено в Приёмную", t);
+    this.event("added", "Torrent added", t);
     this.emit();
     return t.info_hash;
   }
@@ -746,9 +746,9 @@ class MockEngine implements Api {
   }
   async remove(h: string, deleteFiles: boolean) {
     const t = this.find(h);
-    if (deleteFiles && t.kind === "air") throw new Error("файлы раздач Эфира не удаляются");
+    if (deleteFiles && t.kind === "air") throw new Error("Files of Air torrents are never deleted");
     this.torrents = this.torrents.filter((x) => x !== t);
-    this.event("removed", deleteFiles ? "удалено вместе с файлами" : "убрано из списка", t);
+    this.event("removed", "Torrent removed", t);
     this.emit();
   }
   async setFiles(h: string, files: number[]) {
@@ -876,7 +876,7 @@ class MockEngine implements Api {
   async setNetwork(dht: boolean, utp: boolean) {
     this.settings.dht = dht;
     this.settings.utp = utp;
-    this.addLog({ level: "INFO", target: "bolttorrent_core::engine", text: `сессия перезапущена: DHT ${dht ? "вкл" : "выкл"}, uTP ${utp ? "вкл" : "выкл"}` });
+    this.addLog({ level: "INFO", target: "bolttorrent_core::engine", text: `session restarted: DHT ${dht ? "on" : "off"}, uTP ${utp ? "on" : "off"}` });
     this.emit();
   }
   async addPeers(_h: string, peers: string[]) {
@@ -903,7 +903,7 @@ class MockEngine implements Api {
       t.info_hash = created.info_hash;
       t.check_fraction = 0;
       this.torrents.push(t);
-      this.event("added", "создан .torrent и добавлен в Эфир", t);
+      this.event("added", "Torrent added", t);
       this.emit();
     }
     return created;
@@ -912,7 +912,7 @@ class MockEngine implements Api {
     return this.creating ? [this.creating.done, this.creating.total] : null;
   }
   async pickFile(_start: string | null) {
-    return "E:\\Видео\\Мой релиз 2026";
+    return "E:\\Video\\My release 2026";
   }
   async pickSaveTorrent(name: string) {
     return `C:\\Users\\you\\Desktop\\${name}`;
@@ -932,13 +932,13 @@ class MockEngine implements Api {
   /** Demo only: drop or bring back the adapter (Ctrl+Shift+L). */
   toggleAdapter() {
     if (this.up()) {
-      this.link = { state: "waiting", reason: "адаптер TorrentVPN не найден" };
+      this.link = { state: "waiting", reason: "TorrentVPN adapter not found" };
       this.lostSince = this.now;
-      this.event("adapter_lost", "адаптер TorrentVPN пропал — обмен остановлен");
+      this.event("adapter_lost", "TorrentVPN adapter disappeared, all traffic stopped");
     } else {
       this.link = { state: "up", adapter: "TorrentVPN", address: "10.8.0.6", listen_port: 51413 };
       this.lostSince = null;
-      this.event("adapter_back", "адаптер TorrentVPN вернулся, адрес 10.8.0.6");
+      this.event("adapter_back", "Adapter available again");
     }
     this.emit();
   }
@@ -966,11 +966,11 @@ export function createMock(): MockEngine {
 export type { MockEngine };
 
 const LOGS: Omit<LogLine, "at_ms">[] = [
-  { level: "DEBUG", target: "librqbit::peer_connection", text: "203.0.113.7:51413: handshake ok, клиент qBittorrent 5.0.3" },
-  { level: "INFO", target: "librqbit::torrent_state", text: "Arch Linux 2026.12.01: кусок 412 проверен" },
+  { level: "DEBUG", target: "librqbit::peer_connection", text: "203.0.113.7:51413: handshake ok, client qBittorrent 5.0.3" },
+  { level: "INFO", target: "librqbit::torrent_state", text: "Arch Linux 2026.12.01: piece 412 verified" },
   { level: "DEBUG", target: "tracker_comms", text: "announce tracker.opentrackr.org: event=none, left=0" },
-  { level: "WARN", target: "librqbit::peer_connection", text: "198.51.100.3:6881: соединение сброшено пиром" },
-  { level: "INFO", target: "bolttorrent_core::engine", text: "очередь: свободное место, запускаем Fedora Workstation 43 Live" },
+  { level: "WARN", target: "librqbit::peer_connection", text: "198.51.100.3:6881: connection reset by peer" },
+  { level: "INFO", target: "bolttorrent_core::engine", text: "queue: a slot is free, starting Fedora Workstation 43 Live" },
 ];
 function pickLog() {
   return LOGS[Math.floor(rand() * LOGS.length)];

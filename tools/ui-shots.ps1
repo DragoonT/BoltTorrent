@@ -4,12 +4,14 @@
 #
 #   tools\ui-shots.ps1                    # all views into docs\screenshots\v2
 #   tools\ui-shots.ps1 -Only air,gate     # some of them
+#   tools\ui-shots.ps1 -Lang ru -Out docs\screenshots\v2-ru   # the Russian interface
 param(
     [string]$Url = "http://localhost:3031/",
     [string]$Out = (Join-Path $PSScriptRoot "..\docs\screenshots\v2"),
     [string[]]$Only = @(),
     [int]$Width = 1200,
-    [int]$Height = 820
+    [int]$Height = 820,
+    [ValidateSet("en", "ru")][string]$Lang = "en"
 )
 $ErrorActionPreference = "Stop"
 
@@ -18,7 +20,7 @@ $views = [ordered]@{
     "air-brush"      = "brush=10-6"
     "air-details"    = "open=details&pick=blender"
     "air-files"      = "open=details&pick=blender&tab=2"
-    "air-trackers"   = "open=details&pick=лекции&tab=4"
+    "air-trackers"   = "open=details&pick=mit&tab=4"
     "air-gate"       = "open=gate"
     "air-lost"       = "scenario=lost"
     "air-light"      = "theme=light"
@@ -59,7 +61,7 @@ foreach ($name in $views.Keys) {
     if ($Only.Count -and $Only -notcontains $name) { continue }
     $png = Join-Path (Resolve-Path $Out) "$name.png"
     if (Test-Path $png) { Remove-Item $png }
-    $target = $Url + "#" + $views[$name]
+    $target = $Url + "#" + $views[$name] + "&lang=$Lang"
     $args = @(
         "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
         "--user-data-dir=$profile", "--force-device-scale-factor=1",

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FileRow, PeerDetail, Torrent } from "../api/types";
-import { ago, bytes, count, duration, percent, ratio, speed } from "../format";
+import { ago, bytes, duration, percent, ratio, speed } from "../format";
+import { count, L } from "../i18n";
 import { copies, humanError, line, stateWord, tone } from "../present";
 import { act, getApi, useStore } from "../store";
 import { FileTree, type TreeFile } from "./FileTree";
@@ -14,31 +15,38 @@ function Overview({ t }: { t: Torrent }) {
   const api = getApi();
   const [copied, setCopied] = useState(false);
   const kv: [string, React.ReactNode][] = [
-    ["Состояние", <span className={`st-${tone(t)}`}>{stateWord(t)}</span>],
-    ["Размер", t.selected_bytes !== t.total_bytes ? `${bytes(t.selected_bytes)} из ${bytes(t.total_bytes)}` : bytes(t.total_bytes)],
+    [L("Status", "Состояние"), <span className={`st-${tone(t)}`}>{stateWord(t)}</span>],
+    [
+      L("Size", "Размер"),
+      t.selected_bytes !== t.total_bytes
+        ? L(`${bytes(t.selected_bytes)} of ${bytes(t.total_bytes)}`, `${bytes(t.selected_bytes)} из ${bytes(t.total_bytes)}`)
+        : bytes(t.total_bytes),
+    ],
   ];
   if (t.kind === "intake" && !t.finished) {
-    kv.push(["Скачано", `${bytes(t.progress_bytes)} · ${percent(t.progress_bytes / Math.max(1, t.selected_bytes))}`]);
-    kv.push(["Приём", speed(t.down_bps)]);
-    if (t.eta_secs != null && t.down_bps > 0) kv.push(["Осталось", duration(t.eta_secs)]);
+    kv.push([L("Downloaded", "Скачано"), `${bytes(t.progress_bytes)} · ${percent(t.progress_bytes / Math.max(1, t.selected_bytes))}`]);
+    kv.push([L("Download speed", "Приём"), speed(t.down_bps)]);
+    if (t.eta_secs != null && t.down_bps > 0) kv.push([L("Time left", "Осталось"), duration(t.eta_secs)]);
   }
-  kv.push(["Отдано", `${bytes(t.uploaded_bytes)} · ${ratio(copies(t))}`]);
-  kv.push(["Отдача", speed(t.up_bps)]);
+  kv.push([L("Uploaded", "Отдано"), `${bytes(t.uploaded_bytes)} · ${ratio(copies(t))}`]);
+  kv.push([L("Upload speed", "Отдача"), speed(t.up_bps)]);
   kv.push([
-    "Пиры",
-    `${t.peers_connected} подключено · ${
-      t.seeders != null ? `в рое ${t.seeders} раздают, ${t.leechers ?? 0} качают` : "трекер ещё не сказал, сколько в рое"
+    L("Peers", "Пиры"),
+    `${t.peers_connected} ${L("connected", "подключено")} · ${
+      t.seeders != null
+        ? L(`swarm: ${t.seeders} seeding, ${t.leechers ?? 0} downloading`, `в рое ${t.seeders} раздают, ${t.leechers ?? 0} качают`)
+        : L("the tracker hasn't reported the swarm size yet", "трекер ещё не сказал, сколько в рое")
     }`,
   ]);
-  kv.push(["Добавлено", ago(t.added_unix)]);
-  if (t.finished_unix) kv.push(["Скачано", ago(t.finished_unix)]);
-  if (t.first_copy_unix) kv.push(["Первая копия", ago(t.first_copy_unix)]);
+  kv.push([L("Added", "Добавлено"), ago(t.added_unix)]);
+  if (t.finished_unix) kv.push([L("Completed", "Скачано"), ago(t.finished_unix)]);
+  if (t.first_copy_unix) kv.push([L("First copy uploaded", "Первая копия"), ago(t.first_copy_unix)]);
 
   return (
     <div className="dt-body">
       {t.error && <div className="dt-err">{t.error}</div>}
       <div className="dt-line">{line(t)}</div>
-      <h4>Куски</h4>
+      <h4>{L("Pieces", "Куски")}</h4>
       <Pieces hash={t.info_hash} refreshMs={t.state === "downloading" || t.state === "checking" ? 2000 : 15000} />
       <dl className="dt-kv">
         {kv.map(([k, v]) => (
@@ -50,29 +58,37 @@ function Overview({ t }: { t: Torrent }) {
       </dl>
       {t.kind === "intake" && (
         <div className="dt-ratio">
-          <span>Раздавать после загрузки до</span>
+          <span>{L("After download, seed up to", "Раздавать после загрузки до")}</span>
           <Segmented
-            label="Предел раздачи"
+            label={L("Ratio limit", "Предел раздачи")}
             value={t.ratio_limit == null ? "none" : String(t.ratio_limit)}
-            onChange={(v) => act("Не удалось сменить предел раздачи", () => api.setRatio(t.info_hash, v === "none" ? null : Number(v)))}
+            onChange={(v) =>
+              act(L("Couldn't change the ratio limit", "Не удалось сменить предел раздачи"), () =>
+                api.setRatio(t.info_hash, v === "none" ? null : Number(v)),
+              )
+            }
             options={[
               { value: "1", label: "1×" },
               { value: "2", label: "2×" },
               { value: "3", label: "3×" },
-              { value: "none", label: "∞", title: "без предела" },
+              { value: "none", label: "∞", title: L("no limit", "без предела") },
             ]}
           />
         </div>
       )}
       <div className="dt-path">
         <span title={t.folder}>{t.folder}</span>
-        <IconButton g={G.folder} label="Открыть папку" onClick={() => act("Не удалось открыть папку", () => api.reveal(t.folder))} />
+        <IconButton
+          g={G.folder}
+          label={L("Open folder", "Открыть папку")}
+          onClick={() => act(L("Couldn't open the folder", "Не удалось открыть папку"), () => api.reveal(t.folder))}
+        />
       </div>
       <div className="dt-hash">
         <code>{t.info_hash}</code>
         <IconButton
           g={copied ? G.check : G.copy}
-          label="Скопировать хеш"
+          label={L("Copy hash", "Скопировать хеш")}
           onClick={() => {
             navigator.clipboard.writeText(t.info_hash).then(() => {
               setCopied(true);
@@ -82,7 +98,12 @@ function Overview({ t }: { t: Torrent }) {
         />
       </div>
       {t.kind === "intake" && t.finished && t.ratio_limit != null && (
-        <p className="cs">Предел {ratioLabel(t.ratio_limit)}: когда отдадим столько, раздача остановится сама.</p>
+        <p className="cs">
+          {L(
+            `Ratio limit ${ratioLabel(t.ratio_limit)}: seeding stops by itself once this much is uploaded.`,
+            `Предел ${ratioLabel(t.ratio_limit)}: когда отдадим столько, раздача остановится сама.`,
+          )}
+        </p>
       )}
     </div>
   );
@@ -118,7 +139,7 @@ function Files({ t }: { t: Torrent }) {
     () => (rows ?? []).map((f) => ({ index: f.index, path: f.path, length: f.length, have: f.have_bytes })),
     [rows],
   );
-  if (!rows || !sel) return <div className="dt-body cs">Загружаем список файлов…</div>;
+  if (!rows || !sel) return <div className="dt-body cs">{L("Loading the file list…", "Загружаем список файлов…")}</div>;
   const editable = t.kind === "intake";
   const size = rows.filter((f) => sel.has(f.index)).reduce((a, f) => a + f.length, 0);
   return (
@@ -126,12 +147,19 @@ function Files({ t }: { t: Torrent }) {
       <div className="dt-row dt-row-files">
         <p className="cs">
           {editable
-            ? "Снимите галочки с ненужного — эти файлы не будут скачиваться. ▶ — смотреть, пока качается."
-            : "Эфир раздаёт файлы как есть, ничего не меняя на диске."}
+            ? L(
+                "Untick what you don't need — those files won't download. ▶ plays a file while it downloads.",
+                "Снимите галочки с ненужного — эти файлы не будут скачиваться. ▶ — смотреть, пока качается.",
+              )
+            : L("Air seeds the files as they are and changes nothing on disk.", "Эфир раздаёт файлы как есть, ничего не меняя на диске.")}
         </p>
         {files.some((f) => MEDIA.test(f.path[f.path.length - 1])) && (
-          <Button size="sm" icon={G.open} onClick={() => act("Не удалось открыть плеер", () => api.openInPlayer(t.info_hash, null))}>
-            Плейлист в плеере
+          <Button
+            size="sm"
+            icon={G.open}
+            onClick={() => act(L("Couldn't open the player", "Не удалось открыть плеер"), () => api.openInPlayer(t.info_hash, null))}
+          >
+            {L("Open playlist in player", "Плейлист в плеере")}
           </Button>
         )}
       </div>
@@ -148,11 +176,15 @@ function Files({ t }: { t: Torrent }) {
           if (!MEDIA.test(name) || (sel && !sel.has(f.index))) return null;
           return (
             <span className="ft-act">
-              <IconButton g={G.play} label={`Смотреть «${name}»`} onClick={() => play({ hash: t.info_hash, index: f.index, name })} />
+              <IconButton
+                g={G.play}
+                label={L(`Play “${name}”`, `Смотреть «${name}»`)}
+                onClick={() => play({ hash: t.info_hash, index: f.index, name })}
+              />
               <IconButton
                 g={G.open}
-                label={`Открыть «${name}» в своём плеере`}
-                onClick={() => act("Не удалось открыть плеер", () => api.openInPlayer(t.info_hash, f.index))}
+                label={L(`Open “${name}” in your player`, `Открыть «${name}» в своём плеере`)}
+                onClick={() => act(L("Couldn't open the player", "Не удалось открыть плеер"), () => api.openInPlayer(t.info_hash, f.index))}
               />
             </span>
           );
@@ -161,19 +193,24 @@ function Files({ t }: { t: Torrent }) {
       {editable && dirty && (
         <div className="dt-apply">
           <span>
-            Выбрано {count(sel.size, "файл", "файла", "файлов")}, {bytes(size)}
+            {L(
+              `${count(sel.size, ["file", "files"], ["файл", "файла", "файлов"])} selected, ${bytes(size)}`,
+              `Выбрано ${count(sel.size, ["file", "files"], ["файл", "файла", "файлов"])}, ${bytes(size)}`,
+            )}
           </span>
           <Button variant="ghost" onClick={() => setDirty(false)}>
-            Отменить
+            {L("Discard", "Отменить")}
           </Button>
           <Button
             variant="primary"
             disabled={sel.size === 0}
             onClick={() =>
-              act("Не удалось сменить выбор файлов", () => api.setFiles(t.info_hash, [...sel])).then(() => setDirty(false))
+              act(L("Couldn't change the file selection", "Не удалось сменить выбор файлов"), () => api.setFiles(t.info_hash, [...sel])).then(() =>
+                setDirty(false),
+              )
             }
           >
-            Применить
+            {L("Apply", "Применить")}
           </Button>
         </div>
       )}
@@ -183,13 +220,13 @@ function Files({ t }: { t: Torrent }) {
 
 type PeerSort = "addr" | "client" | "state" | "progress" | "down" | "up" | "got" | "sent";
 
-const STATE_RU: Record<string, string> = {
-  live: "на связи",
-  connecting: "подключается",
-  queued: "ждёт",
-  dead: "отвалился",
-  not_needed: "не нужен",
-};
+const peerStates = (): Record<string, string> => ({
+  live: L("connected", "на связи"),
+  connecting: L("connecting", "подключается"),
+  queued: L("queued", "ждёт"),
+  dead: L("dropped", "отвалился"),
+  not_needed: L("not needed", "не нужен"),
+});
 
 /** The full peer table rqbit shows: address, client, TCP/uTP, state, what it has, traffic both ways. */
 function Peers({ t }: { t: Torrent }) {
@@ -208,7 +245,8 @@ function Peers({ t }: { t: Torrent }) {
       clearInterval(id);
     };
   }, [t.info_hash]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!rows) return <div className="dt-body cs">Загружаем пиров…</div>;
+  if (!rows) return <div className="dt-body cs">{L("Loading peers…", "Загружаем пиров…")}</div>;
+  const states = peerStates();
   const key: Record<PeerSort, (p: PeerDetail) => number | string> = {
     addr: (p) => p.addr,
     client: (p) => p.client ?? "",
@@ -238,32 +276,35 @@ function Peers({ t }: { t: Torrent }) {
     <div className="dt-body dt-peers">
       <div className="dt-row">
         <span className="muted">
-          на связи {live}, всего известно {rows.length}
+          {L(`${live} connected, ${rows.length} known`, `на связи ${live}, всего известно ${rows.length}`)}
         </span>
         <div className="sp" />
         <button type="button" className="linkbtn" onClick={() => setAll(!all)}>
-          {all ? "Только на связи" : "Показать всех"}
+          {all ? L("Show connected only", "Только на связи") : L("Show all", "Показать всех")}
         </button>
         <Button size="sm" icon={G.people} onClick={() => askAddPeers(t.info_hash)}>
-          Добавить пиров…
+          {L("Add peers…", "Добавить пиров…")}
         </Button>
       </div>
       {shown.length === 0 ? (
         <p className="cs">
           {t.state === "seeding" || t.state === "downloading"
-            ? "Пока никто не подключился. Трекер раздаёт наш адрес — пиры придут сами."
-            : "Раздача не запущена."}
+            ? L(
+                "No one has connected yet. The tracker is sharing our address — peers will come on their own.",
+                "Пока никто не подключился. Трекер раздаёт наш адрес — пиры придут сами.",
+              )
+            : L("The torrent isn't running.", "Раздача не запущена.")}
         </p>
       ) : (
         <div className="tbl-wrap">
           <table className="tbl tbl-peers">
             <thead>
               <tr>
-                {th("addr", "Адрес")}
-                {th("client", "Клиент")}
-                {th("progress", "Есть", true)}
-                {th(t.kind === "intake" ? "down" : "up", "Скорость ↓ ↑", true)}
-                {th(t.kind === "intake" ? "got" : "sent", "Всего ↓ ↑", true)}
+                {th("addr", L("Address", "Адрес"))}
+                {th("client", L("Client", "Клиент"))}
+                {th("progress", L("Has", "Есть"), true)}
+                {th(t.kind === "intake" ? "down" : "up", L("Speed ↓ ↑", "Скорость ↓ ↑"), true)}
+                {th(t.kind === "intake" ? "got" : "sent", L("Total ↓ ↑", "Всего ↓ ↑"), true)}
               </tr>
             </thead>
             <tbody>
@@ -272,7 +313,7 @@ function Peers({ t }: { t: Torrent }) {
                   <td className="nw">
                     <bdi className="mono">{p.addr}</bdi>
                     <div className="tbl-sub">
-                      {p.conn_kind ? p.conn_kind.toUpperCase() : ""} {p.state !== "live" ? STATE_RU[p.state] ?? p.state : ""}
+                      {p.conn_kind ? p.conn_kind.toUpperCase() : ""} {p.state !== "live" ? states[p.state] ?? p.state : ""}
                     </div>
                   </td>
                   <td className="nw" title={p.client ?? undefined}>
@@ -303,9 +344,9 @@ function Trackers({ t }: { t: Torrent }) {
       <table className="tbl">
         <thead>
           <tr>
-            <th>Трекер</th>
-            <th>Рой</th>
-            <th className="r">Следующий раз</th>
+            <th>{L("Tracker", "Трекер")}</th>
+            <th>{L("Swarm", "Рой")}</th>
+            <th className="r">{L("Next announce", "Следующий раз")}</th>
           </tr>
         </thead>
         <tbody>
@@ -317,19 +358,30 @@ function Trackers({ t }: { t: Torrent }) {
                   {x.error
                     ? humanError(x.error)
                     : x.last_ok_secs != null
-                      ? `ответил ${x.last_ok_secs < 60 ? "только что" : duration(x.last_ok_secs) + " назад"}`
+                      ? x.last_ok_secs < 60
+                        ? L("replied just now", "ответил только что")
+                        : L(`replied ${duration(x.last_ok_secs)} ago`, `ответил ${duration(x.last_ok_secs)} назад`)
                       : x.contacted
-                        ? "ждём ответа"
-                        : "ещё не спрашивали"}
+                        ? L("waiting for a reply", "ждём ответа")
+                        : L("not contacted yet", "ещё не спрашивали")}
                 </div>
               </td>
               <td className="nw">{x.seeders != null ? `${x.seeders} / ${x.leechers ?? 0}` : "—"}</td>
-              <td className="r nw">{x.next_announce_secs != null ? `через ${duration(x.next_announce_secs)}` : "—"}</td>
+              <td className="r nw">
+                {x.next_announce_secs != null
+                  ? L(`in ${duration(x.next_announce_secs)}`, `через ${duration(x.next_announce_secs)}`)
+                  : "—"}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="cs">Рой: раздают / качают. Ключ из адреса трекера не показываем.</p>
+      <p className="cs">
+        {L(
+          "Swarm: seeding / downloading. The key in the tracker address is hidden.",
+          "Рой: раздают / качают. Ключ из адреса трекера не показываем.",
+        )}
+      </p>
     </div>
   );
 }
@@ -367,42 +419,46 @@ export function Details() {
       <header className="dr-h">
         <i className={`dr-bar row-${tone(t)}`} aria-hidden="true" />
         <div className="dr-t">
-          <div className="dr-k">{t.kind === "air" ? "ЭФИР" : "ПРИЁМНАЯ"}</div>
+          <div className="dr-k">{t.kind === "air" ? L("AIR", "ЭФИР") : L("INTAKE", "ПРИЁМНАЯ")}</div>
           <h2 id="dr-title" title={t.name}>
             {t.name}
           </h2>
         </div>
-        <IconButton g={G.close} label="Закрыть (Esc)" onClick={() => openDetails(null)} />
+        <IconButton g={G.close} label={L("Close (Esc)", "Закрыть (Esc)")} onClick={() => openDetails(null)} />
       </header>
       <div className="dr-tools">
         <Button
           icon={paused ? G.play : G.pause}
-          onClick={() => act(paused ? "Не удалось продолжить" : "Не удалось поставить на паузу", () => api.setPaused(t.info_hash, !paused))}
+          onClick={() =>
+            act(paused ? L("Couldn't resume", "Не удалось продолжить") : L("Couldn't pause", "Не удалось поставить на паузу"), () =>
+              api.setPaused(t.info_hash, !paused),
+            )
+          }
         >
-          {paused ? "Продолжить" : "Пауза"}
+          {paused ? L("Resume", "Продолжить") : L("Pause", "Пауза")}
         </Button>
-        <Button icon={G.refresh} onClick={() => act("Не удалось начать проверку", () => api.recheck(t.info_hash))}>
-          Проверить
+        <Button icon={G.refresh} onClick={() => act(L("Couldn't start the recheck", "Не удалось начать проверку"), () => api.recheck(t.info_hash))}>
+          {L("Recheck", "Проверить")}
         </Button>
         <IconButton
           g={G.save}
-          label="Сохранить .torrent…"
+          label={L("Save .torrent…", "Сохранить .torrent…")}
           onClick={() =>
-            act("Не удалось сохранить .torrent", async () => {
+            act(L("Couldn't save the .torrent", "Не удалось сохранить .torrent"), async () => {
               const path = await api.saveTorrent(t.info_hash, t.name);
-              if (path) toast(`Сохранено: ${path}`, "ok");
+              if (path) toast(L(`Saved: ${path}`, `Сохранено: ${path}`), "ok");
             })
           }
         />
         <div className="sp" />
         <Button icon={G.delete} variant="quiet" onClick={() => askRemove(t.info_hash)}>
-          Убрать…
+          {L("Remove…", "Убрать…")}
         </Button>
       </div>
       <div
         className="dr-tabs"
         role="tablist"
-        aria-label="Подробности"
+        aria-label={L("Details", "Подробности")}
         onKeyDown={(e) => {
           if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
           const keys: Tab[] = ["overview", "files", "peers", "trackers"];
@@ -414,10 +470,10 @@ export function Details() {
       >
         {(
           [
-            ["overview", "Обзор"],
-            ["files", "Файлы"],
-            ["peers", `Пиры${t.peers_connected ? " · " + t.peers_connected : ""}`],
-            ["trackers", `Трекеры${t.trackers.some((x) => x.error) ? " · !" : ""}`],
+            ["overview", L("Overview", "Обзор")],
+            ["files", L("Files", "Файлы")],
+            ["peers", `${L("Peers", "Пиры")}${t.peers_connected ? " · " + t.peers_connected : ""}`],
+            ["trackers", `${L("Trackers", "Трекеры")}${t.trackers.some((x) => x.error) ? " · !" : ""}`],
           ] as [Tab, string][]
         ).map(([k, l]) => (
           <button

@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Haves } from "../api/types";
+import { L } from "../i18n";
 import { getApi } from "../store";
 
 const HEIGHT = 18;
@@ -69,13 +70,13 @@ export function Pieces({ hash, refreshMs }: { hash: string; refreshMs: number })
   return (
     <div className="pieces" ref={box}>
       {failed && !haves ? (
-        <div className="cs">Карта кусков появится после проверки файлов.</div>
+        <div className="cs">{L("The piece map appears once the files are checked.", "Карта кусков появится после проверки файлов.")}</div>
       ) : (
         <>
-          <canvas ref={canvas} style={{ height: HEIGHT }} aria-label="Карта кусков" />
+          <canvas ref={canvas} style={{ height: HEIGHT }} aria-label={L("Piece map", "Карта кусков")} />
           {haves && (
             <div className="pieces-f">
-              есть {count} из {haves.pieces} кусков
+              {L(`${count} of ${haves.pieces} pieces present`, `есть ${count} из ${haves.pieces} кусков`)}
             </div>
           )}
         </>

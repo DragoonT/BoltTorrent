@@ -1,4 +1,5 @@
 import { type ButtonHTMLAttributes, type ReactNode, forwardRef } from "react";
+import { L } from "../i18n";
 
 /** Segoe Fluent Icons code points (the Windows 11 system icon font). */
 export const G = {
@@ -164,7 +165,7 @@ export const Card = ({
 );
 
 export const Spinner = ({ small }: { small?: boolean }) => (
-  <span className={`spin${small ? " spin-sm" : ""}`} role="progressbar" aria-label="загрузка" />
+  <span className={`spin${small ? " spin-sm" : ""}`} role="progressbar" aria-label={L("loading", "загрузка")} />
 );
 
 export function Check({

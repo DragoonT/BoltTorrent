@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { EngineEvent, Kind } from "../api/types";
 import { bytes, clock, count, duration, speed, speedParts } from "../format";
-import { eventFor, eventTone, humanError } from "../present";
+import { L } from "../i18n";
+import { eventFor, eventText, eventTone } from "../present";
 import { G, Icon } from "./ui";
 import { torrentsOf, useStore } from "../store";
 
@@ -98,25 +99,28 @@ function Overlay({ mode }: { mode: Kind }) {
   const events = useStore((s) => s.events);
   const link = snap?.link;
   const value = mode === "air" ? (snap?.sample?.up ?? snap?.up_bps ?? 0) : (snap?.sample?.down ?? snap?.down_bps ?? 0);
-  const [num, unit] = value > 0 ? speedParts(value) : ["0", "Б/с"];
+  const [num, unit] = value > 0 ? speedParts(value) : ["0", L("B/s", "Б/с")];
   const list = torrentsOf(snap, mode);
   const day = today(daily);
 
   let sub: React.ReactNode;
   let bad = false;
-  if (!link || link.state === "starting") sub = "Проверяем адаптер…";
+  if (!link || link.state === "starting") sub = L("Checking the adapter…", "Проверяем адаптер…");
   else if (link.state === "waiting") {
     bad = true;
     const lost = events.find((e) => e.kind === "adapter_lost");
-    const since = lost ? ` ${duration(Date.now() / 1000 - lost.at_unix)} назад` : "";
-    sub = `Адаптера нет — обмен остановлен${since}. Начнём сами, когда он вернётся.`;
+    const ago = lost ? duration(Date.now() / 1000 - lost.at_unix) : null;
+    sub = L(
+      `No adapter, so all traffic is stopped${ago ? ` (${ago} ago)` : ""}. BoltTorrent picks up again when it is back.`,
+      `Адаптера нет — обмен остановлен${ago ? ` ${ago} назад` : ""}. Начнём сами, когда он вернётся.`,
+    );
   } else if (mode === "air") {
     const giving = list.filter((t) => t.up_bps > 0).length;
     const peers = list.reduce((a, t) => a + t.peers_connected, 0);
     sub = [
-      day ? `сегодня отдано ${bytes(day.up)}` : null,
-      list.length ? `отдают ${giving} из ${list.length}` : "раздач пока нет",
-      peers ? count(peers, "пир", "пира", "пиров") : null,
+      day ? L(`${bytes(day.up)} sent today`, `сегодня отдано ${bytes(day.up)}`) : null,
+      list.length ? L(`${giving} of ${list.length} sending`, `отдают ${giving} из ${list.length}`) : L("nothing seeding yet", "раздач пока нет"),
+      peers ? count(peers, ["peer", "peers"], ["пир", "пира", "пиров"]) : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -126,10 +130,10 @@ function Overlay({ mode }: { mode: Kind }) {
     const left = dl.reduce((a, t) => a + (t.selected_bytes - t.progress_bytes), 0);
     const rate = dl.reduce((a, t) => a + t.down_bps, 0);
     sub = [
-      dl.length ? `качается ${dl.length}` : "сейчас ничего не качается",
-      queued ? `в очереди ${queued}` : null,
-      rate > 0 && left > 0 ? `всё будет через ~${duration(left / rate)}` : null,
-      day ? `сегодня пришло ${bytes(day.down)}` : null,
+      dl.length ? L(`${dl.length} downloading`, `качается ${dl.length}`) : L("nothing downloading now", "сейчас ничего не качается"),
+      queued ? L(`${queued} queued`, `в очереди ${queued}`) : null,
+      rate > 0 && left > 0 ? L(`all done in ~${duration(left / rate)}`, `всё будет через ~${duration(left / rate)}`) : null,
+      day ? L(`${bytes(day.down)} received today`, `сегодня пришло ${bytes(day.down)}`) : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -137,7 +141,7 @@ function Overlay({ mode }: { mode: Kind }) {
 
   return (
     <div className="ov">
-      <div className="ov-l">{mode === "air" ? "ЭФИР · ОТДАЧА" : "ПРИЁМНАЯ · ПРИЁМ"}</div>
+      <div className="ov-l">{mode === "air" ? L("AIR · UPLOAD", "ЭФИР · ОТДАЧА") : L("INTAKE · DOWNLOAD", "ПРИЁМНАЯ · ПРИЁМ")}</div>
       <div className={`ov-big${value > 0 ? "" : " ov-zero"}`} aria-live="off">
         {num}
         <span className="ov-unit">{unit}</span>
@@ -199,7 +203,7 @@ export function Hero() {
   // only the latest loss is labelled: two labels side by side would run into each other
   const labelled = new Set(marks.filter((e) => e.kind === "adapter_lost").slice(0, 1));
 
-  // the time axis: every 5 minutes on the clock, "сейчас" at the right edge
+  // the time axis: every 5 minutes on the clock, "now" at the right edge
   const ticks: number[] = [];
   for (let t = Math.ceil(start / 300) * 300; t < end - 150; t += 300) ticks.push(t);
 
@@ -236,25 +240,32 @@ export function Hero() {
           {mode === "air" ? (
             <>
               {" "}
-              · ушло <b>{bytes(sum)}</b>
+              · {L("sent", "ушло")} <b>{bytes(sum)}</b>
             </>
           ) : (
             <>
               {" "}
-              · пришло <b>{bytes(sum)}</b> · на диск {bytes(sumDisk)}
+              · {L("received", "пришло")} <b>{bytes(sum)}</b> · {L("to disk", "на диск")} {bytes(sumDisk)}
             </>
           )}
         </div>
         <div className="bubble-2">
           {shares == null
-            ? "считаем, кто…"
+            ? L("working out who…", "считаем, кто…")
             : top
-              ? `${mine.length > 1 ? "больше всех — " : ""}${top.name}: ${bytes(mode === "air" ? top.up : top.down)}${
-                  mode === "air" && top.peers_max ? `, до ${count(top.peers_max, "пира", "пиров", "пиров")}` : ""
+              ? `${mine.length > 1 ? L("most: ", "больше всех — ") : ""}${top.name}: ${bytes(mode === "air" ? top.up : top.down)}${
+                  mode === "air" && top.peers_max
+                    ? L(`, up to ${count(top.peers_max, ["peer", "peers"], ["пира", "пиров", "пиров"])}`, `, до ${count(top.peers_max, ["peer", "peers"], ["пира", "пиров", "пиров"])}`)
+                    : ""
                 }`
-              : "в это время ничего не передавалось"}
+              : L("nothing moved in this time", "в это время ничего не передавалось")}
         </div>
-        {mine.length > 1 && <div className="bubble-3">и ещё {count(mine.length - 1, "раздача", "раздачи", "раздач")} — подсвечены в списке</div>}
+        {mine.length > 1 && <div className="bubble-3">
+            {L(
+              `and ${count(mine.length - 1, ["more", "more"], ["раздача", "раздачи", "раздач"])}, highlighted in the list`,
+              `и ещё ${count(mine.length - 1, ["more", "more"], ["раздача", "раздачи", "раздач"])} — подсвечены в списке`,
+            )}
+          </div>}
       </div>
     );
   }
@@ -337,8 +348,11 @@ export function Hero() {
         else setBrush({ from: tOf(a), to: tOf(b) });
       }}
       role="group"
-      aria-roledescription="график"
-      aria-label={`${mode === "air" ? "Отдача" : "Приём"} за последние 30 минут. Стрелки — время, Shift со стрелками — выделить промежуток, Esc — снять выделение`}
+      aria-roledescription={L("graph", "график")}
+      aria-label={L(
+        `${mode === "air" ? "Upload" : "Download"} over the last 30 minutes. Arrow keys move in time, Shift with arrows selects a span, Esc clears it`,
+        `${mode === "air" ? "Отдача" : "Приём"} за последние 30 минут. Стрелки — время, Shift со стрелками — выделить промежуток, Esc — снять выделение`,
+      )}
     >
       <svg width={w} height={H} className="hero-svg">
         <defs>
@@ -370,34 +384,34 @@ export function Hero() {
       </svg>
       {hasData && (
         <div className="peak-t" style={{ top: yOf(peak) - 18 }}>
-          пик {speed(peak)}
+          {L("peak", "пик")} {speed(peak)}
         </div>
       )}
       <div className="legend">
         <span>
           <i className="lg-k" />
-          {mode === "air" ? "отдача" : "приём"}
+          {mode === "air" ? L("upload", "отдача") : L("download", "приём")}
         </span>
         {mode === "intake" && (
           <span>
             <i className="lg-disk" />
-            на диск
+            {L("to disk", "на диск")}
           </span>
         )}
         {spans.length > 0 && (
           <span>
             <i className="lg-lost" />
-            адаптера не было
+            {L("no adapter", "адаптера не было")}
           </span>
         )}
-        <span className="lg-span">30 мин</span>
+        <span className="lg-span">{L("30 min", "30 мин")}</span>
       </div>
       <Overlay mode={mode} />
       {band && <div className="band" style={{ left: band.a, width: Math.max(1, band.b - band.a) }} />}
       {bubble}
       {tip}
       {marks.map((e, i) => {
-        const label = `${clock(e.at_unix)} · ${e.name ? `${e.name}: ` : ""}${humanError(e.text)}`;
+        const label = `${clock(e.at_unix)} · ${e.name ? `${e.name}: ` : ""}${eventText(e)}`;
         return (
           <div
             key={`${e.at_unix}-${i}`}
@@ -411,7 +425,7 @@ export function Hero() {
           </div>
         );
       })}
-      {cursor != null && <div className="hero-keys">← → время · Shift — выделить · Esc — снять</div>}
+      {cursor != null && <div className="hero-keys">{L("← → time · Shift to select · Esc to clear", "← → время · Shift — выделить · Esc — снять")}</div>}
       <div className="axis" aria-hidden="true">
         {ticks.map((t) => (
           <span key={t} style={{ left: xOf(t) }}>
@@ -419,7 +433,7 @@ export function Hero() {
           </span>
         ))}
         <span className="axis-now" style={{ right: 12 }}>
-          сейчас
+          {L("now", "сейчас")}
         </span>
       </div>
     </div>

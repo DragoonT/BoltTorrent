@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { LogLevel, LogLine } from "../api/types";
+import { L } from "../i18n";
 import { getApi, useStore } from "../store";
 import { Dialog } from "./Dialog";
 import { Button, G, Icon, Segmented } from "./ui";
 
 const LEVELS: LogLevel[] = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"];
-const NAMES: Record<LogLevel, string> = { ERROR: "ошибка", WARN: "внимание", INFO: "инфо", DEBUG: "отладка", TRACE: "трасса" };
+const levelNames = (): Record<LogLevel, string> => ({
+  ERROR: L("error", "ошибка"),
+  WARN: L("warning", "внимание"),
+  INFO: L("info", "инфо"),
+  DEBUG: L("debug", "отладка"),
+  TRACE: L("trace", "трасса"),
+});
 
 function time(ms: number) {
   const d = new Date(ms);
@@ -54,63 +61,67 @@ export function Logs() {
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80) el.scrollTop = el.scrollHeight;
   }, [shown]);
 
+  const names = levelNames();
   return (
     <Dialog
       open={open}
       onClose={() => openLogs(false)}
       width={980}
-      title="Журнал программы"
-      sub="Сообщения движка вживую. Подробность меняется в настройках, раздел «Журнал»."
+      title={L("App log", "Журнал программы")}
+      sub={L(
+        "Engine messages, live. Set the detail level in Settings → Log.",
+        "Сообщения движка вживую. Подробность меняется в настройках, раздел «Журнал».",
+      )}
       footer={
         <>
           <span className="g-sum">
-            {shown.length} из {lines.length}
+            {L(`${shown.length} of ${lines.length}`, `${shown.length} из ${lines.length}`)}
           </span>
           <Button
             icon={G.copy}
             onClick={() =>
               navigator.clipboard
                 .writeText(shown.map((l) => `${time(l.at_ms)} ${l.level} ${l.target}: ${l.text}`).join("\n"))
-                .then(() => toast("Журнал скопирован", "ok"))
+                .then(() => toast(L("Log copied", "Журнал скопирован"), "ok"))
             }
           >
-            Скопировать
+            {L("Copy", "Скопировать")}
           </Button>
-          <Button onClick={() => openLogs(false)}>Закрыть</Button>
+          <Button onClick={() => openLogs(false)}>{L("Close", "Закрыть")}</Button>
         </>
       }
     >
       <div className="logs-bar">
         <Segmented
-          label="Что показывать"
+          label={L("Show", "Что показывать")}
           className="seg-sm"
           value={min}
           onChange={setMin}
           options={[
-            { value: "ERROR", label: "Ошибки" },
-            { value: "WARN", label: "+ внимание" },
-            { value: "INFO", label: "+ инфо" },
-            { value: "DEBUG", label: "Всё" },
+            { value: "ERROR", label: L("Errors", "Ошибки") },
+            { value: "WARN", label: L("+ warnings", "+ внимание") },
+            { value: "INFO", label: L("+ info", "+ инфо") },
+            { value: "DEBUG", label: L("All", "Всё") },
           ]}
         />
         <label className="search">
           <Icon g={G.search} />
-          <span className="sr">Найти в журнале</span>
-          <input value={q} placeholder="Найти" onChange={(e) => setQ(e.target.value)} />
+          <span className="sr">{L("Search the log", "Найти в журнале")}</span>
+          <input value={q} placeholder={L("Search", "Найти")} onChange={(e) => setQ(e.target.value)} />
         </label>
         <div className="sp" />
         <Button size="sm" icon={paused ? G.play : G.pause} onClick={() => setPaused(!paused)}>
-          {paused ? "Продолжить" : "Остановить поток"}
+          {paused ? L("Resume", "Продолжить") : L("Pause stream", "Остановить поток")}
         </Button>
       </div>
       <div className="logs" ref={box} role="log" aria-live="off" tabIndex={0}>
         {shown.length === 0 ? (
-          <p className="cs">Сообщений с таким фильтром нет.</p>
+          <p className="cs">{L("No messages match this filter.", "Сообщений с таким фильтром нет.")}</p>
         ) : (
           shown.map((l, i) => (
             <div key={`${l.at_ms}-${i}`} className={`lg lg-${l.level.toLowerCase()}`}>
               <time>{time(l.at_ms)}</time>
-              <span className="lg-l">{NAMES[l.level]}</span>
+              <span className="lg-l">{names[l.level]}</span>
               <span className="lg-t">{l.target}</span>
               <span className="lg-x">{l.text}</span>
             </div>

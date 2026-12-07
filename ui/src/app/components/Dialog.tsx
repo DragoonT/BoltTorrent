@@ -2,6 +2,7 @@
 
 import RestartModal from "@restart/ui/Modal";
 import type { ReactNode } from "react";
+import { L } from "../i18n";
 import { G, IconButton } from "./ui";
 
 export function Dialog({
@@ -37,7 +38,7 @@ export function Dialog({
             <h2>{title}</h2>
             {sub && <div className="dlg-sub">{sub}</div>}
           </div>
-          <IconButton g={G.close} label="Закрыть (Esc)" onClick={onClose} />
+          <IconButton g={G.close} label={L("Close (Esc)", "Закрыть (Esc)")} onClick={onClose} />
         </header>
         <div className="dlg-c">{children}</div>
         {footer && <footer className="dlg-f">{footer}</footer>}

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
-/* BoltTorrent 2 — concept B «Эфир и приёмная». Dark first; the light theme keeps the same structure.
-   --k is the color of the open tab: green for Эфир, blue for Приёмная. */
+/* BoltTorrent 2 — concept B, Air and Intake. Dark first; the light theme keeps the same structure.
+   --k is the color of the open tab: green for Air, blue for Intake. */
 
 :root {
   color-scheme: dark;
@@ -2502,7 +2502,14 @@ body {
   white-space: nowrap;
 }
 .tt thead th:first-child {
-  width: 30%;
+  width: 27%;
+}
+/* the state words are the longest cells after the name ("waiting for adapter") */
+.tt thead th.tt-st {
+  width: 14%;
+}
+.tt thead th.tt-wide {
+  width: 10%;
 }
 .lower-t .lcol {
   max-width: none;

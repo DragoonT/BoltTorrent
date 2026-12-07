@@ -3,6 +3,7 @@
 
 import { useMemo, useState } from "react";
 import { bytes, percent } from "../format";
+import { L } from "../i18n";
 import { Check, G, Icon } from "./ui";
 
 export interface TreeFile {
@@ -77,7 +78,7 @@ function Folder({
   return (
     <div className="ft-d">
       <div className="ft-row ft-dir" style={{ paddingLeft: depth * 18 }}>
-        <button className="ft-tw" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? "Свернуть" : "Развернуть"}>
+        <button className="ft-tw" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? L("Collapse", "Свернуть") : L("Expand", "Развернуть")}>
           <Icon g={open ? G.chevronDown : G.chevronRight} />
         </button>
         {editable && selected ? (
@@ -146,7 +147,7 @@ function File({
         <span className="ft-name">{name}</span>
       )}
       {f.status && f.status !== "ok" && (
-        <span className="ft-bad">{f.status === "missing" ? "нет на диске" : "другой размер"}</span>
+        <span className="ft-bad">{f.status === "missing" ? L("missing on disk", "нет на диске") : L("size differs", "другой размер")}</span>
       )}
       {share != null && on && (
         <span className="ft-p" title={percent(share)}>

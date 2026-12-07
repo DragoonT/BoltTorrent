@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Kind, Torrent, WindowShare } from "../api/types";
 import { bytes, count, duration, percent, ratio, speed, when } from "../format";
+import { L, lang } from "../i18n";
 import { copies, line, stateWord, tone } from "../present";
 import { act, getApi, torrentsOf, useStore, type Filter, type SortKey } from "../store";
 import { Menu, type MenuItem } from "./Menu";
@@ -10,7 +11,7 @@ import { Button, G, Icon, IconButton, Segmented } from "./ui";
 function Copies({ t }: { t: Torrent }) {
   const c = copies(t);
   return (
-    <div className="copies" title={`Отдано ${bytes(t.uploaded_bytes)} — это ${ratio(c)} от размера`}>
+    <div className="copies" title={L(`Sent ${bytes(t.uploaded_bytes)}, ${ratio(c)} of the size`, `Отдано ${bytes(t.uploaded_bytes)} — это ${ratio(c)} от размера`)}>
       <div className="copies-cells" aria-hidden="true">
         {[0, 1, 2, 3, 4].map((i) => {
           const fill = Math.max(0, Math.min(1, c - i));
@@ -36,7 +37,7 @@ function shareOf(t: Torrent): { share: number; seed: number | null } {
 function Progress({ t }: { t: Torrent }) {
   const { share, seed } = shareOf(t);
   return (
-    <div className="prog" title={seed != null ? `Роздано ${ratio(copies(t))} из ${ratio(t.ratio_limit ?? 0)}` : percent(share)}>
+    <div className="prog" title={seed != null ? L(`Shared ${ratio(copies(t))} of ${ratio(t.ratio_limit ?? 0)}`, `Роздано ${ratio(copies(t))} из ${ratio(t.ratio_limit ?? 0)}`) : percent(share)}>
       <div className="prog-bar" aria-hidden="true">
         <b className={`pb-${tone(t)}`} style={{ transform: `scaleX(${seed ?? share})` }} />
       </div>
@@ -53,48 +54,48 @@ function rowMenu(t: Torrent, kind: Kind): MenuItem[] {
   const paused = pausedNow(t);
   const items: MenuItem[] = [
     {
-      label: paused ? (t.state === "done" ? "Раздавать дальше, без предела" : "Продолжить") : "Пауза",
+      label: paused ? (t.state === "done" ? L("Keep seeding, no limit", "Раздавать дальше, без предела") : L("Resume", "Продолжить")) : L("Pause", "Пауза"),
       icon: paused ? G.play : G.pause,
-      hint: "Пробел",
-      run: () => act(paused ? "Не удалось продолжить" : "Не удалось поставить на паузу", () => api.setPaused(t.info_hash, !paused)),
+      hint: L("Space", "Пробел"),
+      run: () => act(paused ? L("Couldn't resume", "Не удалось продолжить") : L("Couldn't pause", "Не удалось поставить на паузу"), () => api.setPaused(t.info_hash, !paused)),
     },
-    { label: "Подробнее", icon: G.info, hint: "Enter", run: () => st.openDetails(t.info_hash) },
-    { label: "Открыть папку", icon: G.folder, run: () => act("Не удалось открыть папку", () => api.reveal(t.folder)) },
-    { label: "Проверить файлы", icon: G.refresh, run: () => act("Не удалось начать проверку", () => api.recheck(t.info_hash)) },
+    { label: L("Details", "Подробнее"), icon: G.info, hint: "Enter", run: () => st.openDetails(t.info_hash) },
+    { label: L("Open folder", "Открыть папку"), icon: G.folder, run: () => act(L("Couldn't open the folder", "Не удалось открыть папку"), () => api.reveal(t.folder)) },
+    { label: L("Check files", "Проверить файлы"), icon: G.refresh, run: () => act(L("Couldn't start the check", "Не удалось начать проверку"), () => api.recheck(t.info_hash)) },
     {
-      label: "Сохранить .torrent…",
+      label: L("Save .torrent…", "Сохранить .torrent…"),
       icon: G.save,
       run: () =>
-        act("Не удалось сохранить .torrent", async () => {
+        act(L("Couldn't save the .torrent", "Не удалось сохранить .torrent"), async () => {
           const path = await api.saveTorrent(t.info_hash, t.name);
-          if (path) st.toast(`Сохранено: ${path}`, "ok");
+          if (path) st.toast(L(`Saved: ${path}`, `Сохранено: ${path}`), "ok");
         }),
     },
-    { label: "Добавить пиров…", icon: G.people, run: () => st.askAddPeers(t.info_hash) },
+    { label: L("Add peers…", "Добавить пиров…"), icon: G.people, run: () => st.askAddPeers(t.info_hash) },
   ];
   if (kind === "intake" && !t.finished && t.queue_pos != null) {
     items.push(
       { sep: true },
       {
-        label: "Выше в очереди",
+        label: L("Move up in queue", "Выше в очереди"),
         icon: G.chevronUp,
         hint: "Alt+↑",
         disabled: t.queue_pos === 0,
-        run: () => act("Не удалось сдвинуть в очереди", () => api.moveInQueue(t.info_hash, (t.queue_pos ?? 0) - 1)),
+        run: () => act(L("Couldn't move it in the queue", "Не удалось сдвинуть в очереди"), () => api.moveInQueue(t.info_hash, (t.queue_pos ?? 0) - 1)),
       },
       {
-        label: "Ниже в очереди",
+        label: L("Move down in queue", "Ниже в очереди"),
         icon: G.chevronDown,
         hint: "Alt+↓",
-        run: () => act("Не удалось сдвинуть в очереди", () => api.moveInQueue(t.info_hash, (t.queue_pos ?? 0) + 1)),
+        run: () => act(L("Couldn't move it in the queue", "Не удалось сдвинуть в очереди"), () => api.moveInQueue(t.info_hash, (t.queue_pos ?? 0) + 1)),
       },
-      { label: "Первой в очереди", icon: G.up, run: () => act("Не удалось сдвинуть в очереди", () => api.moveInQueue(t.info_hash, 0)) },
+      { label: L("Move to top of queue", "Первой в очереди"), icon: G.up, run: () => act(L("Couldn't move it in the queue", "Не удалось сдвинуть в очереди"), () => api.moveInQueue(t.info_hash, 0)) },
     );
   }
   items.push(
     { sep: true },
     {
-      label: kind === "air" ? "Убрать из Эфира…" : "Убрать или удалить…",
+      label: kind === "air" ? L("Remove from Air…", "Убрать из Эфира…") : L("Remove or delete…", "Убрать или удалить…"),
       icon: G.delete,
       hint: "Del",
       danger: true,
@@ -155,7 +156,7 @@ function Row({
           <span className="row-name">{t.name}</span>
           {hl && amount > 0 && (
             <span className="hl-note">
-              {mode === "air" ? "ушло" : "пришло"} {bytes(amount)}
+              {mode === "air" ? L("sent", "ушло") : L("received", "пришло")} {bytes(amount)}
             </span>
           )}
           {t.state !== "seeding" && t.state !== "downloading" && <span className={`row-st st-${tn}`}>{stateWord(t)}</span>}
@@ -173,27 +174,27 @@ function Row({
       <div className="row-act">
         <IconButton
           g={paused ? G.play : G.pause}
-          label={paused ? "Продолжить" : "Пауза"}
+          label={paused ? L("Resume", "Продолжить") : L("Pause", "Пауза")}
           tabIndex={-1}
           onClick={(e) => {
             e.stopPropagation();
             select(t.info_hash);
-            act(paused ? "Не удалось продолжить" : "Не удалось поставить на паузу", () => api.setPaused(t.info_hash, !paused));
+            act(paused ? L("Couldn't resume", "Не удалось продолжить") : L("Couldn't pause", "Не удалось поставить на паузу"), () => api.setPaused(t.info_hash, !paused));
           }}
         />
         <IconButton
           g={G.folder}
-          label="Открыть папку"
+          label={L("Open folder", "Открыть папку")}
           tabIndex={-1}
           onClick={(e) => {
             e.stopPropagation();
             select(t.info_hash);
-            act("Не удалось открыть папку", () => api.reveal(t.folder));
+            act(L("Couldn't open the folder", "Не удалось открыть папку"), () => api.reveal(t.folder));
           }}
         />
         <IconButton
           g={G.more}
-          label="Ещё"
+          label={L("More", "Ещё")}
           tabIndex={-1}
           onClick={(e) => {
             e.stopPropagation();
@@ -209,28 +210,28 @@ function Row({
 
 type Col = { key: string; label: string; sort?: SortKey; className?: string; cell: (t: Torrent, q?: number) => React.ReactNode };
 
-const COLS: Record<Kind, Col[]> = {
+const columns = (): Record<Kind, Col[]> => ({
   air: [
-    { key: "state", label: "Состояние", sort: "state", cell: (t) => <span className={`st-${tone(t)}`}>{stateWord(t)}</span> },
-    { key: "size", label: "Размер", sort: "size", className: "r", cell: (t) => bytes(t.total_bytes) },
-    { key: "up", label: "Отдано", className: "r", cell: (t) => bytes(t.uploaded_bytes) },
-    { key: "ratio", label: "Копии", sort: "ratio", className: "r", cell: (t) => ratio(copies(t)) },
-    { key: "speed", label: "Отдача", sort: "speed", className: "r", cell: (t) => speed(t.up_bps) },
-    { key: "peers", label: "Пиры", className: "r", cell: (t) => (t.peers_connected ? t.peers_connected : "—") },
-    { key: "added", label: "Добавлено", sort: "added", className: "r", cell: (t) => when(t.added_unix) },
+    { key: "state", label: L("State", "Состояние"), sort: "state", className: "tt-st", cell: (t) => <span className={`st-${tone(t)}`}>{stateWord(t)}</span> },
+    { key: "size", label: L("Size", "Размер"), sort: "size", className: "r", cell: (t) => bytes(t.total_bytes) },
+    { key: "up", label: L("Sent", "Отдано"), className: "r", cell: (t) => bytes(t.uploaded_bytes) },
+    { key: "ratio", label: L("Copies", "Копии"), sort: "ratio", className: "r", cell: (t) => ratio(copies(t)) },
+    { key: "speed", label: L("Upload", "Отдача"), sort: "speed", className: "r", cell: (t) => speed(t.up_bps) },
+    { key: "peers", label: L("Peers", "Пиры"), className: "r", cell: (t) => (t.peers_connected ? t.peers_connected : "—") },
+    { key: "added", label: L("Added", "Добавлено"), sort: "added", className: "r", cell: (t) => when(t.added_unix) },
   ],
   intake: [
-    { key: "state", label: "Состояние", sort: "state", cell: (t, q) => <span className={`st-${tone(t)}`}>{t.state === "queued" && q ? `в очереди, ${q}-я` : stateWord(t)}</span> },
-    { key: "size", label: "Размер", sort: "size", className: "r", cell: (t) => bytes(t.selected_bytes) },
-    { key: "progress", label: "Готово", sort: "progress", className: "r", cell: (t) => percent(shareOf(t).share) },
-    { key: "down", label: "Приём", sort: "speed", className: "r", cell: (t) => speed(t.down_bps) },
-    { key: "upspeed", label: "Отдача", className: "r", cell: (t) => speed(t.up_bps) },
-    { key: "eta", label: "Осталось", className: "r", cell: (t) => (t.eta_secs != null && t.down_bps > 0 ? duration(t.eta_secs) : "—") },
-    { key: "peers", label: "Пиры", className: "r", cell: (t) => (t.peers_connected ? t.peers_connected : "—") },
-    { key: "ratio", label: "Роздано", sort: "ratio", className: "r", cell: (t) => (t.finished ? `${ratio(copies(t))}${t.ratio_limit != null ? ` / ${ratio(t.ratio_limit)}` : ""}` : "—") },
-    { key: "added", label: "Добавлено", sort: "added", className: "r", cell: (t) => when(t.added_unix) },
+    { key: "state", label: L("State", "Состояние"), sort: "state", className: "tt-st", cell: (t, q) => <span className={`st-${tone(t)}`}>{t.state === "queued" && q ? L(`queued #${q}`, `в очереди, ${q}-я`) : stateWord(t)}</span> },
+    { key: "size", label: L("Size", "Размер"), sort: "size", className: "r", cell: (t) => bytes(t.selected_bytes) },
+    { key: "progress", label: L("Done", "Готово"), sort: "progress", className: "r", cell: (t) => percent(shareOf(t).share) },
+    { key: "down", label: L("Download", "Приём"), sort: "speed", className: "r", cell: (t) => speed(t.down_bps) },
+    { key: "upspeed", label: L("Upload", "Отдача"), className: "r", cell: (t) => speed(t.up_bps) },
+    { key: "eta", label: L("Left", "Осталось"), className: "r", cell: (t) => (t.eta_secs != null && t.down_bps > 0 ? duration(t.eta_secs) : "—") },
+    { key: "peers", label: L("Peers", "Пиры"), className: "r", cell: (t) => (t.peers_connected ? t.peers_connected : "—") },
+    { key: "ratio", label: L("Shared", "Роздано"), sort: "ratio", className: "r tt-wide", cell: (t) => (t.finished ? `${ratio(copies(t))}${t.ratio_limit != null ? ` / ${ratio(t.ratio_limit)}` : ""}` : "—") },
+    { key: "added", label: L("Added", "Добавлено"), sort: "added", className: "r", cell: (t) => when(t.added_unix) },
   ],
-};
+});
 
 function Table({
   rows,
@@ -253,7 +254,7 @@ function Table({
   const setSort = useStore((s) => s.setSort);
   const openDetails = useStore((s) => s.openDetails);
   const select = useStore((s) => s.select);
-  const cols = COLS[kind];
+  const cols = columns()[kind];
   const head = (label: string, key?: SortKey, className?: string) => (
     <th className={className} aria-sort={key && key === sort ? "descending" : undefined} scope="col">
       {key ? (
@@ -270,7 +271,7 @@ function Table({
     <table className="tt" role="presentation">
       <thead>
         <tr>
-          {head("Название", "name")}
+          {head(L("Name", "Название"), "name")}
           {cols.map((c) => head(c.label, c.sort, c.className))}
         </tr>
       </thead>
@@ -317,26 +318,33 @@ function Empty({ mode }: { mode: Kind }) {
       </div>
       {mode === "air" ? (
         <>
-          <h3>Здесь будут ваши раздачи</h3>
+          <h3>{L("Your seeds will show up here", "Здесь будут ваши раздачи")}</h3>
           <p>
-            Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent проверит их и начнёт отдавать — только через
-            адаптер, на диск ничего не пишется. Нет .torrent — создайте его из папки.
+            {L(
+              "Drop a .torrent on the window and pick the folder with its files. BoltTorrent checks them and starts seeding, only through the adapter, and never writes to them. No .torrent yet? Create one from a folder.",
+              "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent проверит их и начнёт отдавать — только через адаптер, на диск ничего не пишется. Нет .torrent — создайте его из папки.",
+            )}
           </p>
           <div className="empty-b">
             <Button variant="tint" icon={G.add} onClick={() => openGate({ kind: "air", source: null })}>
-              Раздать свои файлы
+              {L("Seed your files", "Раздать свои файлы")}
             </Button>
             <Button icon={G.create} onClick={() => openCreate(true)}>
-              Создать .torrent
+              {L("Create .torrent", "Создать .torrent")}
             </Button>
           </div>
         </>
       ) : (
         <>
-          <h3>Загрузок пока нет</h3>
-          <p>Перетащите .torrent в окно или вставьте magnet- или http-ссылку (Ctrl+V). Всё скачивается через тот же адаптер.</p>
+          <h3>{L("No downloads yet", "Загрузок пока нет")}</h3>
+          <p>
+            {L(
+              "Drop a .torrent on the window or paste a magnet or http link (Ctrl+V). Everything downloads through the same adapter.",
+              "Перетащите .torrent в окно или вставьте magnet- или http-ссылку (Ctrl+V). Всё скачивается через тот же адаптер.",
+            )}
+          </p>
           <Button variant="primary" icon={G.add} onClick={() => openGate({ kind: "intake", source: null })}>
-            Добавить загрузку
+            {L("Add download", "Добавить загрузку")}
           </Button>
         </>
       )}
@@ -356,10 +364,10 @@ const ORDER: Record<Torrent["state"], number> = {
 };
 
 function sorted(list: Torrent[], kind: Kind, key: SortKey): Torrent[] {
-  const by = (f: (t: Torrent) => number) => [...list].sort((a, b) => f(b) - f(a) || a.name.localeCompare(b.name, "ru"));
+  const by = (f: (t: Torrent) => number) => [...list].sort((a, b) => f(b) - f(a) || a.name.localeCompare(b.name, lang()));
   switch (key) {
     case "name":
-      return [...list].sort((a, b) => a.name.localeCompare(b.name, "ru", { numeric: true }));
+      return [...list].sort((a, b) => a.name.localeCompare(b.name, lang(), { numeric: true }));
     case "speed":
       return by((t) => (kind === "intake" ? t.down_bps * 1e3 + t.up_bps : t.up_bps));
     case "size":
@@ -379,33 +387,33 @@ function sorted(list: Torrent[], kind: Kind, key: SortKey): Torrent[] {
       if (!a.finished) return (a.queue_pos ?? 0) - (b.queue_pos ?? 0);
       return (b.finished_unix ?? 0) - (a.finished_unix ?? 0);
     });
-  return [...list].sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.up_bps - a.up_bps || a.name.localeCompare(b.name, "ru"));
+  return [...list].sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.up_bps - a.up_bps || a.name.localeCompare(b.name, lang()));
 }
 
-const FILTERS: Record<Kind, { key: Filter; label: string; test: (t: Torrent) => boolean }[]> = {
+const filters = (): Record<Kind, { key: Filter; label: string; test: (t: Torrent) => boolean }[]> => ({
   air: [
-    { key: "all", label: "Все", test: () => true },
-    { key: "active", label: "Отдают", test: (t) => t.state === "seeding" || t.state === "checking" },
-    { key: "waiting", label: "Стоят", test: (t) => ["paused", "waiting_adapter"].includes(t.state) },
-    { key: "attention", label: "Ошибки", test: (t) => t.state === "error" },
+    { key: "all", label: L("All", "Все"), test: () => true },
+    { key: "active", label: L("Seeding", "Отдают"), test: (t) => t.state === "seeding" || t.state === "checking" },
+    { key: "waiting", label: L("Stopped", "Стоят"), test: (t) => ["paused", "waiting_adapter"].includes(t.state) },
+    { key: "attention", label: L("Errors", "Ошибки"), test: (t) => t.state === "error" },
   ],
   intake: [
-    { key: "all", label: "Все", test: () => true },
-    { key: "active", label: "Качаются", test: (t) => !t.finished && (t.state === "downloading" || t.state === "checking") },
-    { key: "waiting", label: "Ждут", test: (t) => !t.finished && ["queued", "paused", "waiting_adapter"].includes(t.state) },
-    { key: "done", label: "Готово", test: (t) => t.finished },
-    { key: "attention", label: "Ошибки", test: (t) => t.state === "error" },
+    { key: "all", label: L("All", "Все"), test: () => true },
+    { key: "active", label: L("Downloading", "Качаются"), test: (t) => !t.finished && (t.state === "downloading" || t.state === "checking") },
+    { key: "waiting", label: L("Waiting", "Ждут"), test: (t) => !t.finished && ["queued", "paused", "waiting_adapter"].includes(t.state) },
+    { key: "done", label: L("Done", "Готово"), test: (t) => t.finished },
+    { key: "attention", label: L("Errors", "Ошибки"), test: (t) => t.state === "error" },
   ],
-};
+});
 
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "state", label: "по состоянию" },
-  { key: "name", label: "по названию" },
-  { key: "speed", label: "по скорости" },
-  { key: "size", label: "по размеру" },
-  { key: "progress", label: "по готовности" },
-  { key: "ratio", label: "по отданному" },
-  { key: "added", label: "по дате добавления" },
+const sorts = (): { key: SortKey; label: string }[] => [
+  { key: "state", label: L("By state", "по состоянию") },
+  { key: "name", label: L("By name", "по названию") },
+  { key: "speed", label: L("By speed", "по скорости") },
+  { key: "size", label: L("By size", "по размеру") },
+  { key: "progress", label: L("By progress", "по готовности") },
+  { key: "ratio", label: L("By amount shared", "по отданному") },
+  { key: "added", label: L("By date added", "по дате добавления") },
 ];
 
 function Bulk({ hashes, all }: { hashes: string[]; all: Torrent[] }) {
@@ -423,26 +431,33 @@ function Bulk({ hashes, all }: { hashes: string[]; all: Torrent[] }) {
         failed += 1;
       }
     }
-    if (failed) toast(`${what}: не получилось для ${count(failed, "раздачи", "раздач", "раздач")}. Откройте их подробности, там причина.`, "error");
+    const n = count(failed, ["torrent", "torrents"], ["раздачи", "раздач", "раздач"]);
+    if (failed) toast(
+        L(
+          `${what}: failed for ${n}. Open their details to see why.`,
+          `${what}: не получилось для ${n}. Откройте их подробности, там причина.`,
+        ),
+        "error",
+      );
   };
   return (
-    <div className="bulk" role="toolbar" aria-label="Действия с выбранными">
-      <b>Выбрано {list.length}</b>
+    <div className="bulk" role="toolbar" aria-label={L("Actions on selected", "Действия с выбранными")}>
+      <b>{L(`${list.length} selected`, `Выбрано ${list.length}`)}</b>
       <span className="muted">{bytes(list.reduce((a, t) => a + t.selected_bytes, 0))}</span>
       <div className="sp" />
-      <Button size="sm" icon={G.pause} onClick={() => run("Пауза", (t) => api.setPaused(t.info_hash, true))}>
-        Пауза
+      <Button size="sm" icon={G.pause} onClick={() => run(L("Pause", "Пауза"), (t) => api.setPaused(t.info_hash, true))}>
+        {L("Pause", "Пауза")}
       </Button>
-      <Button size="sm" icon={G.play} onClick={() => run("Продолжить", (t) => api.setPaused(t.info_hash, false))}>
-        Продолжить
+      <Button size="sm" icon={G.play} onClick={() => run(L("Resume", "Продолжить"), (t) => api.setPaused(t.info_hash, false))}>
+        {L("Resume", "Продолжить")}
       </Button>
-      <Button size="sm" icon={G.refresh} onClick={() => run("Проверка", (t) => api.recheck(t.info_hash))}>
-        Проверить
+      <Button size="sm" icon={G.refresh} onClick={() => run(L("Check", "Проверка"), (t) => api.recheck(t.info_hash))}>
+        {L("Check", "Проверить")}
       </Button>
       <Button size="sm" icon={G.delete} variant="quiet" onClick={() => askRemove(list.map((t) => t.info_hash))}>
-        Убрать…
+        {L("Remove…", "Убрать…")}
       </Button>
-      <IconButton g={G.cancel} label="Снять выделение (Esc)" onClick={() => setPicked([])} />
+      <IconButton g={G.cancel} label={L("Clear selection (Esc)", "Снять выделение (Esc)")} onClick={() => setPicked([])} />
     </div>
   );
 }
@@ -482,7 +497,7 @@ export function List() {
   const order = useMemo(() => sorted(all, mode, sortKey).map((t) => t.info_hash), [orderKey, mode, sortKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const byHash = new Map(all.map((t) => [t.info_hash, t]));
   const q = search.trim().toLowerCase();
-  const test = FILTERS[mode].find((f) => f.key === filter)?.test ?? (() => true);
+  const test = filters()[mode].find((f) => f.key === filter)?.test ?? (() => true);
   const rows = order
     .map((h) => byHash.get(h))
     .filter((t): t is Torrent => !!t && test(t) && (!q || t.name.toLowerCase().includes(q)));
@@ -529,7 +544,7 @@ export function List() {
       e.preventDefault();
       if (e.altKey && cur && mode === "intake" && cur.queue_pos != null) {
         const pos = cur.queue_pos + (e.key === "ArrowUp" ? -1 : 1);
-        if (pos >= 0) act("Не удалось сдвинуть в очереди", () => api.moveInQueue(cur.info_hash, pos));
+        if (pos >= 0) act(L("Couldn't move it in the queue", "Не удалось сдвинуть в очереди"), () => api.moveInQueue(cur.info_hash, pos));
         return;
       }
       const n = Math.max(0, Math.min(rows.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
@@ -548,7 +563,7 @@ export function List() {
     } else if (e.key === " " && cur) {
       e.preventDefault();
       const paused = pausedNow(cur);
-      act(paused ? "Не удалось продолжить" : "Не удалось поставить на паузу", () => api.setPaused(cur.info_hash, !paused));
+      act(paused ? L("Couldn't resume", "Не удалось продолжить") : L("Couldn't pause", "Не удалось поставить на паузу"), () => api.setPaused(cur.info_hash, !paused));
     } else if (e.key === "Delete" && (picked.length || cur)) {
       askRemove(picked.length ? picked : [cur!.info_hash]);
     } else if (e.key === "ContextMenu" && cur) {
@@ -557,15 +572,15 @@ export function List() {
     }
   };
 
-  const counts = FILTERS[mode].map((f) => ({ ...f, n: all.filter(f.test).length }));
+  const counts = filters()[mode].map((f) => ({ ...f, n: all.filter(f.test).length }));
 
   return (
     <div className="lcol">
       <div className="lh">
-        <h2>{mode === "air" ? "Раздачи" : "Загрузки"}</h2>
+        <h2>{mode === "air" ? L("Seeding", "Раздачи") : L("Downloads", "Загрузки")}</h2>
         <span className="lh-n">{all.length || ""}</span>
         {all.length > 0 && (
-          <div className="chips" role="radiogroup" aria-label="Показать">
+          <div className="chips" role="radiogroup" aria-label={L("Show", "Показать")}>
             {counts
               .filter((f) => f.key === "all" || f.n > 0 || f.key === filter)
               .map((f) => (
@@ -587,8 +602,8 @@ export function List() {
         {all.length > 4 && (
           <label className="search">
             <Icon g={G.search} />
-            <span className="sr">Найти по названию (Ctrl+F)</span>
-            <input data-search value={search} placeholder="Найти" onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => {
+            <span className="sr">{L("Find by name (Ctrl+F)", "Найти по названию (Ctrl+F)")}</span>
+            <input data-search value={search} placeholder={L("Find", "Найти")} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => {
                 if (e.key === "Escape") {
                   setSearch("");
                   listRef.current?.focus();
@@ -598,12 +613,12 @@ export function List() {
           </label>
         )}
         {mode === "air" && (
-          <Button icon={G.create} onClick={() => openCreate(true)} title="Создать .torrent из своей папки">
-            Создать .torrent
+          <Button icon={G.create} onClick={() => openCreate(true)} title={L("Create a .torrent from your own folder", "Создать .torrent из своей папки")}>
+            {L("Create .torrent", "Создать .torrent")}
           </Button>
         )}
         <Button variant={mode === "air" ? "tint" : "primary"} icon={G.add} onClick={() => openGate({ kind: mode, source: null })} title="Ctrl+O">
-          {mode === "air" ? "Раздать файлы" : "Добавить"}
+          {mode === "air" ? L("Seed files", "Раздать файлы") : L("Add", "Добавить")}
         </Button>
       </div>
       {(all.length > 0 || view === "table") && (
@@ -614,30 +629,30 @@ export function List() {
             <>
               <label className="sortsel">
                 <Icon g={G.sort} />
-                <span className="sr">Порядок</span>
+                <span className="sr">{L("Sort", "Порядок")}</span>
                 <select className="select" value={sortKey} onChange={(e) => setSort(e.target.value as SortKey)}>
-                  {SORTS.filter((s) => mode === "intake" || s.key !== "progress").map((s) => (
+                  {sorts().filter((s) => mode === "intake" || s.key !== "progress").map((s) => (
                     <option key={s.key} value={s.key}>
                       {s.label}
                     </option>
                   ))}
                 </select>
               </label>
-              <span className="muted lh2-hint">Ctrl или Shift + щелчок — выбрать несколько</span>
+              <span className="muted lh2-hint">{L("Ctrl or Shift + click to select several", "Ctrl или Shift + щелчок — выбрать несколько")}</span>
               <div className="sp" />
               {view === "table" && (
                 <Button size="sm" variant="quiet" icon={G.stats} aria-pressed={sideOpen} onClick={toggleSide}>
-                  {sideOpen ? "Скрыть сводку" : "Сводка и очередь"}
+                  {sideOpen ? L("Hide summary", "Скрыть сводку") : L("Summary and queue", "Сводка и очередь")}
                 </Button>
               )}
               <Segmented
-                label="Вид списка"
+                label={L("List view", "Вид списка")}
                 className="seg-sm"
                 value={view}
                 onChange={setView}
                 options={[
-                  { value: "rows", label: <><Icon g={G.list} /> Строки</>, title: "Строки с подробностями" },
-                  { value: "table", label: <><Icon g={G.table} /> Таблица</>, title: "Плотная таблица со столбцами" },
+                  { value: "rows", label: <><Icon g={G.list} /> {L("Rows", "Строки")}</>, title: L("Rows with details", "Строки с подробностями") },
+                  { value: "table", label: <><Icon g={G.table} /> {L("Table", "Таблица")}</>, title: L("Dense table with columns", "Плотная таблица со столбцами") },
                 ]}
               />
             </>
@@ -651,7 +666,7 @@ export function List() {
           className={`rows${view === "table" ? " rows-t" : ""}`}
           role="listbox"
           aria-multiselectable="true"
-          aria-label={mode === "air" ? "Раздачи" : "Загрузки"}
+          aria-label={mode === "air" ? L("Seeding", "Раздачи") : L("Downloads", "Загрузки")}
           tabIndex={0}
           ref={listRef}
           onKeyDown={onKey}
@@ -675,7 +690,7 @@ export function List() {
           )}
           {rows.length === 0 && (
             <div className="none">
-              Ничего не нашлось{q ? ` по «${search}»` : ""}.{" "}
+              {q ? L(`Nothing found for “${search}”.`, `Ничего не нашлось по «${search}».`) : L("Nothing found.", "Ничего не нашлось.")}{" "}
               <button
                 type="button"
                 className="linkbtn"
@@ -684,7 +699,7 @@ export function List() {
                   setFilter("all");
                 }}
               >
-                Показать все
+                {L("Show all", "Показать все")}
               </button>
             </div>
           )}
