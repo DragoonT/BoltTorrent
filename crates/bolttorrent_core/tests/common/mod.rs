@@ -719,10 +719,13 @@ pub fn bound_peer_options(mode: ListenerMode, enable_tcp: bool) -> SessionOption
 pub fn socket_table() -> Vec<String> {
     use std::os::windows::process::CommandExt;
     let pid = std::process::id();
+    // "no sockets" and "nothing matched" must differ from "the query failed": the WMI provider
+    // behind Get-NetTCPConnection sometimes answers "Call cancelled" for minutes
     let script = format!(
-        "Get-NetTCPConnection -OwningProcess {pid} -ErrorAction SilentlyContinue | \
+        "$ErrorActionPreference = 'Stop'; \
+         @(Get-NetTCPConnection | Where-Object OwningProcess -eq {pid}) | \
          ForEach-Object {{ 'TCP ' + $_.State + ' ' + $_.LocalAddress + ':' + $_.LocalPort + ' -> ' + $_.RemoteAddress + ':' + $_.RemotePort }}; \
-         Get-NetUDPEndpoint -OwningProcess {pid} -ErrorAction SilentlyContinue | \
+         @(Get-NetUDPEndpoint | Where-Object OwningProcess -eq {pid}) | \
          ForEach-Object {{ 'UDP ' + $_.LocalAddress + ':' + $_.LocalPort }}"
     );
     let out = std::process::Command::new("powershell")
@@ -730,11 +733,56 @@ pub fn socket_table() -> Vec<String> {
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .output()
         .expect("powershell");
+    if !out.status.success() {
+        return netstat_table(pid);
+    }
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .map(str::to_owned)
+        .collect()
+}
+
+/// The same lines as `socket_table`, read from `netstat -ano` (no WMI). netstat does not list
+/// TCP sockets that are only bound, which no audit here relies on.
+fn netstat_table(pid: u32) -> Vec<String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("netstat")
+        .args(["-ano"])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output()
+        .expect("netstat");
+    // "[::]:445" -> ":::445", the way Get-NetTCPConnection prints it
+    let addr = |s: &str| match s.strip_prefix('[').and_then(|r| r.split_once("]:")) {
+        Some((host, port)) => format!("{host}:{port}"),
+        None => s.to_owned(),
+    };
+    let state = |s: &str| match s {
+        "LISTENING" => "Listen".to_owned(),
+        "ESTABLISHED" => "Established".to_owned(),
+        "TIME_WAIT" => "TimeWait".to_owned(),
+        "CLOSE_WAIT" => "CloseWait".to_owned(),
+        "SYN_SENT" => "SynSent".to_owned(),
+        "SYN_RECEIVED" => "SynReceived".to_owned(),
+        "FIN_WAIT_1" => "FinWait1".to_owned(),
+        "FIN_WAIT_2" => "FinWait2".to_owned(),
+        "LAST_ACK" => "LastAck".to_owned(),
+        other => other.to_owned(),
+    };
+    let pid = pid.to_string();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            match f.as_slice() {
+                ["TCP", local, remote, st, p] if *p == pid => {
+                    Some(format!("TCP {} {} -> {}", state(st), addr(local), addr(remote)))
+                }
+                ["UDP", local, _, p] if *p == pid => Some(format!("UDP {}", addr(local))),
+                _ => None,
+            }
+        })
         .collect()
 }
 

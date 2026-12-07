@@ -1803,7 +1803,7 @@ impl Shared {
                 enable_upnp_port_forwarding: false,
                 utp_opts: None,
                 announce_port: cfg.announce_port,
-                ipv4_only: !cfg.ipv6,
+                ipv4_only: !cfg.ipv6 || adapter.ipv6.is_none(),
                 ..Default::default()
             }),
             connect: Some(ConnectionOptions {
@@ -1817,7 +1817,7 @@ impl Shared {
             }),
             default_storage_factory: Some(ReadOnlyStorageFactory::default().boxed()),
             disable_local_service_discovery: true,
-            ipv4_only: !cfg.ipv6,
+            ipv4_only: !cfg.ipv6 || adapter.ipv6.is_none(),
             dns_servers: cfg.dns.iter().map(|d| d.0).collect(),
             shared_upload_limit: Some(self.upload_limiter.clone()),
             max_connected_peers: self.peer_limit_global(),
@@ -1973,6 +1973,8 @@ impl Shared {
             }),
             bind_device_name: binding.map(|b| b.adapter.name.clone()),
             dns_servers: binding.map_or_else(Vec::new, |b| b.dns.clone()),
+            // an adapter without IPv6 (most Wi-Fi at home) can't take the dual-stack [::] sockets
+            ipv4_only: binding.is_some_and(|b| b.adapter.ipv6.is_none()),
             fastresume: true,
             disable_persistence_restore: true,
             persistence: Some(SessionPersistenceConfig::Json {
