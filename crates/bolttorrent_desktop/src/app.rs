@@ -29,6 +29,7 @@ use crate::{
     prefs::Prefs,
     sys,
     theme::{self, size as sz},
+    tray::{self, WindowAction},
     views::{
         details::DetailsView,
         dialogs::{
@@ -333,6 +334,21 @@ pub struct RunOptions {
     /// Photograph the window into this PNG after `shot_delay`, then quit.
     pub shot: Option<std::path::PathBuf>,
     pub shot_delay: Duration,
+    pub live: Option<LiveRun>,
+}
+
+pub struct LiveRun {
+    pub services: bolttorrent_services::Services,
+    pub rt: tokio::runtime::Handle,
+    pub win_tx: async_channel::Sender<WindowAction>,
+    pub win_rx: async_channel::Receiver<WindowAction>,
+}
+
+impl LiveRun {
+    fn sync_tray(&self, offscreen: bool, cx: &mut App) {
+        cx.global_mut::<tray::Tray>()
+            .sync(&self.services, offscreen, &self.win_tx, &self.rt);
+    }
 }
 
 static EXIT_CODE: AtomicI32 = AtomicI32::new(0);
@@ -360,6 +376,13 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             })
             .detach();
 
+            if let Some(live) = &o.live {
+                cx.set_global(tray::Tray::default());
+                live.sync_tray(o.offscreen, cx);
+            }
+            let starts_minimized = o.live.is_some() && tray::starts_minimized();
+            let show = !o.offscreen && !starts_minimized;
+
             // Size and display are chosen together: with several monitors of different scale
             // GPUI throws a size away that does not belong to the display the window opens on.
             let display_id = cx.primary_display().map(|d| d.id());
@@ -370,8 +393,8 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 display_id,
                 // `--offscreen`: created hidden and never activated; `sys` shows it parked
                 // and transparent, so automatic checks flash nothing on the user's screen.
-                show: !o.offscreen,
-                focus: !o.offscreen,
+                show,
+                focus: show,
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_background: if mica {
                     WindowBackgroundAppearance::MicaBackdrop
@@ -400,11 +423,59 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                     }
                 })
             });
-            if let Err(e) = opened {
-                eprintln!("Could not open the window: {e:#}");
-                EXIT_CODE.store(1, Ordering::SeqCst);
-                cx.quit();
-                return;
+            let opened = match opened {
+                Ok(window) => window,
+                Err(e) => {
+                    let reason = format!("Could not open the window: {e:#}");
+                    if o.live.is_some() && !o.offscreen {
+                        sys::fatal(&reason);
+                    } else {
+                        eprintln!("{reason}");
+                    }
+                    EXIT_CODE.store(1, Ordering::SeqCst);
+                    cx.quit();
+                    return;
+                }
+            };
+
+            if let Some(live) = o.live {
+                let offscreen = o.offscreen;
+                if !offscreen {
+                    let services = live.services.clone();
+                    let _ = opened.update(cx, |_, window, cx| {
+                        window.on_window_should_close(cx, move |_, cx| {
+                            if services.app_settings().tray && cx.global::<tray::Tray>().active() {
+                                cx.spawn(async |_: &mut AsyncApp| tray::hide_window())
+                                    .detach();
+                                return false;
+                            }
+                            true
+                        });
+                    });
+                }
+                let minimize_to_taskbar = starts_minimized && !cx.global::<tray::Tray>().active();
+                cx.spawn(async move |cx: &mut AsyncApp| {
+                    if minimize_to_taskbar {
+                        tray::minimize_window();
+                    }
+                    while let Ok(action) = live.win_rx.recv().await {
+                        match action {
+                            WindowAction::Show if !offscreen => {
+                                tray::show_window();
+                                let _ = opened.update(cx, |_, window, _| window.activate_window());
+                            }
+                            WindowAction::Show => {}
+                            WindowAction::SettingsChanged => {
+                                cx.update(|cx| live.sync_tray(offscreen, cx));
+                            }
+                            WindowAction::Quit => {
+                                cx.update(|cx| cx.quit());
+                                break;
+                            }
+                        }
+                    }
+                })
+                .detach();
             }
 
             if let Some(out) = o.shot.clone() {

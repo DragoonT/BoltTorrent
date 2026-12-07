@@ -16,7 +16,7 @@ mod imp {
 
     use anyhow::{Context as _, bail};
     use windows_sys::Win32::{
-        Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, RECT},
+        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, RECT},
         Graphics::{
             Dwm::{
                 DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
@@ -79,7 +79,7 @@ mod imp {
         }
     }
 
-    fn own_window() -> Option<HWND> {
+    pub fn own_window() -> Option<HWND> {
         let mut found: HWND = std::ptr::null_mut();
         unsafe {
             EnumWindows(Some(find_each), &mut found as *mut HWND as LPARAM);
@@ -305,18 +305,26 @@ mod imp {
         }
     }
 
-    /// Returns false when another instance with the same key already runs.
-    pub fn single_instance(key: &str) -> bool {
-        let mut h: u64 = 0xcbf29ce484222325;
-        for b in key.bytes() {
-            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    pub struct InstanceLock(HANDLE);
+
+    impl Drop for InstanceLock {
+        fn drop(&mut self) {
+            unsafe { CloseHandle(self.0) };
         }
-        let name = wide(&format!("Local\\bolttorrent-gpui-{h:016x}"));
-        unsafe {
-            // The handle stays open until the process ends: that is the lock.
-            let _handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-            GetLastError() != ERROR_ALREADY_EXISTS
+    }
+
+    pub fn instance_lock(name: &str) -> anyhow::Result<Option<InstanceLock>> {
+        let name = wide(&format!("Local\\{name}"));
+        // Existence of the named mutex is the lock. Keep the handle alive through shutdown.
+        let (handle, status) = unsafe {
+            let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            (handle, GetLastError())
+        };
+        if handle.is_null() {
+            return Err(std::io::Error::from_raw_os_error(status as i32).into());
         }
+        let lock = InstanceLock(handle);
+        Ok((status != ERROR_ALREADY_EXISTS).then_some(lock))
     }
 }
 
@@ -339,9 +347,130 @@ mod imp {
     pub fn windows_build() -> u32 {
         0
     }
-    pub fn single_instance(_key: &str) -> bool {
-        true
-    }
 }
 
 pub use imp::*;
+
+#[cfg(windows)]
+mod launches {
+    use std::{io, path::Path, time::Duration};
+
+    use anyhow::{Context as _, ensure};
+    use tokio::{
+        io::{AsyncReadExt as _, AsyncWriteExt as _},
+        net::windows::named_pipe::{ClientOptions, ServerOptions},
+        time::{sleep, timeout},
+    };
+    use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
+
+    /// Bounds each request and gives a simultaneous first launch time to start its listener.
+    const MAX_REQUEST: usize = 256 * 1024;
+    const START_WAIT: Duration = Duration::from_secs(10);
+    const REQUEST_WAIT: Duration = Duration::from_secs(2);
+
+    pub struct LaunchServer {
+        pipe: String,
+        _lock: super::InstanceLock,
+    }
+
+    impl LaunchServer {
+        pub async fn claim_or_forward(
+            dir: &Path,
+            items: &[String],
+        ) -> anyhow::Result<Option<Self>> {
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("Could not create {}", dir.display()))?;
+            let path = dir.canonicalize()?;
+            let mut hash = 0xcbf29ce484222325u64;
+            for byte in path.to_string_lossy().to_lowercase().bytes() {
+                hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+            }
+            let key = format!("bolttorrent-gpui-{hash:016x}");
+            let pipe = format!(r"\\.\pipe\{key}");
+            if let Some(lock) = super::instance_lock(&key)? {
+                return Ok(Some(Self { pipe, _lock: lock }));
+            }
+
+            timeout(START_WAIT, forward(&pipe, items))
+                .await
+                .context("The open BoltTorrent window did not respond")??;
+            Ok(None)
+        }
+
+        pub fn listen(
+            &self,
+            rt: &tokio::runtime::Handle,
+            on_launch: impl Fn(Vec<String>) + Send + Sync + 'static,
+        ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
+            let options = ServerOptions::new().reject_remote_clients(true).to_owned();
+            let mut listener = {
+                let _enter = rt.enter();
+                options
+                    .clone()
+                    .first_pipe_instance(true)
+                    .create(&self.pipe)?
+            };
+            let pipe = self.pipe.clone();
+            Ok(rt.spawn(async move {
+                loop {
+                    if let Err(e) = listener.connect().await {
+                        tracing::warn!("Could not accept a BoltTorrent launch: {e}");
+                        break;
+                    }
+                    let result = timeout(REQUEST_WAIT, async {
+                        let len = listener.read_u32().await? as usize;
+                        ensure!(len <= MAX_REQUEST, "Launch arguments are too large");
+                        let mut bytes = vec![0; len];
+                        listener.read_exact(&mut bytes).await?;
+                        on_launch(serde_json::from_slice(&bytes)?);
+                        listener.write_u8(1).await?;
+                        // Keep the connection alive until the sender reads the acknowledgement.
+                        let _ = listener.read_u8().await;
+                        Ok::<_, anyhow::Error>(())
+                    })
+                    .await;
+                    match result {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => tracing::warn!("Could not receive a BoltTorrent launch: {e}"),
+                        Err(_) => tracing::warn!("A BoltTorrent launch did not finish sending"),
+                    }
+                    // Dropping the old connection discards any unread bytes from that sender.
+                    listener = match options.create(&pipe) {
+                        Ok(next) => next,
+                        Err(e) => {
+                            tracing::warn!("Could not reopen the BoltTorrent launch pipe: {e}");
+                            break;
+                        }
+                    };
+                }
+            }))
+        }
+    }
+
+    async fn forward(pipe: &str, items: &[String]) -> anyhow::Result<()> {
+        let bytes = serde_json::to_vec(items)?;
+        ensure!(bytes.len() <= MAX_REQUEST, "Launch arguments are too large");
+        let mut client = loop {
+            match ClientOptions::new().open(pipe) {
+                Ok(client) => break client,
+                Err(e)
+                    if e.kind() == io::ErrorKind::NotFound
+                        || e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) =>
+                {
+                    sleep(Duration::from_millis(50)).await;
+                }
+                Err(e) => return Err(e).context("Could not contact the open BoltTorrent window"),
+            }
+        };
+        client.write_u32(bytes.len() as u32).await?;
+        client.write_all(&bytes).await?;
+        ensure!(
+            client.read_u8().await? == 1,
+            "The open BoltTorrent window rejected the launch"
+        );
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+pub use launches::LaunchServer;

@@ -12,8 +12,11 @@ name = "bolttorrent-gpui"
 path = "src/main.rs"
 
 [dependencies]
-# The live backend (phase 3) adds bolttorrent-services here; the window itself needs no engine.
 gpui-kit = "0.12.0"
+bolttorrent-core = { path = "../bolttorrent_core" }
+bolttorrent-services = { path = "../bolttorrent_services" }
+tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync", "net", "io-util"] }
+tracing.workspace = true
 anyhow.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
@@ -23,6 +26,9 @@ async-channel = "2"
 futures-timer = "3"
 png = "0.18"
 
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.27", default-features = false }
+
 [target.'cfg(windows)'.dependencies.windows-sys]
 version = "0.61"
 features = [
@@ -30,6 +36,7 @@ features = [
     "Win32_System_Console",
     "Win32_System_Threading",
     "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Dwm",
