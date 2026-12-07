@@ -26,6 +26,7 @@ use crate::{
     format::{bytes, clock, duration, speed, speed_parts},
     i18n::{L, count},
     model::{self, AppModel, Brush, SettingsSection},
+    motion,
     present::{EventTone, event_for, event_text, event_tone},
     theme::{self, Palette, glyph},
 };
@@ -1071,16 +1072,25 @@ fn overlay(m: &AppModel, mode: Kind, p: &Palette, w: f32, cx: &Context<HeroView>
         .flex_col()
         .child(
             div()
-                .font_family(theme::font_mono())
-                .text_size(px(11.))
-                .line_height(px(11.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(p.k)
-                .child(if mode == Kind::Air {
-                    L("AIR · UPLOAD", "ЭФИР · ОТДАЧА")
-                } else {
-                    L("INTAKE · DOWNLOAD", "ПРИЁМНАЯ · ПРИЁМ")
-                }),
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .when(value > 0, |this| {
+                    this.child(motion::pulse_dot("hero-live-dot", 6., p.k, true))
+                })
+                .child(
+                    div()
+                        .font_family(theme::font_mono())
+                        .text_size(px(11.))
+                        .line_height(px(11.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(p.k)
+                        .child(if mode == Kind::Air {
+                            L("AIR · UPLOAD", "ЭФИР · ОТДАЧА")
+                        } else {
+                            L("INTAKE · DOWNLOAD", "ПРИЁМНАЯ · ПРИЁМ")
+                        }),
+                ),
         )
         .child(
             div()
@@ -1252,6 +1262,7 @@ fn bubble(
     });
 
     let el = div()
+        .id("hero-bubble")
         .absolute()
         .top(px(22.))
         .max_w(px(380.))
@@ -1275,11 +1286,12 @@ fn bubble(
                 .child(second),
         )
         .children(third.map(|t| div().text_color(p.text_3).child(t)));
-    if b > w * 0.68 {
-        el.right(px(w - a + 10.)).into_any_element()
+    let placed = if b > w * 0.68 {
+        el.right(px(w - a + 10.))
     } else {
-        el.left(px(b + 10.)).into_any_element()
-    }
+        el.left(px(b + 10.))
+    };
+    motion::enter_fade_slide_y(placed, "hero-bubble-anim", 6., motion::FAST).into_any_element()
 }
 
 #[cfg(test)]

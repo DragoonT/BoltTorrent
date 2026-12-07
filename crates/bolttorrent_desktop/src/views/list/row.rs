@@ -4,23 +4,24 @@
 use std::collections::HashSet;
 
 use gpui_kit::{
-    AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, div, prelude::FluentBuilder as _, px, relative,
+    Animation, AnimationExt as _, AnyElement, Context, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px, relative,
 };
 
 use crate::{
     api::{Kind, StateName, Torrent},
     format::{bytes, percent, ratio, speed},
     i18n::{L, Lang, lang},
-    present::{Tone, copies, line, state_word, tone},
-    theme::{Palette, glyph, mix},
+    motion,
+    present::{Tone, content_glyph, copies, line, state_word, tone},
+    theme::{self, Palette, glyph, mix},
 };
 
 use super::{
     Frame, ListView,
     sort::{paused_now, share_of},
-    ui::{self, icon, icon_button, mix_over, state_pill, tag_pill, tip, tone_bar},
+    ui::{self, icon, icon_button, mix_over, state_pill, svg_icon_button, tag_pill, tip, tone_bar},
 };
 
 /// The look of a row or table line from its marks, in the order app.css settles them.
@@ -241,7 +242,7 @@ impl ListView {
             .child(speed(sp));
 
         let show_actions = marks.selected;
-        let (hp, hf, hm) = (h.clone(), h.clone(), h.clone());
+        let (hp, hf, hd, hm) = (h.clone(), h.clone(), h.clone(), h.clone());
         let actions = div()
             .flex()
             .gap(px(2.))
@@ -288,6 +289,19 @@ impl ListView {
                 })),
             )
             .child(
+                svg_icon_button(
+                    SharedString::from(format!("row-details-{h}")),
+                    "panel-right",
+                    p,
+                )
+                .tooltip(tip(L("Details (Enter)", "Подробнее (Enter)")))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.model
+                        .update(cx, |m, cx| m.open_details(Some(hd.clone()), None, cx));
+                })),
+            )
+            .child(
                 icon_button(SharedString::from(format!("row-more-{h}")), glyph::MORE, p)
                     .tooltip(tip(L("More", "Ещё")))
                     .on_click(
@@ -305,16 +319,29 @@ impl ListView {
                     ),
             );
 
+        let kind_badge = div()
+            .flex_shrink_0()
+            .size(px(30.))
+            .rounded(px(8.))
+            .bg(c.opacity(if sp > 0 { 0.14 } else { 0.08 }))
+            .border_1()
+            .border_color(c.opacity(0.20))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(theme::icon(content_glyph(t.content), 14., c));
+
+        let hover_line = p.line_2;
         let el = div()
             .id(SharedString::from(format!("row-{h}")))
             .group("row")
             .relative()
             .flex_shrink_0()
-            .min_h(px(52.))
+            .min_h(px(54.))
             .flex()
             .items_center()
-            .gap(px(14.))
-            .pl(px(17.))
+            .gap(px(12.))
+            .pl(px(15.))
             .pr(px(8.))
             .rounded(px(8.))
             .overflow_hidden()
@@ -325,7 +352,7 @@ impl ListView {
             .when(marks.dim, |s| s.opacity(0.45))
             .when(plain, move |s| {
                 s.hover(move |s| {
-                    let s = s.bg(hover_bg);
+                    let s = s.bg(hover_bg).border_color(hover_line);
                     if light {
                         s.shadow(vec![soft_shadow(1., 4., 0.1)])
                     } else {
@@ -335,8 +362,9 @@ impl ListView {
             })
             .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(c))
             .when(marks.picked, |s| {
-                s.child(icon(glyph::CHECK, 11.).text_color(p.k).mr(px(-6.)))
+                s.child(icon(glyph::CHECK, 12.).text_color(p.k).mr(px(-4.)))
             })
+            .child(kind_badge)
             .child(text)
             .child(meter)
             .child(speed_el)
@@ -417,6 +445,63 @@ fn progress_meter(t: &Torrent, tn: Tone, p: &Palette) -> AnyElement {
         None => percent(share),
     };
     let frac = seed.unwrap_or(share).clamp(0.0, 1.0) as f32;
+    let checking = t.state == StateName::Checking;
+    let fill = div()
+        .relative()
+        .h_full()
+        .w(relative(frac))
+        .rounded(px(3.))
+        .bg(ui::tone_bar(p, tn))
+        .overflow_hidden()
+        .when(t.state == StateName::Downloading && frac > 0.02, |this| {
+            this.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(28.))
+                    .rounded(px(3.))
+                    .bg(gpui_kit::white().opacity(0.32))
+                    .with_animation(
+                        SharedString::from(format!("shim-{}", t.info_hash)),
+                        Animation::new(motion::SHIMMER).repeat_synced(),
+                        |s, delta| s.left(relative(delta * 1.4 - 0.3)),
+                    ),
+            )
+        });
+    let readout: AnyElement = if checking {
+        div()
+            .w(px(48.))
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(4.))
+            .whitespace_nowrap()
+            .text_size(px(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.blue)
+            .child(motion::spinner(
+                SharedString::from(format!("chk-spin-{}", t.info_hash)),
+                11.,
+                p.blue,
+            ))
+            .child(percent(share))
+            .into_any_element()
+    } else {
+        div()
+            .w(px(48.))
+            .flex()
+            .justify_end()
+            .whitespace_nowrap()
+            .text_size(px(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.text)
+            .child(match seed {
+                Some(_) => ratio(copies(t)),
+                None => percent(share),
+            })
+            .into_any_element()
+    };
     div()
         .id(SharedString::from(format!("prog-{}", t.info_hash)))
         .w(px(210.))
@@ -431,28 +516,9 @@ fn progress_meter(t: &Torrent, tn: Tone, p: &Palette) -> AnyElement {
                 .rounded(px(3.))
                 .bg(p.raise_3)
                 .overflow_hidden()
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(frac))
-                        .rounded(px(3.))
-                        .bg(ui::tone_bar(p, tn)),
-                ),
+                .child(fill),
         )
-        .child(
-            div()
-                .w(px(38.))
-                .flex()
-                .justify_end()
-                .whitespace_nowrap()
-                .text_size(px(12.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
-                .child(match seed {
-                    Some(_) => ratio(copies(t)),
-                    None => percent(share),
-                }),
-        )
+        .child(readout)
         .tooltip(tip(title))
         .into_any_element()
 }

@@ -72,8 +72,8 @@ fn shadow(color: u32, y: f32, blur: f32) -> Vec<BoxShadow> {
     }]
 }
 
-/// `.card`: a raised box with a title and an optional note on the right (`.card-aside`).
-fn card(title: &str, aside: Option<String>, p: &Palette) -> Div {
+/// `.card`: a raised box with a title, optional Lucide icon, and an optional note on the right.
+fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palette) -> Div {
     div()
         .flex()
         .flex_col()
@@ -95,10 +95,19 @@ fn card(title: &str, aside: Option<String>, p: &Palette) -> Div {
                 .mb(px(10.))
                 .child(
                     div()
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text)
-                        .child(title.to_owned()),
+                        .flex()
+                        .items_center()
+                        .gap(px(7.))
+                        .when_some(svg, |this, name| {
+                            this.child(theme::svg_icon(name, 14., p.text_2))
+                        })
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child(title.to_owned()),
+                        ),
                 )
                 .when_some(aside, |this, a| {
                     this.child(
@@ -202,10 +211,10 @@ fn segmented<T: Copy + PartialEq + 'static>(
     row
 }
 
-/// `.ibtn` of the stepper: 26 px, a glyph, dimmed and inert when `enabled` is false.
+/// `.ibtn` of the stepper: 26 px, a Lucide glyph, dimmed and inert when `enabled` is false.
 fn step_button(
     id: &'static str,
-    g: char,
+    svg: &'static str,
     hint: &'static str,
     enabled: bool,
     p: &Palette,
@@ -220,11 +229,12 @@ fn step_button(
         .justify_center()
         .bg(p.raise_2)
         .text_color(p.text_2)
-        .child(theme::icon_inherit(g, 11.))
+        .child(theme::svg_icon_inherit(svg, 11.))
         .tooltip(tip(hint))
         .when(enabled, |this| {
             this.cursor_pointer()
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                .active(|s| s.opacity(0.8))
         })
         .when(!enabled, |this| this.opacity(0.35))
 }
@@ -318,7 +328,7 @@ impl SideView {
             }
             list.into_any_element()
         };
-        card(L("Journal", "Журнал"), aside, p)
+        card(L("Journal", "Журнал"), Some("scroll-text"), aside, p)
             .flex_1()
             .flex_shrink(1.)
             .min_h_0()
@@ -333,12 +343,12 @@ impl SideView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let dot = match r.tone {
-            EventTone::Red => p.red,
-            EventTone::Green => p.green,
-            EventTone::Blue => p.blue,
-            EventTone::Gray => p.gray,
-            EventTone::Amber => p.amber,
+        let (dot, dot_svg) = match r.tone {
+            EventTone::Red => (p.red, "triangle-alert"),
+            EventTone::Amber => (p.amber, "triangle-alert"),
+            EventTone::Green => (p.green, "circle-check"),
+            EventTone::Blue => (p.blue, "info"),
+            EventTone::Gray => (p.gray, "info"),
         };
         // "<b>Name</b> — text", wrapping as one paragraph.
         let mut line = String::new();
@@ -371,12 +381,13 @@ impl SideView {
             .text_color(p.text_2)
             .child(
                 div()
-                    .w(px(8.))
+                    .w(px(12.))
                     .h(px(17.))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .child(div().size(px(7.)).rounded_full().bg(dot)),
+                    .justify_center()
+                    .child(theme::svg_icon(dot_svg, 11., dot)),
             )
             .child(
                 div()
@@ -457,6 +468,7 @@ impl SideView {
             .child(
                 card(
                     L("Upload by day", "Отдача по дням"),
+                    Some("activity"),
                     Some(L("16 weeks", "16 недель").to_owned()),
                     p,
                 )
@@ -469,7 +481,7 @@ impl SideView {
                 ),
             )
             .child(
-                card(L("Upload speed", "Скорость отдачи"), None, p)
+                card(L("Upload speed", "Скорость отдачи"), Some("gauge"), None, p)
                     .child(speed_seg)
                     .child(note(explain, p)),
             )
@@ -580,7 +592,7 @@ impl SideView {
             .items_center()
             .gap_1()
             .child(
-                step_button("q-fewer", glyph::MINIMIZE, L("Fewer", "Меньше"), n > 1, p).when(
+                step_button("q-fewer", "minus", L("Fewer", "Меньше"), n > 1, p).when(
                     n > 1,
                     |this| {
                         this.on_click(cx.listener(move |this, _, _, cx| {
@@ -602,7 +614,7 @@ impl SideView {
                     .child(n.to_string()),
             )
             .child(
-                step_button("q-more", glyph::ADD, L("More", "Больше"), n < 10, p).when(
+                step_button("q-more", "plus", L("More", "Больше"), n < 10, p).when(
                     n < 10,
                     |this| {
                         this.on_click(cx.listener(move |this, _, _, cx| {
@@ -629,12 +641,17 @@ impl SideView {
                     .flex_col()
                     .gap(px(10.))
                     .child(
-                        card(L("When done", "После завершения"), Some(when_aside), p)
-                            .child(after_seg)
-                            .child(note(when_note, p)),
+                        card(
+                            L("When done", "После завершения"),
+                            Some("power"),
+                            Some(when_aside),
+                            p,
+                        )
+                        .child(after_seg)
+                        .child(note(when_note, p)),
                     )
                     .child(
-                        card(L("Queue", "Очередь"), None, p)
+                        card(L("Queue", "Очередь"), Some("layers"), None, p)
                             .child(kv(L("Downloads at once", "Качать одновременно"), p).child(stepper))
                             .child(
                                 kv(L("Seed up to", "Раздавать до"), p)
@@ -649,7 +666,13 @@ impl SideView {
                             )),
                     )
                     .child(
-                        card(L("Done", "Готово"), done_aside, p).child(self.library(tiles, p, cx)),
+                        card(
+                            L("Done", "Готово"),
+                            Some("circle-check"),
+                            done_aside,
+                            p,
+                        )
+                        .child(self.library(tiles, p, cx)),
                     ),
             )
             .into_any_element()
@@ -814,12 +837,15 @@ impl SideView {
                     .overflow_hidden()
                     .text_color(white)
                     .cursor_pointer()
+                    .border_1()
+                    .border_color(white.opacity(0.10))
                     .bg(linear_gradient(
                         160.,
                         linear_color_stop(rgb(c1), 0.),
                         linear_color_stop(rgb(c2), 1.),
                     ))
-                    .hover(|s| s.top(px(-2.)))
+                    .hover(move |s| s.top(px(-2.)).border_color(white.opacity(0.28)))
+                    .active(|s| s.opacity(0.88))
                     .child(
                         div()
                             .absolute()

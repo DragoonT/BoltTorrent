@@ -4,7 +4,8 @@
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyView, App, Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
-    Stateful, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -64,7 +65,11 @@ pub fn button(
         .bg(bg)
         .text_color(fg)
         .cursor_pointer()
+        .when(variant == Variant::Ghost, |this| {
+            this.border_1().border_color(p.line)
+        })
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .active(|s| s.opacity(0.82))
         .when_some(g, |this, g| this.child(icon(g, 13.)))
         .child(label.into())
 }
@@ -89,7 +94,31 @@ pub fn icon_button(id: impl Into<SharedString>, g: char, p: &Palette) -> Statefu
         .text_color(p.text_2)
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .active(|s| s.opacity(0.82))
         .child(icon(g, 13.))
+}
+
+/// `.ibtn`: a 30 px square button with a named Lucide SVG icon.
+pub fn svg_icon_button(
+    id: impl Into<SharedString>,
+    name: &'static str,
+    p: &Palette,
+) -> Stateful<Div> {
+    let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let id: SharedString = id.into();
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .size(px(30.))
+        .rounded(px(6.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(p.text_2)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .active(|s| s.opacity(0.82))
+        .child(theme::svg_icon_inherit(name, 13.))
 }
 
 /// `.chip`: a filter with its count.
@@ -124,6 +153,7 @@ pub fn chip(
         .font_weight(FontWeight::MEDIUM)
         .border_1()
         .cursor_pointer()
+        .active(|s| s.opacity(0.84))
         .map(|this| {
             if on {
                 this.bg(p.raise_3)
@@ -163,6 +193,7 @@ pub fn seg_button(
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
+        .active(|s| s.opacity(0.84))
         .map(|this| {
             if on {
                 let this = this.text_color(p.text);

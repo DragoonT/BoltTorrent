@@ -190,14 +190,21 @@ impl Render for HeatmapView {
                             None => p.raise_2.opacity(0.),
                             Some(v) => level_color(level(v, steps), &p),
                         };
+                        let border_c = if self.active == Some(i) {
+                            p.text
+                        } else if self.hover == Some(i) {
+                            p.text_2
+                        } else {
+                            gpui_kit::transparent_black()
+                        };
                         div()
                             .id(SharedString::from(format!("heat-{i}")))
                             .size(px(CELL))
                             .rounded(px(2.))
                             .bg(bg)
-                            .when(self.active == Some(i), |el| {
-                                el.border_1().border_color(p.text)
-                            })
+                            .border_1()
+                            .border_color(border_c)
+                            .when(c.v.is_some(), |el| el.cursor_pointer())
                             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                                 if *hovered {
                                     this.hover = Some(i);

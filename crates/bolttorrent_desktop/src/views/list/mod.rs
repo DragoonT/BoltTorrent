@@ -19,7 +19,7 @@ use std::{
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, ClickEvent, ClipboardItem, Context, Entity,
+    AnyElement, App, AppContext as _, AsyncApp, ClickEvent, ClipboardItem, Context, Div, Entity,
     FocusHandle, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, KeyBinding,
     MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun, WeakEntity, Window,
@@ -31,6 +31,7 @@ use crate::{
     format::{bytes, count},
     i18n::{L, Lang, lang},
     model::{AppModel, DetailsTab, Filter, Gate, SortKey, ToastTone, UiEvent, ViewMode},
+    motion,
     theme::{self, Palette, glyph},
 };
 
@@ -867,6 +868,7 @@ impl ListView {
         if n_all > 4 {
             let state = self.ensure_search(window, cx);
             let focused = state.focus_handle(cx).is_focused(window);
+            let empty = state.read(cx).value().trim().is_empty();
             head = head.child(
                 div()
                     .id("list-search")
@@ -877,7 +879,7 @@ impl ListView {
                         window.focus(&this.focus, cx);
                     }))
                     .flex_shrink_0()
-                    .w(px(170.))
+                    .w(px(196.))
                     .h(px(30.))
                     .rounded(px(6.))
                     .bg(p.raise_2)
@@ -888,7 +890,7 @@ impl ListView {
                         gpui_kit::transparent_black()
                     })
                     .pl(px(10.))
-                    .pr(px(4.))
+                    .pr(px(6.))
                     .flex()
                     .items_center()
                     .gap(px(6.))
@@ -909,6 +911,21 @@ impl ListView {
                                     .text_size(px(13.)),
                             ),
                     )
+                    .when(!focused && empty, |this| {
+                        this.child(
+                            div()
+                                .flex_shrink_0()
+                                .px(px(5.))
+                                .py(px(1.))
+                                .rounded(px(4.))
+                                .bg(p.raise_3)
+                                .font_family(theme::font_mono())
+                                .text_size(px(10.))
+                                .line_height(px(12.))
+                                .text_color(p.text_3)
+                                .child("Ctrl+F"),
+                        )
+                    })
                     .tooltip(tip(L(
                         "Find by name (Ctrl+F)",
                         "Найти по названию (Ctrl+F)",
@@ -977,7 +994,14 @@ impl ListView {
     ) -> AnyElement {
         let bar = div().flex().items_center().gap(px(10.)).min_h(px(32.));
         if !f.picked.is_empty() {
-            return bar.child(self.render_bulk(f, p, cx)).into_any_element();
+            return bar
+                .child(motion::enter_fade_slide_y(
+                    self.render_bulk(f, p, cx),
+                    "bulk-bar-anim",
+                    6.,
+                    motion::FAST,
+                ))
+                .into_any_element();
         }
         let sort_open = matches!(self.popup.as_ref().map(|x| &x.kind), Some(PopupKind::Sort));
         let cat_open = matches!(
@@ -1167,7 +1191,7 @@ impl ListView {
             .into_any_element()
     }
 
-    fn render_bulk(&mut self, f: &Frame, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_bulk(&mut self, f: &Frame, p: &Palette, cx: &mut Context<Self>) -> Div {
         let list: Vec<&Torrent> = f
             .all
             .iter()
@@ -1271,7 +1295,6 @@ impl ListView {
                     .tooltip(tip(L("Clear selection (Esc)", "Снять выделение (Esc)")))
                     .on_click(cx.listener(|this, _, _, cx| this.set_picked(Vec::new(), cx))),
             )
-            .into_any_element()
     }
 
     /// The tab has nothing yet (`Empty` of List.tsx).
@@ -1343,7 +1366,8 @@ impl ListView {
                 .on_click(cx.listener(move |this, _, _, cx| gate(this, cx))),
             ),
         };
-        div()
+        let empty = div()
+            .id("list-empty")
             .flex_1()
             .min_h_0()
             .flex()
@@ -1358,21 +1382,32 @@ impl ListView {
             .rounded(px(12.))
             .child(
                 div()
-                    .size(px(52.))
-                    .rounded(px(14.))
-                    .bg(p.k.opacity(0.14))
-                    .text_color(p.k)
+                    .size(px(60.))
+                    .rounded(px(16.))
+                    .bg(p.k.opacity(0.08))
+                    .border_1()
+                    .border_color(p.k.opacity(0.22))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(icon(
-                        if mode == Kind::Air {
-                            glyph::UPLOAD
-                        } else {
-                            glyph::DOWNLOAD
-                        },
-                        22.,
-                    )),
+                    .child(
+                        div()
+                            .size(px(44.))
+                            .rounded(px(11.))
+                            .bg(p.k.opacity(0.16))
+                            .text_color(p.k)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon(
+                                if mode == Kind::Air {
+                                    glyph::UPLOAD
+                                } else {
+                                    glyph::DOWNLOAD
+                                },
+                                20.,
+                            )),
+                    ),
             )
             .child(
                 div()
@@ -1392,8 +1427,8 @@ impl ListView {
                     .text_color(p.text_2)
                     .child(text),
             )
-            .child(buttons)
-            .into_any_element()
+            .child(buttons);
+        motion::enter_fade_slide_y(empty, "list-empty-anim", 8., motion::MEDIUM).into_any_element()
     }
 
     /// No row passes the filters (`.none` of List.tsx).

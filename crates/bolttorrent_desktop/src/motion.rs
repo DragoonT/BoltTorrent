@@ -8,9 +8,11 @@ use gpui_kit::{
     Transformation, div, ease_out_quint, percentage, pulsating_between, px,
 };
 
+pub const FAST: Duration = Duration::from_millis(150);
 pub const MEDIUM: Duration = Duration::from_millis(220);
 pub const PULSE: Duration = Duration::from_millis(2200);
 pub const SPIN: Duration = Duration::from_millis(900);
+pub const SHIMMER: Duration = Duration::from_millis(1800);
 
 /// Fades in while gliding upward by `offset_px` over `duration`.
 pub fn enter_fade_slide_y<E: Styled + IntoElement + 'static>(
