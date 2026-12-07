@@ -87,6 +87,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-v", PasteLink, None),
         KeyBinding::new("ctrl-shift-l", ToggleAdapter, None),
     ]);
+    crate::views::list::bind_keys(cx);
 }
 
 pub struct AppView {
