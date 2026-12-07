@@ -80,7 +80,8 @@ function useShortcuts() {
       const src = sourceOf(text);
       if (src) {
         e.preventDefault();
-        useStore.getState().openGate({ kind: "intake", source: src });
+        // the tab decides the network: a link pasted on Air is resolved only through the adapter
+        useStore.getState().openGate({ kind: useStore.getState().mode, source: src });
       }
     };
     window.addEventListener("keydown", key);

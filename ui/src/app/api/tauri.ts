@@ -53,7 +53,7 @@ export function createTauri(): Api {
       const r = await invoke<{ bits: number[]; pieces: number }>("haves", { hash });
       return { bits: Uint8Array.from(r.bits), pieces: r.pieces };
     },
-    preview: (source: Source, airFolder) => invoke<Preview>("preview", { source, airFolder }),
+    preview: (source: Source, airFolder, kind) => invoke<Preview>("preview", { source, airFolder, kind }),
     add: (req: AddRequest) => invoke<string>("add", { req }),
     setPaused: (hash, paused) => invoke("set_paused", { hash, paused }),
     recheck: (hash) => invoke("recheck", { hash }),
@@ -67,7 +67,7 @@ export function createTauri(): Api {
     peers: (hash) => invoke<PeerDetail[]>("peers", { hash }),
     sessionStats: () => invoke<SessionStats>("session_stats"),
     setLimits: (uploadKib, downloadKib) => invoke("set_limits", { uploadKib, downloadKib }),
-    setNetwork: (dht, utp) => invoke("set_network", { dht, utp }),
+    setNetwork: (kind, net) => invoke("set_network", { kind, ...net }),
     addPeers: (hash, peers) => invoke<number>("add_peers", { hash, peers }),
     saveTorrent: (hash, name) => invoke<string | null>("save_torrent", { hash, name }),
     saveCachedTorrent: (infoHash, name) => invoke<string | null>("save_cached_torrent", { infoHash, name }),

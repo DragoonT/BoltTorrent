@@ -8,8 +8,8 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::{
     dto::{
-        self, AddDto, DayDto, EventDto, FileDto, HavesDto, HistoryDto, PreviewDto, SnapshotDto,
-        SourceDto, WindowShareDto,
+        self, AddDto, DayDto, EventDto, FileDto, HavesDto, HistoryDto, KindDto, PreviewDto,
+        SnapshotDto, SourceDto, WindowShareDto,
     },
     state::{AppSettings, AppState},
     sys,
@@ -116,10 +116,15 @@ pub async fn preview(
     state: St<'_>,
     source: SourceDto,
     air_folder: Option<String>,
+    kind: KindDto,
 ) -> Res<PreviewDto> {
     let p = state
         .engine
-        .preview(self::source(source), air_folder.map(PathBuf::from))
+        .preview_for(
+            kind.into(),
+            self::source(source),
+            air_folder.map(PathBuf::from),
+        )
         .await
         .map_err(|e| format!("{e:#}"))?;
     Ok(p.into())
@@ -356,10 +361,17 @@ pub async fn set_limits(
 }
 
 #[tauri::command]
-pub async fn set_network(state: St<'_>, dht: bool, utp: bool) -> Res<()> {
+pub async fn set_network(
+    state: St<'_>,
+    kind: KindDto,
+    dht: bool,
+    utp: bool,
+    lsd: bool,
+    upnp: bool,
+) -> Res<()> {
     state
         .engine
-        .set_network(dht, utp)
+        .set_network(kind.into(), dht, utp, lsd, upnp)
         .await
         .map_err(|e| format!("{e:#}"))
 }

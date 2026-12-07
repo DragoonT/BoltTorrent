@@ -15,7 +15,7 @@ pub enum Link {
     Starting { reason: String },
     /// The adapter is missing or the session could not start: nothing is being sent.
     Waiting { reason: String },
-    /// Everything goes through this adapter.
+    /// Air goes through this adapter.
     Up {
         adapter: AdapterInfo,
         listen: Option<SocketAddr>,
@@ -32,11 +32,27 @@ impl Link {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum IntakeLink {
+    Starting { reason: String },
+    Error { reason: String },
+    Up { listen_port: Option<u16> },
+}
+
+impl IntakeLink {
+    pub fn is_up(&self) -> bool {
+        matches!(self, Self::Up { .. })
+    }
+}
+
 #[derive(Debug, Default, Clone, PartialEq)]
 pub enum SeedState {
     /// The adapter is not available, so the torrent is not running.
     #[default]
     WaitingAdapter,
+    /// The Intake session is starting or could not start.
+    WaitingNetwork,
     /// Checking the files against the torrent (recheck). `fraction` is 0.0..=1.0.
     Checking {
         fraction: f32,
@@ -109,14 +125,14 @@ pub struct DhtStats {
     pub nodes: u32,
     /// Queries waiting for an answer.
     pub outstanding_requests: u32,
-    /// UDP port of the DHT, on the adapter's address.
+    /// UDP port of Intake's DHT, or Air's if only Air has DHT.
     pub port: u16,
 }
 
-/// The current session as a whole (`Engine::session_stats`). Zero without the adapter.
+/// Totals across the running sessions (`Engine::session_stats`).
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct SessionStats {
-    /// Lifetime of the current session: it restarts when the adapter comes back.
+    /// Sum of the running sessions' lifetimes.
     pub uptime_secs: u64,
     /// Received and sent in the current session.
     pub downloaded_bytes: u64,
@@ -173,6 +189,7 @@ pub struct TorrentRow {
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     pub link: Link,
+    pub intake_link: IntakeLink,
     pub torrents: Vec<TorrentRow>,
     pub total_up_speed_bps: u64,
     pub total_down_speed_bps: u64,
@@ -189,6 +206,9 @@ impl Snapshot {
         Self {
             link: Link::Waiting {
                 reason: reason.to_owned(),
+            },
+            intake_link: IntakeLink::Starting {
+                reason: "Starting Intake session".to_owned(),
             },
             torrents: Vec::new(),
             total_up_speed_bps: 0,
@@ -231,6 +251,8 @@ pub struct WindowShare {
 pub struct Event {
     pub at_unix: u64,
     pub kind: EventKind,
+    #[serde(default)]
+    pub scope: Option<Kind>,
     pub info_hash: Option<String>,
     pub name: Option<String>,
     pub text: String,
@@ -241,6 +263,7 @@ pub enum EventKind {
     AdapterLost,
     AdapterBack,
     PortFallback,
+    SessionError,
     TrackerError,
     CheckDone,
     DownloadDone,
@@ -309,6 +332,15 @@ mod tests {
         assert!(!s.contains("SECRETKEY123"), "{s}");
         assert!(s.contains("http://bt.t-example.org/ann?…"), "{s}");
         assert!(!s.contains("Caused by"), "{s}");
+    }
+
+    #[test]
+    fn older_events_have_no_scope() {
+        let event: Event = serde_json::from_str(
+            r#"{"at_unix":1,"kind":"AdapterLost","text":"Adapter unavailable"}"#,
+        )
+        .unwrap();
+        assert_eq!(event.scope, None);
     }
 
     #[test]

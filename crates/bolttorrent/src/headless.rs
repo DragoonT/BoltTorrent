@@ -10,6 +10,7 @@ use crate::cli::Args;
 pub fn state_name(s: &SeedState) -> &'static str {
     match s {
         SeedState::WaitingAdapter => "waiting_adapter",
+        SeedState::WaitingNetwork => "waiting_network",
         SeedState::Checking { .. } => "checking",
         SeedState::Seeding => "seeding",
         SeedState::Downloading => "downloading",
@@ -34,6 +35,7 @@ pub fn snapshot_json(s: &Snapshot) -> serde_json::Value {
     };
     json!({
         "link": link,
+        "intake_link": s.intake_link,
         "up_speed_bps": s.total_up_speed_bps,
         "torrents": s.torrents.iter().map(|t| json!({
             "name": t.name,

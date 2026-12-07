@@ -3,7 +3,7 @@
 use std::{collections::HashMap, path::PathBuf};
 
 use bolttorrent_core::{
-    AdapterInfo, Analysis, Link, PeerRow, SeedState, Snapshot, TorrentRow, TrackerRow,
+    AdapterInfo, Analysis, IntakeLink, Link, PeerRow, SeedState, Snapshot, TorrentRow, TrackerRow,
 };
 
 use crate::ui::AddPanel;
@@ -49,6 +49,9 @@ pub fn snapshot(kind: &str) -> Snapshot {
     snap.link = Link::Up {
         adapter,
         listen: Some("172.31.254.1:51413".parse().unwrap()),
+    };
+    snap.intake_link = IntakeLink::Up {
+        listen_port: Some(51414),
     };
     if kind == "empty" {
         return snap;

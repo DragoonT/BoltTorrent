@@ -1,5 +1,5 @@
 //! The list of torrents being seeded, kept in `seeds.json`. It is the source of truth: the
-//! session is rebuilt from it every time the adapter comes back.
+//! sessions are rebuilt from it when they start.
 
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -46,6 +46,10 @@ pub struct EngineSettings {
     pub dht: Option<bool>,
     /// uTP on or off, set from the window. None = as in config.toml.
     pub utp: Option<bool>,
+    pub intake_dht: bool,
+    pub intake_utp: bool,
+    pub intake_lsd: bool,
+    pub intake_upnp: bool,
 }
 
 impl Default for EngineSettings {
@@ -58,6 +62,10 @@ impl Default for EngineSettings {
             download_limit_kib: None,
             dht: None,
             utp: None,
+            intake_dht: true,
+            intake_utp: false,
+            intake_lsd: true,
+            intake_upnp: true,
         }
     }
 }
@@ -242,5 +250,13 @@ mod tests {
         // Saved once, "no limit" is an explicit choice that config.toml no longer overrides.
         assert!(!s2.upload_limit_unset);
         assert_eq!(s2.settings.upload_limit_kib, None);
+    }
+
+    #[test]
+    fn older_network_settings_keep_air_overrides_and_default_intake() {
+        let settings: EngineSettings = serde_json::from_str(r#"{"dht":true,"utp":false}"#).unwrap();
+        assert_eq!((settings.dht, settings.utp), (Some(true), Some(false)));
+        assert!(settings.intake_dht && settings.intake_lsd && settings.intake_upnp);
+        assert!(!settings.intake_utp);
     }
 }

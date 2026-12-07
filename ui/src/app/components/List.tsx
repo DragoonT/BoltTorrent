@@ -339,8 +339,8 @@ function Empty({ mode }: { mode: Kind }) {
           <h3>{L("No downloads yet", "Загрузок пока нет")}</h3>
           <p>
             {L(
-              "Drop a .torrent on the window or paste a magnet or http link (Ctrl+V). Everything downloads through the same adapter.",
-              "Перетащите .torrent в окно или вставьте magnet- или http-ссылку (Ctrl+V). Всё скачивается через тот же адаптер.",
+              "Drop a .torrent on the window or paste a magnet or http link (Ctrl+V). Downloads use your regular internet connection, not the VPN.",
+              "Перетащите .torrent в окно или вставьте magnet- или http-ссылку (Ctrl+V). Загрузки идут через обычный интернет, а не через VPN.",
             )}
           </p>
           <Button variant="primary" icon={G.add} onClick={() => openGate({ kind: "intake", source: null })}>
@@ -355,6 +355,7 @@ function Empty({ mode }: { mode: Kind }) {
 const ORDER: Record<Torrent["state"], number> = {
   error: 0,
   waiting_adapter: 1,
+  waiting_network: 1,
   checking: 2,
   downloading: 3,
   seeding: 4,
@@ -400,7 +401,7 @@ const filters = (): Record<Kind, { key: Filter; label: string; test: (t: Torrent
   intake: [
     { key: "all", label: L("All", "Все"), test: () => true },
     { key: "active", label: L("Downloading", "Качаются"), test: (t) => !t.finished && (t.state === "downloading" || t.state === "checking") },
-    { key: "waiting", label: L("Waiting", "Ждут"), test: (t) => !t.finished && ["queued", "paused", "waiting_adapter"].includes(t.state) },
+    { key: "waiting", label: L("Waiting", "Ждут"), test: (t) => !t.finished && ["queued", "paused", "waiting_network"].includes(t.state) },
     { key: "done", label: L("Done", "Готово"), test: (t) => t.finished },
     { key: "attention", label: L("Errors", "Ошибки"), test: (t) => t.state === "error" },
   ],

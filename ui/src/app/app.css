@@ -585,6 +585,12 @@ body {
   border: 1px solid color-mix(in srgb, var(--red) 40%, transparent);
   animation: pulse 2s ease-in-out 3;
 }
+/* Intake: the regular network, in the tab's own blue */
+.pill-net {
+  background: color-mix(in srgb, var(--blue) 11%, transparent);
+  color: var(--blue);
+  border: 1px solid color-mix(in srgb, var(--blue) 32%, transparent);
+}
 .pill-wait {
   background: var(--raise-2);
   color: var(--text-2);
@@ -1719,6 +1725,10 @@ body {
 .g-net b {
   color: var(--green);
 }
+.g-net-intake {
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue);
+}
 .g-net-wait {
   background: color-mix(in srgb, var(--amber) 12%, transparent);
   color: var(--amber);
@@ -2196,6 +2206,16 @@ body {
   display: flex;
   flex-direction: column;
   padding-bottom: 12px;
+}
+.set-sub {
+  font: 700 11px/1 var(--mono);
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+  text-transform: uppercase;
+  margin: 20px 0 4px;
+}
+.set-sub:first-child {
+  margin-top: 4px;
 }
 .set-row {
   display: flex;

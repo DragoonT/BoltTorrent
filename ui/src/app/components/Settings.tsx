@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AppSettings, ThemePref } from "../api/types";
+import type { AppSettings, NetworkSettings, ThemePref } from "../api/types";
 import { speed } from "../format";
 import { L, lang, setLang, type Lang } from "../i18n";
 import { act, getApi, useStore } from "../store";
@@ -71,6 +71,7 @@ export function Settings() {
   const setApp = useStore((s) => s.setApp);
   const settings = useStore((s) => s.snap?.settings);
   const link = useStore((s) => s.snap?.link);
+  const intakeLink = useStore((s) => s.snap?.intake_link);
   // the demo opens a section from the address (#open=settings&section=network) for screenshots
   const [section, setSection] = useState<Section>(
     () => (api.demo ? (new URLSearchParams(location.hash.slice(1)).get("section") as Section | null) : null) ?? "general",
@@ -190,9 +191,33 @@ export function Settings() {
         </div>
       </>
     );
+  // the same four switches as the engine keeps them, with one changed
+  const airNet = (p: Partial<NetworkSettings>): NetworkSettings => ({ dht: settings.dht, utp: settings.utp, lsd: false, upnp: false, ...p });
+  const intakeNet = (p: Partial<NetworkSettings>): NetworkSettings => ({
+    dht: settings.intake_dht,
+    utp: settings.intake_utp,
+    lsd: settings.intake_lsd,
+    upnp: settings.intake_upnp,
+    ...p,
+  });
+  const intakeSwitch = (on: boolean, p: Partial<NetworkSettings>, title: string, text: string) => (
+    <div className="set-row">
+      <Check
+        checked={on}
+        onChange={() => act(L("Couldn't change the download network", "Не удалось изменить сеть загрузок"), () => api.setNetwork("intake", intakeNet(p)))}
+        label={
+          <span className="set-check">
+            <b>{title}</b>
+            <small>{text}</small>
+          </span>
+        }
+      />
+    </div>
+  );
   if (section === "network")
     body = (
       <>
+        <div className="set-sub">{L("Air · only through the adapter", "Эфир · только через адаптер")}</div>
         <div className="set-row">
           <div>
             <b>{L("Adapter", "Адаптер")}</b>
@@ -201,8 +226,8 @@ export function Settings() {
                 ? `${link.adapter} · ${link.address}${link.listen_port ? L(" · port ", " · порт ") + link.listen_port : ""}`
                 : L("not found right now", "сейчас не найден")}
               {L(
-                ". Adapter name, port, DNS and connection timeouts are set in config.toml and apply after a restart.",
-                ". Имя адаптера, порт, DNS и таймауты соединений — в config.toml, действуют после перезапуска.",
+                ". Adapter name, Air's port, DNS and connection timeouts are set in config.toml and apply after a restart.",
+                ". Имя адаптера, порт Эфира, DNS и таймауты соединений — в config.toml, действуют после перезапуска.",
               )}
             </small>
           </div>
@@ -217,14 +242,14 @@ export function Settings() {
         <div className="set-row">
           <Check
             checked={settings.dht}
-            onChange={(v) => act(L("Couldn't switch DHT on or off", "Не удалось переключить DHT"), () => api.setNetwork(v, settings.utp))}
+            onChange={(v) => act(L("Couldn't switch DHT on or off", "Не удалось переключить DHT"), () => api.setNetwork("air", airNet({ dht: v })))}
             label={
               <span className="set-check">
                 <b>{L("DHT through the adapter", "DHT через адаптер")}</b>
                 <small>
                   {L(
-                    "Finds peers without a tracker and opens magnet links that have no tr=. Private trackers don't use it. The session restarts.",
-                    "Находит пиров без трекера и открывает magnet-ссылки без tr=. Закрытые трекеры его не используют. Сессия перезапустится.",
+                    "Finds peers without a tracker. Private trackers don't use it. Air's session restarts.",
+                    "Находит пиров без трекера. Закрытые трекеры его не используют. Сессия Эфира перезапустится.",
                   )}
                 </small>
               </span>
@@ -234,14 +259,14 @@ export function Settings() {
         <div className="set-row">
           <Check
             checked={settings.utp}
-            onChange={(v) => act(L("Couldn't switch uTP on or off", "Не удалось переключить uTP"), () => api.setNetwork(settings.dht, v))}
+            onChange={(v) => act(L("Couldn't switch uTP on or off", "Не удалось переключить uTP"), () => api.setNetwork("air", airNet({ utp: v })))}
             label={
               <span className="set-check">
                 <b>{L("uTP through the adapter", "uTP через адаптер")}</b>
                 <small>
                   {L(
-                    "Peer connections over UDP in addition to TCP. The session restarts.",
-                    "Соединения с пирами по UDP в дополнение к TCP. Сессия перезапустится.",
+                    "Peer connections over UDP in addition to TCP. Air's session restarts.",
+                    "Соединения с пирами по UDP в дополнение к TCP. Сессия Эфира перезапустится.",
                   )}
                 </small>
               </span>
@@ -250,8 +275,56 @@ export function Settings() {
         </div>
         <p className="cs">
           {L(
-            "The local network isn't used at all: local peer discovery (LSD), router port forwarding (UPnP), the media server for TVs and mDNS are off, because that traffic wouldn't go through the adapter.",
-            "Локальная сеть не используется вовсе: поиск пиров в ней (LSD), проброс порта на роутере (UPnP), медиасервер для телевизоров и mDNS выключены, потому что этот трафик не пошёл бы через адаптер.",
+            "Air never uses the local network: peer discovery there (LSD) and router port forwarding (UPnP) would not go through the adapter.",
+            "Эфир не пользуется локальной сетью: поиск пиров в ней (LSD) и проброс порта на роутере (UPnP) не пошли бы через адаптер.",
+          )}
+        </p>
+
+        <div className="set-sub">{L("Intake · regular internet", "Приёмная · обычный интернет")}</div>
+        <div className="set-row">
+          <div>
+            <b>{L("Download session", "Сессия загрузок")}</b>
+            <small>
+              {intakeLink?.state === "up"
+                ? L(
+                    `Running${intakeLink.listen_port ? `, port ${intakeLink.listen_port}` : ""}. Not the VPN: downloads keep going when the adapter is gone.`,
+                    `Работает${intakeLink.listen_port ? `, порт ${intakeLink.listen_port}` : ""}. Не через VPN: без адаптера загрузки не останавливаются.`,
+                  )
+                : intakeLink?.state === "error"
+                  ? L(`Stopped: ${intakeLink.reason}`, `Остановлена: ${intakeLink.reason}`)
+                  : L("Starting…", "Запускается…")}
+              {L(" The port is intake_listen_port in config.toml.", " Порт — intake_listen_port в config.toml.")}
+            </small>
+          </div>
+        </div>
+        {intakeSwitch(
+          settings.intake_dht,
+          { dht: !settings.intake_dht },
+          L("DHT and peer exchange", "DHT и обмен пирами"),
+          L("More peers, and magnet links work without a tracker.", "Больше пиров, magnet-ссылки работают без трекера."),
+        )}
+        {intakeSwitch(
+          settings.intake_upnp,
+          { upnp: !settings.intake_upnp },
+          L("UPnP port forwarding", "UPnP-проброс порта"),
+          L("Asks your router to open the port, so more peers can connect to you.", "Просит роутер открыть порт, чтобы к вам подключалось больше пиров."),
+        )}
+        {intakeSwitch(
+          settings.intake_lsd,
+          { lsd: !settings.intake_lsd },
+          L("Peers on your home network (LSD)", "Пиры в домашней сети (LSD)"),
+          L("Finds computers on your local network that have the same torrent.", "Находит компьютеры в вашей сети с той же раздачей."),
+        )}
+        {intakeSwitch(
+          settings.intake_utp,
+          { utp: !settings.intake_utp },
+          L("uTP", "uTP"),
+          L("Peer connections over UDP in addition to TCP.", "Соединения с пирами по UDP в дополнение к TCP."),
+        )}
+        <p className="cs">
+          {L(
+            "Each switch restarts the download session; downloads pick up where they were.",
+            "Каждый переключатель перезапускает сессию загрузок; загрузки продолжатся с того же места.",
           )}
         </p>
       </>

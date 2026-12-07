@@ -8,7 +8,7 @@ use anyhow::Context;
 
 use crate::{
     status::{Event, EventKind, History, Sample, WindowShare, sanitize},
-    store::{Seed, save_json},
+    store::{Kind, Seed, save_json},
 };
 
 #[derive(Default)]
@@ -74,9 +74,24 @@ impl Telemetry {
     }
 
     pub fn record_event(&mut self, kind: EventKind, seed: Option<&Seed>, text: &str) {
+        self.push_event(kind, seed.map(|s| s.kind), seed, text);
+    }
+
+    pub fn record_link_event(&mut self, kind: EventKind, scope: Kind, text: &str) {
+        self.push_event(kind, Some(scope), None, text);
+    }
+
+    fn push_event(
+        &mut self,
+        kind: EventKind,
+        scope: Option<Kind>,
+        seed: Option<&Seed>,
+        text: &str,
+    ) {
         self.events.push_front(Event {
             at_unix: unix_now(),
             kind,
+            scope,
             info_hash: seed.map(|s| s.info_hash.clone()),
             name: seed.map(|s| s.name.clone()),
             text: sanitize(text),

@@ -20,8 +20,10 @@ import type {
   FileRow,
   Haves,
   History,
+  IntakeLink,
   Kind,
   Link,
+  NetworkSettings,
   Peer,
   Preview,
   Snapshot,
@@ -262,6 +264,8 @@ class MockEngine implements Api {
   private now = Math.floor(Date.now() / 1000);
   private torrents: MockTorrent[] = [];
   private link: Link;
+  // Intake runs on the regular network: the adapter coming and going never touches it
+  private intakeLink: IntakeLink = { state: "up", listen_port: 6881 };
   private hist: History;
   private log: EngineEvent[] = [];
   private eventsRev = 1;
@@ -275,6 +279,10 @@ class MockEngine implements Api {
     download_limit_kib: null,
     dht: false,
     utp: false,
+    intake_dht: true,
+    intake_utp: false,
+    intake_lsd: true,
+    intake_upnp: true,
   };
   private app: AppSettings = {
     theme: (params().get("theme") as AppSettings["theme"]) ?? "system",
@@ -325,20 +333,9 @@ class MockEngine implements Api {
       downNow,
     );
     const lostAt = SPAN - 840;
-    for (let i = lostAt; i < lostAt + 40; i++) {
-      up[i] = 0;
-      down[i] = 0;
-    }
-    for (let i = lostAt + 40; i < lostAt + 70; i++) {
-      const k = (i - lostAt - 40) / 30;
-      up[i] *= k;
-      down[i] *= k;
-    }
-    if (this.scenario === "lost")
-      for (let i = SPAN - 95; i < SPAN; i++) {
-        up[i] = 0;
-        down[i] = 0;
-      }
+    for (let i = lostAt; i < lostAt + 40; i++) up[i] *= 0.08;
+    for (let i = lostAt + 40; i < lostAt + 70; i++) up[i] *= 0.08 + (0.92 * (i - lostAt - 40)) / 30;
+    if (this.scenario === "lost") for (let i = SPAN - 95; i < SPAN; i++) up[i] *= 0.08;
     const disk = down.map((_, i) => (i < 3 ? 0 : down[i - 3] * (0.9 + rand() * 0.15)));
     this.hist = { end_unix: now, up, down, disk };
 
@@ -356,13 +353,14 @@ class MockEngine implements Api {
     if (this.scenario !== "empty") {
       const at = (ago: number) => now - ago;
       const tName = (n: string) => this.torrents.find((t) => t.name.startsWith(n));
-      const ev = (ago: number, kind: EventKind, text: string, t?: MockTorrent) =>
+      const ev = (ago: number, kind: EventKind, text: string, t?: MockTorrent, scope: Kind | null = t?.kind ?? "air") =>
         this.log.push({
           at_unix: at(ago),
           kind,
           info_hash: t?.info_hash ?? null,
           name: t?.name ?? null,
           text,
+          scope,
         });
       ev(1650, "first_copy", "Uploaded one full copy", tName("Debian"));
       ev(840, "adapter_lost", "TorrentVPN adapter disappeared, all traffic stopped");
@@ -414,9 +412,13 @@ class MockEngine implements Api {
     return this.link.state === "up";
   }
 
+  /** Whether a torrent's session is running: Air needs the adapter, Intake only the regular network. */
+  private live(t: { kind: Kind }): boolean {
+    return t.kind === "air" ? this.up() : this.intakeLink.state === "up";
+  }
+
   private tick() {
     this.now += 1;
-    const live = this.up();
     let upAll = 0;
     let downAll = 0;
     let active = 0;
@@ -446,11 +448,12 @@ class MockEngine implements Api {
     const upScale = Math.min(1, quietCap / upWanted);
 
     for (const t of this.torrents) {
-      const running = live && (t.state === "seeding" || t.state === "downloading");
+      const on = this.live(t);
+      const running = on && (t.state === "seeding" || t.state === "downloading");
       const drift = 0.85 + rand() * 0.3;
       t.up_bps = running ? Math.floor(t.upBase * drift * upScale) : 0;
-      t.down_bps = live && t.state === "downloading" ? Math.floor(t.downBase * drift) : 0;
-      if (t.state === "checking" && live) {
+      t.down_bps = on && t.state === "downloading" ? Math.floor(t.downBase * drift) : 0;
+      if (t.state === "checking" && on) {
         t.check_fraction = Math.min(1, (t.check_fraction ?? 0) + 0.004);
         t.progress_bytes = Math.floor(t.total_bytes * (t.check_fraction ?? 0));
         if ((t.check_fraction ?? 0) >= 1) {
@@ -503,7 +506,7 @@ class MockEngine implements Api {
       push(t.hist.down, t.down_bps);
       push(t.hist.peers, running ? t.peers_connected : 0);
     }
-    if (this.torrents.length === 0 && live) {
+    if (this.torrents.length === 0) {
       upAll = 0;
       downAll = 0;
     }
@@ -523,13 +526,14 @@ class MockEngine implements Api {
     this.emit();
   }
 
-  private event(kind: EventKind, text: string, t?: Torrent) {
+  private event(kind: EventKind, text: string, t?: Torrent, scope: Kind | null = t?.kind ?? "air") {
     this.log.unshift({
       at_unix: this.now,
       kind,
       info_hash: t?.info_hash ?? null,
       name: t?.name ?? null,
       text,
+      scope,
     });
     this.eventsRev += 1;
   }
@@ -538,9 +542,11 @@ class MockEngine implements Api {
     const last = this.hist.up.length - 1;
     return {
       link: this.link,
+      intake_link: this.intakeLink,
       torrents: this.torrents.map((t) => {
         const s = strip(t);
-        if (!this.up() && ["seeding", "downloading", "checking"].includes(s.state)) s.state = "waiting_adapter";
+        if (!this.live(t) && ["seeding", "downloading", "checking"].includes(s.state))
+          s.state = t.kind === "air" ? "waiting_adapter" : "waiting_network";
         return s;
       }),
       up_bps: this.torrents.reduce((a, t) => a + t.up_bps, 0),
@@ -635,10 +641,10 @@ class MockEngine implements Api {
     return { bits, pieces: t.pieces };
   }
 
-  async preview(source: Source, airFolder: string | null): Promise<Preview> {
+  async preview(source: Source, airFolder: string | null, _kind: Kind): Promise<Preview> {
     const magnet = "magnet" in source || "url" in source;
     await sleep(magnet ? 1400 : 250);
-    if (magnet && !this.up()) throw new Error("TorrentVPN adapter is unavailable, so the link can't be opened now");
+    // links are always resolved for Intake, which lives on the regular network
     const key = "magnet" in source ? source.magnet : "url" in source ? source.url : source.file;
     let t = this.previews.get(key);
     if (!t) {
@@ -850,22 +856,25 @@ class MockEngine implements Api {
     return out;
   }
   async sessionStats(): Promise<SessionStats> {
-    const live = this.torrents.reduce((a, t) => a + (this.up() ? t.peers_connected : 0), 0);
+    const live = this.torrents.reduce((a, t) => a + (this.live(t) ? t.peers_connected : 0), 0);
     return {
-      uptime_secs: this.up() ? this.now - this.started + 7700 : 0,
+      uptime_secs: this.now - this.started + 7700,
       downloaded_bytes: this.sessDown,
       uploaded_bytes: this.sessUp,
       peers_live: live,
-      peers_connecting: this.up() ? 4 : 0,
-      peers_queued: this.up() ? 11 : 0,
+      peers_connecting: 4,
+      peers_queued: 11,
       peers_seen: live + 63,
       peers_dead: 27,
       peers_not_needed: 5,
       tcp: { attempts: 412, successes: 158, errors: 211 },
-      utp: this.settings.utp ? { attempts: 96, successes: 41, errors: 38 } : { attempts: 0, successes: 0, errors: 0 },
+      utp: this.settings.utp || this.settings.intake_utp ? { attempts: 96, successes: 41, errors: 38 } : { attempts: 0, successes: 0, errors: 0 },
       blocked_incoming: 0,
       blocked_outgoing: 0,
-      dht: this.settings.dht ? { nodes: 312, outstanding_requests: 4 } : null,
+      dht:
+        this.settings.dht || this.settings.intake_dht
+          ? { nodes: (this.settings.dht ? 140 : 0) + (this.settings.intake_dht ? 312 : 0), outstanding_requests: 4 }
+          : null,
     };
   }
   async setLimits(up: number | null, down: number | null) {
@@ -873,10 +882,24 @@ class MockEngine implements Api {
     this.settings.download_limit_kib = down;
     this.emit();
   }
-  async setNetwork(dht: boolean, utp: boolean) {
-    this.settings.dht = dht;
-    this.settings.utp = utp;
-    this.addLog({ level: "INFO", target: "bolttorrent_core::engine", text: `session restarted: DHT ${dht ? "on" : "off"}, uTP ${utp ? "on" : "off"}` });
+  async setNetwork(kind: Kind, net: NetworkSettings) {
+    const onOff = (b: boolean) => (b ? "on" : "off");
+    if (kind === "air") {
+      if (net.lsd || net.upnp) throw new Error("LSD and UPnP are not available on Air: they would bypass the adapter");
+      this.settings.dht = net.dht;
+      this.settings.utp = net.utp;
+      this.addLog({ level: "INFO", target: "bolttorrent_core::engine", text: `Air session restarted: DHT ${onOff(net.dht)}, uTP ${onOff(net.utp)}` });
+    } else {
+      this.settings.intake_dht = net.dht;
+      this.settings.intake_utp = net.utp;
+      this.settings.intake_lsd = net.lsd;
+      this.settings.intake_upnp = net.upnp;
+      this.addLog({
+        level: "INFO",
+        target: "bolttorrent_core::engine",
+        text: `Intake session restarted: DHT ${onOff(net.dht)}, uTP ${onOff(net.utp)}, LSD ${onOff(net.lsd)}, UPnP ${onOff(net.upnp)}`,
+      });
+    }
     this.emit();
   }
   async addPeers(_h: string, peers: string[]) {

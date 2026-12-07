@@ -12,6 +12,8 @@ import type {
   FileRow,
   Haves,
   History,
+  Kind,
+  NetworkSettings,
   Preview,
   Snapshot,
   Source,
@@ -35,7 +37,8 @@ export interface Api {
   files(hash: string): Promise<FileRow[]>;
   haves(hash: string): Promise<Haves>;
 
-  preview(source: Source, airFolder: string | null): Promise<Preview>;
+  /** A link for Air is resolved through the adapter, one for Intake on the regular network. */
+  preview(source: Source, airFolder: string | null, kind: Kind): Promise<Preview>;
   add(req: AddRequest): Promise<string>;
   setPaused(hash: string, paused: boolean): Promise<void>;
   recheck(hash: string): Promise<void>;
@@ -52,7 +55,8 @@ export interface Api {
   sessionStats(): Promise<SessionStats>;
   /** KiB/s; null = no cap. */
   setLimits(uploadKib: number | null, downloadKib: number | null): Promise<void>;
-  setNetwork(dht: boolean, utp: boolean): Promise<void>;
+  /** LSD and UPnP exist only for Intake; Air refuses them. */
+  setNetwork(kind: Kind, net: NetworkSettings): Promise<void>;
   /** "ip:port" per line; returns how many were accepted. */
   addPeers(hash: string, peers: string[]): Promise<number>;
   /** Asks where to save and copies the .torrent there. Null when cancelled. */

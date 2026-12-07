@@ -40,6 +40,8 @@ export function stateWord(t: Torrent): string {
       return L("error", "ошибка");
     case "waiting_adapter":
       return L("waiting for adapter", "ждёт адаптер");
+    case "waiting_network":
+      return L("waiting for network", "ждёт сеть");
   }
 }
 
@@ -122,6 +124,7 @@ export function line(t: Torrent, queueNo?: number): string {
       );
       break;
     case "waiting_adapter":
+    case "waiting_network":
       // the chip says what is going on; the line keeps the numbers
       parts.push(
         t.finished
@@ -148,7 +151,7 @@ export function humanError(text: string): string {
     return say(L("the tracker's address was not found", "не найден адрес трекера"));
   if (/certificate|tls|ssl/i.test(text)) return say(L("secure connection failed", "ошибка защищённого соединения"));
   if (/unreachable|10051|10065/i.test(text))
-    return say(L("the tracker can't be reached through the adapter", "трекер недоступен через адаптер"));
+    return say(L("the tracker can't be reached", "трекер недоступен"));
   if (/reset by peer|10054|broken pipe/i.test(text)) return say(L("the tracker dropped the connection", "трекер оборвал соединение"));
   return text;
 }
@@ -170,12 +173,14 @@ export function eventText(e: EngineEvent): string {
   const plain = L("", ru[e.kind] ?? "");
   if (plain) return plain;
   if (e.kind === "adapter_lost") return L(e.text, `Адаптер пропал: ${e.text}`);
+  if (e.kind === "session_error") return L(e.text, `Сессия не запустилась: ${e.text}`);
   return humanError(e.text);
 }
 
 /** Which events belong on the graph and the journal of a tab. */
 export function eventFor(e: EngineEvent, kind: Kind, kindOf: (hash: string) => Kind | null): boolean {
-  if (!e.info_hash) return true;
+  // the adapter is Air's alone, so its comings and goings stay off Intake's graph and journal
+  if (!e.info_hash) return e.scope ? e.scope === kind : !e.kind.startsWith("adapter_") || kind === "air";
   const k = kindOf(e.info_hash);
   return k == null ? e.kind === "removed" || e.kind === "added" : k === kind;
 }
@@ -185,6 +190,7 @@ export function eventTone(e: EngineEvent): EventTone {
   switch (e.kind) {
     case "adapter_lost":
     case "torrent_error":
+    case "session_error":
       return "red";
     case "tracker_error":
       return "amber";

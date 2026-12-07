@@ -477,6 +477,8 @@ pub struct SessionOptions {
     pub root_span: Option<tracing::Span>,
 
     pub ratelimits: LimitsConfig,
+    /// If supplied, use this session's upload bucket across multiple sessions.
+    pub shared_upload_limit: Option<Arc<Limits>>,
 
     pub blocklist_url: Option<String>,
     pub allowlist_url: Option<String>,
@@ -527,6 +529,7 @@ impl Default for SessionOptions {
             runtime_worker_threads: None,
             root_span: None,
             ratelimits: LimitsConfig::default(),
+            shared_upload_limit: None,
             blocklist_url: None,
             allowlist_url: None,
             trackers: HashSet::new(),
@@ -897,7 +900,10 @@ impl Session {
                     opts.concurrent_init_limit.unwrap_or(3),
                 )),
                 udp_tracker_client,
-                ratelimits: Limits::new(opts.ratelimits),
+                ratelimits: match opts.shared_upload_limit {
+                    Some(limits) => limits.share_upload(opts.ratelimits.download_bps),
+                    None => Limits::new(opts.ratelimits),
+                },
                 ipv4_only: opts.ipv4_only,
                 trackers: opts.trackers,
                 disable_trackers: opts.disable_trackers,

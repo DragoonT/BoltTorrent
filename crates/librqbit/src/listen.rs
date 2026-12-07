@@ -51,6 +51,8 @@ impl ListenerMode {
 #[derive(Debug, Clone)]
 pub struct ListenerOptions {
     pub mode: ListenerMode,
+    /// Fail if the UDP listener cannot start, including when TCP is available.
+    pub require_utp: bool,
     pub listen_addr: SocketAddr,
     pub enable_upnp_port_forwarding: bool,
     pub utp_opts: Option<librqbit_utp::SocketOpts>,
@@ -64,6 +66,7 @@ impl Default for ListenerOptions {
         Self {
             // TODO: once uTP is stable upgrade default to both
             mode: ListenerMode::TcpOnly,
+            require_utp: false,
             listen_addr: (Ipv6Addr::UNSPECIFIED, 0).into(),
             enable_upnp_port_forwarding: false,
             utp_opts: None,
@@ -133,7 +136,7 @@ impl ListenerOptions {
                     );
                     Some(sock)
                 }
-                Err(e) if tcp_socket.is_some() => {
+                Err(e) if tcp_socket.is_some() && !self.require_utp => {
                     // If we listen over TCP, it's not a fatal error if we can't listen over uTP.
                     tracing::error!("Error listening on UDP {listen_addr:?}: {e:#}");
                     None

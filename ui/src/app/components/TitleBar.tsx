@@ -50,9 +50,42 @@ function ModeSwitch() {
   );
 }
 
+function IntakePill() {
+  const net = useStore((s) => s.snap?.intake_link);
+  const settings = useStore((s) => s.snap?.settings);
+  if (!net || net.state === "starting")
+    return (
+      <div className="pill pill-wait" title={net?.reason}>
+        <Icon g={G.clock} />
+        {L("Starting downloads…", "Запускаем загрузки…")}
+      </div>
+    );
+  if (net.state === "error")
+    return (
+      <div className="pill pill-bad" title={net.reason} role="status">
+        <Icon g={G.warning} />
+        {L("Downloads stopped · see the log", "Загрузки остановлены · см. журнал")}
+      </div>
+    );
+  const extras = [settings?.intake_dht && "DHT", settings?.intake_upnp && "UPnP", settings?.intake_lsd && "LSD"].filter(Boolean);
+  const port = net.listen_port ? L(`, port ${net.listen_port}`, `, порт ${net.listen_port}`) : "";
+  const tip = L(
+    `Downloads use your regular internet connection, not the VPN${port}. They keep going when the adapter is gone.`,
+    `Загрузки идут через обычный интернет, а не через VPN${port}. Без адаптера они не останавливаются.`,
+  );
+  return (
+    <div className="pill pill-net" title={tip}>
+      <Icon g={G.globe} />
+      {L("Regular network", "Обычная сеть")}
+      {extras.length ? ` · ${extras.join(" · ")}` : ""}
+    </div>
+  );
+}
+
 function NetPill() {
   const link = useStore((s) => s.snap?.link);
   const mode = useStore((s) => s.mode);
+  if (mode === "intake") return <IntakePill />;
   if (!link || link.state === "starting")
     return (
       <div className="pill pill-wait" title={L("BoltTorrent is looking for the adapter", "BoltTorrent ищет адаптер")}>
@@ -69,15 +102,13 @@ function NetPill() {
     );
   const where = `${link.address}${link.listen_port ? L(`, port ${link.listen_port}`, `, порт ${link.listen_port}`) : ""}`;
   const tip = L(
-    `All traffic goes only through ${link.adapter} (${where}). If the adapter disappears, BoltTorrent stops everything at once.`,
-    `Весь обмен идёт только через ${link.adapter} (${where}). Если адаптер пропадёт, BoltTorrent сразу всё остановит.`,
+    `Air goes only through ${link.adapter} (${where}). If the adapter disappears, Air stops at once; downloads in Intake keep going.`,
+    `Эфир идёт только через ${link.adapter} (${where}). Если адаптер пропадёт, Эфир сразу остановится, а загрузки в Приёмной продолжатся.`,
   );
   return (
     <div className="pill pill-ok" title={tip}>
       <Icon g={G.lock} />
-      {mode === "air"
-        ? L(`Only ${link.adapter} · kill switch`, `Только ${link.adapter} · killswitch`)
-        : L(`${link.adapter} · shared by both tabs`, `${link.adapter} · общий для обеих вкладок`)}
+      {L(`Only ${link.adapter} · kill switch`, `Только ${link.adapter} · killswitch`)}
     </div>
   );
 }

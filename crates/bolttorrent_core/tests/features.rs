@@ -52,7 +52,7 @@ async fn a_magnet_with_an_unusable_tracker_does_not_fall_back_to_dht() {
     let magnet = "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&tr=invalid";
     let error = tokio::time::timeout(
         Duration::from_secs(5),
-        engine.preview(Source::Magnet(magnet.to_owned()), None),
+        engine.preview_for(Kind::Air, Source::Magnet(magnet.to_owned()), None),
     )
     .await
     .expect("an unusable tracker must fail without trying DHT")
@@ -64,7 +64,7 @@ async fn a_magnet_with_an_unusable_tracker_does_not_fall_back_to_dht() {
 /// A link is fetched through the adapter (its DNS client, its address), redirects included,
 /// once for the preview and the add together; without the adapter nothing is fetched.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn url_source_is_downloaded_through_the_adapter() {
+async fn air_fetches_urls_through_the_adapter_and_intake_fetches_without_it() {
     init_logs();
     let tmp = tempfile::tempdir().unwrap();
     let dns = FakeDns::start().await;
@@ -83,6 +83,10 @@ async fn url_source_is_downloaded_through_the_adapter() {
         "http://files.bolttorrent-test.invalid:{}/get/payload.torrent",
         http.addr.port()
     );
+    let air = bolttorrent_core::AddRequest {
+        kind: Kind::Air,
+        ..intake(Source::Url(url.clone()), tmp.path().to_owned())
+    };
 
     let mut offline_cfg = test_config(&tmp.path().join("offline"));
     offline_cfg.dns = vec![DnsServer(dns.addr)];
@@ -98,13 +102,10 @@ async fn url_source_is_downloaded_through_the_adapter() {
     .await;
     for result in [
         offline
-            .preview(Source::Url(url.clone()), None)
+            .preview_for(Kind::Air, Source::Url(url.clone()), None)
             .await
             .map(|_| ()),
-        offline
-            .add_request(intake(Source::Url(url.clone()), tmp.path().join("dl")))
-            .await
-            .map(|_| ()),
+        offline.add_request(air.clone()).await.map(|_| ()),
     ] {
         let err = result.expect_err("no adapter, no download");
         assert!(
@@ -113,7 +114,22 @@ async fn url_source_is_downloaded_through_the_adapter() {
         );
     }
     assert!(http.hits.lock().is_empty() && dns.queries.lock().is_empty());
+    let local_url = Source::Url(format!("http://{}/get/payload.torrent", http.addr));
+    let preview = offline.preview(local_url.clone(), None).await.unwrap();
+    let hash = offline
+        .add_request(intake(local_url, tmp.path().join("dl")))
+        .await
+        .unwrap();
+    assert_eq!(preview.info_hash, hash);
+    assert_eq!(hash, tor.hash);
+    assert_eq!(
+        http.hits.lock().len(),
+        2,
+        "Intake reuses the downloaded copy"
+    );
+    assert!(dns.queries.lock().is_empty(), "Intake bypasses Air DNS");
     offline.shutdown().await;
+    http.hits.lock().clear();
 
     let mut cfg = test_config(tmp.path());
     cfg.dns = vec![DnsServer(dns.addr)];
@@ -125,7 +141,7 @@ async fn url_source_is_downloaded_through_the_adapter() {
     .unwrap();
     wait_link(&engine).await;
     let preview = engine
-        .preview(Source::Url(url.clone()), None)
+        .preview_for(Kind::Air, Source::Url(url.clone()), None)
         .await
         .unwrap();
     assert_eq!(preview.info_hash, tor.hash);
@@ -148,10 +164,7 @@ async fn url_source_is_downloaded_through_the_adapter() {
     );
     assert_eq!(engine.cached_torrent(&tor.hash), Some(bytes.clone()));
 
-    let hash = engine
-        .add_request(intake(Source::Url(url.clone()), tmp.path().join("dl")))
-        .await
-        .unwrap();
+    let hash = engine.add_request(air).await.unwrap();
     assert_eq!(hash, tor.hash);
     assert_eq!(
         http.hits.lock().len(),

@@ -14,7 +14,7 @@ pub async fn run(state: Arc<AppState>) {
             let s = state.settings.lock();
             (s.watch_enabled, s.watch_dir.clone(), s.download_dir.clone())
         };
-        if !on || dir.is_empty() || !state.engine.snapshot().link.is_up() {
+        if !on || dir.is_empty() || !state.engine.snapshot().intake_link.is_up() {
             continue;
         }
         let Ok(entries) = std::fs::read_dir(&dir) else {

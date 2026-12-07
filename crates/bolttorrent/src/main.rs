@@ -1,5 +1,4 @@
-//! bolttorrent: a personal seed-only torrent client. All torrent traffic goes through one
-//! network adapter and stops when that adapter disappears.
+//! bolttorrent: seed through the configured adapter and download on the regular network.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod cli;
@@ -13,7 +12,7 @@ use std::sync::Arc;
 
 use bolttorrent_core::{AdapterInfo, AdapterProbe, Config, Engine, SystemProbe};
 
-/// The adapter of `--demo`: never there, so the engine opens nothing.
+/// The placeholder adapter of `--demo`.
 struct NoAdapter;
 
 impl AdapterProbe for NoAdapter {
@@ -33,7 +32,8 @@ fn main() {
 }
 
 fn real_main() -> anyhow::Result<()> {
-    let args = cli::parse(std::env::args_os()).map_err(|e| anyhow::anyhow!("{e}\n\n{}", cli::HELP))?;
+    let args =
+        cli::parse(std::env::args_os()).map_err(|e| anyhow::anyhow!("{e}\n\n{}", cli::HELP))?;
     if args.help {
         sys::attach_console();
         println!("{}", cli::HELP);
@@ -49,7 +49,9 @@ fn real_main() -> anyhow::Result<()> {
     let cfg = if demo {
         Config {
             interface: "demo".to_owned(),
-            data_dir: Some(std::env::temp_dir().join(format!("bolttorrent-demo-{}", std::process::id()))),
+            data_dir: Some(
+                std::env::temp_dir().join(format!("bolttorrent-demo-{}", std::process::id())),
+            ),
             ..Default::default()
         }
     } else {
@@ -76,7 +78,11 @@ fn real_main() -> anyhow::Result<()> {
     } else {
         Arc::new(SystemProbe::new(cfg.interface.clone()))
     };
-    let engine = Engine::start(cfg, probe, rt.handle().clone())?;
+    let engine = if demo {
+        Engine::start_offline(cfg, probe, rt.handle().clone())?
+    } else {
+        Engine::start(cfg, probe, rt.handle().clone())?
+    };
 
     if args.headless {
         return rt.block_on(headless::run(engine, args));
@@ -95,9 +101,15 @@ fn real_main() -> anyhow::Result<()> {
         .as_deref()
         .and_then(ui::ThemePref::parse)
         .unwrap_or(ui::ThemePref::Auto);
-    ui::run(engine, args.demo.clone(), args.offscreen, theme, move || {
-        // Close the session cleanly: this also stops announcing.
-        handle.block_on(for_quit.shutdown());
-    });
+    ui::run(
+        engine,
+        args.demo.clone(),
+        args.offscreen,
+        theme,
+        move || {
+            // Close the session cleanly: this also stops announcing.
+            handle.block_on(for_quit.shutdown());
+        },
+    );
     Ok(())
 }

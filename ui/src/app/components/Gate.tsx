@@ -13,7 +13,7 @@ const isLink = (s: string) => /^https?:\/\/\S+$/i.test(s.trim());
 /** A magnet or an http(s) link to a .torrent, as typed or pasted. */
 const linkSource = (s: string): Source | null => (isMagnet(s) ? { magnet: s.trim() } : isLink(s) ? { url: s.trim() } : null);
 
-function SourceStep({ onSource }: { onSource: (s: Source) => void }) {
+function SourceStep({ air, onSource }: { air: boolean; onSource: (s: Source) => void }) {
   const api = getApi();
   const [magnet, setMagnet] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -74,10 +74,15 @@ function SourceStep({ onSource }: { onSource: (s: Source) => void }) {
         </p>
       ) : (
         <p id="src-hint" className="cs">
-          {L(
-            "The link opens through the adapter: the file list comes from the link's trackers (and from DHT if it's on in Settings), and a .torrent over http downloads through the adapter too.",
-            "Ссылка открывается через адаптер: список файлов приходит от трекеров из ссылки (и из DHT, если он включён в настройках), .torrent по http скачивается тоже через адаптер.",
-          )}
+          {air
+            ? L(
+                "For Air the link opens through the adapter: the file list comes from the link's trackers (and from DHT if it's on for Air), and a .torrent over http downloads through the adapter too.",
+                "Для Эфира ссылка открывается через адаптер: список файлов приходит от трекеров из ссылки (и из DHT, если он включён для Эфира), .torrent по http скачивается тоже через адаптер.",
+              )
+            : L(
+                "The file list comes from the link's trackers and DHT, over your regular internet connection.",
+                "Список файлов приходит от трекеров из ссылки и из DHT, через обычный интернет.",
+              )}
         </p>
       )}
     </div>
@@ -132,7 +137,7 @@ export function Gate() {
     let stop = false;
     setLoading(true);
     setError(null);
-    api.preview(source, air ? airFolder : null).then(
+    api.preview(source, air ? airFolder : null, air ? "air" : "intake").then(
       (p) => {
         if (stop) return;
         setPreview(p);
@@ -179,7 +184,7 @@ export function Gate() {
   const already = preview?.already;
   const ready =
     !!preview && !loading && !busy && !already && (air ? airReady : sel.size > 0 && !!folder);
-  const linkUp = snap?.link.state === "up";
+  const linkUp = air ? snap?.link.state === "up" : snap?.intake_link.state === "up";
 
   const close = () => openGate(null);
 
@@ -304,7 +309,7 @@ export function Gate() {
       }
     >
       {!source ? (
-        <SourceStep onSource={setSource} />
+        <SourceStep air={air} onSource={setSource} />
       ) : (
         <>
           <div className="g-n">{L("1 · What to do", "1 · Что делаем")}</div>
@@ -327,9 +332,16 @@ export function Gate() {
           </div>
 
           <div className="g-n">{L("2 · Network", "2 · Сеть")}</div>
-          <div className={`g-net${linkUp ? "" : " g-net-wait"}`}>
-            <Icon g={linkUp ? G.lock : G.clock} />
-            {linkUp ? (
+          <div className={`g-net${air ? "" : " g-net-intake"}${linkUp ? "" : " g-net-wait"}`}>
+            <Icon g={!air ? G.globe : linkUp ? G.lock : G.clock} />
+            {!air ? (
+              <span>
+                {L("Regular internet connection, not the VPN", "Обычный интернет, не VPN")}
+                {linkUp
+                  ? L(" · keeps working when the adapter is gone", " · работает и без адаптера")
+                  : L(" · the download session is starting; the torrent waits for it", " · сессия загрузок запускается, раздача подождёт её")}
+              </span>
+            ) : linkUp ? (
               <span>
                 {L("Only through", "Только через")} <b>{snap?.link.state === "up" ? snap.link.adapter : L("the adapter", "адаптер")}</b>
                 {L(
@@ -360,7 +372,9 @@ export function Gate() {
             <div className="g-wait">
               <Spinner />
               {"magnet" in source
-                ? L("Asking the link's trackers through the adapter…", "Спрашиваем трекеры из ссылки через адаптер…")
+                ? air
+                  ? L("Asking the link's trackers through the adapter…", "Спрашиваем трекеры из ссылки через адаптер…")
+                  : L("Asking the link's trackers and DHT…", "Спрашиваем трекеры из ссылки и DHT…")
                 : L("Reading the .torrent…", "Читаем .torrent…")}
             </div>
           )}

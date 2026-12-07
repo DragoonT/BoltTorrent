@@ -21,7 +21,7 @@ export function StatusBar() {
       clearInterval(id);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const up = snap?.link.state === "up";
+  const up = snap?.link.state === "up" || snap?.intake_link.state === "up";
   const kib = (n: number) => L(`${n} KiB/s`, `${n} КиБ/с`);
   const conn = (c: { attempts: number; successes: number }) => (c.attempts ? L(`${c.successes} of ${c.attempts}`, `${c.successes} из ${c.attempts}`) : "—");
   return (
@@ -52,7 +52,7 @@ export function StatusBar() {
             {L("session", "за сессию")} ↓ {bytes(stats.downloaded_bytes)} ↑ {bytes(stats.uploaded_bytes)}
           </span>
           {up && (
-            <span title={L("The session runs since the adapter last came up", "Сессия идёт с последнего появления адаптера")}>
+            <span title={L("Time since the sessions started", "Сколько идут сессии")}>
               {L("up", "сессия")} {duration(stats.uptime_secs)}
             </span>
           )}

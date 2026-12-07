@@ -135,8 +135,8 @@ export function AddPeersDialog() {
     ask(null);
     toast(
       L(
-        `Peers accepted: ${n} of ${lines.length}. They connect through the adapter.`,
-        `Пиров принято: ${n} из ${lines.length}. Соединение пойдёт через адаптер.`,
+        `Peers accepted: ${n} of ${lines.length}.${t.kind === "air" ? " They connect through the adapter." : ""}`,
+        `Пиров принято: ${n} из ${lines.length}.${t.kind === "air" ? " Соединение пойдёт через адаптер." : ""}`,
       ),
       "ok",
     );
@@ -178,10 +178,15 @@ export function AddPeersDialog() {
         </p>
       ) : (
         <p id="peers-hint" className="cs">
-          {L(
-            "Useful when the tracker is silent but you know a peer's address. Connections go only through the adapter.",
-            "Пригодится, если трекер молчит, а адрес пира известен. Подключение идёт только через адаптер.",
-          )}
+          {t.kind === "air"
+            ? L(
+                "Useful when the tracker is silent but you know a peer's address. Connections go only through the adapter.",
+                "Пригодится, если трекер молчит, а адрес пира известен. Подключение идёт только через адаптер.",
+              )
+            : L(
+                "Useful when the tracker is silent but you know a peer's address.",
+                "Пригодится, если трекер молчит, а адрес пира известен.",
+              )}
         </p>
       )}
     </Dialog>

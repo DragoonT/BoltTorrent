@@ -69,8 +69,8 @@ function lostSpans(events: EngineEvent[], now: number, up: boolean): Span[] {
 }
 
 const MARKED: Record<Kind, EngineEvent["kind"][]> = {
-  air: ["adapter_lost", "port_fallback", "first_copy", "tracker_error", "check_done", "torrent_error"],
-  intake: ["adapter_lost", "port_fallback", "download_done", "ratio_reached", "torrent_error"],
+  air: ["adapter_lost", "port_fallback", "session_error", "first_copy", "tracker_error", "check_done", "torrent_error"],
+  intake: ["port_fallback", "session_error", "download_done", "ratio_reached", "torrent_error"],
 };
 
 const EVENT_GLYPH: Record<EngineEvent["kind"], string> = {
@@ -85,6 +85,7 @@ const EVENT_GLYPH: Record<EngineEvent["kind"], string> = {
   added: G.add,
   removed: G.delete,
   torrent_error: G.error,
+  session_error: G.error,
 };
 
 function today(daily: { date: string; up: number; down: number }[]) {
@@ -98,6 +99,7 @@ function Overlay({ mode }: { mode: Kind }) {
   const daily = useStore((s) => s.daily);
   const events = useStore((s) => s.events);
   const link = snap?.link;
+  const intakeNet = snap?.intake_link;
   const value = mode === "air" ? (snap?.sample?.up ?? snap?.up_bps ?? 0) : (snap?.sample?.down ?? snap?.down_bps ?? 0);
   const [num, unit] = value > 0 ? speedParts(value) : ["0", L("B/s", "Б/с")];
   const list = torrentsOf(snap, mode);
@@ -105,14 +107,19 @@ function Overlay({ mode }: { mode: Kind }) {
 
   let sub: React.ReactNode;
   let bad = false;
-  if (!link || link.state === "starting") sub = L("Checking the adapter…", "Проверяем адаптер…");
-  else if (link.state === "waiting") {
+  if (mode === "intake" && intakeNet?.state !== "up") {
+    bad = intakeNet?.state === "error";
+    sub = bad
+      ? L(`The download session stopped: ${intakeNet?.reason}. BoltTorrent retries by itself.`, `Сессия загрузок остановилась: ${intakeNet?.reason}. BoltTorrent повторит сам.`)
+      : L("Starting the download session…", "Запускаем сессию загрузок…");
+  } else if (mode === "air" && (!link || link.state === "starting")) sub = L("Checking the adapter…", "Проверяем адаптер…");
+  else if (mode === "air" && link?.state === "waiting") {
     bad = true;
     const lost = events.find((e) => e.kind === "adapter_lost");
     const ago = lost ? duration(Date.now() / 1000 - lost.at_unix) : null;
     sub = L(
-      `No adapter, so all traffic is stopped${ago ? ` (${ago} ago)` : ""}. BoltTorrent picks up again when it is back.`,
-      `Адаптера нет — обмен остановлен${ago ? ` ${ago} назад` : ""}. Начнём сами, когда он вернётся.`,
+      `No adapter, so Air is stopped${ago ? ` (${ago} ago)` : ""}. It picks up again when the adapter is back; downloads keep going.`,
+      `Адаптера нет — Эфир остановлен${ago ? ` ${ago} назад` : ""}. Начнём сами, когда адаптер вернётся; загрузки идут.`,
     );
   } else if (mode === "air") {
     const giving = list.filter((t) => t.up_bps > 0).length;
@@ -199,7 +206,7 @@ export function Hero() {
   const marks = events.filter(
     (e) => e.at_unix >= start && MARKED[mode].includes(e.kind) && eventFor(e, mode, kindOf),
   );
-  const spans = lostSpans(events, end, snap?.link.state === "up");
+  const spans = mode === "air" ? lostSpans(events, end, snap?.link.state === "up") : [];
   // only the latest loss is labelled: two labels side by side would run into each other
   const labelled = new Set(marks.filter((e) => e.kind === "adapter_lost").slice(0, 1));
 

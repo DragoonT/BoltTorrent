@@ -20,8 +20,8 @@ use librqbit::{
 };
 use parking_lot::Mutex;
 use bolttorrent_core::{
-    AdapterInfo, AdapterProbe, AddRequest, Config, Engine, Kind, Link, Source, SystemProbe,
-    TorrentRow,
+    AdapterInfo, AdapterProbe, AddRequest, Config, Engine, IntakeLink, Kind, Link, Source,
+    SystemProbe, TorrentRow, store::Store,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -292,13 +292,19 @@ impl AdapterProbe for FakeProbe {
 }
 
 pub fn test_config(dir: &Path) -> Config {
-    Config {
+    let cfg = Config {
         interface: loopback_adapter_name(),
         listen_port: 0,
         check_interval_ms: 100,
         data_dir: Some(dir.join("bolttorrent-data")),
         ..Default::default()
-    }
+    };
+    let mut store = Store::load(cfg.data_dir().join("seeds.json")).unwrap();
+    store.settings.intake_dht = false;
+    store.settings.intake_lsd = false;
+    store.settings.intake_upnp = false;
+    store.save().unwrap();
+    cfg
 }
 
 pub async fn wait_until<F: FnMut() -> bool>(what: &str, secs: u64, mut cond: F) {
@@ -321,6 +327,19 @@ pub async fn wait_link(engine: &Engine) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("the link did not come up: {:?}", engine.snapshot().link);
+}
+
+pub fn intake_port(engine: &Engine) -> u16 {
+    let IntakeLink::Up {
+        listen_port: Some(port),
+    } = engine.snapshot().intake_link
+    else {
+        panic!(
+            "Intake is not listening: {:?}",
+            engine.snapshot().intake_link
+        );
+    };
+    port
 }
 
 pub fn init_logs() {
@@ -427,12 +446,15 @@ pub async fn start_fetch(
     torrent: &SingleTorrent,
     directory: PathBuf,
 ) -> (Arc<Session>, Arc<ManagedTorrent>) {
-    let Link::Up {
-        listen: Some(listen),
-        ..
-    } = engine.snapshot().link
-    else {
-        panic!("engine did not open a listening socket");
+    let listen = match (row(engine, &torrent.hash).kind, &engine.snapshot().link) {
+        (Kind::Intake, _) => ([127, 0, 0, 1], intake_port(engine)).into(),
+        (
+            Kind::Air,
+            Link::Up {
+                listen: Some(addr), ..
+            },
+        ) => *addr,
+        _ => panic!("Air is not listening"),
     };
     let session = Session::new_with_opts(directory, local_peer_options())
         .await
@@ -523,7 +545,9 @@ impl FakeDns {
                 reply[3] = 0x80;
                 if qtype == 1 {
                     reply[7] = 1; // one answer
-                    reply.extend_from_slice(&[0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1]);
+                    reply.extend_from_slice(&[
+                        0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1,
+                    ]);
                 }
                 let _ = dns.send_to(&reply, from).await;
             }

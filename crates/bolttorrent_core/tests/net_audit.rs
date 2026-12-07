@@ -1,6 +1,5 @@
-//! DHT and uTP on: every socket of the process stays on the adapter's address, DHT bootstrap
-//! names go to the configured DNS server through the adapter, and the kill switch closes
-//! everything, DHT and uTP included.
+//! Air sockets stay on the adapter's address with DHT and uTP enabled, and close when
+//! it disappears. Intake keeps listening on all interfaces.
 //!
 //! The only test in this file on purpose: tests of one file share a process, and the socket
 //! table checked here is the whole process's.
@@ -14,7 +13,7 @@ use common::*;
 use librqbit::{
     AddTorrent, AddTorrentOptions, ListenerMode, Session, SessionOptions, limits::LimitsConfig,
 };
-use bolttorrent_core::{DnsServer, Engine, Link, SeedState, SessionStats};
+use bolttorrent_core::{DnsServer, Engine, Kind, Link, SeedState, SessionStats};
 use tokio::runtime::Handle;
 
 fn listen_addr(engine: &Engine) -> std::net::SocketAddr {
@@ -52,17 +51,35 @@ async fn dht_and_utp_stay_on_the_adapter_and_close_with_it() {
     cfg.utp = true;
     cfg.peer_connect_timeout_secs = Some(5);
     cfg.peer_read_write_timeout_secs = Some(30);
-    let probe = FakeProbe::new(&cfg.interface, true);
+    let probe = FakeProbe::new(&cfg.interface, false);
     let engine = Engine::start(cfg.clone(), probe.clone(), Handle::current()).unwrap();
+    wait_until("Intake up without Air", 10, || {
+        engine.snapshot().intake_link.is_up()
+    })
+    .await;
+    let port = intake_port(&engine);
+    let intake_sockets: Vec<_> = socket_table()
+        .into_iter()
+        .filter(|line| matches!(local_host_of(line), "::" | "0.0.0.0"))
+        .collect();
+    assert!(
+        intake_sockets.iter().any(|line| {
+            line.starts_with("TCP Listen") && local_addr_of(line).ends_with(&format!(":{port}"))
+        }),
+        "Intake should listen on a wildcard address: {intake_sockets:?}"
+    );
+    probe.up.store(true, Ordering::SeqCst);
     wait_link(&engine).await;
     assert_eq!(engine.network(), (true, true));
     let listen = listen_addr(&engine);
 
     // Bootstrap names are resolved by our DNS client with the configured server (the fake one
     // answers 127.0.0.1, so the DHT's queries stay on the machine).
-    wait_until("DHT bootstrap names asked from the configured DNS", 15, || {
-        dns.asked("router.bittorrent.com") && dns.asked("dht.transmissionbt.com")
-    })
+    wait_until(
+        "DHT bootstrap names asked from the configured DNS",
+        15,
+        || dns.asked("router.bittorrent.com") && dns.asked("dht.transmissionbt.com"),
+    )
     .await;
     let dht = engine.session_stats().dht.expect("DHT is on");
     assert_ne!(dht.port, 0);
@@ -110,6 +127,9 @@ async fn dht_and_utp_stay_on_the_adapter_and_close_with_it() {
     println!("--- sockets while up ---\n{}", table.join("\n"));
     assert!(!table.is_empty(), "could not read the socket table");
     for line in &table {
+        if intake_sockets.contains(line) {
+            continue;
+        }
         let host = local_host_of(line);
         assert!(
             host == "127.0.0.1" || host == "127.0.0.53",
@@ -122,7 +142,10 @@ async fn dht_and_utp_stay_on_the_adapter_and_close_with_it() {
             .any(|l| l.starts_with(kind) && local_addr_of(l) == addr)
     };
     assert!(has("TCP Listen", &listen.to_string()), "TCP listener");
-    assert!(has("UDP", &listen.to_string()), "uTP socket on the TCP port");
+    assert!(
+        has("UDP", &listen.to_string()),
+        "uTP socket on the TCP port"
+    );
     assert!(has("UDP", &format!("127.0.0.1:{}", dht.port)), "DHT socket");
 
     tokio::time::timeout(Duration::from_secs(30), handle.wait_until_completed())
@@ -142,7 +165,7 @@ async fn dht_and_utp_stay_on_the_adapter_and_close_with_it() {
     drop(handle);
     drop(client);
 
-    // The adapter disappears: every socket closes, DHT and uTP included.
+    // The adapter disappears: Air sockets close, DHT and uTP included.
     probe.up.store(false, Ordering::SeqCst);
     wait_until("waiting for the adapter", 10, || {
         matches!(engine.snapshot().link, Link::Waiting { .. })
@@ -155,6 +178,7 @@ async fn dht_and_utp_stay_on_the_adapter_and_close_with_it() {
     let open: Vec<_> = table
         .iter()
         .filter(|l| is_open(l))
+        .filter(|l| !intake_sockets.contains(l))
         .filter(|l| local_host_of(l) != "127.0.0.53") // the fake DNS server
         .filter(|l| !(l.starts_with("TCP Listen") && local_addr_of(l) == tracker_listen))
         .collect();
@@ -162,7 +186,15 @@ async fn dht_and_utp_stay_on_the_adapter_and_close_with_it() {
         open.is_empty(),
         "sockets still open without the adapter: {open:?}"
     );
-    assert_eq!(engine.session_stats(), SessionStats::default());
+    assert_eq!(
+        SessionStats {
+            uptime_secs: 0,
+            ..engine.session_stats()
+        },
+        SessionStats::default(),
+    );
+    assert_eq!(intake_port(&engine), port);
+    assert!(intake_sockets.iter().all(|line| table.contains(line)));
     assert!(
         tmp.path().join("bolttorrent-data").join("dht.json").is_file(),
         "the DHT table is kept in the data folder"
@@ -172,14 +204,21 @@ async fn dht_and_utp_stay_on_the_adapter_and_close_with_it() {
     probe.up.store(true, Ordering::SeqCst);
     wait_link(&engine).await;
     wait_until("DHT back", 10, || engine.session_stats().dht.is_some()).await;
-    engine.set_network(false, false).await.unwrap();
+    engine
+        .set_network(Kind::Air, false, false, false, false)
+        .await
+        .unwrap();
     wait_link(&engine).await;
     assert_eq!(engine.network(), (false, false));
     assert!(engine.session_stats().dht.is_none());
     let listen = listen_addr(&engine);
+    assert_eq!(intake_port(&engine), port);
     let table = socket_table();
     println!("--- sockets with DHT and uTP off ---\n{}", table.join("\n"));
     for line in &table {
+        if intake_sockets.contains(line) {
+            continue;
+        }
         let host = local_host_of(line);
         assert!(
             host == "127.0.0.1" || host == "127.0.0.53",
@@ -199,5 +238,22 @@ async fn dht_and_utp_stay_on_the_adapter_and_close_with_it() {
             .any(|l| l.starts_with("UDP") && local_addr_of(l).ends_with(&dht_port)),
         "no DHT socket when DHT is off"
     );
+    engine
+        .set_network(Kind::Intake, false, true, false, false)
+        .await
+        .unwrap();
+    assert_eq!(listen_addr(&engine), listen, "Air should keep its session");
+    let port = intake_port(&engine);
+    let table = socket_table();
+    for kind in ["TCP Listen", "UDP"] {
+        assert!(
+            table.iter().any(|line| {
+                line.starts_with(kind)
+                    && matches!(local_host_of(line), "::" | "0.0.0.0")
+                    && local_addr_of(line).ends_with(&format!(":{port}"))
+            }),
+            "Intake should use port {port} for {kind}: {table:?}"
+        );
+    }
     engine.shutdown().await;
 }

@@ -1,7 +1,6 @@
 //! The torrent engine of bolttorrent.
 //!
-//! * `engine` keeps one librqbit session alive while the configured network adapter is up and
-//!   tears it down the moment the adapter disappears or changes (the kill switch).
+//! * `engine` runs Air through the configured adapter and Intake through system routing.
 //! * `preflight` checks a .torrent against a folder without hashing.
 //! * `store` remembers what is being seeded.
 
@@ -20,7 +19,7 @@ pub use engine::{
 };
 pub use preflight::{Analysis, analyze};
 pub use status::{
-    ConnStat, DhtStats, Event, EventKind, FileRow, History, Link, PeerDetail, PeerRow, Sample,
-    SeedState, SessionStats, Snapshot, TorrentRow, TrackerRow, WindowShare,
+    ConnStat, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail, PeerRow,
+    Sample, SeedState, SessionStats, Snapshot, TorrentRow, TrackerRow, WindowShare,
 };
 pub use store::{DayTotals, EngineSettings, Kind, PauseReason, SpeedMode};

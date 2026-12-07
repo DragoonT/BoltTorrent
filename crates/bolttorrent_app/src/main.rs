@@ -22,7 +22,7 @@ use tauri::{Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, window
 use crate::state::AppState;
 
 const HELP: &str =
-    "bolttorrent: seed your own files in Air and download in Intake, all through one adapter
+    "bolttorrent: seed through your VPN adapter in Air and download on the regular network in Intake
 
   bolttorrent.exe [file.torrent | magnet-link]...
   --config <file>   use a custom config.toml (default: %APPDATA%\\bolttorrent\\config.toml)

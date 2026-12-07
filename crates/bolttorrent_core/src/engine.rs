@@ -1,11 +1,11 @@
-//! The engine: one librqbit session that exists only while the adapter is up.
+//! Air uses the configured adapter and Intake uses the regular network.
 //!
 //! The kill switch has two layers:
 //!
-//! 1. every socket of the session is bound to the adapter (its address, plus the Windows
+//! 1. every socket of the Air session is bound to the adapter (its address, plus the Windows
 //!    `IP_UNICAST_IF` option), so packets cannot take another route even for an instant;
 //! 2. the supervisor checks the adapter every `check_interval_ms` and, as soon as it is gone or
-//!    its address changed, stops the whole session. When the adapter is back, a new session is
+//!    its address changed, stops the Air session. When the adapter is back, a new session is
 //!    started and the torrents are restored from `seeds.json` (resume data makes this fast).
 
 use std::{
@@ -32,7 +32,7 @@ use librqbit::{
     api::TorrentIdOrHash,
     create_torrent,
     dht::DhtPersistenceConfig,
-    limits::LimitsConfig,
+    limits::{Limits, LimitsConfig},
     spawn_utils::BlockingSpawner,
     storage::{
         StorageFactoryExt, filesystem::FilesystemStorageFactory, readonly::ReadOnlyStorageFactory,
@@ -47,7 +47,7 @@ use crate::{
     config::Config,
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
     status::{
-        ConnStat, DhtStats, Event, EventKind, FileRow, History, Link, PeerDetail, PeerRow,
+        DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail, PeerRow,
         SeedState, SessionStats, Snapshot, TorrentRow, TrackerRow, WindowShare, host_of, sanitize,
     },
     store::{DayTotals, EngineSettings, Kind, PauseReason, Seed, SpeedMode, Store},
@@ -58,8 +58,7 @@ use crate::{
 pub enum Source {
     File(PathBuf),
     Magnet(String),
-    /// An http(s) link to a .torrent file. It is downloaded through the adapter only (its DNS
-    /// client and a socket bound to it).
+    /// An http(s) link to a .torrent file.
     Url(String),
 }
 
@@ -151,7 +150,23 @@ pub struct Engine {
 
 struct View {
     link: Link,
-    session: Option<Arc<Session>>,
+    intake_link: IntakeLink,
+    sessions: Sessions,
+}
+
+#[derive(Clone, Default)]
+struct Sessions {
+    air: Option<Arc<Session>>,
+    intake: Option<Arc<Session>>,
+}
+
+impl Sessions {
+    fn get(&self, kind: Kind) -> Option<&Arc<Session>> {
+        match kind {
+            Kind::Air => self.air.as_ref(),
+            Kind::Intake => self.intake.as_ref(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -190,27 +205,47 @@ struct Shared {
     shutdown: CancellationToken,
     notice: Mutex<Option<String>>,
     metadata: Mutex<HashMap<String, Arc<Metainfo>>>,
-    magnet_lock: tokio::sync::Mutex<()>,
-    magnets: Mutex<VecDeque<(Id20, ResolvedMagnet)>>,
+    air_magnet_lock: tokio::sync::Mutex<()>,
+    intake_magnet_lock: tokio::sync::Mutex<()>,
+    magnets: Mutex<VecDeque<(Kind, Id20, ResolvedMagnet)>>,
     /// Full metainfo downloaded from each URL, including its tracker fields.
-    urls: Mutex<VecDeque<(String, Id20, Bytes)>>,
+    urls: Mutex<VecDeque<(Kind, String, Id20, Bytes)>>,
     telemetry: Mutex<Telemetry>,
     adapter_was_down: Mutex<bool>,
     peer_upload_samples: Mutex<PeerUploadSamples>,
     peer_detail_samples: Mutex<HashMap<(Id20, String), PeerTrafficSample>>,
     creating: Mutex<Option<Arc<CreateTorrentProgress>>>,
     seed_errors: Mutex<HashMap<String, String>>,
-    next_start_after: Mutex<Option<Instant>>,
+    next_air_start_after: Mutex<Option<Instant>>,
+    next_intake_start_after: Mutex<Option<Instant>>,
+    upload_limiter: Arc<Limits>,
     supervisor: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Engine {
-    /// Starts the supervisor on `handle`. The session is created as soon as the adapter is
-    /// up; until then nothing is opened.
+    /// Starts Intake on `handle` and starts Air when the adapter is up.
     pub fn start(
         cfg: Config,
         probe: Arc<dyn AdapterProbe>,
         handle: tokio::runtime::Handle,
+    ) -> anyhow::Result<Self> {
+        Self::start_inner(cfg, probe, handle, true)
+    }
+
+    /// Builds the engine state without starting networking, for the classic window's demo.
+    pub fn start_offline(
+        cfg: Config,
+        probe: Arc<dyn AdapterProbe>,
+        handle: tokio::runtime::Handle,
+    ) -> anyhow::Result<Self> {
+        Self::start_inner(cfg, probe, handle, false)
+    }
+
+    fn start_inner(
+        cfg: Config,
+        probe: Arc<dyn AdapterProbe>,
+        handle: tokio::runtime::Handle,
+        start_network: bool,
     ) -> anyhow::Result<Self> {
         cfg.validate()?;
         let data_dir = cfg.data_dir();
@@ -237,6 +272,10 @@ impl Engine {
             link: link.clone(),
             ..Snapshot::empty("")
         }));
+        let upload_limiter = Arc::new(Limits::new(LimitsConfig {
+            upload_bps: upload_limit(&cfg, &store.settings),
+            download_bps: None,
+        }));
         let shared = Arc::new(Shared {
             cfg,
             data_dir,
@@ -244,14 +283,18 @@ impl Engine {
             store: Mutex::new(store),
             view: Mutex::new(View {
                 link,
-                session: None,
+                intake_link: IntakeLink::Starting {
+                    reason: "Starting Intake session".to_owned(),
+                },
+                sessions: Sessions::default(),
             }),
             op_lock: tokio::sync::Mutex::new(()),
             snap_tx,
             shutdown: CancellationToken::new(),
             notice: Mutex::new(None),
             metadata: Mutex::new(metadata),
-            magnet_lock: tokio::sync::Mutex::new(()),
+            air_magnet_lock: tokio::sync::Mutex::new(()),
+            intake_magnet_lock: tokio::sync::Mutex::new(()),
             magnets: Mutex::new(VecDeque::new()),
             urls: Mutex::new(VecDeque::new()),
             telemetry: Mutex::new(telemetry),
@@ -260,13 +303,17 @@ impl Engine {
             peer_detail_samples: Mutex::new(HashMap::new()),
             creating: Mutex::new(None),
             seed_errors: Mutex::new(HashMap::new()),
-            next_start_after: Mutex::new(None),
+            next_air_start_after: Mutex::new(None),
+            next_intake_start_after: Mutex::new(None),
+            upload_limiter,
             supervisor: Mutex::new(None),
         });
         // The list is known right away, so the window never flashes an empty list at startup.
         shared.publish();
-        let task = handle.spawn(supervise(shared.clone()));
-        *shared.supervisor.lock() = Some(task);
+        if start_network {
+            let task = handle.spawn(supervise(shared.clone()));
+            *shared.supervisor.lock() = Some(task);
+        }
         Ok(Self { shared, handle })
     }
 
@@ -303,8 +350,22 @@ impl Engine {
         source: Source,
         air_folder: Option<PathBuf>,
     ) -> anyhow::Result<Preview> {
+        let kind = if air_folder.is_some() {
+            Kind::Air
+        } else {
+            Kind::Intake
+        };
+        self.preview_for(kind, source, air_folder).await
+    }
+
+    pub async fn preview_for(
+        &self,
+        kind: Kind,
+        source: Source,
+        air_folder: Option<PathBuf>,
+    ) -> anyhow::Result<Preview> {
         let sh = self.shared.clone();
-        self.on_rt(async move { sh.preview(source, air_folder).await })
+        self.on_rt(async move { sh.preview(kind, source, air_folder).await })
             .await
     }
 
@@ -444,18 +505,18 @@ impl Engine {
                 }
                 (before, store.settings)
             };
-            let session = sh.session();
+            let up = upload_limit(&sh.cfg, &after);
+            if upload_limit(&sh.cfg, &before) != up {
+                sh.upload_limiter.set_upload_bps(up);
+            }
+            let session = sh.session(Kind::Intake);
             if let Some(s) = &session {
-                let up = sh.upload_limit(&after);
-                if sh.upload_limit(&before) != up {
-                    s.ratelimits.set_upload_bps(up);
-                }
                 let down = kib_to_bps(after.download_limit_kib);
                 if kib_to_bps(before.download_limit_kib) != down {
                     s.ratelimits.set_download_bps(down);
                 }
             }
-            sh.finish_action(session.as_ref()).await
+            sh.finish_action(Kind::Intake, session.as_ref()).await
         })
     }
 
@@ -474,15 +535,17 @@ impl Engine {
         })
     }
 
-    /// Switches DHT and uTP. The choice is kept in seeds.json (over config.toml), and a running
-    /// session is rebuilt at once, like after the adapter comes back.
+    /// Saves the networking settings and restarts the affected session when they change.
     pub fn set_network(
         &self,
+        kind: Kind,
         dht: bool,
         utp: bool,
+        lsd: bool,
+        upnp: bool,
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
         let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_network(dht, utp).await })
+        self.on_rt(async move { sh.set_network(kind, dht, utp, lsd, upnp).await })
     }
 
     /// (DHT, uTP) as they are in effect: the window's choice, else config.toml.
@@ -492,8 +555,8 @@ impl Engine {
 
     /// Every peer the torrent knows in this session, connected or not.
     pub fn peers(&self, hash: &str) -> anyhow::Result<Vec<PeerDetail>> {
-        self.shared.seed(hash)?;
-        let live = torrent_handle(self.shared.session().as_ref(), hash).and_then(|h| h.live());
+        let kind = self.shared.seed(hash)?.kind;
+        let live = torrent_handle(self.shared.session(kind).as_ref(), hash).and_then(|h| h.live());
         let Some(live) = live else {
             return Ok(Vec::new());
         };
@@ -501,48 +564,47 @@ impl Engine {
     }
 
     pub fn session_stats(&self) -> SessionStats {
-        let Some(session) = self.shared.session() else {
-            return SessionStats::default();
-        };
-        let snap = session.stats_snapshot();
-        let c = &snap.connections;
-        let tcp = ConnStat {
-            attempts: c.tcp.v4.attempts + c.tcp.v6.attempts,
-            successes: c.tcp.v4.successes + c.tcp.v6.successes,
-            errors: c.tcp.v4.errors + c.tcp.v6.errors,
-        };
-        let utp = ConnStat {
-            attempts: c.utp.v4.attempts + c.utp.v6.attempts,
-            successes: c.utp.v4.successes + c.utp.v6.successes,
-            errors: c.utp.v4.errors + c.utp.v6.errors,
-        };
+        let sessions = self.shared.view.lock().sessions.clone();
+        let mut totals = SessionStats::default();
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-        SessionStats {
-            uptime_secs: snap.uptime_seconds,
-            downloaded_bytes: snap.counters.fetched_bytes,
-            uploaded_bytes: snap.counters.uploaded_bytes,
-            peers_live: snap.peers.live,
-            peers_connecting: snap.peers.connecting,
-            peers_queued: snap.peers.queued,
-            peers_seen: snap.peers.seen,
-            peers_dead: snap.peers.dead,
-            peers_not_needed: snap.peers.not_needed,
-            tcp,
-            utp,
-            blocked_incoming: snap.counters.blocked_incoming,
-            blocked_outgoing: snap.counters.blocked_outgoing,
-            dht: session.get_dht().map(|dht| {
+        for session in [sessions.intake, sessions.air].into_iter().flatten() {
+            let snap = session.stats_snapshot();
+            let c = &snap.connections;
+            totals.uptime_secs = totals.uptime_secs.max(snap.uptime_seconds);
+            totals.downloaded_bytes += snap.counters.fetched_bytes;
+            totals.uploaded_bytes += snap.counters.uploaded_bytes;
+            totals.peers_live += snap.peers.live;
+            totals.peers_connecting += snap.peers.connecting;
+            totals.peers_queued += snap.peers.queued;
+            totals.peers_seen += snap.peers.seen;
+            totals.peers_dead += snap.peers.dead;
+            totals.peers_not_needed += snap.peers.not_needed;
+            totals.tcp.attempts += c.tcp.v4.attempts + c.tcp.v6.attempts;
+            totals.tcp.successes += c.tcp.v4.successes + c.tcp.v6.successes;
+            totals.tcp.errors += c.tcp.v4.errors + c.tcp.v6.errors;
+            totals.utp.attempts += c.utp.v4.attempts + c.utp.v6.attempts;
+            totals.utp.successes += c.utp.v4.successes + c.utp.v6.successes;
+            totals.utp.errors += c.utp.v4.errors + c.utp.v6.errors;
+            totals.blocked_incoming += snap.counters.blocked_incoming;
+            totals.blocked_outgoing += snap.counters.blocked_outgoing;
+            if let Some(dht) = session.get_dht() {
                 let s = dht.stats();
-                DhtStats {
-                    nodes: count(s.routing_table_size + s.routing_table_size_v6),
-                    outstanding_requests: count(s.outstanding_requests),
+                let total_dht = totals.dht.get_or_insert_with(|| DhtStats {
                     port: dht.listen_addr().port(),
-                }
-            }),
+                    ..Default::default()
+                });
+                total_dht.nodes = total_dht
+                    .nodes
+                    .saturating_add(count(s.routing_table_size + s.routing_table_size_v6));
+                total_dht.outstanding_requests = total_dht
+                    .outstanding_requests
+                    .saturating_add(count(s.outstanding_requests));
+            }
         }
+        totals
     }
 
-    /// Connects the torrent to these peers (through the adapter, like every connection).
+    /// Connects the torrent to these peers using its session.
     /// Returns how many were new to it.
     pub fn add_peers(
         &self,
@@ -552,8 +614,8 @@ impl Engine {
         let sh = self.shared.clone();
         let hash = hash.to_owned();
         self.on_rt(async move {
-            sh.seed(&hash)?;
-            let session = sh.session().context("Adapter unavailable")?;
+            let kind = sh.seed(&hash)?.kind;
+            let session = sh.require_session(kind)?;
             let live = torrent_handle(Some(&session), &hash)
                 .context("Torrent is not open in the session")?
                 .live()
@@ -588,13 +650,17 @@ impl Engine {
     /// The .torrent bytes from preview, if the hash identifies a single cached version.
     pub fn cached_torrent(&self, info_hash: &str) -> Option<Vec<u8>> {
         let id = Id20::from_str(info_hash.trim()).ok()?;
-        let magnet = self.shared.cached_magnet(id);
+        let magnets = self.shared.magnets.lock();
         let urls = self.shared.urls.lock();
-        let mut versions = magnet.iter().map(|cached| &cached.bytes).chain(
-            urls.iter()
-                .filter(|(_, hash, _)| *hash == id)
-                .map(|(_, _, bytes)| bytes),
-        );
+        let mut versions = magnets
+            .iter()
+            .filter(|(_, hash, _)| *hash == id)
+            .map(|(_, _, cached)| &cached.bytes)
+            .chain(
+                urls.iter()
+                    .filter(|(_, _, hash, _)| *hash == id)
+                    .map(|(_, _, _, bytes)| bytes),
+            );
         let first = versions.next()?;
         versions.all(|bytes| bytes == first).then(|| first.to_vec())
     }
@@ -614,7 +680,7 @@ impl Engine {
 
     /// Reads a file of the torrent while it is open in the session (Air or Intake). For a
     /// download the pieces under the read position are fetched first; a read waits for a piece
-    /// that is not there yet (forever while the download is paused or the adapter is gone).
+    /// that is not there yet (forever while the download is paused or its session is stopped).
     /// Returns the stream and the file's length.
     pub fn stream(&self, hash: &str, file_index: usize) -> anyhow::Result<(FileStream, u64)> {
         let seed = self.shared.seed(hash)?;
@@ -624,7 +690,7 @@ impl Engine {
             .iter()
             .find(|f| f.index == file_index)
             .context("File not found in torrent")?;
-        let session = self.shared.session().context("Adapter unavailable")?;
+        let session = self.shared.require_session(seed.kind)?;
         let handle =
             torrent_handle(Some(&session), hash).context("Torrent is not open in the session")?;
         let stats = handle.stats();
@@ -676,7 +742,7 @@ impl Engine {
     pub fn files(&self, hash: &str) -> anyhow::Result<Vec<FileRow>> {
         let seed = self.shared.seed(hash)?;
         let metadata = self.shared.metainfo(hash)?;
-        let progress = torrent_handle(self.shared.session().as_ref(), hash)
+        let progress = torrent_handle(self.shared.session(seed.kind).as_ref(), hash)
             .map(|handle| handle.stats().file_progress)
             .unwrap_or_default();
         Ok(metadata
@@ -706,13 +772,13 @@ impl Engine {
     }
 
     pub fn haves(&self, hash: &str) -> anyhow::Result<(Vec<u8>, u32)> {
-        let session = self.shared.session().context("Adapter unavailable")?;
+        let session = self.shared.require_session(self.shared.seed(hash)?.kind)?;
         torrent_handle(Some(&session), hash)
             .context("Torrent is not open in the session")?
             .have_pieces()
     }
 
-    /// Stops the session and saves state. Call before the program exits.
+    /// Stops both sessions and saves state. Call before the program exits.
     pub async fn shutdown(&self) {
         self.shared.shutdown.cancel();
         let task = self.shared.supervisor.lock().take();
@@ -746,6 +812,7 @@ async fn supervise(sh: Arc<Shared>) {
         }
     });
 
+    sh.check_intake().await;
     let period = Duration::from_millis(sh.cfg.check_interval_ms.max(100));
     let mut check = tokio::time::interval(period);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -756,10 +823,14 @@ async fn supervise(sh: Arc<Shared>) {
         }
         // Not inside `select!`: this must run to the end.
         sh.check_link().await;
+        sh.check_intake().await;
     }
     let _ = background.await;
     let _guard = sh.op_lock.lock().await;
-    sh.stop_session("BoltTorrent closed").await;
+    tokio::join!(
+        sh.stop_session(Kind::Air, "BoltTorrent closed"),
+        sh.stop_session(Kind::Intake, "BoltTorrent closed"),
+    );
     sh.publish();
 }
 
@@ -771,9 +842,12 @@ impl Shared {
     async fn check_link(self: &Arc<Self>) {
         let probe = self.probe.probe();
         let _guard = self.op_lock.lock().await;
+        if self.shutdown.is_cancelled() {
+            return;
+        }
         let current = {
             let v = self.view.lock();
-            match (&v.link, &v.session) {
+            match (&v.link, &v.sessions.air) {
                 (Link::Up { adapter, .. }, Some(_)) => Some(adapter.clone()),
                 _ => None,
             }
@@ -782,21 +856,22 @@ impl Shared {
             (Some(cur), Ok(now)) if cur == now => {}
             (Some(_), Ok(now)) => {
                 self.adapter_lost("Adapter address changed");
-                self.stop_session("Adapter address changed").await;
-                self.start_session(now).await;
+                self.stop_session(Kind::Air, "Adapter address changed")
+                    .await;
+                self.start_air(now).await;
             }
             (Some(_), Err(reason)) => {
                 self.adapter_lost(&reason);
-                self.stop_session(&reason).await;
+                self.stop_session(Kind::Air, &reason).await;
             }
             (None, Ok(now)) => {
                 let due = self
-                    .next_start_after
+                    .next_air_start_after
                     .lock()
                     .map(|t| Instant::now() >= t)
                     .unwrap_or(true);
                 if due {
-                    self.start_session(now).await;
+                    self.start_air(now).await;
                 }
             }
             (None, Err(reason)) => {
@@ -807,24 +882,45 @@ impl Shared {
         }
     }
 
-    /// Closes every socket. Nothing is left running afterwards.
-    async fn stop_session(&self, reason: &str) {
+    async fn check_intake(self: &Arc<Self>) {
+        let _guard = self.op_lock.lock().await;
+        let due = self
+            .next_intake_start_after
+            .lock()
+            .is_none_or(|t| Instant::now() >= t);
+        if due && !self.shutdown.is_cancelled() && self.session(Kind::Intake).is_none() {
+            self.start_intake().await;
+        }
+    }
+
+    async fn stop_session(&self, kind: Kind, reason: &str) {
         let session = {
             let mut v = self.view.lock();
-            v.link = Link::Waiting {
-                reason: reason.to_owned(),
-            };
-            v.session.take()
+            match kind {
+                Kind::Air => {
+                    v.link = Link::Waiting {
+                        reason: reason.to_owned(),
+                    };
+                    v.sessions.air.take()
+                }
+                Kind::Intake => {
+                    v.intake_link = IntakeLink::Starting {
+                        reason: reason.to_owned(),
+                    };
+                    v.sessions.intake.take()
+                }
+            }
         };
         if let Some(session) = session {
-            tracing::warn!("stopping the session: {reason}");
+            tracing::info!(?kind, "stopping session: {reason}");
             // Cancel first: everything stops now. `stop` then pauses torrents and waits a bit.
             session.cancellation_token().cancel();
-            self.collect(&session);
+            self.collect(kind, &session);
+            self.publish();
             session.stop().await;
-            self.collect(&session);
+            self.collect(kind, &session);
+            self.reset_observations(kind);
         }
-        self.peer_detail_samples.lock().clear();
         self.flush_sample();
         self.save_logged();
     }
@@ -837,30 +933,64 @@ impl Shared {
         )
     }
 
-    async fn set_network(self: &Arc<Self>, dht: bool, utp: bool) -> anyhow::Result<()> {
+    async fn set_network(
+        self: &Arc<Self>,
+        kind: Kind,
+        dht: bool,
+        utp: bool,
+        lsd: bool,
+        upnp: bool,
+    ) -> anyhow::Result<()> {
+        ensure!(
+            kind != Kind::Air || !(lsd || upnp),
+            "LSD and UPnP are not available on Air: they would bypass the adapter"
+        );
         let _guard = self.op_lock.lock().await;
         ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
-        let before = self.network();
-        {
+        let air_before = self.network();
+        let changed = {
             let mut store = self.store.lock();
             let previous = store.settings;
-            store.settings.dht = Some(dht);
-            store.settings.utp = Some(utp);
+            match kind {
+                Kind::Air => {
+                    store.settings.dht = Some(dht);
+                    store.settings.utp = Some(utp);
+                }
+                Kind::Intake => {
+                    store.settings.intake_dht = dht;
+                    store.settings.intake_utp = utp;
+                    store.settings.intake_lsd = lsd;
+                    store.settings.intake_upnp = upnp;
+                }
+            }
             if let Err(e) = store.save() {
                 store.settings = previous;
                 return Err(e);
             }
-        }
-        if before != (dht, utp) && self.session().is_some() {
-            // Sockets are opened when a session starts, so the session is rebuilt; the
-            // torrents come back from the resume data like after the adapter returns.
-            self.stop_session("Changing DHT/uTP settings…").await;
-            match self.probe.probe() {
-                Ok(adapter) => self.start_session(adapter).await,
-                Err(reason) => {
-                    self.adapter_lost(&reason);
-                    self.view.lock().link = Link::Waiting { reason };
+            match kind {
+                Kind::Air => air_before != (dht, utp),
+                Kind::Intake => previous != store.settings,
+            }
+        };
+        if changed {
+            match kind {
+                Kind::Air if self.session(Kind::Air).is_some() => {
+                    self.stop_session(Kind::Air, "Changing Air network settings")
+                        .await;
+                    match self.probe.probe() {
+                        Ok(adapter) => self.start_air(adapter).await,
+                        Err(reason) => {
+                            self.adapter_lost(&reason);
+                            self.view.lock().link = Link::Waiting { reason };
+                        }
+                    }
                 }
+                Kind::Intake => {
+                    self.stop_session(Kind::Intake, "Changing Intake network settings")
+                        .await;
+                    self.start_intake().await;
+                }
+                Kind::Air => {}
             }
         }
         self.publish();
@@ -1051,30 +1181,31 @@ impl Shared {
 
     fn adapter_lost(&self, reason: &str) {
         *self.adapter_was_down.lock() = true;
-        self.event(EventKind::AdapterLost, None, reason);
+        self.link_event(EventKind::AdapterLost, Kind::Air, reason);
     }
 
-    async fn start_session(self: &Arc<Self>, adapter: AdapterInfo) {
+    async fn start_air(self: &Arc<Self>, adapter: AdapterInfo) {
         {
             let mut v = self.view.lock();
             v.link = Link::Starting {
                 reason: "Starting session…".to_owned(),
             };
         }
-        match self.build_and_fill_session(&adapter).await {
+        match self.build_air(&adapter).await {
             Ok((session, notice)) => {
+                self.restore(Kind::Air, &session).await;
                 let listen = session.listen_addr();
                 {
                     let mut v = self.view.lock();
                     v.link = Link::Up { adapter, listen };
-                    v.session = Some(session);
+                    v.sessions.air = Some(session);
                 }
-                *self.next_start_after.lock() = None;
+                *self.next_air_start_after.lock() = None;
                 if std::mem::take(&mut *self.adapter_was_down.lock()) {
-                    self.event(EventKind::AdapterBack, None, "Adapter available again");
+                    self.link_event(EventKind::AdapterBack, Kind::Air, "Adapter available again");
                 }
                 if let Some(text) = &notice {
-                    self.event(EventKind::PortFallback, None, text);
+                    self.link_event(EventKind::PortFallback, Kind::Air, text);
                 }
                 self.set_notice(notice);
                 self.save_logged();
@@ -1083,14 +1214,14 @@ impl Shared {
             Err(e) => {
                 let reason = format!("Could not start session: {}", sanitize(&format!("{e:#}")));
                 tracing::error!("{reason}");
-                *self.next_start_after.lock() = Some(Instant::now() + Duration::from_secs(5));
+                *self.next_air_start_after.lock() = Some(Instant::now() + Duration::from_secs(5));
                 let mut v = self.view.lock();
                 v.link = Link::Waiting { reason };
             }
         }
     }
 
-    fn session_options(&self, adapter: &AdapterInfo, listen_port: u16) -> SessionOptions {
+    fn air_options(&self, adapter: &AdapterInfo, listen_port: u16) -> SessionOptions {
         let cfg = &self.cfg;
         let mut peer_id = None;
         if let Some(prefix) = &cfg.peer_id_prefix {
@@ -1101,7 +1232,6 @@ impl Shared {
             }
             peer_id = Some(Id20::new(id));
         }
-        let settings = self.store.lock().settings;
         let (dht, utp) = self.network();
         SessionOptions {
             // Off by default. When on: bound to the adapter, bootstrap names resolved by the
@@ -1149,16 +1279,13 @@ impl Shared {
             disable_local_service_discovery: true,
             ipv4_only: !cfg.ipv6,
             dns_servers: cfg.dns.iter().map(|d| d.0).collect(),
-            ratelimits: LimitsConfig {
-                upload_bps: self.upload_limit(&settings),
-                download_bps: kib_to_bps(settings.download_limit_kib),
-            },
+            shared_upload_limit: Some(self.upload_limiter.clone()),
             ..Default::default()
         }
     }
 
-    async fn build_and_fill_session(
-        self: &Arc<Self>,
+    async fn build_air(
+        &self,
         adapter: &AdapterInfo,
     ) -> anyhow::Result<(Arc<Session>, Option<String>)> {
         let fixed = self.cfg.listen_port;
@@ -1173,12 +1300,7 @@ impl Shared {
             wanted = port;
         }
         let mut notice = None;
-        let session = match Session::new_with_opts(
-            self.data_dir.join("unused-downloads"),
-            self.session_options(adapter, wanted),
-        )
-        .await
-        {
+        let session = match self.open_session(self.air_options(adapter, wanted)).await {
             Ok(s) => s,
             Err(e) if wanted != 0 && port_unavailable(&e) => {
                 // Windows reserves port ranges (Hyper-V, WSL, Docker), so a fixed port can be
@@ -1190,31 +1312,199 @@ impl Shared {
                          To use port forwarding, set a different port in config.toml."
                     ));
                 }
-                Session::new_with_opts(
-                    self.data_dir.join("unused-downloads"),
-                    self.session_options(adapter, 0),
-                )
-                .await
-                .context("session")?
+                self.open_session(self.air_options(adapter, 0)).await?
             }
-            Err(e) => return Err(e.context("session")),
+            Err(e) => return Err(e),
         };
-
-        let seeds = self.store.lock().seeds.clone();
-        self.telemetry.lock().observed.clear();
-        self.seed_errors.lock().clear();
-        // Every Intake is registered with the right storage but with verification deferred.
-        // Only the queue is allowed to start it.
-        for seed in &seeds {
-            self.attach(&session, seed, Vec::new(), false).await;
-        }
-        self.collect(&session);
-        self.reconcile(Some(&session)).await;
         Ok((session, notice))
     }
 
-    fn session(&self) -> Option<Arc<Session>> {
-        self.view.lock().session.clone()
+    async fn start_intake(self: &Arc<Self>) {
+        let failing = matches!(self.view.lock().intake_link, IntakeLink::Error { .. });
+        self.view.lock().intake_link = IntakeLink::Starting {
+            reason: "Starting Intake session".to_owned(),
+        };
+        self.publish();
+        match self.build_intake().await {
+            Ok(session) => {
+                self.restore(Kind::Intake, &session).await;
+                let mut v = self.view.lock();
+                v.intake_link = IntakeLink::Up {
+                    listen_port: session.listen_addr().map(|addr| addr.port()),
+                };
+                v.sessions.intake = Some(session);
+                *self.next_intake_start_after.lock() = None;
+            }
+            Err(e) => {
+                let reason = format!(
+                    "Could not start Intake session: {}",
+                    sanitize(&format!("{e:#}"))
+                );
+                tracing::error!("{reason}");
+                if !failing {
+                    self.link_event(EventKind::SessionError, Kind::Intake, &reason);
+                }
+                self.view.lock().intake_link = IntakeLink::Error { reason };
+                *self.next_intake_start_after.lock() =
+                    Some(Instant::now() + Duration::from_secs(5));
+            }
+        }
+        self.save_logged();
+        self.publish();
+    }
+
+    fn intake_options(&self, listen_port: u16, persistence: PathBuf) -> SessionOptions {
+        let settings = self.store.lock().settings;
+        let mut listen = ListenerOptions::default();
+        listen.listen_addr.set_port(listen_port);
+        if settings.intake_utp {
+            listen.mode = ListenerMode::TcpAndUtp;
+            listen.require_utp = true;
+        }
+        listen.enable_upnp_port_forwarding = settings.intake_upnp;
+        SessionOptions {
+            dht: settings.intake_dht.then(|| DhtSessionConfig {
+                persistence: Some(DhtPersistenceConfig {
+                    config_filename: Some(self.data_dir.join("dht-intake.json")),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            fastresume: true,
+            disable_persistence_restore: true,
+            persistence: Some(SessionPersistenceConfig::Json {
+                folder: Some(persistence),
+            }),
+            listen: Some(listen),
+            disable_local_service_discovery: !settings.intake_lsd,
+            ratelimits: LimitsConfig {
+                download_bps: kib_to_bps(settings.download_limit_kib),
+                ..Default::default()
+            },
+            shared_upload_limit: Some(self.upload_limiter.clone()),
+            ..Default::default()
+        }
+    }
+
+    async fn build_intake(&self) -> anyhow::Result<Arc<Session>> {
+        let persistence = self.data_dir.join("session-intake");
+        self.move_intake_fastresume(&persistence).await?;
+        let fixed = self.cfg.intake_listen_port;
+        if fixed != 0 {
+            match self
+                .open_session(self.intake_options(fixed, persistence.clone()))
+                .await
+            {
+                Ok(session) => return Ok(session),
+                Err(e) if port_unavailable(&e) => {
+                    let text = format!("Intake port {fixed} is unavailable. Trying a free port.");
+                    self.link_event(EventKind::PortFallback, Kind::Intake, &text);
+                    tracing::warn!("{text} {e:#}");
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        // A TCP port chosen by the OS can still be unavailable for UDP.
+        let mut retries = 19;
+        loop {
+            let opts = self.intake_options(0, persistence.clone());
+            let retry = opts
+                .listen
+                .as_ref()
+                .is_some_and(|listen| listen.require_utp);
+            match self.open_session(opts).await {
+                Err(e) if retry && retries > 0 && port_unavailable(&e) => retries -= 1,
+                result => return result,
+            }
+        }
+    }
+
+    async fn open_session(&self, mut opts: SessionOptions) -> anyhow::Result<Arc<Session>> {
+        let token = self.shutdown.child_token();
+        let cancel_on_error = token.clone().drop_guard();
+        opts.cancellation_token = Some(token);
+        let session = Session::new_with_opts(self.data_dir.join("unused-downloads"), opts)
+            .await
+            .context("session")?;
+        cancel_on_error.disarm();
+        Ok(session)
+    }
+
+    async fn move_intake_fastresume(&self, persistence: &Path) -> anyhow::Result<()> {
+        tokio::fs::create_dir_all(persistence)
+            .await
+            .context("Could not create Intake session storage")?;
+        let hashes: Vec<_> = self
+            .store
+            .lock()
+            .seeds
+            .iter()
+            .filter(|seed| seed.kind == Kind::Intake)
+            .filter_map(|seed| Id20::from_str(&seed.info_hash).ok())
+            .collect();
+        for hash in hashes {
+            let file = format!("{hash:?}.bitv");
+            let old = self.data_dir.join("session").join(&file);
+            let new = persistence.join(file);
+            if tokio::fs::try_exists(&new).await? {
+                continue;
+            }
+            if let Err(e) = tokio::fs::rename(&old, &new).await
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(
+                    "Could not move saved piece data of {hash:?} to Intake's session ({e}); it will be checked again"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    async fn restore(&self, kind: Kind, session: &Arc<Session>) {
+        let seeds: Vec<_> = self
+            .store
+            .lock()
+            .seeds
+            .iter()
+            .filter(|seed| seed.kind == kind)
+            .cloned()
+            .collect();
+        // Every Intake is registered with the right storage but with verification deferred.
+        // Only the queue is allowed to start it.
+        for seed in &seeds {
+            self.attach(session, seed, Vec::new(), false).await;
+        }
+        self.collect(kind, session);
+        self.reconcile(kind, Some(session)).await;
+    }
+
+    fn reset_observations(&self, kind: Kind) {
+        let store = self.store.lock();
+        let hashes: HashSet<_> = store
+            .seeds
+            .iter()
+            .filter(|seed| seed.kind == kind)
+            .map(|seed| seed.info_hash.as_str())
+            .collect();
+        let mut telemetry = self.telemetry.lock();
+        for hash in &hashes {
+            telemetry.observed.remove(*hash);
+        }
+        drop(telemetry);
+        self.seed_errors
+            .lock()
+            .retain(|hash, _| !hashes.contains(hash.as_str()));
+        self.peer_detail_samples
+            .lock()
+            .retain(|(hash, _), _| !hashes.contains(hash.as_string().as_str()));
+    }
+
+    fn session(&self, kind: Kind) -> Option<Arc<Session>> {
+        self.view.lock().sessions.get(kind).cloned()
+    }
+
+    fn require_session(&self, kind: Kind) -> anyhow::Result<Arc<Session>> {
+        self.session(kind).context(network_unavailable(kind))
     }
 
     fn seed(&self, hash: &str) -> anyhow::Result<Seed> {
@@ -1235,6 +1525,10 @@ impl Shared {
 
     fn event(&self, kind: EventKind, seed: Option<&Seed>, text: &str) {
         self.telemetry.lock().record_event(kind, seed, text);
+    }
+
+    fn link_event(&self, kind: EventKind, scope: Kind, text: &str) {
+        self.telemetry.lock().record_link_event(kind, scope, text);
     }
 
     fn check_torrent_output(
@@ -1352,38 +1646,33 @@ impl Shared {
         }
     }
 
-    fn upload_limit(&self, settings: &EngineSettings) -> Option<NonZeroU32> {
-        let full = settings.upload_limit_kib.filter(|&k| k > 0);
-        kib_to_bps(match settings.speed_mode {
-            SpeedMode::Full => full,
-            SpeedMode::Quiet => Some(full.map_or(self.cfg.quiet_upload_kib, |full| {
-                full.min(self.cfg.quiet_upload_kib)
-            })),
-        })
-    }
-
-    fn cached_magnet(&self, hash: Id20) -> Option<ResolvedMagnet> {
+    fn cached_magnet(&self, kind: Kind, hash: Id20) -> Option<ResolvedMagnet> {
         self.magnets
             .lock()
             .iter()
-            .find(|(id, _)| *id == hash)
-            .map(|(_, cached)| cached.clone())
+            .find(|(k, id, _)| *k == kind && *id == hash)
+            .map(|(_, _, cached)| cached.clone())
     }
 
-    fn remember(&self, hash: Id20, resolved: ResolvedMagnet) {
+    fn remember(&self, kind: Kind, hash: Id20, resolved: ResolvedMagnet) {
         let mut magnets = self.magnets.lock();
-        magnets.retain(|(id, _)| *id != hash);
-        magnets.push_front((hash, resolved));
+        magnets.retain(|(k, id, _)| *k != kind || *id != hash);
+        magnets.push_front((kind, hash, resolved));
         magnets.truncate(32);
     }
 
-    async fn load_source(&self, source: &Source, preview: bool) -> anyhow::Result<ResolvedMagnet> {
+    async fn load_source(
+        &self,
+        kind: Kind,
+        source: &Source,
+        preview: bool,
+    ) -> anyhow::Result<ResolvedMagnet> {
         match source {
             Source::File(path) => {
                 let text = path.to_string_lossy();
                 let path = match link_scheme(&text)? {
-                    LinkScheme::Http => return self.load_url(&text).await,
-                    LinkScheme::Magnet => return self.load_magnet(&text, preview).await,
+                    LinkScheme::Http => return self.load_url(kind, &text).await,
+                    LinkScheme::Magnet => return self.load_magnet(kind, &text, preview).await,
                     LinkScheme::File => url::Url::parse(text.trim())
                         .ok()
                         .and_then(|u| u.to_file_path().ok())
@@ -1399,39 +1688,39 @@ impl Shared {
                 })
             }
             Source::Magnet(url) => match link_scheme(url)? {
-                LinkScheme::Http => self.load_url(url).await,
-                _ => self.load_magnet(url, preview).await,
+                LinkScheme::Http => self.load_url(kind, url).await,
+                _ => self.load_magnet(kind, url, preview).await,
             },
             Source::Url(url) => {
                 ensure!(
                     link_scheme(url)? == LinkScheme::Http,
                     "Expected an http:// or https:// link to a .torrent file"
                 );
-                self.load_url(url).await
+                self.load_url(kind, url).await
             }
         }
     }
 
-    /// Downloads a .torrent through the adapter, once for the preview and the add.
-    async fn load_url(&self, url: &str) -> anyhow::Result<ResolvedMagnet> {
+    /// Fetch once per session kind for preview and add.
+    async fn load_url(&self, kind: Kind, url: &str) -> anyhow::Result<ResolvedMagnet> {
+        let session = self.require_session(kind)?;
         let url = url.trim();
         let cached = self
             .urls
             .lock()
             .iter()
-            .find(|(u, _, _)| u == url)
-            .map(|(_, _, bytes)| bytes.clone());
+            .find(|(k, u, _, _)| *k == kind && u == url)
+            .map(|(_, _, _, bytes)| bytes.clone());
         if let Some(bytes) = cached {
             return Ok(ResolvedMagnet {
                 bytes,
                 peers: Vec::new(),
             });
         }
-        let session = self.session().context("Adapter unavailable")?;
         let token = session.cancellation_token().clone();
         let bytes = tokio::select! {
             biased;
-            _ = token.cancelled() => bail!("Adapter unavailable"),
+            _ = token.cancelled() => bail!(network_unavailable(kind)),
             result = tokio::time::timeout(
                 Duration::from_secs(60),
                 session.fetch_torrent_url(url, MAX_TORRENT_DOWNLOAD, MAX_TORRENT_REDIRECTS),
@@ -1447,13 +1736,18 @@ impl Shared {
             peers: Vec::new(),
         };
         let mut urls = self.urls.lock();
-        urls.retain(|(u, _, _)| u != url);
-        urls.push_front((url.to_owned(), hash, resolved.bytes.clone()));
+        urls.retain(|(k, u, _, _)| *k != kind || u != url);
+        urls.push_front((kind, url.to_owned(), hash, resolved.bytes.clone()));
         urls.truncate(32);
         Ok(resolved)
     }
 
-    async fn load_magnet(&self, url: &str, preview: bool) -> anyhow::Result<ResolvedMagnet> {
+    async fn load_magnet(
+        &self,
+        kind: Kind,
+        url: &str,
+        preview: bool,
+    ) -> anyhow::Result<ResolvedMagnet> {
         let url = url.trim();
         ensure!(url.starts_with("magnet:"), "Expected a magnet: link");
         let hash = Magnet::parse(url)
@@ -1463,16 +1757,20 @@ impl Shared {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
         let timeout_message = "Could not fetch magnet metadata within 60 seconds";
         if preview {
-            ensure!(self.session().is_some(), "Adapter unavailable");
+            self.require_session(kind)?;
         }
-        let _guard = tokio::time::timeout_at(deadline, self.magnet_lock.lock())
+        let lock = match kind {
+            Kind::Air => &self.air_magnet_lock,
+            Kind::Intake => &self.intake_magnet_lock,
+        };
+        let _guard = tokio::time::timeout_at(deadline, lock.lock())
             .await
             .context(timeout_message)?;
-        let session = self.session();
+        let session = self.session(kind);
         if preview {
-            ensure!(session.is_some(), "Adapter unavailable");
+            ensure!(session.is_some(), network_unavailable(kind));
         }
-        if let Some(cached) = self.cached_magnet(hash) {
+        if let Some(cached) = self.cached_magnet(kind, hash) {
             return Ok(cached);
         }
         let existing = self
@@ -1486,11 +1784,11 @@ impl Shared {
                 peers: Vec::new(),
             });
         }
-        let session = session.context("Adapter unavailable")?;
+        let session = session.context(network_unavailable(kind))?;
         let token = session.cancellation_token();
         let resolved = tokio::select! {
             biased;
-            _ = token.cancelled() => bail!("Adapter unavailable"),
+            _ = token.cancelled() => bail!(network_unavailable(kind)),
             result = tokio::time::timeout_at(deadline, session.add_torrent(
                 AddTorrent::from_url(url.to_owned()),
                 Some(AddTorrentOptions {
@@ -1519,16 +1817,17 @@ impl Shared {
                 resolved.seen_peers
             },
         };
-        self.remember(hash, cached.clone());
+        self.remember(kind, hash, cached.clone());
         Ok(cached)
     }
 
     async fn preview(
         &self,
+        kind: Kind,
         source: Source,
         air_folder: Option<PathBuf>,
     ) -> anyhow::Result<Preview> {
-        let bytes = self.load_source(&source, true).await?.bytes;
+        let bytes = self.load_source(kind, &source, true).await?.bytes;
         let (meta, air) = tokio::task::spawn_blocking(move || {
             let meta = Metainfo::parse(&bytes)?;
             let air = air_folder
@@ -1552,7 +1851,7 @@ impl Shared {
     }
 
     async fn add_request(&self, mut req: AddRequest) -> anyhow::Result<(String, Option<Analysis>)> {
-        let source = self.load_source(&req.source, false).await?;
+        let source = self.load_source(req.kind, &req.source, false).await?;
         let meta = Arc::new(Metainfo::parse(&source.bytes)?);
         if req.kind == Kind::Intake {
             validate_ratio(req.ratio_limit)?;
@@ -1649,11 +1948,11 @@ impl Shared {
         }
         self.metadata.lock().insert(hash.clone(), meta);
         self.event(EventKind::Added, Some(&seed), "Torrent added");
-        let session = self.session();
+        let session = self.session(seed.kind);
         if let Some(session) = &session {
             self.attach(session, &seed, source.peers, false).await;
         }
-        self.finish_action(session.as_ref()).await?;
+        self.finish_action(seed.kind, session.as_ref()).await?;
         Ok((hash, air))
     }
 
@@ -1774,9 +2073,9 @@ impl Shared {
         } else {
             None
         };
-        let session = self.session();
+        let session = self.session(seed.kind);
         if let Some(session) = &session {
-            self.collect(session);
+            self.collect(seed.kind, session);
         }
         let seed = {
             let mut store = self.store.lock();
@@ -1808,15 +2107,16 @@ impl Shared {
         self.telemetry.lock().observed.remove(hash);
         self.event(EventKind::Removed, Some(&seed), "Torrent removed");
         let result = deletion.map_or(Ok(()), |meta| delete_intake_files(&seed.folder, &meta));
-        self.finish_action(session.as_ref()).await?;
+        self.finish_action(seed.kind, session.as_ref()).await?;
         result
     }
 
     async fn set_paused(&self, hash: &str, paused: bool) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
-        let session = self.session();
+        let kind = self.seed(hash)?.kind;
+        let session = self.session(kind);
         if let Some(session) = &session {
-            self.collect(session);
+            self.collect(kind, session);
         }
         self.edit_seed(hash, |seed| {
             if !paused && seed.pause_reason == Some(PauseReason::Ratio) {
@@ -1825,15 +2125,15 @@ impl Shared {
             seed.set_pause_reason(paused.then_some(PauseReason::Manual));
             Ok(())
         })?;
-        self.finish_action(session.as_ref()).await
+        self.finish_action(kind, session.as_ref()).await
     }
 
     async fn recheck(&self, hash: &str) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
         let seed = self.seed(hash)?;
-        let session = self.session().context("Adapter unavailable")?;
+        let session = self.require_session(seed.kind)?;
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
-        self.collect(&session);
+        self.collect(seed.kind, &session);
         if session.get(TorrentIdOrHash::Hash(id)).is_some() {
             session.delete(TorrentIdOrHash::Hash(id), false).await?;
         } else if let Err(e) = session.clear_fastresume(id).await
@@ -1847,7 +2147,7 @@ impl Shared {
         self.telemetry.lock().observed.remove(hash);
         // Keep a ratio stop until the recheck can verify the selected files again.
         self.attach(&session, &seed, Vec::new(), true).await;
-        self.finish_action(Some(&session)).await
+        self.finish_action(seed.kind, Some(&session)).await
     }
 
     async fn set_only_files(&self, hash: &str, mut files: Vec<usize>) -> anyhow::Result<()> {
@@ -1861,9 +2161,9 @@ impl Shared {
         if seed.only_files.as_ref() == Some(&files) {
             return Ok(());
         }
-        let session = self.session();
+        let session = self.session(seed.kind);
         if let Some(session) = &session {
-            self.collect(session);
+            self.collect(seed.kind, session);
         }
         let handle = torrent_handle(session.as_ref(), hash);
         if let (Some(session), Some(handle)) = (&session, &handle) {
@@ -1899,15 +2199,15 @@ impl Shared {
         if let Some(obs) = self.telemetry.lock().observed.get_mut(hash) {
             obs.finished = None;
         }
-        self.finish_action(session.as_ref()).await?;
+        self.finish_action(seed.kind, session.as_ref()).await?;
         result.map(|_| ())
     }
 
     async fn move_in_queue(&self, hash: &str, new_pos: usize) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
-        let session = self.session();
+        let session = self.session(Kind::Intake);
         if let Some(session) = &session {
-            self.collect(session);
+            self.collect(Kind::Intake, session);
         }
         {
             let mut store = self.store.lock();
@@ -1939,7 +2239,7 @@ impl Shared {
                 return Err(e);
             }
         }
-        self.finish_action(session.as_ref()).await
+        self.finish_action(Kind::Intake, session.as_ref()).await
     }
 
     async fn set_ratio_limit(&self, hash: &str, limit: Option<f32>) -> anyhow::Result<()> {
@@ -1959,14 +2259,19 @@ impl Shared {
             }
             Ok(())
         })?;
-        self.finish_action(self.session().as_ref()).await
+        self.finish_action(Kind::Intake, self.session(Kind::Intake).as_ref())
+            .await
     }
 
-    async fn finish_action(&self, session: Option<&Arc<Session>>) -> anyhow::Result<()> {
+    async fn finish_action(
+        &self,
+        kind: Kind,
+        session: Option<&Arc<Session>>,
+    ) -> anyhow::Result<()> {
         if let Some(session) = session {
-            self.collect(session);
+            self.collect(kind, session);
         }
-        self.reconcile(session).await;
+        self.reconcile(kind, session).await;
         let result = self.save();
         self.publish();
         result
@@ -1974,9 +2279,13 @@ impl Shared {
 
     async fn tick(&self) {
         let _guard = self.op_lock.lock().await;
-        let session = self.session();
-        let changed = session.as_ref().is_some_and(|s| self.collect(s));
-        let changed = self.reconcile(session.as_ref()).await || changed;
+        let sessions = self.view.lock().sessions.clone();
+        let mut changed = false;
+        for kind in [Kind::Air, Kind::Intake] {
+            let session = sessions.get(kind);
+            changed |= session.is_some_and(|s| self.collect(kind, s));
+            changed |= self.reconcile(kind, session).await;
+        }
         self.flush_sample();
         if changed {
             self.save_logged();
@@ -2016,12 +2325,12 @@ impl Shared {
         }
     }
 
-    fn collect(&self, session: &Arc<Session>) -> bool {
+    fn collect(&self, kind: Kind, session: &Arc<Session>) -> bool {
         let mut store = self.store.lock();
         let metadata = self.metadata.lock();
         let mut telemetry = self.telemetry.lock();
         let mut changed = false;
-        for seed in &mut store.seeds {
+        for seed in store.seeds.iter_mut().filter(|seed| seed.kind == kind) {
             let Some(handle) = torrent_handle(Some(session), &seed.info_hash) else {
                 continue;
             };
@@ -2104,7 +2413,7 @@ impl Shared {
         changed
     }
 
-    async fn reconcile(&self, session: Option<&Arc<Session>>) -> bool {
+    async fn reconcile(&self, kind: Kind, session: Option<&Arc<Session>>) -> bool {
         let mut changed = false;
         let (pause, resume) = {
             let mut store = self.store.lock();
@@ -2112,7 +2421,11 @@ impl Shared {
             let metadata = self.metadata.lock();
             let errors = self.seed_errors.lock();
             let mut telemetry = self.telemetry.lock();
-            let mut seeds: Vec<_> = store.seeds.iter_mut().collect();
+            let mut seeds: Vec<_> = store
+                .seeds
+                .iter_mut()
+                .filter(|seed| seed.kind == kind)
+                .collect();
             seeds.sort_by_key(|s| (s.finished_unix.is_none(), s.queue_pos));
             let mut occupied = 0;
             let mut pause = Vec::new();
@@ -2201,9 +2514,9 @@ impl Shared {
         previous: &PeerUploadSamples,
         samples: &mut PeerUploadSamples,
     ) -> Snapshot {
-        let (link, session) = {
+        let (link, intake_link, sessions) = {
             let v = self.view.lock();
-            (v.link.clone(), v.session.clone())
+            (v.link.clone(), v.intake_link.clone(), v.sessions.clone())
         };
         let (seeds, settings) = {
             let store = self.store.lock();
@@ -2216,6 +2529,7 @@ impl Shared {
         let mut total_down_speed_bps = 0u64;
         let now = SystemTime::now();
         for seed in &seeds {
+            let session = sessions.get(seed.kind);
             let pause_state = match seed.pause_reason {
                 Some(PauseReason::Manual) => Some(SeedState::Paused),
                 Some(PauseReason::Queue) => Some(SeedState::Queued),
@@ -2231,7 +2545,10 @@ impl Shared {
                 info_hash: seed.info_hash.clone(),
                 name: seed.name.clone(),
                 kind: seed.kind,
-                state: pause_state.clone().unwrap_or(SeedState::WaitingAdapter),
+                state: match seed.kind {
+                    Kind::Air => pause_state.clone().unwrap_or(SeedState::WaitingAdapter),
+                    Kind::Intake => pause_state.clone().unwrap_or(SeedState::WaitingNetwork),
+                },
                 total_bytes: seed.total_bytes,
                 selected_bytes,
                 progress_bytes: if seed.finished_unix.is_some() {
@@ -2250,7 +2567,7 @@ impl Shared {
                 pause_reason: seed.pause_reason,
                 ..TorrentRow::default()
             };
-            if let Some(handle) = torrent_handle(session.as_ref(), &seed.info_hash) {
+            if let Some(handle) = torrent_handle(session, &seed.info_hash) {
                 let stats = handle.stats();
                 row.state = match stats.state {
                     TorrentStatsState::Error => SeedState::Error,
@@ -2309,7 +2626,9 @@ impl Shared {
                 row.seeders = row.trackers.iter().filter_map(|t| t.seeders).max();
                 row.leechers = row.trackers.iter().filter_map(|t| t.leechers).max();
             }
-            if let Some(error) = errors.get(&seed.info_hash) {
+            if let Some(error) = errors.get(&seed.info_hash)
+                && (seed.kind == Kind::Air || session.is_some())
+            {
                 row.state = SeedState::Error;
                 row.error = Some(error.clone());
             }
@@ -2323,6 +2642,7 @@ impl Shared {
         let telemetry = self.telemetry.lock();
         Snapshot {
             link,
+            intake_link,
             torrents: rows,
             total_up_speed_bps,
             total_down_speed_bps,
@@ -2333,6 +2653,23 @@ impl Shared {
             sample: telemetry.sample(),
         }
     }
+}
+
+fn network_unavailable(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Air => "Adapter unavailable",
+        Kind::Intake => "Intake session unavailable",
+    }
+}
+
+fn upload_limit(cfg: &Config, settings: &EngineSettings) -> Option<NonZeroU32> {
+    let full = settings.upload_limit_kib.filter(|&k| k > 0);
+    kib_to_bps(match settings.speed_mode {
+        SpeedMode::Full => full,
+        SpeedMode::Quiet => {
+            Some(full.map_or(cfg.quiet_upload_kib, |full| full.min(cfg.quiet_upload_kib)))
+        }
+    })
 }
 
 fn torrent_handle(session: Option<&Arc<Session>>, hash: &str) -> Option<Arc<ManagedTorrent>> {
@@ -2615,6 +2952,15 @@ fn port_free_for_tcp_and_udp(ip: Ipv4Addr) -> Option<u16> {
 
 /// WSAEACCES (10013, reserved port range) or WSAEADDRINUSE (10048) while binding the listener.
 fn port_unavailable(e: &anyhow::Error) -> bool {
+    if e.chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .any(|io| {
+            io.kind() == std::io::ErrorKind::AddrInUse
+                || matches!(io.raw_os_error(), Some(10013 | 10048))
+        })
+    {
+        return true;
+    }
     let text = format!("{e:#}");
     text.contains("os error 10013") || text.contains("os error 10048")
 }

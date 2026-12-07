@@ -55,14 +55,22 @@ impl Limit {
 
 pub struct Limits {
     down: Limit,
-    up: Limit,
+    up: Arc<Limit>,
 }
 
 impl Limits {
     pub fn new(config: LimitsConfig) -> Self {
         Self {
             down: Limit::new(config.download_bps),
-            up: Limit::new(config.upload_bps),
+            up: Arc::new(Limit::new(config.upload_bps)),
+        }
+    }
+
+    /// Use the same upload bucket with an independent download limit.
+    pub fn share_upload(&self, download_bps: Option<NonZeroU32>) -> Self {
+        Self {
+            down: Limit::new(download_bps),
+            up: self.up.clone(),
         }
     }
 

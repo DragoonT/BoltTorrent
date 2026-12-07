@@ -241,10 +241,9 @@ pub fn downloads_done(waiting: &mut HashSet<String>, snap: &Snapshot) -> bool {
     all
 }
 
-/// Starts the countdown when the last download finished. Only judged while the adapter is up:
-/// losing it stops the downloads too, and that is not "done".
+/// Starts the countdown when Intake is up and the last download has finished.
 pub fn watch_after_done(app: &AppHandle, state: &Arc<AppState>, snap: &Snapshot) {
-    if !snap.link.is_up() {
+    if !snap.intake_link.is_up() {
         return;
     }
     let busy_any = snap.torrents.iter().any(busy);
@@ -276,6 +275,7 @@ pub fn watch_after_done(app: &AppHandle, state: &Arc<AppState>, snap: &Snapshot)
         let cancelled = state.after_gen.load(Ordering::SeqCst) != generation;
         state.counting.store(false, Ordering::SeqCst);
         if cancelled
+            || !state.engine.snapshot().intake_link.is_up()
             || state.settings.lock().after_done != action
             || state.busy_now.load(Ordering::SeqCst)
             || !state.waiting.lock().is_empty()

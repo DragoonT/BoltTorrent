@@ -49,12 +49,13 @@ impl<'de> Deserialize<'de> for DnsServer {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Name of the network adapter that all torrent traffic must use, as shown in
-    /// "Network Connections" (for example `TorrentVPN`). When it is missing, nothing is sent.
+    /// Name of Air's network adapter, as shown in "Network Connections" (for example `TorrentVPN`).
     pub interface: String,
     /// TCP port for incoming peer connections, on the adapter's address. 0 = pick any free port
     /// (default). Set a number only if the bridge forwards that port to this computer.
     pub listen_port: u16,
+    /// Intake's incoming peer port on the regular network. 0 = pick a free port.
+    pub intake_listen_port: u16,
     /// Port reported to the tracker when the VPN forwards a different external port.
     pub announce_port: Option<u16>,
     /// DNS servers for tracker hostnames. Queries go through the adapter, never through
@@ -92,6 +93,7 @@ impl Default for Config {
         Self {
             interface: "TorrentVPN".to_owned(),
             listen_port: 0,
+            intake_listen_port: 0,
             announce_port: None,
             dns: vec![DnsServer(SocketAddr::from(([1, 1, 1, 1], 53)))],
             ipv6: false,
@@ -110,20 +112,22 @@ impl Default for Config {
 
 const TEMPLATE: &str = r#"# bolttorrent settings. Restart the program after editing.
 
-# The network adapter ALL torrent traffic goes through (trackers, DNS lookups,
-# incoming and outgoing peers). Use the name from "Network Connections".
-# If this adapter disappears, bolttorrent stops everything and waits for it.
+# Air uses this adapter for trackers, DNS and peers. Use the name from "Network Connections".
+# When the adapter disappears, Air waits for it and Intake stays online.
 interface = "TorrentVPN"
 
-# TCP port for incoming connections (on the adapter's address). 0 = any free port.
+# Air's TCP port for incoming connections on the adapter. 0 = any free port.
 # Set a number only if your bridge forwards that port to this computer. (Windows reserves
 # some port ranges for Hyper-V/WSL; if the port is unavailable, a random one is used.)
 listen_port = 0
 
-# Port reported to the tracker, only if the VPN forwards another external port.
+# Intake's incoming peer port on the regular network. 0 = pick a free port.
+intake_listen_port = 0
+
+# Air's port reported to the tracker, only if the VPN forwards another external port.
 # announce_port = 51413
 
-# DNS servers for tracker names. Queries are sent through the adapter.
+# Air's DNS servers for tracker names. Queries are sent through the adapter.
 # Address or address:port, e.g. "1.1.1.1" or "172.31.254.2:5353".
 dns = ["1.1.1.1"]
 
@@ -204,7 +208,10 @@ impl Config {
         }
         for (name, value) in [
             ("peer_connect_timeout_secs", self.peer_connect_timeout_secs),
-            ("peer_read_write_timeout_secs", self.peer_read_write_timeout_secs),
+            (
+                "peer_read_write_timeout_secs",
+                self.peer_read_write_timeout_secs,
+            ),
         ] {
             anyhow::ensure!(value != Some(0), "`{name}` must be positive");
         }
@@ -223,6 +230,7 @@ mod tests {
         let d = Config::default();
         assert_eq!(cfg.interface, d.interface);
         assert_eq!(cfg.listen_port, d.listen_port);
+        assert_eq!(cfg.intake_listen_port, d.intake_listen_port);
         assert_eq!(cfg.dns, d.dns);
         assert_eq!((cfg.dht, cfg.utp), (d.dht, d.utp));
         assert_eq!(cfg.peer_connect_timeout_secs, None);

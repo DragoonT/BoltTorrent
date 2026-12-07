@@ -1,7 +1,7 @@
 //! End-to-end tests: a real engine, a real second client, a fake tracker, all on the machine.
 //!
-//! The loopback pseudo-adapter plays the role of the VPN adapter, so every socket of the
-//! engine is bound to it exactly like it would be bound to a real tunnel.
+//! The loopback pseudo-adapter plays the role of the VPN adapter for Air. Intake uses
+//! regular routing and these tests contact only loopback peers and trackers.
 #![cfg(windows)]
 
 mod common;
@@ -21,7 +21,8 @@ use librqbit::{
 };
 use parking_lot::Mutex;
 use bolttorrent_core::{
-    AdapterProbe, Engine, EventKind, Kind, Link, PauseReason, SeedState, Source, SystemProbe,
+    AdapterProbe, Engine, EventKind, IntakeLink, Kind, Link, PauseReason, SeedState, Source,
+    SystemProbe,
 };
 use tokio::net::TcpStream;
 
@@ -289,12 +290,13 @@ async fn missing_files_are_rejected_before_adding() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn kill_switch_closes_everything_and_resumes() {
+async fn kill_switch_stops_air_and_intake_keeps_seeding() {
     init_logs();
     let tmp = tempfile::tempdir().unwrap();
     let tracker = FakeTracker::start().await;
     let rel = make_release(tmp.path(), &tracker.url()).await;
     let torrent_path = write_torrent(tmp.path(), &rel);
+    let download = make_single(tmp.path(), 1, &tracker).await;
     let probe = FakeProbe::new(&loopback_adapter_name(), true);
 
     let engine = Engine::start(
@@ -305,8 +307,17 @@ async fn kill_switch_closes_everything_and_resumes() {
     .unwrap();
     wait_link(&engine).await;
     engine.add(torrent_path, rel.parent.clone()).await.unwrap();
+    engine
+        .add_request(intake(
+            Source::File(download.torrent_file.clone()),
+            tmp.path().to_owned(),
+        ))
+        .await
+        .unwrap();
+    let port = intake_port(&engine);
     wait_until("seeding", 20, || {
-        engine.snapshot().torrents[0].state == SeedState::Seeding
+        row(&engine, &rel.info_hash).state == SeedState::Seeding
+            && row(&engine, &download.hash).state == SeedState::Seeding
     })
     .await;
     let listen = match engine.snapshot().link.clone() {
@@ -328,7 +339,7 @@ async fn kill_switch_closes_everything_and_resumes() {
     })
     .await;
     assert_eq!(
-        engine.snapshot().torrents[0].state,
+        row(&engine, &rel.info_hash).state,
         SeedState::WaitingAdapter
     );
     // Give the shutdown a moment, then nothing may listen and nothing may be sent.
@@ -337,6 +348,9 @@ async fn kill_switch_closes_everything_and_resumes() {
         TcpStream::connect(listen).await.is_err(),
         "the listening socket must be closed"
     );
+    assert_eq!(intake_port(&engine), port);
+    assert_eq!(row(&engine, &download.hash).state, SeedState::Seeding);
+    fetch(&engine, &download, tmp.path().join("intake-leecher")).await;
     let count = tracker.announces_for(&rel.info_hash).len();
     tokio::time::sleep(Duration::from_secs(5)).await; // > 2 announce intervals
     assert_eq!(
@@ -349,7 +363,7 @@ async fn kill_switch_closes_everything_and_resumes() {
     probe.up.store(true, Ordering::SeqCst);
     wait_until("link up again", 10, || engine.snapshot().link.is_up()).await;
     wait_until("seeding again", 30, || {
-        engine.snapshot().torrents[0].state == SeedState::Seeding
+        row(&engine, &rel.info_hash).state == SeedState::Seeding
     })
     .await;
     wait_until("announce after resume", 10, || {
@@ -365,7 +379,7 @@ async fn kill_switch_closes_everything_and_resumes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn without_the_adapter_nothing_is_opened_or_sent() {
+async fn without_the_adapter_air_does_not_listen_or_announce() {
     init_logs();
     let tmp = tempfile::tempdir().unwrap();
     let tracker = FakeTracker::start().await;
@@ -389,6 +403,7 @@ async fn without_the_adapter_nothing_is_opened_or_sent() {
         matches!(engine.snapshot().link, Link::Waiting { .. })
     })
     .await;
+    assert_ne!(intake_port(&engine), port);
 
     // Adding while waiting is allowed and remembered.
     engine.add(torrent_path, rel.parent.clone()).await.unwrap();
@@ -573,8 +588,7 @@ async fn tracker_hostname_is_resolved_through_the_configured_dns() {
 ///   cargo test -p bolttorrent-core --test seed real_adapter -- --ignored --nocapture
 ///
 /// The fake tracker listens on the adapter's own address, so the traffic never leaves the
-/// computer. Afterwards the socket table of this very process is audited: every socket that is
-/// not loopback must sit on the adapter's address, none may be a wildcard.
+/// computer. The socket audit allows Air's adapter sockets and Intake's two wildcard listeners.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore]
 async fn real_adapter_end_to_end_and_socket_audit() {
@@ -641,22 +655,32 @@ async fn real_adapter_end_to_end_and_socket_audit() {
     );
     assert!(!table.trim().is_empty(), "could not read the socket table");
     let ip_s = ip.to_string();
+    let intake_port = intake_port(&engine);
+    let mut wildcard_udp = 0;
     for line in table.lines().filter(|l| !l.trim().is_empty()) {
-        let local = line
-            .split_whitespace()
-            .nth(if line.starts_with("TCP") { 2 } else { 1 })
-            .unwrap();
-        let host = local.rsplit_once(':').unwrap().0;
+        let host = local_host_of(line);
+        if matches!(host, "::" | "0.0.0.0") {
+            if line.starts_with("UDP") {
+                wildcard_udp += 1;
+            } else {
+                assert!(
+                    line.starts_with("TCP Listen")
+                        && local_addr_of(line).ends_with(&format!(":{intake_port}"))
+                );
+            }
+            continue;
+        }
         assert!(
             host == ip_s || host == "127.0.0.1" || host == "::1",
             "socket outside the adapter: {line}"
         );
     }
+    assert_eq!(wildcard_udp, 1, "Intake's UDP tracker client");
     engine.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn mixed_session_uses_read_only_air_and_downloads_cached_magnet() {
+async fn separate_sessions_use_read_only_air_and_download_cached_magnet() {
     init_logs();
     let tmp = tempfile::tempdir().unwrap();
     let tracker = FakeTracker::start().await;
@@ -688,7 +712,7 @@ async fn mixed_session_uses_read_only_air_and_downloads_cached_magnet() {
     request.only_files = Some(vec![preview.files[0].index]);
     request.ratio_limit = Some(0.5);
     engine.add_request(request).await.unwrap();
-    wait_until("both torrents share the live session", 30, || {
+    wait_until("both torrents are active in their sessions", 30, || {
         row(&engine, &air.hash).state == SeedState::Seeding && row(&engine, &incoming.hash).finished
     })
     .await;
@@ -734,7 +758,7 @@ async fn mixed_session_uses_read_only_air_and_downloads_cached_magnet() {
         engine
             .events()
             .iter()
-            .filter(|e| e.kind == EventKind::RatioReached)
+            .filter(|e| e.kind == EventKind::RatioReached && e.scope == Some(Kind::Intake))
             .count(),
         1
     );
@@ -745,6 +769,115 @@ async fn mixed_session_uses_read_only_air_and_downloads_cached_magnet() {
     })
     .await;
     engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn air_network_settings_reject_lsd_and_upnp() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = test_config(tmp.path());
+    let engine = Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, false),
+        tokio::runtime::Handle::current(),
+    )
+    .unwrap();
+    for (lsd, upnp) in [(true, false), (false, true)] {
+        let error = engine
+            .set_network(Kind::Air, true, true, lsd, upnp)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "LSD and UPnP are not available on Air: they would bypass the adapter"
+        );
+    }
+    assert_eq!(engine.network(), (false, false));
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn intake_waits_and_retries_then_restores_legacy_fastresume_without_air() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let torrent = make_single(tmp.path(), 1, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let probe = FakeProbe::new(&cfg.interface, false);
+    let start = || {
+        Engine::start(
+            cfg.clone(),
+            probe.clone(),
+            tokio::runtime::Handle::current(),
+        )
+        .unwrap()
+    };
+
+    let engine = start();
+    engine
+        .add_request(intake(
+            Source::File(torrent.torrent_file.clone()),
+            tmp.path().to_owned(),
+        ))
+        .await
+        .unwrap();
+    wait_until("verified Intake data", 15, || {
+        row(&engine, &torrent.hash).finished
+    })
+    .await;
+    engine.shutdown().await;
+    drop(engine);
+
+    let persistence = cfg.data_dir().join("session-intake");
+    let legacy = cfg.data_dir().join("session");
+    std::fs::rename(&persistence, &legacy).unwrap();
+    std::fs::write(&persistence, b"temporarily blocks Intake storage").unwrap();
+    let bitmap_path = legacy.join(format!("{}.bitv", torrent.hash));
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&bitmap_path)
+        .unwrap();
+    file.set_modified(UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+        .unwrap();
+    let modified = file.metadata().unwrap().modified().unwrap();
+    drop(file);
+    let announces = tracker.announces_for(&torrent.hash).len();
+
+    let restored = start();
+    wait_until("Intake startup error", 10, || {
+        matches!(restored.snapshot().intake_link, IntakeLink::Error { .. })
+    })
+    .await;
+    assert_eq!(
+        row(&restored, &torrent.hash).state,
+        SeedState::WaitingNetwork
+    );
+    assert!(
+        restored
+            .events()
+            .iter()
+            .any(|e| { e.kind == EventKind::SessionError && e.scope == Some(Kind::Intake) })
+    );
+    std::fs::remove_file(&persistence).unwrap();
+
+    wait_until("Intake seeding after retry", 15, || {
+        restored.snapshot().intake_link.is_up()
+            && row(&restored, &torrent.hash).state == SeedState::Seeding
+    })
+    .await;
+    assert!(!restored.snapshot().link.is_up());
+    wait_until("Intake announcing without the adapter", 10, || {
+        tracker.announces_for(&torrent.hash).len() > announces
+    })
+    .await;
+    assert!(!bitmap_path.exists());
+    assert_eq!(
+        std::fs::metadata(persistence.join(bitmap_path.file_name().unwrap()))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        modified,
+        "the old bitmap is reused"
+    );
+    restored.shutdown().await;
 }
 
 /// A cross-seed of the same release from another tracker (another hash, the same file names)
@@ -1006,6 +1139,7 @@ async fn adapter_events_are_logged_once_per_transition() {
     );
     assert_eq!(events[0].kind, EventKind::AdapterBack);
     assert_eq!(events[1].kind, EventKind::AdapterLost);
+    assert!(events.iter().all(|e| e.scope == Some(Kind::Air)));
     assert!(engine.snapshot().events_rev >= 2);
     assert!(tmp.path().join("bolttorrent-data/events.json").is_file());
     engine.shutdown().await;

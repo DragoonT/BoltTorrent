@@ -5,6 +5,8 @@ export type Kind = "air" | "intake";
 export type PauseReason = "manual" | "queue" | "ratio";
 export type StateName =
   | "waiting_adapter"
+  /** Intake only: its session on the regular network is not running yet. */
+  | "waiting_network"
   | "checking"
   | "seeding"
   | "downloading"
@@ -85,6 +87,20 @@ export type Link =
       listen_port: number | null;
     };
 
+/** Intake's session runs on the regular network, apart from the adapter. */
+export type IntakeLink =
+  | { state: "starting"; reason: string }
+  | { state: "error"; reason: string }
+  | { state: "up"; listen_port: number | null };
+
+/** What set_network takes; Air accepts only dht and utp. */
+export interface NetworkSettings {
+  dht: boolean;
+  utp: boolean;
+  lsd: boolean;
+  upnp: boolean;
+}
+
 export type SpeedMode = "full" | "quiet";
 
 export interface EngineSettings {
@@ -96,9 +112,14 @@ export interface EngineSettings {
   /** Caps of the full mode, KiB/s; null = no cap. The download cap always applies. */
   upload_limit_kib: number | null;
   download_limit_kib: number | null;
-  /** DHT and uTP, both through the adapter. */
+  /** Air's DHT and uTP, both through the adapter. */
   dht: boolean;
   utp: boolean;
+  /** Intake's network features, on the regular network. */
+  intake_dht: boolean;
+  intake_utp: boolean;
+  intake_lsd: boolean;
+  intake_upnp: boolean;
 }
 
 /** Bytes moved during one second. */
@@ -110,7 +131,9 @@ export interface Sample {
 }
 
 export interface Snapshot {
+  /** Air's adapter. */
   link: Link;
+  intake_link: IntakeLink;
   torrents: Torrent[];
   up_bps: number;
   down_bps: number;
@@ -147,7 +170,9 @@ export type EventKind =
   | "ratio_reached"
   | "added"
   | "removed"
-  | "torrent_error";
+  | "torrent_error"
+  /** A tab's session could not start; it retries by itself. */
+  | "session_error";
 
 export interface EngineEvent {
   at_unix: number;
@@ -155,6 +180,8 @@ export interface EngineEvent {
   info_hash: string | null;
   name: string | null;
   text: string;
+  /** The tab an event belongs to; null for old entries and for events about the whole app. */
+  scope: Kind | null;
 }
 
 export interface DayTotal {

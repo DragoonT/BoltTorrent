@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use parking_lot::Mutex;
 use bolttorrent_core::{
-    Event, EventKind, History, Kind, Link, PauseReason, Preview, SeedState, Snapshot, SpeedMode,
-    TorrentRow, WindowShare,
+    Event, EventKind, History, IntakeLink, Kind, Link, PauseReason, Preview, SeedState, Snapshot,
+    SpeedMode, TorrentRow, WindowShare,
 };
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +110,10 @@ pub struct SettingsDto {
     download_limit_kib: Option<u32>,
     dht: bool,
     utp: bool,
+    intake_dht: bool,
+    intake_utp: bool,
+    intake_lsd: bool,
+    intake_upnp: bool,
 }
 
 #[derive(Serialize, Clone, Copy)]
@@ -123,6 +127,7 @@ pub struct SampleDto {
 #[derive(Serialize, Clone)]
 pub struct SnapshotDto {
     link: LinkDto,
+    intake_link: IntakeLink,
     torrents: Vec<TorrentDto>,
     up_bps: u64,
     down_bps: u64,
@@ -135,6 +140,7 @@ pub struct SnapshotDto {
 fn state_name(s: &SeedState) -> (&'static str, Option<f32>) {
     match s {
         SeedState::WaitingAdapter => ("waiting_adapter", None),
+        SeedState::WaitingNetwork => ("waiting_network", None),
         SeedState::Checking { fraction } => ("checking", Some(*fraction)),
         SeedState::Seeding => ("seeding", None),
         SeedState::Downloading => ("downloading", None),
@@ -273,6 +279,7 @@ pub fn snapshot(
     };
     SnapshotDto {
         link,
+        intake_link: s.intake_link.clone(),
         torrents: s.torrents.iter().map(|t| torrent(t, content(t))).collect(),
         up_bps: s.total_up_speed_bps,
         down_bps: s.total_down_speed_bps,
@@ -289,6 +296,10 @@ pub fn snapshot(
             download_limit_kib: s.settings.download_limit_kib,
             dht: network.0,
             utp: network.1,
+            intake_dht: s.settings.intake_dht,
+            intake_utp: s.settings.intake_utp,
+            intake_lsd: s.settings.intake_lsd,
+            intake_upnp: s.settings.intake_upnp,
         },
         sample: s.sample.as_ref().map(|x| SampleDto {
             at_unix: x.at_unix,
@@ -344,6 +355,7 @@ impl From<WindowShare> for WindowShareDto {
 pub struct EventDto {
     at_unix: u64,
     kind: &'static str,
+    scope: Option<KindDto>,
     info_hash: Option<String>,
     name: Option<String>,
     text: String,
@@ -357,6 +369,7 @@ impl From<Event> for EventDto {
                 EventKind::AdapterLost => "adapter_lost",
                 EventKind::AdapterBack => "adapter_back",
                 EventKind::PortFallback => "port_fallback",
+                EventKind::SessionError => "session_error",
                 EventKind::TrackerError => "tracker_error",
                 EventKind::CheckDone => "check_done",
                 EventKind::DownloadDone => "download_done",
@@ -366,6 +379,7 @@ impl From<Event> for EventDto {
                 EventKind::Removed => "removed",
                 EventKind::TorrentError => "torrent_error",
             },
+            scope: e.scope.map(KindDto::from),
             info_hash: e.info_hash,
             name: e.name,
             text: e.text,

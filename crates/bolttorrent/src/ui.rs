@@ -23,7 +23,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use bolttorrent_core::{Analysis, Engine, Link, PeerRow, SeedState, Snapshot, TorrentRow, analyze};
+use bolttorrent_core::{
+    Analysis, Engine, IntakeLink, Kind, Link, PeerRow, SeedState, Snapshot, TorrentRow, analyze,
+};
 
 use crate::fmt;
 
@@ -352,7 +354,9 @@ impl Group {
             SeedState::Seeding if trackers_broken(t) => Group::Attention,
             SeedState::Checking { .. } => Group::Checking,
             SeedState::Seeding | SeedState::Downloading => Group::Seeding,
-            SeedState::WaitingAdapter | SeedState::Queued => Group::Waiting,
+            SeedState::WaitingAdapter | SeedState::WaitingNetwork | SeedState::Queued => {
+                Group::Waiting
+            }
             SeedState::Paused | SeedState::Done => Group::Paused,
         }
     }
@@ -362,7 +366,7 @@ impl Group {
             Group::Attention => "Needs attention",
             Group::Checking => "Checking files",
             Group::Seeding => "Seeding",
-            Group::Waiting => "Waiting for adapter",
+            Group::Waiting => "Waiting",
             Group::Paused => "Paused",
         }
     }
@@ -429,6 +433,7 @@ fn status_of(f: &Fluent, t: &TorrentRow) -> Status {
         SeedState::Error => (glyph::ERROR, f.critical, "Seeding error".to_owned()),
         SeedState::Paused => (glyph::PAUSE, f.neutral, "Paused".to_owned()),
         SeedState::WaitingAdapter => (glyph::CLOCK, f.caution, "Waiting for adapter".to_owned()),
+        SeedState::WaitingNetwork => (glyph::CLOCK, f.caution, "Waiting for Intake".to_owned()),
     };
     Status {
         glyph,
@@ -474,6 +479,7 @@ fn row_line(t: &TorrentRow) -> String {
         SeedState::Error => t.error.clone().unwrap_or_else(|| "Error".to_owned()),
         SeedState::Paused => format!("Paused · {}", uploaded_text(t)),
         SeedState::WaitingAdapter => format!("Waiting for adapter · {}", uploaded_text(t)),
+        SeedState::WaitingNetwork => "Waiting for the Intake session".to_owned(),
         SeedState::Downloading => format!(
             "{} of {}",
             fmt::bytes(t.progress_bytes),
@@ -1125,8 +1131,10 @@ impl AppView {
 
     fn status_card(&self, f: &Fluent) -> impl IntoElement {
         let snap = &self.snap;
-        let uploaded: u64 = snap.torrents.iter().map(|t| t.uploaded_bytes).sum();
-        let peers: u32 = snap.torrents.iter().map(|t| t.peers_connected).sum();
+        let air = snap.torrents.iter().filter(|t| t.kind == Kind::Air);
+        let uploaded: u64 = air.clone().map(|t| t.uploaded_bytes).sum();
+        let peers: u32 = air.clone().map(|t| t.peers_connected).sum();
+        let up_bps = air.map(|t| t.up_speed_bps).sum();
         // `calm`: nothing is wrong (seeding, or still starting); the card is not red.
         let (calm, color, bg, mark, title, text, metrics) = match &snap.link {
             Link::Up { adapter, listen } => {
@@ -1138,13 +1146,13 @@ impl AppView {
                     f.success,
                     f.card,
                     glyph::SHIELD,
-                    format!("Seeding through {} only", adapter.name),
+                    format!("Air uses {}", adapter.name),
                     format!(
-                        "{}{port}. The kill switch closes all connections if the adapter goes offline.",
+                        "{}{port}. The kill switch closes Air connections if the adapter goes offline.",
                         adapter.addresses()
                     ),
                     vec![
-                        Self::metric(f, "Current speed", fmt::speed(snap.total_up_speed_bps)),
+                        Self::metric(f, "Current speed", fmt::speed(up_bps)),
                         Self::metric(f, "Total uploaded", fmt::bytes(uploaded)),
                         Self::metric(f, "Peers", peers.to_string()),
                     ],
@@ -1164,9 +1172,9 @@ impl AppView {
                 f.critical,
                 f.critical_bg,
                 glyph::WARNING,
-                "Traffic stopped".to_owned(),
+                "Air offline".to_owned(),
                 format!(
-                    "{}. The kill switch has closed all connections. Seeding resumes when the adapter is available.",
+                    "{}. Air seeding resumes when the adapter is available.",
                     capitalize(reason)
                 ),
                 vec![
@@ -1178,6 +1186,13 @@ impl AppView {
                     Self::metric(f, "Current speed", fmt::speed(0)),
                 ],
             ),
+        };
+        let intake = match &snap.intake_link {
+            IntakeLink::Up {
+                listen_port: Some(port),
+            } => format!("Intake online · port {port}"),
+            IntakeLink::Up { listen_port: None } => "Intake online".to_owned(),
+            IntakeLink::Starting { reason } | IntakeLink::Error { reason } => reason.clone(),
         };
 
         let total: Vec<u64> = self.history.total.iter().copied().collect();
@@ -1247,7 +1262,8 @@ impl AppView {
                                     .min_w_0()
                                     .gap_1()
                                     .child(subtitle(title, if calm { f.text } else { f.critical }))
-                                    .child(body(text, f.text2)),
+                                    .child(body(text, f.text2))
+                                    .child(body(intake, f.text2)),
                             )
                             .when(
                                 !metrics.is_empty() && (!snap.torrents.is_empty() || !calm),
@@ -1384,9 +1400,10 @@ impl AppView {
             SeedState::Checking { fraction } => body(fmt::percent(*fraction), f.text2)
                 .flex_shrink_0()
                 .into_any_element(),
-            SeedState::WaitingAdapter | SeedState::Downloading | SeedState::Queued => {
-                div().into_any_element()
-            }
+            SeedState::WaitingAdapter
+            | SeedState::WaitingNetwork
+            | SeedState::Downloading
+            | SeedState::Queued => div().into_any_element(),
         };
 
         let (hover, press, accent) = (f.subtle_hover, f.subtle_press, f.accent);
