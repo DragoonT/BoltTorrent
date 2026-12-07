@@ -14,28 +14,39 @@ use crate::{
     views::dialogs::{glyph_el, tip},
 };
 
-/// `.set-sub`: a small mono heading in capitals (`first`: the first child of `.set`).
+/// `.set-sub`: sleek uppercase group label with a subtle accent dot.
 pub fn sub(text: &str, first: bool, p: &Palette) -> Div {
     div()
-        .mt(px(if first { 4. } else { 20. }))
-        .mb(px(4.))
-        .font_family(theme::font_mono())
-        .text_size(px(11.))
-        .line_height(px(11.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(p.text_3)
-        .child(text.to_uppercase())
+        .mt(px(if first { 2. } else { 20. }))
+        .mb(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .child(div().size(px(6.)).rounded_full().bg(p.k.opacity(0.8)))
+        .child(
+            div()
+                .font_family(theme::font_mono())
+                .text_size(px(11.))
+                .line_height(px(12.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(p.text_3)
+                .child(text.to_uppercase()),
+        )
 }
 
-/// `.set-row`: a line of the section, its parts at the two ends, a hairline under it.
+/// `.set-row`: an elevated rounded setting card (`p.raise` + hairline border).
 pub fn row(p: &Palette) -> Div {
     div()
         .flex()
         .items_center()
         .justify_between()
         .gap(px(16.))
-        .py(px(12.))
-        .border_b_1()
+        .px(px(16.))
+        .py(px(13.))
+        .mb(px(8.))
+        .rounded(px(10.))
+        .bg(p.raise)
+        .border_1()
         .border_color(p.line)
 }
 
@@ -95,8 +106,51 @@ pub fn check_box(on: bool, p: &Palette) -> Div {
         .child(glyph_el(glyph::CHECK, 10.))
 }
 
-/// `.chk` with `.set-check`: the box at the top of a bold title and its explanation (the box
-/// sits 2 px down, level with the title's first line). Attach the click.
+/// Modern 38×22 pill toggle switch (`Fluent 2` / `Linear` style).
+pub fn switch(on: bool, p: &Palette) -> Div {
+    let knob = if on {
+        p.k_ink
+    } else if p.dark {
+        p.text_2
+    } else {
+        gpui_kit::white()
+    };
+    let track = if on {
+        p.k
+    } else if p.dark {
+        p.raise_3
+    } else {
+        p.line_2
+    };
+    div()
+        .flex_shrink_0()
+        .w(px(38.))
+        .h(px(22.))
+        .p(px(3.))
+        .rounded_full()
+        .bg(track)
+        .border_1()
+        .border_color(if on { p.k } else { p.line_2 })
+        .flex()
+        .items_center()
+        .when(on, |d| d.justify_end())
+        .when(!on, |d| d.justify_start())
+        .child(
+            div()
+                .size(px(14.))
+                .rounded_full()
+                .bg(knob)
+                .shadow(vec![gpui_kit::BoxShadow {
+                    color: gpui_kit::black().opacity(0.28),
+                    offset: gpui_kit::point(px(0.), px(1.)),
+                    blur_radius: px(2.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }]),
+        )
+}
+
+/// Full-width clickable switch row label: title & explanation on the left, pill switch on right.
 pub fn check_label(
     id: impl Into<SharedString>,
     on: bool,
@@ -104,14 +158,24 @@ pub fn check_label(
     text: Option<SharedString>,
     p: &Palette,
 ) -> Stateful<Div> {
+    let hover = p.line_2;
     div()
         .id(id.into())
         .min_w_0()
+        .w_full()
         .flex()
-        .items_start()
-        .gap(px(10.))
+        .items_center()
+        .justify_between()
+        .gap(px(16.))
+        .px(px(16.))
+        .py(px(13.))
+        .rounded(px(10.))
+        .bg(p.raise)
+        .border_1()
+        .border_color(p.line)
         .cursor_pointer()
-        .child(div().mt(px(1.)).child(check_box(on, p)))
+        .hover(move |s| s.border_color(hover))
+        .active(|s| s.opacity(0.9))
         .child(
             div()
                 .flex_1()
@@ -130,15 +194,12 @@ pub fn check_label(
                     )
                 }),
         )
+        .child(switch(on, p))
 }
 
-/// `Toggle` of Settings.tsx: a `.set-row` holding one `.chk` with a title and a line.
-pub fn toggle_row(check: Stateful<Div>, p: &Palette) -> Div {
-    div()
-        .py(px(12.))
-        .border_b_1()
-        .border_color(p.line)
-        .child(check)
+/// `Toggle` of Settings.tsx: spacing wrapper around the elevated interactive switch card.
+pub fn toggle_row(check: Stateful<Div>, _p: &Palette) -> Div {
+    div().mb(px(8.)).child(check)
 }
 
 /// `.seg` (300 px wide in a settings row): the frame of a segmented choice.
@@ -513,27 +574,72 @@ pub fn bar(indent: bool) -> Div {
         .when(indent, |this| this.pl(px(28.)))
 }
 
-/// `.keys dt` / `.keys dd`: one line of the shortcuts table.
+/// Tactile keyboard chord rendered as discrete rounded `<kbd>` keycaps.
+pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
+    let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
+    for (gi, group) in keys.split(',').enumerate() {
+        if gi > 0 {
+            row = row.child(div().text_size(px(11.)).text_color(p.text_3).child(","));
+        }
+        let mut g_div = div().flex().items_center().gap(px(4.));
+        for (ai, alt) in group.split('/').enumerate() {
+            if ai > 0 {
+                g_div = g_div.child(div().text_size(px(11.)).text_color(p.text_3).child("/"));
+            }
+            let mut chord = div().flex().items_center().gap(px(3.));
+            for (ki, key) in alt.trim().split('+').enumerate() {
+                if ki > 0 {
+                    chord = chord.child(div().text_size(px(10.)).text_color(p.text_3).child("+"));
+                }
+                chord = chord.child(
+                    div()
+                        .px(px(7.))
+                        .py(px(3.))
+                        .rounded(px(6.))
+                        .bg(p.raise_2)
+                        .border_1()
+                        .border_color(p.line_2)
+                        .shadow(vec![gpui_kit::BoxShadow {
+                            color: gpui_kit::black().opacity(if p.dark { 0.35 } else { 0.10 }),
+                            offset: gpui_kit::point(px(0.), px(1.)),
+                            blur_radius: px(0.),
+                            spread_radius: px(0.),
+                            inset: false,
+                        }])
+                        .font_family(theme::font_mono())
+                        .text_size(px(11.))
+                        .line_height(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(key.trim().to_owned()),
+                );
+            }
+            g_div = g_div.child(chord);
+        }
+        row = row.child(g_div);
+    }
+    row
+}
+
+/// `.keys dt` / `.keys dd`: one shortcut card row with description + visual keycaps.
 pub fn key_line(keys: impl Into<SharedString>, what: impl Into<SharedString>, p: &Palette) -> Div {
+    let keys_str: SharedString = keys.into();
     div()
         .flex()
+        .items_center()
+        .justify_between()
         .gap(px(12.))
-        .text_size(px(13.))
-        .line_height(px(18.))
-        .child(
-            div()
-                .flex_shrink_0()
-                .w(px(200.))
-                .font_family(theme::font_mono())
-                .text_size(px(12.))
-                .text_color(p.text_2)
-                .child(keys.into()),
-        )
+        .px(px(14.))
+        .py(px(9.))
+        .border_b_1()
+        .border_color(p.line)
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .text_color(p.text_3)
+                .text_size(px(13.))
+                .text_color(p.text_2)
                 .child(what.into()),
         )
+        .child(kbd_chord(keys_str.as_ref(), p))
 }

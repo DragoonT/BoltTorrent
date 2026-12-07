@@ -158,60 +158,87 @@ impl SettingsView {
     }
 }
 
-/// `dl.keys`: the shortcuts of the window.
+/// Grouped visual shortcut cards (`Settings → Shortcuts`).
 pub(super) fn keys(p: &Palette) -> Div {
-    let lines: [(&str, &str); 14] = [
-        ("Ctrl+1 / Ctrl+2", L("Air / Intake", "Эфир / Приёмная")),
+    let groups: [(&str, &[(&str, &str)]); 3] = [
         (
-            "Ctrl+O, Ctrl+V",
-            L(
-                "add a .torrent, paste a magnet or http link",
-                "добавить .torrent, вставить magnet- или http-ссылку",
-            ),
-        ),
-        ("Ctrl+Shift+N", L("create a .torrent", "создать .torrent")),
-        ("Ctrl+K", L("search trackers", "поиск по трекерам")),
-        ("Ctrl+R", L("RSS feeds", "RSS-ленты")),
-        (
-            "Ctrl+Shift+Q",
-            L(
-                "quiet mode (reduced speeds)",
-                "тихий режим (снизить скорости)",
-            ),
+            L("Navigation & Search", "Навигация и поиск"),
+            &[
+                ("Ctrl+P", L("Command palette", "Палитра команд")),
+                ("Ctrl+1 / Ctrl+2", L("Air / Intake", "Эфир / Приёмная")),
+                ("Ctrl+F", L("Filter torrents", "Фильтр по списку")),
+                ("Ctrl+K", L("Search Torznab indexers", "Поиск по трекерам")),
+                ("Ctrl+R", L("RSS feeds & rules", "RSS-ленты и правила")),
+                ("Ctrl+L", L("App log", "Журнал программы")),
+                ("Esc", L("Close panel or dialog", "Закрыть панель или окно")),
+            ],
         ),
         (
-            "Ctrl+Shift+T",
-            L(
-                "cycle theme (System / Dark / Light)",
-                "переключить тему (Система / Тёмная / Светлая)",
-            ),
+            L("Torrents & Queue", "Торренты и очередь"),
+            &[
+                (
+                    "Ctrl+O, Ctrl+V",
+                    L(
+                        "Add .torrent, paste magnet or http link",
+                        "Добавить .torrent, вставить magnet/http",
+                    ),
+                ),
+                ("Ctrl+Shift+N", L("Create a .torrent", "Создать .torrent")),
+                ("↑ ↓, Enter", L("Select, open Details", "Выбор, подробнее")),
+                (
+                    "Shift+↑ ↓, Ctrl+A",
+                    L(
+                        "Select several, select all",
+                        "Выбрать несколько, выбрать все",
+                    ),
+                ),
+                (
+                    L("Space, Del", "Пробел, Del"),
+                    L("Pause, remove", "Пауза, убрать"),
+                ),
+                ("Alt+↑ ↓", L("Queue order", "Порядок очереди")),
+            ],
         ),
-        ("↑ ↓, Enter", L("select, details", "выбор, подробнее")),
         (
-            "Shift+↑ ↓, Ctrl+A",
-            L(
-                "select several, select all",
-                "выбрать несколько, выбрать все",
-            ),
-        ),
-        (
-            L("Space, Del", "Пробел, Del"),
-            L("pause, remove", "пауза, убрать"),
-        ),
-        ("Alt+↑ ↓", L("queue order", "порядок очереди")),
-        ("Ctrl+F, Esc", L("search, close", "поиск, закрыть")),
-        ("Ctrl+L", L("app log", "журнал программы")),
-        (
-            L("Tab to the chart, ← →, Shift", "Tab на график, ← →, Shift"),
-            L(
-                "time on the chart, select a range",
-                "время на графике, выделить промежуток",
-            ),
+            L("View, Speed & Chart", "Вид, скорость и график"),
+            &[
+                (
+                    "Ctrl+H",
+                    L(
+                        "Compact or expand speed chart",
+                        "Свернуть или развернуть график",
+                    ),
+                ),
+                ("Ctrl+Shift+Q", L("Quiet upload mode", "Тихий режим отдачи")),
+                (
+                    "Ctrl+Shift+T",
+                    L("Cycle theme (System / Dark / Light)", "Переключить тему"),
+                ),
+                (
+                    L("Tab, ← →, Shift", "Tab, ← →, Shift"),
+                    L(
+                        "Focus chart, scrub time, select range",
+                        "График, время и выбор интервала",
+                    ),
+                ),
+            ],
         ),
     ];
-    let mut out = div().pt(px(8.)).flex().flex_col().gap(px(6.));
-    for (k, what) in lines {
-        out = out.child(ui::key_line(k, what, p));
+    let mut out = div().flex().flex_col();
+    for (gi, (title, lines)) in groups.into_iter().enumerate() {
+        out = out.child(ui::sub(title, gi == 0, p));
+        let mut box_ = div()
+            .rounded(px(10.))
+            .bg(p.raise)
+            .border_1()
+            .border_color(p.line)
+            .overflow_hidden()
+            .flex()
+            .flex_col();
+        for (k, what) in lines {
+            box_ = box_.child(ui::key_line(*k, *what, p));
+        }
+        out = out.child(box_);
     }
     out
 }

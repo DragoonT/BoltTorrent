@@ -19,10 +19,10 @@ mod ui;
 
 use std::collections::HashMap;
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncApp, BoxShadow, Context, Div, Entity, FocusHandle,
-    Focusable as _, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, FocusHandle, Focusable as _,
+    FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
     ParentElement as _, PathPromptOptions, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, point,
     prelude::FluentBuilder as _, px,
@@ -101,9 +101,86 @@ fn section_svg(s: SettingsSection) -> &'static str {
     }
 }
 
+fn section_desc(s: SettingsSection) -> &'static str {
+    match s {
+        SettingsSection::General => L(
+            "Appearance, display language, and storage locations",
+            "Внешний вид, язык интерфейса и папки хранения",
+        ),
+        SettingsSection::Windows => L(
+            "Startup behavior, system tray, notifications, and magnet associations",
+            "Автозапуск, трей, уведомления и привязка ссылок",
+        ),
+        SettingsSection::Speed => L(
+            "Global bandwidth caps and reduced Quiet mode speed",
+            "Ограничения скорости и параметры тихого режима",
+        ),
+        SettingsSection::Schedule => L(
+            "Automatic speed limits by hours and days of the week",
+            "Автоматическое переключение лимитов по расписанию",
+        ),
+        SettingsSection::Connections => L(
+            "Concurrent downloads, peer slots, and default seeding limits",
+            "Очередь загрузок, лимиты пиров и правила раздачи",
+        ),
+        SettingsSection::Network => L(
+            "Strict Air VPN adapter binding, Intake routing, ports, and encryption",
+            "Привязка Эфира к адаптеру, сеть Приёмной, порты и шифрование",
+        ),
+        SettingsSection::Privacy => L(
+            "IP blocklists, anonymous peer mode, and SOCKS5 proxy settings",
+            "Чёрные списки IP, анонимность и прокси SOCKS5",
+        ),
+        SettingsSection::Folders => L(
+            "Auto-import watch folders and category save paths",
+            "Папки автодобавления торрентов и пути по категориям",
+        ),
+        SettingsSection::Search => L(
+            "Torznab tracker indexers for searching from Intake",
+            "Индексаторы Torznab для поиска раздач из Приёмной",
+        ),
+        SettingsSection::Access => L(
+            "Local loopback HTTP API server for integrations and players",
+            "Локальный HTTP API на 127.0.0.1 для интеграций и плеера",
+        ),
+        SettingsSection::Logs => L(
+            "Diagnostic log verbosity and live engine stream",
+            "Детальность журнала и переход к живому потоку событий",
+        ),
+        SettingsSection::Keys => L(
+            "Keyboard shortcuts across navigation, queue, and speed chart",
+            "Горячие клавиши для навигации, очереди и графика скорости",
+        ),
+    }
+}
+
+fn section_keywords(s: SettingsSection) -> &'static str {
+    match s {
+        SettingsSection::General => "theme language dark light folder data тема язык папка",
+        SettingsSection::Windows => {
+            "tray startup launch notifications magnet associations трей автозапуск уведомления"
+        }
+        SettingsSection::Speed => "limit upload download quiet bandwidth скорость лимит тихо",
+        SettingsSection::Schedule => "hours days calendar quiet расписание часы дни",
+        SettingsSection::Connections => "peers queue ratio time slots очередь пиры порты предел",
+        SettingsSection::Network => {
+            "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт"
+        }
+        SettingsSection::Privacy => "blocklist proxy socks anonymous прокси приватность",
+        SettingsSection::Folders => "watch folder categories move автопапки категории",
+        SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы поиск",
+        SettingsSection::Access => "http api localhost loopback port доступ порт",
+        SettingsSection::Logs => "log debug trace level журнал отладка",
+        SettingsSection::Keys => "shortcuts hotkeys keyboard клавиши команды",
+    }
+}
+
 pub struct SettingsView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    search: Option<Entity<InputState>>,
+    search_query: String,
+    _search_sub: Option<Subscription>,
     fields: HashMap<Key, Field>,
     subs: Vec<Subscription>,
     menus: Menus,
@@ -132,6 +209,9 @@ impl SettingsView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            search: None,
+            search_query: String::new(),
+            _search_sub: None,
             fields: HashMap::new(),
             subs: Vec::new(),
             menus: Menus::default(),
@@ -591,60 +671,236 @@ impl SettingsView {
 
     // ---- drawing ---------------------------------------------------------------------------
 
-    /// `.set-nav`: the sections; the open one bold, with a bar of the tab colour on its left.
-    fn nav(&self, section: SettingsSection, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let mut nav = div()
-            .flex_shrink_0()
-            .w(px(150.))
-            .pt(px(6.))
+    fn ensure_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
+        if let Some(s) = &self.search {
+            let want = L("Search settings…", "Поиск настроек…");
+            s.update(cx, |st, cx| st.set_placeholder(want, window, cx));
+            return s.clone();
+        }
+        let s = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(L("Search settings…", "Поиск настроек…"))
+        });
+        self._search_sub = Some(
+            cx.subscribe_in(&s, window, |this, st, ev: &InputEvent, _, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    this.search_query = st.read(cx).value().to_string();
+                    cx.notify();
+                }
+            }),
+        );
+        self.search = Some(s.clone());
+        s
+    }
+
+    /// `.set-nav`: grouped sidebar sections with search input.
+    fn nav(
+        &mut self,
+        section: SettingsSection,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let search_state = self.ensure_search(window, cx);
+        let q = self.search_query.trim().to_lowercase();
+        let groups: [(&str, &[SettingsSection]); 4] = [
+            (
+                L("App", "Приложение"),
+                &[
+                    SettingsSection::General,
+                    SettingsSection::Windows,
+                    SettingsSection::Folders,
+                ],
+            ),
+            (
+                L("Transfers", "Передача"),
+                &[
+                    SettingsSection::Speed,
+                    SettingsSection::Schedule,
+                    SettingsSection::Connections,
+                ],
+            ),
+            (
+                L("Network", "Сеть"),
+                &[SettingsSection::Network, SettingsSection::Privacy],
+            ),
+            (
+                L("System", "Система"),
+                &[
+                    SettingsSection::Search,
+                    SettingsSection::Access,
+                    SettingsSection::Logs,
+                    SettingsSection::Keys,
+                ],
+            ),
+        ];
+
+        let mut list = div()
+            .id("set-nav-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(10.))
+            .pb(px(14.))
             .flex()
             .flex_col()
             .gap(px(2.));
-        for s in SettingsSection::ALL {
-            let on = s == section;
-            let (hover_bg, hover_fg) = (p.raise_2, p.text);
-            nav = nav.child(
+        let mut any = false;
+        for (gi, (g_title, secs)) in groups.into_iter().enumerate() {
+            let matching: Vec<SettingsSection> = secs
+                .iter()
+                .copied()
+                .filter(|s| {
+                    q.is_empty()
+                        || s.label().to_lowercase().contains(&q)
+                        || section_desc(*s).to_lowercase().contains(&q)
+                        || section_keywords(*s).to_lowercase().contains(&q)
+                })
+                .collect();
+            if matching.is_empty() {
+                continue;
+            }
+            any = true;
+            list = list.child(
                 div()
-                    .id(SharedString::from(format!("set-nav-{}", s.key())))
-                    .py(px(7.))
+                    .mt(px(if gi == 0 { 4. } else { 12. }))
+                    .mb(px(3.))
                     .px(px(10.))
-                    .rounded(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(13.))
-                    .line_height(px(18.))
-                    .cursor_pointer()
-                    .map(|this| {
-                        if on {
-                            this.bg(p.raise_3)
-                                .text_color(p.text)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .shadow(vec![BoxShadow {
-                                    color: p.k,
-                                    offset: point(px(2.), px(0.)),
-                                    blur_radius: px(0.),
-                                    spread_radius: px(0.),
-                                    inset: true,
-                                }])
-                        } else {
-                            this.text_color(p.text_2)
-                                .hover(move |st| st.bg(hover_bg).text_color(hover_fg))
-                                .active(|st| st.opacity(0.84))
-                        }
-                    })
-                    .child(theme::svg_icon_inherit(section_svg(s), 14.))
-                    .child(s.label())
-                    .on_click(cx.listener(move |this, _, window, cx| this.go(s, window, cx))),
+                    .font_family(theme::font_mono())
+                    .text_size(px(10.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(p.text_3)
+                    .child(g_title.to_uppercase()),
+            );
+            for s in matching {
+                let on = s == section;
+                let (hover_bg, hover_fg) = (p.raise_2, p.text);
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("set-nav-{}", s.key())))
+                        .py(px(7.))
+                        .px(px(10.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .flex()
+                        .items_center()
+                        .gap(px(9.))
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .cursor_pointer()
+                        .map(|this| {
+                            if on {
+                                this.bg(p.k.opacity(0.14))
+                                    .border_color(p.k.opacity(0.30))
+                                    .text_color(p.text)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            } else {
+                                this.border_color(gpui_kit::transparent_black())
+                                    .text_color(p.text_2)
+                                    .hover(move |st| st.bg(hover_bg).text_color(hover_fg))
+                                    .active(|st| st.opacity(0.84))
+                            }
+                        })
+                        .child(
+                            div()
+                                .text_color(if on { p.k } else { p.text_3 })
+                                .child(theme::svg_icon_inherit(section_svg(s), 14.)),
+                        )
+                        .child(s.label())
+                        .on_click(cx.listener(move |this, _, window, cx| this.go(s, window, cx))),
+                );
+            }
+        }
+        if !any {
+            list = list.child(
+                div()
+                    .px(px(10.))
+                    .py(px(16.))
+                    .text_size(px(12.))
+                    .text_color(p.text_3)
+                    .child(L("No matching sections", "Разделы не найдены")),
             );
         }
-        nav
+
+        let search_box = div()
+            .h(px(32.))
+            .px(px(9.))
+            .rounded(px(8.))
+            .bg(p.raise_2)
+            .border_1()
+            .border_color(p.line)
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(theme::svg_icon("search", 13., p.text_3))
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&search_state)
+                        .appearance(false)
+                        .bordered(false)
+                        .h(px(26.))
+                        .px_0()
+                        .text_size(px(12.5)),
+                ),
+            )
+            .when(!q.is_empty(), |this| {
+                this.child(
+                    div()
+                        .id("set-search-clear")
+                        .size(px(20.))
+                        .rounded(px(5.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(p.text_3)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(p.raise_3).text_color(p.text))
+                        .child(theme::icon_inherit(glyph::CANCEL, 10.))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.search_query.clear();
+                            if let Some(s) = &this.search {
+                                s.update(cx, |st, cx| st.set_value("", window, cx));
+                            }
+                            cx.notify();
+                        })),
+                )
+            });
+
+        div()
+            .flex_shrink_0()
+            .w(px(236.))
+            .h_full()
+            .bg(p.bg_2)
+            .border_r_1()
+            .border_color(p.line)
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .px(px(16.))
+                    .pt(px(18.))
+                    .pb(px(12.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .font_family(theme::font_display())
+                            .text_size(px(19.))
+                            .line_height(px(24.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(L("Settings", "Настройки")),
+                    )
+                    .child(search_box),
+            )
+            .child(list)
     }
 
-    /// `.smoke` + `.dlg` 780 px wide: the header, then the list of sections next to the open
-    /// one, which scrolls on its own while the list stays (`.set-nav` is sticky in React).
+    /// Two-pane Settings Studio card (`920×640` clamped to viewport) with sticky header banner.
     fn frame(
         &mut self,
+        section: SettingsSection,
         nav: Div,
         body: Div,
         p: &Palette,
@@ -652,39 +908,77 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let caps = 3. * sz::CAPTION_BUTTON;
-        let max_h = (window.viewport_size().height - px(48.)).max(px(200.));
+        let max_w = (window.viewport_size().width - px(48.)).max(px(640.));
+        let max_h = (window.viewport_size().height - px(48.)).max(px(360.));
         let hover = p.raise_2;
         let focus: FocusHandle = self.focus.handle.clone();
-        let header = div()
+        let right_header = div()
             .flex_shrink_0()
+            .px(px(26.))
+            .py(px(16.))
+            .border_b_1()
+            .border_color(p.line)
             .flex()
-            .items_start()
+            .items_center()
             .justify_between()
             .gap(px(12.))
-            .pt(px(20.))
-            .pr(px(20.))
-            .pb(px(4.))
-            .pl(px(24.))
             .child(
                 div()
-                    .font_family(theme::font_display())
-                    .text_size(px(22.))
-                    .line_height(px(28.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
-                    .child(L("Settings", "Настройки")),
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .size(px(36.))
+                            .rounded(px(9.))
+                            .bg(p.k.opacity(0.14))
+                            .border_1()
+                            .border_color(p.k.opacity(0.28))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(theme::svg_icon(section_svg(section), 18., p.k)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .font_family(theme::font_display())
+                                    .text_size(px(18.))
+                                    .line_height(px(22.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child(section.label()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .mt(px(2.))
+                                    .text_size(px(12.))
+                                    .text_color(p.text_2)
+                                    .child(section_desc(section)),
+                            ),
+                    ),
             )
             .child(
                 div()
                     .id("settings-close")
                     .flex_shrink_0()
                     .size(px(30.))
-                    .rounded(px(6.))
+                    .rounded(px(7.))
                     .flex()
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
+                    .active(|s| s.opacity(0.82))
                     .child(theme::icon(glyph::CLOSE, 13., p.text_2))
                     .tooltip(tip(L("Close (Esc)", "Закрыть (Esc)")))
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -692,13 +986,26 @@ impl SettingsView {
                         this.close(window, cx)
                     })),
             );
-        let section = div()
-            .id("set-body")
-            .track_scroll(&self.scroll)
+        let right_pane = div()
             .flex_1()
             .min_w_0()
-            .overflow_y_scroll()
-            .child(div().flex().flex_col().pb(px(12.)).child(body));
+            .h_full()
+            .bg(p.surface)
+            .flex()
+            .flex_col()
+            .child(right_header)
+            .child(
+                div()
+                    .id("set-body")
+                    .track_scroll(&self.scroll)
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(26.))
+                    .py(px(18.))
+                    .child(div().flex().flex_col().pb(px(12.)).child(body)),
+            );
+
         let card = div()
             .id("settings-dlg")
             .track_focus(&focus)
@@ -724,7 +1031,6 @@ impl SettingsView {
                 }
                 cx.stop_propagation();
             }))
-            // A click outside the boxes takes the focus from them, as in a browser.
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -734,33 +1040,23 @@ impl SettingsView {
                 }),
             )
             .occlude()
-            .w(px(780.))
-            .min_w_0()
-            .max_w_full()
+            .w(px(920.))
+            .h(px(640.))
+            .max_w(max_w)
             .max_h(max_h)
             .flex()
-            .flex_col()
+            .flex_row()
             .bg(p.surface)
             .border_1()
             .border_color(p.line_2)
-            .rounded(px(12.))
+            .rounded(px(14.))
+            .overflow_hidden()
             .shadow(p.shadow())
             .text_size(px(14.))
             .line_height(px(20.))
             .text_color(p.text)
-            .child(header)
-            .child(
-                // `.dlg-c` holding `.set2`: 150 px of sections, 20 px apart, at least 380 high.
-                div()
-                    .flex_shrink(1.)
-                    .min_h(px(380.))
-                    .flex()
-                    .gap(px(20.))
-                    .px(px(24.))
-                    .py(px(8.))
-                    .child(nav)
-                    .child(section),
-            );
+            .child(nav)
+            .child(right_pane);
         div()
             .absolute()
             .top_0()
@@ -951,7 +1247,12 @@ impl Render for SettingsView {
         if now != self.shown {
             self.shown = now;
             self.menus.close();
-            if let Some(s) = now {
+            if now.is_none() {
+                self.search_query.clear();
+                if let Some(s) = &self.search {
+                    s.update(cx, |st, cx| st.set_value("", window, cx));
+                }
+            } else if let Some(s) = now {
                 self.scroll.set_offset(point(px(0.), px(0.)));
                 // A section opened again starts from the saved values (React mounts it anew).
                 for f in self.fields.values_mut() {
@@ -982,8 +1283,8 @@ impl Render for SettingsView {
             SettingsSection::Logs => self.logs(&app, &p, cx),
             SettingsSection::Keys => access::keys(&p),
         };
-        let nav = self.nav(section, &p, cx);
-        self.frame(nav, body, &p, window, cx)
+        let nav = self.nav(section, &p, window, cx);
+        self.frame(section, nav, body, &p, window, cx)
     }
 }
 

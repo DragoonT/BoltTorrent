@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AsyncApp, Context, Div, Hsla, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::{Key, SettingsView, tr, ui};
@@ -473,10 +474,79 @@ impl SettingsView {
         ];
         let intake_enc = self.enc_select(Kind::Intake, s.intake_encryption, p, cx);
 
+        let status_dot_color = match &snap.link {
+            Link::Up { .. } => p.green,
+            Link::Waiting { .. } => p.red,
+            Link::Starting { .. } => p.amber,
+        };
+        let status_label = match &snap.link {
+            Link::Up {
+                adapter, address, ..
+            } => format!("{adapter} · {address}"),
+            Link::Waiting { .. } => L(
+                "Adapter missing — Air stopped",
+                "Адаптера нет — Эфир остановлен",
+            )
+            .to_owned(),
+            Link::Starting { .. } => L("Looking for adapter…", "Поиск адаптера…").to_owned(),
+        };
+        let air_card = div()
+            .mb(px(10.))
+            .px(px(14.))
+            .py(px(11.))
+            .rounded(px(10.))
+            .bg(status_dot_color.opacity(0.08))
+            .border_1()
+            .border_color(status_dot_color.opacity(0.28))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(crate::motion::pulse_dot(
+                        "set-air-dot",
+                        7.,
+                        status_dot_color,
+                        up,
+                    ))
+                    .child(
+                        div()
+                            .truncate()
+                            .font_family(crate::theme::font_mono())
+                            .text_size(px(12.))
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(status_label),
+                    ),
+            )
+            .when_some(s.air_port, |this, port| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .px(px(8.))
+                        .py(px(2.))
+                        .rounded(px(6.))
+                        .bg(p.raise_2)
+                        .border_1()
+                        .border_color(p.line)
+                        .font_family(crate::theme::font_mono())
+                        .text_size(px(11.))
+                        .text_color(p.text_2)
+                        .child(format!(":{}", port)),
+                )
+            });
+
         let mut body = div()
             .flex()
             .flex_col()
             .child(ui::sub(L("Air · only through the adapter", "Эфир · только через адаптер"), true, p))
+            .child(air_card)
             .child(
                 ui::row(p)
                     .child(ui::label(L("Adapter", "Адаптер"), Some((adapter_line.into(), p.text_3)), p))
@@ -528,8 +598,63 @@ impl SettingsView {
                 ),
                 false,
                 p,
+            ));
+        let intake_up = matches!(snap.intake_link, IntakeLink::Up { .. });
+        let intake_card_color = if intake_up {
+            p.blue
+        } else if matches!(snap.intake_link, IntakeLink::Error { .. }) {
+            p.red
+        } else {
+            p.amber
+        };
+        let intake_status_label = match &snap.intake_link {
+            IntakeLink::Up { listen_port } => {
+                let port = listen_port
+                    .map(|n| tr(format!(" · port {n}"), format!(" · порт {n}")))
+                    .unwrap_or_default();
+                tr(
+                    format!("Intake session active{port}"),
+                    format!("Сессия Приёмной активна{port}"),
+                )
+            }
+            IntakeLink::Error { reason } => reason.clone(),
+            IntakeLink::Starting { .. } => L("Starting session…", "Запуск сессии…").to_owned(),
+        };
+        let intake_card = div()
+            .mb(px(10.))
+            .px(px(14.))
+            .py(px(11.))
+            .rounded(px(10.))
+            .bg(intake_card_color.opacity(0.08))
+            .border_1()
+            .border_color(intake_card_color.opacity(0.28))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(crate::motion::pulse_dot(
+                "set-intake-dot",
+                7.,
+                intake_card_color,
+                intake_up,
             ))
-            .child(ui::sub(L("Intake · regular internet", "Приёмная · обычный интернет"), false, p))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(crate::theme::font_mono())
+                    .text_size(px(12.))
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(intake_status_label),
+            );
+        body = body
+            .child(ui::sub(
+                L("Intake · regular internet", "Приёмная · обычный интернет"),
+                false,
+                p,
+            ))
+            .child(intake_card)
             .child(ui::row(p).child(ui::label(
                 L("Download session", "Сессия загрузок"),
                 Some((session.into(), p.text_3)),
