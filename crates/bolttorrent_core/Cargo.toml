@@ -17,6 +17,9 @@ toml = "0.9"
 tracing.workspace = true
 parking_lot.workspace = true
 url.workspace = true
+# Only for a local indexer's .torrent links while Intake uses a proxy (the session's client
+# would send them through the proxy).
+reqwest = { workspace = true, features = ["default-tls"] }
 futures.workspace = true
 rand.workspace = true
 hex.workspace = true

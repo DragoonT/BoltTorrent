@@ -1264,8 +1264,8 @@ export function Settings() {
           placeholder="socks5h://127.0.0.1:1080"
           check={proxyCheck}
           hint={L(
-            "Intake's peers and trackers are reached through it; socks5h:// also resolves names on the proxy. Never applies to Air: Air goes only through the adapter. Empty means off.",
-            "Пиры и трекеры Приёмной — через него; socks5h:// ещё и разрешает имена на прокси. К Эфиру не относится: Эфир ходит только через адаптер. Пусто — выключено.",
+            "Intake's peers and http trackers go through it; socks5h:// also resolves names on the proxy. While it is set, DHT, LSD, UPnP, uTP and UDP trackers are off for Intake. Never applies to Air: Air goes only through the adapter. Empty means off.",
+            "Пиры и http-трекеры Приёмной идут через него; socks5h:// ещё и разрешает имена на прокси. Пока он задан, DHT, LSD, UPnP, uTP и UDP-трекеры у Приёмной выключены. К Эфиру не относится: Эфир ходит только через адаптер. Пусто — выключено.",
           )}
           onSave={(intakeProxy) => saveEngine(L("Couldn't change the proxy", "Не удалось сменить прокси"), { intakeProxy })}
         />

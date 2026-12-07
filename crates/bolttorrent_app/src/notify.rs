@@ -7,7 +7,7 @@ use std::{
     sync::Arc,
 };
 
-use bolttorrent_core::{Event, EventKind};
+use bolttorrent_core::{Event, EventKind, Kind};
 
 use crate::state::AppState;
 
@@ -109,6 +109,34 @@ pub fn split_command(line: &str) -> Vec<String> {
     args
 }
 
+/// `s` with %N, %F and %H replaced in one pass: a value that itself holds "%H" stays as it is.
+fn fill(s: &str, name: &str, folder: &str, hash: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let value = match after.as_bytes().first() {
+            Some(b'N') => Some(name),
+            Some(b'F') => Some(folder),
+            Some(b'H') => Some(hash),
+            _ => None,
+        };
+        match value {
+            Some(v) => {
+                out.push_str(v);
+                rest = &after[1..];
+            }
+            None => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The program and its arguments with %N (name), %F (folder) and %H (info hash) filled in.
 /// The line is split before the values go in, so a torrent's name stays one argument whatever
 /// it contains.
@@ -118,24 +146,60 @@ pub fn build_command(
     folder: &str,
     hash: &str,
 ) -> Option<(String, Vec<String>)> {
-    let fill = |s: &str| {
-        s.replace("%N", name)
-            .replace("%F", folder)
-            .replace("%H", hash)
-    };
     let mut parts = split_command(template.trim()).into_iter();
     let program = parts.next().filter(|p| !p.is_empty())?;
-    Some((fill(&program), parts.map(|a| fill(&a)).collect()))
+    Some((
+        fill(&program, name, folder, hash),
+        parts.map(|a| fill(&a, name, folder, hash)).collect(),
+    ))
+}
+
+/// Shells that would read a torrent's name as commands of their own.
+const SHELLS: [&str; 6] = [
+    "cmd",
+    "cmd.exe",
+    "powershell",
+    "powershell.exe",
+    "pwsh",
+    "pwsh.exe",
+];
+
+/// Refuses a command line whose program is cmd, PowerShell or pwsh (any case, with or without a
+/// path): a name like `x & del /q *` would run as a command there. A .cmd/.bat file is fine:
+/// Windows passes it the values escaped.
+pub fn check_program(template: &str) -> Result<(), String> {
+    let Some(program) = split_command(template.trim()).into_iter().next() else {
+        return Ok(());
+    };
+    let file = program
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(&program)
+        .trim()
+        .to_ascii_lowercase();
+    if SHELLS.contains(&file.as_str()) {
+        return Err(format!(
+            "BoltTorrent does not start {program} for you: it would read the torrent's name as commands. \
+             Point it at an .exe or a .cmd/.bat file instead; that file gets the values as arguments \
+             and as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER and BOLTTORRENT_HASH"
+        ));
+    }
+    Ok(())
 }
 
 /// Starts the program and does not wait for it. A console program gets no window; a program
-/// with a window of its own shows it, as the user asked for.
+/// with a window of its own shows it, as the user asked for. The values also come as the
+/// environment variables BOLTTORRENT_NAME, BOLTTORRENT_FOLDER and BOLTTORRENT_HASH.
 pub fn run_program(template: &str, name: &str, folder: &str, hash: &str) -> std::io::Result<()> {
+    check_program(template).map_err(std::io::Error::other)?;
     let Some((program, args)) = build_command(template, name, folder, hash) else {
         return Err(std::io::Error::other("The command line is empty"));
     };
     let mut cmd = std::process::Command::new(program);
     cmd.args(args)
+        .env("BOLTTORRENT_NAME", name)
+        .env("BOLTTORRENT_FOLDER", folder)
+        .env("BOLTTORRENT_HASH", hash)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -171,18 +235,23 @@ fn toast(title: &str, text: &str, icon: Option<&Path>) {
 #[cfg(not(windows))]
 fn toast(_title: &str, _text: &str, _icon: Option<&Path>) {}
 
-/// A download finished: tell the user and run their program, as the settings say.
+/// A download finished: tell the user and run their program, as the settings say. With a folder
+/// for finished downloads the engine reports the download once its move is over, so %F is the
+/// new folder; when the move failed it is the old one.
 pub fn on_done(state: &Arc<AppState>, e: &Event) {
     let name = e.name.clone().unwrap_or_default();
     let hash = e.info_hash.clone().unwrap_or_default();
-    let folder = state
-        .engine
-        .snapshot()
-        .torrents
-        .iter()
-        .find(|t| t.info_hash == hash)
+    let snap = state.engine.snapshot();
+    let row = snap.torrents.iter().find(|t| t.info_hash == hash);
+    let folder = row
         .map(|t| t.folder.display().to_string())
         .unwrap_or_default();
+    let not_moved = match (row, snap.settings.move_completed_to.as_ref()) {
+        (Some(t), Some(target)) if t.kind == Kind::Intake && !t.folder.starts_with(target) => {
+            Some(target.clone())
+        }
+        _ => None,
+    };
     if state.offscreen {
         return;
     }
@@ -205,6 +274,12 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
             .spawn_blocking(move || toast("Download complete", &text, icon.as_deref()));
     }
     if let Some(p) = program.filter(|p| !p.trim().is_empty()) {
+        if let Some(target) = not_moved {
+            tracing::warn!(
+                "\"{name}\" could not be moved to {}: the program gets its old folder {folder}",
+                target.display()
+            );
+        }
         match run_program(&p, &name, &folder, &hash) {
             Ok(()) => tracing::info!("Started the program for \"{name}\""),
             Err(e) => tracing::warn!("Could not start the program for \"{name}\": {e}"),
@@ -279,18 +354,80 @@ mod tests {
         assert!(build_command("  ", "n", "f", "h").is_none());
     }
 
+    #[test]
+    fn placeholders_are_filled_in_one_pass() {
+        let (_, args) = build_command(
+            "x.exe %N %F %H 100% %%N %X",
+            "Show %H %F",
+            "D:\\%N",
+            "abc",
+        )
+        .unwrap();
+        assert_eq!(
+            args,
+            ["Show %H %F", "D:\\%N", "abc", "100%", "%Show %H %F", "%X"]
+        );
+    }
+
+    #[test]
+    fn shells_are_refused_as_the_program() {
+        for bad in [
+            "cmd /c echo %N",
+            "CMD.EXE /c x",
+            r"C:\Windows\System32\cmd.exe /c x",
+            "powershell -c x",
+            "PowerShell.exe -File x.ps1",
+            r#""C:\Program Files\PowerShell\7\pwsh.exe" -c x"#,
+            "pwsh",
+        ] {
+            let err = check_program(bad).unwrap_err();
+            assert!(
+                err.contains(".exe") && err.contains(".cmd/.bat"),
+                "{bad}: {err}"
+            );
+            assert!(run_program(bad, "n", "f", "h").is_err(), "{bad}");
+        }
+        for fine in [
+            "notify.exe %N",
+            r"C:\Tools\cmdtool.exe",
+            r#""C:\Tools\done.cmd" "%N" "%F""#,
+            "pwsh-helper.bat",
+            "",
+        ] {
+            assert!(check_program(fine).is_ok(), "{fine}");
+        }
+    }
+
     #[cfg(windows)]
     #[test]
-    fn the_program_starts_hidden_and_detached() {
+    fn the_program_starts_hidden_and_gets_the_values_as_variables() {
         let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("done.cmd");
+        std::fs::write(
+            &script,
+            "@echo off\r\n\
+             >\"%~dp0%~1.txt\" echo %BOLTTORRENT_NAME%\r\n\
+             >>\"%~dp0%~1.txt\" echo %BOLTTORRENT_FOLDER%\r\n\
+             >>\"%~dp0%~1.txt\" echo %BOLTTORRENT_HASH%\r\n",
+        )
+        .unwrap();
         let file = dir.path().join("abc123.txt");
-        let template = format!("cmd.exe /D /C type nul > {}\\%H.txt", dir.path().display());
-        run_program(&template, "name", "folder", "abc123").unwrap();
+        let template = format!("\"{}\" %H", script.display());
+        run_program(&template, "My Film", "D:\\Down loads\\My Film", "abc123").unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !file.exists() && std::time::Instant::now() < deadline {
+        let mut text = String::new();
+        while std::time::Instant::now() < deadline {
+            text = std::fs::read_to_string(&file).unwrap_or_default();
+            if text.lines().count() >= 3 {
+                break;
+            }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        assert!(file.exists(), "the program ran with %H filled in");
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            ["My Film", "D:\\Down loads\\My Film", "abc123"],
+            "the program ran with %H filled in and the values in its environment"
+        );
         assert!(run_program("", "n", "f", "h").is_err());
     }
 }

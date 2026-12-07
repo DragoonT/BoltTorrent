@@ -50,7 +50,22 @@ impl Root {
     fn capabilities(&self) -> String {
         self.at("BoltTorrent\\Capabilities")
     }
+
+    /// The other program's values that registering replaced, put back when unregistering.
+    fn prev_assoc(&self) -> String {
+        self.at("BoltTorrent\\PrevAssoc")
+    }
 }
+
+/// The values of HKCU\Software\Classes\magnet that registering replaces: (key under the
+/// class, value name, name kept under PrevAssoc).
+const MAGNET_VALUES: [(&str, &str, &str); 4] = [
+    ("", "", "magnet"),
+    ("", "URL Protocol", "magnet.URL Protocol"),
+    ("\\DefaultIcon", "", "magnet.DefaultIcon"),
+    ("\\shell\\open\\command", "", "magnet.command"),
+];
+const PREV_TORRENT: &str = ".torrent";
 
 fn quoted(exe: &Path) -> String {
     format!("\"{}\"", exe.display())
@@ -343,12 +358,83 @@ fn write_class(
     )
 }
 
+/// Remembers another program's `.torrent` handler before BoltTorrent takes its place. When BoltTorrent
+/// is already the handler the memory stays; with no handler there is nothing to give back.
+fn remember_torrent(root: &Root) -> std::io::Result<()> {
+    let prev = root.prev_assoc();
+    match reg::get(&root.classes(".torrent"), "") {
+        Some(p) if p == PROG_TORRENT => Ok(()),
+        Some(p) if !p.is_empty() => reg::set(&prev, PREV_TORRENT, &p),
+        _ => reg::delete_value(&prev, PREV_TORRENT),
+    }
+}
+
+/// Gives `.torrent` back to the program it had before, if BoltTorrent still has it; otherwise the
+/// current handler stays. The memory goes either way.
+fn restore_torrent(root: &Root) -> std::io::Result<()> {
+    let prev = root.prev_assoc();
+    let key = root.classes(".torrent");
+    if reg::get(&key, "").is_some_and(|p| p == PROG_TORRENT) {
+        match reg::get(&prev, PREV_TORRENT) {
+            Some(p) => reg::set(&key, "", &p)?,
+            None => reg::delete_value(&key, "")?,
+        }
+    }
+    reg::delete_value(&prev, PREV_TORRENT)
+}
+
+/// Remembers another program's `magnet:` handler (its name, URL Protocol, icon and command)
+/// before BoltTorrent writes its own over it.
+fn remember_magnet(root: &Root, exe: &Path) -> std::io::Result<()> {
+    let prev = root.prev_assoc();
+    let command = command_of(root, "magnet");
+    if points_to(command.clone(), exe) {
+        return Ok(());
+    }
+    for (sub, name, kept) in MAGNET_VALUES {
+        match command
+            .as_ref()
+            .and_then(|_| reg::get(&root.classes(&format!("magnet{sub}")), name))
+        {
+            Some(v) => reg::set(&prev, kept, &v)?,
+            None => reg::delete_value(&prev, kept)?,
+        }
+    }
+    Ok(())
+}
+
+/// Puts the other program's `magnet:` handler back, or removes BoltTorrent's when there was none.
+/// A handler that is not BoltTorrent's now is left alone. The memory goes either way.
+fn restore_magnet(root: &Root, exe: &Path) -> std::io::Result<()> {
+    let prev = root.prev_assoc();
+    if points_to(command_of(root, "magnet"), exe) {
+        if reg::get(&prev, "magnet.command").is_some() {
+            for (sub, name, kept) in MAGNET_VALUES {
+                let key = root.classes(&format!("magnet{sub}"));
+                match reg::get(&prev, kept) {
+                    Some(v) => reg::set(&key, name, &v)?,
+                    None => reg::delete_value(&key, name)?,
+                }
+            }
+            reg::delete_if_empty(&root.classes("magnet\\DefaultIcon"))?;
+        } else {
+            reg::delete_tree(&root.classes("magnet"))?;
+        }
+    }
+    for (_, _, kept) in MAGNET_VALUES {
+        reg::delete_value(&prev, kept)?;
+    }
+    Ok(())
+}
+
 /// Registers or removes BoltTorrent for `.torrent` and `magnet:`; what belongs to other programs
-/// stays. When Windows keeps another program as the user's choice, BoltTorrent is listed in
-/// "Open with" and in Default apps, where the user can pick it.
+/// stays. The handlers BoltTorrent replaces are kept under HKCU\Software\BoltTorrent\PrevAssoc and
+/// put back when BoltTorrent is removed. When Windows keeps another program as the user's choice,
+/// BoltTorrent is listed in "Open with" and in Default apps, where the user can pick it.
 pub fn set_associations(root: &Root, exe: &Path, want: Assoc) -> std::io::Result<()> {
     let caps = root.capabilities();
     if want.torrent {
+        remember_torrent(root)?;
         write_class(root, PROG_TORRENT, "Torrent file", exe, false)?;
         reg::set(&root.classes(".torrent"), "", PROG_TORRENT)?;
         reg::set(
@@ -363,22 +449,19 @@ pub fn set_associations(root: &Root, exe: &Path, want: Assoc) -> std::io::Result
             PROG_TORRENT,
         )?;
     } else {
-        if reg::get(&root.classes(".torrent"), "").is_some_and(|p| p == PROG_TORRENT) {
-            reg::delete_value(&root.classes(".torrent"), "")?;
-        }
+        restore_torrent(root)?;
         reg::delete_value(&root.classes(".torrent\\OpenWithProgids"), PROG_TORRENT)?;
         reg::delete_if_empty(&root.classes(".torrent\\OpenWithProgids"))?;
         reg::delete_tree(&root.classes(PROG_TORRENT))?;
         reg::delete_value(&format!("{caps}\\FileAssociations"), ".torrent")?;
     }
     if want.magnet {
+        remember_magnet(root, exe)?;
         write_class(root, "magnet", "URL:Magnet link", exe, true)?;
         write_class(root, PROG_MAGNET, "URL:Magnet link", exe, true)?;
         reg::set(&format!("{caps}\\URLAssociations"), "magnet", PROG_MAGNET)?;
     } else {
-        if points_to(command_of(root, "magnet"), exe) {
-            reg::delete_tree(&root.classes("magnet"))?;
-        }
+        restore_magnet(root, exe)?;
         reg::delete_tree(&root.classes(PROG_MAGNET))?;
         reg::delete_value(&format!("{caps}\\URLAssociations"), "magnet")?;
     }
@@ -393,6 +476,7 @@ pub fn set_associations(root: &Root, exe: &Path, want: Assoc) -> std::io::Result
         reg::set(&registered, "BoltTorrent", &caps)?;
     } else {
         reg::delete_tree(&caps)?;
+        reg::delete_if_empty(&root.prev_assoc())?;
         reg::delete_if_empty(&root.at("BoltTorrent"))?;
         reg::delete_value(&registered, "BoltTorrent")?;
     }
@@ -585,6 +669,69 @@ mod tests {
         .unwrap();
         set_associations(r, exe, Assoc::default()).unwrap();
         assert!(command_of(r, "magnet").unwrap().contains("qbittorrent"));
+    }
+
+    #[test]
+    fn handlers_replaced_by_bolttorrent_are_given_back() {
+        let s = Scratch::new();
+        let r = &s.0;
+        let exe = Path::new("C:\\Apps\\BoltTorrent\\bolttorrent.exe");
+        let qbt_cmd = "\"C:\\qbt\\qbittorrent.exe\" \"%1\"";
+        reg::set(&r.classes(".torrent"), "", "qBittorrent.File.Torrent").unwrap();
+        reg::set(&r.classes("magnet"), "", "URL:Magnet link").unwrap();
+        reg::set(&r.classes("magnet"), "URL Protocol", "").unwrap();
+        reg::set(&r.classes("magnet\\shell\\open\\command"), "", qbt_cmd).unwrap();
+        let both = Assoc {
+            torrent: true,
+            magnet: true,
+        };
+        set_associations(r, exe, both).unwrap();
+        // registering twice keeps the other program's values, not BoltTorrent's own
+        set_associations(r, exe, both).unwrap();
+        assert_eq!(associations(r, exe), both);
+        let prev = r.prev_assoc();
+        assert_eq!(
+            reg::get(&prev, PREV_TORRENT).as_deref(),
+            Some("qBittorrent.File.Torrent")
+        );
+        assert_eq!(reg::get(&prev, "magnet.command").as_deref(), Some(qbt_cmd));
+        assert!(reg::get(&prev, "magnet.DefaultIcon").is_none());
+
+        set_associations(r, exe, Assoc::default()).unwrap();
+        assert_eq!(
+            reg::get(&r.classes(".torrent"), "").as_deref(),
+            Some("qBittorrent.File.Torrent")
+        );
+        assert_eq!(command_of(r, "magnet").as_deref(), Some(qbt_cmd));
+        assert_eq!(
+            reg::get(&r.classes("magnet"), "URL Protocol").as_deref(),
+            Some("")
+        );
+        assert!(
+            !reg::exists(&r.classes("magnet\\DefaultIcon")),
+            "BoltTorrent's icon went with it"
+        );
+        assert!(!reg::exists(&prev), "nothing is remembered any more");
+        assert!(!reg::exists(&r.at("BoltTorrent")));
+
+        // another program took .torrent after BoltTorrent: unregistering leaves it alone
+        set_associations(r, exe, both).unwrap();
+        reg::set(&r.classes(".torrent"), "", "Other.Torrent").unwrap();
+        set_associations(
+            r,
+            exe,
+            Assoc {
+                torrent: false,
+                magnet: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            reg::get(&r.classes(".torrent"), "").as_deref(),
+            Some("Other.Torrent")
+        );
+        assert!(reg::get(&prev, PREV_TORRENT).is_none());
+        set_associations(r, exe, Assoc::default()).unwrap();
     }
 
     #[test]

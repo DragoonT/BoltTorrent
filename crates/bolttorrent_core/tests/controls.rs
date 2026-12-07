@@ -20,8 +20,8 @@ use librqbit::{
     create_torrent, limits::LimitsConfig, spawn_utils::BlockingSpawner,
 };
 use bolttorrent_core::{
-    AddRequest, Category, Config, Engine, EngineOptions, FilePriority, Kind, Link, PauseReason,
-    SeedState, Source,
+    AddRequest, Category, Config, Engine, EngineOptions, EventKind, FilePriority, Kind, Link,
+    PauseReason, SeedState, Source,
 };
 use tokio::runtime::Handle;
 
@@ -472,6 +472,181 @@ async fn move_storage_moves_a_download_and_refuses_air() {
     engine.shutdown().await;
     source.stop().await;
     third_source.stop().await;
+}
+
+/// Two single-file downloads that finish together both go to the folder for finished
+/// downloads (they share that folder, not a file), and each is reported done only once its
+/// file is there, so the program run on completion gets the new folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn downloads_finishing_together_all_move_and_are_reported_after_the_move() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let one = make_single(tmp.path(), 1, &tracker).await;
+    let two = make_single(tmp.path(), 2, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    let done = tmp.path().join("done");
+    engine
+        .set_engine_options(EngineOptions {
+            move_completed_to: Some(done.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut hashes = Vec::new();
+    for tor in [&one, &two] {
+        hashes.push(
+            engine
+                .add_request(intake(
+                    Source::File(tor.torrent_file.clone()),
+                    tmp.path().join("dl"),
+                ))
+                .await
+                .unwrap(),
+        );
+    }
+    // No seeder yet: both are seen downloading (the engine looks once a second; "complete"
+    // needs a look while unfinished), then get their peers at the same moment.
+    wait_until("both downloading", 15, || {
+        hashes
+            .iter()
+            .all(|h| row(&engine, h).state == SeedState::Downloading)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let source_one = serve(&one, &tracker).await;
+    let source_two = serve(&two, &tracker).await;
+    let (p1, p2) = (
+        source_one.listen_addr().unwrap(),
+        source_two.listen_addr().unwrap(),
+    );
+    let (a, b) = tokio::join!(
+        engine.add_peers(&hashes[0], vec![p1]),
+        engine.add_peers(&hashes[1], vec![p2])
+    );
+    a.unwrap();
+    b.unwrap();
+
+    let reported = |hash: &str| {
+        engine
+            .events()
+            .iter()
+            .any(|e| e.kind == EventKind::DownloadDone && e.info_hash.as_deref() == Some(hash))
+    };
+    wait_until("both moved and reported done", 40, || {
+        hashes.iter().all(|h| {
+            let was_reported = reported(h);
+            let r = row(&engine, h);
+            assert!(
+                !was_reported || r.folder == done,
+                "reported done while still in {}",
+                r.folder.display()
+            );
+            was_reported && r.state == SeedState::Seeding
+        })
+    })
+    .await;
+    for tor in [&one, &two] {
+        let name = tor.source_file.file_name().unwrap();
+        assert_eq!(
+            std::fs::read(done.join(name)).unwrap(),
+            std::fs::read(&tor.source_file).unwrap()
+        );
+        assert!(!tmp.path().join("dl").join(name).exists());
+    }
+    engine.shutdown().await;
+    source_one.stop().await;
+    source_two.stop().await;
+}
+
+/// A saved blocklist address that stopped working does not block saving the other options;
+/// a new address that does not work is still refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dead_saved_blocklist_does_not_block_other_options() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    let list = tmp.path().join("blocklist.txt");
+    std::fs::write(&list, "some:10.1.1.0-10.1.1.255\n").unwrap();
+    let source = list.display().to_string();
+    let with = |peer_limit_default: Option<u32>, blocklist: &str| EngineOptions {
+        peer_limit_default,
+        blocklist: Some(blocklist.to_owned()),
+        ..Default::default()
+    };
+    engine.set_engine_options(with(None, &source)).await.unwrap();
+    assert_eq!(engine.snapshot().blocklist_count, 1);
+    engine.shutdown().await;
+
+    // The list is gone: loading it at start fails, and it stays saved.
+    std::fs::remove_file(&list).unwrap();
+    let engine = start(&cfg).await;
+    engine
+        .set_engine_options(with(Some(9), &source))
+        .await
+        .unwrap();
+    let settings = engine.snapshot().settings.clone();
+    assert_eq!(
+        (settings.peer_limit_default, settings.blocklist.as_deref()),
+        (Some(9), Some(source.as_str()))
+    );
+    let missing = tmp.path().join("missing.txt").display().to_string();
+    let err = engine
+        .set_engine_options(with(Some(10), &missing))
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("blocklist"), "{err:#}");
+    let settings = engine.snapshot().settings.clone();
+    assert_eq!(
+        (settings.peer_limit_default, settings.blocklist.as_deref()),
+        (Some(9), Some(source.as_str())),
+        "a refused save changes nothing"
+    );
+    engine.shutdown().await;
+}
+
+/// Behind a proxy, Intake still reaches a local indexer's .torrent link directly: the proxy
+/// here answers nobody, so anything sent through it would fail.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn intake_behind_a_proxy_fetches_local_links_directly() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let tor = make_single(tmp.path(), 1, &tracker).await;
+    let http = FakeHttp::start(vec![(
+        "/dl/1.torrent",
+        HttpReply::Body(std::fs::read(&tor.torrent_file).unwrap()),
+    )])
+    .await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    let dead = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    engine
+        .set_engine_options(EngineOptions {
+            intake_proxy: Some(format!("socks5://{dead}")),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    wait_until("Intake is up behind the proxy", 15, || {
+        engine.snapshot().intake_link.is_up()
+    })
+    .await;
+    let hash = engine
+        .add_request(paused(
+            Source::Url(format!("http://{}/dl/1.torrent", http.addr)),
+            tmp.path().join("dl"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(hash, tor.hash);
+    assert!(http.hits.lock().iter().any(|(path, _)| path == "/dl/1.torrent"));
+    engine.shutdown().await;
 }
 
 /// With one seeding place the second finished download waits; force start ignores the

@@ -877,8 +877,12 @@ impl TorrentStateLive {
 
     /// Disconnects the peers whose address is now refused. The peer adder and the listener
     /// do not let them back while the session refuses them.
+    ///
+    /// Only the disconnect is sent: the peer's task ends and `on_peer_died` releases the pieces
+    /// it had in flight and sets its state. Marking it NotNeeded here first made
+    /// `on_peer_died` skip the release, so those pieces stayed reserved for a gone peer.
     pub(crate) fn disconnect_peers_where(&self, refused: impl Fn(IpAddr) -> bool) {
-        for mut pe in self.peers.states.iter_mut() {
+        for pe in self.peers.states.iter() {
             if !refused(pe.key().ip()) {
                 continue;
             }
@@ -888,7 +892,6 @@ impl TorrentStateLive {
                 _ => None,
             };
             if let Some(tx) = tx {
-                pe.value_mut().set_not_needed(&self.peers);
                 let _ = tx.send(WriterRequest::Disconnect(Ok(())));
             }
         }
@@ -2270,6 +2273,129 @@ mod tests {
         assert_eq!(progress(), Some(0.0));
         handler.on_received_message(Message::Have(0)).await.unwrap();
         assert_eq!(progress(), Some(1.0));
+
+        session.stop().await;
+    }
+
+    /// A peer refused by a new ban or blocklist is disconnected, and the piece it was
+    /// downloading goes back to the queue for the other peers.
+    #[tokio::test]
+    async fn a_refused_peer_gives_back_the_pieces_it_had_in_flight() {
+        let src = tempfile::tempdir().unwrap();
+        let file = src.path().join("data.bin");
+        std::fs::write(&file, vec![7u8; 256 * 1024]).unwrap();
+        let created = crate::create_torrent(
+            &file,
+            crate::CreateTorrentOptions {
+                piece_length: Some(16 * 1024),
+                ..Default::default()
+            },
+            &crate::spawn_utils::BlockingSpawner::new(1),
+        )
+        .await
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let session = Session::new_with_opts(
+            dir.path().to_owned(),
+            SessionOptions {
+                dht: None,
+                disable_trackers: true,
+                disable_local_service_discovery: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let handle = session
+            .add_torrent(
+                crate::AddTorrent::from_bytes(created.as_bytes().unwrap()),
+                Some(crate::AddTorrentOptions {
+                    overwrite: true,
+                    ..Default::default()
+                }),
+            )
+            .await
+            .unwrap()
+            .into_handle()
+            .unwrap();
+        let state = handle
+            .live_wait_initializing(Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert!(!state.is_finished());
+
+        let addr: SocketAddr = "127.0.0.1:1234".parse().unwrap();
+        let (tx, mut rx) = unbounded_channel();
+        state.peers.add_if_not_seen(addr).unwrap();
+        let counters = state
+            .peers
+            .with_peer_mut(addr, "test", |peer| {
+                assert!(
+                    peer.incoming_connection(
+                        Id20::default(),
+                        tx.clone(),
+                        &state.peers,
+                        ConnectionKind::Tcp
+                    )
+                    .is_ok()
+                );
+                peer.stats.counters.clone()
+            })
+            .unwrap();
+        let handler = PeerHandler {
+            addr,
+            incoming: true,
+            on_bitfield_notify: Default::default(),
+            flow_control: Mutex::new(PeerFlowControl::new(state.max_request_window())),
+            state: state.clone(),
+            tx,
+            counters,
+            first_message_received: AtomicBool::new(false),
+            cancel_token: state.cancellation_token.child_token(),
+            client_name_and_version: String::new(),
+        };
+        let piece = {
+            let mut g = state.lock_write("test");
+            let TorrentStateLocked {
+                pieces,
+                file_priorities,
+                ..
+            } = &mut **g;
+            let result = pieces.as_mut().unwrap().acquire_piece(AcquireRequest {
+                peer: addr,
+                peer_avg_time: None,
+                priority_pieces: std::iter::empty(),
+                file_priorities,
+                file_infos: &state.metadata.file_infos,
+                peer_has_piece: |_| true,
+                can_steal: |_| true,
+            });
+            match result {
+                AcquireResult::Reserved(piece) => piece,
+                _ => panic!("no piece was reserved for the peer"),
+            }
+        };
+
+        state.disconnect_peers_where(|ip| ip.is_loopback());
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(WriterRequest::Disconnect(Ok(())))
+        ));
+        // What the peer's task does once its writer stops on that disconnect.
+        handler.on_peer_died(Some(Error::Disconnect)).unwrap();
+        assert!(
+            !state
+                .lock_read("test")
+                .get_pieces()
+                .unwrap()
+                .is_inflight(piece),
+            "the piece went back to the queue"
+        );
+        assert_eq!(
+            state.peers.with_peer(addr, |p| p.get_state().name()),
+            Some("dead"),
+            "an incoming peer is not called back"
+        );
 
         session.stop().await;
     }

@@ -267,16 +267,37 @@ impl AppState {
         }
     }
 
+    /// Lays the page's settings over the current ones and keeps them, all under one lock, so two
+    /// quick saves never undo each other. Returns the settings before and the merged ones.
+    pub fn update_settings(
+        &self,
+        incoming: serde_json::Value,
+    ) -> anyhow::Result<(AppSettings, AppSettings)> {
+        let mut cur = self.settings.lock();
+        let before = cur.clone();
+        let next = merge_settings(&before, incoming)?;
+        self.store_settings(&mut cur, next.clone())?;
+        Ok((before, next))
+    }
+
     /// Keeps the window's settings. "Start with Windows" is left to the caller: it lives in the
     /// registry, not here.
-    pub fn set_settings(&self, next: AppSettings) -> anyhow::Result<()> {
+    fn store_settings(&self, cur: &mut AppSettings, next: AppSettings) -> anyhow::Result<()> {
         let theme = match next.theme.as_str() {
             "dark" | "light" | "system" => next.theme.clone(),
             _ => "system".to_owned(),
         };
         let schedule = next.schedule.clone().normalized()?;
         let watch_dirs = clean_dirs(&next.watch_dirs);
-        let mut cur = self.settings.lock();
+        let run_on_done = next
+            .run_on_done
+            .map(|c| c.trim().to_owned())
+            .filter(|c| !c.is_empty());
+        if run_on_done != cur.run_on_done
+            && let Some(program) = &run_on_done
+        {
+            crate::notify::check_program(program).map_err(anyhow::Error::msg)?;
+        }
         if cur.after_done != next.after_done {
             // a new choice starts from scratch: no countdown left from the old one
             self.after_gen.fetch_add(1, Ordering::SeqCst);
@@ -290,10 +311,7 @@ impl AppState {
         cur.tray = next.tray;
         cur.start_minimized = next.start_minimized;
         cur.notify_done = next.notify_done;
-        cur.run_on_done = next
-            .run_on_done
-            .map(|c| c.trim().to_owned())
-            .filter(|c| !c.is_empty());
+        cur.run_on_done = run_on_done;
         cur.schedule = schedule;
         cur.rss_refresh_mins = next.rss_refresh_mins.clamp(1, MAX_RSS_MINS);
         cur.api_enabled = next.api_enabled;

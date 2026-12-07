@@ -53,7 +53,8 @@ struct Raw {
 }
 
 fn is_magnet(s: &str) -> bool {
-    s.len() > 7 && s[..7].eq_ignore_ascii_case("magnet:")
+    // `get`: a guid like "Сериал-1" has no character boundary at byte 7
+    s.len() > 7 && s.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("magnet:"))
 }
 
 fn is_http(s: &str) -> bool {
@@ -574,6 +575,18 @@ mod tests {
         let f = parse(xml).unwrap();
         assert_eq!(f.items[0].title, "A  B");
         assert_eq!(f.items[0].link, "magnet:?xt=urn:btih:cc");
+    }
+
+    #[test]
+    fn a_cyrillic_guid_is_not_a_magnet_and_does_not_panic() {
+        assert!(!is_magnet("Сериал-1"));
+        assert!(!is_magnet("магнит:?xt=1"));
+        assert!(is_magnet("MAGNET:?xt=urn:btih:aa"));
+        let xml = "<rss><channel><item><title>Серия 1</title><guid>Сериал-1</guid>\
+                   <link>https://example.org/1.torrent</link></item></channel></rss>";
+        let f = parse(xml).unwrap();
+        assert_eq!(f.items[0].guid, "Сериал-1");
+        assert_eq!(f.items[0].link, "https://example.org/1.torrent");
     }
 
     #[test]

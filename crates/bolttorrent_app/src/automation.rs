@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, State};
 use crate::{
     files::now_unix,
     notify::{self, DoneWatch},
-    state::{AppState, merge_settings},
+    state::AppState,
     tray,
     winint::{self, Assoc, Root},
 };
@@ -90,9 +90,7 @@ pub fn apply_settings(
     state: &Arc<AppState>,
     incoming: serde_json::Value,
 ) -> anyhow::Result<()> {
-    let cur = state.settings.lock().clone();
-    let next = merge_settings(&cur, incoming)?;
-    state.set_settings(next.clone())?;
+    let (cur, next) = state.update_settings(incoming)?;
     let mut problem = None;
     if !state.offscreen {
         let root = Root::user();

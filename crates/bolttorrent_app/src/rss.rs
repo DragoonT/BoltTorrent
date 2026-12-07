@@ -681,15 +681,49 @@ pub async fn apply_rules(state: &Arc<AppState>) {
 }
 
 async fn refresh_all(state: &Arc<AppState>, ids: Vec<String>) -> Vec<anyhow::Result<usize>> {
-    let mut set = tokio::task::JoinSet::new();
-    for (n, id) in ids.into_iter().enumerate() {
+    refresh_each(&state.rss, ids, |id| {
         let st = state.clone();
-        set.spawn(async move { (n, st.rss.refresh_feed(&st.http, &id).await) });
+        async move { st.rss.refresh_feed(&st.http, &id).await }
+    })
+    .await
+}
+
+/// Runs `refresh` for every feed at once, results in the order of `ids`. A refresh that panics
+/// still leaves an error and the time on its feed, so the feed waits its turn instead of being
+/// fetched (and panicking) again on every pass.
+async fn refresh_each<F, Fut>(
+    rss: &Rss,
+    ids: Vec<String>,
+    refresh: F,
+) -> Vec<anyhow::Result<usize>>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<usize>> + Send + 'static,
+{
+    let mut set = tokio::task::JoinSet::new();
+    let mut tasks = HashMap::new();
+    for (n, id) in ids.into_iter().enumerate() {
+        let task = refresh(id.clone());
+        let handle = set.spawn(async move { (n, task.await) });
+        tasks.insert(handle.id(), (n, id));
     }
     let mut out: Vec<(usize, anyhow::Result<usize>)> = Vec::new();
-    while let Some(r) = set.join_next().await {
-        if let Ok(r) = r {
-            out.push(r);
+    while let Some(r) = set.join_next_with_id().await {
+        match r {
+            Ok((_, r)) => out.push(r),
+            Err(e) => {
+                let Some((n, id)) = tasks.get(&e.id()) else {
+                    continue;
+                };
+                let text = if e.is_panic() {
+                    "Internal error while reading the feed"
+                } else {
+                    "The refresh was cancelled"
+                };
+                tracing::error!("RSS: feed {id}: {text} ({e})");
+                rss.set_error(id, text.to_owned(), now_unix());
+                out.push((*n, Err(anyhow::anyhow!(text))));
+            }
         }
     }
     out.sort_by_key(|(n, _)| *n);
@@ -976,6 +1010,35 @@ mod tests {
             items
                 .iter()
                 .any(|i| i.link == "http://127.0.0.1/b.torrent" && i.size == Some(5))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refresh_that_panics_still_marks_its_feed() {
+        let dir = tempfile::tempdir().unwrap();
+        let rss = Rss::load(dir.path());
+        let bad = rss.add_feed("https://example.org/bad", None).unwrap();
+        let good = rss.add_feed("https://example.org/good", None).unwrap();
+        let bad2 = bad.clone();
+        let results = refresh_each(&rss, vec![bad.clone(), good.clone()], move |id| {
+            let panics = id == bad2;
+            async move {
+                if panics {
+                    panic!("broken feed");
+                }
+                Ok(3)
+            }
+        })
+        .await;
+        assert!(results[0].is_err());
+        assert_eq!(*results[1].as_ref().unwrap(), 3);
+        let feeds = rss.feeds();
+        let marked = feeds.iter().find(|f| f.id == bad).unwrap();
+        assert!(marked.error.as_deref().unwrap().contains("Internal error"));
+        assert!(marked.last_unix.is_some());
+        assert!(
+            !rss.due(30, now_unix()).contains(&bad),
+            "it waits its turn instead of being fetched again at once"
         );
     }
 

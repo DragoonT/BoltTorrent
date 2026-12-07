@@ -16,7 +16,10 @@ use std::{
     num::NonZeroU32,
     path::{Component, Path, PathBuf},
     str::FromStr,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant, SystemTime},
 };
 
@@ -216,6 +219,36 @@ impl Drop for CreatingSlot<'_> {
     }
 }
 
+/// Lowers the "a worker runs the pending moves" flag when the worker ends, however it ends.
+struct WorkerFlag<'a>(&'a AtomicBool);
+
+impl Drop for WorkerFlag<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// A finished download waiting to be moved to `move_completed_to`.
+struct PendingMove {
+    hash: String,
+    /// Its "Download complete" event waits for the move, so the program run on completion
+    /// gets the folder the files are in.
+    done_event: bool,
+}
+
+/// A move refused only because another move is putting files where this one would: tried
+/// again once that move is over.
+#[derive(Debug)]
+struct MoveBusy(String);
+
+impl std::fmt::Display for MoveBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for MoveBusy {}
+
 struct Shared {
     cfg: Config,
     data_dir: PathBuf,
@@ -246,10 +279,17 @@ struct Shared {
     /// Downloads whose files are being moved, with their new folder. They stay out of the
     /// session until the move ends, and their new paths count as taken.
     moving: Mutex<HashMap<String, PathBuf>>,
-    /// Finished downloads waiting to be moved to `move_completed_to`.
-    pending_moves: Mutex<Vec<String>>,
+    /// Finished downloads waiting to be moved to `move_completed_to`, oldest first. One worker
+    /// moves them one after another.
+    pending_moves: Mutex<VecDeque<PendingMove>>,
+    move_worker: AtomicBool,
     /// The loaded blocklist and where it came from.
     blocklist: Mutex<Option<(String, Arc<IpRanges>)>>,
+    /// One change of the engine options at a time, the blocklist download included; kept apart
+    /// from `op_lock` so a slow blocklist never holds up the kill switch.
+    options_lock: tokio::sync::Mutex<()>,
+    /// Downloads already told that their udp:// trackers are skipped behind Intake's proxy.
+    udp_skipped: Mutex<HashSet<String>>,
 }
 
 impl Engine {
@@ -338,8 +378,11 @@ impl Engine {
             upload_limiter,
             supervisor: Mutex::new(None),
             moving: Mutex::new(HashMap::new()),
-            pending_moves: Mutex::new(Vec::new()),
+            pending_moves: Mutex::new(VecDeque::new()),
+            move_worker: AtomicBool::new(false),
             blocklist: Mutex::new(None),
+            options_lock: tokio::sync::Mutex::new(()),
+            udp_skipped: Mutex::new(HashSet::new()),
         });
         // The list is known right away, so the window never flashes an empty list at startup.
         shared.publish();
@@ -1057,8 +1100,15 @@ async fn supervise(sh: Arc<Shared>) {
     if let Some(source) = source {
         let sh = sh.clone();
         tokio::spawn(async move {
-            if let Err(e) = sh.load_blocklist(&source).await {
-                tracing::warn!("{e:#}");
+            match fetch_blocklist(&source).await {
+                Ok(list) => {
+                    let _options = sh.options_lock.lock().await;
+                    // Saved options may have named another list while this one loaded.
+                    if sh.store.lock().settings.blocklist.as_deref() == Some(source.as_str()) {
+                        sh.install_blocklist(&source, list);
+                    }
+                }
+                Err(e) => tracing::warn!("{e:#}"),
             }
         });
     }
@@ -1459,8 +1509,11 @@ impl Shared {
                 {
                     let mut v = self.view.lock();
                     v.link = Link::Up { adapter, listen };
-                    v.sessions.air = Some(session);
+                    v.sessions.air = Some(session.clone());
                 }
+                // A blocklist or ban that arrived while the session was starting reached only
+                // the published sessions; this one is published now.
+                self.apply_filters(&session);
                 *self.next_air_start_after.lock() = None;
                 if std::mem::take(&mut *self.adapter_was_down.lock()) {
                     self.link_event(EventKind::AdapterBack, Kind::Air, "Adapter available again");
@@ -1598,11 +1651,15 @@ impl Shared {
         match self.build_intake().await {
             Ok(session) => {
                 self.restore(Kind::Intake, &session).await;
-                let mut v = self.view.lock();
-                v.intake_link = IntakeLink::Up {
-                    listen_port: session.listen_addr().map(|addr| addr.port()),
-                };
-                v.sessions.intake = Some(session);
+                {
+                    let mut v = self.view.lock();
+                    v.intake_link = IntakeLink::Up {
+                        listen_port: session.listen_addr().map(|addr| addr.port()),
+                    };
+                    v.sessions.intake = Some(session.clone());
+                }
+                // See `start_air`: what changed during the start reaches this session too.
+                self.apply_filters(&session);
                 *self.next_intake_start_after.lock() = None;
             }
             Err(e) => {
@@ -1625,15 +1682,16 @@ impl Shared {
 
     fn intake_options(&self, listen_port: u16, persistence: PathBuf) -> SessionOptions {
         let settings = self.store.lock().settings.clone();
+        let net = IntakeNet::of(&settings);
         let mut listen = ListenerOptions::default();
         listen.listen_addr.set_port(listen_port);
-        if settings.intake_utp {
+        if net.utp {
             listen.mode = ListenerMode::TcpAndUtp;
             listen.require_utp = true;
         }
-        listen.enable_upnp_port_forwarding = settings.intake_upnp;
+        listen.enable_upnp_port_forwarding = net.upnp;
         SessionOptions {
-            dht: settings.intake_dht.then(|| DhtSessionConfig {
+            dht: net.dht.then(|| DhtSessionConfig {
                 persistence: Some(DhtPersistenceConfig {
                     config_filename: Some(self.data_dir.join("dht-intake.json")),
                     ..Default::default()
@@ -1646,14 +1704,15 @@ impl Shared {
                 folder: Some(persistence),
             }),
             listen: Some(listen),
-            disable_local_service_discovery: !settings.intake_lsd,
+            disable_local_service_discovery: !net.lsd,
             ratelimits: LimitsConfig {
                 download_bps: kib_to_bps(settings.download_limit_kib),
                 ..Default::default()
             },
             shared_upload_limit: Some(self.upload_limiter.clone()),
             max_connected_peers: settings.peer_limit_global.map(|n| n as usize),
-            // Peers and HTTP trackers through the proxy. Air never gets one.
+            // Peers and HTTP trackers through the proxy; what cannot go through it is off
+            // (`IntakeNet`), udp:// trackers are skipped (`session_trackers`). Air never gets one.
             connect: settings.intake_proxy.clone().map(|proxy_url| ConnectionOptions {
                 proxy_url: Some(proxy_url),
                 ..Default::default()
@@ -1727,30 +1786,33 @@ impl Shared {
         }
     }
 
-    /// Loads the blocklist (an http(s) URL is fetched over the regular network with a client
-    /// of its own, never Air's) and gives it to the running sessions.
-    async fn load_blocklist(&self, source: &str) -> anyhow::Result<usize> {
-        let list = tokio::time::timeout(Duration::from_secs(120), IpRanges::load(source))
-            .await
-            .map_err(|_| {
-                anyhow!(
-                    "The blocklist at {} did not load within 2 minutes. Check the address",
-                    sanitize(source)
-                )
-            })?
-            .map_err(|e| {
-                anyhow!(
-                    "Could not load the blocklist from {}: {}. Check the address or the file",
-                    sanitize(source),
-                    sanitize(&format!("{e:#}"))
-                )
-            })?;
-        let count = list.len();
-        tracing::info!("Blocklist loaded: {count} IP ranges");
+    /// Gives a loaded blocklist to the running sessions.
+    fn install_blocklist(&self, source: &str, list: IpRanges) {
+        tracing::info!("Blocklist loaded: {} IP ranges", list.len());
         *self.blocklist.lock() = Some((source.to_owned(), Arc::new(list)));
         self.apply_filters_to_sessions();
         self.publish();
-        Ok(count)
+    }
+
+    /// Whether Intake goes through a proxy: then nothing of Intake's may go around it.
+    fn intake_proxied(&self) -> bool {
+        self.store.lock().settings.intake_proxy.is_some()
+    }
+
+    /// The trackers a download is given in its session. Behind Intake's proxy udp:// ones are
+    /// left out, since UDP cannot go through it; the log says so once per download.
+    fn session_trackers(&self, seed: &Seed, urls: Vec<String>) -> Vec<String> {
+        if seed.kind != Kind::Intake || !self.intake_proxied() {
+            return urls;
+        }
+        let (kept, skipped) = without_udp_trackers(urls);
+        if skipped > 0 && self.udp_skipped.lock().insert(seed.info_hash.clone()) {
+            tracing::info!(
+                "\"{}\": {skipped} udp:// tracker(s) skipped while Intake uses a proxy",
+                seed.shown_name()
+            );
+        }
+        kept
     }
 
     async fn move_intake_fastresume(&self, persistence: &Path) -> anyhow::Result<()> {
@@ -2056,13 +2118,29 @@ impl Shared {
             });
         }
         let token = session.cancellation_token().clone();
+        let local = kind == Kind::Intake && self.intake_proxied() && is_loopback_url(url);
+        let fetch = async {
+            if local {
+                // A local indexer (Jackett, Prowlarr) is on this computer, not behind the
+                // proxy: it is asked directly, and only a redirect away from this computer
+                // goes through the proxy.
+                match fetch_local_torrent(url).await? {
+                    LocalFetch::Body(bytes) => return Ok(bytes),
+                    LocalFetch::Elsewhere(next) => {
+                        return session
+                            .fetch_torrent_url(&next, MAX_TORRENT_DOWNLOAD, MAX_TORRENT_REDIRECTS)
+                            .await;
+                    }
+                }
+            }
+            session
+                .fetch_torrent_url(url, MAX_TORRENT_DOWNLOAD, MAX_TORRENT_REDIRECTS)
+                .await
+        };
         let bytes = tokio::select! {
             biased;
             _ = token.cancelled() => bail!(network_unavailable(kind)),
-            result = tokio::time::timeout(
-                Duration::from_secs(60),
-                session.fetch_torrent_url(url, MAX_TORRENT_DOWNLOAD, MAX_TORRENT_REDIRECTS),
-            ) => result
+            result = tokio::time::timeout(Duration::from_secs(60), fetch) => result
                 .context("The server did not send the .torrent file within 60 seconds")?
                 .map_err(|e| anyhow!("Could not download .torrent file: {}", sanitize(&format!("{e:#}"))))?,
         };
@@ -2123,12 +2201,23 @@ impl Shared {
             });
         }
         let session = session.context(network_unavailable(kind))?;
+        let mut link = url.to_owned();
+        if kind == Kind::Intake && self.intake_proxied() {
+            let skipped;
+            (link, skipped) = magnet_without_udp_trackers(url);
+            if skipped > 0 && self.udp_skipped.lock().insert(hash.as_string()) {
+                tracing::info!(
+                    "Magnet link {}: {skipped} udp:// tracker(s) skipped while Intake uses a proxy",
+                    hash.as_string()
+                );
+            }
+        }
         let token = session.cancellation_token();
         let resolved = tokio::select! {
             biased;
             _ = token.cancelled() => bail!(network_unavailable(kind)),
             result = tokio::time::timeout_at(deadline, session.add_torrent(
-                AddTorrent::from_url(url.to_owned()),
+                AddTorrent::from_url(link),
                 Some(AddTorrentOptions {
                     list_only: true,
                     output_folder: Some(self.data_dir.to_string_lossy().into_owned()),
@@ -2349,10 +2438,18 @@ impl Shared {
             }
         }
         let initial_peers = (!meta.private && !peers.is_empty()).then_some(peers);
-        let trackers = seed
-            .trackers
-            .as_ref()
-            .map(|list| list.iter().map(|t| t.url.clone()).collect::<Vec<_>>());
+        let trackers = if intake && self.intake_proxied() {
+            // The file's own list too: its udp:// trackers must not be announced to.
+            let all = effective_trackers(seed, &meta)
+                .into_iter()
+                .map(|t| t.url)
+                .collect();
+            Some(self.session_trackers(seed, all))
+        } else {
+            seed.trackers
+                .as_ref()
+                .map(|list| list.iter().map(|t| t.url.clone()).collect::<Vec<_>>())
+        };
         self.metadata
             .lock()
             .insert(seed.info_hash.clone(), Arc::new(meta));
@@ -2842,9 +2939,10 @@ impl Shared {
     /// Saves the tracker list and gives it to the torrent in its session (a live torrent
     /// restarts its announces). Call with `op_lock` held.
     async fn apply_trackers(&self, seed: &Seed, list: Vec<TrackerEntry>) -> anyhow::Result<()> {
-        let urls: Vec<url::Url> = list
+        let urls: Vec<url::Url> = self
+            .session_trackers(seed, list.iter().map(|t| t.url.clone()).collect())
             .iter()
-            .filter_map(|t| parse_tracker_url(&t.url))
+            .filter_map(|url| parse_tracker_url(url))
             .collect();
         self.edit_seed(&seed.info_hash, |s| {
             s.trackers = Some(list);
@@ -2973,17 +3071,23 @@ impl Shared {
         if let Some(proxy) = &intake_proxy {
             validate_proxy(proxy)?;
         }
+        // One change at a time from here to the save, so two quick saves cannot undo each other;
+        // not under `op_lock`, which a slow blocklist download must never hold up.
+        let _options = self.options_lock.lock().await;
         let old_blocklist = self.store.lock().settings.blocklist.clone();
-        let cached = self
-            .blocklist
-            .lock()
-            .as_ref()
-            .is_some_and(|(source, _)| Some(source) == blocklist.as_ref());
+        let mut new_list = None;
         if let Some(source) = &blocklist
-            && !cached
+            && blocklist != old_blocklist
+            && !self
+                .blocklist
+                .lock()
+                .as_ref()
+                .is_some_and(|(loaded, _)| loaded == source)
         {
-            // Loaded before saving: an address that does not work is not kept.
-            self.load_blocklist(source).await?;
+            // A new address is loaded before it is kept: one that does not work is refused.
+            // The saved one is not loaded again, so a dead saved address never blocks saving
+            // the other options.
+            new_list = Some(fetch_blocklist(source).await?);
         }
 
         let _guard = self.op_lock.lock().await;
@@ -3005,9 +3109,14 @@ impl Shared {
             }
             (before, store.settings.clone())
         };
-        if after.blocklist.is_none() && old_blocklist.is_some() {
+        if let (Some(source), Some(list)) = (&after.blocklist, new_list) {
+            self.install_blocklist(source, list);
+        } else if after.blocklist.is_none() && old_blocklist.is_some() {
             *self.blocklist.lock() = None;
             self.apply_filters_to_sessions();
+        }
+        if before.intake_proxy != after.intake_proxy {
+            self.udp_skipped.lock().clear();
         }
         if before.peer_limit_global != after.peer_limit_global {
             self.restart_session(Kind::Air, "Changing the peer limit").await;
@@ -3110,22 +3219,25 @@ impl Shared {
         };
         let moved = run_move(seed.folder.clone(), new_folder.clone()).await;
 
-        let _guard = self.op_lock.lock().await;
-        let result = match moved {
+        let guard = self.op_lock.lock().await;
+        let (result, _guard) = match moved {
             Ok(()) => match self.edit_seed(hash, |s| {
                 s.folder = new_folder.clone();
                 Ok(())
             }) {
-                Ok(_) => Ok(()),
+                Ok(_) => (Ok(()), guard),
                 Err(e) => {
-                    // The list still names the old folder, so the files go back there.
+                    // The list still names the old folder, so the files go back there. Without
+                    // `op_lock`: a copy across drives must not hold up the kill switch. The
+                    // download stays in `moving`, so nothing else touches its files meanwhile.
+                    drop(guard);
                     if let Err(back) = run_move(new_folder.clone(), seed.folder.clone()).await {
                         tracing::warn!("Could not move the files back: {back:#}");
                     }
-                    Err(e)
+                    (Err(e), self.op_lock.lock().await)
                 }
             },
-            Err(e) => Err(e),
+            Err(e) => (Err(e), guard),
         };
         self.moving.lock().remove(hash);
         let session = self.session(Kind::Intake);
@@ -3158,17 +3270,39 @@ impl Shared {
                 others.insert(path_key(&other.folder.join(rel))?, other.shown_name().to_owned());
             }
         }
-        let targets: Vec<PathBuf> = self.moving.lock().values().cloned().collect();
-        for target in targets {
-            ensure!(
-                path_key(&target)? != path_key(folder)?,
-                "Another download is being moved to {}. Choose a different folder",
-                folder.display()
-            );
+        // The files other moves are putting in place right now. Only the same file counts:
+        // single-file downloads share their target folder.
+        let moving: Vec<(String, PathBuf)> = self
+            .moving
+            .lock()
+            .iter()
+            .filter(|(hash, _)| **hash != seed.info_hash)
+            .map(|(hash, target)| (hash.clone(), target.clone()))
+            .collect();
+        let mut incoming = HashMap::new();
+        for (hash, target) in moving {
+            let Ok(meta) = self.metainfo(&hash) else {
+                continue;
+            };
+            let name = others_seeds
+                .iter()
+                .find(|s| s.info_hash == hash)
+                .map_or_else(|| meta.name.clone(), |s| s.shown_name().to_owned());
+            for (rel, _) in meta.paths() {
+                incoming.insert(path_key(&target.join(rel))?, name.clone());
+            }
         }
         for (rel, _) in meta.paths() {
             let path = folder.join(&rel);
-            if let Some(name) = others.get(&path_key(&path)?) {
+            let key = path_key(&path)?;
+            if let Some(name) = incoming.get(&key) {
+                return Err(MoveBusy(format!(
+                    "The download \"{name}\" is being moved to {}. Try again when that move is done",
+                    path.display()
+                ))
+                .into());
+            }
+            if let Some(name) = others.get(&key) {
                 bail!(
                     "{} belongs to the download \"{name}\". Choose a different folder",
                     path.display()
@@ -3216,36 +3350,90 @@ impl Shared {
         self.start_pending_moves();
     }
 
-    /// Moves downloads that just finished to `move_completed_to`, each in a task of its own.
+    /// Moves downloads that just finished to `move_completed_to`: one worker, one download
+    /// after another. Called every tick, which also retries the moves put back.
     fn start_pending_moves(self: &Arc<Self>) {
-        let hashes = std::mem::take(&mut *self.pending_moves.lock());
         let Some(folder) = self.store.lock().settings.move_completed_to.clone() else {
+            // No folder (any more): nothing moves, and the downloads are reported done now.
+            let dropped: Vec<PendingMove> = self.pending_moves.lock().drain(..).collect();
+            for pending in &dropped {
+                self.report_done(pending);
+            }
             return;
         };
-        for hash in hashes {
-            let (sh, folder) = (self.clone(), folder.clone());
-            tokio::spawn(async move {
-                let already_there = || -> anyhow::Result<bool> {
-                    let seed = sh.seed(&hash)?;
-                    let meta = sh.metainfo(&hash)?;
-                    let target = storage_folder(&meta, &folder);
-                    Ok(path_key(&target)? == path_key(&seed.folder)?)
-                };
-                if already_there().unwrap_or(true) {
-                    return;
-                }
-                let name = sh
-                    .seed(&hash)
-                    .map(|s| s.shown_name().to_owned())
-                    .unwrap_or_default();
-                if let Err(e) = sh.move_storage(&hash, folder.clone()).await {
-                    tracing::warn!(
-                        "Could not move the finished download \"{name}\" to {}: {e:#}",
-                        folder.display()
-                    );
-                }
-            });
+        if self.pending_moves.lock().is_empty() || self.move_worker.swap(true, Ordering::SeqCst)
+        {
+            return;
         }
+        let sh = self.clone();
+        tokio::spawn(async move {
+            let _flag = WorkerFlag(&sh.move_worker);
+            sh.run_pending_moves(&folder).await;
+        });
+    }
+
+    async fn run_pending_moves(self: &Arc<Self>, folder: &Path) {
+        let batch: Vec<PendingMove> = self.pending_moves.lock().drain(..).collect();
+        let mut again = Vec::new();
+        for pending in batch {
+            if self.shutdown.is_cancelled() {
+                return;
+            }
+            let hash = &pending.hash;
+            let already_there = || -> anyhow::Result<bool> {
+                let seed = self.seed(hash)?;
+                let meta = self.metainfo(hash)?;
+                let target = storage_folder(&meta, folder);
+                Ok(path_key(&target)? == path_key(&seed.folder)?)
+            };
+            if already_there().unwrap_or(true) {
+                self.report_done(&pending);
+                continue;
+            }
+            if self.moving.lock().contains_key(hash) {
+                // Being moved by hand right now: looked at again once that is over.
+                again.push(pending);
+                continue;
+            }
+            let (name, old) = self
+                .seed(hash)
+                .map(|s| (s.shown_name().to_owned(), s.folder.clone()))
+                .unwrap_or_default();
+            match self.move_storage(hash, folder.to_owned()).await {
+                Ok(()) => self.report_done(&pending),
+                Err(e) if e.downcast_ref::<MoveBusy>().is_some() => {
+                    tracing::debug!("Moving \"{name}\" waits for another move: {e:#}");
+                    again.push(pending);
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        "Could not move the finished download \"{name}\" to {}: {e:#}. It stays in {}",
+                        folder.display(),
+                        old.display()
+                    );
+                    self.report_done(&pending);
+                }
+            }
+        }
+        // Refused only because another move was in flight: tried again on a later tick,
+        // still ahead of the downloads that finished since.
+        let mut queue = self.pending_moves.lock();
+        for pending in again.into_iter().rev() {
+            queue.push_front(pending);
+        }
+    }
+
+    /// The "Download complete" event that waited for the move, recorded now that the files are
+    /// where they stay (the new folder, or the old one when the move failed).
+    fn report_done(&self, pending: &PendingMove) {
+        if !pending.done_event {
+            return;
+        }
+        let Ok(seed) = self.seed(&pending.hash) else {
+            return;
+        };
+        self.event(EventKind::DownloadDone, Some(&seed), "Download complete");
+        self.publish();
     }
 
     fn flush_sample(&self) {
@@ -3337,14 +3525,21 @@ impl Shared {
                 telemetry.record_event(EventKind::TrackerError, Some(seed), &text);
             }
             if has_pieces && stats.finished {
+                let just_done = seed.kind == Kind::Intake && previous_finished == Some(false);                let mut queued = false;
                 if seed.finished_unix.is_none() {
                     seed.finished_unix = Some(unix_now());
                     changed = true;
                     if seed.kind == Kind::Intake && move_done_to {
-                        self.pending_moves.lock().push(seed.info_hash.clone());
+                        // Reported done after the move (`report_done`), so what runs on
+                        // completion finds the files where they stay.
+                        self.pending_moves.lock().push_back(PendingMove {
+                            hash: seed.info_hash.clone(),
+                            done_event: just_done,
+                        });
+                        queued = true;
                     }
                 }
-                if seed.kind == Kind::Intake && previous_finished == Some(false) {
+                if just_done && !queued {
                     telemetry.record_event(
                         EventKind::DownloadDone,
                         Some(seed),
@@ -3789,6 +3984,149 @@ fn validate_proxy(proxy: &str) -> anyhow::Result<()> {
         "The proxy must look like socks5://host:port or socks5h://host:port"
     );
     Ok(())
+}
+
+/// Intake's DHT, uTP, LSD and UPnP as they apply. While a proxy is set all four are off: they
+/// use UDP or the local network directly, around the proxy. The saved switches stay as they
+/// are and apply again once the proxy is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct IntakeNet {
+    dht: bool,
+    utp: bool,
+    lsd: bool,
+    upnp: bool,
+}
+
+impl IntakeNet {
+    fn of(settings: &EngineSettings) -> Self {
+        let direct = settings.intake_proxy.is_none();
+        Self {
+            dht: settings.intake_dht && direct,
+            utp: settings.intake_utp && direct,
+            lsd: settings.intake_lsd && direct,
+            upnp: settings.intake_upnp && direct,
+        }
+    }
+}
+
+fn is_udp_tracker(url: &str) -> bool {
+    url.trim_start()
+        .get(..6)
+        .is_some_and(|p| p.eq_ignore_ascii_case("udp://"))
+}
+
+/// The tracker list without its udp:// trackers, and how many were left out.
+fn without_udp_trackers(urls: Vec<String>) -> (Vec<String>, usize) {
+    let before = urls.len();
+    let kept: Vec<String> = urls.into_iter().filter(|u| !is_udp_tracker(u)).collect();
+    let skipped = before - kept.len();
+    (kept, skipped)
+}
+
+/// A magnet link without its udp:// trackers (`tr`, `tr.1`, …), the rest as it was, and how
+/// many were left out.
+fn magnet_without_udp_trackers(link: &str) -> (String, usize) {
+    let link = link.trim();
+    let Some((head, query)) = link.split_once('?') else {
+        return (link.to_owned(), 0);
+    };
+    let mut skipped = 0;
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|part| {
+            let udp = url::form_urlencoded::parse(part.as_bytes())
+                .next()
+                .is_some_and(|(key, value)| {
+                    (key == "tr" || key.starts_with("tr.")) && is_udp_tracker(&value)
+                });
+            skipped += usize::from(udp);
+            !udp
+        })
+        .collect();
+    (format!("{head}?{}", kept.join("&")), skipped)
+}
+
+/// Whether the link points at this computer (localhost, 127.x.x.x, ::1).
+fn is_loopback_url(link: &str) -> bool {
+    url::Url::parse(link.trim()).is_ok_and(|u| match u.host() {
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    })
+}
+
+enum LocalFetch {
+    Body(Bytes),
+    /// A redirect away from this computer: fetched through the session.
+    Elsewhere(String),
+}
+
+/// Downloads a .torrent file from this computer directly, never through a proxy, following
+/// redirects only while they stay on this computer. Same limits as the session's download.
+async fn fetch_local_torrent(link: &str) -> anyhow::Result<LocalFetch> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .context("Could not set up the HTTP client")?;
+    let mut url = url::Url::parse(link.trim()).context("invalid URL")?;
+    for _ in 0..=MAX_TORRENT_REDIRECTS {
+        let mut response = client
+            .get(url.clone())
+            .send()
+            .await
+            .context("error downloading the .torrent file")?;
+        let status = response.status();
+        if status.is_redirection() {
+            let location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .context("the server redirected without saying where")?;
+            let next = url.join(location).context("the server redirected to a bad address")?;
+            if is_loopback_url(next.as_str()) {
+                url = next;
+                continue;
+            }
+            return Ok(LocalFetch::Elsewhere(next.into()));
+        }
+        ensure!(
+            status.is_success(),
+            "the server answered with HTTP status {status}"
+        );
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            ensure!(
+                body.len() + chunk.len() <= MAX_TORRENT_DOWNLOAD,
+                "the file is larger than {MAX_TORRENT_DOWNLOAD} bytes"
+            );
+            body.extend_from_slice(&chunk);
+        }
+        return Ok(LocalFetch::Body(body.into()));
+    }
+    bail!("too many redirects")
+}
+
+/// Loads a blocklist (an http(s) URL is fetched over the regular network with a client of its
+/// own, never Air's).
+async fn fetch_blocklist(source: &str) -> anyhow::Result<IpRanges> {
+    tokio::time::timeout(Duration::from_secs(120), IpRanges::load(source))
+        .await
+        .map_err(|_| {
+            anyhow!(
+                "The blocklist at {} did not load within 2 minutes. Check the address",
+                sanitize(source)
+            )
+        })?
+        .map_err(|e| {
+            anyhow!(
+                "Could not load the blocklist from {}: {}. Check the address or the file",
+                sanitize(source),
+                sanitize(&format!("{e:#}"))
+            )
+        })
 }
 
 /// The IP of "1.2.3.4", "1.2.3.4:51413", "::1" or "[::1]:51413".
@@ -4237,6 +4575,77 @@ mod tests {
             LinkScheme::File
         );
         assert!(link_scheme("ftp://h/a.torrent").is_err());
+    }
+
+    #[test]
+    fn intake_sends_nothing_around_its_proxy() {
+        let mut s = EngineSettings {
+            intake_dht: true,
+            intake_utp: true,
+            intake_lsd: true,
+            intake_upnp: true,
+            ..Default::default()
+        };
+        let all = IntakeNet {
+            dht: true,
+            utp: true,
+            lsd: true,
+            upnp: true,
+        };
+        assert_eq!(IntakeNet::of(&s), all);
+        s.intake_proxy = Some("socks5h://127.0.0.1:1080".into());
+        let off = IntakeNet {
+            dht: false,
+            utp: false,
+            lsd: false,
+            upnp: false,
+        };
+        assert_eq!(IntakeNet::of(&s), off);
+        assert!(s.intake_dht && s.intake_utp, "the saved switches stay");
+
+        let (kept, skipped) = without_udp_trackers(vec![
+            "udp://tracker.example:6969/announce".into(),
+            "http://tracker.example/announce".into(),
+            " UDP://other:1/announce".into(),
+            "https://t.example/a?passkey=1".into(),
+        ]);
+        assert_eq!(skipped, 2);
+        assert_eq!(
+            kept,
+            ["http://tracker.example/announce", "https://t.example/a?passkey=1"]
+        );
+
+        let (link, skipped) = magnet_without_udp_trackers(
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=A%20B\
+             &tr=udp%3A%2F%2Ft1%3A6969%2Fannounce&tr=http%3A%2F%2Ft2%2Fannounce\
+             &tr.1=udp://t3:1/announce",
+        );
+        assert_eq!(skipped, 2);
+        assert_eq!(
+            link,
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=A%20B\
+             &tr=http%3A%2F%2Ft2%2Fannounce"
+        );
+        let parsed = Magnet::parse(&link).unwrap();
+        assert_eq!(parsed.trackers, ["http://t2/announce"]);
+
+        for local in [
+            "http://127.0.0.1:9117/dl/x?file=1",
+            "http://localhost:9696/api",
+            "https://LOCALHOST/x",
+            "http://[::1]:9117/x",
+            "http://127.5.0.1/x",
+        ] {
+            assert!(is_loopback_url(local), "{local}");
+        }
+        for remote in [
+            "http://192.168.1.2:9117/x",
+            "https://tracker.example/x.torrent",
+            "http://localhost.example.com/x",
+            "not a url",
+        ] {
+            assert!(!is_loopback_url(remote), "{remote}");
+        }
     }
 
     #[test]
