@@ -9,6 +9,7 @@
 //! path instead.
 
 pub mod demo;
+pub mod live;
 pub mod types;
 
 use std::sync::Arc;

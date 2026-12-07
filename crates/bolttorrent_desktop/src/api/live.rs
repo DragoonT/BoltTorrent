@@ -1,0 +1,1185 @@
+//! The GPUI window's adapter to the shared BoltTorrent services.
+
+use std::{future::Future, path::PathBuf, sync::Arc};
+
+use bolttorrent_core as core;
+use bolttorrent_services::{self as service, ServiceEvent, Services};
+use tokio::{runtime::Handle, sync::broadcast::error::RecvError};
+
+use super::*;
+use crate::tray::WindowAction;
+
+pub struct LiveBackend {
+    services: Services,
+    rt: Handle,
+    events: async_channel::Receiver<BackendEvent>,
+}
+
+impl LiveBackend {
+    pub fn new(
+        services: Services,
+        rt: Handle,
+        window: async_channel::Sender<WindowAction>,
+    ) -> Arc<Self> {
+        let (tx, events) = async_channel::unbounded();
+        let mut source = services.subscribe();
+        let live = services.clone();
+        rt.spawn(async move {
+            loop {
+                let event = tokio::select! {
+                    _ = tx.closed() => break,
+                    event = source.recv() => event,
+                };
+                let update = match event {
+                    Ok(ServiceEvent::Snapshot(s)) => {
+                        BackendEvent::Snapshot(Arc::new(snapshot(&live, &s)))
+                    }
+                    Ok(ServiceEvent::Log(lines)) => {
+                        BackendEvent::Log(lines.into_iter().map(log_line).collect())
+                    }
+                    Ok(ServiceEvent::RssChanged) => BackendEvent::RssChanged,
+                    Ok(ServiceEvent::AfterDone { action, seconds }) => BackendEvent::AfterDone {
+                        action: action.into(),
+                        seconds,
+                    },
+                    Ok(ServiceEvent::AfterDoneCancelled) => BackendEvent::AfterDoneCancelled,
+                    Ok(ServiceEvent::OpenItems(items)) => BackendEvent::Opened(items),
+                    Ok(ServiceEvent::AppSettingsChanged) => {
+                        let _ = window.try_send(WindowAction::SettingsChanged);
+                        continue;
+                    }
+                    Ok(ServiceEvent::ExitRequested) => {
+                        let _ = window.try_send(WindowAction::Quit);
+                        break;
+                    }
+                    Err(RecvError::Lagged(n)) => {
+                        tracing::warn!("The window missed {n} service events");
+                        continue;
+                    }
+                    Err(RecvError::Closed) => break,
+                };
+                if tx.try_send(update).is_err() {
+                    break;
+                }
+            }
+        });
+        Arc::new(Self { services, rt, events })
+    }
+
+    fn call<T, F>(&self, f: impl FnOnce(Services) -> F + Send + 'static) -> Call<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = anyhow::Result<T>> + Send + 'static,
+    {
+        let services = self.services.clone();
+        let task = self.rt.spawn(async move { f(services).await });
+        Box::pin(async move { task.await? })
+    }
+}
+
+impl Backend for LiveBackend {
+    fn is_demo(&self) -> bool {
+        false
+    }
+
+    fn events(&self) -> async_channel::Receiver<BackendEvent> {
+        self.events.clone()
+    }
+
+    fn snapshot(&self) -> Call<Snapshot> {
+        self.call(async move |s| Ok(snapshot(&s, &s.snapshot())))
+    }
+
+    fn history(&self) -> Call<History> {
+        self.call(async move |s| Ok(s.history().into()))
+    }
+
+    fn window(&self, from_unix: u64, to_unix: u64) -> Call<Vec<WindowShare>> {
+        self.call(async move |s| Ok(s.window_shares(from_unix, to_unix).into_iter().map(Into::into).collect()))
+    }
+
+    fn engine_events(&self) -> Call<Vec<EngineEvent>> {
+        self.call(async move |s| Ok(s.events().into_iter().map(Into::into).collect()))
+    }
+
+    fn daily(&self) -> Call<Vec<DayTotal>> {
+        self.call(async move |s| Ok(s.daily().into_iter().map(|(date, d)| DayTotal {
+            date,
+            up: d.up,
+            down: d.down,
+        }).collect()))
+    }
+
+    fn files(&self, hash: &str) -> Call<Vec<FileRow>> {
+        let hash = hash.to_owned();
+        self.call(async move |s| Ok(s.files(&hash)?.into_iter().map(Into::into).collect()))
+    }
+
+    fn haves(&self, hash: &str) -> Call<Haves> {
+        let hash = hash.to_owned();
+        self.call(async move |s| {
+            let (bits, pieces) = s.haves(&hash)?;
+            Ok(Haves { bits, pieces })
+        })
+    }
+
+    fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview> {
+        self.call(async move |s| s.preview(source.into(), air_folder.map(PathBuf::from), kind.into()).await.map(Into::into))
+    }
+
+    fn add(&self, req: AddRequest) -> Call<String> {
+        self.call(async move |s| s.add(core::AddRequest {
+            source: req.source.into(),
+            kind: req.kind.into(),
+            folder: req.folder.into(),
+            only_files: req.only_files.map(indices),
+            start_paused: req.start_paused,
+            ratio_limit: req.ratio_limit,
+        }).await)
+    }
+
+    fn set_paused(&self, hash: &str, paused: bool) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_paused(&hash, paused).await)
+    }
+
+    fn recheck(&self, hash: &str) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.recheck(&hash).await)
+    }
+
+    fn remove(&self, hash: &str, delete_files: bool) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.remove(&hash, delete_files).await)
+    }
+
+    fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_files(&hash, indices(files)).await)
+    }
+
+    fn move_in_queue(&self, hash: &str, pos: u32) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.move_in_queue(&hash, pos as usize).await)
+    }
+
+    fn set_ratio(&self, hash: &str, ratio: Option<f32>) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_ratio(&hash, ratio).await)
+    }
+
+    fn set_speed_mode(&self, mode: SpeedMode) -> Call<()> {
+        self.call(async move |s| s.set_speed_mode(mode.into()).await)
+    }
+
+    fn set_max_active(&self, n: u32) -> Call<()> {
+        self.call(async move |s| s.set_max_active(n).await)
+    }
+
+    fn set_default_ratio(&self, ratio: Option<f32>) -> Call<()> {
+        self.call(async move |s| s.set_default_ratio(ratio).await)
+    }
+
+    fn peers(&self, hash: &str) -> Call<Vec<PeerDetail>> {
+        let hash = hash.to_owned();
+        self.call(async move |s| Ok(s.peers(&hash)?.into_iter().map(Into::into).collect()))
+    }
+
+    fn session_stats(&self) -> Call<SessionStats> {
+        self.call(async move |s| Ok(s.session_stats().into()))
+    }
+
+    fn set_limits(&self, upload_kib: Option<u32>, download_kib: Option<u32>) -> Call<()> {
+        self.call(async move |s| s.set_limits(upload_kib, download_kib).await)
+    }
+
+    fn set_network(&self, kind: Kind, net: NetworkSettings) -> Call<()> {
+        self.call(async move |s| s.set_network(kind.into(), net.dht, net.utp, net.lsd, net.upnp).await)
+    }
+
+    fn add_peers(&self, hash: &str, peers: Vec<String>) -> Call<u32> {
+        let hash = hash.to_owned();
+        self.call(async move |s| Ok(s.add_peers(&hash, peers).await?.try_into()?))
+    }
+
+    fn save_torrent(&self, hash: &str, to: String) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| {
+            let export = s.save_torrent(&hash)?;
+            tokio::task::spawn_blocking(move || export.write_to(&to.into())).await?
+        })
+    }
+
+    fn save_cached_torrent(&self, info_hash: &str, to: String) -> Call<()> {
+        let hash = info_hash.to_owned();
+        self.call(async move |s| {
+            let export = s.save_cached_torrent(&hash)?;
+            tokio::task::spawn_blocking(move || export.write_to(&to.into())).await?
+        })
+    }
+
+    fn create_torrent(&self, req: CreateRequest) -> Call<Created> {
+        self.call(async move |s| {
+            let piece_length = req.piece_length.map(u32::try_from).transpose()?;
+            s.create_torrent(core::CreateRequest {
+                path: req.path.into(),
+                name: req.name,
+                trackers: req.trackers,
+                private: req.private,
+                piece_length,
+                comment: req.comment,
+                output: req.output.into(),
+                seed: req.seed,
+            }).await.map(Into::into)
+        })
+    }
+
+    fn create_progress(&self) -> Call<Option<(u64, u64)>> {
+        self.call(async move |s| Ok(s.create_progress()))
+    }
+
+    fn stream_url(&self, hash: &str, file_index: u32) -> Call<String> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.stream_url(&hash, file_index as usize))
+    }
+
+    fn open_in_player(&self, hash: &str, file_index: Option<u32>) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.open_in_player(&hash, file_index.map(|i| i as usize)).await)
+    }
+
+    fn logs(&self) -> Call<Vec<LogLine>> {
+        self.call(async move |s| Ok(s.logs().into_iter().map(log_line).collect()))
+    }
+
+    fn app_settings(&self) -> Call<AppSettings> {
+        self.call(async move |s| Ok(s.app_settings().into()))
+    }
+
+    fn set_app_settings(&self, s: AppSettings) -> Call<()> {
+        self.call(async move |services| services.set_app_settings(s.into()).await)
+    }
+
+    fn free_space(&self, path: &str) -> Call<Option<u64>> {
+        let path = PathBuf::from(path);
+        self.call(async move |s| Ok(s.free_space(path).await))
+    }
+
+    fn reveal(&self, path: &str) -> Call<()> {
+        let path = PathBuf::from(path);
+        self.call(async move |s| s.reveal(path).await)
+    }
+
+    fn cancel_after_done(&self) -> Call<()> {
+        self.call(async move |s| {
+            s.cancel_after_done();
+            Ok(())
+        })
+    }
+
+    fn set_torrent_limits(&self, hash: &str, up_kib: Option<u32>, down_kib: Option<u32>, peer_limit: Option<u32>) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_torrent_limits(&hash, up_kib, down_kib, peer_limit).await)
+    }
+
+    fn set_file_priority(&self, hash: &str, files: Vec<u32>, priority: Priority) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_file_priority(&hash, indices(files), priority.into()).await)
+    }
+
+    fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>> {
+        let hash = hash.to_owned();
+        self.call(async move |s| Ok(s.trackers(&hash)?.into_iter().map(Into::into).collect()))
+    }
+
+    fn add_trackers(&self, hash: &str, urls: Vec<String>) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.add_trackers(&hash, urls).await)
+    }
+
+    fn remove_tracker(&self, hash: &str, index: u32) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.remove_tracker(&hash, index as usize).await)
+    }
+
+    fn reannounce(&self, hash: &str) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.reannounce(&hash))
+    }
+
+    fn move_storage(&self, hash: &str, folder: String) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.move_storage(&hash, folder.into()).await)
+    }
+
+    fn set_seed_limits(&self, hash: &str, ratio: Option<f32>, seed_time_mins: Option<u32>) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_seed_limits(&hash, ratio, seed_time_mins).await)
+    }
+
+    fn set_forced(&self, hash: &str, forced: bool) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_forced(&hash, forced).await)
+    }
+
+    fn set_torrent_meta(&self, hash: &str, name: Option<String>, category: Option<String>, tags: Vec<String>) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_torrent_meta(&hash, name, category, tags).await)
+    }
+
+    fn torrent_info(&self, hash: &str) -> Call<TorrentInfo> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.torrent_info(&hash).map(Into::into))
+    }
+
+    fn magnet_link(&self, hash: &str) -> Call<String> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.magnet_link(&hash))
+    }
+
+    fn set_engine_options(&self, o: EngineOptions) -> Call<()> {
+        fn text(s: Option<String>) -> Option<String> {
+            s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+        }
+        self.call(async move |s| s.set_engine_options(core::EngineOptions {
+            peer_limit_global: o.peer_limit_global,
+            peer_limit_default: o.peer_limit_default,
+            max_active_seeds: o.max_active_seeds,
+            default_seed_time_mins: o.default_seed_time_mins,
+            move_completed_to: text(o.move_completed_to).map(PathBuf::from),
+            blocklist: text(o.blocklist),
+            intake_proxy: text(o.intake_proxy),
+        }).await)
+    }
+
+    fn set_categories(&self, categories: Vec<Category>) -> Call<()> {
+        self.call(async move |s| s.set_categories(categories.into_iter().map(|c| {
+            service::wire::CategoryDto { name: c.name, folder: c.folder }.into()
+        }).collect()).await)
+    }
+
+    fn ban_peer(&self, addr: &str) -> Call<()> {
+        let addr = addr.to_owned();
+        self.call(async move |s| s.ban_peer(&addr).await)
+    }
+
+    fn set_encryption(&self, kind: Kind, mode: Encryption) -> Call<()> {
+        self.call(async move |s| s.set_encryption(kind.into(), mode.into()).await)
+    }
+
+    fn set_super_seeding(&self, hash: &str, on: bool) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_super_seeding(&hash, on).await)
+    }
+
+    fn set_ports(&self, air: Option<u16>, intake: Option<u16>) -> Call<()> {
+        self.call(async move |s| s.set_ports(air.map(i64::from), intake.map(i64::from)).await)
+    }
+
+    fn adapters(&self) -> Call<Vec<AdapterInfo>> {
+        self.call(async move |s| Ok(s.adapters()?.into_iter().map(Into::into).collect()))
+    }
+
+    fn set_intake_adapter(&self, name: Option<String>) -> Call<()> {
+        self.call(async move |s| s.set_intake_adapter(name).await)
+    }
+
+    fn unban_peer(&self, ip: &str) -> Call<()> {
+        let ip = ip.to_owned();
+        self.call(async move |s| s.unban_peer(&ip).await)
+    }
+
+    fn rss_feeds(&self) -> Call<Vec<RssFeed>> {
+        self.call(async move |s| Ok(s.rss_feeds().into_iter().map(Into::into).collect()))
+    }
+
+    fn rss_add_feed(&self, url: String, name: Option<String>) -> Call<String> {
+        self.call(async move |s| s.rss_add_feed(&url, name))
+    }
+
+    fn rss_remove_feed(&self, id: &str) -> Call<()> {
+        let id = id.to_owned();
+        self.call(async move |s| s.rss_remove_feed(&id))
+    }
+
+    fn rss_set_feed(&self, id: &str, name: String, enabled: bool) -> Call<()> {
+        let id = id.to_owned();
+        self.call(async move |s| s.rss_set_feed(&id, Some(name), enabled))
+    }
+
+    fn rss_refresh(&self, id: Option<String>) -> Call<()> {
+        self.call(async move |s| s.rss_refresh(id).await)
+    }
+
+    fn rss_items(&self, feed_id: Option<String>) -> Call<Vec<RssItem>> {
+        self.call(async move |s| Ok(s.rss_items(feed_id.as_deref()).into_iter().map(Into::into).collect()))
+    }
+
+    fn rss_rules(&self) -> Call<Vec<RssRule>> {
+        self.call(async move |s| Ok(s.rss_rules().into_iter().map(Into::into).collect()))
+    }
+
+    fn rss_set_rules(&self, rules: Vec<RssRule>) -> Call<Vec<RssRule>> {
+        self.call(async move |s| Ok(s.rss_set_rules(rules.into_iter().map(Into::into).collect())?.into_iter().map(Into::into).collect()))
+    }
+
+    fn rss_test_rule(&self, rule: RssRule) -> Call<Vec<String>> {
+        self.call(async move |s| s.rss_test_rule(&rule.into()))
+    }
+
+    fn indexers(&self) -> Call<Vec<Indexer>> {
+        self.call(async move |s| Ok(s.indexers().into_iter().map(Into::into).collect()))
+    }
+
+    fn set_indexers(&self, indexers: Vec<Indexer>) -> Call<()> {
+        self.call(async move |s| s.set_indexers(indexers.into_iter().map(Into::into).collect()))
+    }
+
+    fn search(&self, query: String, category: Option<String>) -> Call<SearchResponse> {
+        self.call(async move |s| s.search(&query, category.as_deref()).await.map(Into::into))
+    }
+
+    fn associations(&self) -> Call<Associations> {
+        self.call(async move |s| s.associations().map(Into::into))
+    }
+
+    fn set_associations(&self, a: Associations) -> Call<()> {
+        self.call(async move |s| s.set_associations(a.torrent, a.magnet).map(|_| ()))
+    }
+
+    fn pause_all(&self) -> Call<()> {
+        self.call(async move |s| {
+            s.pause_all().await;
+            Ok(())
+        })
+    }
+
+    fn resume_all(&self) -> Call<()> {
+        self.call(async move |s| {
+            s.resume_all().await;
+            Ok(())
+        })
+    }
+}
+
+fn indices(files: Vec<u32>) -> Vec<usize> {
+    files.into_iter().map(|i| i as usize).collect()
+}
+
+fn log_line(line: service::LogLine) -> LogLine {
+    LogLine {
+        at_ms: line.at_ms,
+        level: match line.level {
+            "ERROR" => LogLevel::Error,
+            "WARN" => LogLevel::Warn,
+            "DEBUG" => LogLevel::Debug,
+            "TRACE" => LogLevel::Trace,
+            _ => LogLevel::Info,
+        },
+        target: line.target,
+        text: line.text,
+    }
+}
+
+fn snapshot(services: &Services, s: &core::Snapshot) -> Snapshot {
+    convert_snapshot(s, services.quiet_upload_bps(), services.network(), |row| {
+        services.content_hint(row)
+    })
+}
+
+fn convert_snapshot(
+    s: &core::Snapshot,
+    quiet_upload_bps: u64,
+    (dht, utp): (bool, bool),
+    content: impl Fn(&core::TorrentRow) -> &'static str,
+) -> Snapshot {
+    let link = match &s.link {
+        core::Link::Starting { reason } => Link::Starting { reason: reason.clone() },
+        core::Link::Waiting { reason } => Link::Waiting { reason: reason.clone() },
+        core::Link::Up { adapter, listen } => Link::Up {
+            adapter: adapter.name.clone(),
+            address: adapter.addresses(),
+            listen_port: listen.map(|addr| addr.port()),
+        },
+    };
+    let intake_link = match &s.intake_link {
+        core::IntakeLink::Starting { reason } => IntakeLink::Starting { reason: reason.clone() },
+        core::IntakeLink::Error { reason } => IntakeLink::Error { reason: reason.clone() },
+        core::IntakeLink::Up { listen_port } => IntakeLink::Up { listen_port: *listen_port },
+    };
+    let settings = &s.settings;
+    Snapshot {
+        link,
+        intake_link,
+        air_reach: AirReach {
+            incoming: s.air_reach.incoming,
+            private_address: s.air_reach.private_address,
+            up_since_unix: s.air_reach.up_since_unix,
+        },
+        torrents: s.torrents.iter().map(|t| torrent(t, content(t))).collect(),
+        up_bps: s.total_up_speed_bps,
+        down_bps: s.total_down_speed_bps,
+        notice: s.notice.clone(),
+        settings: EngineSettings {
+            quiet_upload_bps,
+            dht,
+            utp,
+            max_active_downloads: settings.max_active_downloads,
+            default_ratio_limit: settings.default_ratio_limit,
+            upload_limit_kib: settings.upload_limit_kib,
+            download_limit_kib: settings.download_limit_kib,
+            intake_dht: settings.intake_dht,
+            intake_utp: settings.intake_utp,
+            intake_lsd: settings.intake_lsd,
+            intake_upnp: settings.intake_upnp,
+            peer_limit_global: settings.peer_limit_global,
+            peer_limit_default: settings.peer_limit_default,
+            max_active_seeds: settings.max_active_seeds,
+            default_seed_time_mins: settings.default_seed_time_mins,
+            air_port: settings.air_port,
+            intake_port: settings.intake_port,
+            speed_mode: settings.speed_mode.into(),
+            move_completed_to: settings.move_completed_to.as_ref().map(|p| p.display().to_string()),
+            categories: settings.categories.iter().map(|c| {
+                let wire = service::wire::CategoryDto::from(c);
+                Category { name: wire.name, folder: wire.folder }
+            }).collect(),
+            blocklist: settings.blocklist.clone(),
+            blocklist_count: s.blocklist_count as u64,
+            banned: settings.banned.clone(),
+            intake_proxy: settings.intake_proxy.clone(),
+            air_encryption: settings.air_encryption.into(),
+            intake_encryption: settings.intake_encryption.into(),
+            intake_adapter: settings.intake_adapter.clone(),
+        },
+        sample: s.sample.map(|p| Sample { at_unix: p.at_unix, up: p.up, down: p.down, disk: p.disk }),
+        events_rev: s.events_rev,
+    }
+}
+
+fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
+    use core::SeedState;
+    let (state, check_fraction) = match t.state {
+        SeedState::WaitingAdapter => (StateName::WaitingAdapter, None),
+        SeedState::WaitingNetwork => (StateName::WaitingNetwork, None),
+        SeedState::Checking { fraction } => (StateName::Checking, Some(fraction)),
+        SeedState::Seeding => (StateName::Seeding, None),
+        SeedState::Downloading => (StateName::Downloading, None),
+        SeedState::Queued => (StateName::Queued, None),
+        SeedState::Paused => (StateName::Paused, None),
+        SeedState::Done => (StateName::Done, None),
+        SeedState::Error => (StateName::Error, None),
+    };
+    Torrent {
+        info_hash: t.info_hash.clone(),
+        name: t.name.clone(),
+        error: t.error.clone(),
+        category: t.category.clone(),
+        tags: t.tags.clone(),
+        display_name: t.display_name.clone(),
+        original_name: t.original_name.clone(),
+        total_bytes: t.total_bytes,
+        selected_bytes: t.selected_bytes,
+        progress_bytes: t.progress_bytes,
+        uploaded_bytes: t.uploaded_bytes,
+        downloaded_bytes: t.downloaded_bytes,
+        eta_secs: t.eta_secs,
+        seeders: t.seeders,
+        leechers: t.leechers,
+        peers_connected: t.peers_connected,
+        added_unix: t.added_unix,
+        finished: t.finished,
+        finished_unix: t.finished_unix,
+        queue_pos: t.queue_pos,
+        ratio_limit: t.ratio_limit,
+        first_copy_unix: t.first_copy_unix,
+        up_limit_kib: t.up_limit_kib,
+        down_limit_kib: t.down_limit_kib,
+        peer_limit: t.peer_limit,
+        seed_time_limit_mins: t.seed_time_limit_mins,
+        seeding_secs: t.seeding_secs,
+        forced: t.forced,
+        super_seeding: t.super_seeding,
+        web_seeds: t.web_seeds,
+        kind: t.kind.into(),
+        state,
+        check_fraction,
+        up_bps: t.up_speed_bps,
+        down_bps: t.down_speed_bps,
+        folder: t.folder.display().to_string(),
+        peers: t.peers.iter().map(|p| Peer { progress: p.progress, up_bps: p.up_bps }).collect(),
+        trackers: t.trackers.iter().map(|x| Tracker {
+            host: x.host.clone(),
+            seeders: x.seeders,
+            leechers: x.leechers,
+            last_ok_secs: x.last_ok_secs,
+            next_announce_secs: x.next_announce_secs,
+            error: x.error.clone(),
+            contacted: x.contacted,
+        }).collect(),
+        pause_reason: t.pause_reason.map(Into::into),
+        content: match content {
+            "video" => ContentHint::Video,
+            "audio" => ContentHint::Audio,
+            "image" => ContentHint::Image,
+            "archive" => ContentHint::Archive,
+            "disk" => ContentHint::Disk,
+            "book" => ContentHint::Book,
+            "app" => ContentHint::App,
+            _ => ContentHint::Other,
+        },
+    }
+}
+
+impl From<core::Kind> for Kind {
+    fn from(value: core::Kind) -> Self {
+        match value {
+            core::Kind::Air => Self::Air,
+            core::Kind::Intake => Self::Intake,
+        }
+    }
+}
+
+impl From<Kind> for core::Kind {
+    fn from(value: Kind) -> Self {
+        match value {
+            Kind::Air => Self::Air,
+            Kind::Intake => Self::Intake,
+        }
+    }
+}
+
+impl From<core::SpeedMode> for SpeedMode {
+    fn from(value: core::SpeedMode) -> Self {
+        match value {
+            core::SpeedMode::Full => Self::Full,
+            core::SpeedMode::Quiet => Self::Quiet,
+        }
+    }
+}
+
+impl From<SpeedMode> for core::SpeedMode {
+    fn from(value: SpeedMode) -> Self {
+        match value {
+            SpeedMode::Full => Self::Full,
+            SpeedMode::Quiet => Self::Quiet,
+        }
+    }
+}
+
+impl From<core::EncryptionMode> for Encryption {
+    fn from(value: core::EncryptionMode) -> Self {
+        match value {
+            core::EncryptionMode::Prefer => Self::Prefer,
+            core::EncryptionMode::Require => Self::Require,
+            core::EncryptionMode::Allow => Self::Allow,
+            core::EncryptionMode::Off => Self::Off,
+        }
+    }
+}
+
+impl From<Encryption> for core::EncryptionMode {
+    fn from(value: Encryption) -> Self {
+        match value {
+            Encryption::Prefer => Self::Prefer,
+            Encryption::Require => Self::Require,
+            Encryption::Allow => Self::Allow,
+            Encryption::Off => Self::Off,
+        }
+    }
+}
+
+impl From<core::PauseReason> for PauseReason {
+    fn from(value: core::PauseReason) -> Self {
+        match value {
+            core::PauseReason::Manual => Self::Manual,
+            core::PauseReason::Queue => Self::Queue,
+            core::PauseReason::Ratio => Self::Ratio,
+        }
+    }
+}
+
+impl From<core::FilePriority> for Priority {
+    fn from(value: core::FilePriority) -> Self {
+        match value {
+            core::FilePriority::Skip => Self::Skip,
+            core::FilePriority::Normal => Self::Normal,
+            core::FilePriority::High => Self::High,
+        }
+    }
+}
+
+impl From<Priority> for core::FilePriority {
+    fn from(value: Priority) -> Self {
+        match value {
+            Priority::Skip => Self::Skip,
+            Priority::Normal => Self::Normal,
+            Priority::High => Self::High,
+        }
+    }
+}
+
+impl From<service::AfterDone> for AfterDone {
+    fn from(value: service::AfterDone) -> Self {
+        match value {
+            service::AfterDone::Nothing => Self::Nothing,
+            service::AfterDone::Sleep => Self::Sleep,
+            service::AfterDone::Shutdown => Self::Shutdown,
+        }
+    }
+}
+
+impl From<AfterDone> for service::AfterDone {
+    fn from(value: AfterDone) -> Self {
+        match value {
+            AfterDone::Nothing => Self::Nothing,
+            AfterDone::Sleep => Self::Sleep,
+            AfterDone::Shutdown => Self::Shutdown,
+        }
+    }
+}
+
+impl From<core::EventKind> for EventKind {
+    fn from(value: core::EventKind) -> Self {
+        match value {
+            core::EventKind::AdapterLost => Self::AdapterLost,
+            core::EventKind::AdapterBack => Self::AdapterBack,
+            core::EventKind::PortFallback => Self::PortFallback,
+            core::EventKind::SessionError => Self::SessionError,
+            core::EventKind::TrackerError => Self::TrackerError,
+            core::EventKind::CheckDone => Self::CheckDone,
+            core::EventKind::DownloadDone => Self::DownloadDone,
+            core::EventKind::FirstCopy => Self::FirstCopy,
+            core::EventKind::RatioReached => Self::RatioReached,
+            core::EventKind::Added => Self::Added,
+            core::EventKind::Removed => Self::Removed,
+            core::EventKind::TorrentError => Self::TorrentError,
+        }
+    }
+}
+
+impl From<Source> for core::Source {
+    fn from(s: Source) -> Self {
+        match s {
+            Source::File(p) => Self::File(p.into()),
+            Source::Magnet(m) => Self::Magnet(m),
+            Source::Url(u) => Self::Url(u),
+        }
+    }
+}
+
+impl From<core::History> for History {
+    fn from(v: core::History) -> Self {
+        Self {
+            end_unix: v.end_unix,
+            up: v.up,
+            down: v.down,
+            disk: v.disk,
+        }
+    }
+}
+
+impl From<core::WindowShare> for WindowShare {
+    fn from(v: core::WindowShare) -> Self {
+        Self {
+            info_hash: v.info_hash,
+            name: v.name,
+            up: v.up,
+            down: v.down,
+            peers_max: v.peers_max,
+        }
+    }
+}
+
+impl From<core::Event> for EngineEvent {
+    fn from(v: core::Event) -> Self {
+        Self {
+            at_unix: v.at_unix,
+            info_hash: v.info_hash,
+            name: v.name,
+            text: v.text,
+            kind: v.kind.into(),
+            scope: v.scope.map(Into::into),
+        }
+    }
+}
+
+impl From<core::FileRow> for FileRow {
+    fn from(v: core::FileRow) -> Self {
+        Self {
+            path: v.path,
+            length: v.length,
+            have_bytes: v.have_bytes,
+            included: v.included,
+            index: v.index as u32,
+            priority: v.priority.into(),
+        }
+    }
+}
+
+impl From<core::Preview> for Preview {
+    fn from(v: core::Preview) -> Self {
+        Self {
+            info_hash: v.info_hash,
+            name: v.name,
+            total_bytes: v.total_bytes,
+            private: v.private,
+            tracker_hosts: v.tracker_hosts,
+            files: v.files.into_iter().map(|f| PreviewFile {
+                index: f.index as u32,
+                path: f.path,
+                length: f.length,
+            }).collect(),
+            already: v.already.map(Into::into),
+            air: v.air.map(|a| AirCheck {
+                folder: a.folder.display().to_string(),
+                files_total: a.files_total as u32,
+                files_found: a.files_found as u32,
+                missing: a.missing,
+                wrong_size: a.wrong_size,
+            }),
+        }
+    }
+}
+
+impl From<core::PeerDetail> for PeerDetail {
+    fn from(v: core::PeerDetail) -> Self {
+        Self {
+            addr: v.addr,
+            client: v.client,
+            conn_kind: v.conn_kind,
+            encrypted: v.encrypted,
+            state: v.state,
+            progress: v.progress,
+            downloaded_bytes: v.downloaded_bytes,
+            uploaded_bytes: v.uploaded_bytes,
+            down_bps: v.down_bps,
+            up_bps: v.up_bps,
+        }
+    }
+}
+
+impl From<core::SessionStats> for SessionStats {
+    fn from(v: core::SessionStats) -> Self {
+        Self {
+            uptime_secs: v.uptime_secs,
+            downloaded_bytes: v.downloaded_bytes,
+            uploaded_bytes: v.uploaded_bytes,
+            peers_live: v.peers_live,
+            peers_connecting: v.peers_connecting,
+            peers_queued: v.peers_queued,
+            peers_seen: v.peers_seen,
+            peers_dead: v.peers_dead,
+            peers_not_needed: v.peers_not_needed,
+            blocked_incoming: v.blocked_incoming,
+            blocked_outgoing: v.blocked_outgoing,
+            tcp: v.tcp.into(),
+            utp: v.utp.into(),
+            dht: v.dht.map(|d| DhtStats { nodes: d.nodes, outstanding_requests: d.outstanding_requests }),
+        }
+    }
+}
+
+impl From<core::ConnStat> for ConnStat {
+    fn from(v: core::ConnStat) -> Self {
+        Self {
+            attempts: v.attempts,
+            successes: v.successes,
+            errors: v.errors,
+        }
+    }
+}
+
+impl From<core::TrackerListRow> for TrackerRow {
+    fn from(v: core::TrackerListRow) -> Self {
+        Self {
+            url: v.url,
+            tier: v.tier,
+            index: v.index as u32,
+        }
+    }
+}
+
+impl From<core::TorrentInfo> for TorrentInfo {
+    fn from(v: core::TorrentInfo) -> Self {
+        Self {
+            comment: v.comment,
+            created_by: v.created_by,
+            creation_unix: v.creation_unix,
+            pieces: v.pieces,
+            private: v.private,
+            piece_length: v.piece_length.into(),
+        }
+    }
+}
+
+impl From<core::Created> for Created {
+    fn from(v: core::Created) -> Self {
+        Self {
+            info_hash: v.info_hash,
+            name: v.name,
+            total_bytes: v.total_bytes,
+            pieces: v.pieces,
+            piece_length: v.piece_length.into(),
+            file: v.file.display().to_string(),
+        }
+    }
+}
+
+impl From<core::AdapterRow> for AdapterInfo {
+    fn from(v: core::AdapterRow) -> Self {
+        Self {
+            name: v.name,
+            description: v.description,
+            up: v.up,
+            default_route: v.default_route,
+            vpn: v.vpn,
+            ipv4: v.ipv4.map(|addr| addr.to_string()),
+        }
+    }
+}
+
+impl From<service::RssFeed> for RssFeed {
+    fn from(v: service::RssFeed) -> Self {
+        Self {
+            id: v.id,
+            url: v.url,
+            name: v.name,
+            enabled: v.enabled,
+            last_unix: v.last_unix,
+            error: v.error,
+            items: v.items as u32,
+        }
+    }
+}
+
+impl From<service::RssItem> for RssItem {
+    fn from(v: service::RssItem) -> Self {
+        Self {
+            id: v.id,
+            feed_id: v.feed_id,
+            title: v.title,
+            link: v.link,
+            size: v.size,
+            pub_unix: v.pub_unix,
+            downloaded: v.downloaded,
+        }
+    }
+}
+
+impl From<service::Rule> for RssRule {
+    fn from(v: service::Rule) -> Self {
+        Self {
+            id: v.id,
+            name: v.name,
+            enabled: v.enabled,
+            feeds: v.feeds,
+            must_contain: v.must_contain,
+            must_not_contain: v.must_not_contain,
+            category: v.category,
+            folder: v.folder,
+            paused: v.paused,
+        }
+    }
+}
+
+impl From<RssRule> for service::Rule {
+    fn from(v: RssRule) -> Self {
+        Self {
+            id: v.id,
+            name: v.name,
+            enabled: v.enabled,
+            feeds: v.feeds,
+            must_contain: v.must_contain,
+            must_not_contain: v.must_not_contain,
+            category: v.category,
+            folder: v.folder,
+            paused: v.paused,
+        }
+    }
+}
+
+impl From<service::Indexer> for Indexer {
+    fn from(v: service::Indexer) -> Self {
+        Self {
+            name: v.name,
+            url: v.url,
+            api_key: v.api_key,
+            enabled: v.enabled,
+        }
+    }
+}
+
+impl From<Indexer> for service::Indexer {
+    fn from(v: Indexer) -> Self {
+        Self {
+            name: v.name,
+            url: v.url,
+            api_key: v.api_key,
+            enabled: v.enabled,
+        }
+    }
+}
+
+impl From<service::Hit> for SearchResult {
+    fn from(v: service::Hit) -> Self {
+        Self {
+            title: v.title,
+            size: v.size,
+            seeders: v.seeders,
+            leechers: v.leechers,
+            link: v.link,
+            indexer: v.indexer,
+            pub_unix: v.pub_unix,
+            info_url: v.info_url,
+        }
+    }
+}
+
+impl From<service::Found> for SearchResponse {
+    fn from(v: service::Found) -> Self {
+        Self {
+            results: v.results.into_iter().map(Into::into).collect(),
+            errors: v.errors.into_iter().map(|e| IndexerError { indexer: e.indexer, error: e.error }).collect(),
+        }
+    }
+}
+
+impl From<service::Assoc> for Associations {
+    fn from(v: service::Assoc) -> Self {
+        Self {
+            torrent: v.torrent,
+            magnet: v.magnet,
+        }
+    }
+}
+
+impl From<service::Schedule> for Schedule {
+    fn from(v: service::Schedule) -> Self {
+        Self {
+            enabled: v.enabled,
+            from: v.from,
+            to: v.to,
+            days: v.days,
+            up_kib: v.up_kib,
+            down_kib: v.down_kib,
+        }
+    }
+}
+
+impl From<Schedule> for service::Schedule {
+    fn from(v: Schedule) -> Self {
+        Self {
+            enabled: v.enabled,
+            from: v.from,
+            to: v.to,
+            days: v.days,
+            up_kib: v.up_kib,
+            down_kib: v.down_kib,
+        }
+    }
+}
+
+impl From<service::AppSettings> for AppSettings {
+    fn from(v: service::AppSettings) -> Self {
+        Self {
+            download_dir: v.download_dir,
+            interface: v.interface,
+            config_path: v.config_path,
+            data_dir: v.data_dir,
+            watch_enabled: v.watch_enabled,
+            watch_dir: v.watch_dir,
+            api_enabled: v.api_enabled,
+            api_port: v.api_port,
+            log_level: v.log_level,
+            tray: v.tray,
+            start_minimized: v.start_minimized,
+            start_with_windows: v.start_with_windows,
+            notify_done: v.notify_done,
+            run_on_done: v.run_on_done,
+            watch_dirs: v.watch_dirs,
+            rss_refresh_mins: v.rss_refresh_mins,
+            notify_adapter: v.notify_adapter,
+            theme: ThemePref::parse(&v.theme).unwrap_or_default(),
+            after_done: v.after_done.into(),
+            schedule: v.schedule.into(),
+        }
+    }
+}
+
+impl From<AppSettings> for service::AppSettings {
+    fn from(v: AppSettings) -> Self {
+        Self {
+            download_dir: v.download_dir,
+            interface: v.interface,
+            config_path: v.config_path,
+            data_dir: v.data_dir,
+            watch_enabled: v.watch_enabled,
+            watch_dir: v.watch_dir,
+            api_enabled: v.api_enabled,
+            api_port: v.api_port,
+            log_level: v.log_level,
+            tray: v.tray,
+            start_minimized: v.start_minimized,
+            start_with_windows: v.start_with_windows,
+            notify_done: v.notify_done,
+            run_on_done: v.run_on_done,
+            watch_dirs: v.watch_dirs,
+            rss_refresh_mins: v.rss_refresh_mins,
+            notify_adapter: v.notify_adapter,
+            theme: v.theme.as_str().to_owned(),
+            after_done: v.after_done.into(),
+            schedule: v.schedule.into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn converts_a_core_snapshot() {
+        let mut source = core::Snapshot::empty("Adapter not ready");
+        source.link = core::Link::Up {
+            adapter: core::AdapterInfo {
+                name: "Loopback".into(),
+                index: 1,
+                ipv4: Some(std::net::Ipv4Addr::LOCALHOST),
+                ipv6: None,
+            },
+            listen: Some("127.0.0.1:51413".parse().unwrap()),
+        };
+        source.settings.speed_mode = core::SpeedMode::Quiet;
+        source.settings.intake_encryption = core::EncryptionMode::Require;
+        source.blocklist_count = 7;
+        source.torrents.push(core::TorrentRow {
+            name: "Shown name".into(),
+            kind: core::Kind::Intake,
+            state: core::SeedState::Checking { fraction: 0.25 },
+            pause_reason: Some(core::PauseReason::Queue),
+            up_speed_bps: 1024,
+            ..Default::default()
+        });
+
+        let converted = convert_snapshot(&source, 2048, (true, false), |_| "video");
+        assert_eq!(converted.link, Link::Up {
+            adapter: "Loopback".into(),
+            address: "127.0.0.1".into(),
+            listen_port: Some(51413),
+        });
+        assert!(converted.settings.dht && !converted.settings.utp);
+        assert_eq!(converted.settings.quiet_upload_bps, 2048);
+        assert_eq!(converted.settings.speed_mode, SpeedMode::Quiet);
+        assert_eq!(converted.settings.intake_encryption, Encryption::Require);
+        assert_eq!(converted.settings.blocklist_count, 7);
+        let torrent = &converted.torrents[0];
+        assert_eq!(torrent.name, "Shown name");
+        assert_eq!(torrent.kind, Kind::Intake);
+        assert_eq!(torrent.state, StateName::Checking);
+        assert_eq!(torrent.check_fraction, Some(0.25));
+        assert_eq!(torrent.pause_reason, Some(PauseReason::Queue));
+        assert_eq!(torrent.up_bps, 1024);
+        assert_eq!(torrent.content, ContentHint::Video);
+    }
+}

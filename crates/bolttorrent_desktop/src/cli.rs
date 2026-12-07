@@ -16,7 +16,9 @@ pub struct Args {
     pub demo: bool,
     /// The window parked off screen: no focus, no taskbar button (automatic checks).
     pub offscreen: bool,
+    pub minimized: bool,
     pub config: Option<PathBuf>,
+    pub items: Vec<OsString>,
     /// What to show at start (`--mode`, `--open`, `--pick`, …).
     pub start: StartOptions,
     /// This run only; Settings saves the choice.
@@ -35,8 +37,10 @@ pub struct Args {
 
 pub const HELP: &str = "bolttorrent-gpui: BoltTorrent's window on GPUI (the port of the React window)
 
+  bolttorrent-gpui [file.torrent | magnet-link]...
   --demo                     open the window on made-up data (the engine is not touched)
   --offscreen                keep the window off screen, without focus or taskbar button
+  --minimized                start minimized, or in the tray when enabled
   --config <file>            use a custom config.toml (default: %APPDATA%\\bolttorrent\\config.toml)
   --shot <file.png>          photograph the window into a PNG and exit (use with --offscreen)
   --shot-delay-ms <n>        wait this long before the picture (default 1500)
@@ -78,6 +82,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
         match key.as_str() {
             "--demo" => out.demo = true,
             "--offscreen" => out.offscreen = true,
+            "--minimized" => out.minimized = true,
             "--help" | "-h" | "/?" => out.help = true,
             "--config" => out.config = Some(PathBuf::from(value("a file path")?)),
             "--shot" => out.shot = Some(PathBuf::from(value("a .png path")?)),
@@ -177,7 +182,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     .parse()
                     .map_err(|_| bad(&key, "a number"))?
             }
-            other => return Err(format!("Unknown option: {other}")),
+            "--" => {
+                out.items.extend(it);
+                break;
+            }
+            other if other.starts_with('-') => return Err(format!("Unknown option: {other}")),
+            _ => out.items.push(a),
         }
     }
     Ok(out)

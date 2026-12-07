@@ -8367,7 +8367,12 @@ dependencies = [
  "gpui-kit",
  "parking_lot",
  "png",
+ "bolttorrent-core",
+ "bolttorrent-services",
  "serde_json",
+ "tokio",
+ "tracing",
+ "tray-icon",
  "windows-sys 0.61.2",
 ]
 
