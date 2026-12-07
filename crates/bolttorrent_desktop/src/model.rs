@@ -233,6 +233,10 @@ pub struct StartOptions {
     pub bulk: usize,
     /// Toasts to show at start, for pictures: countdown | error | info | all.
     pub toast: Option<String>,
+    /// `rss=rules`: the RSS window opens on its rules; `rss=test` also tests the first rule.
+    pub rss: Option<String>,
+    /// `indexers=none`: the demo engine forgets its indexers (search's empty state).
+    pub indexers_none: bool,
 }
 
 /// News for views that is not state: they subscribe with `cx.subscribe(&model, ...)`.
@@ -255,6 +259,8 @@ pub struct AppModel {
     pub log_lines: Vec<LogLine>,
     /// Bumped when feeds or their items change: the RSS window reloads them.
     pub rss_rev: u64,
+    /// `--rss rules|test`: what the RSS window opens on, taken by it once.
+    pub rss_start: Option<String>,
 
     pub mode: Kind,
     pub selected: PerKind<Option<String>>,
@@ -314,6 +320,7 @@ impl AppModel {
             app: None,
             log_lines: Vec::new(),
             rss_rev: 0,
+            rss_start: None,
             mode: start.mode.unwrap_or_default(),
             selected: PerKind::default(),
             details: None,
@@ -988,7 +995,10 @@ impl AppModel {
             }
             Some("settings") => self.open_settings(true, o.section, cx),
             Some("logs") => self.logs_open = true,
-            Some("rss") => self.rss_open = true,
+            Some("rss") => {
+                self.rss_open = true;
+                self.rss_start = o.rss.clone();
+            }
             Some("search") => {
                 self.search_open = true;
                 self.search_query = o.q.clone().unwrap_or_default();
@@ -1015,6 +1025,19 @@ impl AppModel {
         }
         if let Some(t) = o.toast.as_deref() {
             self.demo_toasts(t, cx);
+        }
+        if o.indexers_none {
+            // The demo engine answers at once: the search window reads the empty list.
+            let call = self.backend.set_indexers(Vec::new());
+            self.act(
+                L(
+                    "Couldn't change the indexers",
+                    "Не удалось изменить индексаторы",
+                ),
+                call,
+                cx,
+            )
+            .detach();
         }
         cx.notify();
     }

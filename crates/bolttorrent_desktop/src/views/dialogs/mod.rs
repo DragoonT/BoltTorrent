@@ -162,8 +162,15 @@ pub fn dialog<V: 'static>(
                     this.child(
                         div()
                             .mt(px(2.))
-                            .max_w(px(520.))
-                            .truncate()
+                            // `.fx-dlg .dlg-sub` (RSS and search, 1060 px wide): the whole
+                            // width, wrapped; the others keep one line of 520 px.
+                            .map(|this| {
+                                if f.width >= 1000. {
+                                    this
+                                } else {
+                                    this.max_w(px(520.)).truncate()
+                                }
+                            })
                             .text_size(px(13.))
                             .line_height(px(18.))
                             .text_color(p.text_2)
