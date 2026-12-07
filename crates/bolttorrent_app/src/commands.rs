@@ -237,9 +237,15 @@ pub fn app_settings(state: St) -> AppSettings {
     state.settings.lock().clone()
 }
 
+/// Takes the settings as sent; keys the page leaves out keep their values.
 #[tauri::command]
-pub async fn set_app_settings(state: St<'_>, settings: AppSettings) -> Res<()> {
-    state.set_settings(settings).map_err(|e| format!("{e:#}"))?;
+pub async fn set_app_settings(
+    app: AppHandle,
+    state: St<'_>,
+    settings: serde_json::Value,
+) -> Res<()> {
+    crate::automation::apply_settings(&app, state.inner(), settings)
+        .map_err(|e| format!("{e:#}"))?;
     crate::sync_api(state.inner().clone())
         .await
         .map_err(|e| format!("{e:#}"))
@@ -316,8 +322,7 @@ pub fn ui_ready(app: AppHandle, window: WebviewWindow, state: St) {
             sys::show_offscreen(h.0);
         }
     } else {
-        let _ = window.show();
-        let _ = window.set_focus();
+        crate::tray::first_show(&window, &state);
     }
     let items = std::mem::take(&mut *state.pending.lock());
     if !items.is_empty() {

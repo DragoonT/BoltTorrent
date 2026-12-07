@@ -1,4 +1,4 @@
-//! "Watch folder": a .torrent that lands in the chosen folder goes to Intake on its
+//! "Watch folders": a .torrent that lands in one of the chosen folders goes to Intake on its
 //! own, like rqbit's --watch-folder. The file is renamed afterwards so it is taken only once.
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -10,17 +10,22 @@ use crate::state::AppState;
 pub async fn run(state: Arc<AppState>) {
     loop {
         tokio::time::sleep(Duration::from_secs(3)).await;
-        let (on, dir, folder) = {
+        let (on, dirs, folder) = {
             let s = state.settings.lock();
-            (s.watch_enabled, s.watch_dir.clone(), s.download_dir.clone())
+            (
+                s.watch_enabled,
+                s.watch_dirs.clone(),
+                s.download_dir.clone(),
+            )
         };
-        if !on || dir.is_empty() || !state.engine.snapshot().intake_link.is_up() {
+        if !on || dirs.is_empty() || !state.engine.snapshot().intake_link.is_up() {
             continue;
         }
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
+        let entries = dirs
+            .iter()
+            .filter_map(|dir| std::fs::read_dir(dir).ok())
+            .flat_map(|list| list.flatten());
+        for entry in entries {
             let path = entry.path();
             let is_torrent = path
                 .extension()

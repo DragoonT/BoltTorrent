@@ -16,7 +16,7 @@ use bolttorrent_core::{Engine, Kind, PauseReason, SeedState, Snapshot, TorrentRo
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
-use crate::{dto::ContentCache, sys};
+use crate::{dto::ContentCache, schedule::Schedule, sys};
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
@@ -46,10 +46,73 @@ pub struct AppSettings {
     pub api_port: u16,
     #[serde(default = "default_log_level")]
     pub log_level: String,
+    /// Keep BoltTorrent in the tray: the icon is shown and the close button hides the window.
+    #[serde(default)]
+    pub tray: bool,
+    #[serde(default)]
+    pub start_minimized: bool,
+    /// Read from the registry, written only when the user changes it.
+    #[serde(default)]
+    pub start_with_windows: bool,
+    #[serde(default)]
+    pub notify_done: bool,
+    /// Started when a download finishes; %N name, %F folder, %H info hash.
+    #[serde(default)]
+    pub run_on_done: Option<String>,
+    /// Watch folders; `watch_dir` above is the first of them, for older pages.
+    #[serde(default)]
+    pub watch_dirs: Vec<String>,
+    #[serde(default)]
+    pub schedule: Schedule,
+    #[serde(default = "default_rss_mins")]
+    pub rss_refresh_mins: u32,
 }
 
 fn default_api_port() -> u16 {
     3030
+}
+
+fn default_rss_mins() -> u32 {
+    crate::rss::DEFAULT_REFRESH_MINS
+}
+
+/// The page's settings laid over the current ones: keys the page does not send keep their
+/// values, so a page that predates a setting never wipes it.
+pub fn merge_settings(
+    cur: &AppSettings,
+    incoming: serde_json::Value,
+) -> anyhow::Result<AppSettings> {
+    let serde_json::Value::Object(incoming) = incoming else {
+        anyhow::bail!("The settings must be an object");
+    };
+    let mut merged = serde_json::to_value(cur)?;
+    let one_folder_page = !incoming.contains_key("watch_dirs");
+    if let Some(obj) = merged.as_object_mut() {
+        obj.extend(incoming);
+    }
+    let mut next: AppSettings = serde_json::from_value(merged)?;
+    if one_folder_page && next.watch_dir != cur.watch_dir {
+        // a page that knows a single watch folder changed it: that is the first of the list
+        let mut dirs = cur.watch_dirs.clone();
+        if dirs.is_empty() {
+            dirs.push(String::new());
+        }
+        dirs[0] = next.watch_dir.clone();
+        next.watch_dirs = dirs;
+    }
+    Ok(next)
+}
+
+/// Trimmed, without empties and repeats (Windows paths ignore case).
+fn clean_dirs(dirs: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for d in dirs {
+        let d = d.trim();
+        if !d.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(d)) {
+            out.push(d.to_owned());
+        }
+    }
+    out
 }
 
 fn default_log_level() -> String {
@@ -68,6 +131,13 @@ struct Saved {
     api_enabled: bool,
     api_port: Option<u16>,
     log_level: Option<String>,
+    tray: bool,
+    start_minimized: bool,
+    notify_done: bool,
+    run_on_done: Option<String>,
+    watch_dirs: Option<Vec<String>>,
+    schedule: Option<Schedule>,
+    rss_refresh_mins: Option<u32>,
 }
 
 /// The log level the window last chose, read before anything logs.
@@ -103,6 +173,15 @@ pub struct AppState {
     pub streams: Mutex<Option<crate::server::Streams>>,
     /// The local API listener, while it is on.
     pub api_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Feeds and Torznab go over the regular network with this client, never Air's.
+    pub http: reqwest::Client,
+    pub rss: crate::rss::Rss,
+    pub indexers: crate::search::Indexers,
+    pub schedule: crate::schedule::Scheduler,
+    /// Started with `--minimized` (by Windows at sign-in).
+    pub start_minimized: bool,
+    /// The window was shown once; "start minimized" applies to the first time only.
+    pub shown_once: AtomicBool,
     settings_file: PathBuf,
 }
 
@@ -122,6 +201,7 @@ impl AppState {
         offscreen: bool,
         pending: Vec<String>,
         logging: crate::logs::Logging,
+        start_minimized: bool,
     ) -> Self {
         let data_dir = engine.data_dir().to_path_buf();
         let settings_file = data_dir.join("window.json");
@@ -130,6 +210,9 @@ impl AppState {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let cfg = engine.config();
+        let watch_dir = saved.watch_dir.unwrap_or_default();
+        // one watch folder before there were several
+        let watch_dirs = clean_dirs(&saved.watch_dirs.unwrap_or_else(|| vec![watch_dir.clone()]));
         let settings = AppSettings {
             theme: saved.theme.unwrap_or_else(|| "system".to_owned()),
             after_done: AfterDone::Nothing,
@@ -138,10 +221,24 @@ impl AppState {
             config_path: config_path.display().to_string(),
             data_dir: data_dir.display().to_string(),
             watch_enabled: saved.watch_enabled,
-            watch_dir: saved.watch_dir.unwrap_or_default(),
+            watch_dir: watch_dirs.first().cloned().unwrap_or_default(),
             api_enabled: saved.api_enabled,
             api_port: saved.api_port.unwrap_or_else(default_api_port),
             log_level: saved.log_level.unwrap_or_else(default_log_level),
+            tray: saved.tray,
+            start_minimized: saved.start_minimized,
+            start_with_windows: crate::winint::autostart(&crate::winint::Root::user()),
+            notify_done: saved.notify_done,
+            run_on_done: saved.run_on_done,
+            watch_dirs,
+            schedule: saved
+                .schedule
+                .and_then(|s| s.normalized().ok())
+                .unwrap_or_default(),
+            rss_refresh_mins: saved
+                .rss_refresh_mins
+                .unwrap_or_else(default_rss_mins)
+                .clamp(1, MAX_RSS_MINS),
         };
         let quiet_upload_bps = u64::from(cfg.quiet_upload_kib) * 1024;
         Self {
@@ -160,15 +257,25 @@ impl AppState {
             logging,
             streams: Mutex::new(None),
             api_task: Mutex::new(None),
+            http: crate::feed::client(),
+            rss: crate::rss::Rss::load(&data_dir),
+            indexers: crate::search::Indexers::load(&data_dir),
+            schedule: crate::schedule::Scheduler::load(&data_dir),
+            start_minimized,
+            shown_once: AtomicBool::new(false),
             settings_file,
         }
     }
 
+    /// Keeps the window's settings. "Start with Windows" is left to the caller: it lives in the
+    /// registry, not here.
     pub fn set_settings(&self, next: AppSettings) -> anyhow::Result<()> {
         let theme = match next.theme.as_str() {
             "dark" | "light" | "system" => next.theme.clone(),
             _ => "system".to_owned(),
         };
+        let schedule = next.schedule.clone().normalized()?;
+        let watch_dirs = clean_dirs(&next.watch_dirs);
         let mut cur = self.settings.lock();
         if cur.after_done != next.after_done {
             // a new choice starts from scratch: no countdown left from the old one
@@ -178,7 +285,17 @@ impl AppState {
         cur.after_done = next.after_done;
         cur.download_dir = next.download_dir;
         cur.watch_enabled = next.watch_enabled;
-        cur.watch_dir = next.watch_dir;
+        cur.watch_dir = watch_dirs.first().cloned().unwrap_or_default();
+        cur.watch_dirs = watch_dirs;
+        cur.tray = next.tray;
+        cur.start_minimized = next.start_minimized;
+        cur.notify_done = next.notify_done;
+        cur.run_on_done = next
+            .run_on_done
+            .map(|c| c.trim().to_owned())
+            .filter(|c| !c.is_empty());
+        cur.schedule = schedule;
+        cur.rss_refresh_mins = next.rss_refresh_mins.clamp(1, MAX_RSS_MINS);
         cur.api_enabled = next.api_enabled;
         if next.api_port >= 1024 {
             cur.api_port = next.api_port;
@@ -195,6 +312,13 @@ impl AppState {
             api_enabled: cur.api_enabled,
             api_port: Some(cur.api_port),
             log_level: Some(cur.log_level.clone()),
+            tray: cur.tray,
+            start_minimized: cur.start_minimized,
+            notify_done: cur.notify_done,
+            run_on_done: cur.run_on_done.clone(),
+            watch_dirs: Some(cur.watch_dirs.clone()),
+            schedule: Some(cur.schedule.clone()),
+            rss_refresh_mins: Some(cur.rss_refresh_mins),
         };
         let tmp = self.settings_file.with_extension("json.tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(&saved)?)?;
@@ -202,6 +326,9 @@ impl AppState {
         Ok(())
     }
 }
+
+/// A week; feeds are fetched at least that often.
+const MAX_RSS_MINS: u32 = 7 * 24 * 60;
 
 const COUNTDOWN: u64 = 60;
 
@@ -382,6 +509,56 @@ mod tests {
                 row("b", SeedState::Seeding, true)
             ])
         ));
+    }
+
+    fn settings() -> AppSettings {
+        serde_json::from_value(serde_json::json!({
+            "theme": "dark", "after_done": "nothing", "download_dir": "D:\\dl", "interface": "",
+            "config_path": "", "data_dir": "", "watch_dir": "D:\\w1",
+            "watch_dirs": ["D:\\w1", "D:\\w2"], "tray": true
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_page_without_the_new_settings_keeps_them() {
+        let cur = settings();
+        assert_eq!(cur.rss_refresh_mins, 30);
+        assert!(!cur.schedule.enabled);
+        // an older page sends what it knows: the tray and the second folder stay
+        let next = merge_settings(
+            &cur,
+            serde_json::json!({"theme": "light", "watch_dir": "D:\\w1"}),
+        )
+        .unwrap();
+        assert!(next.tray);
+        assert_eq!(next.watch_dirs, ["D:\\w1", "D:\\w2"]);
+        assert_eq!(next.theme, "light");
+        // ... and its one folder is the first of the list
+        let next = merge_settings(&cur, serde_json::json!({"watch_dir": "E:\\new"})).unwrap();
+        assert_eq!(next.watch_dirs, ["E:\\new", "D:\\w2"]);
+        // a newer page sends the list, which wins
+        let next = merge_settings(
+            &cur,
+            serde_json::json!({"watch_dir": "D:\\w1", "watch_dirs": [], "schedule": {"enabled": true, "from": "22:00", "to": "06:00", "days": [5], "up_kib": 100, "down_kib": null}}),
+        )
+        .unwrap();
+        assert!(next.watch_dirs.is_empty());
+        assert_eq!(next.schedule.from, "22:00");
+        assert!(merge_settings(&cur, serde_json::json!([1])).is_err());
+    }
+
+    #[test]
+    fn watch_folders_are_tidied() {
+        assert_eq!(
+            clean_dirs(&[
+                " D:\\a ".into(),
+                String::new(),
+                "d:\\A".into(),
+                "E:\\b".into()
+            ]),
+            ["D:\\a", "E:\\b"]
+        );
     }
 
     #[test]

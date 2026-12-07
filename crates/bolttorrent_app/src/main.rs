@@ -2,14 +2,25 @@
 //! the React app in `ui/` (built into `ui/dist` and embedded in the exe).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod automation;
 mod commands;
 mod dto;
 mod dto2;
+mod feed;
+mod files;
 mod logs;
+mod notify;
+mod rss;
+mod schedule;
+mod search;
 mod server;
 mod state;
 mod sys;
+#[cfg(test)]
+mod testserver;
+mod tray;
 mod watch;
+mod winint;
 
 use std::{
     path::{Path, PathBuf},
@@ -28,6 +39,7 @@ const HELP: &str =
   --config <file>   use a custom config.toml (default: %APPDATA%\\bolttorrent\\config.toml)
   --offscreen       open the window off-screen without focus or a taskbar button
                     (for automated checks)
+  --minimized       start minimized, or in the tray when the tray is on
   --help            show this help
 ";
 
@@ -35,6 +47,7 @@ const HELP: &str =
 struct Args {
     config: Option<PathBuf>,
     offscreen: bool,
+    minimized: bool,
     /// .torrent files and magnet links to add.
     items: Vec<String>,
     help: bool,
@@ -51,6 +64,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
                 ))
             }
             "--offscreen" => out.offscreen = true,
+            "--minimized" => out.minimized = true,
             "--help" | "-h" | "/?" => out.help = true,
             s if s.starts_with("--") => return Err(format!("Unknown option: {s}")),
             _ => out.items.push(a),
@@ -112,6 +126,7 @@ fn run() -> anyhow::Result<()> {
         .build()?;
     let handle = rt.handle().clone();
     let offscreen = args.offscreen;
+    let minimized = args.minimized;
     let items = args.items;
 
     let mut builder = tauri::Builder::default();
@@ -175,10 +190,27 @@ fn run() -> anyhow::Result<()> {
             commands::stream_url,
             commands::open_in_player,
             commands::logs,
+            rss::rss_feeds,
+            rss::rss_add_feed,
+            rss::rss_remove_feed,
+            rss::rss_set_feed,
+            rss::rss_refresh,
+            rss::rss_items,
+            rss::rss_rules,
+            rss::rss_set_rules,
+            rss::rss_test_rule,
+            search::indexers,
+            search::set_indexers,
+            search::search,
+            automation::associations,
+            automation::set_associations,
+            automation::pause_all,
+            automation::resume_all,
         ])
         .setup(move |app| {
             // Tauri turns an error returned here into a panic with no word to the user
-            if let Err(e) = start(app, &config_path, &handle, offscreen, items.clone()) {
+            let flags = (offscreen, minimized);
+            if let Err(e) = start(app, &config_path, &handle, flags, items.clone()) {
                 report(&format!("{e:#}"));
                 std::process::exit(1);
             }
@@ -231,7 +263,7 @@ fn start(
     app: &mut tauri::App,
     config_path: &Path,
     handle: &tokio::runtime::Handle,
-    offscreen: bool,
+    (offscreen, minimized): (bool, bool),
     items: Vec<String>,
 ) -> anyhow::Result<()> {
     let cfg = Config::load_or_create(config_path)?;
@@ -258,6 +290,7 @@ fn start(
         offscreen,
         items,
         logging,
+        minimized,
     ));
     app.manage(state.clone());
 
@@ -295,7 +328,9 @@ fn start(
     };
     // offscreen: the window stays hidden until `ui_ready`, which moves it off every screen
     // with a Win32 call before showing it (the builder's position is not reliable that far out)
-    win.build()?;
+    let win = win.build()?;
+    tray::close_to_tray(&win, state.clone());
+    automation::start(app.handle(), &state);
 
     // a snapshot to the page whenever the engine publishes one (twice a second)
     let app_handle = app.handle().clone();
@@ -328,11 +363,12 @@ mod tests {
     fn items_and_keys() {
         let a = parse(args(&[
             "--offscreen",
+            "--minimized",
             "C:\\x.torrent",
             "magnet:?xt=urn:btih:abc",
         ]))
         .unwrap();
-        assert!(a.offscreen);
+        assert!(a.offscreen && a.minimized);
         assert_eq!(a.items.len(), 2);
         assert!(parse(args(&["--nope"])).is_err());
         assert!(parse(args(&["--config"])).is_err());
