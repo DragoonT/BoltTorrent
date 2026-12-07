@@ -66,9 +66,112 @@ pub struct TorrentMetaV1<BufType> {
     pub publisher_url: Option<BufType>,
     #[serde(rename = "creation date", skip_serializing_if = "Option::is_none")]
     pub creation_date: Option<usize>,
+    /// BEP 19 web seeds. In a .torrent file `url-list` is either one string or a list of
+    /// strings; anything else in it is ignored rather than failing the whole file.
+    #[serde(
+        rename = "url-list",
+        default = "Vec::new",
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "deserialize_url_list"
+    )]
+    pub url_list: Vec<BufType>,
 
     #[serde(skip)]
     pub info_hash: Id20,
+}
+
+fn deserialize_url_list<'de, D, B>(d: D) -> Result<Vec<B>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    B: serde::Deserialize<'de>,
+{
+    use serde::de::{IntoDeserializer, value};
+
+    /// One `url-list` value: a byte string becomes `Some`, any other value is skipped.
+    struct One<B>(Option<B>);
+    struct OneVisitor<B>(std::marker::PhantomData<B>);
+    struct ListVisitor<B>(std::marker::PhantomData<B>);
+
+    impl<'de, B: serde::Deserialize<'de>> serde::Deserialize<'de> for One<B> {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            d.deserialize_any(OneVisitor(std::marker::PhantomData))
+        }
+    }
+
+    macro_rules! skip_other_values {
+        ($de:lifetime, $value:ty) => {
+            fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<$value, E> {
+                Ok(Default::default())
+            }
+            fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<$value, E> {
+                Ok(Default::default())
+            }
+            fn visit_map<A: serde::de::MapAccess<$de>>(
+                self,
+                mut map: A,
+            ) -> Result<$value, A::Error> {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(Default::default())
+            }
+        };
+    }
+
+    impl<B> Default for One<B> {
+        fn default() -> Self {
+            Self(None)
+        }
+    }
+
+    impl<'de, B: serde::Deserialize<'de>> serde::de::Visitor<'de> for OneVisitor<B> {
+        type Value = One<B>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a web seed URL")
+        }
+        fn visit_borrowed_bytes<E: serde::de::Error>(self, v: &'de [u8]) -> Result<One<B>, E> {
+            let d: value::BorrowedBytesDeserializer<'de, E> =
+                value::BorrowedBytesDeserializer::new(v);
+            Ok(One(B::deserialize(d).ok()))
+        }
+        fn visit_bytes<E: serde::de::Error>(self, v: &[u8]) -> Result<One<B>, E> {
+            let d: value::BytesDeserializer<'_, E> = v.into_deserializer();
+            Ok(One(B::deserialize(d).ok()))
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<One<B>, A::Error> {
+            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+            Ok(One(None))
+        }
+        skip_other_values!('de, One<B>);
+    }
+
+    impl<'de, B: serde::Deserialize<'de>> serde::de::Visitor<'de> for ListVisitor<B> {
+        type Value = Vec<B>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a web seed URL or a list of them")
+        }
+        fn visit_borrowed_bytes<E: serde::de::Error>(self, v: &'de [u8]) -> Result<Vec<B>, E> {
+            OneVisitor(std::marker::PhantomData)
+                .visit_borrowed_bytes(v)
+                .map(|one: One<B>| one.0.into_iter().collect())
+        }
+        fn visit_bytes<E: serde::de::Error>(self, v: &[u8]) -> Result<Vec<B>, E> {
+            OneVisitor(std::marker::PhantomData)
+                .visit_bytes(v)
+                .map(|one: One<B>| one.0.into_iter().collect())
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<B>, A::Error> {
+            let mut out = Vec::new();
+            while let Some(One(item)) = seq.next_element::<One<B>>()? {
+                out.extend(item);
+            }
+            Ok(out)
+        }
+        skip_other_values!('de, Vec<B>);
+    }
+
+    d.deserialize_any(ListVisitor(std::marker::PhantomData))
 }
 
 impl<BufType> TorrentMetaV1<BufType> {
@@ -513,6 +616,7 @@ where
             publisher: self.publisher.clone_to_owned(within_buffer),
             publisher_url: self.publisher_url.clone_to_owned(within_buffer),
             creation_date: self.creation_date,
+            url_list: self.url_list.clone_to_owned(within_buffer),
             info_hash: self.info_hash,
         }
     }
@@ -582,6 +686,49 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn with_url_list(url_list: &[u8]) -> Vec<u8> {
+        let mut bytes = harness_multi_named("ws", &[("a.bin", 10)]);
+        bytes.pop();
+        bytes.extend_from_slice(&bstr(b"url-list"));
+        bytes.extend_from_slice(url_list);
+        bytes.push(b'e');
+        bytes
+    }
+
+    #[test]
+    fn test_url_list_string_or_list() {
+        let one = with_url_list(&bstr(b"http://a/"));
+        let t = from_bytes::<TorrentMetaV1Borrowed>(&one).unwrap();
+        assert_eq!(t.url_list, vec![ByteBuf(b"http://a/")]);
+
+        let mut list = vec![b'l'];
+        list.extend_from_slice(&bstr(b"http://a/"));
+        list.extend_from_slice(&bint(5));
+        list.extend_from_slice(&bstr(b"https://b/x"));
+        list.push(b'e');
+        let many = with_url_list(&list);
+        let t = from_bytes::<TorrentMetaV1Borrowed>(&many).unwrap();
+        assert_eq!(
+            t.url_list,
+            vec![ByteBuf(b"http://a/"), ByteBuf(b"https://b/x")]
+        );
+        let owned = from_bytes::<TorrentMetaV1Owned>(&many).unwrap();
+        assert_eq!(owned.url_list.len(), 2);
+        assert_eq!(t.clone_to_owned(None).url_list[1].as_ref(), b"https://b/x");
+
+        // An unexpected type is ignored, not an error.
+        for bytes in [with_url_list(&bint(1)), harness_multi_named("ws", &[])] {
+            let t = from_bytes::<TorrentMetaV1Borrowed>(&bytes).unwrap();
+            assert!(t.url_list.is_empty());
+        }
+
+        // Written back only when there is one.
+        let mut out = Vec::new();
+        bencode::bencode_serialize_to_writer(&owned, &mut out).unwrap();
+        let again = from_bytes::<TorrentMetaV1Borrowed>(&out).unwrap();
+        assert_eq!(again.url_list.len(), 2);
     }
 
     #[test]

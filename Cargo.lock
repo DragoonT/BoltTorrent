@@ -5314,6 +5314,7 @@ dependencies = [
  "mime_guess",
  "native-tls",
  "nix",
+ "num-bigint",
  "parking_lot",
  "pollster 1.0.3",
  "rand 0.10.3",

@@ -4,6 +4,7 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::Context;
+pub use librqbit::EncryptionMode;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +98,9 @@ pub struct EngineSettings {
     pub banned: Vec<String>,
     /// socks5:// or socks5h:// proxy for Intake's peer and tracker connections. Never Air.
     pub intake_proxy: Option<String>,
+    /// Protocol encryption (MSE) of each session's peer connections.
+    pub air_encryption: EncryptionMode,
+    pub intake_encryption: EncryptionMode,
 }
 
 impl Default for EngineSettings {
@@ -122,6 +126,8 @@ impl Default for EngineSettings {
             blocklist: None,
             banned: Vec::new(),
             intake_proxy: None,
+            air_encryption: EncryptionMode::Prefer,
+            intake_encryption: EncryptionMode::Prefer,
         }
     }
 }
@@ -194,6 +200,9 @@ pub struct Seed {
     pub category: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// BEP 16 super seeding while this torrent has every piece.
+    #[serde(default)]
+    pub super_seeding: bool,
 }
 
 impl Seed {
@@ -325,9 +334,11 @@ mod tests {
             display_name: Some("Shown".into()),
             category: Some("Films".into()),
             tags: vec!["a".into()],
+            super_seeding: true,
             ..Default::default()
         };
         s.seeds.push(seed);
+        s.settings.intake_encryption = EncryptionMode::Require;
         s.settings.categories.push(Category {
             name: "Films".into(),
             folder: Some("D:\\Films".into()),
@@ -352,6 +363,11 @@ mod tests {
         assert_eq!(got.tags, ["a"]);
         assert_eq!(s2.settings.categories, s.settings.categories);
         assert_eq!(s2.settings.banned, ["10.0.0.1"]);
+        assert!(got.super_seeding);
+        assert_eq!(s2.settings.air_encryption, EncryptionMode::Prefer);
+        assert_eq!(s2.settings.intake_encryption, EncryptionMode::Require);
+        let text = std::fs::read_to_string(dir.path().join("seeds.json")).unwrap();
+        assert!(text.contains(r#""intake_encryption": "require""#));
     }
 
     /// A seeds.json written before per-torrent controls existed loads with every new field at
@@ -386,6 +402,9 @@ mod tests {
         assert!(s.settings.categories.is_empty() && s.settings.banned.is_empty());
         assert_eq!(s.settings.blocklist, None);
         assert_eq!(s.settings.intake_proxy, None);
+        assert!(!seed.super_seeding);
+        assert_eq!(s.settings.air_encryption, EncryptionMode::Prefer);
+        assert_eq!(s.settings.intake_encryption, EncryptionMode::Prefer);
     }
 
     #[test]

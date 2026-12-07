@@ -25,5 +25,6 @@ pub use status::{
     TrackerRow, WindowShare,
 };
 pub use store::{
-    Category, DayTotals, EngineSettings, FilePriority, Kind, PauseReason, SpeedMode, TrackerEntry,
+    Category, DayTotals, EncryptionMode, EngineSettings, FilePriority, Kind, PauseReason,
+    SpeedMode, TrackerEntry,
 };

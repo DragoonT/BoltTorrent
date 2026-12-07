@@ -44,6 +44,8 @@ pub struct CreateTorrentOptions<'a> {
     pub private: bool,
     pub comment: Option<String>,
     pub progress: Option<Arc<CreateTorrentProgress>>,
+    /// BEP 19 web seeds written as `url-list`.
+    pub web_seeds: Vec<String>,
 }
 
 /// Every file under `dir` (symbolic links are not followed), in a stable order.
@@ -270,6 +272,11 @@ pub async fn create_torrent<'a>(
         .comment
         .as_deref()
         .map(|c| ByteBufOwned::from(c.as_bytes()));
+    let url_list: Vec<ByteBufOwned> = options
+        .web_seeds
+        .iter()
+        .map(|u| ByteBufOwned::from(u.as_bytes()))
+        .collect();
     let res = create_torrent_raw(path, options, spawner).await?;
     let (info_hash, bytes) = compute_info_hash(&res.info).context("error computing info hash")?;
     let creation_date = std::time::SystemTime::now()
@@ -290,6 +297,7 @@ pub async fn create_torrent<'a>(
             publisher: None,
             publisher_url: None,
             creation_date,
+            url_list,
             info_hash,
         },
         output_folder: res.output_folder,

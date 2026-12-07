@@ -125,6 +125,8 @@ pub struct Session {
     disable_trackers: bool,
     /// Seed-only mode: a torrent whose files are not complete never goes live.
     pub(crate) seed_only: bool,
+    /// Every socket is bound to a network device: no HTTP that the binding does not cover.
+    bound_to_device: bool,
 
     // Lifecycle management
     cancellation_token: CancellationToken,
@@ -318,6 +320,10 @@ pub struct AddTorrentOptions {
     /// With `trackers` set: announce only to those, not to the ones in the .torrent file.
     #[serde(default)]
     pub replace_trackers: bool,
+
+    /// Start with super seeding (BEP 16) on. See `ManagedTorrent::set_super_seeding`.
+    #[serde(default)]
+    pub super_seeding: bool,
 }
 
 pub struct ListOnlyResponse {
@@ -522,6 +528,9 @@ pub struct SessionOptions {
     /// Override the client name and version used in User-Agent headers and
     /// peer extended handshakes. Defaults to "rqbit X.Y.Z".
     pub client_name_and_version: Option<String>,
+
+    /// Protocol encryption (MSE) for incoming and outgoing peer connections.
+    pub encryption: crate::mse::EncryptionMode,
 }
 
 impl Default for SessionOptions {
@@ -555,6 +564,7 @@ impl Default for SessionOptions {
             seed_only: false,
             dns_servers: Vec::new(),
             client_name_and_version: None,
+            encryption: Default::default(),
         }
     }
 }
@@ -585,12 +595,15 @@ pub(crate) struct CheckedIncomingConnection {
     pub writer: BoxAsyncWrite,
     pub read_buf: ReadBuf,
     pub handshake: Handshake,
+    /// The payload is RC4-encrypted (MSE).
+    pub encrypted: bool,
 }
 
 struct InternalAddResult {
     info_hash: Id20,
     metadata: Option<TorrentMetadata>,
     trackers: Vec<url::Url>,
+    web_seeds: Vec<url::Url>,
     magnet_has_trackers: bool,
     name: Option<String>,
 }
@@ -840,6 +853,7 @@ impl Session {
                     utp_socket: listen_result.as_ref().and_then(|l| l.utp_socket.clone()),
                     bind_device: bind_device.clone(),
                     ipv4_only: opts.ipv4_only,
+                    encryption: opts.encryption,
                 })
                 .await
                 .context("error creating stream connector")?,
@@ -907,6 +921,7 @@ impl Session {
                 #[cfg(windows)]
                 bound_net,
                 seed_only: opts.seed_only,
+                bound_to_device: bind_device.is_some(),
                 connector: stream_connector,
                 root_span: opts.root_span,
                 stats: Arc::new(SessionStats::new()),
@@ -1052,6 +1067,39 @@ impl Session {
             bail!("Incoming ip {incoming_ip} is not in allowlist");
         }
 
+        // A plain handshake starts with "\x13BitTorrent protocol"; anything else is taken
+        // for the start of an MSE handshake.
+        let mode = self.connector.encryption();
+        let first = crate::mse::read_first_bytes(&mut reader, rwtimeout).await?;
+        let (mut reader, writer, mse_hash, encrypted) =
+            if crate::mse::looks_like_plain_handshake(&first) {
+                if !mode.accepts_plain() {
+                    bail!("refusing a plain connection: encryption is required");
+                }
+                let reader: BoxAsyncReadVectored =
+                    Box::new(crate::mse::CipherReader::with_prefix(reader, first));
+                (reader, writer, None, false)
+            } else {
+                if !mode.accepts_mse() {
+                    bail!("refusing an encrypted connection: encryption is off");
+                }
+                let accepted = tokio::time::timeout(
+                    rwtimeout,
+                    crate::mse::respond(
+                        reader,
+                        writer,
+                        first,
+                        |req2| self.find_torrent_by_req2(req2),
+                        |provide| mode.select(provide),
+                    ),
+                )
+                .await
+                .context("timeout in the encryption handshake")?
+                .context("encryption handshake failed")?;
+                let est = accepted.established;
+                (est.reader, est.writer, Some(accepted.info_hash), est.rc4)
+            };
+
         let mut read_buf = ReadBuf::new();
         let h = read_buf
             .read_handshake(&mut reader, rwtimeout)
@@ -1061,6 +1109,9 @@ impl Session {
 
         if h.peer_id == self.peer_id {
             bail!("seems like we are connecting to ourselves, ignoring");
+        }
+        if mse_hash.is_some_and(|hash| hash != h.info_hash) {
+            bail!("the handshake is for another torrent than the encryption handshake");
         }
 
         let (id, torrent) = self
@@ -1086,8 +1137,19 @@ impl Session {
                 kind,
                 handshake: h,
                 read_buf,
+                encrypted,
             },
         ))
+    }
+
+    /// The torrent whose HASH('req2', info hash) an MSE handshake carries.
+    fn find_torrent_by_req2(&self, req2: &[u8; 20]) -> Option<Id20> {
+        self.db
+            .read()
+            .torrents
+            .values()
+            .map(|t| t.info_hash())
+            .find(|hash| crate::mse::req2_hash(hash) == *req2)
     }
 
     async fn task_listener<A: Accept>(
@@ -1243,6 +1305,7 @@ impl Session {
                             .filter_map(|t| url::Url::parse(&t).ok())
                             .collect(),
                         metadata: None,
+                        web_seeds: Vec::new(),
                         name: magnet.name,
                     }
                 }
@@ -1283,8 +1346,19 @@ impl Session {
                         trackers.extend(custom_trackers);
                     }
 
+                    let web_seeds = torrent
+                        .meta
+                        .url_list
+                        .iter()
+                        .filter_map(|u| std::str::from_utf8(u.as_ref()).ok())
+                        .filter_map(|u| url::Url::parse(u.trim()).ok())
+                        .filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+                        .unique()
+                        .collect();
+
                     InternalAddResult {
                         info_hash: torrent.meta.info_hash,
+                        web_seeds,
                         metadata: Some(TorrentMetadata::new(
                             torrent.meta.info.data.validate()?,
                             torrent.torrent_bytes,
@@ -1358,6 +1432,7 @@ impl Session {
             info_hash,
             metadata,
             trackers,
+            web_seeds,
             magnet_has_trackers,
             name,
         } = add_res;
@@ -1529,6 +1604,8 @@ impl Session {
                 tracker_status: Default::default(),
                 tracker_failures: Default::default(),
                 traffic: Default::default(),
+                super_seeding: std::sync::atomic::AtomicBool::new(opts.super_seeding),
+                web_seeds,
                 magnet_name: name,
                 client_name_and_version: self.client_name_and_version.clone(),
             });
@@ -1870,6 +1947,13 @@ impl Session {
 
     pub async fn clear_fastresume(&self, hash: Id20) -> anyhow::Result<()> {
         self.bitv_factory.clear(TorrentIdOrHash::Hash(hash)).await
+    }
+
+    /// The HTTP client for web seeds: the session's own, on the regular network (through
+    /// the session's proxy if it has one). None in a session bound to a network device: its
+    /// HTTP client resolves names through the system and would leave the device's route.
+    pub(crate) fn web_seed_client(&self) -> Option<reqwest::Client> {
+        (!self.bound_to_device).then(|| self.reqwest_client.clone())
     }
 
     pub fn listen_addr(&self) -> Option<SocketAddr> {
@@ -2252,6 +2336,8 @@ mod tests {
                 }),
                 disable_local_service_discovery: true,
                 ipv4_only: true,
+                // The fake peer above speaks the plain protocol only and accepts once.
+                encryption: crate::EncryptionMode::Off,
                 ..Default::default()
             },
         )

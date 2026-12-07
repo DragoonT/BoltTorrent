@@ -89,6 +89,8 @@ native-tls.workspace = true
 tokio-native-tls.workspace = true
 nix = { workspace = true, features = ["uio"] }
 thiserror.workspace = true
+# Diffie-Hellman of protocol encryption (MSE).
+num-bigint.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32", "Win32_System", "Win32_System_IO", "Win32_System_Ioctl"] }
