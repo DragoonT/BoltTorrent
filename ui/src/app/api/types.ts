@@ -89,6 +89,10 @@ export interface Torrent {
   /** The name the owner gave it in the list; `name` already shows it. */
   display_name: string | null;
   original_name: string;
+  /** BEP 16: hand out one rare piece at a time while seeding. */
+  super_seeding: boolean;
+  /** HTTP web seeds (url-list) in the .torrent. */
+  web_seeds: number;
 }
 
 export type Priority = "skip" | "normal" | "high";
@@ -170,7 +174,13 @@ export interface EngineSettings {
   banned: string[];
   /** socks5:// or socks5h:// for Intake only. */
   intake_proxy: string | null;
+  /** Peer protocol encryption (MSE/PE) per tab. */
+  air_encryption: Encryption;
+  intake_encryption: Encryption;
 }
+
+/** prefer: encrypted first, plain if refused; require: encrypted only; allow: plain first; off: never. */
+export type Encryption = "prefer" | "require" | "allow" | "off";
 
 /** Everything set_engine_options takes; all fields are sent every time. */
 export interface EngineOptions {
@@ -426,6 +436,8 @@ export interface PeerDetail {
   uploaded_bytes: number;
   down_bps: number;
   up_bps: number;
+  /** The connection is RC4-encrypted (MSE). */
+  encrypted: boolean;
 }
 
 export interface ConnStat {

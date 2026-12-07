@@ -156,6 +156,27 @@ export function TorrentOptions({ t }: { t: Torrent }) {
         </>
       )}
 
+      {(t.kind === "air" || t.finished) && (
+        <>
+          <h4>{L("Seeding", "Раздача")}</h4>
+          <Check
+            checked={t.super_seeding}
+            onChange={(v) => act(L("Couldn't switch super seeding", "Не удалось переключить суперсид"), () => api.setSuperSeeding(t.info_hash, v))}
+            label={
+              <span className="set-check">
+                <b>{L("Super seeding", "Суперсид")}</b>
+                <small>
+                  {L(
+                    "For a new release with few seeds: each peer gets one rare piece at a time, so every piece leaves you about once and the peers trade the rest among themselves.",
+                    "Для нового релиза, где мало раздающих: каждый пир получает по одному редкому куску, так что каждый кусок уходит от вас примерно один раз, а остальным пиры обмениваются сами.",
+                  )}
+                </small>
+              </span>
+            }
+          />
+        </>
+      )}
+
       <h4>{L("Queue", "Очередь")}</h4>
       <Check
         checked={t.forced}
@@ -224,6 +245,11 @@ export function TorrentInfoBlock({ t }: { t: Torrent }) {
     L("Pieces", "Куски"),
     L(`${count(info.pieces, ["piece", "pieces"], ["кусок", "куска", "кусков"])} of ${bytes(info.piece_length)}`, `${count(info.pieces, ["piece", "pieces"], ["кусок", "куска", "кусков"])} по ${bytes(info.piece_length)}`),
   ]);
+  if (t.web_seeds > 0)
+    rows.push([
+      L("Web seeds", "Веб-сиды"),
+      L(`${t.web_seeds} HTTP source${t.web_seeds === 1 ? "" : "s"}, used while downloading`, `${t.web_seeds} HTTP-источника, качаем и с них`),
+    ]);
   if (info.private)
     rows.push([L("Private", "Закрытый"), L("yes: no DHT and no peer exchange", "да: без DHT и обмена пирами")]);
   if (info.comment) rows.push([L("Comment", "Комментарий"), <span className="to-wrap">{info.comment}</span>]);

@@ -50,7 +50,7 @@ $views = [ordered]@{
     "air-options"    = "open=details&pick=blender&tab=5"
     "intake-trackers"= "mode=intake&open=details&pick=arch&tab=4"
     "rss"            = "mode=intake&open=rss"
-    "search"         = "mode=intake&open=search"
+    "search"         = "mode=intake&open=search&q=amd64"
 }
 
 $edge = @(

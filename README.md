@@ -32,31 +32,49 @@ It keeps two jobs apart, each in its own rqbit session:
 
 ## Features
 
-**From rqbit**
+**Downloading and seeding**
 
 - Watch video or listen to audio while it downloads: needed pieces come first, seeking works, and there is
   an `.m3u8` playlist for VLC and similar players
-- Full peer table (address, client, TCP or uTP, progress, speeds, totals) and adding peers by hand
-- Session stats, a live engine log with level filter and search, download and upload limits
-- DHT, peer exchange, uTP; for Intake also UPnP port forwarding and local peer discovery (LSD). Air keeps
-  DHT and uTP off by default and binds them to the adapter when on
-- Add by http(s) link, pick files by mask (`*.mkv`, `episode 0?` or `/regex/`)
-- Save the `.torrent` of any item, create a `.torrent` from a file or folder (with the private flag)
-- A watch folder: a new `.torrent` there goes to Intake by itself and is renamed to `.added`
+- Per file: skip, normal or high priority (high files download first); pick files by mask (`*.mkv`,
+  `episode 0?` or `/regex/`)
+- Per torrent: upload, download and peer limits, a seeding limit by ratio or by time, force start past the
+  queue, its own name in the list, a category and tags, its trackers (add, remove, announce now), moving its
+  files to another folder, the magnet link, and super seeding (BEP 16) for a new release with few seeds
+- Queues for downloads and for seeding, a global peer cap, a folder that finished downloads move to,
+  categories with their own folders
+- Protocol encryption (MSE/PE: prefer, require, allow or off, per tab), DHT, peer exchange, uTP and web seeds
+  (BEP 19). For Intake also UPnP port forwarding and local peer discovery (LSD)
+- An IP blocklist (a URL or a file, P2P/eMule format), banning a peer from the peer table, a SOCKS5 proxy for
+  Intake (with it set, nothing of Intake goes around it)
+- Full peer table (address, client, TCP or uTP, encrypted or not, progress, speeds, totals) and adding peers
+  by hand; session stats; a live engine log with level filter and search
+- Add by `.torrent`, magnet or http(s) link; save the `.torrent` of any item; create a `.torrent` from a file
+  or folder (private flag, trackers, web seeds)
+
+**Finding and automating**
+
+- Search across your Torznab indexers (Jackett, Prowlarr) and download a result in one click
+- RSS and Atom feeds with auto-download rules (must contain, must not contain, regex, category, folder)
+- Alternative speed limits on a schedule; several watch folders
+- When a download finishes: a Windows notification, your own program (`%N` name, `%F` folder, `%H` hash),
+  and optionally sleep or shut down with a minute to cancel
+- Tray icon, start with Windows, `.torrent` and magnet links opened by BoltTorrent (per user, switchable back)
 - A local HTTP API with Prometheus metrics, on `127.0.0.1` only and off by default
 
-**What BoltTorrent adds on top**
+**What only BoltTorrent has**
 
+- Air: your own releases seeded read-only through one adapter, with a kill switch
 - A 30-minute graph per tab with event marks; on Air's, the time without the adapter is hatched out. Drag across it
   to see how much moved in that span and which items moved it; they light up in the list
 - Copies-given-away cells for Air, ratio progress for Intake, a 16-week upload heatmap
 - Quiet mode: one switch caps upload so games and calls keep the network
-- After the queue finishes: do nothing, sleep or shut down, with a minute to cancel
-- Rows or a dense sortable table, filters, multi-select with bulk pause, resume, check and remove
+- Rows or a dense sortable table, filters by state and category, multi-select with bulk actions
 - Keyboard first: every action has a key, the graph and the heatmap included
+- English and Russian
 
-**Left out**: the DLNA media server, mDNS and SOCKS. Air never uses LSD or UPnP: that traffic would not go
-through the adapter.
+**Left out**: the DLNA media server and mDNS. Air never uses LSD, UPnP, the proxy or web seeds: that traffic
+would not go through the adapter.
 
 <table>
   <tr>
@@ -82,6 +100,22 @@ through the adapter.
   <tr>
     <td align="center"><sub>No adapter: Air stops, downloads go on</sub></td>
     <td align="center"><sub>Light theme</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/v2/search.png" alt="Search across Torznab indexers with results sorted by seeders"></td>
+    <td><img src="docs/screenshots/v2/rss.png" alt="RSS feeds with their items and auto-download rules"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Search through your indexers</sub></td>
+    <td align="center"><sub>RSS with auto-download rules</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/v2/intake-options.png" alt="A download's own options: name, category, tags, limits, seeding, queue, folder"></td>
+    <td><img src="docs/screenshots/v2/settings-net.png" alt="Network settings: Air through the adapter, Intake on the regular internet, encryption per tab"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Options of one torrent</sub></td>
+    <td align="center"><sub>Network per tab</sub></td>
   </tr>
 </table>
 
@@ -137,8 +171,10 @@ quiet_upload_kib = 256     # upload cap in Quiet mode, KiB/s
 # data_dir = "D:\\bolttorrent"     # where the list and history live
 ```
 
-Theme, download folder, speed limits, the network switches of each tab (DHT and uTP for Air; DHT, uTP, UPnP
-and LSD for Intake), the watch folder, the local API and log detail are set in the window (Ctrl+,). Windows reserves port ranges for Hyper-V and WSL; if the port you set is one of them,
+Everything else is set in the window (Ctrl+,): theme and language, tray and start with Windows, speed limits
+and their schedule, peer caps and queues, the network of each tab (encryption, DHT and uTP for Air; also UPnP
+and LSD for Intake), the blocklist, banned peers and Intake's proxy, folders and categories, watch folders,
+Torznab indexers, the local API and log detail. Windows reserves port ranges for Hyper-V and WSL; if the port you set is one of them,
 BoltTorrent takes a random one and says so in the journal.
 
 ## What is guaranteed

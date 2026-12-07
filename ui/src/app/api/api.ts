@@ -14,6 +14,7 @@ import type {
   History,
   Associations,
   Category,
+  Encryption,
   EngineOptions,
   Indexer,
   Kind,
@@ -120,6 +121,9 @@ export interface Api {
   setEngineOptions(o: EngineOptions): Promise<void>;
   setCategories(categories: Category[]): Promise<void>;
   banPeer(addr: string): Promise<void>;
+  /** Restarts that tab's session. */
+  setEncryption(kind: Kind, mode: Encryption): Promise<void>;
+  setSuperSeeding(hash: string, on: boolean): Promise<void>;
   unbanPeer(ip: string): Promise<void>;
 
   // ---- automation ------------------------------------------------------------------------

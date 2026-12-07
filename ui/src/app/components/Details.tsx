@@ -8,7 +8,7 @@ import { FileTree, type TreeFile } from "./FileTree";
 import { Pieces } from "./Pieces";
 import { TorrentInfoBlock, TorrentOptions, TrackerEditor } from "./TorrentOptions";
 import { ratioLabel } from "./Side";
-import { Button, G, IconButton, Segmented } from "./ui";
+import { Button, G, Icon, IconButton, Segmented } from "./ui";
 
 type Tab = "overview" | "files" | "peers" | "trackers" | "options";
 
@@ -342,6 +342,12 @@ function Peers({ t }: { t: Torrent }) {
               {shown.map((p) => (
                 <tr key={p.addr} className={p.state === "live" ? "" : "dim"}>
                   <td className="nw">
+                    {p.encrypted && (
+                      <span className="peer-enc" title={L("Encrypted connection", "Зашифрованное соединение")}>
+                        <Icon g={G.lock} />
+                        <span className="sr">{L("encrypted", "зашифровано")}</span>
+                      </span>
+                    )}
                     <bdi className="mono">{p.addr}</bdi>
                     <div className="tbl-sub">
                       {p.conn_kind ? p.conn_kind.toUpperCase() : ""} {p.state !== "live" ? states[p.state] ?? p.state : ""}

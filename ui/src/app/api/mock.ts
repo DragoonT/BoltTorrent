@@ -9,6 +9,7 @@ import type {
   AppSettings,
   Associations,
   Category,
+  Encryption,
   EngineOptions,
   Indexer,
   Priority,
@@ -256,6 +257,8 @@ function makeTorrent(s: Seed, now: number): MockTorrent {
     tags: s.priv ? ["private"] : [],
     display_name: null,
     original_name: s.name,
+    super_seeding: false,
+    web_seeds: /linux|fedora|debian|arch/i.test(s.name) ? 2 : 0,
     files,
     only: null,
     upBase: s.up ?? 0,
@@ -317,6 +320,8 @@ class MockEngine implements Api {
     blocklist_count: 0,
     banned: [],
     intake_proxy: null,
+    air_encryption: "prefer",
+    intake_encryption: "prefer",
   };
   private app: AppSettings = {
     theme: (params().get("theme") as AppSettings["theme"]) ?? "system",
@@ -888,6 +893,7 @@ class MockEngine implements Api {
         addr: `${[185, 94, 46, 79, 213, 2][i % 6]}.${Math.floor(r() * 255)}.${Math.floor(r() * 255)}.${Math.floor(r() * 254) + 1}:${10000 + Math.floor(r() * 50000)}`,
         client: isLive ? clients[Math.floor(r() * clients.length)] : null,
         conn_kind: isLive ? (r() < 0.75 ? "tcp" : "utp") : null,
+        encrypted: isLive && r() < 0.6,
         state,
         progress: isLive ? Math.round(r() * 100) / 100 : null,
         downloaded_bytes: isLive && t.kind === "intake" ? Math.floor(r() * 400 * MB) : 0,
@@ -1114,6 +1120,18 @@ class MockEngine implements Api {
   async banPeer(addr: string) {
     const ip = addr.replace(/^\[|\]?:\d+$/g, "").replace(/\]$/, "");
     if (!this.settings.banned.includes(ip)) this.settings.banned = [...this.settings.banned, ip];
+    this.emit();
+  }
+  async setEncryption(kind: Kind, mode: Encryption) {
+    if (kind === "air") this.settings.air_encryption = mode;
+    else this.settings.intake_encryption = mode;
+    this.addLog({ level: "INFO", target: "bolttorrent_core::engine", text: `${kind === "air" ? "Air" : "Intake"} session restarted: encryption ${mode}` });
+    this.emit();
+  }
+  async setSuperSeeding(h: string, on: boolean) {
+    const t = this.find(h);
+    if (!(t.kind === "air" || t.finished)) throw new Error("Super seeding is for torrents you have complete");
+    t.super_seeding = on;
     this.emit();
   }
   async unbanPeer(ip: string) {

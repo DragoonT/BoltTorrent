@@ -4,6 +4,7 @@ import type {
   AppSettings,
   Associations,
   Category,
+  Encryption,
   EngineOptions,
   EngineSettings,
   Indexer,
@@ -1055,6 +1056,16 @@ export function Settings() {
       </>
     );
   // the same four switches as the engine keeps them, with one changed
+  const encModes = (): { value: Encryption; label: string }[] => [
+    { value: "prefer", label: L("Prefer encrypted", "Лучше с шифрованием") },
+    { value: "require", label: L("Encrypted only", "Только с шифрованием") },
+    { value: "allow", label: L("Plain first, encrypted if asked", "Сначала без шифрования") },
+    { value: "off", label: L("Off", "Выключено") },
+  ];
+  const encHint = L(
+    "Peer protocol encryption (MSE), as in qBittorrent and uTorrent. Encrypted only refuses peers without it. The session restarts.",
+    "Шифрование протокола пиров (MSE), как в qBittorrent и uTorrent. «Только с шифрованием» отказывает пирам без него. Сессия перезапустится.",
+  );
   const airNet = (p: Partial<NetworkSettings>): NetworkSettings => ({ dht: settings.dht, utp: settings.utp, lsd: false, upnp: false, ...p });
   const intakeNet = (p: Partial<NetworkSettings>): NetworkSettings => ({
     dht: settings.intake_dht,
@@ -1136,6 +1147,26 @@ export function Settings() {
             }
           />
         </div>
+        <div className="set-row">
+          <div>
+            <b>{L("Encryption", "Шифрование")}</b>
+            <small>{encHint}</small>
+          </div>
+          <select
+            className="select"
+            aria-label={L("Encryption for Air", "Шифрование: Эфир")}
+            value={settings.air_encryption}
+            onChange={(e) =>
+              act(L("Couldn't change encryption", "Не удалось сменить шифрование"), () => api.setEncryption("air", e.target.value as Encryption))
+            }
+          >
+            {encModes().map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
         <p className="cs">
           {L(
             "Air never uses the local network: peer discovery there (LSD) and router port forwarding (UPnP) would not go through the adapter.",
@@ -1184,6 +1215,26 @@ export function Settings() {
           L("uTP", "uTP"),
           L("Peer connections over UDP in addition to TCP.", "Соединения с пирами по UDP в дополнение к TCP."),
         )}
+        <div className="set-row">
+          <div>
+            <b>{L("Encryption", "Шифрование")}</b>
+            <small>{encHint}</small>
+          </div>
+          <select
+            className="select"
+            aria-label={L("Encryption for Intake", "Шифрование: Приёмная")}
+            value={settings.intake_encryption}
+            onChange={(e) =>
+              act(L("Couldn't change encryption", "Не удалось сменить шифрование"), () => api.setEncryption("intake", e.target.value as Encryption))
+            }
+          >
+            {encModes().map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
         <p className="cs">
           {L(
             "Each switch restarts the download session; downloads pick up where they were.",

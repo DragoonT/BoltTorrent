@@ -2207,6 +2207,12 @@ body {
   flex-direction: column;
   padding-bottom: 12px;
 }
+.peer-enc {
+  color: var(--green);
+  margin-right: 4px;
+  font-size: 11px;
+}
+
 /* a torrent's category and tags in the list */
 .row-tag {
   flex: none;

@@ -119,6 +119,8 @@ export function createTauri(): Api {
     setCategories: (categories) => invoke("set_categories", { categories }),
     banPeer: (addr) => invoke("ban_peer", { addr }),
     unbanPeer: (ip) => invoke("unban_peer", { ip }),
+    setEncryption: (kind, mode) => invoke("set_encryption", { kind, mode }),
+    setSuperSeeding: (hash, on) => invoke("set_super_seeding", { hash, on }),
     rssFeeds: () => invoke<RssFeed[]>("rss_feeds"),
     rssAddFeed: (url, name) => invoke<string>("rss_add_feed", { url, name }),
     rssRemoveFeed: (id) => invoke("rss_remove_feed", { id }),
