@@ -1,51 +1,1177 @@
-//! Settings (components/Settings.tsx): the sections down the left (`SettingsSection`), one
-//! module per section in this folder when ported. The open section is
+//! Settings (components/Settings.tsx): a modal over the window with the sections down the left
+//! (`SettingsSection`, in their order) and the open one on the right. The open section is
 //! `AppModel::settings_section`; `open_settings(true, Some(section), cx)` opens it at one.
-//! Language and theme are `AppModel::set_lang` / `set_theme` (saved in window.json). Stub until
-//! ported.
+//! Language and theme are `AppModel::set_lang` / `set_theme` (saved in window.json, applied at
+//! once); the rest goes to the engine (`set_limits`, `set_engine_options`, …) or to the app's
+//! settings (`set_app_settings`).
+//!
+//! One module per group of sections: `general` (General, Windows), `speed` (Speed, Schedule,
+//! Connections), `network`, `privacy` (Privacy, Folders), `search` (the Torznab indexers),
+//! `access` (Access, Log, Shortcuts); the pieces they share are in `ui`.
 
-use gpui_kit::{Context, Entity, IntoElement, Render, Window, div};
+mod access;
+mod general;
+mod network;
+mod privacy;
+mod search;
+mod speed;
+mod ui;
+
+use std::collections::HashMap;
+
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::{
+    AnyElement, AppContext as _, AsyncApp, BoxShadow, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
+    PathPromptOptions, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, WeakEntity, Window, div, point, prelude::FluentBuilder as _, px,
+};
 
 use crate::{
+    api::{AdapterInfo, AppSettings, Associations, EngineOptions, EngineSettings, Indexer},
     i18n::{L, Lang, lang},
-    model::AppModel,
-    theme,
-    views::dialog_stub,
+    model::{AppModel, SettingsSection, ToastTone},
+    theme::{self, Palette, glyph, size as sz},
+    views::{
+        dialogs::{DialogFocus, Menus, tip},
+        smoke,
+    },
 };
+
+/// The text boxes of the sections, each with its own way of saving.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Key {
+    Up,
+    Down,
+    SchFrom,
+    SchTo,
+    SchUp,
+    SchDown,
+    PeersGlobal,
+    PeersDefault,
+    Seeds,
+    SeedTime,
+    AirPort,
+    Blocklist,
+    Proxy,
+    RunOnDone,
+    ApiPort,
+    CatName,
+}
+
+/// A text box and what it last showed of the saved value (React's `useEffect(…, [value])`: a
+/// new saved value replaces the text and clears the error).
+struct Field {
+    state: Entity<InputState>,
+    error: Option<String>,
+    synced: Option<String>,
+    placeholder: Option<(Lang, String)>,
+}
+
+/// Something read from the engine when its section opens.
+enum Load<T> {
+    Loading,
+    Failed,
+    Ready(T),
+}
+
+/// One indexer being edited: the tick and its three boxes.
+struct IdxRow {
+    enabled: bool,
+    name: Entity<InputState>,
+    url: Entity<InputState>,
+    key: Entity<InputState>,
+}
 
 pub struct SettingsView {
     model: Entity<AppModel>,
+    focus: DialogFocus,
+    fields: HashMap<Key, Field>,
+    subs: Vec<Subscription>,
+    menus: Menus,
+    scroll: ScrollHandle,
+    /// The section drawn last while open: entering another one loads what it needs.
+    shown: Option<SettingsSection>,
+    /// Bumped on every entry, so an answer for a section left meanwhile is dropped.
+    load_gen: u64,
+    adapters: Option<Vec<AdapterInfo>>,
+    assoc: Option<Load<Associations>>,
+    idx: Option<Load<Vec<IdxRow>>>,
+    idx_saved: Vec<Indexer>,
+    idx_reveal: Vec<usize>,
+    /// (row, which box: false name, true address) → what is wrong.
+    idx_errors: HashMap<(usize, bool), String>,
+    idx_busy: bool,
+    idx_subs: Vec<Subscription>,
+    /// The folder of the category being added.
+    cat_folder: Option<String>,
+    cat_error: Option<String>,
 }
 
 impl SettingsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
-        Self { model }
+        Self {
+            model,
+            focus: DialogFocus::new(cx),
+            fields: HashMap::new(),
+            subs: Vec::new(),
+            menus: Menus::default(),
+            scroll: ScrollHandle::new(),
+            shown: None,
+            load_gen: 0,
+            adapters: None,
+            assoc: None,
+            idx: None,
+            idx_saved: Vec::new(),
+            idx_reveal: Vec::new(),
+            idx_errors: HashMap::new(),
+            idx_busy: false,
+            idx_subs: Vec::new(),
+            cat_folder: None,
+            cat_error: None,
+        }
+    }
+
+    fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.menus.close() {
+            cx.notify();
+            return;
+        }
+        self.model
+            .update(cx, |m, cx| m.open_settings(false, None, cx));
+    }
+
+    /// Opens a section; the focus goes to the card, so ↑ ↓ keep moving through the list.
+    fn go(&mut self, s: SettingsSection, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus.handle, cx);
+        self.model
+            .update(cx, |m, cx| m.open_settings(true, Some(s), cx));
+    }
+
+    /// What a section needs when it opens (React mounts the section's component again).
+    fn enter(&mut self, s: SettingsSection, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_gen += 1;
+        match s {
+            SettingsSection::Network => self.load_adapters(cx),
+            SettingsSection::Windows => self.load_associations(cx),
+            SettingsSection::Search => self.load_indexers(window, cx),
+            SettingsSection::Folders => {
+                self.cat_folder = None;
+                self.cat_error = None;
+                if let Some(f) = self.fields.get(&Key::CatName) {
+                    f.state.update(cx, |s, cx| s.set_value("", window, cx));
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    // ---- text boxes ------------------------------------------------------------------------
+
+    /// The box of `key`: made the first time, given `value` when the saved value changed
+    /// (None: the box keeps its own text) and the placeholder of the current language.
+    fn field(
+        &mut self,
+        key: Key,
+        value: Option<String>,
+        placeholder: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        if !self.fields.contains_key(&key) {
+            let state = cx.new(|cx| InputState::new(window, cx));
+            self.subs.push(cx.subscribe_in(
+                &state,
+                window,
+                move |this, _, ev: &InputEvent, window, cx| match ev {
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::Blur => this.commit(key, false, window, cx),
+                    InputEvent::PressEnter { .. } => this.commit(key, true, window, cx),
+                    InputEvent::Focus => {}
+                },
+            ));
+            self.fields.insert(
+                key,
+                Field {
+                    state,
+                    error: None,
+                    synced: None,
+                    placeholder: None,
+                },
+            );
+        }
+        let Some(f) = self.fields.get_mut(&key) else {
+            unreachable!("the field was just made")
+        };
+        if let Some(v) = value
+            && f.synced.as_deref() != Some(v.as_str())
+        {
+            f.state.update(cx, |s, cx| s.set_value(v.clone(), window, cx));
+            f.synced = Some(v);
+            f.error = None;
+        }
+        let want = (lang(), placeholder.to_owned());
+        if f.placeholder.as_ref() != Some(&want) {
+            f.state
+                .update(cx, |s, cx| s.set_placeholder(want.1.clone(), window, cx));
+            f.placeholder = Some(want);
+        }
+        f.state.clone()
+    }
+
+    /// The box of `key` in its `.input` frame, and the error it shows.
+    #[allow(clippy::too_many_arguments)]
+    fn input(
+        &mut self,
+        key: Key,
+        value: Option<String>,
+        placeholder: &str,
+        mono: bool,
+        width: Option<f32>,
+        height: f32,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Div, Option<String>) {
+        let state = self.field(key, value, placeholder, window, cx);
+        let focused = state.read(cx).focus_handle(cx).is_focused(window);
+        let error = self.fields.get(&key).and_then(|f| f.error.clone());
+        (
+            ui::input_box(&state, focused, error.is_some(), mono, width, height, p),
+            error,
+        )
+    }
+
+    fn text_of(&self, key: Key, cx: &Context<Self>) -> String {
+        self.fields
+            .get(&key)
+            .map(|f| f.state.read(cx).value().to_string())
+            .unwrap_or_default()
+    }
+
+    fn set_error(&mut self, key: Key, error: Option<String>, cx: &mut Context<Self>) {
+        if let Some(f) = self.fields.get_mut(&key)
+            && f.error != error
+        {
+            f.error = error;
+            cx.notify();
+        }
+    }
+
+    /// Puts the saved value back in the box.
+    fn reset(&mut self, key: Key, value: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(f) = self.fields.get_mut(&key) {
+            f.state.update(cx, |s, cx| s.set_value(value.clone(), window, cx));
+            f.synced = Some(value);
+            f.error = None;
+        }
+        cx.notify();
+    }
+
+    /// A box lost the focus (`enter`: or Enter was pressed in it): check and save.
+    fn commit(&mut self, key: Key, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match key {
+            Key::CatName => {
+                if enter {
+                    self.add_category(window, cx);
+                }
+            }
+            Key::AirPort => {}
+            Key::SchFrom | Key::SchTo => {
+                if !enter {
+                    self.commit_time(key, window, cx);
+                }
+            }
+            Key::ApiPort => {
+                if !enter {
+                    self.commit_api_port(window, cx);
+                }
+            }
+            Key::Blocklist | Key::Proxy | Key::RunOnDone => self.commit_text(key, cx),
+            _ => self.commit_number(key, cx),
+        }
+    }
+
+    fn engine(&self, cx: &Context<Self>) -> Option<EngineSettings> {
+        self.model
+            .read(cx)
+            .snap
+            .as_ref()
+            .map(|s| s.settings.clone())
+    }
+
+    fn app(&self, cx: &Context<Self>) -> Option<AppSettings> {
+        self.model.read(cx).app.clone()
+    }
+
+    /// `NumberSetting.save`: empty means none; else a whole number in range.
+    fn commit_number(&mut self, key: Key, cx: &mut Context<Self>) {
+        let (Some(s), Some(app)) = (self.engine(cx), self.app(cx)) else {
+            return;
+        };
+        let value = number_value(key, &s, &app);
+        let (min, max, bad) = number_spec(key);
+        let t = self.text_of(key, cx);
+        let t = t.trim();
+        if t.is_empty() {
+            self.set_error(key, None, cx);
+            if value.is_some() {
+                self.save_number(key, None, cx);
+            }
+            return;
+        }
+        match t.parse::<i64>() {
+            Ok(n) if n >= min as i64 && n <= max as i64 => {
+                self.set_error(key, None, cx);
+                let n = n as u32;
+                if Some(n) != value {
+                    self.save_number(key, Some(n), cx);
+                }
+            }
+            _ => self.set_error(key, Some(bad), cx),
+        }
+    }
+
+    fn save_number(&mut self, key: Key, v: Option<u32>, cx: &mut Context<Self>) {
+        let Some(s) = self.engine(cx) else { return };
+        match key {
+            Key::Up | Key::Down => {
+                let (up, down, what) = if key == Key::Up {
+                    (
+                        v,
+                        s.download_limit_kib,
+                        L("Couldn't change the upload limit", "Не удалось сменить предел отдачи"),
+                    )
+                } else {
+                    (
+                        s.upload_limit_kib,
+                        v,
+                        L(
+                            "Couldn't change the download limit",
+                            "Не удалось сменить предел загрузки",
+                        ),
+                    )
+                };
+                self.model.update(cx, |m, cx| {
+                    let call = m.backend().set_limits(up, down);
+                    m.act(what, call, cx).detach();
+                });
+            }
+            Key::SchUp => self.edit_app(cx, |a| a.schedule.up_kib = v),
+            Key::SchDown => self.edit_app(cx, |a| a.schedule.down_kib = v),
+            Key::PeersGlobal => self.save_engine(
+                L("Couldn't change the peer limit", "Не удалось сменить предел пиров"),
+                cx,
+                |o| o.peer_limit_global = v,
+            ),
+            Key::PeersDefault => self.save_engine(
+                L("Couldn't change the peer limit", "Не удалось сменить предел пиров"),
+                cx,
+                |o| o.peer_limit_default = v,
+            ),
+            Key::Seeds => self.save_engine(
+                L(
+                    "Couldn't change how many seed at once",
+                    "Не удалось сменить число раздач",
+                ),
+                cx,
+                |o| o.max_active_seeds = v,
+            ),
+            Key::SeedTime => self.save_engine(
+                L(
+                    "Couldn't change the seed time limit",
+                    "Не удалось сменить предел времени раздачи",
+                ),
+                cx,
+                |o| o.default_seed_time_mins = v,
+            ),
+            _ => {}
+        }
+    }
+
+    /// `TextSetting.save`: empty means off; a non-empty value is checked first.
+    fn commit_text(&mut self, key: Key, cx: &mut Context<Self>) {
+        let (Some(s), Some(app)) = (self.engine(cx), self.app(cx)) else {
+            return;
+        };
+        let t = self.text_of(key, cx);
+        let t = t.trim();
+        let error = if t.is_empty() {
+            None
+        } else {
+            match key {
+                Key::Blocklist => list_check(t),
+                Key::Proxy => proxy_check(t),
+                _ => None,
+            }
+        };
+        let bad = error.is_some();
+        self.set_error(key, error, cx);
+        if bad {
+            return;
+        }
+        let next = (!t.is_empty()).then(|| t.to_owned());
+        match key {
+            Key::Blocklist if next != s.blocklist => self.save_engine(
+                L("Couldn't change the blocklist", "Не удалось сменить чёрный список"),
+                cx,
+                |o| o.blocklist = next,
+            ),
+            Key::Proxy if next != s.intake_proxy => self.save_engine(
+                L("Couldn't change the proxy", "Не удалось сменить прокси"),
+                cx,
+                |o| o.intake_proxy = next,
+            ),
+            Key::RunOnDone if next != app.run_on_done => {
+                self.edit_app(cx, |a| a.run_on_done = next)
+            }
+            _ => {}
+        }
+    }
+
+    /// `TimeField`: "HH:MM" is saved, anything else gives the box its saved time back.
+    fn commit_time(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(app) = self.app(cx) else { return };
+        let saved = if key == Key::SchFrom {
+            app.schedule.from.clone()
+        } else {
+            app.schedule.to.clone()
+        };
+        let t = self.text_of(key, cx);
+        if !is_hhmm(&t) {
+            self.reset(key, saved, window, cx);
+        } else if t != saved {
+            self.edit_app(cx, move |a| {
+                if key == Key::SchFrom {
+                    a.schedule.from = t;
+                } else {
+                    a.schedule.to = t;
+                }
+            });
+        }
+    }
+
+    /// The local API's port: 1024–65535, else the saved one comes back.
+    fn commit_api_port(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(app) = self.app(cx) else { return };
+        match self.text_of(Key::ApiPort, cx).trim().parse::<u32>() {
+            Ok(n) if (1024..=65535).contains(&n) => {
+                if n as u16 != app.api_port {
+                    self.edit_app(cx, move |a| a.api_port = n as u16);
+                }
+            }
+            _ => self.reset(Key::ApiPort, app.api_port.to_string(), window, cx),
+        }
+    }
+
+    // ---- saving ----------------------------------------------------------------------------
+
+    /// `save` of Settings.tsx: the window shows the new settings at once and sends them.
+    fn save_app(&mut self, next: AppSettings, cx: &mut Context<Self>) {
+        self.model.update(cx, |m, cx| {
+            m.app = Some(next.clone());
+            let call = m.backend().set_app_settings(next);
+            let task = m.act(
+                L("Couldn't save the settings", "Не удалось сохранить настройки"),
+                call,
+                cx,
+            );
+            cx.notify();
+            // The app writes its settings over window.json without the window's "lang" key:
+            // write the window's own choices back after it.
+            let (prefs, demo) = (m.prefs, m.is_demo());
+            cx.spawn(async move |_: WeakEntity<AppModel>, _: &mut AsyncApp| {
+                if task.await.is_some()
+                    && !demo
+                    && let Err(e) = prefs.save()
+                {
+                    eprintln!("Could not save the window's settings: {e:#}");
+                }
+            })
+            .detach();
+        });
+    }
+
+    /// The app's settings as they are now, with some changed.
+    fn edit_app(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut AppSettings)) {
+        let Some(mut next) = self.app(cx) else { return };
+        edit(&mut next);
+        self.save_app(next, cx);
+    }
+
+    /// `saveEngine`: set_engine_options takes every option, read at call time.
+    fn save_engine(
+        &mut self,
+        what: &str,
+        cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut EngineOptions),
+    ) {
+        let Some(s) = self.engine(cx) else { return };
+        let mut o = engine_options(&s);
+        edit(&mut o);
+        let what = what.to_owned();
+        self.model.update(cx, |m, cx| {
+            let call = m.backend().set_engine_options(o);
+            m.act(what, call, cx).detach();
+        });
+    }
+
+    /// Runs an engine call with the toast of a failure.
+    fn call<T: Send + 'static>(
+        &mut self,
+        what: &str,
+        cx: &mut Context<Self>,
+        make: impl FnOnce(&dyn crate::api::Backend) -> crate::api::Call<T>,
+    ) {
+        let what = what.to_owned();
+        self.model.update(cx, |m, cx| {
+            let b = m.backend();
+            let call = make(b.as_ref());
+            m.act(what, call, cx).detach();
+        });
+    }
+
+    /// Asks for a folder (`folder`) or a file, then hands the path on.
+    fn pick_path(
+        &mut self,
+        folder: bool,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, String, &mut Context<Self>) + 'static,
+    ) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: !folder,
+            directories: folder,
+            multiple: false,
+            prompt: None,
+        });
+        let model = self.model.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let picked = match rx.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                Ok(Err(e)) => {
+                    let what = if folder {
+                        L("Couldn't open the folder picker", "Не удалось открыть выбор папки")
+                    } else {
+                        L("Couldn't open the file picker", "Не удалось открыть выбор файла")
+                    };
+                    model.update(cx, |m, cx| m.failed(what, &e, cx));
+                    None
+                }
+                _ => None,
+            };
+            let Some(path) = picked else { return };
+            let path = path.to_string_lossy().into_owned();
+            let _ = this.update(cx, |this, cx| then(this, path, cx));
+        })
+        .detach();
+    }
+
+    fn toast_info(&mut self, text: &str, cx: &mut Context<Self>) {
+        let text = text.to_owned();
+        self.model
+            .update(cx, |m, cx| m.toast(text, ToastTone::Info, None, None, cx));
+    }
+
+    // ---- drawing ---------------------------------------------------------------------------
+
+    /// `.set-nav`: the sections; the open one bold, with a bar of the tab colour on its left.
+    fn nav(&self, section: SettingsSection, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut nav = div()
+            .flex_shrink_0()
+            .w(px(150.))
+            .pt(px(6.))
+            .flex()
+            .flex_col()
+            .gap(px(2.));
+        for s in SettingsSection::ALL {
+            let on = s == section;
+            let (hover_bg, hover_fg) = (p.raise_2, p.text);
+            nav = nav.child(
+                div()
+                    .id(SharedString::from(format!("set-nav-{}", s.key())))
+                    .py(px(7.))
+                    .px(px(10.))
+                    .rounded(px(6.))
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .cursor_pointer()
+                    .map(|this| {
+                        if on {
+                            this.bg(p.raise_3)
+                                .text_color(p.text)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .shadow(vec![BoxShadow {
+                                    color: p.k,
+                                    offset: point(px(2.), px(0.)),
+                                    blur_radius: px(0.),
+                                    spread_radius: px(0.),
+                                    inset: true,
+                                }])
+                        } else {
+                            this.text_color(p.text_2)
+                                .hover(move |st| st.bg(hover_bg).text_color(hover_fg))
+                        }
+                    })
+                    .child(s.label())
+                    .on_click(cx.listener(move |this, _, window, cx| this.go(s, window, cx))),
+            );
+        }
+        nav
+    }
+
+    /// `.smoke` + `.dlg` 780 px wide: the header, then the list of sections next to the open
+    /// one, which scrolls on its own while the list stays (`.set-nav` is sticky in React).
+    fn frame(
+        &mut self,
+        nav: Div,
+        body: Div,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let caps = 3. * sz::CAPTION_BUTTON;
+        let max_h = (window.viewport_size().height - px(48.)).max(px(200.));
+        let hover = p.raise_2;
+        let focus: FocusHandle = self.focus.handle.clone();
+        let header = div()
+            .flex_shrink_0()
+            .flex()
+            .items_start()
+            .justify_between()
+            .gap(px(12.))
+            .pt(px(20.))
+            .pr(px(20.))
+            .pb(px(4.))
+            .pl(px(24.))
+            .child(
+                div()
+                    .font_family(theme::font_display())
+                    .text_size(px(22.))
+                    .line_height(px(28.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(L("Settings", "Настройки")),
+            )
+            .child(
+                div()
+                    .id("settings-close")
+                    .flex_shrink_0()
+                    .size(px(30.))
+                    .rounded(px(6.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .child(theme::icon(glyph::CLOSE, 13., p.text_2))
+                    .tooltip(tip(L("Close (Esc)", "Закрыть (Esc)")))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.menus.close();
+                        this.close(window, cx)
+                    })),
+            );
+        let section = div()
+            .id("set-body")
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .min_w_0()
+            .overflow_y_scroll()
+            .child(div().flex().flex_col().pb(px(12.)).child(body));
+        let card = div()
+            .id("settings-dlg")
+            .track_focus(&focus)
+            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
+                this.close(window, cx)
+            }))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                let k = &e.keystroke;
+                if k.modifiers.modified() || !this.focus.handle.is_focused(window) {
+                    return;
+                }
+                let step: i32 = match k.key.as_str() {
+                    "up" => -1,
+                    "down" => 1,
+                    _ => return,
+                };
+                let all = SettingsSection::ALL;
+                let cur = this.model.read(cx).settings_section;
+                let i = all.iter().position(|s| *s == cur).unwrap_or(0) as i32;
+                let next = (i + step).clamp(0, all.len() as i32 - 1) as usize;
+                if all[next] != cur {
+                    this.go(all[next], window, cx);
+                }
+                cx.stop_propagation();
+            }))
+            // A click outside the boxes takes the focus from them, as in a browser.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if !this.focus.handle.is_focused(window) {
+                        window.focus(&this.focus.handle, cx);
+                    }
+                }),
+            )
+            .occlude()
+            .w(px(780.))
+            .min_w_0()
+            .max_w_full()
+            .max_h(max_h)
+            .flex()
+            .flex_col()
+            .bg(p.surface)
+            .border_1()
+            .border_color(p.line_2)
+            .rounded(px(12.))
+            .shadow(p.shadow())
+            .text_size(px(14.))
+            .line_height(px(20.))
+            .text_color(p.text)
+            .child(header)
+            .child(
+                // `.dlg-c` holding `.set2`: 150 px of sections, 20 px apart, at least 380 high.
+                div()
+                    .flex_shrink(1.)
+                    .min_h(px(380.))
+                    .flex()
+                    .gap(px(20.))
+                    .px(px(24.))
+                    .py(px(8.))
+                    .child(nav)
+                    .child(section),
+            );
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(
+                smoke("settings", p)
+                    .child(
+                        div()
+                            .id("settings-out-bar")
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right(px(caps))
+                            .h(px(sz::TITLE_BAR))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.menus.close();
+                                this.close(window, cx)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("settings-out")
+                            .absolute()
+                            .top(px(sz::TITLE_BAR))
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.menus.close();
+                                this.close(window, cx)
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p(px(24.))
+                    .child(card),
+            )
+            .into_any_element()
+    }
+
+    /// `NumberSetting`: a title, its hint (or the error) and a box with its unit.
+    #[allow(clippy::too_many_arguments)]
+    fn number_row(
+        &mut self,
+        key: Key,
+        label: &str,
+        hint: SharedString,
+        value: Option<u32>,
+        unit: &str,
+        empty: &str,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let text = value.map(|v| v.to_string()).unwrap_or_default();
+        let (boxed, error) = self.input(key, Some(text), empty, false, Some(120.), 32., p, window, cx);
+        let line = match error {
+            Some(e) => (SharedString::from(e), p.red),
+            None => (hint, p.text_3),
+        };
+        ui::row(p)
+            .child(ui::label(label.to_owned(), Some(line), p))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(boxed)
+                    .child(
+                        div()
+                            .min_w(px(34.))
+                            .text_size(px(13.))
+                            .text_color(p.text_3)
+                            .child(unit.to_owned()),
+                    ),
+            )
+    }
+
+    /// `Limit`: a speed cap, "no limit" or KiB/s from 16 up.
+    #[allow(clippy::too_many_arguments)]
+    fn limit_row(
+        &mut self,
+        key: Key,
+        label: &str,
+        hint: &str,
+        value: Option<u32>,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        self.number_row(
+            key,
+            label,
+            hint.to_owned().into(),
+            value,
+            L("KiB/s", "КиБ/с"),
+            L("no limit", "без предела"),
+            p,
+            window,
+            cx,
+        )
+    }
+
+    /// `TextSetting`: a title, a full-width box (with buttons after it) and the hint or error.
+    #[allow(clippy::too_many_arguments)]
+    fn text_block(
+        &mut self,
+        key: Key,
+        label: &str,
+        hint: SharedString,
+        value: Option<String>,
+        placeholder: &str,
+        extra: Option<AnyElement>,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let (boxed, error) = self.input(
+            key,
+            Some(value.unwrap_or_default()),
+            placeholder,
+            true,
+            None,
+            32.,
+            p,
+            window,
+            cx,
+        );
+        let line = match error {
+            Some(e) => ui::block_small(e, p.red),
+            None => ui::block_small(hint, p.text_3),
+        };
+        ui::block(p)
+            .child(ui::title(label.to_owned(), p))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(boxed)
+                    .children(extra),
+            )
+            .child(line)
     }
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let m = self.model.read(cx);
-        if !m.settings_open {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::colors(cx);
+        let (open, section, app, snap) = {
+            let m = self.model.read(cx);
+            (
+                m.settings_open,
+                m.settings_section,
+                m.app.clone(),
+                m.snap.clone(),
+            )
+        };
+        let ready = open && app.is_some() && snap.is_some();
+        self.focus.sync(ready, window, cx);
+        let now = ready.then_some(section);
+        if now != self.shown {
+            self.shown = now;
+            self.menus.close();
+            if let Some(s) = now {
+                self.scroll.set_offset(point(px(0.), px(0.)));
+                // A section opened again starts from the saved values (React mounts it anew).
+                for f in self.fields.values_mut() {
+                    f.synced = None;
+                    f.error = None;
+                }
+                cx.defer_in(window, move |this, window, cx| this.enter(s, window, cx));
+            }
+        }
+        let (Some(app), Some(snap)) = (app, snap) else {
+            return div().into_any_element();
+        };
+        if !open {
             return div().into_any_element();
         }
-        let section = m.settings_section.label();
-        let detail = match lang() {
-            Lang::En => format!("Section: {section}"),
-            Lang::Ru => format!("Раздел: {section}"),
+        let s = &snap.settings;
+        let body = match section {
+            SettingsSection::General => self.general(&app, &p, cx),
+            SettingsSection::Windows => self.windows(&app, &p, window, cx),
+            SettingsSection::Speed => self.speed(&app, s, &p, window, cx),
+            SettingsSection::Schedule => self.schedule(&app, &p, window, cx),
+            SettingsSection::Connections => self.connections(s, &p, window, cx),
+            SettingsSection::Network => self.network(&app, &snap, &p, window, cx),
+            SettingsSection::Privacy => self.privacy(s, &p, window, cx),
+            SettingsSection::Folders => self.folders(&app, s, &p, window, cx),
+            SettingsSection::Search => self.indexers(&p, window, cx),
+            SettingsSection::Access => self.access(&app, &p, window, cx),
+            SettingsSection::Logs => self.logs(&app, &p, cx),
+            SettingsSection::Keys => access::keys(&p),
         };
-        let p = theme::colors(cx);
-        dialog_stub(
-            "settings",
-            L("Settings", "Настройки"),
-            detail,
-            860.,
-            &p,
-            cx.listener(|this, _, _, cx| {
-                this.model
-                    .update(cx, |m, cx| m.open_settings(false, None, cx))
-            }),
+        let nav = self.nav(section, &p, cx);
+        self.frame(nav, body, &p, window, cx)
+    }
+}
+
+// ---- values and checks ---------------------------------------------------------------------
+
+/// Every engine option as it is now: set_engine_options takes all of them.
+fn engine_options(s: &EngineSettings) -> EngineOptions {
+    EngineOptions {
+        peer_limit_global: s.peer_limit_global,
+        peer_limit_default: s.peer_limit_default,
+        max_active_seeds: s.max_active_seeds,
+        default_seed_time_mins: s.default_seed_time_mins,
+        move_completed_to: s.move_completed_to.clone(),
+        blocklist: s.blocklist.clone(),
+        intake_proxy: s.intake_proxy.clone(),
+    }
+}
+
+/// The saved value behind a number box.
+fn number_value(key: Key, s: &EngineSettings, app: &AppSettings) -> Option<u32> {
+    match key {
+        Key::Up => s.upload_limit_kib,
+        Key::Down => s.download_limit_kib,
+        Key::SchUp => app.schedule.up_kib,
+        Key::SchDown => app.schedule.down_kib,
+        Key::PeersGlobal => s.peer_limit_global,
+        Key::PeersDefault => s.peer_limit_default,
+        Key::Seeds => s.max_active_seeds,
+        Key::SeedTime => s.default_seed_time_mins,
+        _ => None,
+    }
+}
+
+/// The range of a number box and what to say outside it.
+fn number_spec(key: Key) -> (u32, u32, String) {
+    let whole = |max: u32| match lang() {
+        Lang::En => format!(
+            "Enter a whole number from 1 to {}, or leave it empty for no limit.",
+            fmt_num(max as u64)
+        ),
+        Lang::Ru => format!(
+            "Целое число от 1 до {}, или пусто — без предела.",
+            fmt_num(max as u64)
+        ),
+    };
+    match key {
+        Key::PeersGlobal | Key::PeersDefault => (1, 100_000, whole(100_000)),
+        Key::Seeds => (1, 10_000, whole(10_000)),
+        Key::SeedTime => (
+            1,
+            525_600,
+            match lang() {
+                Lang::En => format!(
+                    "Enter whole minutes from 1 to {} (a year), or leave it empty.",
+                    fmt_num(525_600)
+                ),
+                Lang::Ru => format!(
+                    "Целое число минут от 1 до {} (год), или пусто.",
+                    fmt_num(525_600)
+                ),
+            },
+        ),
+        _ => (
+            16,
+            10_000_000,
+            L(
+                "Enter a whole number of KiB/s from 16 up, or leave it empty for no limit.",
+                "Целое число КиБ/с от 16, или пусто — без предела.",
+            )
+            .to_owned(),
+        ),
+    }
+}
+
+/// `n.toLocaleString()`: 100,000 in English, 100 000 in Russian.
+fn fmt_num(n: u64) -> String {
+    let digits = n.to_string();
+    let sep = match lang() {
+        Lang::En => ",",
+        Lang::Ru => "\u{a0}",
+    };
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push_str(sep);
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The text in the current language, both already made.
+fn tr(en: String, ru: String) -> String {
+    match lang() {
+        Lang::En => en,
+        Lang::Ru => ru,
+    }
+}
+
+/// `^\d\d:\d\d$`
+fn is_hhmm(t: &str) -> bool {
+    let b = t.as_bytes();
+    b.len() == 5 && b[2] == b':' && [0, 1, 3, 4].iter().all(|&i| b[i].is_ascii_digit())
+}
+
+/// `^https?://\S+$` (any case)
+fn is_http_url(t: &str) -> bool {
+    let lower = t.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("http://")
+        .or_else(|| lower.strip_prefix("https://"));
+    matches!(rest, Some(r) if !r.is_empty() && !r.chars().any(char::is_whitespace))
+}
+
+/// `listCheck`: an http(s) address or a full path (`C:\`, `\\server`, `/`).
+fn list_check(t: &str) -> Option<String> {
+    let b = t.as_bytes();
+    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    if is_http_url(t) || drive || t.starts_with("\\\\") || t.starts_with('/') {
+        None
+    } else {
+        Some(
+            L(
+                "Enter an http(s):// address or the full path to a file, such as C:\\Lists\\blocklist.p2p.",
+                "Нужен адрес http(s):// или полный путь к файлу, например C:\\Lists\\blocklist.p2p.",
+            )
+            .to_owned(),
         )
+    }
+}
+
+/// `^socks5h?://(?:[^\s@/]+@)?(\[[0-9a-f:.]+\]|[^\s:@/[\]]+):(\d{1,5})/?$` (any case), port
+/// 1–65535.
+fn is_socks5(t: &str) -> bool {
+    let lower = t.to_ascii_lowercase();
+    let Some(rest) = lower
+        .strip_prefix("socks5://")
+        .or_else(|| lower.strip_prefix("socks5h://"))
+    else {
+        return false;
+    };
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    let hostport = match rest.split_once('@') {
+        Some((user, hp)) => {
+            if user.is_empty() || user.chars().any(|c| c.is_whitespace() || c == '/') {
+                return false;
+            }
+            hp
+        }
+        None => rest,
+    };
+    let (host_ok, port) = if let Some(inner) = hostport.strip_prefix('[') {
+        let Some((ip, after)) = inner.split_once(']') else {
+            return false;
+        };
+        let ok = !ip.is_empty()
+            && ip
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.');
+        (ok, after.strip_prefix(':'))
+    } else {
+        match hostport.rsplit_once(':') {
+            Some((host, port)) => (
+                !host.is_empty()
+                    && !host
+                        .chars()
+                        .any(|c| c.is_whitespace() || matches!(c, ':' | '@' | '/' | '[' | ']')),
+                Some(port),
+            ),
+            None => (false, None),
+        }
+    };
+    let Some(port) = port else { return false };
+    host_ok
+        && (1..=5).contains(&port.len())
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && matches!(port.parse::<u32>(), Ok(1..=65535))
+}
+
+fn proxy_check(t: &str) -> Option<String> {
+    (!is_socks5(t)).then(|| {
+        L(
+            "Write it as socks5://host:port or socks5h://host:port, with user:password@ before the host if the proxy asks for a login.",
+            "Формат: socks5://хост:порт или socks5h://хост:порт; если прокси просит вход — логин:пароль@ перед хостом.",
+        )
+        .to_owned()
+    })
+}
+
+/// `samePath`: the same folder, whatever the case and a trailing slash.
+fn same_path(a: &str, b: &str) -> bool {
+    a.trim_end_matches(['\\', '/']).to_lowercase() == b.trim_end_matches(['\\', '/']).to_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_of_typed_values() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(Lang::En);
+        assert!(is_hhmm("07:30"));
+        assert!(!is_hhmm("7:30"));
+        assert!(!is_hhmm("07-30"));
+        assert!(list_check("https://example.org/list.p2p").is_none());
+        assert!(list_check("C:\\Lists\\blocklist.p2p").is_none());
+        assert!(list_check("\\\\nas\\lists\\a.p2p").is_none());
+        assert!(list_check("/home/a.p2p").is_none());
+        assert!(list_check("lists\\a.p2p").is_some());
+        assert!(list_check("ftp://x").is_some());
+        assert!(is_socks5("socks5h://127.0.0.1:1080"));
+        assert!(is_socks5("SOCKS5://user:pw@proxy.lan:1080/"));
+        assert!(is_socks5("socks5://[::1]:9050"));
+        assert!(!is_socks5("socks5://127.0.0.1"));
+        assert!(!is_socks5("socks5://127.0.0.1:0"));
+        assert!(!is_socks5("socks5://127.0.0.1:70000"));
+        assert!(!is_socks5("http://127.0.0.1:1080"));
+        assert!(!is_socks5("socks5://a b:1080"));
+        assert_eq!(fmt_num(525_600), "525,600");
+        assert_eq!(fmt_num(16), "16");
+        crate::i18n::set_lang(Lang::Ru);
+        assert_eq!(fmt_num(100_000), "100\u{a0}000");
+        crate::i18n::set_lang(Lang::En);
+        assert!(same_path("D:\\Torrents\\", "d:\\torrents"));
     }
 }
