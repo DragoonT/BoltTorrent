@@ -464,7 +464,7 @@ impl SideView {
             .min_h_0()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap(px(8.))
             .child(
                 card(
                     L("Upload by day", "Отдача по дням"),
@@ -474,7 +474,7 @@ impl SideView {
                 )
                 .child(
                     div()
-                        .min_h(px(118.))
+                        .min_h(px(108.))
                         .flex()
                         .flex_col()
                         .child(self.heatmap.clone()),

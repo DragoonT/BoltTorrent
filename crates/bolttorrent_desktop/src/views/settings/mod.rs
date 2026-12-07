@@ -740,10 +740,10 @@ impl SettingsView {
             .min_h_0()
             .overflow_y_scroll()
             .px(px(10.))
-            .pb(px(14.))
+            .pb(px(10.))
             .flex()
             .flex_col()
-            .gap(px(2.));
+            .gap(px(1.));
         let mut any = false;
         for (gi, (g_title, secs)) in groups.into_iter().enumerate() {
             let matching: Vec<SettingsSection> = secs
@@ -762,8 +762,8 @@ impl SettingsView {
             any = true;
             list = list.child(
                 div()
-                    .mt(px(if gi == 0 { 4. } else { 12. }))
-                    .mb(px(3.))
+                    .mt(px(if gi == 0 { 2. } else { 8. }))
+                    .mb(px(2.))
                     .px(px(10.))
                     .font_family(theme::font_mono())
                     .text_size(px(10.))
@@ -777,7 +777,7 @@ impl SettingsView {
                 list = list.child(
                     div()
                         .id(SharedString::from(format!("set-nav-{}", s.key())))
-                        .py(px(7.))
+                        .py(px(5.5))
                         .px(px(10.))
                         .rounded(px(8.))
                         .border_1()
@@ -878,11 +878,11 @@ impl SettingsView {
             .child(
                 div()
                     .px(px(16.))
-                    .pt(px(18.))
-                    .pb(px(12.))
+                    .pt(px(14.))
+                    .pb(px(10.))
                     .flex()
                     .flex_col()
-                    .gap(px(10.))
+                    .gap(px(8.))
                     .child(
                         div()
                             .font_family(theme::font_display())
