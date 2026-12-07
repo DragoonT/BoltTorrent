@@ -144,6 +144,22 @@ body {
 .st-red {
   color: var(--red);
 }
+.st-amber {
+  color: var(--amber);
+}
+.set-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex: none;
+}
+.set-port {
+  width: 96px;
+}
+.set-adapter {
+  flex: none;
+  width: 260px;
+}
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -775,6 +791,18 @@ body {
 .ov-bad {
   color: var(--red);
   font-weight: 600;
+}
+/* Air is up but nobody can connect in: said once, under the big number */
+.ov-warn {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--amber);
+  max-width: 560px;
+  text-shadow: 0 0 8px var(--bg-2);
+}
+.ov-warn button {
+  color: inherit;
+  text-decoration: underline;
 }
 .band {
   position: absolute;

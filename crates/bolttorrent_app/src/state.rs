@@ -56,6 +56,8 @@ pub struct AppSettings {
     pub start_with_windows: bool,
     #[serde(default)]
     pub notify_done: bool,
+    #[serde(default = "default_notify_adapter")]
+    pub notify_adapter: bool,
     /// Started when a download finishes; %N name, %F folder, %H info hash.
     #[serde(default)]
     pub run_on_done: Option<String>,
@@ -66,6 +68,10 @@ pub struct AppSettings {
     pub schedule: Schedule,
     #[serde(default = "default_rss_mins")]
     pub rss_refresh_mins: u32,
+}
+
+fn default_notify_adapter() -> bool {
+    true
 }
 
 fn default_api_port() -> u16 {
@@ -134,6 +140,7 @@ struct Saved {
     tray: bool,
     start_minimized: bool,
     notify_done: bool,
+    notify_adapter: Option<bool>,
     run_on_done: Option<String>,
     watch_dirs: Option<Vec<String>>,
     schedule: Option<Schedule>,
@@ -229,6 +236,7 @@ impl AppState {
             start_minimized: saved.start_minimized,
             start_with_windows: crate::winint::autostart(&crate::winint::Root::user()),
             notify_done: saved.notify_done,
+            notify_adapter: saved.notify_adapter.unwrap_or_else(default_notify_adapter),
             run_on_done: saved.run_on_done,
             watch_dirs,
             schedule: saved
@@ -311,6 +319,7 @@ impl AppState {
         cur.tray = next.tray;
         cur.start_minimized = next.start_minimized;
         cur.notify_done = next.notify_done;
+        cur.notify_adapter = next.notify_adapter;
         cur.run_on_done = run_on_done;
         cur.schedule = schedule;
         cur.rss_refresh_mins = next.rss_refresh_mins.clamp(1, MAX_RSS_MINS);
@@ -333,6 +342,7 @@ impl AppState {
             tray: cur.tray,
             start_minimized: cur.start_minimized,
             notify_done: cur.notify_done,
+            notify_adapter: Some(cur.notify_adapter),
             run_on_done: cur.run_on_done.clone(),
             watch_dirs: Some(cur.watch_dirs.clone()),
             schedule: Some(cur.schedule.clone()),
@@ -542,6 +552,13 @@ mod tests {
     fn a_page_without_the_new_settings_keeps_them() {
         let cur = settings();
         assert_eq!(cur.rss_refresh_mins, 30);
+        assert!(cur.notify_adapter);
+        let disabled = merge_settings(&cur, serde_json::json!({"notify_adapter": false})).unwrap();
+        assert!(
+            !merge_settings(&disabled, serde_json::json!({}))
+                .unwrap()
+                .notify_adapter
+        );
         assert!(!cur.schedule.enabled);
         // an older page sends what it knows: the tray and the second folder stay
         let next = merge_settings(

@@ -6,6 +6,7 @@
 import type { Api, Unsubscribe } from "./api";
 import type {
   AddRequest,
+  AdapterInfo,
   AppSettings,
   Associations,
   Category,
@@ -322,6 +323,9 @@ class MockEngine implements Api {
     intake_proxy: null,
     air_encryption: "prefer",
     intake_encryption: "prefer",
+    air_port: 51413,
+    intake_port: 6881,
+    intake_adapter: null,
   };
   private app: AppSettings = {
     theme: (params().get("theme") as AppSettings["theme"]) ?? "system",
@@ -343,6 +347,7 @@ class MockEngine implements Api {
     watch_dirs: [],
     schedule: { enabled: false, from: "09:00", to: "18:00", days: [1, 2, 3, 4, 5], up_kib: 512, down_kib: null },
     rss_refresh_mins: 30,
+    notify_adapter: true,
   };
   private started = Math.floor(Date.now() / 1000);
   private sessUp = 6.2 * GB;
@@ -590,6 +595,11 @@ class MockEngine implements Api {
     return {
       link: this.link,
       intake_link: this.intakeLink,
+      air_reach: {
+        incoming: params().get("reach") === "none" ? 0 : 37,
+        private_address: true,
+        up_since_unix: this.up() ? this.started - 7700 : null,
+      },
       torrents: this.torrents.map((t) => {
         const s = strip(t);
         if (!this.live(t) && ["seeding", "downloading", "checking"].includes(s.state))
@@ -1126,6 +1136,29 @@ class MockEngine implements Api {
     if (kind === "air") this.settings.air_encryption = mode;
     else this.settings.intake_encryption = mode;
     this.addLog({ level: "INFO", target: "bolttorrent_core::engine", text: `${kind === "air" ? "Air" : "Intake"} session restarted: encryption ${mode}` });
+    this.emit();
+  }
+  async setPorts(air: number | null, intake: number | null) {
+    const pick = () => 49152 + Math.floor(rand() * 16000);
+    for (const p of [air, intake]) if (p != null && (p < 1024 || p > 65535)) throw new Error("A port is a number from 1024 to 65535");
+    this.settings.air_port = air ?? pick();
+    this.settings.intake_port = intake ?? pick();
+    if (this.link.state === "up") this.link = { ...this.link, listen_port: this.settings.air_port };
+    this.intakeLink = { state: "up", listen_port: this.settings.intake_port };
+    this.emit();
+  }
+  async adapters(): Promise<AdapterInfo[]> {
+    return [
+      { name: "TorrentVPN", description: "sing-tun Tunnel", ipv4: "172.31.254.1", up: true, default_route: true, vpn: true },
+      { name: "Wi-Fi", description: "Intel(R) Wi-Fi 6E AX210 160MHz", ipv4: "192.168.1.168", up: true, default_route: false, vpn: false },
+      { name: "Ethernet", description: "Realtek PCIe 2.5GbE", ipv4: null, up: false, default_route: false, vpn: false },
+      { name: "Tailscale", description: "Tailscale Tunnel", ipv4: "100.101.102.103", up: true, default_route: false, vpn: true },
+    ];
+  }
+  async setIntakeAdapter(name: string | null) {
+    if (name === "TorrentVPN") throw new Error("That is Air's adapter; Intake can't use it");
+    this.settings.intake_adapter = name;
+    this.addLog({ level: "INFO", target: "bolttorrent_core::engine", text: `Intake session restarted on ${name ?? "Windows routing"}` });
     this.emit();
   }
   async setSuperSeeding(h: string, on: boolean) {

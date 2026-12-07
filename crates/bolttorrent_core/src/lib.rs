@@ -1,6 +1,6 @@
 //! The torrent engine of bolttorrent.
 //!
-//! * `engine` runs Air through the configured adapter and Intake through system routing.
+//! * `engine` runs Air through the configured adapter and Intake through its own adapter or system routing.
 //! * `preflight` checks a .torrent against a folder without hashing.
 //! * `store` remembers what is being seeded.
 
@@ -12,7 +12,7 @@ pub mod status;
 pub mod store;
 mod telemetry;
 
-pub use adapter::{AdapterInfo, AdapterProbe, SystemProbe};
+pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};
 pub use config::{Config, DnsServer};
 pub use engine::{
     AddRequest, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview, PreviewFile,
@@ -20,8 +20,8 @@ pub use engine::{
 };
 pub use preflight::{Analysis, analyze};
 pub use status::{
-    ConnStat, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail, PeerRow,
-    Sample, SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow, TrackerListRow,
+    AirReach, ConnStat, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
+    PeerRow, Sample, SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow, TrackerListRow,
     TrackerRow, WindowShare,
 };
 pub use store::{

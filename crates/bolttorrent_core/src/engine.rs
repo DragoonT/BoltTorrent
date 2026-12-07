@@ -1,4 +1,4 @@
-//! Air uses the configured adapter and Intake uses the regular network.
+//! Air uses the configured adapter. Intake can use its own adapter or system routing.
 //!
 //! The kill switch has two layers:
 //!
@@ -12,7 +12,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     future::Future,
     io::{Read, Write},
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     num::NonZeroU32,
     path::{Component, Path, PathBuf},
     str::FromStr,
@@ -35,6 +35,7 @@ use librqbit::{
     api::TorrentIdOrHash,
     create_torrent,
     dht::DhtPersistenceConfig,
+    dualstack::socket::probe_listen_port,
     limits::{Limits, LimitsConfig},
     spawn_utils::BlockingSpawner,
     storage::{
@@ -46,13 +47,13 @@ use tokio::{sync::watch, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    adapter::{AdapterInfo, AdapterProbe},
+    adapter::{self, AdapterInfo, AdapterProbe, AdapterRow, IntakeBinding},
     config::Config,
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
     status::{
-        DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail, PeerRow,
-        SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow, TrackerListRow, TrackerRow,
-        WindowShare, host_of, sanitize,
+        AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
+        PeerRow, SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow, TrackerListRow,
+        TrackerRow, WindowShare, host_of, sanitize,
     },
     store::{
         Category, DayTotals, EncryptionMode, EngineSettings, FilePriority, Kind, PauseReason, Seed,
@@ -177,6 +178,8 @@ pub struct Engine {
 struct View {
     link: Link,
     intake_link: IntakeLink,
+    air_up_since_unix: Option<u64>,
+    intake_binding: Option<IntakeBinding>,
     sessions: Sessions,
 }
 
@@ -290,6 +293,7 @@ struct Shared {
     options_lock: tokio::sync::Mutex<()>,
     /// Downloads already told that their udp:// trackers are skipped behind Intake's proxy.
     udp_skipped: Mutex<HashSet<String>>,
+    retracker_skipped: Mutex<HashSet<String>>,
 }
 
 impl Engine {
@@ -356,6 +360,8 @@ impl Engine {
                 intake_link: IntakeLink::Starting {
                     reason: "Starting Intake session".to_owned(),
                 },
+                air_up_since_unix: None,
+                intake_binding: None,
                 sessions: Sessions::default(),
             }),
             op_lock: tokio::sync::Mutex::new(()),
@@ -383,6 +389,7 @@ impl Engine {
             blocklist: Mutex::new(None),
             options_lock: tokio::sync::Mutex::new(()),
             udp_skipped: Mutex::new(HashSet::new()),
+            retracker_skipped: Mutex::new(HashSet::new()),
         });
         // The list is known right away, so the window never flashes an empty list at startup.
         shared.publish();
@@ -624,6 +631,27 @@ impl Engine {
         self.on_rt(async move { sh.set_network(kind, dht, utp, lsd, upnp).await })
     }
 
+    pub fn set_ports(
+        &self,
+        air: Option<i64>,
+        intake: Option<i64>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        self.on_rt(async move { sh.set_ports(air, intake).await })
+    }
+
+    pub fn adapters(&self) -> anyhow::Result<Vec<AdapterRow>> {
+        adapter::adapters(&self.shared.cfg.interface)
+    }
+
+    pub fn set_intake_adapter(
+        &self,
+        name: Option<String>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        self.on_rt(async move { sh.set_intake_adapter(name).await })
+    }
+
     /// Protocol encryption of a session's peer connections ("prefer", "require", "allow"
     /// or "off"). Saved, and that session restarts when it changes.
     pub fn set_encryption(
@@ -685,6 +713,7 @@ impl Engine {
             totals.utp.attempts += c.utp.v4.attempts + c.utp.v6.attempts;
             totals.utp.successes += c.utp.v4.successes + c.utp.v6.successes;
             totals.utp.errors += c.utp.v4.errors + c.utp.v6.errors;
+            totals.incoming += snap.counters.incoming;
             totals.blocked_incoming += snap.counters.blocked_incoming;
             totals.blocked_outgoing += snap.counters.blocked_outgoing;
             if let Some(dht) = session.get_dht() {
@@ -827,6 +856,11 @@ impl Engine {
 
     pub fn events(&self) -> Vec<Event> {
         self.shared.telemetry.lock().events()
+    }
+
+    /// Events newer than the caller's last revision, newest first.
+    pub fn events_since(&self, revision: u64) -> (u64, Vec<Event>) {
+        self.shared.telemetry.lock().events_since(revision)
     }
 
     pub fn daily(&self) -> Vec<(String, DayTotals)> {
@@ -1212,8 +1246,23 @@ impl Shared {
             .next_intake_start_after
             .lock()
             .is_none_or(|t| Instant::now() >= t);
-        if due && !self.shutdown.is_cancelled() && self.session(Kind::Intake).is_none() {
-            self.start_intake().await;
+        if self.shutdown.is_cancelled() {
+            return;
+        }
+        if self.session(Kind::Intake).is_none() {
+            if due {
+                self.start_intake().await;
+            }
+        } else {
+            let current = self.view.lock().intake_binding.clone();
+            if current.is_some()
+                && !self
+                    .intake_binding()
+                    .is_ok_and(|binding| binding == current)
+            {
+                self.restart_session(Kind::Intake, "Intake adapter changed")
+                    .await;
+            }
         }
     }
 
@@ -1225,12 +1274,14 @@ impl Shared {
                     v.link = Link::Waiting {
                         reason: reason.to_owned(),
                     };
+                    v.air_up_since_unix = None;
                     v.sessions.air.take()
                 }
                 Kind::Intake => {
                     v.intake_link = IntakeLink::Starting {
                         reason: reason.to_owned(),
                     };
+                    v.intake_binding = None;
                     v.sessions.intake.take()
                 }
             }
@@ -1307,6 +1358,98 @@ impl Shared {
         Ok(())
     }
 
+    async fn set_ports(
+        self: &Arc<Self>,
+        air: Option<i64>,
+        intake: Option<i64>,
+    ) -> anyhow::Result<()> {
+        let air = validate_port(air)?;
+        let intake = validate_port(intake)?;
+        let _guard = self.op_lock.lock().await;
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+
+        let previous = self.store.lock().settings.clone();
+        let air_ip = self.probe.probe().ok().and_then(|a| a.ipv4);
+        let intake_ip = self
+            .intake_binding()
+            .ok()
+            .flatten()
+            .and_then(|b| b.adapter.ipv4);
+        let pick = |ip, exclude: [Option<u16>; 2]| {
+            port_free_for_tcp_and_udp(ip, &exclude)
+                .context("Could not find a free TCP and UDP port")
+        };
+        let air = match air {
+            Some(port) => port,
+            None => pick(
+                port_probe_ip(Kind::Air, air_ip),
+                [previous.air_port, intake],
+            )?,
+        };
+        let intake = match intake {
+            Some(port) => port,
+            None => pick(
+                port_probe_ip(Kind::Intake, intake_ip),
+                [previous.intake_port, Some(air)],
+            )?,
+        };
+        {
+            let mut store = self.store.lock();
+            store.settings.air_port = Some(air);
+            store.settings.intake_port = Some(intake);
+            if let Err(e) = store.save() {
+                store.settings.air_port = previous.air_port;
+                store.settings.intake_port = previous.intake_port;
+                return Err(e);
+            }
+        }
+
+        let air_changed = self.cfg.listen_port == 0 && previous.air_port != Some(air);
+        let intake_changed =
+            self.cfg.intake_listen_port == 0 && previous.intake_port != Some(intake);
+        let restart_air = air_changed && self.session(Kind::Air).is_some();
+        if restart_air {
+            self.stop_session(Kind::Air, "Changing Air's port").await;
+        }
+        if intake_changed {
+            self.restart_session(Kind::Intake, "Changing Intake's port")
+                .await;
+        }
+        if restart_air {
+            self.resume_air().await;
+        }
+        self.publish();
+        Ok(())
+    }
+
+    async fn set_intake_adapter(self: &Arc<Self>, name: Option<String>) -> anyhow::Result<()> {
+        let name = name.map(|n| n.trim().to_owned());
+        if let Some(name) = name.as_deref() {
+            ensure!(!name.is_empty(), "Choose an adapter or use system routing");
+            ensure!(
+                !adapter::same_adapter(&self.cfg.interface, name),
+                "Intake cannot use Air's adapter"
+            );
+        }
+        let _guard = self.op_lock.lock().await;
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        {
+            let mut store = self.store.lock();
+            if store.settings.intake_adapter == name {
+                return Ok(());
+            }
+            let previous = std::mem::replace(&mut store.settings.intake_adapter, name);
+            if let Err(e) = store.save() {
+                store.settings.intake_adapter = previous;
+                return Err(e);
+            }
+        }
+        self.restart_session(Kind::Intake, "Changing Intake's adapter")
+            .await;
+        self.publish();
+        Ok(())
+    }
+
     async fn set_encryption(
         self: &Arc<Self>,
         kind: Kind,
@@ -1363,17 +1506,21 @@ impl Shared {
                     return;
                 }
                 self.stop_session(Kind::Air, reason).await;
-                match self.probe.probe() {
-                    Ok(adapter) => self.start_air(adapter).await,
-                    Err(reason) => {
-                        self.adapter_lost(&reason);
-                        self.view.lock().link = Link::Waiting { reason };
-                    }
-                }
+                self.resume_air().await;
             }
             Kind::Intake => {
                 self.stop_session(Kind::Intake, reason).await;
                 self.start_intake().await;
+            }
+        }
+    }
+
+    async fn resume_air(self: &Arc<Self>) {
+        match self.probe.probe() {
+            Ok(adapter) => self.start_air(adapter).await,
+            Err(reason) => {
+                self.adapter_lost(&reason);
+                self.view.lock().link = Link::Waiting { reason };
             }
         }
     }
@@ -1574,13 +1721,20 @@ impl Shared {
                 reason: "Starting session…".to_owned(),
             };
         }
-        match self.build_air(&adapter).await {
+        match self
+            .build_session(Kind::Air, adapter.ipv4, |port| {
+                self.air_options(&adapter, port)
+            })
+            .await
+        {
             Ok((session, notice)) => {
+                let up_since = unix_now();
                 self.restore(Kind::Air, &session).await;
                 let listen = session.listen_addr();
                 {
                     let mut v = self.view.lock();
                     v.link = Link::Up { adapter, listen };
+                    v.air_up_since_unix = Some(up_since);
                     v.sessions.air = Some(session.clone());
                 }
                 // A blocklist or ban that arrived while the session was starting reached only
@@ -1680,39 +1834,73 @@ impl Shared {
             .map(|n| n as usize)
     }
 
-    async fn build_air(
+    async fn build_session(
         &self,
-        adapter: &AdapterInfo,
+        kind: Kind,
+        ipv4: Option<Ipv4Addr>,
+        options: impl Fn(u16) -> SessionOptions,
     ) -> anyhow::Result<(Arc<Session>, Option<String>)> {
-        let fixed = self.cfg.listen_port;
-        let mut wanted = fixed;
-        // uTP listens on UDP at the TCP port; Windows reserves UDP and TCP ranges separately
-        // (os error 10013), so a random TCP port can be forbidden for UDP. Pick one free for both.
-        if wanted == 0
-            && self.network().1
-            && let Some(ip) = adapter.ipv4
-            && let Some(port) = port_free_for_tcp_and_udp(ip)
-        {
-            wanted = port;
-        }
-        let mut notice = None;
-        let session = match self.open_session(self.air_options(adapter, wanted)).await {
-            Ok(s) => s,
-            Err(e) if wanted != 0 && port_unavailable(&e) => {
-                // Windows reserves port ranges (Hyper-V, WSL, Docker), so a fixed port can be
-                // forbidden (os error 10013) on one boot and fine on another.
-                tracing::warn!("listen port {wanted} is not available: {e:#}");
-                if fixed != 0 {
-                    notice = Some(format!(
-                        "Port {wanted} is reserved by Windows or in use. A random port was chosen. \
-                         To use port forwarding, set a different port in config.toml."
-                    ));
-                }
-                self.open_session(self.air_options(adapter, 0)).await?
-            }
-            Err(e) => return Err(e),
+        let (fixed, remembered, label) = match kind {
+            Kind::Air => (
+                self.cfg.listen_port,
+                self.store.lock().settings.air_port,
+                "Air",
+            ),
+            Kind::Intake => (
+                self.cfg.intake_listen_port,
+                self.store.lock().settings.intake_port,
+                "Intake",
+            ),
         };
-        Ok((session, notice))
+        let wanted = if fixed != 0 { Some(fixed) } else { remembered };
+        let ip = port_probe_ip(kind, ipv4);
+        if let Some(port) = wanted {
+            // Check UDP even when uTP is off so enabling it later can keep this port.
+            let available = probe_listen_port(SocketAddr::new(ip, port), fixed == 0);
+            let result = match available {
+                Ok(()) => self.open_session(options(port)).await,
+                Err(e) => Err(e.into()),
+            };
+            match result {
+                Ok(session) => return Ok((session, None)),
+                Err(e) if port_unavailable(&e) => {
+                    tracing::warn!("{label} port {port} is unavailable: {e:#}")
+                }
+                Err(e) => return Err(e),
+            }
+        }
+
+        for _ in 0..20 {
+            let port = port_free_for_tcp_and_udp(ip, &[wanted])
+                .context("Could not find a free TCP and UDP port")?;
+            match self.open_session(options(port)).await {
+                Ok(session) => {
+                    if fixed == 0 {
+                        let mut store = self.store.lock();
+                        let slot = match kind {
+                            Kind::Air => &mut store.settings.air_port,
+                            Kind::Intake => &mut store.settings.intake_port,
+                        };
+                        *slot = Some(port);
+                        if let Err(e) = store.save() {
+                            match kind {
+                                Kind::Air => store.settings.air_port = remembered,
+                                Kind::Intake => store.settings.intake_port = remembered,
+                            }
+                            session.cancellation_token().cancel();
+                            return Err(e);
+                        }
+                    }
+                    let notice = wanted.map(|old| {
+                        format!("{label} port {old} is reserved or in use. Using port {port}.")
+                    });
+                    return Ok((session, notice));
+                }
+                Err(e) if port_unavailable(&e) => tracing::debug!("{label} port {port}: {e:#}"),
+                Err(e) => return Err(e),
+            }
+        }
+        bail!("Could not open a free TCP and UDP port for {label}")
     }
 
     async fn start_intake(self: &Arc<Self>) {
@@ -1722,18 +1910,22 @@ impl Shared {
         };
         self.publish();
         match self.build_intake().await {
-            Ok(session) => {
+            Ok((session, binding, notice)) => {
                 self.restore(Kind::Intake, &session).await;
                 {
                     let mut v = self.view.lock();
                     v.intake_link = IntakeLink::Up {
                         listen_port: session.listen_addr().map(|addr| addr.port()),
                     };
+                    v.intake_binding = binding;
                     v.sessions.intake = Some(session.clone());
                 }
                 // See `start_air`: what changed during the start reaches this session too.
                 self.apply_filters(&session);
                 *self.next_intake_start_after.lock() = None;
+                if let Some(text) = &notice {
+                    self.link_event(EventKind::PortFallback, Kind::Intake, text);
+                }
             }
             Err(e) => {
                 let reason = format!(
@@ -1753,11 +1945,19 @@ impl Shared {
         self.publish();
     }
 
-    fn intake_options(&self, listen_port: u16, persistence: PathBuf) -> SessionOptions {
+    fn intake_options(
+        &self,
+        listen_port: u16,
+        persistence: PathBuf,
+        binding: Option<&IntakeBinding>,
+    ) -> SessionOptions {
         let settings = self.store.lock().settings.clone();
         let net = IntakeNet::of(&settings);
         let mut listen = ListenerOptions::default();
         listen.listen_addr.set_port(listen_port);
+        if binding.is_some() {
+            listen.listen_addr = (Ipv4Addr::UNSPECIFIED, listen_port).into();
+        }
         if net.utp {
             listen.mode = ListenerMode::TcpAndUtp;
             listen.require_utp = true;
@@ -1771,6 +1971,8 @@ impl Shared {
                 }),
                 ..Default::default()
             }),
+            bind_device_name: binding.map(|b| b.adapter.name.clone()),
+            dns_servers: binding.map_or_else(Vec::new, |b| b.dns.clone()),
             fastresume: true,
             disable_persistence_restore: true,
             persistence: Some(SessionPersistenceConfig::Json {
@@ -1795,37 +1997,31 @@ impl Shared {
         }
     }
 
-    async fn build_intake(&self) -> anyhow::Result<Arc<Session>> {
+    fn intake_binding(&self) -> anyhow::Result<Option<IntakeBinding>> {
+        let name = self.store.lock().settings.intake_adapter.clone();
+        name.map(|name| {
+            ensure!(
+                !adapter::same_adapter(&self.cfg.interface, &name),
+                "Intake cannot use Air's adapter"
+            );
+            adapter::intake_binding(&name)
+        })
+        .transpose()
+    }
+
+    async fn build_intake(
+        &self,
+    ) -> anyhow::Result<(Arc<Session>, Option<IntakeBinding>, Option<String>)> {
+        let binding = self.intake_binding()?;
         let persistence = self.data_dir.join("session-intake");
         self.move_intake_fastresume(&persistence).await?;
-        let fixed = self.cfg.intake_listen_port;
-        if fixed != 0 {
-            match self
-                .open_session(self.intake_options(fixed, persistence.clone()))
-                .await
-            {
-                Ok(session) => return Ok(session),
-                Err(e) if port_unavailable(&e) => {
-                    let text = format!("Intake port {fixed} is unavailable. Trying a free port.");
-                    self.link_event(EventKind::PortFallback, Kind::Intake, &text);
-                    tracing::warn!("{text} {e:#}");
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        // A TCP port chosen by the OS can still be unavailable for UDP.
-        let mut retries = 19;
-        loop {
-            let opts = self.intake_options(0, persistence.clone());
-            let retry = opts
-                .listen
-                .as_ref()
-                .is_some_and(|listen| listen.require_utp);
-            match self.open_session(opts).await {
-                Err(e) if retry && retries > 0 && port_unavailable(&e) => retries -= 1,
-                result => return result,
-            }
-        }
+        let ipv4 = binding.as_ref().and_then(|b| b.adapter.ipv4);
+        let (session, notice) = self
+            .build_session(Kind::Intake, ipv4, |port| {
+                self.intake_options(port, persistence.clone(), binding.as_ref())
+            })
+            .await?;
+        Ok((session, binding, notice))
     }
 
     async fn open_session(&self, mut opts: SessionOptions) -> anyhow::Result<Arc<Session>> {
@@ -1873,10 +2069,22 @@ impl Shared {
         self.store.lock().settings.intake_proxy.is_some()
     }
 
-    /// The trackers a download is given in its session. Behind Intake's proxy udp:// ones are
-    /// left out, since UDP cannot go through it; the log says so once per download.
-    fn session_trackers(&self, seed: &Seed, urls: Vec<String>) -> Vec<String> {
-        if seed.kind != Kind::Intake || !self.intake_proxied() {
+    fn log_retracker_skip(&self, hash: &str, name: &str) {
+        if self.retracker_skipped.lock().insert(hash.to_owned()) {
+            tracing::info!("{name:?}: retracker.local skipped on Air");
+        }
+    }
+
+    fn session_trackers(&self, seed: &Seed, mut urls: Vec<String>) -> Vec<String> {
+        if seed.kind == Kind::Air {
+            let count = urls.len();
+            urls.retain(|url| !is_retracker(url));
+            if urls.len() < count {
+                self.log_retracker_skip(&seed.info_hash, seed.shown_name());
+            }
+            return urls;
+        }
+        if !self.intake_proxied() {
             return urls;
         }
         let (kept, skipped) = without_udp_trackers(urls);
@@ -2192,7 +2400,10 @@ impl Shared {
             });
         }
         let token = session.cancellation_token().clone();
-        let local = kind == Kind::Intake && self.intake_proxied() && is_loopback_url(url);
+        let local = kind == Kind::Intake && is_loopback_url(url) && {
+            let store = self.store.lock();
+            store.settings.intake_proxy.is_some() && store.settings.intake_adapter.is_none()
+        };
         let fetch = async {
             if local {
                 // A local indexer (Jackett, Prowlarr) is on this computer, not behind the
@@ -2276,9 +2487,15 @@ impl Shared {
         }
         let session = session.context(network_unavailable(kind))?;
         let mut link = url.to_owned();
-        if kind == Kind::Intake && self.intake_proxied() {
+        if kind == Kind::Air {
             let skipped;
-            (link, skipped) = magnet_without_udp_trackers(url);
+            (link, skipped) = filter_magnet_trackers(url, is_retracker);
+            if skipped > 0 {
+                self.log_retracker_skip(&hash.as_string(), &hash.as_string());
+            }
+        } else if self.intake_proxied() {
+            let skipped;
+            (link, skipped) = filter_magnet_trackers(url, is_udp_tracker);
             if skipped > 0 && self.udp_skipped.lock().insert(hash.as_string()) {
                 tracing::info!(
                     "Magnet link {}: {skipped} udp:// tracker(s) skipped while Intake uses a proxy",
@@ -2344,7 +2561,11 @@ impl Shared {
             name: meta.name,
             total_bytes: meta.total_bytes,
             private: meta.private,
-            tracker_hosts: meta.tracker_hosts,
+            tracker_hosts: meta
+                .tracker_hosts
+                .into_iter()
+                .filter(|host| kind != Kind::Air || !is_retracker_host(host))
+                .collect(),
             files: meta.files,
             already,
             air,
@@ -2512,9 +2733,8 @@ impl Shared {
             }
         }
         let initial_peers = (!meta.private && !peers.is_empty()).then_some(peers);
-        let trackers = if intake && self.intake_proxied() {
-            // The file's own list too: its udp:// trackers must not be announced to.
-            let all = effective_trackers(seed, &meta)
+        let trackers = if !intake || self.intake_proxied() {
+            let all = configured_trackers(seed, &meta)
                 .into_iter()
                 .map(|t| t.url)
                 .collect();
@@ -2969,7 +3189,7 @@ impl Shared {
         let _guard = self.op_lock.lock().await;
         let seed = self.seed(hash)?;
         let meta = self.metainfo(hash)?;
-        let mut list = effective_trackers(&seed, &meta);
+        let mut list = configured_trackers(&seed, &meta);
         let mut tier = list.iter().map(|t| t.tier + 1).max().unwrap_or(0);
         let mut added = false;
         for url in urls.iter().map(|u| u.trim()).filter(|u| !u.is_empty()) {
@@ -2998,16 +3218,19 @@ impl Shared {
         let _guard = self.op_lock.lock().await;
         let seed = self.seed(hash)?;
         let meta = self.metainfo(hash)?;
-        let mut list = effective_trackers(&seed, &meta);
+        let mut list = configured_trackers(&seed, &meta);
+        let actual_index = list.iter().enumerate()
+            .filter(|(_, t)| seed.kind != Kind::Air || !is_retracker(&t.url))
+            .nth(index)
+            .map(|(i, _)| i)
+            .with_context(|| format!("There is no tracker at position {index}. Refresh the tracker list and try again"))?;
         ensure!(
-            index < list.len(),
-            "There is no tracker at position {index}. Refresh the tracker list and try again"
-        );
-        ensure!(
-            !(seed.kind == Kind::Air && meta.private && list.len() == 1),
+            !(seed.kind == Kind::Air
+                && meta.private
+                && effective_trackers(&seed, &meta).len() == 1),
             "This private torrent has only this tracker. Without it, nobody could find your seed, so it stays"
         );
-        list.remove(index);
+        list.remove(actual_index);
         self.apply_trackers(&seed, list).await
     }
 
@@ -3759,9 +3982,23 @@ impl Shared {
         previous: &PeerUploadSamples,
         samples: &mut PeerUploadSamples,
     ) -> Snapshot {
-        let (link, intake_link, sessions) = {
+        let (link, intake_link, sessions, up_since_unix) = {
             let v = self.view.lock();
-            (v.link.clone(), v.intake_link.clone(), v.sessions.clone())
+            (
+                v.link.clone(),
+                v.intake_link.clone(),
+                v.sessions.clone(),
+                v.air_up_since_unix,
+            )
+        };
+        let air_reach = AirReach {
+            incoming: sessions
+                .air
+                .as_ref()
+                .map_or(0, |s| s.stats_snapshot().counters.incoming),
+            private_address: matches!(&link, Link::Up { adapter, .. }
+                if adapter.ipv4.is_some_and(private_address)),
+            up_since_unix,
         };
         let (seeds, settings) = {
             let store = self.store.lock();
@@ -3902,6 +4139,7 @@ impl Shared {
         Snapshot {
             link,
             intake_link,
+            air_reach,
             torrents: rows,
             total_up_speed_bps,
             total_down_speed_bps,
@@ -4037,6 +4275,14 @@ fn storage_folder(meta: &Metainfo, target: &Path) -> PathBuf {
 
 /// The trackers a torrent announces to: as changed from the window, else its file's.
 fn effective_trackers(seed: &Seed, meta: &Metainfo) -> Vec<TrackerEntry> {
+    let mut list = configured_trackers(seed, meta);
+    if seed.kind == Kind::Air {
+        list.retain(|t| !is_retracker(&t.url));
+    }
+    list
+}
+
+fn configured_trackers(seed: &Seed, meta: &Metainfo) -> Vec<TrackerEntry> {
     seed.trackers.clone().unwrap_or_else(|| {
         meta.trackers
             .iter()
@@ -4088,6 +4334,15 @@ impl IntakeNet {
     }
 }
 
+fn is_retracker_host(host: &str) -> bool {
+    host.trim_end_matches('.')
+        .eq_ignore_ascii_case("retracker.local")
+}
+
+fn is_retracker(url: &str) -> bool {
+    parse_tracker_url(url).is_some_and(|url| url.host_str().is_some_and(is_retracker_host))
+}
+
 fn is_udp_tracker(url: &str) -> bool {
     url.trim_start()
         .get(..6)
@@ -4104,7 +4359,7 @@ fn without_udp_trackers(urls: Vec<String>) -> (Vec<String>, usize) {
 
 /// A magnet link without its udp:// trackers (`tr`, `tr.1`, …), the rest as it was, and how
 /// many were left out.
-fn magnet_without_udp_trackers(link: &str) -> (String, usize) {
+fn filter_magnet_trackers(link: &str, skip: impl Fn(&str) -> bool) -> (String, usize) {
     let link = link.trim();
     let Some((head, query)) = link.split_once('?') else {
         return (link.to_owned(), 0);
@@ -4113,13 +4368,13 @@ fn magnet_without_udp_trackers(link: &str) -> (String, usize) {
     let kept: Vec<&str> = query
         .split('&')
         .filter(|part| {
-            let udp = url::form_urlencoded::parse(part.as_bytes())
+            let skip = url::form_urlencoded::parse(part.as_bytes())
                 .next()
                 .is_some_and(|(key, value)| {
-                    (key == "tr" || key.starts_with("tr.")) && is_udp_tracker(&value)
+                    (key == "tr" || key.starts_with("tr.")) && skip(&value)
                 });
-            skipped += usize::from(udp);
-            !udp
+            skipped += usize::from(skip);
+            !skip
         })
         .collect();
     (format!("{head}?{}", kept.join("&")), skipped)
@@ -4574,19 +4829,39 @@ fn counter_rate(previous: Option<(u64, Instant)>, bytes: u64, at: Instant) -> u6
     u64::try_from(bps).unwrap_or(u64::MAX)
 }
 
+fn validate_port(port: Option<i64>) -> anyhow::Result<Option<u16>> {
+    port.map(|port| {
+        ensure!(
+            (1024..=65535).contains(&port),
+            "Port must be between 1024 and 65535"
+        );
+        Ok(port as u16)
+    })
+    .transpose()
+}
+
+fn private_address(ip: Ipv4Addr) -> bool {
+    let [a, b, _, _] = ip.octets();
+    ip.is_private() || ip.is_link_local() || (a == 100 && (64..=127).contains(&b))
+}
+
+fn port_probe_ip(kind: Kind, ipv4: Option<Ipv4Addr>) -> IpAddr {
+    ipv4.map(IpAddr::V4).unwrap_or(match kind {
+        Kind::Air => Ipv4Addr::UNSPECIFIED.into(),
+        Kind::Intake => Ipv6Addr::UNSPECIFIED.into(),
+    })
+}
+
 /// A port on `ip` that both a TCP listener and a UDP socket can take right now.
-fn port_free_for_tcp_and_udp(ip: Ipv4Addr) -> Option<u16> {
-    for _ in 0..20 {
-        let port = std::net::UdpSocket::bind((ip, 0))
-            .ok()?
-            .local_addr()
-            .ok()?
-            .port();
-        // Checked with explicit binds, as the session makes them: Windows can hand out a port
-        // of an excluded range to a bind on port 0 and then refuse it by number (10013).
-        let udp = std::net::UdpSocket::bind((ip, port));
-        let tcp = std::net::TcpListener::bind((ip, port));
-        if udp.is_ok() && tcp.is_ok() {
+fn port_free_for_tcp_and_udp(ip: IpAddr, exclude: &[Option<u16>]) -> Option<u16> {
+    for _ in 0..64 {
+        // Windows hands out blocks of ephemeral ports that can include excluded ranges.
+        // Try explicit, independently chosen ports so one reserved block cannot stall startup.
+        let port = rand::random_range(32768..=65535);
+        if exclude.contains(&Some(port)) {
+            continue;
+        }
+        if probe_listen_port(SocketAddr::new(ip, port), true).is_ok() {
             return Some(port);
         }
     }
@@ -4694,10 +4969,11 @@ mod tests {
             ["http://tracker.example/announce", "https://t.example/a?passkey=1"]
         );
 
-        let (link, skipped) = magnet_without_udp_trackers(
+        let (link, skipped) = filter_magnet_trackers(
             "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=A%20B\
              &tr=udp%3A%2F%2Ft1%3A6969%2Fannounce&tr=http%3A%2F%2Ft2%2Fannounce\
              &tr.1=udp://t3:1/announce",
+            is_udp_tracker,
         );
         assert_eq!(skipped, 2);
         assert_eq!(

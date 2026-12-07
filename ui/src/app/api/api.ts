@@ -12,6 +12,7 @@ import type {
   FileRow,
   Haves,
   History,
+  AdapterInfo,
   Associations,
   Category,
   Encryption,
@@ -124,6 +125,11 @@ export interface Api {
   /** Restarts that tab's session. */
   setEncryption(kind: Kind, mode: Encryption): Promise<void>;
   setSuperSeeding(hash: string, on: boolean): Promise<void>;
+  /** A number fixes the port; null picks a new free one and keeps it. */
+  setPorts(air: number | null, intake: number | null): Promise<void>;
+  adapters(): Promise<AdapterInfo[]>;
+  /** null = follow Windows routing. */
+  setIntakeAdapter(name: string | null): Promise<void>;
   unbanPeer(ip: string): Promise<void>;
 
   // ---- automation ------------------------------------------------------------------------

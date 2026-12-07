@@ -14,7 +14,7 @@ use std::{
 use anyhow::{Context, bail};
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use http_body_util::{BodyExt, Empty, Limited};
+use http_body_util::{BodyExt, Full, Limited};
 use hyper_util::rt::TokioIo;
 use librqbit_dualstack_sockets::{BindDevice, BindOpts, ConnectOpts, UdpSocket, tcp_connect};
 use tokio::{
@@ -24,24 +24,34 @@ use tokio::{
 use tracker_comms::{HttpResponse, TrackerNet};
 use url::{Host, Url};
 
+use crate::stream_connect::SocksProxyConfig;
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DNS_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_BODY: usize = 4 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 3;
 
-pub struct BoundTrackerNet {
+#[derive(Debug, Clone)]
+pub(crate) struct BoundTrackerNet {
     device: BindDevice,
     dns_servers: Vec<SocketAddr>,
     user_agent: String,
+    proxy: Option<SocksProxyConfig>,
 }
 
 impl BoundTrackerNet {
-    pub fn new(device: BindDevice, dns_servers: Vec<SocketAddr>, user_agent: String) -> Arc<Self> {
+    pub fn new(
+        device: BindDevice,
+        dns_servers: Vec<SocketAddr>,
+        user_agent: String,
+        proxy: Option<SocksProxyConfig>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             device,
             dns_servers,
             user_agent,
+            proxy,
         })
     }
 }
@@ -54,24 +64,199 @@ impl BoundTrackerNet {
         max_body: usize,
         max_redirects: usize,
     ) -> anyhow::Result<HttpResponse> {
-        http_get(
-            &self.device,
-            &self.dns_servers,
-            &self.user_agent,
-            url,
-            max_body,
-            max_redirects,
-        )
-        .await
+        let mut url = url;
+        for _ in 0..=max_redirects {
+            let (status, location, body) = self
+                .request_once(
+                    &url,
+                    http::Method::GET,
+                    http::HeaderMap::new(),
+                    Bytes::new(),
+                    max_body,
+                )
+                .await?;
+            if matches!(status, 301 | 302 | 303 | 307 | 308)
+                && let Some(loc) = location
+            {
+                url = url.join(&loc).context("bad redirect location")?;
+                continue;
+            }
+            return Ok(HttpResponse { status, body });
+        }
+        bail!("too many redirects")
+    }
+
+    pub(crate) async fn connect_proxy<'a>(
+        &self,
+        target: impl tokio_socks::IntoTargetAddr<'a>,
+    ) -> anyhow::Result<tokio::net::TcpStream> {
+        let proxy = self
+            .proxy
+            .as_ref()
+            .context("missing SOCKS proxy configuration")?;
+        let ips = resolve_host(&self.device, &self.dns_servers, &proxy.host).await?;
+        let stream = connect_any(&self.device, &ips, proxy.port).await?;
+        let negotiate = async {
+            if let Some((username, password)) = proxy.username_password.as_ref() {
+                tokio_socks::tcp::Socks5Stream::connect_with_password_and_socket(
+                    stream, target, username, password,
+                )
+                .await
+            } else {
+                tokio_socks::tcp::Socks5Stream::connect_with_socket(stream, target).await
+            }
+        };
+        Ok(timeout(CONNECT_TIMEOUT, negotiate)
+            .await
+            .context("SOCKS handshake timed out")??
+            .into_inner())
+    }
+
+    async fn request_once(
+        &self,
+        url: &Url,
+        method: http::Method,
+        headers: http::HeaderMap,
+        body: Bytes,
+        max_body: usize,
+    ) -> anyhow::Result<(u16, Option<String>, Vec<u8>)> {
+        let https = match url.scheme() {
+            "http" => false,
+            "https" => true,
+            s => bail!("unsupported tracker scheme {s}"),
+        };
+        let host = url.host().context("tracker URL has no host")?;
+        let port = url
+            .port_or_known_default()
+            .context("tracker URL has no port")?;
+        let tls_host = url
+            .host_str()
+            .context("tracker URL has no host")?
+            .trim_matches(['[', ']']);
+        let stream = if let (Some(proxy), Host::Domain(name)) = (&self.proxy, &host)
+            && proxy.remote_dns
+        {
+            self.connect_proxy((*name, port)).await?
+        } else {
+            let ips = match &host {
+                Host::Domain(name) => resolve_host(&self.device, &self.dns_servers, name).await?,
+                Host::Ipv4(ip) => vec![IpAddr::V4(*ip)],
+                Host::Ipv6(ip) => vec![IpAddr::V6(*ip)],
+            };
+            if self.proxy.is_some() {
+                let mut last_err = anyhow::anyhow!("no addresses to connect to");
+                let mut connected = None;
+                for ip in ips {
+                    match self.connect_proxy(SocketAddr::new(ip, port)).await {
+                        Ok(stream) => {
+                            connected = Some(stream);
+                            break;
+                        }
+                        Err(e) => last_err = e,
+                    }
+                }
+                connected.ok_or(last_err)?
+            } else {
+                connect_any(&self.device, &ips, port).await?
+            }
+        };
+
+        let host_header = match url.port() {
+            Some(p) => format!("{host}:{p}"),
+            None => host.to_string(),
+        };
+        let path_and_query = match url.query() {
+            Some(q) => format!("{}?{}", url.path(), q),
+            None => url.path().to_owned(),
+        };
+        let mut req = http::Request::builder()
+            .method(method)
+            .uri(path_and_query)
+            .header(http::header::HOST, host_header)
+            .header(http::header::USER_AGENT, self.user_agent.as_str())
+            .header(http::header::ACCEPT, "*/*")
+            .header(http::header::CONNECTION, "close")
+            .body(Full::new(body))?;
+        req.headers_mut().extend(headers);
+
+        async fn exchange<S>(
+            io: S,
+            req: http::Request<Full<Bytes>>,
+            max_body: usize,
+        ) -> anyhow::Result<(u16, Option<String>, Vec<u8>)>
+        where
+            S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+        {
+            let (mut sender, conn) =
+                hyper::client::conn::http1::handshake(TokioIo::new(io)).await?;
+            let conn_task = tokio::spawn(async move {
+                let _ = conn.await;
+            });
+            let resp = timeout(REQUEST_TIMEOUT, sender.send_request(req))
+                .await
+                .context("tracker request timed out")??;
+            let status = resp.status().as_u16();
+            let location = resp
+                .headers()
+                .get(http::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let body = timeout(
+                REQUEST_TIMEOUT,
+                Limited::new(resp.into_body(), max_body).collect(),
+            )
+            .await
+            .context("tracker response timed out")?
+            .map_err(|e| anyhow::anyhow!("error reading tracker response: {e}"))?
+            .to_bytes();
+            conn_task.abort();
+            Ok((status, location, body.to_vec()))
+        }
+
+        if https {
+            let connector = tokio_native_tls::TlsConnector::from(
+                native_tls::TlsConnector::new().context("error creating TLS connector")?,
+            );
+            let tls = timeout(CONNECT_TIMEOUT, connector.connect(tls_host, stream))
+                .await
+                .context("TLS handshake timed out")?
+                .context("TLS handshake failed")?;
+            exchange(tls, req, max_body).await
+        } else {
+            exchange(stream, req, max_body).await
+        }
+    }
+}
+
+impl librqbit_upnp::UpnpHttp for BoundTrackerNet {
+    fn request(
+        &self,
+        request: reqwest::Request,
+    ) -> BoxFuture<'static, anyhow::Result<(u16, String)>> {
+        let net = self.clone();
+        Box::pin(async move {
+            let body = request
+                .body()
+                .and_then(reqwest::Body::as_bytes)
+                .unwrap_or_default();
+            let (status, _, response) = net
+                .request_once(
+                    request.url(),
+                    request.method().clone(),
+                    request.headers().clone(),
+                    Bytes::copy_from_slice(body),
+                    MAX_BODY,
+                )
+                .await?;
+            Ok((status, String::from_utf8_lossy(&response).into_owned()))
+        })
     }
 }
 
 impl TrackerNet for BoundTrackerNet {
     fn http_get(&self, url: Url) -> BoxFuture<'static, anyhow::Result<HttpResponse>> {
-        let device = self.device.clone();
-        let dns = self.dns_servers.clone();
-        let ua = self.user_agent.clone();
-        Box::pin(async move { http_get(&device, &dns, &ua, url, MAX_BODY, MAX_REDIRECTS).await })
+        let net = self.clone();
+        Box::pin(async move { net.get_limited(url, MAX_BODY, MAX_REDIRECTS).await })
     }
 
     fn resolve(&self, host: String) -> BoxFuture<'static, anyhow::Result<Vec<IpAddr>>> {
@@ -85,115 +270,6 @@ impl TrackerNet for BoundTrackerNet {
 impl dht::BootstrapResolver for BoundTrackerNet {
     fn resolve(&self, host: String) -> BoxFuture<'static, anyhow::Result<Vec<IpAddr>>> {
         TrackerNet::resolve(self, host)
-    }
-}
-
-async fn http_get(
-    device: &BindDevice,
-    dns: &[SocketAddr],
-    user_agent: &str,
-    mut url: Url,
-    max_body: usize,
-    max_redirects: usize,
-) -> anyhow::Result<HttpResponse> {
-    for _ in 0..=max_redirects {
-        let (status, location, body) = get_once(device, dns, user_agent, &url, max_body).await?;
-        if matches!(status, 301 | 302 | 303 | 307 | 308)
-            && let Some(loc) = location
-        {
-            url = url.join(&loc).context("bad redirect location")?;
-            continue;
-        }
-        return Ok(HttpResponse { status, body });
-    }
-    bail!("too many redirects")
-}
-
-async fn get_once(
-    device: &BindDevice,
-    dns: &[SocketAddr],
-    user_agent: &str,
-    url: &Url,
-    max_body: usize,
-) -> anyhow::Result<(u16, Option<String>, Vec<u8>)> {
-    let https = match url.scheme() {
-        "http" => false,
-        "https" => true,
-        s => bail!("unsupported tracker scheme {s}"),
-    };
-    let host = url.host().context("tracker URL has no host")?;
-    let port = url
-        .port_or_known_default()
-        .context("tracker URL has no port")?;
-
-    let (ips, tls_host) = match host {
-        Host::Domain(name) => (resolve_host(device, dns, name).await?, name.to_owned()),
-        Host::Ipv4(ip) => (vec![IpAddr::V4(ip)], ip.to_string()),
-        Host::Ipv6(ip) => (vec![IpAddr::V6(ip)], ip.to_string()),
-    };
-    let stream = connect_any(device, &ips, port).await?;
-
-    let host_header = match url.port() {
-        Some(p) => format!("{host}:{p}"),
-        None => host.to_string(),
-    };
-    let path_and_query = match url.query() {
-        Some(q) => format!("{}?{}", url.path(), q),
-        None => url.path().to_owned(),
-    };
-    let req = http::Request::builder()
-        .method("GET")
-        .uri(path_and_query)
-        .header(http::header::HOST, host_header)
-        .header(http::header::USER_AGENT, user_agent)
-        .header(http::header::ACCEPT, "*/*")
-        .header(http::header::CONNECTION, "close")
-        .body(Empty::<Bytes>::new())?;
-
-    async fn exchange<S>(
-        io: S,
-        req: http::Request<Empty<Bytes>>,
-        max_body: usize,
-    ) -> anyhow::Result<(u16, Option<String>, Vec<u8>)>
-    where
-        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
-    {
-        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(io)).await?;
-        let conn_task = tokio::spawn(async move {
-            let _ = conn.await;
-        });
-        let resp = timeout(REQUEST_TIMEOUT, sender.send_request(req))
-            .await
-            .context("tracker request timed out")??;
-        let status = resp.status().as_u16();
-        let location = resp
-            .headers()
-            .get(http::header::LOCATION)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let body = timeout(
-            REQUEST_TIMEOUT,
-            Limited::new(resp.into_body(), max_body).collect(),
-        )
-        .await
-        .context("tracker response timed out")?
-        .map_err(|e| anyhow::anyhow!("error reading tracker response: {e}"))?
-        .to_bytes();
-        conn_task.abort();
-        Ok((status, location, body.to_vec()))
-    }
-
-    if https {
-        let connector = tokio_native_tls::TlsConnector::from(
-            native_tls::TlsConnector::new().context("error creating TLS connector")?,
-        );
-        let tls = timeout(CONNECT_TIMEOUT, connector.connect(&tls_host, stream))
-            .await
-            .context("TLS handshake timed out")?
-            .context("TLS handshake failed")?;
-        exchange(tls, req, max_body).await
-    } else {
-        exchange(stream, req, max_body).await
     }
 }
 

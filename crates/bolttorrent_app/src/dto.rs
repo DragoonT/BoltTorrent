@@ -5,8 +5,9 @@ use std::collections::HashMap;
 
 use parking_lot::Mutex;
 use bolttorrent_core::{
-    Category, Event, EventKind, FilePriority, History, IntakeLink, Kind, Link, PauseReason,
-    Preview, SeedState, Snapshot, SpeedMode, TorrentInfo, TorrentRow, TrackerListRow, WindowShare,
+    AirReach, Category, Event, EventKind, FilePriority, History, IntakeLink, Kind, Link,
+    PauseReason, Preview, SeedState, Snapshot, SpeedMode, TorrentInfo, TorrentRow, TrackerListRow,
+    WindowShare,
 };
 use serde::{Deserialize, Serialize};
 
@@ -124,6 +125,9 @@ pub struct SettingsDto {
     download_limit_kib: Option<u32>,
     dht: bool,
     utp: bool,
+    air_port: Option<u16>,
+    intake_port: Option<u16>,
+    intake_adapter: Option<String>,
     intake_dht: bool,
     intake_utp: bool,
     intake_lsd: bool,
@@ -183,6 +187,7 @@ pub struct SampleDto {
 pub struct SnapshotDto {
     link: LinkDto,
     intake_link: IntakeLink,
+    air_reach: AirReach,
     torrents: Vec<TorrentDto>,
     up_bps: u64,
     down_bps: u64,
@@ -347,6 +352,7 @@ pub fn snapshot(
     SnapshotDto {
         link,
         intake_link: s.intake_link.clone(),
+        air_reach: s.air_reach,
         torrents: s.torrents.iter().map(|t| torrent(t, content(t))).collect(),
         up_bps: s.total_up_speed_bps,
         down_bps: s.total_down_speed_bps,
@@ -363,6 +369,9 @@ pub fn snapshot(
             download_limit_kib: s.settings.download_limit_kib,
             dht: network.0,
             utp: network.1,
+            air_port: s.settings.air_port,
+            intake_port: s.settings.intake_port,
+            intake_adapter: s.settings.intake_adapter.clone(),
             intake_dht: s.settings.intake_dht,
             intake_utp: s.settings.intake_utp,
             intake_lsd: s.settings.intake_lsd,

@@ -1,4 +1,5 @@
 use std::{
+    io,
     net::{IpAddr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6},
     task::Poll,
 };
@@ -11,6 +12,45 @@ use crate::{
     addr::{ToV6Mapped, TryToV4},
     bind_device::BindDevice,
 };
+
+/// Tests whether a listener can take this port. An IPv6 wildcard also covers IPv4.
+pub fn probe_listen_port(addr: SocketAddr, udp: bool) -> io::Result<()> {
+    let bind = |ty, protocol| -> io::Result<Socket> {
+        let socket = Socket::new(Domain::for_address(addr), ty, Some(protocol))?;
+        if addr.ip() == Ipv6Addr::UNSPECIFIED {
+            socket.set_only_v6(false)?;
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawSocket;
+            use windows_sys::Win32::Networking::WinSock::{
+                SO_EXCLUSIVEADDRUSE, SOL_SOCKET, setsockopt,
+            };
+            // A normal Windows wildcard bind may coexist with a socket bound to a specific IP.
+            let exclusive = 1i32.to_ne_bytes();
+            let result = unsafe {
+                setsockopt(
+                    socket.as_raw_socket() as _,
+                    SOL_SOCKET,
+                    SO_EXCLUSIVEADDRUSE,
+                    exclusive.as_ptr(),
+                    exclusive.len() as i32,
+                )
+            };
+            if result != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        socket.bind(&addr.into())?;
+        Ok(socket)
+    };
+    let tcp = bind(socket2::Type::STREAM, socket2::Protocol::TCP)?;
+    tcp.listen(1)?;
+    if udp {
+        bind(socket2::Type::DGRAM, socket2::Protocol::UDP)?;
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum SocketAddrKind {

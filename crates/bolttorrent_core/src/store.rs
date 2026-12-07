@@ -77,6 +77,9 @@ pub struct EngineSettings {
     pub dht: Option<bool>,
     /// uTP on or off, set from the window. None = as in config.toml.
     pub utp: Option<bool>,
+    pub air_port: Option<u16>,
+    pub intake_port: Option<u16>,
+    pub intake_adapter: Option<String>,
     pub intake_dht: bool,
     pub intake_utp: bool,
     pub intake_lsd: bool,
@@ -113,6 +116,9 @@ impl Default for EngineSettings {
             download_limit_kib: None,
             dht: None,
             utp: None,
+            air_port: None,
+            intake_port: None,
+            intake_adapter: None,
             intake_dht: true,
             intake_utp: false,
             intake_lsd: true,
@@ -402,6 +408,9 @@ mod tests {
         assert!(s.settings.categories.is_empty() && s.settings.banned.is_empty());
         assert_eq!(s.settings.blocklist, None);
         assert_eq!(s.settings.intake_proxy, None);
+        assert_eq!(s.settings.air_port, None);
+        assert_eq!(s.settings.intake_port, None);
+        assert_eq!(s.settings.intake_adapter, None);
         assert!(!seed.super_seeding);
         assert_eq!(s.settings.air_encryption, EncryptionMode::Prefer);
         assert_eq!(s.settings.intake_encryption, EncryptionMode::Prefer);

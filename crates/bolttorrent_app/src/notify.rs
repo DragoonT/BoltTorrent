@@ -12,7 +12,7 @@ use bolttorrent_core::{Event, EventKind, Kind};
 use crate::state::AppState;
 
 /// The id Windows files our notifications under (the app's identifier in tauri.conf.json).
-pub const APP_ID: &str = "dev.bolttorrent.app";
+const APP_ID: &str = "dev.bolttorrent.app";
 
 /// Picks the downloads that finished since the last look out of the engine's events, each once,
 /// and none from before the window started.
@@ -214,11 +214,11 @@ pub fn run_program(template: &str, name: &str, folder: &str, hash: &str) -> std:
 }
 
 /// The picture shown in notifications, written next to the data when notifications are turned on.
-pub fn icon_file(data_dir: &Path) -> PathBuf {
+fn icon_file(data_dir: &Path) -> PathBuf {
     data_dir.join("notify-icon.png")
 }
 
-pub const ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
+const ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 
 #[cfg(windows)]
 fn toast(title: &str, text: &str, icon: Option<&Path>) {
@@ -234,6 +234,36 @@ fn toast(title: &str, text: &str, icon: Option<&Path>) {
 
 #[cfg(not(windows))]
 fn toast(_title: &str, _text: &str, _icon: Option<&Path>) {}
+
+pub fn register_sender(state: &AppState, on: bool) {
+    if state.offscreen || cfg!(test) {
+        return;
+    }
+    let root = crate::winint::Root::user();
+    if crate::winint::notifications(&root, APP_ID) == on {
+        return;
+    }
+    let icon = icon_file(state.engine.data_dir());
+    if on && !icon.exists() {
+        let _ = std::fs::write(&icon, ICON_PNG);
+    }
+    let icon = icon.exists().then_some(icon);
+    if let Err(e) = crate::winint::set_notifications(&root, on, APP_ID, icon.as_deref()) {
+        tracing::warn!("Could not register the notification sender: {e}");
+    }
+}
+
+pub fn on_adapter_lost(state: &AppState) {
+    if state.offscreen || cfg!(test) || !state.settings.lock().notify_adapter {
+        return;
+    }
+    let adapter = &state.engine.config().interface;
+    let text = format!("Air stopped: {adapter} is gone. Seeding resumes when it is back.");
+    let icon = icon_file(state.engine.data_dir());
+    state
+        .rt
+        .spawn_blocking(move || toast("BoltTorrent", &text, icon.exists().then_some(icon.as_path())));
+}
 
 /// A download finished: tell the user and run their program, as the settings say. With a folder
 /// for finished downloads the engine reports the download once its move is over, so %F is the

@@ -138,6 +138,17 @@ impl Telemetry {
         self.events.iter().cloned().collect()
     }
 
+    pub fn events_since(&self, revision: u64) -> (u64, Vec<Event>) {
+        let count = self
+            .events_rev
+            .saturating_sub(revision)
+            .min(self.events.len() as u64);
+        (
+            self.events_rev,
+            self.events.iter().take(count as usize).cloned().collect(),
+        )
+    }
+
     pub fn add_traffic(&mut self, seed: &mut Seed, now: (u64, u64, u64), peers: u32) {
         let last = &mut self
             .observed

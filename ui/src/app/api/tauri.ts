@@ -6,6 +6,7 @@ import type { Api, Unsubscribe } from "./api";
 import type {
   AddRequest,
   AfterDone,
+  AdapterInfo,
   AppSettings,
   Associations,
   Indexer,
@@ -121,6 +122,9 @@ export function createTauri(): Api {
     unbanPeer: (ip) => invoke("unban_peer", { ip }),
     setEncryption: (kind, mode) => invoke("set_encryption", { kind, mode }),
     setSuperSeeding: (hash, on) => invoke("set_super_seeding", { hash, on }),
+    setPorts: (air, intake) => invoke("set_ports", { air, intake }),
+    adapters: () => invoke<AdapterInfo[]>("adapters"),
+    setIntakeAdapter: (name) => invoke("set_intake_adapter", { name }),
     rssFeeds: () => invoke<RssFeed[]>("rss_feeds"),
     rssAddFeed: (url, name) => invoke<string>("rss_add_feed", { url, name }),
     rssRemoveFeed: (id) => invoke("rss_remove_feed", { id }),

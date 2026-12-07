@@ -17,7 +17,7 @@ pub type TcpListener = MaybeDualstackSocket<tokio::net::TcpListener>;
 pub type UdpSocket = MaybeDualstackSocket<tokio::net::UdpSocket>;
 pub use bind_device::BindDevice;
 #[cfg(windows)]
-pub use bind_device::{AdapterSummary, list_adapters};
+pub use bind_device::{AdapterSummary, ipv4_default_route, list_adapters};
 pub use connect::{ConnectOpts, tcp_connect};
 pub use multicast::{MulticastOpts, MulticastUdpSocket};
 pub use socket::BindOpts;

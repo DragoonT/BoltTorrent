@@ -4,7 +4,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use bolttorrent_core::PauseReason;
+use bolttorrent_core::{EventKind, PauseReason};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::{
@@ -33,8 +33,15 @@ pub fn start(app: &AppHandle, state: &Arc<AppState>) {
         }
     });
 
-    // finished downloads, from the engine's events
+    let starts_with_notifications = {
+        let settings = state.settings.lock();
+        settings.notify_done || settings.notify_adapter
+    };
+    if starts_with_notifications {
+        notify::register_sender(state, true);
+    }
     let st = state.clone();
+    let mut adapter_rev = st.engine.snapshot().events_rev;
     rt.spawn(async move {
         let mut done = DoneWatch::new(now_unix());
         let mut rx = st.engine.subscribe();
@@ -46,6 +53,15 @@ pub fn start(app: &AppHandle, state: &Arc<AppState>) {
                     e.name.as_deref().unwrap_or_default()
                 );
                 notify::on_done(&st, &e);
+            }
+            if rev > adapter_rev {
+                let (latest, events) = st.engine.events_since(adapter_rev);
+                adapter_rev = latest;
+                for e in events.iter().rev() {
+                    if e.kind == EventKind::AdapterLost {
+                        notify::on_adapter_lost(&st);
+                    }
+                }
             }
             if rx.changed().await.is_err() {
                 break;
@@ -101,17 +117,8 @@ pub fn apply_settings(
             }
             state.settings.lock().start_with_windows = winint::autostart(&root);
         }
-        if next.notify_done != cur.notify_done {
-            let icon = notify::icon_file(state.engine.data_dir());
-            if next.notify_done && !icon.exists() {
-                let _ = std::fs::write(&icon, notify::ICON_PNG);
-            }
-            let icon = icon.exists().then_some(icon);
-            if let Err(e) =
-                winint::set_notifications(&root, next.notify_done, notify::APP_ID, icon.as_deref())
-            {
-                tracing::warn!("Could not register the notification sender: {e}");
-            }
+        if next.notify_done != cur.notify_done || next.notify_adapter != cur.notify_adapter {
+            notify::register_sender(state, next.notify_done || next.notify_adapter);
         }
     }
     tray::sync(app, state);

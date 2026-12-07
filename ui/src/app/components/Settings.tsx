@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import type {
+  AdapterInfo,
   AppSettings,
   Associations,
   Category,
@@ -824,7 +825,45 @@ export function Settings() {
   const setSection = (next: Section) => useSection.setState({ section: next });
   const [port, setPort] = useState("");
   useEffect(() => setPort(app ? String(app.api_port) : ""), [app]);
+  const [airPort, setAirPort] = useState("");
+  const [adapters, setAdapters] = useState<AdapterInfo[] | null>(null);
+  const reach = useStore((s) => s.snap?.air_reach);
+  useEffect(() => {
+    if (!open || section !== "network") return;
+    api.adapters().then(setAdapters, () => setAdapters([]));
+  }, [open, section]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!app || !settings) return null;
+  // Air has been up a while and no peer has connected in: they can't reach it
+  const upFor = reach?.up_since_unix ? Date.now() / 1000 - reach.up_since_unix : 0;
+  const reachBad = !!reach && link?.state === "up" && reach.incoming === 0 && upFor > 600;
+  const reachText =
+    link?.state !== "up"
+      ? L("Air isn't running: the adapter is not there.", "Эфир не работает: адаптера нет.")
+      : !reach || upFor <= 600
+        ? L("Checking: Air started less than 10 minutes ago.", "Проверяем: Эфир запущен меньше 10 минут назад.")
+        : reach.incoming > 0
+          ? L(`Yes: ${reach.incoming} incoming connections since Air started.`, `Да: ${reach.incoming} входящих подключений с запуска Эфира.`)
+          : reach.private_address
+            ? L(
+                "No one has connected in. The adapter has a private address and nothing forwards a port to it, so peers can't reach you; you can only reach peers whose port is open. Seeding to a tracker needs a VPN that forwards a port to this computer.",
+                "Входящих подключений не было. У адаптера частный адрес, и порт на него никто не пробрасывает: пиры до вас не достучатся, а вы — только до тех, у кого порт открыт. Для раздачи на трекере нужен VPN с пробросом порта на этот компьютер.",
+              )
+            : L(
+                "No one has connected in yet. Check that the port is open on the VPN's side.",
+                "Входящих подключений пока не было. Проверьте, открыт ли порт на стороне VPN.",
+              );
+  const windowsDefault = adapters?.find((a) => a.default_route);
+  const intakeOnVpn = !settings.intake_adapter && !!windowsDefault?.vpn;
+  const intakeAdapterText = settings.intake_adapter
+    ? L(`Intake leaves through ${settings.intake_adapter} only.`, `Приёмная выходит только через ${settings.intake_adapter}.`)
+    : windowsDefault
+      ? windowsDefault.vpn
+        ? L(
+            `Windows sends traffic through ${windowsDefault.name}, a VPN, so Intake goes through it too. Pick your Wi-Fi or Ethernet to keep downloads off the VPN.`,
+            `Windows отправляет трафик через ${windowsDefault.name} — это VPN, значит, и Приёмная идёт через него. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.`,
+          )
+        : L(`Windows sends Intake through ${windowsDefault.name}.`, `Windows отправляет Приёмную через ${windowsDefault.name}.`)
+      : L("Intake follows Windows routing.", "Приёмная идёт так, как решит Windows.");
   const save = (next: AppSettings) => {
     setApp(next);
     act(L("Couldn't save the settings", "Не удалось сохранить настройки"), () => api.setAppSettings(next));
@@ -930,6 +969,15 @@ export function Settings() {
               ? L("Only the tray icon shows; click it to open the window.", "Виден только значок в трее; щелчок по нему открывает окно.")
               : L("The window starts minimized to the taskbar.", "Окно открывается свёрнутым на панель задач.")
           }
+        />
+        <Toggle
+          checked={app.notify_adapter}
+          onChange={(notify_adapter) => save({ ...app, notify_adapter })}
+          title={L("Notify when Air stops", "Сообщать, когда Эфир встал")}
+          text={L(
+            "A Windows notification when the adapter disappears and Air stops seeding.",
+            "Уведомление Windows, когда адаптер пропал и Эфир перестал раздавать.",
+          )}
         />
         <Toggle
           checked={app.notify_done}
@@ -1167,6 +1215,44 @@ export function Settings() {
             ))}
           </select>
         </div>
+        <div className="set-row">
+          <div>
+            <b>{L("Port for incoming peers", "Порт для входящих")}</b>
+            <small>
+              {settings.air_port
+                ? L(
+                    `${settings.air_port}, kept across restarts. A VPN that forwards a port to you must forward this one (or set listen_port in config.toml).`,
+                    `${settings.air_port}, не меняется при перезапуске. VPN с пробросом порта должен пробрасывать именно его (или задайте listen_port в config.toml).`,
+                  )
+                : L("Chosen when Air starts, then kept.", "Выбирается при старте Эфира и дальше не меняется.")}
+            </small>
+          </div>
+          <div className="set-inline">
+            <input
+              className="input set-port"
+              inputMode="numeric"
+              aria-label={L("Air's port", "Порт Эфира")}
+              value={airPort}
+              placeholder={settings.air_port ? String(settings.air_port) : "51413"}
+              onChange={(e) => setAirPort(e.target.value)}
+            />
+            <Button
+              size="sm"
+              disabled={!airPort.trim()}
+              onClick={() =>
+                act(L("Couldn't change the port", "Не удалось сменить порт"), () => api.setPorts(Number(airPort), settings.intake_port)).then(() => setAirPort(""))
+              }
+            >
+              {L("Set", "Задать")}
+            </Button>
+          </div>
+        </div>
+        <div className="set-row">
+          <div>
+            <b>{L("Can peers reach Air?", "Достучатся ли пиры до Эфира")}</b>
+            <small className={reachBad ? "st-amber" : undefined}>{reachText}</small>
+          </div>
+        </div>
         <p className="cs">
           {L(
             "Air never uses the local network: peer discovery there (LSD) and router port forwarding (UPnP) would not go through the adapter.",
@@ -1190,6 +1276,33 @@ export function Settings() {
               {L(" The port is intake_listen_port in config.toml.", " Порт — intake_listen_port в config.toml.")}
             </small>
           </div>
+        </div>
+        <div className="set-row">
+          <div>
+            <b>{L("Network adapter", "Сетевой адаптер")}</b>
+            <small className={intakeOnVpn ? "st-amber" : undefined}>{intakeAdapterText}</small>
+          </div>
+          <select
+            className="select set-adapter"
+            aria-label={L("Intake's network adapter", "Сетевой адаптер Приёмной")}
+            value={settings.intake_adapter ?? ""}
+            onChange={(e) =>
+              act(L("Couldn't change Intake's adapter", "Не удалось сменить адаптер Приёмной"), () =>
+                api.setIntakeAdapter(e.target.value || null),
+              )
+            }
+          >
+            <option value="">{L("Follow Windows", "Как решит Windows")}</option>
+            {(adapters ?? [])
+              .filter((a) => a.name !== app.interface)
+              .map((a) => (
+                <option key={a.name} value={a.name} disabled={!a.up || !a.ipv4}>
+                  {a.name}
+                  {a.ipv4 ? ` · ${a.ipv4}` : L(" · not connected", " · не подключён")}
+                  {a.vpn ? L(" · VPN", " · VPN") : ""}
+                </option>
+              ))}
+          </select>
         </div>
         {intakeSwitch(
           settings.intake_dht,

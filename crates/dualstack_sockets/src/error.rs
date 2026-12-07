@@ -62,6 +62,8 @@ pub enum Error {
     AddrNotOnAdapter { addr: std::net::IpAddr, adapter: String },
     #[error("error listing network adapters (Windows error {0})")]
     ListAdapters(u32),
+    #[error("error listing IPv4 routes (Windows error {0})")]
+    ListRoutes(u32),
 }
 
 pub type Result<T> = core::result::Result<T, Error>;

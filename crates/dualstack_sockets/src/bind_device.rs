@@ -82,15 +82,15 @@ pub use unix_impl::BindDevice;
 mod windows_impl {
     use super::*;
     use std::{
-        net::{IpAddr, Ipv4Addr, Ipv6Addr},
+        net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddrV6},
         num::NonZeroU32,
         os::windows::io::AsRawSocket,
     };
     use windows_sys::Win32::{
         Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS},
         NetworkManagement::IpHelper::{
-            GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
-            GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
+            FreeMibTable, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses,
+            GetIpForwardTable2, IP_ADAPTER_ADDRESSES_LH, MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2,
         },
         Networking::WinSock::{
             AF_INET, AF_INET6, IP_UNICAST_IF, IPPROTO_IP, IPPROTO_IPV6, IPV6_UNICAST_IF, SOCKADDR,
@@ -108,6 +108,9 @@ mod windows_impl {
         pub name: String,
         /// The `{GUID}` name of the adapter.
         pub guid: String,
+        pub description: String,
+        pub ipv4_metric: u32,
+        pub dns_servers: Vec<SocketAddr>,
         pub index: u32,
         pub up: bool,
         pub ipv4: Vec<Ipv4Addr>,
@@ -144,7 +147,7 @@ mod windows_impl {
 
     /// Lists all network adapters with their unicast addresses.
     pub fn list_adapters() -> crate::Result<Vec<AdapterSummary>> {
-        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
         let mut size: u32 = 32 * 1024;
         // u64 elements keep the buffer 8-byte aligned, as the structures require.
         let mut buf: Vec<u64>;
@@ -190,8 +193,7 @@ mod windows_impl {
                             let sin = unsafe { &*(sa as *const SOCKADDR_IN) };
                             let octets = unsafe { sin.sin_addr.S_un.S_addr }.to_ne_bytes();
                             let ip = Ipv4Addr::from(octets);
-                            // 169.254/16 means "no address was assigned".
-                            if !ip.is_link_local() && !ip.is_unspecified() {
+                            if !ip.is_unspecified() {
                                 ipv4.push(ip);
                             }
                         }
@@ -207,9 +209,38 @@ mod windows_impl {
                 }
                 ua = u.Next;
             }
+            // Prefer a configured address to a self-assigned link-local address.
+            ipv4.sort_by_key(Ipv4Addr::is_link_local);
+            let mut dns_servers = Vec::new();
+            let mut dns = a.FirstDnsServerAddress;
+            while !dns.is_null() {
+                let entry = unsafe { &*dns };
+                let sa = entry.Address.lpSockaddr.cast_const();
+                if !sa.is_null() {
+                    match unsafe { (*sa).sa_family } {
+                        AF_INET => {
+                            let sin = unsafe { &*sa.cast::<SOCKADDR_IN>() };
+                            let ip =
+                                Ipv4Addr::from(unsafe { sin.sin_addr.S_un.S_addr }.to_ne_bytes());
+                            dns_servers.push(SocketAddr::from((ip, 53)));
+                        }
+                        AF_INET6 => {
+                            let sin = unsafe { &*sa.cast::<SOCKADDR_IN6>() };
+                            let ip = Ipv6Addr::from(unsafe { sin.sin6_addr.u.Byte });
+                            let scope = unsafe { sin.Anonymous.sin6_scope_id };
+                            dns_servers.push(SocketAddrV6::new(ip, 53, 0, scope).into());
+                        }
+                        _ => {}
+                    }
+                }
+                dns = entry.Next;
+            }
             out.push(AdapterSummary {
                 name: wide_to_string(a.FriendlyName),
                 guid: ansi_to_string(a.AdapterName),
+                description: wide_to_string(a.Description),
+                ipv4_metric: a.Ipv4Metric,
+                dns_servers,
                 index,
                 up: a.OperStatus == IF_OPER_STATUS_UP,
                 ipv4,
@@ -218,6 +249,42 @@ mod windows_impl {
             cur = a.Next;
         }
         Ok(out)
+    }
+
+    /// The interface with the cheapest active 0.0.0.0/0 route.
+    pub fn ipv4_default_route(adapters: &[AdapterSummary]) -> crate::Result<Option<u32>> {
+        let mut table: *mut MIB_IPFORWARD_TABLE2 = std::ptr::null_mut();
+        let ret = unsafe { GetIpForwardTable2(AF_INET, &mut table) };
+        if ret != ERROR_SUCCESS {
+            return Err(Error::ListRoutes(ret));
+        }
+        // SAFETY: Windows allocates the table with NumEntries rows. It is valid until freed.
+        let result = unsafe {
+            let count = (*table).NumEntries as usize;
+            let rows: &[MIB_IPFORWARD_ROW2] =
+                std::slice::from_raw_parts(std::ptr::addr_of!((*table).Table).cast(), count);
+            let index = rows
+                .iter()
+                .filter(|row| {
+                    row.DestinationPrefix.PrefixLength == 0
+                        && !row.Loopback
+                        && row.ValidLifetime != 0
+                })
+                .filter_map(|row| {
+                    let adapter = adapters
+                        .iter()
+                        .find(|a| a.index == row.InterfaceIndex && a.up)?;
+                    Some((
+                        u64::from(row.Metric) + u64::from(adapter.ipv4_metric),
+                        adapter.index,
+                    ))
+                })
+                .min()
+                .map(|(_, index)| index);
+            FreeMibTable(table.cast());
+            index
+        };
+        Ok(result)
     }
 
     #[derive(Debug, Clone)]
@@ -356,7 +423,7 @@ mod windows_impl {
 }
 
 #[cfg(windows)]
-pub use windows_impl::{AdapterSummary, BindDevice, list_adapters};
+pub use windows_impl::{AdapterSummary, BindDevice, ipv4_default_route, list_adapters};
 
 impl FromStr for BindDevice {
     type Err = crate::Error;

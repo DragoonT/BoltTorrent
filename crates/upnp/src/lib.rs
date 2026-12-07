@@ -1,6 +1,6 @@
 use anyhow::{Context, bail};
 use bstr::BStr;
-use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
+use futures::{StreamExt, TryFutureExt, future::BoxFuture, stream::FuturesUnordered};
 use librqbit_dualstack_sockets::{BindDevice, UdpSocket};
 use network_interface::{NetworkInterface, NetworkInterfaceConfig};
 use reqwest::Client;
@@ -8,6 +8,7 @@ use serde_derive::Deserialize;
 use std::{
     collections::HashSet,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4},
+    sync::Arc,
     time::Duration,
 };
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -77,11 +78,35 @@ pub fn get_local_ip_relative_to(
     bail!("couldn't find a local ip address")
 }
 
+pub trait UpnpHttp: Send + Sync {
+    fn request(
+        &self,
+        request: reqwest::Request,
+    ) -> BoxFuture<'static, anyhow::Result<(u16, String)>>;
+}
+
+async fn send_request(
+    request: reqwest::RequestBuilder,
+    http: Option<&dyn UpnpHttp>,
+) -> anyhow::Result<(u16, String)> {
+    if let Some(http) = http {
+        return http.request(request.build()?).await;
+    }
+    let response = request.send().await.context("error sending UPnP request")?;
+    let status = response.status().as_u16();
+    let text = response
+        .text()
+        .await
+        .context("error reading UPnP response")?;
+    Ok((status, text))
+}
+
 async fn forward_port(
     control_url: Url,
     local_ip: IpAddr,
     port: u16,
     lease_duration: Duration,
+    http: Option<&dyn UpnpHttp>,
 ) -> anyhow::Result<()> {
     let request_body = format!(
         r#"
@@ -104,30 +129,18 @@ async fn forward_port(
         lease_duration.as_secs()
     );
 
-    let url = control_url;
-
-    let client = reqwest::Client::new();
-    let response = client
-        .post(url.clone())
+    let request = Client::new()
+        .post(control_url)
         .header("Content-Type", "text/xml")
         .header(
             "SOAPAction",
             format!("\"{SERVICE_TYPE_WAN_IP_CONNECTION}#AddPortMapping\""),
         )
-        .body(request_body)
-        .send()
-        .await
-        .context("error sending")?;
-
-    let status = response.status();
-
-    let response_text = response
-        .text()
-        .await
-        .context("error reading response text")?;
+        .body(request_body);
+    let (status, response_text) = send_request(request, http).await?;
 
     trace!(status = %status, text=response_text, "AddPortMapping response");
-    if !status.is_success() {
+    if !(200..300).contains(&status) {
         bail!("failed port forwarding: {}", status);
     } else {
         debug!(%local_ip, port, "successfully port forwarded");
@@ -265,14 +278,14 @@ pub struct UpnpDiscoverResponse {
 }
 
 pub async fn discover_services(location: Url) -> anyhow::Result<RootDesc> {
-    let response = Client::new()
-        .get(location.clone())
-        .send()
-        .await
-        .context("failed to send GET request")?
-        .text()
-        .await
-        .context("failed to read response body")?;
+    discover_services_with(location, None).await
+}
+
+async fn discover_services_with(
+    location: Url,
+    http: Option<&dyn UpnpHttp>,
+) -> anyhow::Result<RootDesc> {
+    let (_, response) = send_request(Client::new().get(location.clone()), http).await?;
     trace!("received from {location}: {response}");
     let root_desc: RootDesc = quick_xml::de::from_str(&response)
         .context("failed to parse response body as xml")
@@ -330,6 +343,11 @@ pub async fn discover_once(
         },
     )?;
 
+    #[cfg(windows)]
+    if let Some(ip) = bind_device.and_then(BindDevice::ipv4) {
+        socket2::SockRef::from(socket.socket()).set_multicast_if_v4(&ip)?;
+    }
+
     let message = make_ssdp_search_request(kind);
     socket
         .send_to(message.as_bytes(), SSDP_MULTICAST_IP)
@@ -386,6 +404,7 @@ pub struct UpnpPortForwarder {
     ports: Vec<u16>,
     opts: UpnpPortForwarderOptions,
     bind_device: Option<BindDevice>,
+    http: Option<Arc<dyn UpnpHttp>>,
 }
 
 impl UpnpPortForwarder {
@@ -401,14 +420,22 @@ impl UpnpPortForwarder {
             ports,
             opts: opts.unwrap_or_default(),
             bind_device,
+            http: None,
         })
+    }
+
+    pub fn with_http(mut self, http: Arc<dyn UpnpHttp>) -> Self {
+        self.http = Some(http);
+        self
     }
 
     async fn parse_endpoint(
         &self,
         discover_response: UpnpDiscoverResponse,
     ) -> anyhow::Result<UpnpEndpoint> {
-        let services = discover_services(discover_response.location.clone()).await?;
+        let services =
+            discover_services_with(discover_response.location.clone(), self.http.as_deref())
+                .await?;
         let nics = network_interface::NetworkInterface::show()
             .context("error listing network interfaces")?;
         Ok(UpnpEndpoint {
@@ -450,7 +477,14 @@ impl UpnpPortForwarder {
 
         loop {
             interval.tick().await;
-            if let Err(e) = forward_port(control_url.clone(), local_ip, port, lease_duration).await
+            if let Err(e) = forward_port(
+                control_url.clone(),
+                local_ip,
+                port,
+                lease_duration,
+                self.http.as_deref(),
+            )
+            .await
             {
                 warn!("failed to forward port: {e:#}");
             }
@@ -490,6 +524,10 @@ impl UpnpPortForwarder {
                 },
                 Some(Ok(endpoint)) = endpoints.next(), if !endpoints.is_empty() => {
                     let mut local_ip = None;
+                    #[cfg(windows)]
+                    if let Some(ip) = self.bind_device.as_ref().and_then(BindDevice::ipv4) {
+                        local_ip = Some(IpAddr::V4(ip));
+                    }
                     for (span, control_url) in endpoint.get_wan_ip_control_urls() {
                         if spawned_tasks.contains(&control_url) {
                             debug!("already spawned for {}", control_url);

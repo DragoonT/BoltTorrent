@@ -368,6 +368,21 @@ pub async fn set_limits(
 }
 
 #[tauri::command]
+pub async fn set_ports(state: St<'_>, air: Option<i64>, intake: Option<i64>) -> Res<()> {
+    state.engine.set_ports(air, intake).await.map_err(err)
+}
+
+#[tauri::command]
+pub fn adapters(state: St<'_>) -> Res<Vec<bolttorrent_core::AdapterRow>> {
+    state.engine.adapters().map_err(err)
+}
+
+#[tauri::command]
+pub async fn set_intake_adapter(state: St<'_>, name: Option<String>) -> Res<()> {
+    state.engine.set_intake_adapter(name).await.map_err(err)
+}
+
+#[tauri::command]
 pub async fn set_network(
     state: St<'_>,
     kind: KindDto,

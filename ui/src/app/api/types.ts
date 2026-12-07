@@ -177,10 +177,34 @@ export interface EngineSettings {
   /** Peer protocol encryption (MSE/PE) per tab. */
   air_encryption: Encryption;
   intake_encryption: Encryption;
+  /** Ports kept across restarts (config.toml can fix them instead). */
+  air_port: number | null;
+  intake_port: number | null;
+  /** null = follow Windows routing. */
+  intake_adapter: string | null;
 }
 
 /** prefer: encrypted first, plain if refused; require: encrypted only; allow: plain first; off: never. */
 export type Encryption = "prefer" | "require" | "allow" | "off";
+
+export interface AirReach {
+  incoming: number;
+  /** The adapter's IPv4 is a private one (10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16). */
+  private_address: boolean;
+  up_since_unix: number | null;
+}
+
+/** A network adapter Intake can be bound to. */
+export interface AdapterInfo {
+  name: string;
+  description: string;
+  ipv4: string | null;
+  up: boolean;
+  /** Windows sends 0.0.0.0/0 through it. */
+  default_route: boolean;
+  /** Air's adapter or a tunnel (TUN, WireGuard, Tailscale…). */
+  vpn: boolean;
+}
 
 /** Everything set_engine_options takes; all fields are sent every time. */
 export interface EngineOptions {
@@ -205,6 +229,8 @@ export interface Snapshot {
   /** Air's adapter. */
   link: Link;
   intake_link: IntakeLink;
+  /** Whether peers can reach Air: incoming connections since its session came up. */
+  air_reach: AirReach;
   torrents: Torrent[];
   up_bps: number;
   down_bps: number;
@@ -346,6 +372,8 @@ export interface AppSettings {
   watch_dirs: string[];
   schedule: Schedule;
   rss_refresh_mins: number;
+  /** A notification when Air stops because its adapter is gone. */
+  notify_adapter: boolean;
 }
 
 /** Alternative speed limits inside a time window. */

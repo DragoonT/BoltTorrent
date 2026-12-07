@@ -1,6 +1,107 @@
 //! Looking at the network adapter. The engine asks once a second whether it is still there.
 
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AdapterRow {
+    pub name: String,
+    pub description: String,
+    pub ipv4: Option<Ipv4Addr>,
+    pub up: bool,
+    pub default_route: bool,
+    pub vpn: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct IntakeBinding {
+    pub adapter: AdapterInfo,
+    pub dns: Vec<SocketAddr>,
+}
+
+#[cfg(windows)]
+fn matches_name(adapter: &librqbit::dualstack::AdapterSummary, name: &str) -> bool {
+    adapter.name.eq_ignore_ascii_case(name.trim()) || adapter.guid.eq_ignore_ascii_case(name.trim())
+}
+
+pub(crate) fn same_adapter(air: &str, intake: &str) -> bool {
+    if air.trim().eq_ignore_ascii_case(intake.trim()) {
+        return true;
+    }
+    #[cfg(windows)]
+    if let Ok(adapters) = librqbit::dualstack::list_adapters() {
+        return adapters
+            .iter()
+            .any(|a| matches_name(a, air) && matches_name(a, intake));
+    }
+    false
+}
+
+pub(crate) fn adapters(_air: &str) -> anyhow::Result<Vec<AdapterRow>> {
+    #[cfg(windows)]
+    {
+        use librqbit::dualstack::{ipv4_default_route, list_adapters};
+        let adapters = list_adapters()?;
+        let default_route = ipv4_default_route(&adapters)?;
+        Ok(adapters
+            .into_iter()
+            .map(|a| {
+                let description = a.description.to_ascii_lowercase();
+                let vpn = matches_name(&a, _air)
+                    || [
+                        "tun",
+                        "tap",
+                        "wintun",
+                        "wireguard",
+                        "sing",
+                        "tailscale",
+                        "zerotier",
+                    ]
+                    .iter()
+                    .any(|s| description.contains(s));
+                AdapterRow {
+                    name: a.name,
+                    description: a.description,
+                    ipv4: a.ipv4.first().copied(),
+                    up: a.up,
+                    default_route: default_route == Some(a.index),
+                    vpn,
+                }
+            })
+            .collect())
+    }
+    #[cfg(not(windows))]
+    anyhow::bail!("Listing network adapters is available only on Windows")
+}
+
+pub(crate) fn intake_binding(name: &str) -> anyhow::Result<IntakeBinding> {
+    #[cfg(windows)]
+    {
+        let adapter = librqbit::dualstack::list_adapters()?
+            .into_iter()
+            .find(|a| matches_name(a, name))
+            .ok_or_else(|| anyhow::anyhow!("Adapter {name:?} not found"))?;
+        anyhow::ensure!(adapter.up, "Adapter {name:?} is down");
+        let ipv4 = adapter.ipv4.first().copied();
+        anyhow::ensure!(ipv4.is_some(), "Adapter {name:?} has no IPv4 address");
+        let ipv6 = adapter.ipv6.first().copied();
+        let mut dns = adapter.dns_servers;
+        dns.retain(|server| !server.ip().is_unspecified() && (server.is_ipv4() || ipv6.is_some()));
+        if dns.is_empty() {
+            dns = vec![([1, 1, 1, 1], 53).into(), ([8, 8, 8, 8], 53).into()];
+        }
+        Ok(IntakeBinding {
+            adapter: AdapterInfo {
+                name: adapter.name,
+                index: adapter.index,
+                ipv4,
+                ipv6,
+            },
+            dns,
+        })
+    }
+    #[cfg(not(windows))]
+    anyhow::bail!("Binding to adapter {name:?} is available only on Windows")
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdapterInfo {

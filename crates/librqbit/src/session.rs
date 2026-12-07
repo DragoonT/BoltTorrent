@@ -792,6 +792,7 @@ impl Session {
                     bd.clone(),
                     dns,
                     client_name_and_version.clone(),
+                    proxy_config.clone(),
                 )
             });
             #[cfg(windows)]
@@ -850,6 +851,8 @@ impl Session {
                 StreamConnector::new(StreamConnectorArgs {
                     enable_tcp: opts.connect.as_ref().map(|c| c.enable_tcp).unwrap_or(true),
                     socks_proxy_config: proxy_config,
+                    #[cfg(windows)]
+                    bound_net: bound_net.clone(),
                     utp_socket: listen_result.as_ref().and_then(|l| l.utp_socket.clone()),
                     bind_device: bind_device.clone(),
                     ipv4_only: opts.ipv4_only,
@@ -986,10 +989,17 @@ impl Session {
                 {
                     info!(port = announce_port, "starting UPnP port forwarder");
                     let bind_device = bind_device.clone();
+                    #[cfg(windows)]
+                    let http = session
+                        .bound_net
+                        .clone()
+                        .map(|net| net as Arc<dyn librqbit_upnp::UpnpHttp>);
+                    #[cfg(not(windows))]
+                    let http = None;
                     session.spawn(
                         debug_span!(parent: session.rs(), "upnp_forward", port = announce_port),
                         "upnp_forward",
-                        Self::task_upnp_port_forwarder(announce_port, bind_device),
+                        Self::task_upnp_port_forwarder(announce_port, bind_device, http),
                     );
                 }
             }
@@ -1168,6 +1178,7 @@ impl Session {
                         Ok((addr, (read, write))) => {
                             trace!("accepted connection from {addr}");
                             let session = session.upgrade().context("session is dead")?;
+                            session.stats.counters.incoming.fetch_add(1, Ordering::Relaxed);
                             let span = debug_span!(parent: session.rs(), "incoming", addr=%addr);
                             futs.push(
                                 session.check_incoming_connection(addr, A::KIND, Box::new(read), Box::new(write))
@@ -1201,8 +1212,12 @@ impl Session {
     async fn task_upnp_port_forwarder(
         port: u16,
         bind_device: Option<BindDevice>,
+        http: Option<Arc<dyn librqbit_upnp::UpnpHttp>>,
     ) -> anyhow::Result<()> {
-        let pf = librqbit_upnp::UpnpPortForwarder::new(vec![port], None, bind_device)?;
+        let mut pf = librqbit_upnp::UpnpPortForwarder::new(vec![port], None, bind_device)?;
+        if let Some(http) = http {
+            pf = pf.with_http(http);
+        }
         pf.run_forever().await
     }
 
@@ -1314,7 +1329,17 @@ impl Session {
                         AddTorrent::Url(url)
                             if url.starts_with("http://") || url.starts_with("https://") =>
                         {
-                            torrent_from_url(&self.reqwest_client, &url).await?
+                            #[cfg(windows)]
+                            let bound = self.bound_net.is_some();
+                            #[cfg(not(windows))]
+                            let bound = false;
+                            if bound {
+                                let bytes =
+                                    self.fetch_torrent_url(&url, 10 * 1024 * 1024, 5).await?;
+                                torrent_from_bytes(bytes).context("error decoding torrent")?
+                            } else {
+                                torrent_from_url(&self.reqwest_client, &url).await?
+                            }
                         }
                         AddTorrent::Url(url) => {
                             bail!(

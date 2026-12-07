@@ -4,6 +4,7 @@ import { bytes, clock, count, duration, speed, speedParts } from "../format";
 import { L } from "../i18n";
 import { eventFor, eventText, eventTone } from "../present";
 import { G, Icon } from "./ui";
+import { openSettingsAt } from "./Settings";
 import { torrentsOf, useStore } from "../store";
 
 const SPAN = 1800;
@@ -100,6 +101,14 @@ function Overlay({ mode }: { mode: Kind }) {
   const events = useStore((s) => s.events);
   const link = snap?.link;
   const intakeNet = snap?.intake_link;
+  const reach = snap?.air_reach;
+  const unreachable =
+    mode === "air" &&
+    link?.state === "up" &&
+    !!reach?.up_since_unix &&
+    reach.incoming === 0 &&
+    Date.now() / 1000 - reach.up_since_unix > 600 &&
+    torrentsOf(snap, "air").some((t) => t.state === "seeding");
   const value = mode === "air" ? (snap?.sample?.up ?? snap?.up_bps ?? 0) : (snap?.sample?.down ?? snap?.down_bps ?? 0);
   const [num, unit] = value > 0 ? speedParts(value) : ["0", L("B/s", "Б/с")];
   const list = torrentsOf(snap, mode);
@@ -154,6 +163,17 @@ function Overlay({ mode }: { mode: Kind }) {
         <span className="ov-unit">{unit}</span>
       </div>
       <div className={`ov-sub${bad ? " ov-bad" : ""}`}>{sub}</div>
+      {unreachable && (
+        <div className="ov-warn" role="status">
+          {L(
+            "No peer has connected in since Air started: peers can't reach this adapter, so seeding barely happens. ",
+            "С запуска Эфира к вам не подключился ни один пир: до этого адаптера не достучаться, и раздача почти не идёт. ",
+          )}
+          <button type="button" className="linkbtn" onClick={() => openSettingsAt("network")}>
+            {L("Why and what to do", "Почему и что делать")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

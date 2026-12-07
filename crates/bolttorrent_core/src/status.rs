@@ -148,6 +148,7 @@ pub struct SessionStats {
     /// Outgoing connection attempts.
     pub tcp: ConnStat,
     pub utp: ConnStat,
+    pub incoming: u64,
     pub blocked_incoming: u64,
     pub blocked_outgoing: u64,
     /// None when DHT is off.
@@ -210,6 +211,7 @@ pub struct TorrentRow {
 pub struct Snapshot {
     pub link: Link,
     pub intake_link: IntakeLink,
+    pub air_reach: AirReach,
     pub torrents: Vec<TorrentRow>,
     pub total_up_speed_bps: u64,
     pub total_down_speed_bps: u64,
@@ -232,6 +234,7 @@ impl Snapshot {
             intake_link: IntakeLink::Starting {
                 reason: "Starting Intake session".to_owned(),
             },
+            air_reach: AirReach::default(),
             torrents: Vec::new(),
             total_up_speed_bps: 0,
             total_down_speed_bps: 0,
@@ -243,6 +246,13 @@ impl Snapshot {
             blocklist_count: 0,
         }
     }
+}
+
+#[derive(Debug, Default, Clone, Copy, Serialize)]
+pub struct AirReach {
+    pub incoming: u64,
+    pub private_address: bool,
+    pub up_since_unix: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

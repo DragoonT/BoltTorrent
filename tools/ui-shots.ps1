@@ -50,6 +50,7 @@ $views = [ordered]@{
     "air-options"    = "open=details&pick=blender&tab=5"
     "intake-trackers"= "mode=intake&open=details&pick=arch&tab=4"
     "rss"            = "mode=intake&open=rss"
+    "air-unreachable"= "reach=none"
     "search"         = "mode=intake&open=search&q=amd64"
 }
 

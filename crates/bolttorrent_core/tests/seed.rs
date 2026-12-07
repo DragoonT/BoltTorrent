@@ -28,6 +28,270 @@ use tokio::net::TcpStream;
 
 // ---- tests -------------------------------------------------------------------------------
 
+fn air_port(engine: &Engine) -> u16 {
+    let Link::Up {
+        listen: Some(addr), ..
+    } = engine.snapshot().link
+    else {
+        panic!("Air is not listening");
+    };
+    addr.port()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remembers_both_ports_and_replaces_occupied_ones() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = test_config(tmp.path());
+    let start = || {
+        Engine::start(
+            cfg.clone(),
+            FakeProbe::new(&cfg.interface, true),
+            tokio::runtime::Handle::current(),
+        )
+        .unwrap()
+    };
+    let engine = start();
+    wait_link(&engine).await;
+    let (air, intake) = (air_port(&engine), intake_port(&engine));
+    assert_eq!(engine.snapshot().settings.air_port, Some(air));
+    assert_eq!(engine.snapshot().settings.intake_port, Some(intake));
+    engine.shutdown().await;
+
+    let engine = start();
+    wait_link(&engine).await;
+    assert_eq!((air_port(&engine), intake_port(&engine)), (air, intake));
+    engine.shutdown().await;
+
+    let _occupied_air = std::net::TcpListener::bind(("127.0.0.1", air)).unwrap();
+    let _occupied_intake = std::net::UdpSocket::bind(("127.0.0.1", intake)).unwrap();
+    let engine = start();
+    wait_link(&engine).await;
+    let (air_next, intake_next) = (air_port(&engine), intake_port(&engine));
+    assert_ne!(air_next, air);
+    assert_ne!(intake_next, intake);
+    for kind in [Kind::Air, Kind::Intake] {
+        assert!(
+            engine
+                .events()
+                .iter()
+                .any(|e| e.kind == EventKind::PortFallback && e.scope == Some(kind))
+        );
+    }
+    engine.shutdown().await;
+    let saved = bolttorrent_core::store::Store::load(cfg.data_dir().join("seeds.json")).unwrap();
+    assert_eq!(
+        (saved.settings.air_port, saved.settings.intake_port),
+        (Some(air_next), Some(intake_next))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn incoming_accept_counts_for_air_and_resets_only_when_air_restarts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = test_config(tmp.path());
+    let engine = Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, true),
+        tokio::runtime::Handle::current(),
+    )
+    .unwrap();
+    wait_link(&engine).await;
+    let port = air_port(&engine);
+    assert_eq!(engine.snapshot().air_reach.incoming, 0);
+    assert!(engine.snapshot().air_reach.up_since_unix.is_some());
+    assert!(!engine.snapshot().air_reach.private_address);
+    let peer = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    wait_until("Air counts the accepted connection", 5, || {
+        engine.snapshot().air_reach.incoming == 1
+    })
+    .await;
+    drop(peer);
+
+    assert!(
+        engine
+            .set_ports(Some(65536), None)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("1024")
+    );
+    let old_intake = intake_port(&engine);
+    engine.set_ports(Some(i64::from(port)), None).await.unwrap();
+    assert_ne!(intake_port(&engine), old_intake);
+    assert_eq!(air_port(&engine), port);
+    assert_eq!(engine.snapshot().air_reach.incoming, 1);
+
+    let intake = intake_port(&engine);
+    engine
+        .set_ports(None, Some(i64::from(intake)))
+        .await
+        .unwrap();
+    assert_eq!(intake_port(&engine), intake);
+    assert_ne!(air_port(&engine), port);
+    assert_eq!(engine.snapshot().air_reach.incoming, 0);
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn intake_accepts_on_the_selected_loopback_and_rejects_the_air_adapter() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cfg = test_config(tmp.path());
+    let loopback = cfg.interface.clone();
+    cfg.interface = "Air test adapter".to_owned();
+    let engine = Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, false),
+        tokio::runtime::Handle::current(),
+    )
+    .unwrap();
+    assert!(
+        engine
+            .adapters()
+            .unwrap()
+            .iter()
+            .any(|a| { a.name == loopback && a.up && a.ipv4.is_some_and(|ip| ip.is_loopback()) })
+    );
+    assert!(
+        engine
+            .set_intake_adapter(Some(cfg.interface.to_uppercase()))
+            .await
+            .is_err()
+    );
+
+    engine
+        .set_intake_adapter(Some("Missing test adapter".to_owned()))
+        .await
+        .unwrap();
+    assert!(matches!(&engine.snapshot().intake_link,
+        IntakeLink::Error { reason } if reason.contains("Missing test adapter") && reason.contains("not found")));
+
+    engine
+        .set_intake_adapter(Some(loopback.clone()))
+        .await
+        .unwrap();
+    let port = intake_port(&engine);
+    assert_eq!(
+        engine.snapshot().settings.intake_adapter.as_deref(),
+        Some(loopback.as_str())
+    );
+    let peer = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    wait_until("Intake accepts a loopback connection", 5, || {
+        engine.session_stats().incoming == 1
+    })
+    .await;
+    drop(peer);
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retracker_is_hidden_and_never_queried_by_air_but_intake_announces() {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dns = FakeDns::start().await;
+    let tracker = FakeTracker::start().await;
+    let rel = make_release(
+        tmp.path(),
+        &format!("http://ReTracker.Local:{}/announce", tracker.addr.port()),
+    )
+    .await;
+    let torrent = write_torrent(tmp.path(), &rel);
+    let mut cfg = test_config(tmp.path());
+    cfg.dns = vec![bolttorrent_core::DnsServer(dns.addr)];
+    let loopback = cfg.interface.clone();
+    cfg.interface = "Air test adapter".to_owned();
+    let engine = Engine::start(
+        cfg,
+        FakeProbe::new(&loopback, true),
+        tokio::runtime::Handle::current(),
+    )
+    .unwrap();
+    wait_link(&engine).await;
+
+    engine.add(torrent.clone(), rel.parent).await.unwrap();
+    wait_until("Air seeds without the retracker", 10, || {
+        engine
+            .snapshot()
+            .torrents
+            .iter()
+            .any(|t| t.state == SeedState::Seeding)
+    })
+    .await;
+    assert!(engine.trackers(&rel.info_hash).unwrap().is_empty());
+    assert!(engine.snapshot().torrents[0].trackers.is_empty());
+    assert!(dns.queries.lock().is_empty());
+    assert!(tracker.announces_for(&rel.info_hash).is_empty());
+    assert!(
+        !engine
+            .events()
+            .iter()
+            .any(|e| e.kind == EventKind::TrackerError)
+    );
+    engine.remove(&rel.info_hash, false).await.unwrap();
+
+    // socks5h sends the domain to this loopback proxy, which only connects to the fake tracker.
+    let socks = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_url = format!("socks5h://{}", socks.local_addr().unwrap());
+    let target = tracker.addr;
+    let proxy = tokio::spawn(async move {
+        let (mut client, _) = socks.accept().await.unwrap();
+        let mut greeting = [0; 3];
+        client.read_exact(&mut greeting).await.unwrap();
+        assert_eq!(greeting, [5, 1, 0]);
+        client.write_all(&[5, 0]).await.unwrap();
+        let mut request = [0; 5];
+        client.read_exact(&mut request).await.unwrap();
+        assert_eq!(&request[..4], &[5, 1, 0, 3]);
+        let mut hostname = vec![0; usize::from(request[4])];
+        client.read_exact(&mut hostname).await.unwrap();
+        assert_eq!(hostname, b"retracker.local");
+        assert_eq!(client.read_u16().await.unwrap(), target.port());
+        let mut tracker = TcpStream::connect(target).await.unwrap();
+        client
+            .write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0])
+            .await
+            .unwrap();
+        tokio::io::copy_bidirectional(&mut client, &mut tracker)
+            .await
+            .unwrap();
+    });
+    engine
+        .set_engine_options(bolttorrent_core::EngineOptions {
+            intake_proxy: Some(proxy_url),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    engine.set_intake_adapter(Some(loopback)).await.unwrap();
+    engine
+        .add_request(bolttorrent_core::AddRequest {
+            source: Source::File(torrent),
+            kind: Kind::Intake,
+            folder: tmp.path().join("intake"),
+            only_files: None,
+            start_paused: false,
+            ratio_limit: None,
+        })
+        .await
+        .unwrap();
+    wait_until("Intake announces to retracker.local", 10, || {
+        engine.snapshot().torrents[0]
+            .trackers
+            .iter()
+            .any(|t| t.host == "retracker.local" && t.last_ok_secs.is_some())
+    })
+    .await;
+    assert!(!tracker.announces_for(&rel.info_hash).is_empty());
+    tokio::time::timeout(Duration::from_secs(5), proxy)
+        .await
+        .unwrap()
+        .unwrap();
+    engine.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn rechecks_announces_as_full_seed_and_uploads() {
     init_logs();
@@ -828,7 +1092,13 @@ async fn intake_waits_and_retries_then_restores_legacy_fastresume_without_air() 
 
     let persistence = cfg.data_dir().join("session-intake");
     let legacy = cfg.data_dir().join("session");
-    std::fs::rename(&persistence, &legacy).unwrap();
+    // the stopped session may still hold a file for a moment; Windows refuses the rename until it lets go
+    let mut tries = 0;
+    while let Err(e) = std::fs::rename(&persistence, &legacy) {
+        tries += 1;
+        assert!(tries < 40, "could not rename the Intake storage: {e}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     std::fs::write(&persistence, b"temporarily blocks Intake storage").unwrap();
     let bitmap_path = legacy.join(format!("{}.bitv", torrent.hash));
     let file = std::fs::OpenOptions::new()

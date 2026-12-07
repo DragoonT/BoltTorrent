@@ -57,12 +57,16 @@ pub(crate) struct SocksProxyConfig {
     pub host: String,
     pub port: u16,
     pub username_password: Option<(String, String)>,
+    #[cfg(windows)]
+    pub remote_dns: bool,
 }
 
 #[derive(Default, Debug, Clone)]
 pub(crate) struct StreamConnectorArgs {
     pub enable_tcp: bool,
     pub socks_proxy_config: Option<SocksProxyConfig>,
+    #[cfg(windows)]
+    pub bound_net: Option<Arc<crate::bound_net::BoundTrackerNet>>,
     pub utp_socket: Option<Arc<UtpSocketUdp>>,
     pub bind_device: Option<BindDevice>,
     pub ipv4_only: bool,
@@ -77,7 +81,10 @@ impl SocksProxyConfig {
             "socks5" | "socks5h" => {}
             other => anyhow::bail!("unsupported proxy URL scheme \"{other}\""),
         }
-        let host = url.host_str().context("missing host")?;
+        let host = url
+            .host_str()
+            .context("missing host")?
+            .trim_matches(['[', ']']);
         let port = url.port().context("missing port")?;
         let up = url
             .password()
@@ -86,16 +93,12 @@ impl SocksProxyConfig {
             host: host.to_owned(),
             port,
             username_password: up,
+            #[cfg(windows)]
+            remote_dns: url.scheme() == "socks5h",
         })
     }
 
-    async fn connect(
-        &self,
-        addr: SocketAddr,
-    ) -> tokio_socks::Result<(
-        impl tokio::io::AsyncRead + Unpin + 'static,
-        impl tokio::io::AsyncWrite + Unpin + 'static,
-    )> {
+    async fn connect(&self, addr: SocketAddr) -> tokio_socks::Result<tokio::net::TcpStream> {
         let proxy_addr = (self.host.as_str(), self.port);
 
         let stream = if let Some((username, password)) = self.username_password.as_ref() {
@@ -110,7 +113,7 @@ impl SocksProxyConfig {
             tokio_socks::tcp::Socks5Stream::connect(proxy_addr, addr).await?
         };
 
-        Ok(tokio::io::split(stream))
+        Ok(stream.into_inner())
     }
 }
 
@@ -132,6 +135,8 @@ gen_stats!(ConnectStatsAtomic ConnectStatsSnapshot, [], [
 #[derive(Debug)]
 pub(crate) struct StreamConnector {
     proxy_config: Option<SocksProxyConfig>,
+    #[cfg(windows)]
+    bound_net: Option<Arc<crate::bound_net::BoundTrackerNet>>,
     enable_tcp: bool,
     bind_device: Option<BindDevice>,
     utp_socket: Option<Arc<librqbit_utp::UtpSocketUdp>>,
@@ -158,6 +163,8 @@ impl StreamConnector {
 
         Ok(Self {
             proxy_config: config.socks_proxy_config,
+            #[cfg(windows)]
+            bound_net: config.bound_net,
             enable_tcp: config.enable_tcp,
             utp_socket: config.utp_socket,
             bind_device: config.bind_device,
@@ -237,9 +244,16 @@ impl StreamConnector {
         }
 
         if let Some(proxy) = self.proxy_config.as_ref() {
-            let (r, w) = self
-                .with_stat(ConnectionKind::Socks, addr.is_ipv6(), proxy.connect(addr))
+            let stream = self
+                .with_stat(ConnectionKind::Socks, addr.is_ipv6(), async {
+                    #[cfg(windows)]
+                    if let Some(net) = self.bound_net.as_ref() {
+                        return net.connect_proxy(addr).await.map_err(Error::Anyhow);
+                    }
+                    proxy.connect(addr).await.map_err(Error::from)
+                })
                 .await?;
+            let (r, w) = tokio::io::split(stream);
             debug!(?addr, "connected through SOCKS5");
             return Ok((
                 ConnectionKind::Socks,
