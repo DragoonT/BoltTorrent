@@ -58,6 +58,8 @@ pub const HELP: &str = "bolttorrent-gpui: BoltTorrent's window on GPUI (the port
   --section <name>           the Settings section (general, speed, network, access, …)
   --brush <a>-<b>            pick the graph from a to b minutes ago
   --q <text>                 the search window's query
+  --indexers none            the search window starts without indexers
+  --rss rules|test           the RSS window opens on its rules (test: and tests the first)
   --src none                 the add dialog starts without a file
   --bulk <n>                 pick n rows
   --toast countdown|error|info|all   show these toasts at start (for pictures)
@@ -183,6 +185,19 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     .parse()
                     .map_err(|_| bad(&key, "a number"))?
             }
+            "--rss" => {
+                let v = value("rules or test")?;
+                if !["rules", "test"].contains(&v.as_str()) {
+                    return Err(bad(&key, "rules or test"));
+                }
+                out.start.rss = Some(v);
+            }
+            "--indexers" => {
+                if value("none")? != "none" {
+                    return Err(bad(&key, "none"));
+                }
+                out.start.indexers_none = true;
+            }
             "--toast" => {
                 let v = value("countdown, error, info, or all")?;
                 if !["countdown", "error", "info", "all"].contains(&v.as_str()) {
@@ -271,5 +286,12 @@ mod tests {
             Some("all")
         );
         assert!(p(&["--toast", "loud"]).is_err());
+        assert_eq!(
+            p(&["--rss", "rules"]).unwrap().start.rss.as_deref(),
+            Some("rules")
+        );
+        assert!(p(&["--rss", "feeds"]).is_err());
+        assert!(p(&["--indexers", "none"]).unwrap().start.indexers_none);
+        assert!(p(&["--indexers", "all"]).is_err());
     }
 }
