@@ -16,7 +16,27 @@ use crate::{
     model::{AppModel, SettingsSection},
     motion,
     theme::{self, Palette, glyph, size},
+    views::dots::{self, DotIcon},
 };
+
+/// The mark: a 3×3 grid of dots, the middle one lime (Tablo's `.t-logo`).
+fn logo(p: &Palette) -> gpui_kit::Div {
+    const ON: [u8; 9] = [1, 0, 1, 0, 2, 0, 1, 0, 1];
+    let mut grid = div().flex().flex_col().gap(px(2.));
+    for row in ON.chunks(3) {
+        let mut line = div().flex().gap(px(2.));
+        for &c in row {
+            let color = match c {
+                2 => p.k,
+                1 => p.text,
+                _ => p.text.opacity(0.16),
+            };
+            line = line.child(div().size(px(4.)).rounded_full().bg(color));
+        }
+        grid = grid.child(line);
+    }
+    grid
+}
 
 pub struct TitleBarView {
     model: Entity<AppModel>,
@@ -194,31 +214,12 @@ impl Render for TitleBarView {
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(
-                div()
-                    .size(px(23.))
-                    .rounded(px(6.))
-                    .bg(p.k)
-                    .border_1()
-                    .border_color(gpui_kit::white().opacity(if p.dark { 0.22 } else { 0.14 }))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(theme::svg_icon(
-                        if mode == Kind::Air {
-                            "radio"
-                        } else {
-                            "download"
-                        },
-                        13.,
-                        p.k_ink,
-                    )),
-            )
+            .child(logo(&p))
             .child(
                 div()
                     .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text_2)
+                    .text_color(p.text)
                     .child("BoltTorrent"),
             )
             .when(demo, |this| {
@@ -260,12 +261,18 @@ impl Render for TitleBarView {
                     L("Downloads (Ctrl+2)", "Загрузки (Ctrl+2)"),
                 ),
             };
-            let color = if on { k } else { p.text_3 };
-            let (hover, hover_bg) = (p.text_2, p.raise_2);
-            let dot_id = match kind {
-                Kind::Air => "mode-dot-air",
-                Kind::Intake => "mode-dot-intake",
-            };
+            let _ = k;
+            let color = if on { p.text } else { p.text_2 };
+            let hover = p.text;
+            let icon = dots::dot_icon(
+                if kind == Kind::Air {
+                    DotIcon::Up
+                } else {
+                    DotIcon::Down
+                },
+                2.6,
+                if on && count > 0 { p.k } else { color },
+            );
             div()
                 .id(match kind {
                     Kind::Air => "mode-air",
@@ -274,57 +281,42 @@ impl Render for TitleBarView {
                 .occlude()
                 .flex()
                 .items_center()
-                .gap_2()
-                .px(px(16.))
-                .py(px(5.))
+                .gap(px(8.))
+                .pl(px(10.))
+                .pr(px(12.))
+                .py(px(4.))
                 .rounded(px(8.))
-                .border_1()
-                .border_color(if on {
-                    k.opacity(0.28)
-                } else {
-                    gpui_kit::transparent_black()
-                })
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(color)
                 .cursor_pointer()
                 .when(on, |this| {
-                    if p.dark {
-                        this.bg(k.opacity(0.16))
-                    } else {
-                        this.bg(gpui_kit::white()).shadow(p.shadow_sm())
-                    }
+                    this.bg(p.menu).shadow(vec![
+                        gpui_kit::BoxShadow {
+                            color: p.line_2,
+                            offset: gpui_kit::point(px(0.), px(1.)),
+                            blur_radius: px(0.),
+                            spread_radius: px(0.),
+                            inset: true,
+                        },
+                        gpui_kit::BoxShadow {
+                            color: gpui_kit::black().opacity(if p.dark { 0.25 } else { 0.08 }),
+                            offset: gpui_kit::point(px(0.), px(1.)),
+                            blur_radius: px(3.),
+                            spread_radius: px(0.),
+                            inset: false,
+                        },
+                    ])
                 })
-                .when(!on, |this| {
-                    this.hover(move |s| s.text_color(hover).bg(hover_bg))
-                })
+                .when(!on, |this| this.hover(move |s| s.text_color(hover)))
                 .active(|s| s.opacity(0.84))
-                .child(if on && count > 0 {
-                    motion::pulse_dot(dot_id, 7., color, true).into_any_element()
-                } else {
-                    div()
-                        .size(px(8.))
-                        .rounded_full()
-                        .border_2()
-                        .border_color(color)
-                        .when(on, |this| this.bg(color))
-                        .into_any_element()
-                })
+                .child(icon)
                 .child(label)
                 .when(count > 0, |this| {
                     this.child(
                         div()
-                            .min_w(px(18.))
-                            .h(px(16.))
-                            .px(px(5.))
-                            .rounded(px(8.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
                             .text_size(px(11.))
-                            .line_height(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .bg(if on { color.opacity(0.22) } else { p.raise_3 })
-                            .text_color(if on { color } else { p.text_2 })
+                            .text_color(p.text_3)
                             .child(count.to_string()),
                     )
                 })
@@ -335,43 +327,45 @@ impl Render for TitleBarView {
         };
 
         let switch = div()
-            .ml(px(20.))
+            .ml(px(8.))
             .flex()
             .gap(px(2.))
             .p(px(3.))
-            .rounded(px(10.))
-            .bg(p.raise_2)
+            .rounded(px(11.))
+            .bg(p.bg_2)
+            .border_1()
+            .border_color(p.line)
             .child(mode_button(Kind::Air, busy[0], cx))
             .child(mode_button(Kind::Intake, busy[1], cx));
 
-        let pill_hover_border = pill.color.opacity(0.55);
+        let _ = (pill.bg, pill.border, pill.glyph);
+        let ok = pill.color != p.red && !pill.spin;
+        let net_fg = if pill.color == p.red { p.red } else { p.text_2 };
         let net = div()
             .id("tb-pill")
             .occlude()
             .h(px(28.))
-            .px(px(12.))
-            .rounded(px(14.))
+            .px(px(8.))
+            .rounded(px(8.))
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(8.))
             .min_w_0()
             .overflow_hidden()
             .whitespace_nowrap()
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(pill.color)
-            .bg(pill.bg)
-            .border_1()
-            .border_color(pill.border)
+            .font_family(theme::font_mono())
+            .text_size(px(10.5))
+            .text_color(net_fg)
             .cursor_pointer()
-            .hover(move |s| s.border_color(pill_hover_border))
+            .hover(move |s| s.text_color(p.text))
             .active(|s| s.opacity(0.84))
             .child(if pill.spin {
-                motion::spinner("tb-pill-spin", 12., pill.color).into_any_element()
+                motion::spinner("tb-pill-spin", 10., p.text_2).into_any_element()
             } else {
-                theme::icon(pill.glyph, 12., pill.color).into_any_element()
+                motion::pulse_dot("tb-led", 6., if ok { p.k } else { p.red }, ok)
+                    .into_any_element()
             })
-            .child(pill.label)
+            .child(pill.label.to_uppercase())
             .when(!pill.tip.is_empty(), |this| this.tooltip(tip(pill.tip)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| {
@@ -385,16 +379,16 @@ impl Render for TitleBarView {
             .occlude()
             .flex_shrink_0()
             .h(px(28.))
-            .px(px(10.))
-            .rounded(px(7.))
-            .bg(p.raise_2)
+            .pl(px(10.))
+            .pr(px(8.))
+            .rounded(px(8.))
             .border_1()
             .border_color(p.line)
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(8.))
             .text_size(px(12.))
-            .text_color(p.text_2)
+            .text_color(p.text_3)
             .cursor_pointer()
             .hover(move |s| {
                 s.bg(p.raise_3)
@@ -409,11 +403,12 @@ impl Render for TitleBarView {
                     .px(px(5.))
                     .py(px(1.))
                     .rounded(px(4.))
-                    .bg(p.raise_3)
+                    .border_1()
+                    .border_color(p.line_2)
                     .font_family(theme::font_mono())
                     .text_size(px(10.))
                     .line_height(px(12.))
-                    .text_color(p.text_3)
+                    .text_color(p.text_2)
                     .child("Ctrl+P"),
             )
             .tooltip(tip(L(
@@ -610,9 +605,9 @@ impl Render for TitleBarView {
                     .window_control_area(WindowControlArea::Drag)
                     .child(brand)
                     .child(switch)
+                    .child(palette_btn)
                     .child(div().flex_1().min_w(px(8.)))
                     .child(net)
-                    .child(palette_btn)
                     .child(quiet_btn)
                     .child(theme_btn)
                     .child(settings),

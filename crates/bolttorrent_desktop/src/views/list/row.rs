@@ -1,29 +1,29 @@
-//! The rows view (`Row`, `Copies`, `Progress` of List.tsx): one card per torrent with its state
-//! bar, name, pills, story line, copies or progress, speed and the buttons that show on hover.
+//! The rows view (`Row` of List.tsx, Tablo): one line per torrent in a single panel, with its
+//! state as a 5×5 dot icon, name and tags, a mono story line, a dot strip (pieces while it
+//! downloads, copies given away in Air), the number, and the speed or the round buttons.
 
 use std::collections::HashSet;
 
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, Context, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px, relative,
+    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::{Kind, StateName, Torrent},
     format::{bytes, percent, ratio, speed},
     i18n::{L, Lang, lang},
-    motion,
-    present::{Tone, content_glyph, copies, line, state_word, tone},
-    theme::{self, Palette, glyph, mix},
+    present::{Tone, copies, line, tone},
+    theme::{self, Palette, glyph},
+    views::dots::{self, DotIcon},
 };
 
 use super::{
     Frame, ListView,
     sort::{paused_now, share_of},
-    ui::{self, icon, icon_button, mix_over, state_pill, svg_icon_button, tag_pill, tip, tone_bar},
+    ui::{icon_button, mix_over, state_pill, tag_pill, tip},
 };
-
 /// The look of a row or table line from its marks, in the order app.css settles them.
 pub(super) struct Marks {
     pub selected: bool,
@@ -53,6 +53,7 @@ impl ListView {
             )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_rows(
         &self,
         f: &Frame,
@@ -60,6 +61,7 @@ impl ListView {
         ring: bool,
         extra: Option<AnyElement>,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut list = div()
@@ -69,12 +71,9 @@ impl ListView {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .flex()
-            .flex_col()
-            .gap(px(6.))
-            // Room for the focus ring, taken back from the column (`.rows` padding/margin).
-            .p(px(2.))
-            .m(px(-2.));
-        for t in &f.rows {
+            .flex_col();
+        let n = f.rows.len();
+        for (i, t) in f.rows.iter().enumerate() {
             let share = f.shares.as_ref().and_then(|s| s.get(&t.info_hash));
             let marks = Marks {
                 selected: f.selected.as_deref() == Some(t.info_hash.as_str()),
@@ -91,9 +90,42 @@ impl ListView {
                 .map(|s| if f.mode == Kind::Air { s.up } else { s.down })
                 .unwrap_or(0);
             let queue_no = f.queue.get(&t.info_hash).copied();
-            list = list.child(self.row(t, f.mode, &marks, amount, queue_no, p, cx));
+            let edge = (i == 0, i + 1 == n);
+            list = list.child(self.row(t, f.mode, &marks, amount, queue_no, edge, p, window, cx));
         }
-        list.children(extra).into_any_element()
+        // Tablo: one panel for all the rows, a hairline between them.
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .rounded(px(16.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.bg_2)
+            .child(list.children(extra))
+            .into_any_element()
+    }
+
+    /// The piece cells of a row's strip: the real map while it downloads, full once done.
+    fn strip_cells(&self, t: &Torrent, n: usize) -> Vec<f32> {
+        if t.finished || (t.kind == Kind::Air && t.state != StateName::Checking) {
+            return vec![1.; n];
+        }
+        if t.state == StateName::Checking {
+            return dots::cells_from_left(t.check_fraction.unwrap_or(0.), n);
+        }
+        match self.haves.get(&t.info_hash) {
+            Some(h) if h.pieces > 0 => dots::cells_of(h, n),
+            _ => {
+                let share = if t.selected_bytes > 0 {
+                    t.progress_bytes as f32 / t.selected_bytes as f32
+                } else {
+                    0.
+                };
+                dots::cells_from_left(share, n)
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -104,55 +136,46 @@ impl ListView {
         marks: &Marks,
         amount: u64,
         queue_no: Option<u32>,
+        (first, last): (bool, bool),
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tn = tone(t);
-        let c = tone_bar(p, tn);
         let paused = paused_now(t);
         let downloading = t.kind == Kind::Intake && t.state == StateName::Downloading;
         let sp = if downloading { t.down_bps } else { t.up_bps };
         let story = line(t, queue_no);
         let h = t.info_hash.clone();
 
-        // `.row`, `.row:hover`, `.row.sel`, `.row.hl`, `.row.pk` and their light forms.
-        let white = gpui_kit::white();
-        let (mut bg, mut border) = (p.raise, p.line);
+        // The selected row is a shade lighter with a lime mark on its left edge.
+        let mut bg = gpui_kit::transparent_black();
         if marks.selected {
-            bg = if p.dark { p.raise_3 } else { white };
-            border = if p.dark { p.line_2 } else { p.k.opacity(0.5) };
+            bg = p.menu;
         }
         if marks.hl {
-            bg = mix_over(p.k, p.raise, 0.10);
-            border = p.k.opacity(0.4);
+            bg = mix_over(p.k, p.bg_2, 0.08);
         }
-        if marks.picked && (p.dark || !marks.selected) {
-            bg = mix_over(p.k, p.raise, 0.12);
-        }
-        if marks.ring {
-            border = p.k;
+        if marks.picked {
+            bg = mix_over(p.k, p.bg_2, 0.11);
         }
         let plain = !marks.selected && !marks.picked && !marks.hl;
-        let hover_bg = if p.dark { p.raise_2 } else { white };
-        let mut shadows = Vec::new();
-        if !p.dark {
-            shadows.push(soft_shadow(1., 2., 0.05));
-        }
-        if marks.ring {
-            shadows.push(gpui_kit::BoxShadow {
-                color: p.k,
-                offset: gpui_kit::point(px(0.), px(0.)),
-                blur_radius: px(0.),
-                spread_radius: px(1.),
-                inset: false,
-            });
-        }
-        let light = !p.dark;
+        let hover_bg = p.raise;
 
-        let mut name_line = div().flex().items_center().gap(px(8.)).min_w_0().child(
+        let icon_c = if tn == Tone::Red {
+            p.red
+        } else if sp > 0 || t.state == StateName::Checking {
+            p.text
+        } else {
+            p.text_3
+        };
+        let state_dots = dots::dot_icon(state_icon(t), 3.1, icon_c);
+
+        let mut name_line = div().flex().items_center().gap(px(7.)).min_w_0().child(
             div()
                 .min_w_0()
                 .truncate()
+                .text_size(px(13.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .child(t.name.clone()),
@@ -167,17 +190,14 @@ impl ListView {
                 div()
                     .flex_shrink_0()
                     .whitespace_nowrap()
-                    .px(px(8.))
-                    .py(px(1.))
-                    .rounded(px(10.))
-                    .text_size(px(11.))
-                    .text_color(p.text)
-                    .bg(p.k.opacity(0.22))
+                    .px(px(7.))
+                    .rounded(px(5.))
+                    .text_size(px(10.5))
+                    .line_height(px(17.))
+                    .text_color(p.k_ink)
+                    .bg(p.k)
                     .child(format!("{what} {}", bytes(amount))),
             );
-        }
-        if t.state != StateName::Seeding && t.state != StateName::Downloading {
-            name_line = name_line.child(state_pill(state_word(t), tn, p));
         }
         if t.forced {
             name_line = name_line.child(state_pill(L("forced", "вне очереди"), Tone::Blue, p));
@@ -189,73 +209,121 @@ impl ListView {
             name_line = name_line.child(tag_pill(tag, false, p));
         }
 
-        let story_color = if tn == Tone::Red {
-            mix(p.red, p.text, 0.8)
-        } else {
-            p.text_2
-        };
         let text = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
+            .gap(px(1.))
             .child(name_line)
             .child(
                 div()
                     .id(SharedString::from(format!("row-l-{h}")))
                     .min_w_0()
                     .truncate()
-                    .text_size(px(12.))
-                    .line_height(px(17.))
-                    .text_color(story_color)
+                    .font_family(theme::font_mono())
+                    .text_size(px(11.))
+                    .line_height(px(15.))
+                    .text_color(if tn == Tone::Red { p.red } else { p.text_3 })
                     .child(story.clone())
                     .tooltip(tip(story)),
             );
 
-        let meter = if t.kind == Kind::Air && t.state != StateName::Checking {
-            copies_meter(t, p)
+        // The strip: pieces while it downloads, copies given away in Air.
+        let miss = p.text.opacity(if p.dark { 0.16 } else { 0.2 });
+        let meter: AnyElement = if t.kind == Kind::Air && t.state != StateName::Checking {
+            div()
+                .id(SharedString::from(format!("copies-{h}")))
+                .flex_shrink_0()
+                .child(dots::copies(copies(t) as f32, 5, 6, 2, STRIP_PITCH, p.text, miss))
+                .tooltip(tip(copies_title(t)))
+                .into_any_element()
         } else {
-            progress_meter(t, tn, p)
+            let cells = self.strip_cells(t, STRIP_COLS * 2);
+            let strip = dots::piece_strip(
+                SharedString::from(format!("strip-{h}")),
+                cells,
+                dots::StripStyle {
+                    cols: STRIP_COLS,
+                    rows: 2,
+                    pitch: STRIP_PITCH,
+                    on: p.text,
+                    miss,
+                    flash: downloading.then_some(p.k),
+                },
+                window,
+                cx,
+            );
+            div()
+                .id(SharedString::from(format!("prog-{h}")))
+                .flex_shrink_0()
+                .when(
+                    matches!(t.state, StateName::Paused | StateName::Queued),
+                    |d| d.opacity(0.55),
+                )
+                .child(strip)
+                .tooltip(tip(progress_title(t)))
+                .into_any_element()
         };
 
-        let speed_el = div()
-            .w(px(92.))
+        let (share, seed) = share_of(t);
+        let shares_now = t.state != StateName::Checking
+            && (t.kind == Kind::Air || t.finished || seed.is_some());
+        let pct = if shares_now {
+            ratio(copies(t))
+        } else {
+            percent(share)
+        };
+        let pct_el = div()
+            .w(px(48.))
             .flex_shrink_0()
             .flex()
-            .items_center()
             .justify_end()
             .whitespace_nowrap()
-            .map(|s| {
-                if sp > 0 {
-                    s.font_weight(FontWeight::SEMIBOLD).text_color(p.text)
-                } else {
-                    s.font_weight(FontWeight::NORMAL).text_color(p.text_3)
-                }
-            })
-            .when(sp > 0, |s| {
-                s.child(
-                    icon(if downloading { glyph::DOWN } else { glyph::UP }, 10.)
-                        .mr(px(4.))
-                        .text_color(c),
-                )
-            })
-            .child(speed(sp));
+            .font_family(theme::font_mono())
+            .text_size(px(12.))
+            .text_color(p.text_2)
+            .child(pct);
 
-        let show_actions = marks.selected;
-        let (hp, hf, hd, hm) = (h.clone(), h.clone(), h.clone(), h.clone());
-        let actions = div()
+        let speed_text = if sp > 0 {
+            format!("{} {}", if downloading { "↓" } else { "↑" }, speed(sp))
+        } else if paused {
+            L("paused", "пауза").to_owned()
+        } else {
+            "—".to_owned()
+        };
+        let selected = marks.selected;
+        let speed_el = div()
+            .absolute()
+            .right_0()
+            .top_0()
+            .bottom_0()
             .flex()
             .items_center()
-            .gap(px(2.))
-            .px(px(3.))
-            .py(px(2.))
-            .rounded(px(8.))
-            .bg(p.bg_2)
-            .border_1()
-            .border_color(p.line)
-            .flex_shrink_0()
+            .whitespace_nowrap()
+            .font_family(theme::font_mono())
+            .text_size(px(12.))
+            .text_color(if sp > 0 { p.text } else { p.text_3 })
             .map(|s| {
-                if show_actions {
+                if selected {
+                    s.opacity(0.)
+                } else {
+                    s.group_hover("row", |s| s.opacity(0.))
+                }
+            })
+            .child(speed_text);
+
+        let (hp, hf, hm) = (h.clone(), h.clone(), h.clone());
+        let actions = div()
+            .absolute()
+            .right_0()
+            .top_0()
+            .bottom_0()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .map(|s| {
+                if selected {
                     s.opacity(1.)
                 } else {
                     s.opacity(0.).group_hover("row", |s| s.opacity(1.))
@@ -296,19 +364,6 @@ impl ListView {
                 })),
             )
             .child(
-                svg_icon_button(
-                    SharedString::from(format!("row-details-{h}")),
-                    "panel-right",
-                    p,
-                )
-                .tooltip(tip(L("Details (Enter)", "Подробнее (Enter)")))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.model
-                        .update(cx, |m, cx| m.open_details(Some(hd.clone()), None, cx));
-                })),
-            )
-            .child(
                 icon_button(SharedString::from(format!("row-more-{h}")), glyph::MORE, p)
                     .tooltip(tip(L("More", "Ещё")))
                     .on_click(
@@ -325,216 +380,107 @@ impl ListView {
                         }),
                     ),
             );
-
-        let kind_badge = div()
+        let slot = div()
+            .relative()
+            .w(px(104.))
+            .h(px(30.))
             .flex_shrink_0()
-            .size(px(34.))
-            .rounded(px(9.))
-            .bg(c.opacity(if sp > 0 { 0.14 } else { 0.08 }))
-            .border_1()
-            .border_color(c.opacity(0.22))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(theme::icon(content_glyph(t.content), 15., c));
+            .child(speed_el)
+            .child(actions);
 
-        let hover_line = p.line_2;
         let el = div()
             .id(SharedString::from(format!("row-{h}")))
             .group("row")
             .relative()
             .flex_shrink_0()
-            .min_h(px(58.))
+            .h(px(52.))
             .flex()
             .items_center()
-            .gap(px(12.))
-            .pl(px(16.))
-            .pr(px(10.))
-            .rounded(px(10.))
-            .overflow_hidden()
+            .gap(px(13.))
+            .pl(px(14.))
+            .pr(px(12.))
             .bg(bg)
-            .border_1()
-            .border_color(border)
-            .shadow(shadows)
+            .when(!last, |s| s.border_b_1().border_color(p.line))
+            .when(first, |s| s.rounded_t(px(15.)))
+            .when(last, |s| s.rounded_b(px(15.)))
             .when(marks.dim, |s| s.opacity(0.45))
-            .when(plain, move |s| {
-                s.hover(move |s| {
-                    let s = s.bg(hover_bg).border_color(hover_line);
-                    if light {
-                        s.shadow(vec![soft_shadow(1., 4., 0.1)])
-                    } else {
-                        s
-                    }
-                })
+            .when(plain, move |s| s.hover(move |s| s.bg(hover_bg)))
+            .when(marks.selected || marks.picked, |s| {
+                s.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(12.))
+                        .bottom(px(12.))
+                        .w(px(3.))
+                        .rounded_r(px(3.))
+                        .bg(p.k),
+                )
             })
-            .child(
-                div()
-                    .absolute()
-                    .left(px(4.))
-                    .top(px(8.))
-                    .bottom(px(8.))
-                    .w(px(3.))
-                    .rounded_full()
-                    .bg(c),
-            )
-            .when(marks.picked, |s| {
-                s.child(icon(glyph::CHECK, 12.).text_color(p.k).mr(px(-4.)))
+            .when(marks.ring, |s| {
+                s.child(
+                    div()
+                        .absolute()
+                        .top(px(2.))
+                        .bottom(px(2.))
+                        .left(px(2.))
+                        .right(px(2.))
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(p.k),
+                )
             })
-            .child(kind_badge)
+            .child(state_dots)
             .child(text)
             .child(meter)
-            .child(speed_el)
-            .child(actions);
+            .child(pct_el)
+            .child(slot);
         self.row_events(el, &h, cx).into_any_element()
     }
 }
 
-/// `0 y blur rgba(15,23,32,a)`: the light theme's card shadow.
-fn soft_shadow(y: f32, blur: f32, a: f32) -> gpui_kit::BoxShadow {
-    let ink: Hsla = gpui_kit::rgb(0x0f1720).into();
-    gpui_kit::BoxShadow {
-        color: ink.opacity(a),
-        offset: gpui_kit::point(px(0.), px(y)),
-        blur_radius: px(blur),
-        spread_radius: px(0.),
-        inset: false,
+/// The strip of a row: 34 columns of 2 dots.
+const STRIP_COLS: usize = 34;
+const STRIP_PITCH: f32 = 5.6;
+
+/// The 5×5 dot icon of a torrent's state.
+fn state_icon(t: &Torrent) -> DotIcon {
+    match t.state {
+        StateName::Error => DotIcon::Error,
+        StateName::Checking => DotIcon::Check,
+        StateName::Paused => DotIcon::Pause,
+        StateName::Queued | StateName::WaitingAdapter | StateName::WaitingNetwork => {
+            DotIcon::Wait
+        }
+        StateName::Downloading => DotIcon::Down,
+        StateName::Seeding => DotIcon::Up,
+        StateName::Done => DotIcon::Done,
     }
 }
 
-/// Five cells, one per copy given away; the number says how many exactly (`Copies`).
-fn copies_meter(t: &Torrent, p: &Palette) -> AnyElement {
+fn copies_title(t: &Torrent) -> String {
     let c = copies(t);
-    let title = match lang() {
+    match lang() {
         Lang::En => format!("Sent {}, {} of the size", bytes(t.uploaded_bytes), ratio(c)),
         Lang::Ru => format!(
             "Отдано {} — это {} от размера",
             bytes(t.uploaded_bytes),
             ratio(c)
         ),
-    };
-    let mut cells = div().flex().gap(px(3.));
-    for i in 0..5 {
-        let fill = (c - i as f64).clamp(0.0, 1.0) as f32;
-        cells = cells.child(
-            div()
-                .w(px(16.))
-                .h(px(8.))
-                .rounded(px(2.))
-                .bg(p.raise_3)
-                .overflow_hidden()
-                .child(div().h_full().w(relative(fill)).bg(p.green)),
-        );
     }
-    div()
-        .id(SharedString::from(format!("copies-{}", t.info_hash)))
-        .w(px(132.))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(cells)
-        .child(
-            div()
-                .text_size(px(12.))
-                .map(|s| {
-                    if c > 0.0 {
-                        s.font_weight(FontWeight::SEMIBOLD).text_color(p.text)
-                    } else {
-                        s.font_weight(FontWeight::NORMAL).text_color(p.text_3)
-                    }
-                })
-                .child(if c > 0.0 { ratio(c) } else { "0×".to_owned() }),
-        )
-        .tooltip(tip(title))
-        .into_any_element()
 }
 
-/// The bar of how much is there, or, once done with a limit, how far to the limit (`Progress`).
-fn progress_meter(t: &Torrent, tn: Tone, p: &Palette) -> AnyElement {
+fn progress_title(t: &Torrent) -> String {
     let (share, seed) = share_of(t);
     let limit = t.ratio_limit.unwrap_or(0.0) as f64;
-    let title = match seed {
+    match seed {
         Some(_) => match lang() {
             Lang::En => format!("Shared {} of {}", ratio(copies(t)), ratio(limit)),
             Lang::Ru => format!("Роздано {} из {}", ratio(copies(t)), ratio(limit)),
         },
-        None => percent(share),
-    };
-    let frac = seed.unwrap_or(share).clamp(0.0, 1.0) as f32;
-    let checking = t.state == StateName::Checking;
-    let fill = div()
-        .relative()
-        .h_full()
-        .w(relative(frac))
-        .rounded(px(3.))
-        .bg(ui::tone_bar(p, tn))
-        .overflow_hidden()
-        .when(t.state == StateName::Downloading && frac > 0.02, |this| {
-            this.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(28.))
-                    .rounded(px(3.))
-                    .bg(gpui_kit::white().opacity(0.32))
-                    .with_animation(
-                        SharedString::from(format!("shim-{}", t.info_hash)),
-                        Animation::new(motion::SHIMMER).repeat_synced(),
-                        |s, delta| s.left(relative(delta * 1.4 - 0.3)),
-                    ),
-            )
-        });
-    let readout: AnyElement = if checking {
-        div()
-            .w(px(48.))
-            .flex()
-            .items_center()
-            .justify_end()
-            .gap(px(4.))
-            .whitespace_nowrap()
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(p.blue)
-            .child(motion::spinner(
-                SharedString::from(format!("chk-spin-{}", t.info_hash)),
-                11.,
-                p.blue,
-            ))
-            .child(percent(share))
-            .into_any_element()
-    } else {
-        div()
-            .w(px(48.))
-            .flex()
-            .justify_end()
-            .whitespace_nowrap()
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(p.text)
-            .child(match seed {
-                Some(_) => ratio(copies(t)),
-                None => percent(share),
-            })
-            .into_any_element()
-    };
-    div()
-        .id(SharedString::from(format!("prog-{}", t.info_hash)))
-        .w(px(210.))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .child(
-            div()
-                .flex_1()
-                .h(px(6.))
-                .rounded(px(3.))
-                .bg(p.raise_3)
-                .overflow_hidden()
-                .child(fill),
-        )
-        .child(readout)
-        .tooltip(tip(title))
-        .into_any_element()
+        None => match lang() {
+            Lang::En => format!("{} of the pieces are here", percent(share)),
+            Lang::Ru => format!("Есть {} кусков", percent(share)),
+        },
+    }
 }

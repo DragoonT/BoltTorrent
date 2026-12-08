@@ -53,20 +53,24 @@ pub fn button(
         .id(id)
         .flex_shrink_0()
         .h(px(if sm { 28. } else { 32. }))
-        .px(px(if sm { 10. } else { 14. }))
-        .rounded(px(6.))
+        .px(px(if sm { 12. } else { 16. }))
+        .rounded_full()
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(7.))
         .whitespace_nowrap()
         .text_size(px(if sm { 12. } else { 13. }))
         .line_height(px(13.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(if variant == Variant::Primary {
+            FontWeight::BOLD
+        } else {
+            FontWeight::SEMIBOLD
+        })
         .bg(bg)
         .text_color(fg)
         .cursor_pointer()
         .when(variant == Variant::Ghost, |this| {
-            this.border_1().border_color(p.line)
+            this.border_1().border_color(p.line_2)
         })
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(|s| s.opacity(0.82))
@@ -79,7 +83,7 @@ pub fn icon(g: char, size: f32) -> Div {
     theme::icon_inherit(g, size)
 }
 
-/// `.ibtn`: a 30 px square button with a glyph.
+/// `.ibtn`: a 30 px round button with a glyph and a hairline (Tablo's `.t-rb`).
 pub fn icon_button(id: impl Into<SharedString>, g: char, p: &Palette) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
     let id: SharedString = id.into();
@@ -87,7 +91,10 @@ pub fn icon_button(id: impl Into<SharedString>, g: char, p: &Palette) -> Statefu
         .id(id)
         .flex_shrink_0()
         .size(px(30.))
-        .rounded(px(6.))
+        .rounded_full()
+        .border_1()
+        .border_color(p.line_2)
+        .bg(p.bg_2)
         .flex()
         .items_center()
         .justify_center()
@@ -96,29 +103,6 @@ pub fn icon_button(id: impl Into<SharedString>, g: char, p: &Palette) -> Statefu
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(|s| s.opacity(0.82))
         .child(icon(g, 13.))
-}
-
-/// `.ibtn`: a 30 px square button with a named Lucide SVG icon.
-pub fn svg_icon_button(
-    id: impl Into<SharedString>,
-    name: &'static str,
-    p: &Palette,
-) -> Stateful<Div> {
-    let (hover_bg, hover_fg) = (p.raise_2, p.text);
-    let id: SharedString = id.into();
-    div()
-        .id(id)
-        .flex_shrink_0()
-        .size(px(30.))
-        .rounded(px(6.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_color(p.text_2)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .active(|s| s.opacity(0.82))
-        .child(theme::svg_icon_inherit(name, 13.))
 }
 
 /// `.chip`: a filter with its count.
@@ -134,7 +118,7 @@ pub fn chip(
     let num = if bad {
         p.red
     } else if on {
-        p.text_2
+        p.bg.opacity(0.6)
     } else {
         p.text_3
     };
@@ -156,9 +140,7 @@ pub fn chip(
         .active(|s| s.opacity(0.84))
         .map(|this| {
             if on {
-                this.bg(p.raise_3)
-                    .text_color(p.text)
-                    .border_color(gpui_kit::transparent_black())
+                this.bg(p.text).text_color(p.bg).border_color(p.text)
             } else {
                 this.text_color(p.text_2)
                     .border_color(p.line_2)
@@ -237,12 +219,12 @@ pub fn select_box(
         .flex_shrink_0()
         .w(px(width))
         .h(px(28.))
-        .pl(px(8.))
-        .pr(px(6.))
-        .rounded(px(6.))
+        .pl(px(10.))
+        .pr(px(8.))
+        .rounded(px(9.))
         .border_1()
         .border_color(if open { p.k } else { p.line })
-        .bg(p.raise_2)
+        .bg(p.bg_2)
         .flex()
         .items_center()
         .justify_between()
@@ -277,36 +259,35 @@ pub fn tone_bar(p: &Palette, t: Tone) -> Hsla {
 
 /// `.row-st`: the state word as a small pill.
 pub fn state_pill(text: &str, t: Tone, p: &Palette) -> Div {
-    let bg = match t {
-        Tone::Red => p.red.opacity(0.14),
-        Tone::Blue => p.blue.opacity(0.14),
-        _ => p.raise_2,
+    let fg = match t {
+        Tone::Red => p.red,
+        _ => p.text_2,
     };
-    pill(text, bg, tone_text(p, t))
-        .font_weight(FontWeight::SEMIBOLD)
-        .px(px(7.))
+    let line = match t {
+        Tone::Red => p.red.opacity(0.5),
+        _ => p.line_2,
+    };
+    pill(text, line, fg).font_weight(FontWeight::MEDIUM)
 }
 
-/// `.row-tag` (`cat`: `.row-cat`, in the tab's colour).
+/// `.row-tag` (`cat`: `.row-cat`): an outlined tag; the category a shade brighter.
 pub fn tag_pill(text: &str, cat: bool, p: &Palette) -> Div {
-    if cat {
-        pill(text, p.k.opacity(0.12), p.k).px(px(6.))
-    } else {
-        pill(text, p.raise_2, p.text_2).px(px(6.))
-    }
+    pill(text, p.line_2, if cat { p.text } else { p.text_2 })
 }
 
-fn pill(text: &str, bg: Hsla, fg: Hsla) -> Div {
+fn pill(text: &str, line: Hsla, fg: Hsla) -> Div {
     div()
         .flex_shrink_0()
-        .h(px(18.))
-        .rounded(px(9.))
+        .h(px(17.))
+        .px(px(6.))
+        .rounded(px(5.))
+        .border_1()
+        .border_color(line)
         .flex()
         .items_center()
         .whitespace_nowrap()
-        .text_size(px(11.))
-        .line_height(px(18.))
-        .bg(bg)
+        .text_size(px(10.5))
+        .line_height(px(15.))
         .text_color(fg)
         .child(text.to_owned())
 }

@@ -70,8 +70,9 @@ fn part(id: &'static str, hint: String) -> gpui_kit::Stateful<gpui_kit::Div> {
         .tooltip(tip(hint))
 }
 
-fn sep(p: &theme::Palette) -> gpui_kit::Div {
-    div().w(px(1.)).h(px(12.)).bg(p.line_2).flex_shrink_0()
+/// Tablo has no rules between the parts, only air.
+fn sep(_: &theme::Palette) -> gpui_kit::Div {
+    div().w(px(4.)).flex_shrink_0()
 }
 
 fn kib(n: u32) -> String {
@@ -108,25 +109,25 @@ impl Render for StatusBarView {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(10.))
-            .pl(px(24.))
-            .pr_4()
+            .gap(px(14.))
+            .pl(px(16.))
+            .pr(px(10.))
             .border_t_1()
             .border_color(p.line)
-            .bg(p.bg_2)
-            .text_size(px(12.))
-            .text_color(p.text_2)
+            .font_family(theme::font_mono())
+            .text_size(px(10.5))
+            .text_color(p.text_3)
             .whitespace_nowrap()
             .overflow_hidden()
             .child(
                 part("sb-down", L("Download now", "Приём сейчас").to_owned())
-                    .when(down > 0, |this| this.text_color(p.blue))
+                    .when(down > 0, |this| this.text_color(p.text_2))
                     .child(theme::icon_inherit(glyph::DOWN, 11.))
                     .child(speed(down)),
             )
             .child(
                 part("sb-up", L("Upload now", "Отдача сейчас").to_owned())
-                    .when(up > 0, |this| this.text_color(p.green))
+                    .when(up > 0, |this| this.text_color(p.text_2))
                     .child(theme::icon_inherit(glyph::UP, 11.))
                     .child(speed(up)),
             )

@@ -14,7 +14,7 @@ mod ui;
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -27,7 +27,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Backend, Call, Kind, Torrent, WindowShare},
+    api::{Backend, Call, Haves, Kind, StateName, Torrent, WindowShare},
     format::{bytes, count},
     i18n::{L, Lang, lang},
     model::{AppModel, DetailsTab, Filter, Gate, SortKey, ToastTone, UiEvent, ViewMode},
@@ -165,7 +165,15 @@ pub struct ListView {
     kbd: bool,
     /// The selection the list last scrolled to.
     scrolled_to: Option<String>,
+    /// Piece maps of the rows still downloading, for their dot strips.
+    haves: HashMap<String, Haves>,
+    _haves_poll: Task<()>,
 }
+
+/// How often the strips of downloading rows reload their piece maps.
+const HAVES_EVERY: Duration = Duration::from_millis(1500);
+/// At most this many maps per round: the rows a window shows.
+const HAVES_MAX: usize = 16;
 
 fn unix_now() -> u64 {
     SystemTime::now()
@@ -177,6 +185,26 @@ fn unix_now() -> u64 {
 impl ListView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        let poll = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
+            let Ok((backend, hashes)) = this.update(cx, |this, cx| this.haves_wanted(cx)) else {
+                break;
+            };
+            for hash in hashes {
+                if let Ok(h) = backend.haves(&hash).await
+                    && this
+                        .update(cx, |this, cx| {
+                            if this.haves.get(&hash) != Some(&h) {
+                                this.haves.insert(hash, h);
+                                cx.notify();
+                            }
+                        })
+                        .is_err()
+                {
+                    return;
+                }
+            }
+            cx.background_executor().timer(HAVES_EVERY).await;
+        });
         Self {
             model,
             focus: cx.focus_handle(),
@@ -192,7 +220,30 @@ impl ListView {
             popup: None,
             kbd: false,
             scrolled_to: None,
+            haves: HashMap::new(),
+            _haves_poll: poll,
         }
+    }
+
+    /// The rows whose strips need a piece map (unfinished Intake rows that are not just
+    /// queued), and forgets the maps of the others.
+    fn haves_wanted(&mut self, cx: &App) -> (Arc<dyn Backend>, Vec<String>) {
+        let m = self.model.read(cx);
+        let wanted: Vec<String> = self
+            .rows
+            .iter()
+            .filter_map(|h| m.torrent(h))
+            .filter(|t| {
+                t.kind == Kind::Intake
+                    && !t.finished
+                    && t.progress_bytes > 0
+                    && matches!(t.state, StateName::Downloading | StateName::Paused)
+            })
+            .take(HAVES_MAX)
+            .map(|t| t.info_hash.clone())
+            .collect();
+        self.haves.retain(|h, _| wanted.contains(h));
+        (m.backend(), wanted)
     }
 
     /// The search box's state, and the wiring between it and `AppModel::search`.
@@ -1550,7 +1601,7 @@ impl Render for ListView {
                 .is_empty()
                 .then(|| self.render_none(&f.search, &p, cx));
             let content = match f.view {
-                ViewMode::Rows => self.render_rows(&f, &picked, ring, none, &p, cx),
+                ViewMode::Rows => self.render_rows(&f, &picked, ring, none, &p, window, cx),
                 ViewMode::Table => self.render_table(&f, &picked, ring, none, &p, cx),
             };
             div()

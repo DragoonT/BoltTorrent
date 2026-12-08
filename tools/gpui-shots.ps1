@@ -72,6 +72,10 @@ $views = [ordered]@{
     "rss-test"       = "mode=intake&open=rss&rss=test"
     "search-noidx"   = "mode=intake&open=search&indexers=none"
     "palette"        = "open=palette"
+    # Tablo's inspector: a row selected, no drawer.
+    "intake-inspect" = "mode=intake&pick=arch"
+    "air-inspect"    = "pick=blender"
+    "intake-inspect-light" = "mode=intake&pick=arch&theme=light"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

@@ -29,6 +29,7 @@
 
 pub mod details;
 pub mod dialogs;
+pub mod dots;
 pub mod heatmap;
 pub mod hero;
 pub mod list;

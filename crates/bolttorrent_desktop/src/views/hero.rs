@@ -1,10 +1,13 @@
-//! The hero (components/Hero.tsx): the tab's big number, half an hour of traffic as a graph with
-//! the engine's events on it, and the brush that picks a stretch of it. 262 px high, full width.
+//! The row of tiles at the top of a tab (Tablo; it took the hero's place), 158 px high.
 //!
-//! The graph is painted on a canvas; everything with text on it (the overlay, the legend, event
-//! marks, the axis, the bubble and the tip) is an absolute element over it, placed in the pixels
-//! of the canvas as it was last painted. When the width changes the canvas asks for one more
-//! frame, so both agree again.
+//! The first tile is the tab's speed in dot-matrix digits over half an hour of traffic in dot
+//! columns, with the engine's events riding over them and the brush that picks a stretch (drag,
+//! or ← → with Shift). Then three small tiles: Intake shows upload, the queue and today; Air the
+//! adapter, the copies given away and today.
+//!
+//! The columns are painted on a canvas; the marks, the band, the tip and the bubble are absolute
+//! elements over it, placed in the pixels of the canvas as it was last painted. When the width
+//! changes the canvas asks for one more frame, so both agree again.
 
 use std::{
     cell::Cell,
@@ -13,84 +16,80 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, Bounds, ContentMask, Context, DispatchPhase, Entity, FocusHandle, FontWeight, Hsla,
+    AnyElement, Bounds, Context, DispatchPhase, Div, Entity, FocusHandle, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, fill, linear_color_stop,
-    linear_gradient, point, prelude::FluentBuilder as _, px, size,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, deferred, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
-    api::{EngineEvent, EventKind, History, IntakeLink, Kind, Link, StateName, WindowShare},
+    api::{
+        AfterDone, EngineEvent, EventKind, History, IntakeLink, Kind, Link, StateName,
+        WindowShare,
+    },
     app::CloseTop,
     format::{bytes, clock, duration, speed, speed_parts},
-    i18n::{L, count},
+    i18n::{L, Lang, count, lang},
     model::{self, AppModel, Brush, SettingsSection},
     motion,
     present::{EventTone, event_for, event_text, event_tone},
-    theme::{self, Palette, glyph},
-    views::dialogs::tip,
+    theme::{self, Palette},
+    views::{
+        dialogs::tip,
+        dots::{self, DotStyle},
+    },
 };
 
 /// Half an hour, in seconds.
 const SPAN: u64 = model::SPAN as u64;
 const H: f32 = theme::size::HERO;
-/// The graph starts under the big number and its line.
-const TOP: f32 = 136.;
-/// The baseline; the time axis is under it.
-const BASE: f32 = H - 26.;
-/// The width before the first paint (React's `useState(1180)`).
-const FIRST_WIDTH: f32 = 1180.;
+/// The chart: dot pitch, rows, and the band for the event marks above it (in pitches).
+const PITCH: f32 = 6.3;
+const ROWS: usize = 6;
+const MARKS: f32 = 1.5;
+const CHART_H: f32 = (ROWS as f32 + MARKS) * PITCH;
+/// The chart's width before its first paint.
+const FIRST_WIDTH: f32 = 320.;
+/// The three small tiles.
+const TILE_W: f32 = 174.;
+/// Pitch of the big digits and of the small tiles' digits.
+const BIG: f32 = 7.;
+const SMALL: f32 = 4.4;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Bucket {
-    x: f32,
-    v: f64,
-    d: f64,
-}
-
-/// Averages the seconds into buckets about 3 px wide, then softens them a little (1-2-1).
-fn buckets(vals: &[u64], disk: Option<&[u64]>, w: f32) -> Vec<Bucket> {
-    let n = ((w / 3.).floor().max(0.) as i64).max(40);
+/// Averages the seconds of the half hour into `n` columns; a column before the history begins
+/// is `None`.
+fn columns(vals: &[u64], n: usize) -> Vec<Option<f64>> {
     let span = SPAN as i64;
+    let n = n.max(1) as i64;
     // Seconds before the history begins.
     let offset = span - vals.len() as i64;
-    let mut raw = Vec::with_capacity(n as usize);
-    for b in 0..n {
-        let a = b * span / n;
-        let z = (b + 1) * span / n;
-        let (mut s, mut sd, mut k) = (0f64, 0f64, 0u32);
-        for i in a..z {
-            let j = i - offset;
-            if j < 0 {
-                continue;
+    (0..n)
+        .map(|c| {
+            let a = c * span / n;
+            let z = ((c + 1) * span / n).max(a + 1);
+            let (mut s, mut k) = (0f64, 0u32);
+            for i in a..z {
+                let j = i - offset;
+                if j < 0 {
+                    continue;
+                }
+                s += vals.get(j as usize).copied().unwrap_or(0) as f64;
+                k += 1;
             }
-            let j = j as usize;
-            s += vals.get(j).copied().unwrap_or(0) as f64;
-            sd += disk.and_then(|d| d.get(j)).copied().unwrap_or(0) as f64;
-            k += 1;
-        }
-        if k == 0 {
-            continue;
-        }
-        raw.push(Bucket {
-            x: ((a + z) as f32 / 2. / (span - 1) as f32) * w,
-            v: s / k as f64,
-            d: sd / k as f64,
-        });
-    }
-    (0..raw.len())
-        .map(|i| {
-            let p = raw[i];
-            let l = if i > 0 { raw[i - 1] } else { p };
-            let r = raw.get(i + 1).copied().unwrap_or(p);
-            Bucket {
-                x: p.x,
-                v: (l.v + 2. * p.v + r.v) / 4.,
-                d: (l.d + 2. * p.d + r.d) / 4.,
-            }
+            (k > 0).then(|| s / k as f64)
         })
         .collect()
+}
+
+/// How many of the `ROWS` dots a column lights: at least one for any traffic.
+fn lit_rows(v: Option<f64>, peak: f64) -> usize {
+    match v {
+        Some(v) if v > 0. && peak > 0. => {
+            ((v / peak) * ROWS as f64).ceil().clamp(1., ROWS as f64) as usize
+        }
+        _ => 0,
+    }
 }
 
 /// The stretches without an adapter, oldest first; the last one stays open to `now` while the
@@ -118,18 +117,7 @@ fn lost_spans(events: &[EngineEvent], now: u64, up: bool) -> Vec<(u64, u64)> {
     out
 }
 
-/// The time axis: every 5 minutes on the clock, none too close to "now".
-fn ticks(start: u64, end: u64) -> Vec<u64> {
-    let mut out = Vec::new();
-    let mut t = start.div_ceil(300) * 300;
-    while t + 150 < end {
-        out.push(t);
-        t += 300;
-    }
-    out
-}
-
-/// The events each tab marks on its graph.
+/// The events each tab marks on its chart.
 fn marked(mode: Kind, k: EventKind) -> bool {
     use EventKind::*;
     match mode {
@@ -150,26 +138,12 @@ fn marked(mode: Kind, k: EventKind) -> bool {
     }
 }
 
-fn event_glyph(k: EventKind) -> char {
-    match k {
-        EventKind::AdapterLost | EventKind::TrackerError => glyph::WARNING,
-        EventKind::AdapterBack | EventKind::RatioReached => glyph::CHECK,
-        EventKind::PortFallback => glyph::LINK,
-        EventKind::CheckDone => glyph::REFRESH,
-        EventKind::DownloadDone => glyph::DOWNLOAD,
-        EventKind::FirstCopy => glyph::UPLOAD,
-        EventKind::Added => glyph::ADD,
-        EventKind::Removed => glyph::DELETE,
-        EventKind::TorrentError | EventKind::SessionError => glyph::ERROR,
-    }
-}
-
 fn tone_color(t: EventTone, p: &Palette) -> Hsla {
     match t {
         EventTone::Red => p.red,
-        EventTone::Gray => p.gray,
-        EventTone::Green => p.green,
-        EventTone::Blue => p.blue,
+        EventTone::Gray => p.text_2,
+        EventTone::Green => p.k,
+        EventTone::Blue => p.text,
         EventTone::Amber => p.amber,
     }
 }
@@ -182,6 +156,55 @@ fn now_unix() -> u64 {
 
 fn today_key() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+fn weekday() -> &'static str {
+    use chrono::Datelike as _;
+    let i = chrono::Local::now().weekday().num_days_from_monday() as usize;
+    match lang() {
+        Lang::En => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i],
+        Lang::Ru => ["пн", "вт", "ср", "чт", "пт", "сб", "вс"][i],
+    }
+}
+
+/// "18.7 GB" as ("18.7", "GB").
+fn split_unit(s: String) -> (String, String) {
+    match s.rsplit_once(' ') {
+        Some((n, u)) => (n.to_owned(), u.to_owned()),
+        None => (s, String::new()),
+    }
+}
+
+/// The last `n` days of `daily`, oldest first, as shares of the busiest one.
+fn days(daily: &[crate::api::DayTotal], n: usize, up: bool) -> Vec<f32> {
+    let today = chrono::Local::now().date_naive();
+    let vals: Vec<u64> = (0..n)
+        .rev()
+        .map(|back| {
+            let key = (today - chrono::Duration::days(back as i64))
+                .format("%Y-%m-%d")
+                .to_string();
+            daily
+                .iter()
+                .find(|d| d.date == key)
+                .map_or(0, |d| if up { d.up } else { d.down })
+        })
+        .collect();
+    let top = vals.iter().copied().max().unwrap_or(0).max(1) as f32;
+    vals.into_iter().map(|v| v as f32 / top).collect()
+}
+
+/// When a time was: the clock today, else the day and the clock.
+fn when(t: u64) -> String {
+    use chrono::TimeZone as _;
+    let Some(at) = chrono::Local.timestamp_opt(t as i64, 0).single() else {
+        return clock(t, false);
+    };
+    if at.date_naive() == chrono::Local::now().date_naive() {
+        format!("{} {}", L("today", "сегодня"), at.format("%H:%M"))
+    } else {
+        at.format("%d.%m %H:%M").to_string()
+    }
 }
 
 /// Where the seconds of the half hour are: x of a time and the time under an x.
@@ -207,145 +230,58 @@ impl Axis {
     }
 }
 
-/// What the canvas paints, in its own pixels.
+/// What the canvas paints.
 struct Scene {
-    line: Vec<(f32, f32)>,
-    disk: Option<Vec<(f32, f32)>>,
-    spans: Vec<(f32, f32)>,
-    peak_y: Option<f32>,
-    w: f32,
-    k: Hsla,
+    cols: Vec<Option<f64>>,
+    peak: f64,
+    lost: Vec<bool>,
+    hover: Option<usize>,
+    on: Hsla,
+    off: Hsla,
+    hot: Hsla,
     red: Hsla,
-    line_c: Hsla,
-    line_2: Hsla,
-    disk_c: Hsla,
 }
 
-fn paint_scene(s: Scene, bounds: Bounds<Pixels>, window: &mut Window) {
+fn paint_columns(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
     let o = bounds.origin;
-    let at = |x: f32, y: f32| point(o.x + px(x), o.y + px(y));
-    let w = bounds.size.width.as_f32();
-
-    // "No adapter": a red wash with diagonal hatching, from just above the graph to the base.
-    for &(a, b) in &s.spans {
-        let a = a.max(0.);
-        let b = b.min(w);
-        if b <= a {
-            continue;
+    let n = s.cols.len();
+    for (x, v) in s.cols.iter().enumerate() {
+        let cx = (x as f32 + 0.5) * PITCH;
+        let lit = lit_rows(*v, s.peak);
+        let lost = s.lost.get(x).copied().unwrap_or(false);
+        for y in 0..ROWS {
+            let cy = (y as f32 + MARKS + 0.5) * PITCH;
+            let c = if lost {
+                // No adapter: one red dot on the floor, the rest faint.
+                if y + 1 == ROWS {
+                    s.red.opacity(0.9)
+                } else {
+                    s.on.opacity(0.12)
+                }
+            } else if ROWS - y <= lit {
+                if s.hover == Some(x) {
+                    s.hot
+                } else if x + 1 == n {
+                    s.on
+                } else {
+                    s.on.opacity(s.on.a * 0.86)
+                }
+            } else {
+                s.off
+            };
+            dots::paint_dot(window, o, cx, cy, PITCH * 0.3, c);
         }
-        let rect = Bounds::new(
-            at(a, TOP - 8.),
-            size(px((b - a).max(2.)), px(BASE - TOP + 8.)),
-        );
-        window.paint_quad(fill(rect, s.red.opacity(0.08)));
-        window.with_content_mask(Some(ContentMask { bounds: rect }), |window| {
-            hatch(window, rect, 6., 1.5, s.red.opacity(0.35), true);
-        });
-    }
-
-    if let Some(y) = s.peak_y {
-        let mut b = PathBuilder::stroke(px(1.)).dash_array(&[px(2.), px(5.)]);
-        b.move_to(at(0., y));
-        b.line_to(at(s.w.max(w), y));
-        if let Ok(path) = b.build() {
-            window.paint_path(path, s.line_2);
-        }
-    }
-
-    if s.line.len() >= 2 {
-        let first = s.line[0];
-        let last = s.line[s.line.len() - 1];
-        let mut area = PathBuilder::fill();
-        area.move_to(at(first.0, first.1));
-        for &(x, y) in &s.line[1..] {
-            area.line_to(at(x, y));
-        }
-        area.line_to(at(last.0, BASE));
-        area.line_to(at(first.0, BASE));
-        area.close();
-        if let Ok(path) = area.build() {
-            window.paint_path(
-                path,
-                linear_gradient(
-                    180.,
-                    linear_color_stop(s.k.opacity(0.42), 0.),
-                    linear_color_stop(s.k.opacity(0.02), 1.),
-                ),
-            );
-        }
-        let mut line = PathBuilder::stroke(px(2.));
-        line.move_to(at(first.0, first.1));
-        for &(x, y) in &s.line[1..] {
-            line.line_to(at(x, y));
-        }
-        if let Ok(path) = line.build() {
-            window.paint_path(path, s.k);
-        }
-    }
-
-    if let Some(disk) = &s.disk
-        && disk.len() >= 2
-    {
-        let mut b = PathBuilder::stroke(px(1.4)).dash_array(&[px(4.), px(4.)]);
-        b.move_to(at(disk[0].0, disk[0].1));
-        for &(x, y) in &disk[1..] {
-            b.line_to(at(x, y));
-        }
-        if let Ok(path) = b.build() {
-            window.paint_path(path, s.disk_c.opacity(0.85));
-        }
-    }
-
-    window.paint_quad(fill(
-        Bounds::new(at(0., BASE - 0.5), size(px(w), px(1.))),
-        s.line_c,
-    ));
-
-    if let Some(&(x, y)) = s.line.last()
-        && y < BASE - 0.5
-    {
-        for (r, c) in [(7., s.k.opacity(0.25)), (3.5, s.k)] {
-            window.paint_quad(
-                fill(
-                    Bounds::new(at(x - r, y - r), size(px(2. * r), px(2. * r))),
-                    c,
-                )
-                .corner_radii(px(r)),
-            );
-        }
-    }
-}
-
-/// Diagonal lines `gap` apart over `rect` (clip it first): "/" when `up`, else "\".
-fn hatch(window: &mut Window, rect: Bounds<Pixels>, gap: f32, width: f32, c: Hsla, up: bool) {
-    let (x0, y0) = (rect.origin.x.as_f32(), rect.origin.y.as_f32());
-    let (w, h) = (rect.size.width.as_f32(), rect.size.height.as_f32());
-    let step = gap * std::f32::consts::SQRT_2;
-    let mut b = PathBuilder::stroke(px(width));
-    let mut x = x0 - h;
-    while x < x0 + w + step {
-        if up {
-            b.move_to(point(px(x), px(y0 + h)));
-            b.line_to(point(px(x + h), px(y0)));
-        } else {
-            b.move_to(point(px(x), px(y0)));
-            b.line_to(point(px(x + h), px(y0 + h)));
-        }
-        x += step;
-    }
-    if let Ok(path) = b.build() {
-        window.paint_path(path, c);
     }
 }
 
 pub struct HeroView {
     model: Entity<AppModel>,
     focus: FocusHandle,
-    /// Where the canvas was last painted, in window pixels.
+    /// Where the chart canvas was last painted, in window pixels.
     bounds: Rc<Cell<Bounds<Pixels>>>,
     /// The end of the half hour as last drawn.
     end: u64,
-    /// A drag in progress: where it started and where the pointer is, in hero pixels.
+    /// A drag in progress: where it started and where the pointer is, in chart pixels.
     drag: Option<(f32, f32)>,
     hover: Option<f32>,
     /// Keyboard: a cursor in seconds back from the end, and the anchor of a Shift selection.
@@ -376,8 +312,14 @@ impl HeroView {
         if w > 1. { w } else { FIRST_WIDTH }
     }
 
+    /// The columns that fit the chart, and the width they take.
+    fn grid(&self) -> (usize, f32) {
+        let n = ((self.width() / PITCH).floor() as usize).max(12);
+        (n, n as f32 * PITCH)
+    }
+
     fn axis(&self) -> Axis {
-        Axis::new(self.end, self.width())
+        Axis::new(self.end, self.grid().1)
     }
 
     fn local_x(&self, x: Pixels) -> f32 {
@@ -444,6 +386,124 @@ impl HeroView {
     }
 }
 
+/// A tile: the panel all of them share.
+fn tile(p: &Palette) -> Div {
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .px(px(14.))
+        .py(px(12.))
+        .rounded(px(16.))
+        .bg(p.bg_2)
+        .border_1()
+        .border_color(p.line)
+}
+
+/// The title of a tile, and its caption on the right or under it.
+fn tile_head(title: &str, caption: Option<(String, bool)>, right: bool, p: &Palette) -> Div {
+    let cap = caption.map(|(text, mono)| {
+        div()
+            .when(mono, |d| d.font_family(theme::font_mono()))
+            .text_size(px(10.5))
+            .text_color(p.text_3)
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .text_ellipsis()
+            .child(text)
+    });
+    let title = div()
+        .text_size(px(12.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.text)
+        .whitespace_nowrap()
+        .child(title.to_owned());
+    if right {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(title)
+            .child(div().flex_1())
+            .children(cap)
+    } else {
+        div().flex().flex_col().gap(px(1.)).child(title).children(cap)
+    }
+}
+
+/// Digits and their unit, side by side on the digits' baseline.
+fn readout(digits: gpui_kit::Canvas<()>, unit: String, p: &Palette) -> Div {
+    div()
+        .flex()
+        .items_end()
+        .child(digits)
+        .when(!unit.is_empty(), |d| {
+            d.child(
+                div()
+                    .ml(px(9.))
+                    .mb(px(-3.))
+                    .text_size(px(12.))
+                    .text_color(p.text_2)
+                    .whitespace_nowrap()
+                    .child(unit),
+            )
+        })
+}
+
+/// The line at the bottom of a small tile: a label and a bold value.
+fn tile_foot(label: &str, value: String, mono: bool, p: &Palette) -> Div {
+    div()
+        .mt_auto()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(6.))
+        .text_size(px(11.))
+        .text_color(p.text_2)
+        .child(div().whitespace_nowrap().child(label.to_owned()))
+        .child(
+            div()
+                .when(mono, |d| d.font_family(theme::font_mono()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(value),
+        )
+}
+
+/// What the adapter tile says.
+struct AdapterInfo {
+    sub: String,
+    /// `Some(true)` up, `Some(false)` gone, `None` still checking.
+    up: Option<bool>,
+    status: String,
+    note: Option<String>,
+    warn: bool,
+    incoming: u64,
+}
+
+/// The three small tiles' numbers, read from the model.
+enum Smalls {
+    Intake {
+        up_bps: u64,
+        seeding: usize,
+        peers: u64,
+        eta: Option<u64>,
+        at_once: u32,
+        waiting: usize,
+        blocks: (usize, usize, usize),
+        after: AfterDone,
+    },
+    Air {
+        adapter: AdapterInfo,
+        copies: Option<f32>,
+        first_copy: Option<u64>,
+    },
+}
+
 impl Render for HeroView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
@@ -452,17 +512,22 @@ impl Render for HeroView {
             self.cursor = None;
             self.anchor = None;
         }
+        {
+            let m = self.model.read(cx);
+            if m.hero_compact {
+                return render_compact_hero(m, m.mode, &p, cx).into_any_element();
+            }
+        }
         let w = self.width();
+        let (n, wc) = self.grid();
 
+        // Everything read from the model, so the digits below can borrow the app.
         let m = self.model.read(cx);
         let mode = m.mode;
-        if m.hero_compact {
-            return render_compact_hero(m, mode, &p, cx).into_any_element();
-        }
         let history: Option<&History> = m.history.as_ref();
         self.end = history.map_or_else(now_unix, |h| h.end_unix);
         let end = self.end;
-        let axis = Axis::new(end, w);
+        let axis = Axis::new(end, wc);
         let start = axis.start;
 
         let series: &[u64] = match (history, mode) {
@@ -474,19 +539,25 @@ impl Render for HeroView {
             (Some(h), Kind::Intake) => Some(&h.disk),
             _ => None,
         };
-        let pts = buckets(series, disk, w);
-        let top = pts.iter().fold(0f64, |a, b| a.max(b.v).max(b.d));
+        let cols = columns(series, n);
+        let top = cols.iter().flatten().fold(0f64, |a, &b| a.max(b));
         let has_data = top > 0.;
         let peak = top.max(64. * 1024.);
-        let y_of = |v: f64| BASE - (v / (peak * 1.08)) as f32 * (BASE - TOP);
-        let line: Vec<(f32, f32)> = pts.iter().map(|b| (b.x, y_of(b.v))).collect();
-        let disk_line = disk.map(|_| pts.iter().map(|b| (b.x, y_of(b.d))).collect::<Vec<_>>());
-        let peak_y = has_data.then(|| y_of(peak));
 
-        let link_up = m
-            .snap
-            .as_ref()
-            .is_some_and(|s| matches!(s.link, Link::Up { .. }));
+        let snap = m.snap.as_deref();
+        let link_up = snap.is_some_and(|s| s.link.is_up());
+        let spans = if mode == Kind::Air {
+            lost_spans(&m.events, end, link_up)
+        } else {
+            Vec::new()
+        };
+        let lost: Vec<bool> = (0..n)
+            .map(|c| {
+                let t = axis.t_of((c as f32 + 0.5) * PITCH);
+                spans.iter().any(|&(a, b)| t >= a && t <= b)
+            })
+            .collect();
+
         let kind_of = |h: &str| m.kind_of(h);
         let marks: Vec<EngineEvent> = m
             .events
@@ -494,25 +565,29 @@ impl Render for HeroView {
             .filter(|e| e.at_unix >= start && marked(mode, e.kind) && event_for(e, mode, kind_of))
             .cloned()
             .collect();
-        let spans = if mode == Kind::Air {
-            lost_spans(&m.events, end, link_up)
-        } else {
-            Vec::new()
-        };
-        // Only the latest loss is labelled: two labels side by side would run into each other.
-        let labelled = marks.iter().position(|e| e.kind == EventKind::AdapterLost);
+        // A label shows on hover only: the tiles beside the chart have no room for one that
+        // stays (the adapter tile tells about the latest loss in words).
+        let mark_els: Vec<AnyElement> = marks
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let x = axis.x_of(e.at_unix);
+                let key = (e.at_unix, i);
+                let show = self.hover_mark == Some(key);
+                event_mark(e, i, x, x > wc * 0.6, show, &p, cx)
+            })
+            .collect();
 
         let band = match (self.drag, m.brush) {
             (Some((x0, x1)), _) => Some((x0.min(x1), x0.max(x1))),
             (None, Some(b)) => Some((axis.x_of(b.from), axis.x_of(b.to))),
             _ => None,
         };
-
         let bubble = match (m.brush, band, history, self.drag) {
             (Some(b), Some(band), Some(_), None) => Some(bubble(
                 b,
                 band,
-                w,
+                wc,
                 series,
                 disk,
                 start,
@@ -525,8 +600,9 @@ impl Render for HeroView {
         };
 
         let cursor_x = self.cursor.map(|c| axis.x_of(end.saturating_sub(c)));
-        let pointer = self.hover.or(cursor_x);
-        let tip = match (pointer, self.drag, history) {
+        let pointer = self.hover.or(cursor_x).filter(|x| *x >= 0. && *x < wc);
+        let hover_col = pointer.map(|x| ((x / PITCH).floor() as usize).min(n - 1));
+        let tip_el = match (pointer, self.drag, history) {
             (Some(x), None, Some(_)) => {
                 let t = axis.t_of(x);
                 let i = t as i64 - start as i64 - (SPAN as i64 - series.len() as i64);
@@ -540,37 +616,209 @@ impl Render for HeroView {
             _ => None,
         };
 
-        let overlay = overlay(m, mode, &p, w, cx);
-
-        let mark_els: Vec<AnyElement> = marks
-            .iter()
-            .enumerate()
-            .map(|(i, e)| {
-                let x = axis.x_of(e.at_unix);
-                let key = (e.at_unix, i);
-                let show = labelled == Some(i) || self.hover_mark == Some(key);
-                event_mark(e, i, x, x > w * 0.7, show, &p, cx)
-            })
-            .collect();
-
-        let legend = legend(mode, !spans.is_empty(), &p, cx);
-
-        let scene = Scene {
-            line,
-            disk: disk_line,
-            spans: spans
-                .iter()
-                .map(|&(a, b)| (axis.x_of(a), axis.x_of(b)))
-                .collect(),
-            peak_y,
-            w,
-            k: p.k,
-            red: p.red,
-            line_c: p.line,
-            line_2: p.line_2,
-            disk_c: p.text_2,
+        let value = snap.map_or(0, |s| match (mode, s.sample) {
+            (Kind::Air, Some(smp)) => smp.up,
+            (Kind::Intake, Some(smp)) => smp.down,
+            (Kind::Air, None) => s.up_bps,
+            (Kind::Intake, None) => s.down_bps,
+        });
+        let (num, unit) = if value > 0 {
+            speed_parts(value)
+        } else {
+            ("0".to_owned(), L("B/s", "Б/с").to_owned())
         };
 
+        let list = m.torrents_of(mode);
+        let day = m.daily.iter().find(|d| d.date == today_key());
+        let today = day.map_or(0, |d| if mode == Kind::Air { d.up } else { d.down });
+        let (today_num, today_unit) = split_unit(bytes(today));
+        let last_days = days(&m.daily, 24, mode == Kind::Air);
+
+        let session_down = (mode == Kind::Intake
+            && !snap.is_some_and(|s| s.intake_link.is_up()))
+        .then(|| match snap.map(|s| &s.intake_link) {
+            Some(IntakeLink::Error { reason }) => match lang() {
+                Lang::Ru => {
+                    format!("Сессия загрузок остановилась: {reason}. BoltTorrent повторит сам.")
+                }
+                Lang::En => {
+                    format!("The download session stopped: {reason}. BoltTorrent retries by itself.")
+                }
+            },
+            _ => L(
+                "Starting the download session…",
+                "Запускаем сессию загрузок…",
+            )
+            .to_owned(),
+        });
+
+        let smalls = match mode {
+            Kind::Intake => {
+                let downloading: Vec<_> = list
+                    .iter()
+                    .filter(|t| t.state == StateName::Downloading)
+                    .collect();
+                let queued = list.iter().filter(|t| t.state == StateName::Queued).count();
+                let unfinished = list.iter().filter(|t| !t.finished).count();
+                let left: u64 = downloading
+                    .iter()
+                    .map(|t| t.selected_bytes.saturating_sub(t.progress_bytes))
+                    .sum();
+                let rate: u64 = downloading.iter().map(|t| t.down_bps).sum();
+                let shown = unfinished.min(9);
+                Smalls::Intake {
+                    up_bps: list.iter().map(|t| t.up_bps).sum(),
+                    seeding: list
+                        .iter()
+                        .filter(|t| t.state == StateName::Seeding)
+                        .count(),
+                    peers: list.iter().map(|t| t.peers_connected as u64).sum(),
+                    eta: (rate > 0 && left > 0).then(|| left / rate),
+                    at_once: snap.map_or(3, |s| s.settings.max_active_downloads),
+                    waiting: queued,
+                    blocks: (
+                        shown,
+                        (downloading.len() + queued).min(shown),
+                        downloading.len().min(shown),
+                    ),
+                    after: m
+                        .app
+                        .as_ref()
+                        .map_or(AfterDone::Nothing, |a| a.after_done),
+                }
+            }
+            Kind::Air => {
+                let now = now_unix();
+                let adapter = match snap.map(|s| (&s.link, &s.air_reach)) {
+                    Some((Link::Up { adapter, address, .. }, reach)) => {
+                        let back = m
+                            .events
+                            .iter()
+                            .filter(|e| e.kind == EventKind::AdapterBack)
+                            .max_by_key(|e| e.at_unix);
+                        let loss = back.and_then(|b| {
+                            m.events
+                                .iter()
+                                .filter(|e| {
+                                    e.kind == EventKind::AdapterLost && e.at_unix <= b.at_unix
+                                })
+                                .max_by_key(|e| e.at_unix)
+                                .map(|l| (l.at_unix, b.at_unix))
+                        });
+                        let unreachable = reach.incoming == 0
+                            && reach
+                                .up_since_unix
+                                .is_some_and(|t| now.saturating_sub(t) > 600)
+                            && list.iter().any(|t| t.state == StateName::Seeding);
+                        let note = if unreachable {
+                            Some(
+                                L(
+                                    "No peer has connected in yet. Why?",
+                                    "Ни один пир ещё не подключился. Почему?",
+                                )
+                                .to_owned(),
+                            )
+                        } else if let Some((lost_at, back_at)) = loss {
+                            Some(match lang() {
+                                Lang::En => format!(
+                                    "Lost for {} at {}, back by itself",
+                                    duration(back_at.saturating_sub(lost_at).max(1)),
+                                    clock(lost_at, false)
+                                ),
+                                Lang::Ru => format!(
+                                    "Пропадал на {} в {}, вернулся сам",
+                                    duration(back_at.saturating_sub(lost_at).max(1)),
+                                    clock(lost_at, false)
+                                ),
+                            })
+                        } else {
+                            reach.up_since_unix.map(|t| {
+                                format!("{} {}", L("Steady since", "Без сбоев с"), when(t))
+                            })
+                        };
+                        AdapterInfo {
+                            sub: format!("{} · {address}", adapter.to_uppercase()),
+                            up: Some(true),
+                            status: L("Up · kill switch on", "Работает · защита включена")
+                                .to_owned(),
+                            note,
+                            warn: unreachable,
+                            incoming: reach.incoming,
+                        }
+                    }
+                    Some((Link::Waiting { .. }, reach)) => {
+                        let ago = m
+                            .events
+                            .iter()
+                            .filter(|e| e.kind == EventKind::AdapterLost)
+                            .max_by_key(|e| e.at_unix)
+                            .map(|e| duration(now.saturating_sub(e.at_unix)));
+                        AdapterInfo {
+                            sub: L("TORRENTVPN · NOT FOUND", "TORRENTVPN · НЕ НАЙДЕН").to_owned(),
+                            up: Some(false),
+                            status: L("No adapter · Air stopped", "Адаптера нет · Эфир стоит")
+                                .to_owned(),
+                            note: Some(match (lang(), ago) {
+                                (Lang::En, Some(a)) => {
+                                    format!("Gone for {a}; resumes when it is back")
+                                }
+                                (Lang::Ru, Some(a)) => {
+                                    format!("Нет уже {a}; продолжим, когда вернётся")
+                                }
+                                (Lang::En, None) => "Resumes when it is back".to_owned(),
+                                (Lang::Ru, None) => "Продолжим, когда вернётся".to_owned(),
+                            }),
+                            warn: false,
+                            incoming: reach.incoming,
+                        }
+                    }
+                    _ => AdapterInfo {
+                        sub: "TORRENTVPN".to_owned(),
+                        up: None,
+                        status: L("Checking…", "Проверка…").to_owned(),
+                        note: None,
+                        warn: false,
+                        incoming: 0,
+                    },
+                };
+                let size: u64 = list.iter().map(|t| t.total_bytes).sum();
+                let sent: u64 = list.iter().map(|t| t.uploaded_bytes).sum();
+                Smalls::Air {
+                    adapter,
+                    copies: (size > 0).then(|| sent as f32 / size as f32),
+                    first_copy: list.iter().filter_map(|t| t.first_copy_unix).max(),
+                }
+            }
+        };
+
+        // ---- the elements ---------------------------------------------------------------
+
+        let panel_off = p.text.opacity(if p.dark { 0.055 } else { 0.08 });
+        let big = dots::dot_text(
+            "hero-led",
+            &num,
+            DotStyle::new(BIG, p.text).panel(panel_off),
+            window,
+            cx,
+        );
+        let today_led = dots::dot_text(
+            "hero-today",
+            &today_num,
+            DotStyle::new(SMALL, p.text),
+            window,
+            cx,
+        );
+
+        let scene = Scene {
+            cols,
+            peak,
+            lost,
+            hover: hover_col,
+            on: p.text,
+            off: panel_off,
+            hot: p.k,
+            red: p.red,
+        };
         let bounds_cell = self.bounds.clone();
         let weak = cx.entity().downgrade();
         let graph = canvas(
@@ -578,7 +826,7 @@ impl Render for HeroView {
                 let weak = weak.clone();
                 move |bounds, window, _| {
                     bounds_cell.set(bounds);
-                    // The overlay was placed for another width: draw once more.
+                    // The marks were placed for another width: draw once more.
                     if (bounds.size.width.as_f32() - w).abs() > 0.5 {
                         window.on_next_frame(move |_, cx| {
                             let _ = weak.update(cx, |_, cx| cx.notify());
@@ -587,7 +835,7 @@ impl Render for HeroView {
                 }
             },
             move |bounds, (), window, _| {
-                paint_scene(scene, bounds, window);
+                paint_columns(&scene, bounds, window);
                 let w1 = weak.clone();
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
                     if phase != DispatchPhase::Bubble {
@@ -612,29 +860,12 @@ impl Render for HeroView {
         .left_0()
         .size_full();
 
-        let ticks_els = ticks(start, end).into_iter().map(|t| {
-            div()
-                .absolute()
-                .top_0()
-                .left(px(axis.x_of(t) - 30.))
-                .w(px(60.))
-                .flex()
-                .justify_center()
-                .child(clock(t, false))
-        });
-
-        div()
-            .id("hero")
-            .track_focus(&self.focus)
+        let chart = div()
+            .id("hero-chart")
             .relative()
-            .h(px(H))
+            .h(px(CHART_H))
             .w_full()
             .flex_shrink_0()
-            .overflow_hidden()
-            .border_t_1()
-            .border_b_1()
-            .border_color(p.line)
-            .bg(p.bg_2)
             .cursor_crosshair()
             .on_mouse_down(
                 MouseButton::Left,
@@ -646,6 +877,380 @@ impl Render for HeroView {
                     cx.notify();
                 }),
             )
+            .child(graph)
+            .children(mark_els)
+            .when_some(band, |el, (a, b)| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(px(MARKS * PITCH - 3.))
+                        .bottom(px(-3.))
+                        .left(px(a))
+                        .w(px((b - a).max(1.)))
+                        .rounded(px(3.))
+                        .bg(p.text.opacity(0.07))
+                        .border_l_1()
+                        .border_r_1()
+                        .border_color(p.text.opacity(0.45)),
+                )
+            })
+            .when_some(tip_el, |el, (x, text)| {
+                let chip = div()
+                    .absolute()
+                    .bottom(px(CHART_H + 4.))
+                    .px(px(7.))
+                    .py(px(2.))
+                    .rounded(px(6.))
+                    .bg(p.menu)
+                    .border_1()
+                    .border_color(p.line_2)
+                    .font_family(theme::font_mono())
+                    .text_size(px(11.))
+                    .text_color(p.text)
+                    .whitespace_nowrap()
+                    .child(text);
+                let chip = if x > wc - 150. {
+                    chip.right(px(wc - x - 6.))
+                } else {
+                    chip.left(px(x - 6.))
+                };
+                el.child(deferred(chip).with_priority(1))
+            })
+            .children(bubble.map(|b| deferred(b).with_priority(2)))
+            .when(focused && self.cursor.is_some(), |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(px(-3.))
+                        .bottom(px(-3.))
+                        .left(px(-4.))
+                        .right(px(-4.))
+                        .rounded(px(5.))
+                        .border_1()
+                        .border_color(p.k),
+                )
+            });
+
+        let caption = if self.cursor.is_some() {
+            L(
+                "← → time · Shift to select · Esc to clear",
+                "← → время · Shift — выделить · Esc — снять",
+            )
+            .to_owned()
+        } else if has_data {
+            format!(
+                "{} · {} {}",
+                L("30 MIN", "30 МИН"),
+                L("PEAK", "ПИК"),
+                speed(top as u64)
+            )
+        } else {
+            L("30 MIN", "30 МИН").to_owned()
+        };
+        let main = tile(&p)
+            .flex_1()
+            .min_w(px(250.))
+            .child(tile_head(
+                if mode == Kind::Air {
+                    L("Upload", "Отдача")
+                } else {
+                    L("Download", "Приём")
+                },
+                Some((caption, true)),
+                true,
+                &p,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(readout(big, unit, &p))
+                    .when(value > 0, |d| {
+                        d.child(motion::pulse_dot("hero-live-dot", 6., p.k, true))
+                    }),
+            )
+            .child(div().flex_1())
+            .child(match session_down {
+                Some(msg) => div()
+                    .h(px(CHART_H))
+                    .flex()
+                    .items_end()
+                    .text_size(px(12.))
+                    .text_color(p.red)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(msg)
+                    .into_any_element(),
+                None => chart.into_any_element(),
+            });
+
+        let today_tile = tile(&p)
+            .w(px(TILE_W))
+            .flex_shrink_0()
+            .child(tile_head(
+                L("Today", "Сегодня"),
+                Some((
+                    format!(
+                        "{} · {}",
+                        if mode == Kind::Air {
+                            L("sent", "отдано")
+                        } else {
+                            L("received", "принято")
+                        },
+                        weekday()
+                    ),
+                    false,
+                )),
+                false,
+                &p,
+            ))
+            .child(readout(today_led, today_unit, &p))
+            .child(
+                div()
+                    .mt_auto()
+                    .id("hero-days")
+                    .tooltip(tip(L("The last 24 days", "Последние 24 дня")))
+                    .child(dots::columns(
+                        last_days,
+                        4,
+                        5.9,
+                        Some(23),
+                        p.text,
+                        panel_off,
+                    )),
+            );
+
+        let smalls: Vec<AnyElement> = match smalls {
+            Smalls::Intake {
+                up_bps,
+                seeding,
+                peers,
+                eta,
+                at_once,
+                waiting,
+                blocks,
+                after,
+            } => {
+                let (up_num, up_unit) = if up_bps > 0 {
+                    speed_parts(up_bps)
+                } else {
+                    ("0".to_owned(), L("B/s", "Б/с").to_owned())
+                };
+                let up_led = dots::dot_text(
+                    "hero-up",
+                    &up_num,
+                    DotStyle::new(SMALL, p.text),
+                    window,
+                    cx,
+                );
+                let (eta_num, eta_unit) = match eta {
+                    Some(s) if s < 3600 => (
+                        s.div_ceil(60).max(1).to_string(),
+                        L("min left", "мин осталось").to_owned(),
+                    ),
+                    Some(s) => (
+                        format!("{}:{:02}", s / 3600, (s % 3600) / 60),
+                        L("h left", "ч осталось").to_owned(),
+                    ),
+                    None => ("-".to_owned(), String::new()),
+                };
+                let eta_led = dots::dot_text(
+                    "hero-eta",
+                    &eta_num,
+                    DotStyle::new(SMALL, p.text),
+                    window,
+                    cx,
+                );
+                let next = match after {
+                    AfterDone::Nothing => AfterDone::Sleep,
+                    AfterDone::Sleep => AfterDone::Shutdown,
+                    AfterDone::Shutdown => AfterDone::Nothing,
+                };
+                let after_label = match after {
+                    AfterDone::Nothing => L("Nothing", "Ничего"),
+                    AfterDone::Sleep => L("Sleep", "Сон"),
+                    AfterDone::Shutdown => L("Shut down", "Выключить"),
+                };
+                let up_tile = tile(&p)
+                    .w(px(TILE_W))
+                    .flex_shrink_0()
+                    .child(tile_head(
+                        L("Upload", "Отдача"),
+                        Some((
+                            match lang() {
+                                Lang::En => format!("{seeding} seeding"),
+                                Lang::Ru => format!("раздаётся {seeding}"),
+                            },
+                            false,
+                        )),
+                        false,
+                        &p,
+                    ))
+                    .child(readout(up_led, up_unit, &p))
+                    .child(tile_foot(L("peers", "пиры"), peers.to_string(), true, &p));
+                let (shown, on, hot) = blocks;
+                let queue_tile = tile(&p)
+                    .w(px(TILE_W))
+                    .flex_shrink_0()
+                    .child(tile_head(
+                        L("Queue", "Очередь"),
+                        Some((
+                            match lang() {
+                                Lang::En => format!("{at_once} at once · {waiting} waiting"),
+                                Lang::Ru => format!("по {at_once} · ждут {waiting}"),
+                            },
+                            false,
+                        )),
+                        false,
+                        &p,
+                    ))
+                    .child(readout(eta_led, eta_unit, &p))
+                    .when(shown > 0, |d| {
+                        d.child(dots::blocks(shown, on, hot, p.text, p.line_2))
+                    })
+                    .child(
+                        tile_foot(
+                            L("when done", "когда всё"),
+                            format!("{after_label} ▾"),
+                            false,
+                            &p,
+                        )
+                        .id("hero-after")
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(p.text))
+                        .tooltip(tip(L(
+                            "What the computer does when the queue is done. Click to change.",
+                            "Что сделать с компьютером, когда очередь скачается. Нажмите, чтобы сменить.",
+                        )))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.model.update(cx, |m, cx| {
+                                m.save_app_settings(
+                                    L(
+                                        "Couldn't save the setting",
+                                        "Не удалось сохранить настройку",
+                                    ),
+                                    move |app| app.after_done = next,
+                                    cx,
+                                );
+                            });
+                        })),
+                    );
+                vec![up_tile.into_any_element(), queue_tile.into_any_element()]
+            }
+            Smalls::Air {
+                adapter,
+                copies,
+                first_copy,
+            } => {
+                let copies_text = match copies {
+                    Some(c) if c >= 10. => format!("{c:.0}×"),
+                    Some(c) => format!("{c:.1}×"),
+                    None => "-".to_owned(),
+                };
+                let copies_led = dots::dot_text(
+                    "hero-copies",
+                    &copies_text,
+                    DotStyle::new(SMALL, p.text),
+                    window,
+                    cx,
+                );
+                let dot_c = match adapter.up {
+                    Some(true) => p.k,
+                    Some(false) => p.red,
+                    None => p.text_3,
+                };
+                let warn = adapter.warn;
+                let adapter_tile = tile(&p)
+                    .w(px(TILE_W))
+                    .flex_shrink_0()
+                    .child(tile_head(
+                        L("Adapter", "Адаптер"),
+                        Some((adapter.sub, true)),
+                        false,
+                        &p,
+                    ))
+                    .child(
+                        div()
+                            .mt(px(2.))
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .child(motion::pulse_dot(
+                                "hero-adapter-dot",
+                                6.,
+                                dot_c,
+                                adapter.up == Some(true),
+                            ))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(if adapter.up == Some(false) {
+                                        p.red
+                                    } else {
+                                        p.text
+                                    })
+                                    .child(adapter.status),
+                            ),
+                    )
+                    .children(adapter.note.map(|n| {
+                        div()
+                            .id("hero-adapter-note")
+                            .text_size(px(11.))
+                            .line_height(px(14.))
+                            .text_color(if warn { p.amber } else { p.text_2 })
+                            .when(warn, |d| {
+                                d.underline().cursor_pointer().on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.model.update(cx, |m, cx| {
+                                            m.open_settings(
+                                                true,
+                                                Some(SettingsSection::Network),
+                                                cx,
+                                            )
+                                        });
+                                    },
+                                ))
+                            })
+                            .child(n)
+                    }))
+                    .child(tile_foot(
+                        L("reached by", "входящих"),
+                        adapter.incoming.to_string(),
+                        true,
+                        &p,
+                    ));
+                let copies_tile = tile(&p)
+                    .w(px(TILE_W))
+                    .flex_shrink_0()
+                    .child(tile_head(
+                        L("Copies", "Копии"),
+                        Some((L("given away in all", "отдано всего").to_owned(), false)),
+                        false,
+                        &p,
+                    ))
+                    .child(readout(copies_led, String::new(), &p))
+                    .child(tile_foot(
+                        L("first full copy", "первая копия"),
+                        first_copy.map_or_else(|| "—".to_owned(), when),
+                        false,
+                        &p,
+                    ));
+                vec![
+                    adapter_tile.into_any_element(),
+                    copies_tile.into_any_element(),
+                ]
+            }
+        };
+
+        div()
+            .id("hero")
+            .track_focus(&self.focus)
+            .flex()
+            .gap(px(10.))
+            .h(px(H))
+            .w_full()
+            .flex_shrink_0()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
             .on_action(cx.listener(|this, _: &CloseTop, _, cx| {
                 let brushed = this.model.read(cx).brush.is_some();
@@ -657,221 +1262,14 @@ impl Render for HeroView {
                     cx.propagate();
                 }
             }))
-            // `.hero`: a soft glow of the tab's colour in the top left over --bg-2.
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .bg(linear_gradient(
-                        135.,
-                        linear_color_stop(p.k.opacity(0.06), 0.),
-                        linear_color_stop(p.k.opacity(0.), 0.6),
-                    )),
-            )
-            .child(graph)
-            .when_some(peak_y.filter(|_| has_data), |el, y| {
-                el.child(
-                    div()
-                        .absolute()
-                        .right(px(14.))
-                        .top(px(y - 18.))
-                        .text_size(px(11.))
-                        .text_color(p.text_3)
-                        .child(format!("{} {}", L("peak", "пик"), speed(peak as u64))),
-                )
-            })
-            .child(legend)
-            .child(overlay)
-            .when_some(band, |el, (a, b)| {
-                el.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left(px(a))
-                        .w(px((b - a).max(1.)))
-                        .bg(p.text.opacity(0.07))
-                        .border_l_1()
-                        .border_r_1()
-                        .border_color(p.text.opacity(0.4)),
-                )
-            })
-            .when_some(tip, |el, (x, text)| {
-                let tip = div()
-                    .absolute()
-                    .bottom(px(30.))
-                    .px(px(6.))
-                    .py(px(2.))
-                    .rounded(px(4.))
-                    .bg(p.bg.opacity(0.85))
-                    .text_size(px(11.))
-                    .text_color(p.text)
-                    .whitespace_nowrap()
-                    .child(text);
-                let tip = if x > w - 160. {
-                    tip.right(px(w - x + 8.))
-                } else {
-                    tip.left(px(x + 8.))
-                };
-                el.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom(px(24.))
-                        .left(px(x))
-                        .w(px(1.))
-                        .bg(p.text.opacity(0.25)),
-                )
-                .child(tip)
-            })
-            .children(mark_els)
-            .when(self.cursor.is_some(), |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .left(px(24.))
-                        .bottom(px(26.))
-                        .text_size(px(11.))
-                        .text_color(p.text_3)
-                        .child(L(
-                            "← → time · Shift to select · Esc to clear",
-                            "← → время · Shift — выделить · Esc — снять",
-                        )),
-                )
-            })
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom(px(5.))
-                    .h(px(14.))
-                    .text_size(px(11.))
-                    .line_height(px(14.))
-                    .text_color(p.text_3)
-                    .children(ticks_els)
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .right(px(12.))
-                            .text_color(p.text_2)
-                            .child(L("now", "сейчас")),
-                    ),
-            )
-            .children(bubble)
-            .when(focused && self.cursor.is_some(), |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                        .border_2()
-                        .border_color(p.k),
-                )
-            })
+            .child(main)
+            .children(smalls)
+            .child(today_tile)
             .into_any_element()
     }
 }
 
-/// `.legend`: what the colours mean, the span of the graph, and a compact collapse button.
-fn legend(mode: Kind, lost: bool, p: &Palette, cx: &Context<HeroView>) -> impl IntoElement {
-    let item = |swatch: AnyElement, text: &str| {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(swatch)
-            .child(text.to_owned())
-    };
-    let red = p.red;
-    div()
-        .absolute()
-        .right(px(16.))
-        .top(px(14.))
-        .flex()
-        .items_center()
-        .gap(px(14.))
-        .text_size(px(12.))
-        .text_color(p.text_2)
-        .child(item(
-            div()
-                .size(px(10.))
-                .rounded(px(3.))
-                .bg(p.k)
-                .into_any_element(),
-            if mode == Kind::Air {
-                L("upload", "отдача")
-            } else {
-                L("download", "приём")
-            },
-        ))
-        .when(mode == Kind::Intake, |el| {
-            el.child(item(
-                div()
-                    .flex()
-                    .gap(px(2.))
-                    .children((0..3).map(|_| div().w(px(4.)).h(px(2.)).bg(p.text_2)))
-                    .into_any_element(),
-                L("to disk", "на диск"),
-            ))
-        })
-        .when(lost, |el| {
-            el.child(item(
-                canvas(
-                    |_, _, _| {},
-                    move |bounds, (), window, _| {
-                        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                            hatch(window, bounds, 5., 2., red.opacity(0.55), false);
-                        });
-                    },
-                )
-                .w(px(12.))
-                .h(px(10.))
-                .into_any_element(),
-                L("no adapter", "адаптера не было"),
-            ))
-        })
-        .child(
-            div()
-                .font_family(theme::font_mono())
-                .text_size(px(11.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(p.text_3)
-                .child(L("30 min", "30 мин")),
-        )
-        .child(
-            div()
-                .id("hero-collapse")
-                .size(px(22.))
-                .rounded(px(5.))
-                .bg(p.raise_2)
-                .border_1()
-                .border_color(p.line)
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(p.text_2)
-                .cursor_pointer()
-                .hover(|s| s.bg(p.raise_3).text_color(p.text))
-                .active(|s| s.opacity(0.82))
-                .child(theme::svg_icon_inherit("chevrons-up", 12.))
-                .tooltip(tip(L(
-                    "Collapse chart (Ctrl+H)",
-                    "Свернуть график (Ctrl+H)",
-                )))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.model.update(cx, |m, cx| m.toggle_hero_compact(cx));
-                })),
-        )
-}
-
-/// `.ev`: an event on the graph, a round button with its glyph over the axis; its label shows
-/// on hover, or always for the latest adapter loss.
+/// An event over the chart: a dot in the band above the columns; its label shows on hover.
 fn event_mark(
     e: &EngineEvent,
     i: usize,
@@ -894,11 +1292,13 @@ fn event_mark(
     let key = (e.at_unix, i);
     let label_el = div()
         .absolute()
-        .bottom(px(22.))
-        .px(px(6.))
+        .bottom(px(16.))
+        .px(px(7.))
         .py(px(2.))
-        .rounded(px(4.))
-        .bg(p.bg.opacity(0.88))
+        .rounded(px(6.))
+        .bg(p.menu)
+        .border_1()
+        .border_color(p.line_2)
         .text_size(px(11.))
         .whitespace_nowrap()
         .text_color(if tone == EventTone::Red {
@@ -908,16 +1308,19 @@ fn event_mark(
         })
         .child(label);
     let label_el = if right {
-        label_el.right(px(-3.))
+        label_el.right(px(-2.))
     } else {
-        label_el.left(px(-3.))
+        label_el.left(px(-2.))
     };
     div()
         .id(SharedString::from(format!("hero-ev-{i}")))
         .absolute()
-        .bottom(px(18.))
-        .left(px(x - 9.))
-        .size(px(18.))
+        .top(px(MARKS * PITCH * 0.4 - 7.))
+        .left(px(x - 7.))
+        .size(px(14.))
+        .flex()
+        .items_center()
+        .justify_center()
         .cursor_default()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -930,272 +1333,11 @@ fn event_mark(
         }))
         .child(
             div()
-                .size_full()
+                .size(px(PITCH * 0.86))
                 .rounded_full()
-                .border_2()
-                .border_color(p.bg_2)
-                .bg(tone_color(tone, p))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(theme::icon(event_glyph(e.kind), 9., p.bg)),
+                .bg(tone_color(tone, p)),
         )
-        .when(show, |el| el.child(label_el))
-        .into_any_element()
-}
-
-/// `.ov`: the tab's name, the big number and the line under it, and the warning when nobody
-/// can reach Air.
-fn overlay(m: &AppModel, mode: Kind, p: &Palette, w: f32, cx: &Context<HeroView>) -> AnyElement {
-    let snap = m.snap.as_deref();
-    let now = now_unix();
-    let list = m.torrents_of(mode);
-    let unreachable = mode == Kind::Air
-        && snap.is_some_and(|s| {
-            matches!(s.link, Link::Up { .. })
-                && s.air_reach.incoming == 0
-                && s.air_reach
-                    .up_since_unix
-                    .is_some_and(|t| now.saturating_sub(t) > 600)
-        })
-        && list.iter().any(|t| t.state == StateName::Seeding);
-    let value = snap.map_or(0, |s| match (mode, s.sample) {
-        (Kind::Air, Some(smp)) => smp.up,
-        (Kind::Intake, Some(smp)) => smp.down,
-        (Kind::Air, None) => s.up_bps,
-        (Kind::Intake, None) => s.down_bps,
-    });
-    let (num, unit) = if value > 0 {
-        speed_parts(value)
-    } else {
-        ("0".to_owned(), L("B/s", "Б/с").to_owned())
-    };
-    let key = today_key();
-    let day = m.daily.iter().find(|d| d.date == key);
-
-    let lang_ru = crate::i18n::lang() == crate::i18n::Lang::Ru;
-    let air_link = snap.map(|s| &s.link);
-    let mut bad_msg: Option<String> = None;
-    let mut kpis: Vec<(String, String)> = Vec::new();
-    match mode {
-        Kind::Intake if !snap.is_some_and(|s| s.intake_link.is_up()) => {
-            bad_msg = Some(match snap.map(|s| &s.intake_link) {
-                Some(IntakeLink::Error { reason }) => {
-                    if lang_ru {
-                        format!("Сессия загрузок остановилась: {reason}. BoltTorrent повторит сам.")
-                    } else {
-                        format!(
-                            "The download session stopped: {reason}. BoltTorrent retries by itself."
-                        )
-                    }
-                }
-                _ => L(
-                    "Starting the download session…",
-                    "Запускаем сессию загрузок…",
-                )
-                .to_owned(),
-            });
-        }
-        Kind::Air if matches!(air_link, None | Some(Link::Starting { .. })) => {
-            kpis.push((
-                L("Adapter", "Адаптер").to_owned(),
-                L("checking…", "проверка…").to_owned(),
-            ));
-        }
-        Kind::Air if matches!(air_link, Some(Link::Waiting { .. })) => {
-            let ago = m
-                .events
-                .iter()
-                .find(|e| e.kind == EventKind::AdapterLost)
-                .map(|e| duration(now.saturating_sub(e.at_unix)));
-            bad_msg = Some(if lang_ru {
-                format!(
-                    "Адаптера нет — Эфир остановлен{}. Начнём сами, когда адаптер вернётся; загрузки идут.",
-                    ago.map(|a| format!(" {a} назад")).unwrap_or_default()
-                )
-            } else {
-                format!(
-                    "No adapter, so Air is stopped{}. It picks up again when the adapter is back; downloads keep going.",
-                    ago.map(|a| format!(" ({a} ago)")).unwrap_or_default()
-                )
-            });
-        }
-        Kind::Air => {
-            let giving = list.iter().filter(|t| t.up_bps > 0).count();
-            let peers: u64 = list.iter().map(|t| t.peers_connected as u64).sum();
-            if let Some(d) = day {
-                kpis.push((L("Today", "Сегодня").to_owned(), bytes(d.up)));
-            }
-            kpis.push((
-                L("Sending", "Отдают").to_owned(),
-                if list.is_empty() {
-                    "0".to_owned()
-                } else {
-                    format!("{giving} / {}", list.len())
-                },
-            ));
-            if peers > 0 {
-                kpis.push((L("Peers", "Пиры").to_owned(), peers.to_string()));
-            }
-        }
-        Kind::Intake => {
-            let dl: Vec<_> = list
-                .iter()
-                .filter(|t| t.state == StateName::Downloading)
-                .collect();
-            let queued = list.iter().filter(|t| t.state == StateName::Queued).count();
-            let left: u64 = dl
-                .iter()
-                .map(|t| t.selected_bytes.saturating_sub(t.progress_bytes))
-                .sum();
-            let rate: u64 = dl.iter().map(|t| t.down_bps).sum();
-            kpis.push((
-                L("Active", "Активны").to_owned(),
-                if queued > 0 {
-                    format!("{} · +{}", dl.len(), queued)
-                } else {
-                    dl.len().to_string()
-                },
-            ));
-            if rate > 0 && left > 0 {
-                kpis.push((
-                    L("ETA", "Осталось").to_owned(),
-                    format!("~{}", duration(left / rate)),
-                ));
-            }
-            if let Some(d) = day {
-                kpis.push((L("Today", "Сегодня").to_owned(), bytes(d.down)));
-            }
-        }
-    }
-
-    let open_net = cx.listener(|this, _, _, cx| {
-        this.model.update(cx, |m, cx| {
-            m.open_settings(true, Some(SettingsSection::Network), cx)
-        });
-    });
-
-    div()
-        .absolute()
-        .left(px(24.))
-        .top(px(18.))
-        .max_w(px(w * 0.64))
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .when(value > 0, |this| {
-                    this.child(motion::pulse_dot("hero-live-dot", 6., p.k, true))
-                })
-                .child(
-                    div()
-                        .font_family(theme::font_mono())
-                        .text_size(px(11.))
-                        .line_height(px(11.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(p.k)
-                        .child(if mode == Kind::Air {
-                            L("AIR · UPLOAD", "ЭФИР · ОТДАЧА")
-                        } else {
-                            L("INTAKE · DOWNLOAD", "ПРИЁМНАЯ · ПРИЁМ")
-                        }),
-                ),
-        )
-        .child(
-            div()
-                .mt(px(10.))
-                .flex()
-                .items_baseline()
-                .font_family(theme::font_display())
-                .child(
-                    div()
-                        .text_size(px(64.))
-                        .line_height(px(64.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if value > 0 { p.text } else { p.text_3 })
-                        .child(num),
-                )
-                .child(
-                    div()
-                        .ml(px(8.))
-                        .text_size(px(26.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(p.text_2)
-                        .child(unit),
-                ),
-        )
-        .when_some(bad_msg, |el, msg| {
-            el.child(
-                div()
-                    .mt(px(8.))
-                    .text_size(px(13.))
-                    .text_color(p.red)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(msg),
-            )
-        })
-        .when(!kpis.is_empty(), |el| {
-            el.child(
-                div()
-                    .mt(px(8.))
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(6.))
-                    .children(kpis.into_iter().map(|(label, val)| {
-                        div()
-                            .px(px(9.))
-                            .py(px(3.))
-                            .rounded(px(7.))
-                            .bg(p.raise)
-                            .border_1()
-                            .border_color(p.line)
-                            .flex()
-                            .items_center()
-                            .gap(px(5.))
-                            .text_size(px(12.))
-                            .child(div().text_color(p.text_3).child(label))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
-                                    .child(val),
-                            )
-                    })),
-            )
-        })
-        .when(unreachable, |el| {
-            el.child(
-                div()
-                    .mt(px(6.))
-                    .max_w(px(560.))
-                    .text_size(px(12.))
-                    .text_color(p.amber)
-                    // The sentence and its link flow as one paragraph: a word per item.
-                    .flex()
-                    .flex_wrap()
-                    .gap_x(px(3.))
-                    .children(
-                        L(
-                            "No peer has connected in since Air started: peers can't reach this adapter, so seeding barely happens.",
-                            "С запуска Эфира к вам не подключился ни один пир: до этого адаптера не достучаться, и раздача почти не идёт.",
-                        )
-                        .split(' ')
-                        .map(|w| div().child(w.to_owned())),
-                    )
-                    .child(
-                        div()
-                            .id("hero-why")
-                            .underline()
-                            .cursor_pointer()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(open_net)
-                            .child(L("Why and what to do", "Почему и что делать")),
-                    ),
-            )
-        })
+        .when(show, |el| el.child(deferred(label_el).with_priority(1)))
         .into_any_element()
 }
 
@@ -1463,7 +1605,7 @@ fn bubble(
     let el = div()
         .id("hero-bubble")
         .absolute()
-        .top(px(22.))
+        .bottom(px(CHART_H + 8.))
         .max_w(px(380.))
         .px(px(12.))
         .py(px(8.))
@@ -1509,30 +1651,27 @@ mod tests {
     }
 
     #[test]
-    fn buckets_skip_the_time_before_the_history() {
-        // 600 s of history: the first two thirds of the span have no buckets.
+    fn columns_skip_the_time_before_the_history() {
+        // 600 s of history: the first two thirds of the columns have none.
         let vals = vec![100u64; 600];
-        let b = buckets(&vals, None, 1200.);
-        assert!(!b.is_empty());
-        assert!(b[0].x > 1200. * 0.66, "first bucket at {}", b[0].x);
-        assert!(b.iter().all(|p| (p.v - 100.).abs() < 1e-9));
+        let c = columns(&vals, 30);
+        assert_eq!(c.len(), 30);
+        assert!(c[..19].iter().all(Option::is_none));
+        assert!(c[21..].iter().all(|v| v.is_some_and(|v| (v - 100.).abs() < 1e-9)));
     }
 
     #[test]
-    fn buckets_are_at_least_forty_and_smoothed() {
+    fn a_single_busy_second_lights_its_column() {
         let mut vals = vec![0u64; SPAN as usize];
         vals[900] = 4000;
-        let b = buckets(&vals, Some(&vals), 30.);
-        assert_eq!(b.len(), 40);
-        let peak = b.iter().map(|p| p.v).fold(0., f64::max);
-        // One second in a 45 s bucket, then halved by the 1-2-1 kernel.
-        assert!((peak - 4000. / 45. / 2.).abs() < 1e-6, "{peak}");
-        assert_eq!(b.iter().map(|p| p.d).fold(0., f64::max), peak);
-    }
-
-    #[test]
-    fn buckets_of_nothing_are_empty() {
-        assert!(buckets(&[], None, 800.).is_empty());
+        let c = columns(&vals, 40);
+        let busy: Vec<_> = c.iter().filter(|v| v.is_some_and(|v| v > 0.)).collect();
+        assert_eq!(busy.len(), 1);
+        let peak = c.iter().flatten().fold(0f64, |a, &b| a.max(b));
+        assert_eq!(lit_rows(Some(peak), peak), ROWS);
+        assert_eq!(lit_rows(Some(peak / 100.), peak), 1, "any traffic shows");
+        assert_eq!(lit_rows(Some(0.), peak), 0);
+        assert_eq!(lit_rows(None, peak), 0);
     }
 
     #[test]
@@ -1552,18 +1691,6 @@ mod tests {
     }
 
     #[test]
-    fn ticks_every_five_minutes_away_from_now() {
-        let start = 1_000_000;
-        let t = ticks(start, start + SPAN - 1);
-        assert!(t.iter().all(|t| t % 300 == 0 && *t >= start));
-        assert!(t.iter().all(|t| *t + 150 < start + SPAN - 1));
-        // 1_000_200 … 1_001_400; 1_001_700 is too close to the end.
-        assert_eq!(t.len(), 5);
-        // On a 5-minute boundary the first tick is the start itself.
-        assert_eq!(ticks(999_900, 999_900 + SPAN - 1).len(), 6);
-    }
-
-    #[test]
     fn axis_maps_both_ways() {
         let a = Axis::new(10_000, 1799.);
         assert_eq!(a.start, 10_000 - 1799);
@@ -1580,5 +1707,11 @@ mod tests {
         assert!(!marked(Kind::Intake, EventKind::AdapterLost));
         assert!(marked(Kind::Intake, EventKind::DownloadDone));
         assert!(!marked(Kind::Air, EventKind::Added));
+    }
+
+    #[test]
+    fn units_split_off_the_number() {
+        assert_eq!(split_unit("18.7 GB".into()), ("18.7".into(), "GB".into()));
+        assert_eq!(split_unit("0".into()), ("0".into(), String::new()));
     }
 }

@@ -246,23 +246,31 @@ impl Render for AppView {
         let show_side = m.view == ViewMode::Rows || m.side_open;
 
         let body = if ready {
+            // Tablo: the tiles over the list on the left, the inspector the full height on the
+            // right, the status bar under both.
             div()
                 .flex_1()
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(self.hero.clone())
                 .child(
-                    // `.lower`
                     div()
                         .flex_1()
                         .min_h_0()
                         .flex()
-                        .gap(px(20.))
-                        .pt(px(14.))
-                        .px(px(24.))
-                        .pb_4()
-                        .child(self.list.clone())
+                        .gap(px(12.))
+                        .p(px(12.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(10.))
+                                .child(self.hero.clone())
+                                .child(self.list.clone()),
+                        )
                         .when(show_side, |this| this.child(self.side.clone())),
                 )
                 .child(self.status_bar.clone())

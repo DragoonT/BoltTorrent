@@ -45,67 +45,71 @@ pub struct Tokens {
     pub shadow_sm: (u32, f32, f32),
 }
 
-/// `:root` of app.css: dark first.
+/// «Табло» (docs/internal/ui-research/bolttorrent3/tablo.html), dark: near-black panels, white
+/// dots and one lime accent for both tabs. `green` is the lime, `blue` a cool white: the tabs
+/// differ by the switch in the title bar, not by colour.
 pub const DARK: Tokens = Tokens {
-    bg: 0x0c0f13ff,
-    bg_2: 0x11151bff,
-    raise: 0xffffff0b,
-    raise_2: 0xffffff14,
-    raise_3: 0xffffff20,
-    line: 0xffffff14,
-    line_2: 0xffffff26,
-    text: 0xeef1f3ff,
-    text_2: 0xa0a7adff,
-    text_3: 0x868f97ff,
-    green: 0x4ade80ff,
-    green_ink: 0x06260fff,
-    blue: 0x60a5faff,
-    blue_ink: 0x06182fff,
-    red: 0xf87171ff,
-    amber: 0xfbbf24ff,
-    gray: 0x8b949eff,
-    surface: 0x161b22ff,
-    menu: 0x1c222bff,
-    piece_miss: 0x222933ff,
-    smoke: 0x0000009e,
-    shadow: (0x00000099, 30.0, 80.0),
-    shadow_sm: (0x00000066, 8.0, 20.0),
+    bg: 0x0a0a0bff,
+    bg_2: 0x131315ff,
+    raise: 0xffffff08,
+    raise_2: 0xffffff10,
+    raise_3: 0xffffff1c,
+    line: 0xffffff12,
+    line_2: 0xffffff1f,
+    text: 0xf2f2f3ff,
+    text_2: 0x9a9aa1ff,
+    text_3: 0x6c6c74ff,
+    green: 0xe4f21aff,
+    green_ink: 0x151600ff,
+    blue: 0xdcdde2ff,
+    blue_ink: 0x0a0a0bff,
+    red: 0xff6159ff,
+    amber: 0xffb224ff,
+    gray: 0x8b8b93ff,
+    surface: 0x131315ff,
+    menu: 0x18181bff,
+    piece_miss: 0x26262bff,
+    smoke: 0x0000008c,
+    shadow: (0x000000a6, 30.0, 80.0),
+    shadow_sm: (0x00000073, 8.0, 20.0),
 };
 
-/// `:root.light` of app.css.
+/// «Бумага»: the light Tablo. Black dots, a black pill with lime text.
 pub const LIGHT: Tokens = Tokens {
-    bg: 0xf2f4f8ff,
-    bg_2: 0xe8ecf3ff,
-    raise: 0xffffffff,
-    raise_2: 0x0f17200d,
-    raise_3: 0x0f172017,
-    line: 0x0f172a14,
-    line_2: 0x0f172a26,
-    text: 0x161b20ff,
-    text_2: 0x56606aff,
-    text_3: 0x626b75ff,
-    green: 0x13773aff,
-    green_ink: 0xffffffff,
-    blue: 0x1d4ed8ff,
+    bg: 0xeeede8ff,
+    bg_2: 0xf7f6f2ff,
+    raise: 0xfbfaf7ff,
+    raise_2: 0x1a170f0d,
+    raise_3: 0x1a170f17,
+    line: 0x1a170f17,
+    line_2: 0x1a170f2b,
+    text: 0x141414ff,
+    text_2: 0x5e5d58ff,
+    text_3: 0x86847cff,
+    green: 0x141414ff,
+    green_ink: 0xe8f53aff,
+    blue: 0x3a3a3dff,
     blue_ink: 0xffffffff,
-    red: 0xb91c1cff,
-    amber: 0x92400eff,
-    gray: 0x6b7280ff,
-    surface: 0xffffffff,
+    red: 0xc8372dff,
+    amber: 0x9a5300ff,
+    gray: 0x75736cff,
+    surface: 0xf7f6f2ff,
     menu: 0xffffffff,
-    piece_miss: 0xdfe4ecff,
-    smoke: 0x0f172059,
-    shadow: (0x0f172038, 24.0, 64.0),
-    shadow_sm: (0x0f17201f, 6.0, 16.0),
+    piece_miss: 0xdcdad2ff,
+    smoke: 0x1a170f38,
+    shadow: (0x1a170f2e, 24.0, 64.0),
+    shadow_sm: (0x1a170f1a, 6.0, 16.0),
 };
 
-/// Layout measures of the React window, in px.
+/// Layout measures of the Tablo window, in px.
 pub mod size {
-    pub const TITLE_BAR: f32 = 48.;
-    pub const HERO: f32 = 262.;
-    pub const STATUS_BAR: f32 = 30.;
+    pub const TITLE_BAR: f32 = 44.;
+    /// The row of tiles that replaced the hero.
+    pub const HERO: f32 = 158.;
+    pub const STATUS_BAR: f32 = 28.;
+    /// The inspector on the right.
     pub const SIDE: f32 = 300.;
-    pub const DRAWER: f32 = 480.;
+    pub const DRAWER: f32 = 520.;
     /// Window buttons of the title bar.
     pub const CAPTION_BUTTON: f32 = 46.;
     pub const WINDOW_MIN: (f32, f32) = (960., 640.);
@@ -114,7 +118,7 @@ pub mod size {
 
 /// With the Mica backdrop the window's background lets this much of the token through: the same
 /// colour, with a touch of the wallpaper's tint (none when Mica is not there).
-pub const MICA_BG_ALPHA: f32 = 0.86;
+pub const MICA_BG_ALPHA: f32 = 0.94;
 
 // ---- colours for drawing ------------------------------------------------------------------
 
@@ -207,13 +211,10 @@ impl Palette {
         p
     }
 
-    /// A tab's colour and its ink, whatever tab is open (the drawer and the add dialog take
-    /// the colour of their torrent's tab).
-    pub fn accent(&self, kind: Kind) -> (Hsla, Hsla) {
-        match kind {
-            Kind::Air => (self.green, self.green_ink),
-            Kind::Intake => (self.blue, self.blue_ink),
-        }
+    /// A tab's colour and its ink. Tablo gives both tabs the one lime (black on paper); the
+    /// kind stays in the signature so a tab can get its own colour again in one place.
+    pub fn accent(&self, _kind: Kind) -> (Hsla, Hsla) {
+        (self.green, self.green_ink)
     }
 
     /// The window background: `--bg`, see-through on Mica.
@@ -542,8 +543,8 @@ pub fn apply(cx: &mut App, dark: bool, kind: Kind, mica: bool) {
         t.font_size = px(14.);
         t.mono_font_family = font_mono().into();
         t.mono_font_size = px(13.);
-        t.radius = px(6.);
-        t.radius_lg = px(12.);
+        t.radius = px(8.);
+        t.radius_lg = px(16.);
         t.shadow = true;
 
         let c = &mut t.colors;
@@ -717,8 +718,8 @@ mod tests {
         let air = Palette::new(true, Kind::Air, false);
         let intake = Palette::new(true, Kind::Intake, false);
         assert_eq!(air.k, air.green);
-        assert_eq!(intake.k, intake.blue);
-        assert_eq!(air.accent(Kind::Intake), (intake.blue, intake.blue_ink));
+        assert_eq!(intake.k, air.k, "Tablo: one lime for both tabs");
+        assert_eq!(air.accent(Kind::Intake), (intake.green, intake.green_ink));
         let light = Palette::new(false, Kind::Air, false);
         assert_ne!(light.bg, air.bg);
         assert_eq!(air.window_bg(), air.bg);

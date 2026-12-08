@@ -8,19 +8,20 @@
 //! The small controls of ui.tsx (`Card`, `Segmented`, the stepper, the select) are drawn here
 //! for now; other regions have their own until they move into a shared module.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+mod inspector;
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, BoxShadow, Context, Div, Entity, FontWeight, HighlightStyle,
-    Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window, anchored,
-    deferred, div, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px, rgb,
-    rgba,
+    AnyElement, App, AppContext as _, AsyncApp, BoxShadow, Context, Div, Entity, FontWeight,
+    HighlightStyle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Task, WeakEntity,
+    Window, anchored, deferred, div, point, prelude::FluentBuilder as _, px, rgba,
 };
 
 use crate::{
-    api::{AfterDone, ContentHint, Kind, SpeedMode, StateName},
+    api::{AfterDone, ContentHint, Haves, Kind, PeerDetail, SpeedMode, StateName},
     format::{ago, bytes, clock, ratio, speed},
     i18n::{L, Lang, lang},
     model::AppModel,
@@ -41,16 +42,59 @@ pub struct SideView {
     heatmap: Entity<HeatmapView>,
     /// The "Seed up to" list is open.
     ratio_open: bool,
+    /// The selected torrent's piece map and peers, for the inspector.
+    sel_haves: Option<(String, Haves)>,
+    sel_peers: Option<(String, Vec<PeerDetail>)>,
+    _poll: Task<()>,
 }
+
+/// How often the inspector reloads the selected torrent's map and peers.
+const INSPECT_EVERY: Duration = Duration::from_millis(1500);
 
 impl SideView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         let heatmap = cx.new(|cx| HeatmapView::new(model.clone(), cx));
+        let poll = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
+            let Ok(want) = this.update(cx, |this, cx| {
+                let m = this.model.read(cx);
+                let t = m.selected.get(m.mode).as_deref().and_then(|h| m.torrent(h));
+                t.map(|t| {
+                    (
+                        m.backend(),
+                        t.info_hash.clone(),
+                        t.kind == Kind::Intake && !t.finished && t.progress_bytes > 0,
+                        t.peers_connected > 0,
+                    )
+                })
+            }) else {
+                break;
+            };
+            if let Some((b, hash, map, peers)) = want {
+                let haves = if map { b.haves(&hash).await.ok() } else { None };
+                let list = if peers { b.peers(&hash).await.ok() } else { None };
+                let alive = this.update(cx, |this, cx| {
+                    let haves = haves.map(|h| (hash.clone(), h));
+                    let list = list.map(|l| (hash.clone(), l));
+                    if this.sel_haves != haves || this.sel_peers != list {
+                        this.sel_haves = haves;
+                        this.sel_peers = list;
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+            cx.background_executor().timer(INSPECT_EVERY).await;
+        });
         Self {
             model,
             heatmap,
             ratio_open: false,
+            sel_haves: None,
+            sel_peers: None,
+            _poll: poll,
         }
     }
 }
@@ -78,14 +122,13 @@ fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palet
         .flex()
         .flex_col()
         .flex_shrink_0()
-        .bg(p.raise)
+        .bg(p.bg_2)
         .border_1()
         .border_color(p.line)
-        .rounded(px(12.))
-        .pt(px(10.))
-        .px(px(12.))
-        .pb(px(11.))
-        .when(!p.dark, |this| this.shadow(shadow(0x0f17200a, 1., 2.)))
+        .rounded(px(16.))
+        .pt(px(12.))
+        .px(px(14.))
+        .pb(px(13.))
         .child(
             div()
                 .flex()
@@ -99,11 +142,11 @@ fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palet
                         .items_center()
                         .gap(px(7.))
                         .when_some(svg, |this, name| {
-                            this.child(theme::svg_icon(name, 14., p.text_2))
+                            this.child(theme::svg_icon(name, 13., p.text_3))
                         })
                         .child(
                             div()
-                                .text_size(px(14.))
+                                .text_size(px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(title.to_owned()),
@@ -166,8 +209,10 @@ fn segmented<T: Copy + PartialEq + 'static>(
         .flex()
         .gap(px(2.))
         .p(px(3.))
-        .rounded(px(8.))
-        .bg(p.raise_2);
+        .rounded(px(11.))
+        .bg(p.bg)
+        .border_1()
+        .border_color(p.line);
     for (i, o) in options.into_iter().enumerate() {
         let on = value == Some(o.value);
         let hover = p.text;
@@ -191,10 +236,10 @@ fn segmented<T: Copy + PartialEq + 'static>(
             .cursor_pointer()
             .when(on, |this| {
                 if p.dark {
-                    this.bg(p.raise_3).shadow(shadow(0x00000033, 1., 2.))
+                    this.bg(p.menu).shadow(shadow(0x00000040, 1., 3.))
                 } else {
                     this.bg(gpui_kit::white())
-                        .shadow(shadow(0x0f17201f, 1., 2.))
+                        .shadow(shadow(0x1a170f1f, 1., 2.))
                 }
             })
             .when(!on, |this| this.hover(move |s| s.text_color(hover)))
@@ -223,11 +268,12 @@ fn step_button(
     div()
         .id(id)
         .size(px(26.))
-        .rounded(px(6.))
+        .rounded_full()
         .flex()
         .items_center()
         .justify_center()
-        .bg(p.raise_2)
+        .border_1()
+        .border_color(p.line_2)
         .text_color(p.text_2)
         .child(theme::svg_icon_inherit(svg, 11.))
         .tooltip(tip(hint))
@@ -260,18 +306,6 @@ fn now_unix() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// The gradient of a library tile (`.tile-video` …).
-fn tile_colors(c: ContentHint) -> (u32, u32) {
-    match c {
-        ContentHint::Video => (0x3b5bdb, 0x1e2a5a),
-        ContentHint::Audio => (0xa23bdb, 0x3d1a5a),
-        ContentHint::Image => (0xdb8a3b, 0x5a341a),
-        ContentHint::Archive | ContentHint::Other => (0x4b5563, 0x1f2937),
-        ContentHint::Disk => (0x0ea5a4, 0x0f3a40),
-        ContentHint::Book => (0xb45309, 0x45210a),
-        ContentHint::App => (0x2563eb, 0x172554),
-    }
-}
 
 // ---- the journal ---------------------------------------------------------------------------
 
@@ -693,8 +727,8 @@ impl SideView {
             .gap_2()
             .pl(px(10.))
             .pr(px(8.))
-            .rounded(px(6.))
-            .bg(p.raise_2)
+            .rounded(px(9.))
+            .bg(p.bg)
             .border_1()
             .border_color(if open { p.line_2 } else { p.line })
             .text_size(px(13.))
@@ -810,7 +844,6 @@ impl SideView {
         let now = now_unix();
         let mut row = div().flex().gap_2();
         for t in tiles {
-            let (c1, c2) = tile_colors(t.content);
             let when = t.finished.map(|f| ago(f, now)).unwrap_or_default();
             let hint = format!(
                 "{}\n{} · {when}\n{}",
@@ -820,7 +853,7 @@ impl SideView {
             );
             let folder = t.folder.clone();
             let hash = t.hash.clone();
-            let white: Hsla = gpui_kit::white();
+            let hover_line = p.line_2;
             row = row.child(
                 div()
                     .id(SharedString::from(format!("tile-{}", t.hash)))
@@ -828,31 +861,25 @@ impl SideView {
                     .flex_1()
                     .min_w_0()
                     .min_h(px(66.))
-                    .rounded(px(8.))
+                    .rounded(px(12.))
                     .flex()
                     .flex_col()
                     .justify_end()
                     .items_start()
                     .p(px(8.))
-                    .overflow_hidden()
-                    .text_color(white)
+                    .text_color(p.text)
                     .cursor_pointer()
                     .border_1()
-                    .border_color(white.opacity(0.10))
-                    .bg(linear_gradient(
-                        160.,
-                        linear_color_stop(rgb(c1), 0.),
-                        linear_color_stop(rgb(c2), 1.),
-                    ))
-                    .hover(move |s| s.top(px(-2.)).border_color(white.opacity(0.28)))
+                    .border_color(p.line)
+                    .bg(p.menu)
+                    .hover(move |s| s.border_color(hover_line))
                     .active(|s| s.opacity(0.88))
                     .child(
                         div()
                             .absolute()
                             .top(px(7.))
                             .right(px(7.))
-                            .opacity(0.55)
-                            .child(theme::icon(content_glyph(t.content), 18., white)),
+                            .child(theme::icon(content_glyph(t.content), 14., p.text_3)),
                     )
                     .child(
                         div()
@@ -863,7 +890,13 @@ impl SideView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(t.name.clone()),
                     )
-                    .child(div().text_size(px(11.)).opacity(0.8).child(bytes(t.size)))
+                    .child(
+                        div()
+                            .font_family(theme::font_mono())
+                            .text_size(px(10.5))
+                            .text_color(p.text_3)
+                            .child(bytes(t.size)),
+                    )
                     .tooltip(tip(hint))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let folder = folder.clone();
@@ -912,9 +945,19 @@ impl Render for SideView {
         if mode != Kind::Intake && self.ratio_open {
             self.ratio_open = false;
         }
-        let body = match mode {
-            Kind::Air => self.air(&p, cx),
-            Kind::Intake => self.intake(&p, cx),
+        let selected = {
+            let m = self.model.read(cx);
+            m.selected
+                .get(mode)
+                .as_deref()
+                .and_then(|h| m.torrent(h))
+                .filter(|t| t.kind == mode)
+                .cloned()
+        };
+        let body = match (selected, mode) {
+            (Some(t), _) => self.inspector(t, &p, window, cx),
+            (None, Kind::Air) => self.air(&p, cx),
+            (None, Kind::Intake) => self.intake(&p, cx),
         };
         div()
             .w(px(width))
