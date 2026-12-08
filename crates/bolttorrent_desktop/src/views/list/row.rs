@@ -14,6 +14,7 @@ use crate::{
     api::{Kind, StateName, Torrent},
     format::{bytes, percent, ratio, speed},
     i18n::{L, Lang, lang},
+    motion,
     present::{Tone, copies, line, tone},
     theme::{self, Palette, glyph},
     views::dots::{self, DotIcon},
@@ -407,14 +408,13 @@ impl ListView {
             .when(plain, move |s| s.hover(move |s| s.bg(hover_bg)))
             .when(marks.selected || marks.picked, |s| {
                 s.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(12.))
-                        .bottom(px(12.))
-                        .w(px(3.))
-                        .rounded_r(px(3.))
-                        .bg(p.k),
+                    div().absolute().left_0().top(px(12.)).h(px(28.)).child(
+                        motion::grow_y(
+                            div().w(px(3.)).h(px(28.)).rounded_r(px(3.)).bg(p.k),
+                            SharedString::from(format!("row-mark-{h}")),
+                            28.,
+                        ),
+                    ),
                 )
             })
             .when(marks.ring, |s| {

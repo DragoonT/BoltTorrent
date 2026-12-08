@@ -38,6 +38,41 @@ pub fn enter_fade_slide_y<E: Styled + IntoElement + 'static>(
     )
 }
 
+/// Fades in while rising `offset_px`, `delay` later than its neighbours (a stagger): the
+/// animation runs over `duration + delay` and stays still for the first `delay`.
+pub fn enter_staggered<E: Styled + IntoElement + 'static>(
+    el: E,
+    id: impl Into<ElementId>,
+    offset_px: f32,
+    duration: Duration,
+    delay: Duration,
+) -> impl IntoElement {
+    let total = duration + delay;
+    let lead = delay.as_secs_f32() / total.as_secs_f32().max(0.001);
+    el.with_animation(id, Animation::new(total), move |this, delta| {
+        let t = ((delta - lead) / (1. - lead).max(0.001)).clamp(0., 1.);
+        let e = ease_out_cubic(t);
+        let shift = offset_px * (1. - e);
+        this.opacity(e).mt(px(shift)).mb(px(-shift))
+    })
+}
+
+/// Grows a bar from nothing to its full height (the lime mark of the selected row).
+pub fn grow_y<E: Styled + IntoElement + 'static>(
+    el: E,
+    id: impl Into<ElementId>,
+    full: f32,
+) -> impl IntoElement {
+    el.with_animation(
+        id,
+        Animation::new(Duration::from_millis(160)).with_easing(ease_out_quint()),
+        move |this, delta| {
+            let h = full * delta;
+            this.h(px(h)).mt(px((full - h) / 2.))
+        },
+    )
+}
+
 /// Slides a right-docked drawer smoothly in from the right edge.
 pub fn enter_drawer<E: Styled + IntoElement + 'static>(
     el: E,

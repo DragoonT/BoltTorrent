@@ -1243,6 +1243,7 @@ impl Render for HeroView {
             }
         };
 
+        let tag = if mode == Kind::Air { "air" } else { "intake" };
         div()
             .id("hero")
             .track_focus(&self.focus)
@@ -1262,9 +1263,30 @@ impl Render for HeroView {
                     cx.propagate();
                 }
             }))
-            .child(main)
-            .children(smalls)
-            .child(today_tile)
+            // Tiles rise one after another when the tab changes (Tablo: 180 ms + 30 ms a step).
+            .child(motion::enter_staggered(
+                div().flex().flex_1().min_w(px(250.)).child(main),
+                SharedString::from(format!("tile-main-{tag}")),
+                8.,
+                motion::SMOKE,
+                std::time::Duration::ZERO,
+            ))
+            .children(smalls.into_iter().enumerate().map(|(i, el)| {
+                motion::enter_staggered(
+                    div().flex().flex_shrink_0().child(el),
+                    SharedString::from(format!("tile-{i}-{tag}")),
+                    8.,
+                    motion::SMOKE,
+                    std::time::Duration::from_millis(30 * (i as u64 + 1)),
+                )
+            }))
+            .child(motion::enter_staggered(
+                div().flex().flex_shrink_0().child(today_tile),
+                SharedString::from(format!("tile-today-{tag}")),
+                8.,
+                motion::SMOKE,
+                std::time::Duration::from_millis(90),
+            ))
             .into_any_element()
     }
 }

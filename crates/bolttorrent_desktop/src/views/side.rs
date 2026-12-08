@@ -954,11 +954,22 @@ impl Render for SideView {
                 .filter(|t| t.kind == mode)
                 .cloned()
         };
+        let key = selected.as_ref().map(|t| t.info_hash.clone());
         let body = match (selected, mode) {
             (Some(t), _) => self.inspector(t, &p, window, cx),
             (None, Kind::Air) => self.air(&p, cx),
             (None, Kind::Intake) => self.intake(&p, cx),
         };
+        let body = crate::motion::enter_fade_slide_y(
+            div().flex_1().min_h_0().flex().flex_col().child(body),
+            SharedString::from(format!(
+                "side-{}-{}",
+                if mode == Kind::Air { "air" } else { "intake" },
+                key.unwrap_or_default()
+            )),
+            6.,
+            crate::motion::FAST,
+        );
         div()
             .w(px(width))
             .flex_shrink_0()
