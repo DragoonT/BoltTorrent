@@ -230,7 +230,7 @@ impl ListView {
             );
 
         // The strip: pieces while it downloads, copies given away in Air.
-        let miss = p.text.opacity(if p.dark { 0.16 } else { 0.2 });
+        let miss = p.piece_miss;
         let meter: AnyElement = if t.kind == Kind::Air && t.state != StateName::Checking {
             div()
                 .id(SharedString::from(format!("copies-{h}")))

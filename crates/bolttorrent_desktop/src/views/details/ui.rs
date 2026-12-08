@@ -106,30 +106,23 @@ pub fn icon_button(
 /// `.chk-box`: 18 px, the tab colour with a tick when on, a dash when partly on.
 pub fn check_box(on: bool, mixed: bool, p: &Palette) -> Div {
     let filled = on || mixed;
+    // Tablo's round box: a ring, lime when on, with a lime dot (a dash when mixed).
     div()
         .flex_shrink_0()
-        .size(px(18.))
-        .rounded(px(4.))
-        .border_1()
+        .size(px(16.))
+        .rounded_full()
+        .border(px(1.5))
+        .border_color(if filled { p.k } else { p.text_3 })
         .flex()
         .items_center()
         .justify_center()
-        .map(|this| {
-            if filled {
-                this.bg(p.k).border_color(p.k).text_color(p.k_ink)
+        .when(filled, |this| {
+            this.child(if mixed && !on {
+                div().w(px(7.)).h(px(2.)).rounded_full().bg(p.k)
             } else {
-                this.border_color(p.line_2)
-                    .text_color(gpui_kit::transparent_black())
-            }
+                div().size(px(7.)).rounded_full().bg(p.k)
+            })
         })
-        .child(icon(
-            if mixed && !on {
-                glyph::MINIMIZE
-            } else {
-                glyph::CHECK
-            },
-            10.,
-        ))
 }
 
 /// `.dt-body h4` (and `.to h4`): a small mono heading in capitals.
@@ -393,15 +386,6 @@ pub fn tone_text(p: &Palette, t: Tone) -> Hsla {
     }
 }
 
-/// The colour of a tone's bar (`--c` of `.row-*`).
-pub fn tone_bar(p: &Palette, t: Tone) -> Hsla {
-    match t {
-        Tone::Green => p.green,
-        Tone::Blue => p.blue,
-        Tone::Gray => p.gray,
-        Tone::Red => p.red,
-    }
-}
 
 /// `color-mix(in srgb, a p, b)` the way CSS does it, with premultiplied alpha.
 pub fn mix_over(a: Hsla, b: Hsla, p: f32) -> Hsla {

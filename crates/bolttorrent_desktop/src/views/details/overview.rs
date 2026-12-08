@@ -115,7 +115,7 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let now = unix_now();
-        let mut body = div().pt(px(14.)).px(px(16.)).pb(px(20.)).flex().flex_col();
+        let mut body = div().pt(px(14.)).px(px(18.)).pb(px(20.)).flex().flex_col();
         if let Some(e) = &t.error {
             body = body.child(
                 div()
@@ -171,15 +171,15 @@ impl DetailsView {
             div()
                 .flex_1()
                 .min_w_0()
-                .px(px(12.))
-                .py(px(9.))
-                .rounded(px(9.))
-                .bg(p.raise)
+                .px(px(14.))
+                .py(px(10.))
+                .rounded(px(14.))
+                .bg(p.bg)
                 .border_1()
                 .border_color(p.line)
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(px(3.))
                 .child(
                     div()
                         .text_size(px(11.))
@@ -188,11 +188,21 @@ impl DetailsView {
                 )
                 .child(
                     div()
-                        .truncate()
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(accent.unwrap_or(p.text))
-                        .child(val),
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .when_some(accent, |d, c| {
+                            d.child(div().size(px(6.)).rounded_full().bg(c))
+                        })
+                        .child(
+                            div()
+                                .truncate()
+                                .font_family(crate::theme::font_mono())
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child(val),
+                        ),
                 )
         };
         body = body.child(

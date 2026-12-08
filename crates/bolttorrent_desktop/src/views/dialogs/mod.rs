@@ -393,28 +393,20 @@ pub fn check(
         .child(
             div()
                 .flex_shrink_0()
-                .size(px(18.))
-                .rounded(px(4.))
-                .border_1()
+                .size(px(16.))
+                .rounded_full()
+                .border(px(1.5))
+                .border_color(if on { p.k } else { p.text_3 })
                 .flex()
                 .items_center()
                 .justify_center()
-                .map(|this| {
-                    if on {
-                        this.bg(p.k).border_color(p.k).text_color(p.k_ink)
+                .when(on, |this| {
+                    this.child(if mixed && !checked {
+                        div().w(px(7.)).h(px(2.)).rounded_full().bg(p.k)
                     } else {
-                        this.border_color(p.line_2)
-                            .text_color(gpui_kit::transparent_black())
-                    }
-                })
-                .child(glyph_el(
-                    if mixed && !checked {
-                        glyph::MINIMIZE
-                    } else {
-                        glyph::CHECK
-                    },
-                    10.,
-                )),
+                        div().size(px(7.)).rounded_full().bg(p.k)
+                    })
+                }),
         )
         .child(div().min_w_0().child(label))
 }
@@ -423,8 +415,8 @@ pub fn check(
 /// drawn without its own look.
 pub fn input_frame(focused: bool, bad: bool, p: &Palette) -> Div {
     div()
-        .rounded(px(6.))
-        .bg(p.raise_2)
+        .rounded(px(10.))
+        .bg(p.bg)
         .border_1()
         .border_color(if bad {
             p.red

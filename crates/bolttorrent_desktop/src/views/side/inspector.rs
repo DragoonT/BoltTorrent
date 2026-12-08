@@ -199,7 +199,7 @@ impl SideView {
         // The map is as wide as the column lets it be.
         let inner = size::SIDE - 34.;
         let pitch = (inner / MAP_COLS as f32).floor().min(10.);
-        let miss = p.text.opacity(if p.dark { 0.16 } else { 0.2 });
+        let miss = p.piece_miss;
         let map: AnyElement = if air && !checking {
             // One row of dots per copy given away, five copies at most.
             let mut rows = div().flex().flex_col();

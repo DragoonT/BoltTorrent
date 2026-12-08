@@ -691,16 +691,14 @@ impl GateView {
                         .flex_shrink_0()
                         .size(px(20.))
                         .rounded_full()
-                        .bg(p.k.opacity(0.16))
                         .border_1()
-                        .border_color(p.k.opacity(0.35))
+                        .border_color(p.line_2)
                         .flex()
                         .items_center()
                         .justify_center()
                         .font_family(theme::font_mono())
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(p.k)
+                        .text_size(px(10.5))
+                        .text_color(p.text_2)
                         .child(n.to_owned()),
                 )
             })
@@ -758,13 +756,23 @@ impl GateView {
             .flex_col()
             .items_start()
             .gap(px(4.))
-            .p(px(12.))
-            .rounded(px(10.))
+            .p(px(14.))
+            .rounded(px(16.))
             .border_1()
+            // Opaque, so the ring below stays a ring and does not tint the card.
+            .bg(p.surface)
             .cursor_pointer()
             .map(|this| {
                 if on {
-                    this.border_color(c).bg(c.opacity(0.12)).text_color(c)
+                    this.border_color(c).text_color(p.text_2).shadow(vec![
+                        gpui_kit::BoxShadow {
+                            color: c.opacity(0.14),
+                            offset: gpui_kit::point(px(0.), px(0.)),
+                            blur_radius: px(0.),
+                            spread_radius: px(3.),
+                            inset: false,
+                        },
+                    ])
                 } else {
                     this.border_color(p.line_2)
                         .text_color(p.text_2)
@@ -781,10 +789,10 @@ impl GateView {
                     .child(
                         div()
                             .size(px(34.))
-                            .rounded(px(8.))
-                            .bg(if on { c.opacity(0.16) } else { p.raise_2 })
+                            .rounded_full()
                             .border_1()
-                            .border_color(if on { c.opacity(0.32) } else { p.line })
+                            .border_color(if on { p.line_2 } else { p.line })
+                            .text_color(if on { p.text } else { p.text_2 })
                             .flex()
                             .items_center()
                             .justify_center()
@@ -809,10 +817,8 @@ impl GateView {
         let air = self.kind == Kind::Air;
         let (c, bg) = if !link_up {
             (p.amber, p.amber.opacity(0.12))
-        } else if air {
-            (p.green, p.green.opacity(0.10))
         } else {
-            (p.blue, p.blue.opacity(0.10))
+            (p.text_2, p.bg)
         };
         let g = if !air {
             glyph::GLOBE

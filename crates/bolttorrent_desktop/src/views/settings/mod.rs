@@ -793,8 +793,8 @@ impl SettingsView {
                         .cursor_pointer()
                         .map(|this| {
                             if on {
-                                this.bg(p.k.opacity(0.14))
-                                    .border_color(p.k.opacity(0.30))
+                                this.bg(p.menu)
+                                    .border_color(p.line_2)
                                     .text_color(p.text)
                                     .font_weight(FontWeight::SEMIBOLD)
                             } else {
@@ -936,15 +936,14 @@ impl SettingsView {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .size(px(36.))
-                            .rounded(px(9.))
-                            .bg(p.k.opacity(0.14))
+                            .size(px(38.))
+                            .rounded_full()
                             .border_1()
-                            .border_color(p.k.opacity(0.28))
+                            .border_color(p.line_2)
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(theme::svg_icon(section_svg(section), 18., p.k)),
+                            .child(theme::svg_icon(section_svg(section), 16., p.text)),
                     )
                     .child(
                         div()

@@ -451,18 +451,16 @@ impl DetailsView {
             row = row.child(
                 div()
                     .id(SharedString::from(format!("ft-p-{idx}")))
-                    .w(px(70.))
-                    .h(px(4.))
                     .flex_shrink_0()
-                    .rounded(px(2.))
-                    .bg(p.raise_3)
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .h_full()
-                            .w(px(70. * s.clamp(0., 1.) as f32))
-                            .bg(if s >= 1. { p.green } else { p.blue }),
-                    )
+                    .child(crate::views::dots::copies(
+                        s as f32,
+                        1,
+                        14,
+                        1,
+                        5.,
+                        if s >= 1. { p.k } else { p.text },
+                        p.piece_miss,
+                    ))
                     .tooltip(ui::tip(percent(s))),
             );
         }

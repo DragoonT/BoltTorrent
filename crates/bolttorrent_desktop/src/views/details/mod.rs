@@ -36,8 +36,9 @@ use crate::{
     },
     i18n::{L, Lang, lang},
     model::{AppModel, DetailsTab, ToastTone},
-    present::{content_glyph, state_word, tone},
+    present::{state_word, tone},
     theme::{self, Palette, glyph, size},
+    views::dots::{self, DotIcon},
 };
 
 use peers::PeerSort;
@@ -129,15 +130,6 @@ fn tab_name(t: DetailsTab) -> &'static str {
     }
 }
 
-fn tab_svg(t: DetailsTab) -> &'static str {
-    match t {
-        DetailsTab::Overview => "info",
-        DetailsTab::Files => "folder",
-        DetailsTab::Peers => "users",
-        DetailsTab::Trackers => "radio",
-        DetailsTab::Options => "sliders-horizontal",
-    }
-}
 
 /// The label of a tab, with the peer count and a mark for a tracker in error.
 fn tab_label(k: DetailsTab, t: &Torrent) -> String {
@@ -633,40 +625,43 @@ impl DetailsView {
     }
 
     fn render_header(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let (k, _) = p.accent(t.kind);
         let tn = tone(t);
-        let st_c = ui::tone_text(p, tn);
+        let red = tn == crate::present::Tone::Red;
         let kind_label = match t.kind {
             Kind::Air => L("AIR", "ЭФИР"),
             Kind::Intake => L("INTAKE", "ПРИЁМНАЯ"),
+        };
+        let icon = match t.state {
+            StateName::Error => DotIcon::Error,
+            StateName::Checking => DotIcon::Check,
+            StateName::Paused => DotIcon::Pause,
+            StateName::Queued | StateName::WaitingAdapter | StateName::WaitingNetwork => {
+                DotIcon::Wait
+            }
+            StateName::Downloading => DotIcon::Down,
+            StateName::Seeding => DotIcon::Up,
+            StateName::Done => DotIcon::Done,
         };
         div()
             .flex()
             .items_start()
             .gap(px(12.))
-            .pt(px(16.))
+            .pt(px(18.))
+            .pl(px(18.))
             .pr(px(12.))
             .pb(px(10.))
             .child(
                 div()
-                    .w(px(3.))
-                    .self_stretch()
-                    .rounded_r(px(2.))
-                    .bg(ui::tone_bar(p, tn)),
-            )
-            .child(
-                div()
                     .flex_shrink_0()
                     .mt(px(2.))
-                    .size(px(36.))
-                    .rounded(px(9.))
-                    .bg(k.opacity(0.14))
+                    .size(px(38.))
+                    .rounded_full()
                     .border_1()
-                    .border_color(k.opacity(0.28))
+                    .border_color(p.line_2)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(theme::icon(content_glyph(t.content), 17., k)),
+                    .child(dots::dot_icon(icon, 3.2, if red { p.red } else { p.text })),
             )
             .child(
                 div()
@@ -674,40 +669,22 @@ impl DetailsView {
                     .min_w_0()
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .font_family(theme::font_mono())
-                                    .text_size(px(10.))
-                                    .line_height(px(10.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(k)
-                                    .child(kind_label),
-                            )
-                            .child(
-                                div()
-                                    .px(px(6.))
-                                    .py(px(1.))
-                                    .rounded_full()
-                                    .bg(st_c.opacity(0.13))
-                                    .border_1()
-                                    .border_color(st_c.opacity(0.24))
-                                    .text_size(px(10.5))
-                                    .line_height(px(12.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(st_c)
-                                    .child(state_word(t)),
-                            ),
+                            .font_family(theme::font_mono())
+                            .text_size(px(10.))
+                            .line_height(px(12.))
+                            .text_color(if red { p.red } else { p.text_3 })
+                            .child(format!(
+                                "{kind_label} · {}",
+                                state_word(t).to_uppercase()
+                            )),
                     )
                     .child(
                         div()
                             .id("dr-title")
-                            .mt(px(5.))
+                            .mt(px(4.))
                             .font_family(theme::font_display())
-                            .text_size(px(17.))
-                            .line_height(px(22.))
+                            .text_size(px(19.))
+                            .line_height(px(24.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .line_clamp(2)
@@ -745,11 +722,11 @@ impl DetailsView {
             .pt(px(4.))
             .pr(px(16.))
             .pb(px(12.))
-            .pl(px(15.))
+            .pl(px(18.))
             .child(
                 button(
                     "dr-pause",
-                    Variant::Ghost,
+                    Variant::Primary,
                     false,
                     Some(if paused { glyph::PLAY } else { glyph::PAUSE }),
                     if paused {
@@ -844,7 +821,6 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focused = self.tabs_focus.is_focused(window);
-        let on_bg = if p.dark { p.raise_3 } else { gpui_kit::white() };
         let mut strip = div()
             .id("dr-tabs")
             .track_focus(&self.tabs_focus)
@@ -858,53 +834,38 @@ impl DetailsView {
                 let next = step_tab(this.tab, right);
                 this.set_tab(next, cx);
             }))
-            .mx(px(14.))
-            .mb(px(4.))
-            .p(px(3.))
-            .rounded(px(9.))
-            .bg(p.raise_2)
-            .border_1()
+            .mx(px(18.))
+            .mb(px(6.))
+            .border_b_1()
             .border_color(p.line)
             .flex()
             .items_center()
-            .gap(px(2.));
+            .gap(px(16.));
         for (i, k) in DetailsTab::ALL.into_iter().enumerate() {
             let on = self.tab == k;
             let hover = p.text;
             strip = strip.child(
                 div()
                     .id(SharedString::from(format!("dr-tab-{i}")))
-                    .flex_1()
-                    .py(px(5.))
-                    .px(px(6.))
-                    .rounded(px(6.))
+                    .pb(px(8.))
                     .flex()
                     .items_center()
-                    .justify_center()
-                    .gap(px(4.))
                     .whitespace_nowrap()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_family(theme::font_mono())
+                    .text_size(px(10.5))
+                    .line_height(px(14.))
                     .cursor_pointer()
                     .map(|this| {
                         if on {
-                            this.bg(on_bg).text_color(p.text).shadow(p.shadow_sm())
+                            this.text_color(p.text).border_b_2().border_color(p.k)
                         } else {
                             this.text_color(p.text_3)
                                 .hover(move |s| s.text_color(hover))
                                 .active(|s| s.opacity(0.84))
                         }
                     })
-                    .when(on && focused, |this| {
-                        this.border_1().border_color(p.k.opacity(0.45))
-                    })
-                    .child(
-                        div()
-                            .text_color(if on { p.k } else { p.text_3 })
-                            .child(crate::theme::svg_icon_inherit(tab_svg(k), 12.)),
-                    )
-                    .child(tab_label(k, t))
+                    .when(on && focused, |this| this.underline())
+                    .child(tab_label(k, t).to_uppercase())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.tabs_focus, cx);
                         this.set_tab(k, cx);
