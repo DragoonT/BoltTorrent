@@ -2,6 +2,7 @@
 
 pub enum WindowAction {
     Show,
+    ToggleMini,
     Do(crate::shell::Task),
     #[cfg(windows)]
     TaskbarCreated,
@@ -25,10 +26,11 @@ mod imp {
     };
 
     use super::WindowAction;
-    use crate::sys;
+    use crate::{i18n::L, sys};
 
     const ID: &str = "bolttorrent";
     const SHOW: &str = "bolttorrent-show";
+    const MINI: &str = "bolttorrent-mini";
     const PAUSE: &str = "bolttorrent-pause";
     const RESUME: &str = "bolttorrent-resume";
     const QUIT: &str = "bolttorrent-quit";
@@ -36,12 +38,19 @@ mod imp {
     #[derive(Default)]
     pub struct Tray {
         icon: Option<TrayIcon>,
+        mini: Option<MenuItem>,
         handlers_installed: bool,
     }
 
     impl Tray {
         pub fn active(&self) -> bool {
             self.icon.is_some()
+        }
+
+        pub fn sync_language(&self) {
+            if let Some(item) = &self.mini {
+                item.set_text(L("Mini window", "Мини-окно"));
+            }
         }
 
         /// Called on the GPUI thread: the tray's hidden window uses its Win32 message loop.
@@ -62,11 +71,15 @@ mod imp {
                         self.handlers_installed = true;
                     }
                     match build() {
-                        Ok(icon) => self.icon = Some(icon),
+                        Ok((icon, mini)) => {
+                            self.icon = Some(icon);
+                            self.mini = Some(mini);
+                        }
                         Err(e) => tracing::warn!("Could not show the tray icon: {e:#}"),
                     }
                 }
             } else if self.icon.take().is_some() {
+                self.mini = None;
                 let _ = win_tx.try_send(WindowAction::Show);
             }
         }
@@ -95,20 +108,22 @@ mod imp {
         Ok(Icon::from_rgba(rgba, frame.width, frame.height)?)
     }
 
-    fn build() -> anyhow::Result<TrayIcon> {
+    fn build() -> anyhow::Result<(TrayIcon, MenuItem)> {
         let show = MenuItem::with_id(SHOW, "Show BoltTorrent", true, None);
+        let mini = MenuItem::with_id(MINI, L("Mini window", "Мини-окно"), true, None);
         let pause = MenuItem::with_id(PAUSE, "Pause all", true, None);
         let resume = MenuItem::with_id(RESUME, "Resume all", true, None);
         let line = PredefinedMenuItem::separator();
         let quit = MenuItem::with_id(QUIT, "Quit", true, None);
-        let menu = Menu::with_items(&[&show, &pause, &resume, &line, &quit])?;
-        Ok(TrayIconBuilder::new()
+        let menu = Menu::with_items(&[&show, &mini, &pause, &resume, &line, &quit])?;
+        let icon = TrayIconBuilder::new()
             .with_id(ID)
             .with_tooltip("BoltTorrent")
             .with_icon(icon()?)
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
-            .build()?)
+            .build()?;
+        Ok((icon, mini))
     }
 
     fn install_handlers(services: Services, win_tx: Sender<WindowAction>, rt: Handle) {
@@ -128,6 +143,9 @@ mod imp {
         MenuEvent::set_event_handler(Some(Arc::new(move |event| match event.id().as_ref() {
             SHOW => {
                 let _ = win_tx.try_send(WindowAction::Show);
+            }
+            MINI => {
+                let _ = win_tx.try_send(WindowAction::ToggleMini);
             }
             QUIT => {
                 let _ = win_tx.try_send(WindowAction::Quit);
@@ -189,6 +207,8 @@ mod imp {
         }
 
         pub fn sync(&mut self, _: &Services, _: bool, _: &Sender<WindowAction>, _: &Handle) {}
+
+        pub fn sync_language(&self) {}
     }
 
     pub fn show_window() {}

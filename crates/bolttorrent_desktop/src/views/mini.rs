@@ -1,0 +1,585 @@
+//! Tablo's always-on-top view of the current transfers.
+
+use std::{cmp::Reverse, time::Duration};
+
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, Div, Entity, Global,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, px,
+    size,
+};
+
+use crate::{
+    api::{Kind, StateName, Torrent},
+    format::{duration, percent, ratio, speed_parts},
+    i18n::L,
+    model::AppModel,
+    present, sys,
+    theme::{self, Palette, font_mono},
+    tray,
+    views::{
+        dots::{self, DotIcon, DotStyle, StripStyle},
+        title_bar::logo,
+    },
+};
+
+pub const SIZE: (f32, f32) = (360., 206.);
+
+struct Windows {
+    main: AnyWindowHandle,
+    mini: Option<WindowHandle<MiniView>>,
+    model: Entity<AppModel>,
+    offscreen: bool,
+    main_closed: bool,
+}
+
+impl Global for Windows {}
+
+pub fn init(cx: &mut App, main: AnyWindowHandle, model: Entity<AppModel>, offscreen: bool) {
+    cx.set_global(Windows {
+        main,
+        mini: None,
+        model,
+        offscreen,
+        main_closed: false,
+    });
+}
+
+pub fn open(cx: &mut App, mode: Option<Kind>) -> anyhow::Result<Option<sys::WindowTarget>> {
+    let state = cx.global::<Windows>();
+    let model = state.model.clone();
+    let offscreen = state.offscreen;
+    let mode = mode.unwrap_or(model.read(cx).mode);
+    let position = model.read(cx).prefs.mini.position;
+    let display_id = cx.primary_display().map(|d| d.id());
+    let bounds = Bounds::centered(display_id, size(px(SIZE.0), px(SIZE.1)), cx);
+    let mini = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            display_id,
+            kind: WindowKind::PopUp,
+            titlebar: None,
+            window_background: WindowBackgroundAppearance::Transparent,
+            focus: false,
+            show: !cfg!(windows) && !offscreen,
+            is_resizable: false,
+            is_minimizable: false,
+            ..Default::default()
+        },
+        |window, cx| {
+            window.on_window_should_close(cx, |_, cx| {
+                cx.defer(close);
+                false
+            });
+            let view = cx.new(|cx| MiniView::new(model.clone(), mode, offscreen, window, cx));
+            let focus = view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            view
+        },
+    )?;
+    let target = mini.update(cx, |_, window, _| sys::window_target(window))?;
+    cx.global_mut::<Windows>().mini = Some(mini);
+    if !offscreen {
+        model.update(cx, |m, _| {
+            if !m.prefs.mini.open {
+                m.prefs.mini.open = true;
+                m.save_mini_prefs();
+            }
+        });
+        if let Some(target) = target {
+            cx.spawn(async move |cx| {
+                if mini.update(cx, |_, _, _| ()).is_ok() {
+                    sys::frame_mini(target);
+                    sys::show_mini(target, SIZE, position);
+                }
+            })
+            .detach();
+        }
+    }
+    Ok(target)
+}
+
+pub fn toggle(cx: &mut App) {
+    if cx.global::<Windows>().mini.is_some() {
+        close(cx);
+    } else if let Err(e) = open(cx, None) {
+        tracing::warn!("Could not open the mini window: {e:#}");
+    }
+}
+
+fn close(cx: &mut App) {
+    let state = cx.global_mut::<Windows>();
+    let Some(mini) = state.mini.take() else {
+        return;
+    };
+    let quit = state.main_closed;
+    let _ = mini.update(cx, |view, window, cx| {
+        if !view.offscreen {
+            let position = sys::window_position(window);
+            view.model.update(cx, |m, _| {
+                m.prefs.mini.position = position.or(m.prefs.mini.position);
+                m.prefs.mini.open = false;
+                m.save_mini_prefs();
+            });
+        }
+        window.remove_window();
+    });
+    if quit {
+        cx.quit();
+    }
+}
+
+pub fn keep_after_main_close(cx: &mut App, tray_active: bool) -> bool {
+    let state = cx.global_mut::<Windows>();
+    let keep = tray_active || state.mini.is_some();
+    state.main_closed = keep && !tray_active;
+    keep
+}
+
+pub fn show_main(cx: &mut App) {
+    let state = cx.global_mut::<Windows>();
+    if state.offscreen {
+        return;
+    }
+    state.main_closed = false;
+    let main = state.main;
+    cx.spawn(async move |cx| {
+        tray::show_window();
+        let _ = main.update(cx, |_, window, _| window.activate_window());
+    })
+    .detach();
+}
+
+fn downloads(t: &Torrent) -> bool {
+    t.kind == Kind::Intake && !t.finished && t.state == StateName::Downloading
+}
+
+fn queued(t: &Torrent) -> bool {
+    t.kind == Kind::Intake && !t.finished && t.state == StateName::Queued
+}
+
+fn busiest(torrents: &[Torrent], mode: Kind) -> Vec<&Torrent> {
+    let mut rows: Vec<_> = torrents
+        .iter()
+        .filter(|t| match mode {
+            Kind::Intake => downloads(t) || queued(t),
+            Kind::Air => t.kind == Kind::Air && t.state == StateName::Seeding,
+        })
+        .collect();
+    rows.sort_by_key(|t| match mode {
+        Kind::Intake if downloads(t) => (false, Reverse(t.down_bps), 0),
+        Kind::Intake => (true, Reverse(0), t.queue_pos.unwrap_or(u32::MAX)),
+        Kind::Air => (false, Reverse(t.up_bps), 0),
+    });
+    rows.truncate(3);
+    rows
+}
+
+fn queue_eta(torrents: &[Torrent]) -> Option<u64> {
+    let bytes: u128 = torrents
+        .iter()
+        .filter(|t| downloads(t) || queued(t))
+        .map(|t| u128::from(t.selected_bytes.saturating_sub(t.progress_bytes)))
+        .sum();
+    let bps: u128 = torrents
+        .iter()
+        .filter(|t| downloads(t))
+        .map(|t| u128::from(t.down_bps))
+        .sum();
+    if bytes == 0 || bps == 0 {
+        return None;
+    }
+    Some(u64::try_from(bytes.div_ceil(bps)).unwrap_or(u64::MAX))
+}
+
+fn eta_line(torrents: &[Torrent], mode: Kind) -> String {
+    match (mode, queue_eta(torrents)) {
+        (Kind::Intake, Some(secs)) => format!("~{}", duration(secs)),
+        _ => "—".into(),
+    }
+}
+
+struct MiniView {
+    model: Entity<AppModel>,
+    mode: Kind,
+    offscreen: bool,
+    focus: gpui_kit::FocusHandle,
+    drag_start: Option<Point<Pixels>>,
+    save_position: Option<Task<()>>,
+}
+
+impl MiniView {
+    fn new(
+        model: Entity<AppModel>,
+        mode: Kind,
+        offscreen: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        cx.observe_global::<Palette>(|_, cx| cx.notify()).detach();
+        if !offscreen {
+            cx.observe_window_bounds(window, Self::position_changed)
+                .detach();
+            cx.on_app_quit(|this, cx| {
+                if this.save_position.take().is_some() {
+                    this.model.read(cx).save_mini_prefs();
+                }
+                std::future::ready(())
+            })
+            .detach();
+        }
+        Self {
+            model,
+            mode,
+            offscreen,
+            focus: cx.focus_handle(),
+            drag_start: None,
+            save_position: None,
+        }
+    }
+
+    fn position_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(position) = sys::window_position(window) else {
+            return;
+        };
+        if self.model.read(cx).prefs.mini.position == Some(position) {
+            return;
+        }
+        self.model
+            .update(cx, |m, _| m.prefs.mini.position = Some(position));
+        self.save_position = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(300))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.model.read(cx).save_mini_prefs();
+                this.save_position.take();
+            });
+        }));
+    }
+}
+
+impl Render for MiniView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::colors(cx);
+        let m = self.model.read(cx);
+        let snap = m.snap.clone();
+        let torrents = snap
+            .as_deref()
+            .map_or(&[][..], |snap| snap.torrents.as_slice());
+        let (down, up) = torrents
+            .iter()
+            .filter(|t| t.kind == self.mode)
+            .fold((0u64, 0u64), |(down, up), t| {
+                (down.saturating_add(t.down_bps), up.saturating_add(t.up_bps))
+            });
+        let active = m.busy_count(self.mode);
+        let eta = eta_line(torrents, self.mode);
+        let rows = busiest(torrents, self.mode);
+        let tab = match self.mode {
+            Kind::Intake => L("INTAKE", "ПРИЁМНАЯ"),
+            Kind::Air => L("AIR", "ЭФИР"),
+        };
+        let empty = match self.mode {
+            Kind::Intake => L("Nothing is downloading", "Ничего не качается"),
+            Kind::Air => L("Nothing is seeding", "Ничего не раздаётся"),
+        };
+        let active = format!("{active} {}", L("active", "активно"));
+        let header = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .text_size(px(11.))
+            .text_color(p.text_2)
+            .child(logo(&p))
+            .child(div().flex_1().child("BoltTorrent"))
+            .child(
+                div()
+                    .id("mini-tab")
+                    .cursor_pointer()
+                    .font_family(font_mono())
+                    .hover(|s| s.text_color(p.text))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.mode = this.mode.other();
+                        cx.notify();
+                    }))
+                    .child(tab),
+            )
+            .child(theme::svg_icon("map-pin", 12., p.text_2))
+            .child(
+                div()
+                    .id("mini-close")
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(p.text))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(|_, _, cx| cx.defer(close))
+                    .child(theme::svg_icon_inherit("x", 14.)),
+            );
+        let speeds = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(readout(
+                DotIcon::Down,
+                L("DOWN", "ПРИЁМ"),
+                down,
+                &p,
+                window,
+                cx,
+            ))
+            .child(readout(DotIcon::Up, L("UP", "ОТДАЧА"), up, &p, window, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_right()
+                    .text_size(px(11.))
+                    .text_color(p.text_2)
+                    .child(div().truncate().child(eta))
+                    .child(div().truncate().child(active)),
+            );
+        let list = if rows.is_empty() {
+            div().text_size(px(11.5)).text_color(p.text_3).child(empty)
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(9.))
+                .children(rows.into_iter().map(|t| torrent_row(t, &p, window, cx)))
+        };
+
+        div()
+            .id("mini-window")
+            .track_focus(&self.focus)
+            .size_full()
+            .rounded(px(16.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.bg)
+            .text_color(p.text)
+            .font_family(theme::font_text())
+            .px(px(14.))
+            .py(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(9.))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                    this.drag_start = if event.click_count == 2 {
+                        cx.defer(show_main);
+                        None
+                    } else {
+                        Some(event.position)
+                    };
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.drag_start = None),
+            )
+            .on_mouse_move(
+                cx.listener(|this, event: &gpui_kit::MouseMoveEvent, window, _| {
+                    if event.pressed_button == Some(MouseButton::Left)
+                        && let Some(start) = this.drag_start
+                        && ((event.position.x - start.x).abs() >= px(4.)
+                            || (event.position.y - start.y).abs() >= px(4.))
+                    {
+                        this.drag_start = None;
+                        sys::start_mini_move(window);
+                    }
+                }),
+            )
+            .child(header)
+            .child(speeds)
+            .child(list)
+    }
+}
+
+fn readout(
+    icon: DotIcon,
+    label: &'static str,
+    bps: u64,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let (number, unit) = speed_parts(bps);
+    let id = if matches!(icon, DotIcon::Down) {
+        "mini-down"
+    } else {
+        "mini-up"
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .flex_shrink_0()
+        .font_family(font_mono())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .text_size(px(9.5))
+                .text_color(p.text_3)
+                .child(dots::dot_icon(icon, 2., p.text_3))
+                .child(label),
+        )
+        .child(
+            div()
+                .flex()
+                .items_end()
+                .gap(px(3.))
+                .child(dots::dot_text(
+                    id,
+                    &number,
+                    DotStyle::new(5., p.text),
+                    window,
+                    cx,
+                ))
+                .child(div().text_size(px(9.5)).text_color(p.text_2).child(unit)),
+        )
+}
+
+fn torrent_row(t: &Torrent, p: &Palette, window: &mut Window, cx: &mut App) -> Div {
+    let miss = p.text.opacity(0.16);
+    let (strip, value) = match t.kind {
+        Kind::Intake => {
+            let fraction = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
+            (
+                dots::piece_strip(
+                    SharedString::from(t.info_hash.clone()),
+                    dots::cells_from_left(fraction as f32, 30),
+                    StripStyle {
+                        cols: 30,
+                        rows: 1,
+                        pitch: 4.2,
+                        on: p.k,
+                        miss,
+                        flash: None,
+                    },
+                    window,
+                    cx,
+                ),
+                percent(fraction),
+            )
+        }
+        Kind::Air => {
+            let copies = present::copies(t);
+            (
+                dots::copies(copies as f32, 3, 10, 1, 4.2, p.k, miss),
+                ratio(copies),
+            )
+        }
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(11.5))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(t.name.clone())),
+        )
+        .child(div().w(px(134.4)).flex_shrink_0().child(strip))
+        .child(
+            div()
+                .min_w(px(30.))
+                .flex_shrink_0()
+                .font_family(font_mono())
+                .text_right()
+                .text_color(p.text_2)
+                .child(value),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{
+        Backend,
+        demo::{DemoBackend, DemoOptions},
+    };
+
+    fn torrent(name: &str, kind: Kind, state: StateName) -> Torrent {
+        let demo = DemoBackend::without_clock(DemoOptions::default());
+        let mut t = futures::executor::block_on(demo.snapshot())
+            .unwrap()
+            .torrents[0]
+            .clone();
+        t.name = name.into();
+        t.kind = kind;
+        t.state = state;
+        t.finished = false;
+        t.selected_bytes = 100;
+        t.progress_bytes = 40;
+        t.down_bps = 0;
+        t.up_bps = 0;
+        t.queue_pos = None;
+        t
+    }
+
+    #[test]
+    fn intake_prefers_faster_downloads_then_queue_order() {
+        let mut fast = torrent("fast", Kind::Intake, StateName::Downloading);
+        fast.down_bps = 100;
+        let mut slow = fast.clone();
+        slow.name = "slow".into();
+        slow.down_bps = 2;
+        let mut queued = torrent("later", Kind::Intake, StateName::Queued);
+        queued.queue_pos = Some(2);
+        let mut first = queued.clone();
+        first.name = "first".into();
+        first.queue_pos = Some(1);
+        let paused = torrent("paused", Kind::Intake, StateName::Paused);
+        let air = torrent("air", Kind::Air, StateName::Seeding);
+        let torrents = [queued, slow, paused, first, air, fast];
+        let names: Vec<_> = busiest(&torrents, Kind::Intake)
+            .into_iter()
+            .map(|t| t.name.as_str())
+            .collect();
+        assert_eq!(names, ["fast", "slow", "first"]);
+    }
+
+    #[test]
+    fn air_uses_only_seeding_air_sorted_by_upload() {
+        let mut fast = torrent("fast", Kind::Air, StateName::Seeding);
+        fast.up_bps = 7;
+        let idle = torrent("idle", Kind::Air, StateName::Seeding);
+        let mut paused = torrent("paused", Kind::Air, StateName::Paused);
+        paused.up_bps = 200;
+        let mut intake = torrent("intake", Kind::Intake, StateName::Seeding);
+        intake.up_bps = 200;
+        let torrents = [idle, paused, intake, fast];
+        let names: Vec<_> = busiest(&torrents, Kind::Air)
+            .into_iter()
+            .map(|t| t.name.as_str())
+            .collect();
+        assert_eq!(names, ["fast", "idle"]);
+    }
+
+    #[test]
+    fn eta_uses_the_whole_intake_queue_and_needs_download_speed() {
+        let _lang = crate::i18n::TEST_LOCK.lock();
+        let mut downloading = torrent("running", Kind::Intake, StateName::Downloading);
+        downloading.down_bps = 7;
+        let mut queued = torrent("queued", Kind::Intake, StateName::Queued);
+        queued.down_bps = 1_000;
+        let paused = torrent("paused", Kind::Intake, StateName::Paused);
+        let mut finished = downloading.clone();
+        finished.finished = true;
+        let torrents = [downloading, queued, paused, finished];
+        assert_eq!(queue_eta(&torrents), Some(18));
+        assert_eq!(eta_line(&torrents, Kind::Intake), L("~18 s", "~18 с"));
+        assert_eq!(eta_line(&torrents, Kind::Air), "—");
+        assert_eq!(eta_line(&torrents[1..], Kind::Intake), "—");
+        assert_eq!(eta_line(&[], Kind::Intake), "—");
+    }
+}

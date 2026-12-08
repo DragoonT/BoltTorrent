@@ -46,6 +46,7 @@ enum PaletteAction {
     CycleTheme,
     ToggleLang,
     ToggleHero,
+    ToggleMini,
     ToggleView,
     OpenSearch,
     OpenRss,
@@ -180,6 +181,7 @@ impl PaletteView {
                 m.set_lang(next, cx);
             }
             PaletteAction::ToggleHero => m.toggle_hero_compact(cx),
+            PaletteAction::ToggleMini => cx.defer(super::mini::toggle),
             PaletteAction::ToggleView => {
                 let next = match m.view {
                     ViewMode::Rows => ViewMode::Table,
@@ -290,6 +292,13 @@ impl PaletteView {
                 "theme dark light system тема тёмная светлая",
                 Some("Ctrl+Shift+T"),
                 PaletteAction::CycleTheme,
+            ),
+            (
+                "monitor",
+                L("Mini window", "Мини-окно"),
+                "mini window мини-окно",
+                Some("Ctrl+Shift+M"),
+                PaletteAction::ToggleMini,
             ),
             (
                 "languages",

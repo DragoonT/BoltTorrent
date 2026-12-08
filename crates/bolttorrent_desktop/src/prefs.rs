@@ -1,8 +1,8 @@
-//! The window's own choices that outlive it: language and theme, in
+//! The window's own choices that outlive it, in
 //! `%APPDATA%\bolttorrent\window.json`.
 //!
 //! The file is shared: the app's settings (crates/bolttorrent_services/src/state.rs: theme, download
-//! folder, watch folders, local API, …) live in it too. Only the "lang" and "theme" keys are
+//! folder, watch folders, local API, …) live in it too. Only the window's keys are
 //! written here; every other key is kept as it is. The engine's own files next to it
 //! (config.toml, seeds.json) are never touched.
 
@@ -16,6 +16,23 @@ use crate::{api::ThemePref, i18n::Lang};
 pub struct Prefs {
     pub lang: Lang,
     pub theme: ThemePref,
+    pub mini: MiniPrefs,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct MiniPrefs {
+    pub open: bool,
+    /// Physical screen coordinates, including negative origins on secondary monitors.
+    pub position: Option<[i32; 2]>,
+}
+
+impl MiniPrefs {
+    pub fn save_to(self, path: &std::path::Path) -> anyhow::Result<()> {
+        bolttorrent_services::update_window_json(path, |m| {
+            m.insert("mini_open".into(), self.open.into());
+            m.insert("mini_position".into(), serde_json::json!(self.position));
+        })
+    }
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -37,6 +54,15 @@ impl Prefs {
         Prefs {
             lang: key("lang").and_then(Lang::parse).unwrap_or_default(),
             theme: key("theme").and_then(ThemePref::parse).unwrap_or_default(),
+            mini: MiniPrefs {
+                open: m
+                    .get("mini_open")
+                    .and_then(Value::as_bool)
+                    .unwrap_or_default(),
+                position: m
+                    .get("mini_position")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok()),
+            },
         }
     }
 
@@ -91,6 +117,7 @@ mod tests {
         let p = Prefs {
             lang: Lang::Ru,
             theme: ThemePref::Light,
+            ..Prefs::default()
         };
         assert_eq!(Prefs::from_json(&p.merged_into(None)), p);
         assert_eq!(Prefs::from_json("not json"), Prefs::default());
@@ -98,7 +125,8 @@ mod tests {
             Prefs::from_json(r#"{"lang":"de","theme":"dark"}"#),
             Prefs {
                 lang: Lang::En,
-                theme: ThemePref::Dark
+                theme: ThemePref::Dark,
+                ..Prefs::default()
             }
         );
     }
@@ -109,11 +137,27 @@ mod tests {
         let p = Prefs {
             lang: Lang::Ru,
             theme: ThemePref::Dark,
+            ..Prefs::default()
         };
         let v: Value = serde_json::from_str(&p.merged_into(Some(app))).unwrap();
         assert_eq!(v["download_dir"], "D:\\Downloads");
         assert_eq!(v["tray"], true);
         assert_eq!(v["theme"], "dark");
         assert_eq!(v["lang"], "ru");
+    }
+
+    #[test]
+    fn reads_mini_state_and_ignores_invalid_coordinates() {
+        assert_eq!(
+            Prefs::from_json(r#"{"mini_open":true,"mini_position":[-420,72]}"#).mini,
+            MiniPrefs {
+                open: true,
+                position: Some([-420, 72])
+            },
+        );
+        assert_eq!(
+            Prefs::from_json(r#"{"mini_open":"true","mini_position":[42]}"#).mini,
+            MiniPrefs::default(),
+        );
     }
 }

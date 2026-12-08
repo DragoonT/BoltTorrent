@@ -33,6 +33,7 @@ pub mod dots;
 pub mod heatmap;
 pub mod hero;
 pub mod list;
+pub mod mini;
 pub mod palette;
 pub mod rss;
 pub mod search;

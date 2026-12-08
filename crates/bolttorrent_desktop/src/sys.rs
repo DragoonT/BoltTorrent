@@ -5,18 +5,12 @@
 
 #[cfg(windows)]
 mod imp {
-    use std::{
-        path::Path,
-        sync::{
-            OnceLock,
-            atomic::{AtomicBool, Ordering},
-        },
-        time::Duration,
-    };
+    use std::path::Path;
 
     use anyhow::{Context as _, bail};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::{
-        Foundation::{HWND, LPARAM, RECT},
+        Foundation::{HWND, LPARAM, POINT, RECT},
         Graphics::{
             Dwm::{
                 DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
@@ -24,7 +18,8 @@ mod imp {
             },
             Gdi::{
                 BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
-                DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
+                DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW,
+                MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, ReleaseDC, SelectObject,
             },
         },
         Storage::Xps::PrintWindow,
@@ -33,13 +28,15 @@ mod imp {
             Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW},
         },
         UI::{
-            HiDpi::GetDpiForWindow,
+            HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
+            Input::KeyboardAndMouse::ReleaseCapture,
             WindowsAndMessaging::{
-                EnumWindows, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-                GetWindowThreadProcessId, HWND_BOTTOM, LWA_ALPHA, MB_ICONERROR, MB_OK, MessageBoxW,
-                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetLayeredWindowAttributes, SetWindowLongPtrW,
-                SetWindowPos, ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-                WS_EX_TRANSPARENT,
+                EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowRect,
+                GetWindowTextW, GetWindowThreadProcessId, HTCAPTION, HWND_BOTTOM, HWND_TOPMOST,
+                LWA_ALPHA, MB_ICONERROR, MB_OK, MessageBoxW, PostMessageW, SC_MOVE,
+                SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
+                SetWindowLongPtrW, SetWindowPos, WM_SYSCOMMAND, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     };
@@ -53,8 +50,7 @@ mod imp {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    /// The main window of this process: GPUI gives no handle, so it is found by process and
-    /// title (set at creation).
+    /// The main window of this process for the tray's visibility commands.
     unsafe fn is_own_window(hwnd: HWND) -> bool {
         unsafe {
             let mut pid = 0u32;
@@ -64,7 +60,7 @@ mod imp {
             }
             let mut title = [0u16; 128];
             let n = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
-            String::from_utf16_lossy(&title[..n.max(0) as usize]).contains("BoltTorrent")
+            String::from_utf16_lossy(&title[..n.max(0) as usize]) == "BoltTorrent"
         }
     }
 
@@ -86,36 +82,38 @@ mod imp {
         (!found.is_null()).then_some(found)
     }
 
-    /// Runs `f` on our window from a background thread, polling until it exists.
-    fn when_window_exists(tries: u32, every: Duration, f: impl Fn(HWND) + Send + 'static) {
-        std::thread::spawn(move || {
-            for _ in 0..tries {
-                if let Some(hwnd) = own_window() {
-                    f(hwnd);
-                    return;
-                }
-                std::thread::sleep(every);
-            }
-        });
+    // Keep an integer copy so PrintWindow can run off the UI thread.
+    #[derive(Clone, Copy)]
+    pub struct WindowTarget(usize);
+
+    pub fn window_target(window: &gpui_kit::Window) -> Option<WindowTarget> {
+        let handle = HasWindowHandle::window_handle(window).ok()?;
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+            return None;
+        };
+        Some(WindowTarget(handle.hwnd.get() as usize))
     }
 
-    static OFFSCREEN_SIZE: OnceLock<(f32, f32)> = OnceLock::new();
-    static OFFSCREEN_DONE: AtomicBool = AtomicBool::new(false);
+    impl WindowTarget {
+        fn hwnd(self) -> HWND {
+            self.0 as HWND
+        }
+    }
 
-    /// For `--offscreen`: the window is created hidden by GPUI; this makes it invisible and
-    /// untouchable *before* it is shown (fully transparent, click-through, no taskbar button,
-    /// never activated, parked off every screen), sizes it (`size` is logical px: a hidden
-    /// window gets Windows' default size instead of the one asked for), then shows it without
-    /// activating it so that it renders and can be photographed.
-    pub fn show_own_window_invisibly(size: (f32, f32)) {
-        let _ = OFFSCREEN_SIZE.set(size);
-        when_window_exists(7500, Duration::from_millis(2), |hwnd| unsafe {
+    pub fn frame_mini(target: WindowTarget) {
+        // GPUI PopUp supplies TOOLWINDOW and TOPMOST. WS_POPUP removes the overlapped frame.
+        unsafe { SetWindowLongPtrW(target.hwnd(), GWL_STYLE, WS_POPUP as isize) };
+    }
+
+    /// Make the hidden window transparent and untouchable before showing it outside the desktop.
+    pub fn park_window(target: WindowTarget, (w, h): (f32, f32)) {
+        let hwnd = target.hwnd();
+        unsafe {
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let wanted =
                 (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) as isize;
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | wanted);
             SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
-            let (w, h) = *OFFSCREEN_SIZE.get().unwrap_or(&(1200., 820.));
             let dpi = GetDpiForWindow(hwnd).max(96) as f32;
             SetWindowPos(
                 hwnd,
@@ -124,38 +122,96 @@ mod imp {
                 PARK,
                 (w * dpi / 96.).round() as i32,
                 (h * dpi / 96.).round() as i32,
-                SWP_NOACTIVATE,
+                SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
             );
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            OFFSCREEN_DONE.store(true, Ordering::SeqCst);
-        });
+        }
     }
 
-    /// Whether `--offscreen` has hidden the window yet.
-    pub fn offscreen_ready() -> bool {
-        OFFSCREEN_DONE.load(Ordering::SeqCst)
+    pub fn show_mini(target: WindowTarget, (w, h): (f32, f32), position: Option<[i32; 2]>) {
+        let hwnd = target.hwnd();
+        unsafe {
+            let [x, y] = position.unwrap_or([0, 0]);
+            let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTOPRIMARY);
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetMonitorInfoW(monitor, &mut info) == 0 {
+                tracing::warn!("Could not find a monitor for the mini window");
+                return;
+            }
+            let mut dpi = GetDpiForWindow(hwnd).max(96);
+            let mut dpi_y = dpi;
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y);
+            let w = (w * dpi as f32 / 96.).round() as i32;
+            let h = (h * dpi as f32 / 96.).round() as i32;
+            let work = info.rcWork;
+            let bounds = info.rcMonitor;
+            let (x, y) = if position.is_some()
+                && x >= bounds.left
+                && x < bounds.right
+                && y >= bounds.top
+                && y < bounds.bottom
+            {
+                (
+                    x.clamp(work.left, (work.right - w).max(work.left)),
+                    y.clamp(work.top, (work.bottom - h).max(work.top)),
+                )
+            } else {
+                (
+                    work.left + (work.right - work.left - w).max(0) / 2,
+                    work.top + (work.bottom - work.top - h).max(0) / 2,
+                )
+            };
+            round_window_corners(target);
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                x,
+                y,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+            );
+        }
     }
 
-    /// Asks Windows 11 for the 8 px rounded corners of top-level windows once the window
-    /// exists (a window with a client-drawn title bar does not always get them).
-    pub fn round_own_window_corners() {
-        when_window_exists(500, Duration::from_millis(20), |hwnd| unsafe {
+    pub fn window_position(window: &gpui_kit::Window) -> Option<[i32; 2]> {
+        let mut rect = RECT::default();
+        let target = window_target(window)?;
+        (unsafe { GetWindowRect(target.hwnd(), &mut rect) } != 0).then_some([rect.left, rect.top])
+    }
+
+    pub fn start_mini_move(window: &gpui_kit::Window) {
+        if let Some(target) = window_target(window) {
+            unsafe {
+                ReleaseCapture();
+                PostMessageW(
+                    target.hwnd(),
+                    WM_SYSCOMMAND,
+                    (SC_MOVE | HTCAPTION) as usize,
+                    0,
+                );
+            }
+        }
+    }
+
+    pub fn round_window_corners(target: WindowTarget) {
+        unsafe {
             let pref: i32 = DWMWCP_ROUND;
             DwmSetWindowAttribute(
-                hwnd,
+                target.hwnd(),
                 DWMWA_WINDOW_CORNER_PREFERENCE as u32,
                 (&pref as *const i32).cast(),
                 std::mem::size_of::<i32>() as u32,
             );
-        });
+        }
     }
 
     /// Photographs our window into a PNG with PrintWindow, which works for hidden, parked and
     /// GPU-drawn windows without touching the screen. Returns the picture's size in pixels.
-    pub fn capture_own_window(out: &Path) -> anyhow::Result<(u32, u32)> {
-        let Some(hwnd) = own_window() else {
-            bail!("the window was not found");
-        };
+    pub fn capture_window(target: Option<WindowTarget>, out: &Path) -> anyhow::Result<(u32, u32)> {
+        let hwnd = target.context("the window was not found")?.hwnd();
         let mut r: RECT = unsafe { std::mem::zeroed() };
         unsafe { GetWindowRect(hwnd, &mut r) };
         let (w, h) = (r.right - r.left, r.bottom - r.top);
@@ -315,12 +371,22 @@ mod imp {
         eprintln!("{text}");
     }
     pub fn attach_console() {}
-    pub fn show_own_window_invisibly(_size: (f32, f32)) {}
-    pub fn offscreen_ready() -> bool {
-        true
+    #[derive(Clone, Copy)]
+    pub struct WindowTarget;
+    pub fn window_target(_window: &gpui_kit::Window) -> Option<WindowTarget> {
+        None
     }
-    pub fn round_own_window_corners() {}
-    pub fn capture_own_window(_out: &Path) -> anyhow::Result<(u32, u32)> {
+    pub fn frame_mini(_: WindowTarget) {}
+    pub fn park_window(_: WindowTarget, _: (f32, f32)) {}
+    pub fn show_mini(_: WindowTarget, _: (f32, f32), _: Option<[i32; 2]>) {}
+    pub fn window_position(_: &gpui_kit::Window) -> Option<[i32; 2]> {
+        None
+    }
+    pub fn start_mini_move(window: &gpui_kit::Window) {
+        window.start_window_move();
+    }
+    pub fn round_window_corners(_: WindowTarget) {}
+    pub fn capture_window(_: Option<WindowTarget>, _out: &Path) -> anyhow::Result<(u32, u32)> {
         anyhow::bail!("screenshots need Windows")
     }
     pub fn windows_build() -> u32 {

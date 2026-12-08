@@ -72,6 +72,9 @@ $views = [ordered]@{
     "rss-test"       = "mode=intake&open=rss&rss=test"
     "search-noidx"   = "mode=intake&open=search&indexers=none"
     "palette"        = "open=palette"
+    "mini"           = "mode=intake&open=mini"
+    "mini-air"       = "open=mini"
+    "mini-light"     = "mode=intake&open=mini&theme=light"
     # Tablo's inspector: a row selected, no drawer.
     "intake-inspect" = "mode=intake&pick=arch"
     "air-inspect"    = "pick=blender"
