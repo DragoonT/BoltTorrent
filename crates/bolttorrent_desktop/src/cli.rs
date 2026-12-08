@@ -8,6 +8,7 @@ use crate::{
     api::{Kind, ThemePref, demo::Scenario},
     i18n::Lang,
     model::{SettingsSection, StartOptions, ViewMode},
+    shell::Task,
 };
 
 #[derive(Debug, Default, PartialEq)]
@@ -19,6 +20,7 @@ pub struct Args {
     pub minimized: bool,
     pub config: Option<PathBuf>,
     pub items: Vec<OsString>,
+    pub task: Option<Task>,
     /// What to show at start (`--mode`, `--open`, `--pick`, …).
     pub start: StartOptions,
     /// This run only; Settings saves the choice.
@@ -42,6 +44,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --offscreen                keep the window off screen, without focus or taskbar button
   --minimized                start minimized, or in the tray when enabled
   --config <file>            use a custom config.toml (default: %APPDATA%\\bolttorrent\\config.toml)
+  --do <task>                add, magnet, create, search, rss, pause-all, resume-all
   --shot <file.png>          photograph the window into a PNG and exit (use with --offscreen)
   --shot-delay-ms <n>        wait this long before the picture (default 1500)
   --size <W>x<H>             window size in logical pixels (default 1200x820)
@@ -88,6 +91,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             "--minimized" => out.minimized = true,
             "--help" | "-h" | "/?" => out.help = true,
             "--config" => out.config = Some(PathBuf::from(value("a file path")?)),
+            "--do" => {
+                let task = value("a task")?;
+                out.task = Some(Task::parse(&task).ok_or_else(|| format!("Unknown task: {task}"))?);
+            }
             "--shot" => out.shot = Some(PathBuf::from(value("a .png path")?)),
             "--shot-delay-ms" => {
                 out.shot_delay_ms = value("milliseconds")?
@@ -272,6 +279,11 @@ mod tests {
 
     #[test]
     fn rejects_what_it_does_not_know() {
+        assert_eq!(
+            p(&["--do", "pause-all"]).unwrap().task,
+            Some(Task::PauseAll)
+        );
+        assert!(p(&["--do", "unknown"]).is_err());
         assert!(p(&["--nope"]).is_err());
         assert!(p(&["--tab", "9"]).is_err());
         assert!(p(&["--mode"]).is_err());

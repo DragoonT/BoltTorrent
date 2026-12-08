@@ -10,6 +10,7 @@ mod model;
 mod motion;
 mod prefs;
 mod present;
+mod shell;
 mod sys;
 mod theme;
 mod tray;
@@ -101,7 +102,10 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
         .unwrap_or_else(|| Config::default_dir().join("config.toml"));
     let cfg = Config::load_or_create(&config_path)?;
     let data_dir = cfg.data_dir();
-    let items = items_of(std::mem::take(&mut args.items), &std::env::current_dir()?);
+    let mut items = items_of(std::mem::take(&mut args.items), &std::env::current_dir()?);
+    if let Some(task) = args.task {
+        items.push(task.launch_item());
+    }
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
         .thread_name("bolttorrent-rt")
@@ -119,6 +123,9 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     );
 
     let logging = Logging::install(&bolttorrent_services::saved_log_level(&data_dir));
+    if !args.offscreen {
+        shell::set_app_id();
+    }
     tracing::info!(
         "BoltTorrent {}, data folder: {}",
         env!("CARGO_PKG_VERSION"),
@@ -131,26 +138,23 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     let services = Services::new(engine, handle.clone(), &config_path, logging, offscreen);
     let (win_tx, win_rx) = async_channel::unbounded::<WindowAction>();
     let backend = LiveBackend::new(services.clone(), handle.clone(), win_tx.clone());
+    let starts_minimized =
+        cfg!(windows) && !offscreen && (args.minimized || services.app_settings().start_minimized);
+    let mut options = run_options(args, Some(data_dir.join("window.json")));
+    bolttorrent_services::set_notification_localizer(i18n::L);
 
     let result = (|| {
         rt.block_on(services.start())?;
-        // The backend queues this event until AppModel has loaded its first snapshot.
-        services.open_items(items);
+        // Queued commands are consumed once the window opens.
+        route_launch(items, &services, &win_tx, false);
         #[cfg(windows)]
         let listener = server.listen(handle, {
             let services = services.clone();
             let win_tx = win_tx.clone();
             move |items| {
-                services.open_items(items);
-                if !offscreen {
-                    let _ = win_tx.try_send(WindowAction::Show);
-                }
+                route_launch(items, &services, &win_tx, !offscreen);
             }
         })?;
-        let starts_minimized = cfg!(windows)
-            && !offscreen
-            && (args.minimized || services.app_settings().start_minimized);
-        let mut options = run_options(args, Some(data_dir.join("window.json")));
         options.live = Some(app::LiveRun {
             services: services.clone(),
             rt: handle.clone(),
@@ -168,6 +172,27 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     })();
     rt.block_on(services.shutdown());
     result
+}
+
+fn route_launch(
+    items: Vec<String>,
+    services: &Services,
+    window: &async_channel::Sender<WindowAction>,
+    show: bool,
+) {
+    let mut files = Vec::new();
+    let empty_launch = items.is_empty();
+    for item in items {
+        if let Some(task) = shell::Task::from_launch_item(&item) {
+            let _ = window.try_send(WindowAction::Do(task));
+        } else {
+            files.push(item);
+        }
+    }
+    if show && (empty_launch || !files.is_empty()) {
+        let _ = window.try_send(WindowAction::Show);
+    }
+    services.open_items(files);
 }
 
 fn items_of(items: Vec<OsString>, cwd: &Path) -> Vec<String> {

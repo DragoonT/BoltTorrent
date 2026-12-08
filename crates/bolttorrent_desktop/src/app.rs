@@ -28,6 +28,7 @@ use crate::{
     model::{AppModel, Gate, StartOptions, ViewMode, source_of},
     motion,
     prefs::Prefs,
+    shell::{self, Task},
     sys,
     theme::{self, size as sz},
     tray::{self, WindowAction},
@@ -500,10 +501,11 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 ..TitleBar::window_options()
             };
             let (prefs, prefs_path, start) = (o.prefs, o.prefs_path, o.start.clone());
+            let model =
+                cx.new(|cx| AppModel::new_with_prefs(backend, prefs, prefs_path, start, cx));
+            let view_model = model.clone();
             let opened = cx.open_window(options, move |window, cx| {
-                let model =
-                    cx.new(|cx| AppModel::new_with_prefs(backend, prefs, prefs_path, start, cx));
-                let view = cx.new(|cx| AppView::new(model, mica, window, cx));
+                let view = cx.new(|cx| AppView::new(view_model, mica, window, cx));
                 let focus = view.read(cx).focus_handle();
                 window.focus(&focus, cx);
                 cx.new(|cx| {
@@ -535,6 +537,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 if !offscreen {
                     let services = live.services.clone();
                     let _ = opened.update(cx, |_, window, cx| {
+                        shell::install(window, cx, &model, live.win_tx.clone());
                         window.on_window_should_close(cx, move |_, cx| {
                             if services.app_settings().tray && cx.global::<tray::Tray>().active() {
                                 cx.spawn(async |_: &mut AsyncApp| tray::hide_window())
@@ -551,12 +554,34 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                         tray::minimize_window();
                     }
                     while let Ok(action) = live.win_rx.recv().await {
+                        let show = match &action {
+                            WindowAction::Show => true,
+                            WindowAction::Do(task) => task.opens_window(),
+                            _ => false,
+                        };
+                        if show && !offscreen {
+                            tray::show_window();
+                            let _ = opened.update(cx, |_, window, _| window.activate_window());
+                        }
                         match action {
-                            WindowAction::Show if !offscreen => {
-                                tray::show_window();
-                                let _ = opened.update(cx, |_, window, _| window.activate_window());
-                            }
                             WindowAction::Show => {}
+                            WindowAction::Do(task) => match task {
+                                Task::PauseAll | Task::ResumeAll => {
+                                    let services = live.services.clone();
+                                    live.rt.spawn(async move {
+                                        if task == Task::PauseAll {
+                                            services.pause_all().await;
+                                        } else {
+                                            services.resume_all().await;
+                                        }
+                                    });
+                                }
+                                _ => {
+                                    model.update(cx, |m, cx| apply_shell_task(task, m, cx));
+                                }
+                            },
+                            #[cfg(windows)]
+                            WindowAction::TaskbarCreated => cx.update(shell::taskbar_created),
                             WindowAction::SettingsChanged => {
                                 cx.update(|cx| live.sync_tray(offscreen, cx));
                             }
@@ -596,4 +621,31 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             }
         });
     EXIT_CODE.load(Ordering::SeqCst)
+}
+
+fn apply_shell_task(task: Task, m: &mut AppModel, cx: &mut Context<AppModel>) {
+    match task {
+        Task::Add | Task::Magnet => {
+            if task == Task::Magnet
+                && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
+                && let Some(source @ Source::Magnet(_)) = source_of(&text)
+            {
+                m.receive(vec![source], cx);
+            } else if m.gate.is_none() {
+                m.open_gate(
+                    Some(Gate {
+                        kind: m.mode,
+                        source: None,
+                    }),
+                    cx,
+                );
+            }
+        }
+        Task::Create => m.open_create(true, cx),
+        Task::Search => m.open_search(true, cx),
+        Task::Rss => m.open_rss(true, cx),
+        #[cfg(windows)]
+        Task::Quiet => m.toggle_quiet(cx),
+        Task::PauseAll | Task::ResumeAll => {}
+    }
 }

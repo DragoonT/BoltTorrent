@@ -44,6 +44,71 @@ fn paused(source: Source, folder: PathBuf) -> AddRequest {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn disk_guard_never_resumes_a_manual_pause() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let torrent = make_single(tmp.path(), 3, &tracker).await;
+    let engine = start(&test_config(tmp.path())).await;
+    let folder = tmp.path().join("intake");
+    let hash = engine
+        .add_request(paused(
+            Source::File(torrent.torrent_file.clone()),
+            folder.clone(),
+        ))
+        .await
+        .unwrap();
+    let folder = row(&engine, &hash).folder;
+    assert!(
+        !engine
+            .set_disk_guard_paused(&hash, &folder, true)
+            .await
+            .unwrap()
+    );
+    engine.set_paused(&hash, false).await.unwrap();
+    wait_until("download is running", 15, || {
+        row(&engine, &hash).state == SeedState::Downloading
+    })
+    .await;
+
+    assert!(
+        engine
+            .set_disk_guard_paused(&hash, &folder, true)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        row(&engine, &hash).pause_reason,
+        Some(PauseReason::DiskGuard)
+    );
+    assert!(
+        engine
+            .set_disk_guard_paused(&hash, &folder, false)
+            .await
+            .unwrap()
+    );
+    wait_until("download resumed", 15, || {
+        row(&engine, &hash).state == SeedState::Downloading
+    })
+    .await;
+    assert!(
+        engine
+            .set_disk_guard_paused(&hash, &folder, true)
+            .await
+            .unwrap()
+    );
+
+    engine.set_paused(&hash, true).await.unwrap();
+    assert!(
+        !engine
+            .set_disk_guard_paused(&hash, &folder, false)
+            .await
+            .unwrap()
+    );
+    assert_eq!(row(&engine, &hash).pause_reason, Some(PauseReason::Manual));
+    engine.shutdown().await;
+}
+
 fn air_listen(engine: &Engine) -> std::net::SocketAddr {
     match engine.snapshot().link.clone() {
         Link::Up {

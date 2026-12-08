@@ -48,6 +48,13 @@ impl LiveBackend {
                     },
                     Ok(ServiceEvent::AfterDoneCancelled) => BackendEvent::AfterDoneCancelled,
                     Ok(ServiceEvent::OpenItems(items)) => BackendEvent::Opened(items),
+                    Ok(ServiceEvent::DiskGuardPaused { volume }) => {
+                        BackendEvent::DiskGuardPaused(volume)
+                    }
+                    Ok(ServiceEvent::ShowRequested) => {
+                        let _ = window.try_send(WindowAction::Show);
+                        continue;
+                    }
                     Ok(ServiceEvent::AppSettingsChanged) => {
                         let _ = window.try_send(WindowAction::SettingsChanged);
                         continue;
@@ -786,6 +793,7 @@ impl From<core::PauseReason> for PauseReason {
             core::PauseReason::Manual => Self::Manual,
             core::PauseReason::Queue => Self::Queue,
             core::PauseReason::Ratio => Self::Ratio,
+            core::PauseReason::DiskGuard => Self::DiskGuard,
         }
     }
 }
@@ -1116,6 +1124,9 @@ impl From<service::AppSettings> for AppSettings {
             start_minimized: v.start_minimized,
             start_with_windows: v.start_with_windows,
             notify_done: v.notify_done,
+            keep_awake: v.keep_awake,
+            disk_guard: v.disk_guard,
+            disk_guard_min_gb: v.disk_guard_min_gb,
             run_on_done: v.run_on_done,
             watch_dirs: v.watch_dirs,
             rss_refresh_mins: v.rss_refresh_mins,
@@ -1143,6 +1154,9 @@ impl From<AppSettings> for service::AppSettings {
             start_minimized: v.start_minimized,
             start_with_windows: v.start_with_windows,
             notify_done: v.notify_done,
+            keep_awake: v.keep_awake,
+            disk_guard: v.disk_guard,
+            disk_guard_min_gb: v.disk_guard_min_gb,
             run_on_done: v.run_on_done,
             watch_dirs: v.watch_dirs,
             rss_refresh_mins: v.rss_refresh_mins,

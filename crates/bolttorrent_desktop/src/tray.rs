@@ -2,6 +2,9 @@
 
 pub enum WindowAction {
     Show,
+    Do(crate::shell::Task),
+    #[cfg(windows)]
+    TaskbarCreated,
     SettingsChanged,
     Quit,
 }

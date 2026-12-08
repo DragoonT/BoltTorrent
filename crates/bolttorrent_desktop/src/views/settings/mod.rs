@@ -57,6 +57,7 @@ enum Key {
     Proxy,
     RunOnDone,
     ApiPort,
+    DiskGuardMinGb,
     CatName,
 }
 
@@ -464,6 +465,9 @@ impl SettingsView {
             }
             Key::SchUp => self.edit_app(cx, |a| a.schedule.up_kib = v),
             Key::SchDown => self.edit_app(cx, |a| a.schedule.down_kib = v),
+            Key::DiskGuardMinGb => self.edit_app(cx, |a| {
+                a.disk_guard_min_gb = v.unwrap_or(bolttorrent_services::DEFAULT_DISK_GUARD_MIN_GB);
+            }),
             Key::PeersGlobal => self.save_engine(
                 L(
                     "Couldn't change the peer limit",
@@ -1297,6 +1301,7 @@ fn number_value(key: Key, s: &EngineSettings, app: &AppSettings) -> Option<u32> 
         Key::Down => s.download_limit_kib,
         Key::SchUp => app.schedule.up_kib,
         Key::SchDown => app.schedule.down_kib,
+        Key::DiskGuardMinGb => Some(app.disk_guard_min_gb),
         Key::PeersGlobal => s.peer_limit_global,
         Key::PeersDefault => s.peer_limit_default,
         Key::Seeds => s.max_active_seeds,
@@ -1318,6 +1323,15 @@ fn number_spec(key: Key) -> (u32, u32, String) {
         ),
     };
     match key {
+        Key::DiskGuardMinGb => (
+            1,
+            u32::MAX,
+            L(
+                "Enter a positive whole number of GB.",
+                "Введите целое число ГБ больше нуля.",
+            )
+            .to_owned(),
+        ),
         Key::PeersGlobal | Key::PeersDefault => (1, 100_000, whole(100_000)),
         Key::Seeds => (1, 10_000, whole(10_000)),
         Key::SeedTime => (

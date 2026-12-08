@@ -498,6 +498,20 @@ impl Engine {
         self.on_rt(async move { sh.set_paused(&hash, paused).await })
     }
 
+    /// Applies a disk guard decision only while the torrent still matches the checked folder
+    /// and pause ownership. The operation lock serializes it against user actions.
+    pub fn set_disk_guard_paused(
+        &self,
+        hash: &str,
+        folder: &Path,
+        paused: bool,
+    ) -> impl Future<Output = anyhow::Result<bool>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let hash = hash.to_owned();
+        let folder = folder.to_owned();
+        self.on_rt(async move { sh.set_disk_guard_paused(&hash, &folder, paused).await })
+    }
+
     pub fn recheck(
         &self,
         hash: &str,
@@ -2911,6 +2925,43 @@ impl Shared {
         self.finish_action(kind, session.as_ref()).await
     }
 
+    async fn set_disk_guard_paused(
+        &self,
+        hash: &str,
+        folder: &Path,
+        paused: bool,
+    ) -> anyhow::Result<bool> {
+        let _guard = self.op_lock.lock().await;
+        let session = self.session(Kind::Intake);
+        if let Some(session) = &session {
+            self.collect(Kind::Intake, session);
+        }
+        let guard = Some(PauseReason::DiskGuard);
+        {
+            let mut store = self.store.lock();
+            let Some(seed) = store.find_mut(hash) else {
+                return Ok(false);
+            };
+            if seed.kind != Kind::Intake
+                || seed.folder != folder
+                || seed.pause_reason != if paused { None } else { guard }
+                || paused
+                    && (seed.finished_unix.is_some()
+                        || !torrent_handle(session.as_ref(), hash).is_some_and(|handle| {
+                            matches!(handle.stats().state, TorrentStatsState::Live)
+                        }))
+            {
+                return Ok(false);
+            }
+            seed.set_pause_reason(if paused { guard } else { None });
+        }
+        // The data folder may be on the full drive too, so pausing cannot depend on saving it.
+        if let Err(e) = self.finish_action(Kind::Intake, session.as_ref()).await {
+            tracing::warn!("Could not save disk guard state for {hash}: {e:#}");
+        }
+        Ok(true)
+    }
+
     async fn recheck(&self, hash: &str) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
         self.ensure_not_moving(hash)?;
@@ -3902,7 +3953,10 @@ impl Shared {
                     errors.contains_key(&seed.info_hash) || obs.is_some_and(|o| o.errored);
                 let before = seed.pause_reason;
                 if seed.kind == Kind::Intake
-                    && !matches!(before, Some(PauseReason::Manual | PauseReason::Ratio))
+                    && !matches!(
+                        before,
+                        Some(PauseReason::Manual | PauseReason::Ratio | PauseReason::DiskGuard)
+                    )
                 {
                     // Until this session has looked at the pieces (new session, recheck), the
                     // stored state stands: a finished download must not take a queue slot or
@@ -4022,7 +4076,7 @@ impl Shared {
         for seed in &seeds {
             let session = sessions.get(seed.kind);
             let pause_state = match seed.pause_reason {
-                Some(PauseReason::Manual) => Some(SeedState::Paused),
+                Some(PauseReason::Manual | PauseReason::DiskGuard) => Some(SeedState::Paused),
                 Some(PauseReason::Queue) => Some(SeedState::Queued),
                 Some(PauseReason::Ratio) => Some(SeedState::Done),
                 None => None,

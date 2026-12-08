@@ -826,6 +826,9 @@ impl State {
                 start_minimized: false,
                 start_with_windows: false,
                 notify_done: true,
+                keep_awake: true,
+                disk_guard: true,
+                disk_guard_min_gb: bolttorrent_services::DEFAULT_DISK_GUARD_MIN_GB,
                 run_on_done: None,
                 watch_dirs: Vec::new(),
                 schedule: Schedule {
@@ -2445,7 +2448,10 @@ impl Backend for DemoBackend {
 
     fn set_app_settings(&self, settings: AppSettings) -> Call<()> {
         self.now(|s| {
-            s.app = settings;
+            s.app = AppSettings {
+                disk_guard_min_gb: settings.disk_guard_min_gb.max(1),
+                ..settings
+            };
             Ok(())
         })
     }

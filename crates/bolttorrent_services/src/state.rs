@@ -56,8 +56,14 @@ pub struct AppSettings {
     pub start_with_windows: bool,
     #[serde(default)]
     pub notify_done: bool,
-    #[serde(default = "default_notify_adapter")]
+    #[serde(default = "enabled")]
     pub notify_adapter: bool,
+    #[serde(default = "enabled")]
+    pub keep_awake: bool,
+    #[serde(default = "enabled")]
+    pub disk_guard: bool,
+    #[serde(default = "default_disk_guard_min_gb")]
+    pub disk_guard_min_gb: u32,
     /// Started when a download finishes; %N name, %F folder, %H info hash.
     #[serde(default)]
     pub run_on_done: Option<String>,
@@ -70,8 +76,14 @@ pub struct AppSettings {
     pub rss_refresh_mins: u32,
 }
 
-fn default_notify_adapter() -> bool {
+fn enabled() -> bool {
     true
+}
+
+pub const DEFAULT_DISK_GUARD_MIN_GB: u32 = 2;
+
+fn default_disk_guard_min_gb() -> u32 {
+    DEFAULT_DISK_GUARD_MIN_GB
 }
 
 fn default_api_port() -> u16 {
@@ -141,6 +153,9 @@ struct Saved {
     start_minimized: bool,
     notify_done: bool,
     notify_adapter: Option<bool>,
+    keep_awake: Option<bool>,
+    disk_guard: Option<bool>,
+    disk_guard_min_gb: Option<u32>,
     run_on_done: Option<String>,
     watch_dirs: Option<Vec<String>>,
     schedule: Option<Schedule>,
@@ -198,6 +213,10 @@ pub struct AppState {
     pub events: broadcast::Sender<ServiceEvent>,
     pub started: OnceCell<()>,
     pub settings_lock: tokio::sync::Mutex<()>,
+    #[cfg(windows)]
+    pub power: Mutex<Option<crate::power::Monitor>>,
+    #[cfg(windows)]
+    pub power_wake: tokio::sync::Notify,
     /// Bumped to cancel a running countdown.
     pub after_gen: AtomicU64,
     /// Downloads seen under way and not finished yet; the countdown starts when all of them are.
@@ -263,7 +282,13 @@ impl AppState {
             start_minimized: saved.start_minimized,
             start_with_windows: crate::winint::autostart(&crate::winint::Root::user()),
             notify_done: saved.notify_done,
-            notify_adapter: saved.notify_adapter.unwrap_or_else(default_notify_adapter),
+            notify_adapter: saved.notify_adapter.unwrap_or_else(enabled),
+            keep_awake: saved.keep_awake.unwrap_or_else(enabled),
+            disk_guard: saved.disk_guard.unwrap_or_else(enabled),
+            disk_guard_min_gb: saved
+                .disk_guard_min_gb
+                .unwrap_or_else(default_disk_guard_min_gb)
+                .max(1),
             run_on_done: saved.run_on_done,
             watch_dirs,
             schedule: saved
@@ -286,6 +311,10 @@ impl AppState {
             events: broadcast::channel(64).0,
             started: OnceCell::new(),
             settings_lock: tokio::sync::Mutex::new(()),
+            #[cfg(windows)]
+            power: Mutex::new(None),
+            #[cfg(windows)]
+            power_wake: tokio::sync::Notify::new(),
             after_gen: AtomicU64::new(0),
             waiting: Mutex::new(HashSet::new()),
             busy_now: AtomicBool::new(false),
@@ -347,6 +376,7 @@ impl AppState {
         cur.start_minimized = next.start_minimized;
         cur.notify_done = next.notify_done;
         cur.notify_adapter = next.notify_adapter;
+        let disk_guard_min_gb = next.disk_guard_min_gb.max(1);
         cur.run_on_done = run_on_done;
         cur.schedule = schedule;
         cur.rss_refresh_mins = next.rss_refresh_mins.clamp(1, MAX_RSS_MINS);
@@ -370,6 +400,9 @@ impl AppState {
             start_minimized: cur.start_minimized,
             notify_done: cur.notify_done,
             notify_adapter: Some(cur.notify_adapter),
+            keep_awake: Some(next.keep_awake),
+            disk_guard: Some(next.disk_guard),
+            disk_guard_min_gb: Some(disk_guard_min_gb),
             run_on_done: cur.run_on_done.clone(),
             watch_dirs: Some(cur.watch_dirs.clone()),
             schedule: Some(cur.schedule.clone()),
@@ -384,6 +417,9 @@ impl AppState {
                 map.insert(k, v);
             }
         })?;
+        cur.keep_awake = next.keep_awake;
+        cur.disk_guard = next.disk_guard;
+        cur.disk_guard_min_gb = disk_guard_min_gb;
         Ok(())
     }
 }

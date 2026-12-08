@@ -31,6 +31,7 @@ pub enum PauseReason {
     Manual,
     Queue,
     Ratio,
+    DiskGuard,
 }
 
 /// `StateName` of types.ts.
@@ -522,6 +523,9 @@ pub struct AppSettings {
     pub start_minimized: bool,
     pub start_with_windows: bool,
     pub notify_done: bool,
+    pub keep_awake: bool,
+    pub disk_guard: bool,
+    pub disk_guard_min_gb: u32,
     /// Runs when a download finishes: %N name, %F folder, %H info hash.
     pub run_on_done: Option<String>,
     pub watch_dirs: Vec<String>,

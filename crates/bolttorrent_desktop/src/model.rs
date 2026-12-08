@@ -592,6 +592,16 @@ impl AppModel {
             }
             BackendEvent::RssChanged => self.rss_rev += 1,
             BackendEvent::Opened(items) => self.take_incoming(&items, cx),
+            BackendEvent::DiskGuardPaused(volume) => {
+                let text = format!(
+                    "{} {volume}",
+                    L(
+                        "Low disk space. Downloads paused on",
+                        "Мало места. Приостановлены загрузки на диске",
+                    ),
+                );
+                self.toast(text, ToastTone::Error, None, None, cx);
+            }
             BackendEvent::AfterDone { action, seconds } => self.countdown(action, seconds, cx),
             BackendEvent::AfterDoneCancelled => {
                 if let Some(id) = self.countdown.take() {

@@ -7,6 +7,8 @@ mod feed;
 mod files;
 mod logs;
 mod notify;
+#[cfg(windows)]
+mod power;
 mod rss;
 mod schedule;
 mod search;
@@ -26,11 +28,12 @@ use tokio::{runtime::Handle, sync::broadcast};
 
 pub use commands::TorrentExport;
 pub use logs::{LogLine, Logging};
-pub use notify::ICON_PNG;
+pub use notify::{APP_ID, ICON_PNG, set_notification_localizer};
 pub use rss::{RssFeed, RssItem, Rule, validate_pattern};
 pub use schedule::Schedule;
 pub use search::{Found, Hit, Indexer, IndexerError};
 pub use server::is_media;
+pub use state::DEFAULT_DISK_GUARD_MIN_GB;
 pub use state::{AfterDone, AppSettings, merge_settings, saved_log_level, update_window_json};
 pub use winint::Assoc;
 
@@ -44,6 +47,8 @@ pub enum ServiceEvent {
     AfterDone { action: AfterDone, seconds: u64 },
     AfterDoneCancelled,
     OpenItems(Vec<String>),
+    DiskGuardPaused { volume: String },
+    ShowRequested,
     AppSettingsChanged,
     ExitRequested,
 }
@@ -110,6 +115,13 @@ impl Services {
 
     /// Saves the torrent list and stops the engine's sessions before the runtime is dropped.
     pub async fn shutdown(&self) {
+        #[cfg(windows)]
+        {
+            let monitor = self.state.power.lock().take();
+            if let Some(monitor) = monitor {
+                monitor.stop().await;
+            }
+        }
         self.state.engine.shutdown().await;
     }
 }
@@ -123,6 +135,10 @@ async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
         tracing::warn!("Could not start local API: {e:#}");
     }
     automation::start(state);
+    #[cfg(windows)]
+    if !state.background && !cfg!(test) {
+        *state.power.lock() = Some(power::Monitor::start(state));
+    }
 
     let st = state.clone();
     state.rt.spawn(async move {
@@ -184,6 +200,8 @@ mod tests {
     #[tokio::test]
     async fn startup_publishes_to_subscribers_and_reuses_the_player() {
         let data = tempfile::tempdir().unwrap();
+        let settings_path = data.path().join("window.json");
+        std::fs::write(&settings_path, r#"{"lang":"ru"}"#).unwrap();
         let config = Config {
             data_dir: Some(data.path().into()),
             ..Config::default()
@@ -219,6 +237,25 @@ mod tests {
             events.try_recv().unwrap(),
             ServiceEvent::OpenItems(opened) if opened == items
         ));
+
+        let settings = services.app_settings();
+        assert!(settings.keep_awake && settings.disk_guard);
+        assert_eq!(settings.disk_guard_min_gb, 2);
+        services
+            .set_app_settings(AppSettings {
+                keep_awake: false,
+                disk_guard: false,
+                disk_guard_min_gb: 5,
+                ..settings
+            })
+            .await
+            .unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(settings_path).unwrap()).unwrap();
+        assert_eq!(saved["lang"], "ru");
+        assert_eq!(saved["keep_awake"], false);
+        assert_eq!(saved["disk_guard"], false);
+        assert_eq!(saved["disk_guard_min_gb"], 5);
         services.shutdown().await;
     }
 }

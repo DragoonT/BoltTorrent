@@ -33,9 +33,13 @@ pub enum BackendEvent {
     RssChanged,
     /// Paths and magnet links passed on the command line of a second launch (`onOpen`).
     Opened(Vec<String>),
+    DiskGuardPaused(String),
     /// All downloads are done and the computer will sleep or shut down in `seconds`
     /// (`onAfterDone`).
-    AfterDone { action: AfterDone, seconds: u64 },
+    AfterDone {
+        action: AfterDone,
+        seconds: u64,
+    },
     /// The countdown was cancelled: a new download started (`onAfterDone` with seconds 0).
     AfterDoneCancelled,
 }

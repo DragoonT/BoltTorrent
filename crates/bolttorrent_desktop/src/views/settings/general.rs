@@ -151,7 +151,7 @@ impl SettingsView {
                 "Окно открывается свёрнутым на панель задач.",
             )
         };
-        let toggles: [(&str, bool, &str, &str, Flag); 5] = [
+        let toggles: [(&str, bool, &str, &str, Flag); 7] = [
             (
                 "set-tray",
                 app.tray,
@@ -202,6 +202,29 @@ impl SettingsView {
                 ),
                 |a| &mut a.notify_done,
             ),
+            (
+                "set-keep-awake",
+                app.keep_awake,
+                L(
+                    "Keep awake while downloading",
+                    "Не усыплять компьютер во время загрузки",
+                ),
+                L(
+                    "Prevents automatic sleep during Intake downloads. The display can still turn off.",
+                    "Не даёт компьютеру уснуть во время загрузок Приёмной. Экран может выключаться.",
+                ),
+                |a| &mut a.keep_awake,
+            ),
+            (
+                "set-disk-guard",
+                app.disk_guard,
+                L("Low disk space guard", "Защита от нехватки места"),
+                L(
+                    "Pauses downloads on a drive when its free space falls below the minimum.",
+                    "Приостанавливает загрузки на диске, когда свободного места меньше минимума.",
+                ),
+                |a| &mut a.disk_guard,
+            ),
         ];
         let mut body = div().flex().flex_col();
         for (id, on, title, text, flag) in toggles {
@@ -215,6 +238,22 @@ impl SettingsView {
                     }),
                 ),
                 p,
+            ));
+        }
+        if app.disk_guard {
+            body = body.child(self.number_row(
+                Key::DiskGuardMinGb,
+                L("Minimum free space", "Минимум свободного места"),
+                L(
+                    "Downloads resume once free space exceeds this minimum by 1 GB.",
+                    "Загрузки продолжатся, когда свободного места станет больше минимума на 1 ГБ.",
+                ).into(),
+                Some(app.disk_guard_min_gb),
+                L("GB", "ГБ"),
+                "2",
+                p,
+                window,
+                cx,
             ));
         }
         body = body.child(self.text_block(

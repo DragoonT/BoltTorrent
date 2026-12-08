@@ -12,7 +12,18 @@ use bolttorrent_core::{Event, EventKind, Kind};
 use crate::state::AppState;
 
 /// The id Windows files our notifications under.
-const APP_ID: &str = "dev.bolttorrent.app";
+pub const APP_ID: &str = "dev.bolttorrent.app";
+
+type Translate = fn(&'static str, &'static str) -> &'static str;
+static TRANSLATE: std::sync::OnceLock<Translate> = std::sync::OnceLock::new();
+
+pub fn set_notification_localizer(translate: Translate) {
+    let _ = TRANSLATE.set(translate);
+}
+
+fn localize(en: &'static str, ru: &'static str) -> &'static str {
+    TRANSLATE.get().map_or(en, |translate| translate(en, ru))
+}
 
 /// Picks the downloads that finished since the last look out of the engine's events, each once,
 /// and none from before the window started.
@@ -221,19 +232,45 @@ fn icon_file(data_dir: &Path) -> PathBuf {
 pub const ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 
 #[cfg(windows)]
-fn toast(title: &str, text: &str, icon: Option<&Path>) {
+fn make_toast(title: &str, text: &str, icon: Option<&Path>) -> tauri_winrt_notification::Toast {
     use tauri_winrt_notification::{IconCrop, Toast};
     let mut t = Toast::new(APP_ID).title(title).text1(text);
     if let Some(icon) = icon {
         t = t.icon(icon, IconCrop::Square, "BoltTorrent");
     }
+    t
+}
+
+#[cfg(windows)]
+fn show_toast(t: tauri_winrt_notification::Toast) {
     if let Err(e) = t.show() {
         tracing::warn!("Could not show the notification: {e}");
     }
 }
 
+#[cfg(windows)]
+fn toast(title: &str, text: &str, icon: Option<&Path>) {
+    show_toast(make_toast(title, text, icon));
+}
+
 #[cfg(not(windows))]
 fn toast(_title: &str, _text: &str, _icon: Option<&Path>) {}
+
+#[cfg(windows)]
+pub fn on_disk_guard(state: &AppState, volume: &str) {
+    let title = localize("Low disk space", "Мало места на диске");
+    let text = format!(
+        "{volume} · {}",
+        localize(
+            "Intake downloads are paused until there is enough free space.",
+            "Загрузки Приёмной приостановлены, пока не освободится место.",
+        ),
+    );
+    let icon = icon_file(state.engine.data_dir());
+    state.rt.spawn_blocking(move || {
+        toast(title, &text, icon.exists().then_some(icon.as_path()));
+    });
+}
 
 pub fn register_sender(state: &AppState, on: bool) {
     if state.background || cfg!(test) {
@@ -299,9 +336,42 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
         let icon = icon_file(state.engine.data_dir());
         let icon = icon.exists().then_some(icon);
         let text = name.clone();
+        let title = localize("Download complete", "Загрузка завершена");
+        #[cfg(windows)]
+        {
+            let folder = row.map(|t| t.folder.clone());
+            let events = state.events.clone();
+            state.rt.spawn_blocking(move || {
+                let mut toast = make_toast(title, &text, icon.as_deref());
+                if folder.is_some() {
+                    toast = toast.add_button(localize("Open folder", "Открыть папку"), "folder");
+                }
+                show_toast(
+                    toast
+                        .add_button(localize("Show", "Показать"), "show")
+                        .on_activated(move |action| {
+                            match action.as_deref() {
+                                Some("folder") => {
+                                    if let Some(folder) = &folder
+                                        && let Err(e) = crate::sys::reveal(folder)
+                                    {
+                                        tracing::warn!("Could not open {}: {e}", folder.display());
+                                    }
+                                }
+                                Some("show") => {
+                                    let _ = events.send(crate::ServiceEvent::ShowRequested);
+                                }
+                                _ => {}
+                            }
+                            Ok(())
+                        }),
+                );
+            });
+        }
+        #[cfg(not(windows))]
         state
             .rt
-            .spawn_blocking(move || toast("Download complete", &text, icon.as_deref()));
+            .spawn_blocking(move || toast(title, &text, icon.as_deref()));
     }
     if let Some(p) = program.filter(|p| !p.trim().is_empty()) {
         if let Some(target) = not_moved {

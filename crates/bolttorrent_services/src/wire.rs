@@ -211,6 +211,7 @@ fn pause_name(p: PauseReason) -> &'static str {
         PauseReason::Manual => "manual",
         PauseReason::Queue => "queue",
         PauseReason::Ratio => "ratio",
+        PauseReason::DiskGuard => "disk_guard",
     }
 }
 

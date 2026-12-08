@@ -21,6 +21,7 @@ pub enum PauseReason {
     Manual,
     Queue,
     Ratio,
+    DiskGuard,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
