@@ -923,6 +923,9 @@ impl AppModel {
     /// The language changes for every text; saved unless this is the demo.
     pub fn set_lang(&mut self, l: Lang, cx: &mut Context<Self>) {
         crate::i18n::set_lang(l);
+        if let Some(tray) = cx.try_global::<crate::tray::Tray>() {
+            tray.sync_language();
+        }
         self.prefs.lang = l;
         self.save_prefs();
         cx.refresh_windows();
@@ -1003,6 +1006,14 @@ impl AppModel {
         }
         if let Err(e) = self.prefs.save_to(self.prefs_path.as_deref()) {
             eprintln!("Could not save the window's settings: {e:#}");
+        }
+    }
+
+    pub fn save_mini_prefs(&self) {
+        if let Some(path) = &self.prefs_path
+            && let Err(e) = self.prefs.mini.save_to(path)
+        {
+            eprintln!("Could not save the mini window's settings: {e:#}");
         }
     }
 

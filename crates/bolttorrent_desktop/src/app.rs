@@ -40,6 +40,7 @@ use crate::{
         },
         hero::HeroView,
         list::ListView,
+        mini,
         palette::PaletteView,
         rss::RssView,
         search::SearchView,
@@ -80,6 +81,8 @@ actions!(
         OpenPalette,
         /// Ctrl+H
         ToggleHero,
+        /// Ctrl+Shift+M
+        ToggleMini,
         /// Esc
         CloseTop,
         /// Ctrl+V with a magnet or http(s) link (or a .torrent path) outside a text box
@@ -108,10 +111,12 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-p", OpenPalette, None),
         KeyBinding::new("ctrl-shift-p", OpenPalette, None),
         KeyBinding::new("ctrl-h", ToggleHero, None),
+        KeyBinding::new("ctrl-shift-m", ToggleMini, None),
         KeyBinding::new("escape", CloseTop, None),
         KeyBinding::new("ctrl-v", PasteLink, None),
         KeyBinding::new("ctrl-shift-l", ToggleAdapter, None),
     ]);
+    cx.on_action(|_: &ToggleMini, cx| cx.defer(mini::toggle));
     crate::views::list::bind_keys(cx);
 }
 
@@ -455,11 +460,6 @@ static EXIT_CODE: AtomicI32 = AtomicI32::new(0);
 
 /// Opens the window and runs until it closes. Returns the exit code.
 pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
-    if o.offscreen {
-        sys::show_own_window_invisibly(o.size);
-    } else {
-        sys::round_own_window_corners();
-    }
     // A parked `--offscreen` window is layered, and DWM puts no backdrop behind those: it draws
     // the plain background, so the pictures show what a user without Mica sees.
     let mica = !o.offscreen && sys::windows_build() >= MICA_BUILD;
@@ -482,6 +482,8 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             }
             let starts_minimized = o.live.as_ref().is_some_and(|l| l.starts_minimized);
             let show = !o.offscreen && !starts_minimized;
+            let open_mini = o.start.open.as_deref() == Some("mini");
+            let restore_mini = !o.offscreen && o.prefs.mini.open;
 
             // Size and display are chosen together: with several monitors of different scale
             // GPUI throws a size away that does not belong to the display the window opens on.
@@ -540,20 +542,49 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 }
             };
 
-            if let Some(live) = o.live {
-                let offscreen = o.offscreen;
-                if !offscreen {
-                    let services = live.services.clone();
-                    let _ = opened.update(cx, |_, window, cx| {
-                        shell::install(window, cx, &model, live.win_tx.clone());
-                        window.on_window_should_close(cx, move |_, cx| {
-                            if services.app_settings().tray && cx.global::<tray::Tray>().active() {
+            mini::init(cx, opened.into(), model.clone(), o.offscreen);
+            let main_target = opened
+                .update(cx, |_, window, cx| {
+                    if !o.offscreen {
+                        window.on_window_should_close(cx, |_, cx| {
+                            let tray_active = cx
+                                .try_global::<tray::Tray>()
+                                .is_some_and(tray::Tray::active);
+                            if mini::keep_after_main_close(cx, tray_active) {
                                 cx.spawn(async |_: &mut AsyncApp| tray::hide_window())
                                     .detach();
                                 return false;
                             }
                             true
                         });
+                    }
+                    sys::window_target(window)
+                })
+                .ok()
+                .flatten();
+            let mini_target = if open_mini || restore_mini {
+                match mini::open(cx, o.start.mode) {
+                    Ok(target) => target,
+                    Err(e) if open_mini && o.shot.is_some() => {
+                        eprintln!("Could not open the mini window: {e:#}");
+                        EXIT_CODE.store(1, Ordering::SeqCst);
+                        cx.quit();
+                        return;
+                    }
+                    Err(e) => {
+                        tracing::warn!("Could not open the mini window: {e:#}");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+
+            if let Some(live) = o.live {
+                let offscreen = o.offscreen;
+                if !offscreen {
+                    let _ = opened.update(cx, |_, window, cx| {
+                        shell::install(window, cx, &model, live.win_tx.clone());
                     });
                 }
                 let minimize_to_taskbar = starts_minimized && !cx.global::<tray::Tray>().active();
@@ -568,11 +599,11 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                             _ => false,
                         };
                         if show && !offscreen {
-                            tray::show_window();
-                            let _ = opened.update(cx, |_, window, _| window.activate_window());
+                            cx.update(mini::show_main);
                         }
                         match action {
                             WindowAction::Show => {}
+                            WindowAction::ToggleMini => cx.update(mini::toggle),
                             WindowAction::Do(task) => match task {
                                 Task::PauseAll | Task::ResumeAll => {
                                     let services = live.services.clone();
@@ -603,18 +634,26 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 .detach();
             }
 
-            if let Some(out) = o.shot.clone() {
-                let (delay, offscreen) = (o.shot_delay, o.offscreen);
-                cx.spawn(async move |cx: &mut AsyncApp| {
-                    cx.background_executor().timer(delay).await;
-                    while offscreen && !sys::offscreen_ready() {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(50))
-                            .await;
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                let target = if open_mini { mini_target } else { main_target };
+                if o.offscreen {
+                    if let Some(target) = target {
+                        let size = if open_mini {
+                            sys::frame_mini(target);
+                            mini::SIZE
+                        } else {
+                            o.size
+                        };
+                        sys::park_window(target, size);
                     }
+                } else if let Some(main) = main_target {
+                    sys::round_window_corners(main);
+                }
+                if let Some(out) = o.shot {
+                    cx.background_executor().timer(o.shot_delay).await;
                     let taken = cx
                         .background_executor()
-                        .spawn(async move { sys::capture_own_window(&out).map(|s| (out, s)) })
+                        .spawn(async move { sys::capture_window(target, &out).map(|s| (out, s)) })
                         .await;
                     match taken {
                         Ok((out, (w, h))) => println!("saved {} ({w}x{h})", out.display()),
@@ -624,9 +663,9 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                         }
                     }
                     cx.update(|cx| cx.quit());
-                })
-                .detach();
-            }
+                }
+            })
+            .detach();
         });
     EXIT_CODE.load(Ordering::SeqCst)
 }

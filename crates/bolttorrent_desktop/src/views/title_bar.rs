@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// The mark: a 3×3 grid of dots, the middle one lime (Tablo's `.t-logo`).
-fn logo(p: &Palette) -> gpui_kit::Div {
+pub(super) fn logo(p: &Palette) -> gpui_kit::Div {
     const ON: [u8; 9] = [1, 0, 1, 0, 2, 0, 1, 0, 1];
     let mut grid = div().flex().flex_col().gap(px(2.));
     for row in ON.chunks(3) {
