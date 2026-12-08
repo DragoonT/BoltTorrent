@@ -446,21 +446,21 @@ fn readout(
 }
 
 fn torrent_row(t: &Torrent, p: &Palette, window: &mut Window, cx: &mut App) -> Div {
-    let miss = p.text.opacity(0.16);
+    let miss = p.piece_miss;
     let (strip, value) = match t.kind {
         Kind::Intake => {
             let fraction = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
             (
                 dots::piece_strip(
-                    SharedString::from(t.info_hash.clone()),
+                    SharedString::from(format!("mini-strip-{}", t.info_hash)),
                     dots::cells_from_left(fraction as f32, 30),
                     StripStyle {
                         cols: 30,
                         rows: 1,
                         pitch: 4.2,
-                        on: p.k,
+                        on: p.text,
                         miss,
-                        flash: None,
+                        flash: (t.state == StateName::Downloading).then_some(p.k),
                     },
                     window,
                     cx,
@@ -471,7 +471,7 @@ fn torrent_row(t: &Torrent, p: &Palette, window: &mut Window, cx: &mut App) -> D
         Kind::Air => {
             let copies = present::copies(t);
             (
-                dots::copies(copies as f32, 3, 10, 1, 4.2, p.k, miss),
+                dots::copies(copies as f32, 3, 10, 1, 4.2, p.text, miss),
                 ratio(copies),
             )
         }

@@ -298,7 +298,7 @@ pub struct StripStyle {
 }
 
 /// A strip of `cols × rows` dots filled column by column (top to bottom, then right), one cell
-/// of `cells` per dot: lit when the cell is at least half there.
+/// of `cells` per dot: lit when the cell is at least half there, dim when some of it is.
 pub fn piece_strip(
     id: impl Into<ElementId>,
     cells: Vec<f32>,
@@ -307,8 +307,8 @@ pub fn piece_strip(
     cx: &mut App,
 ) -> gpui_kit::Canvas<()> {
     let n = st.cols * st.rows;
-    let lit: Vec<bool> = (0..n)
-        .map(|i| cells.get(i).copied().unwrap_or(0.) >= 0.5)
+    let shares: Vec<f32> = (0..n)
+        .map(|i| cells.get(i).copied().unwrap_or(0.).clamp(0., 1.))
         .collect();
     let mut flash_t: Vec<f32> = vec![1.; n];
     if st.flash.is_some() && !cx.reduce_motion() {
@@ -348,12 +348,19 @@ pub fn piece_strip(
         |_, _, _| {},
         move |bounds: Bounds<Pixels>, (), window, _| {
             let o = bounds.origin;
-            for (i, &on) in lit.iter().enumerate() {
+            for (i, &share) in shares.iter().enumerate() {
                 let (col, row) = (i / rows, i % rows);
                 let x = (col as f32 + 0.5) * pitch;
                 let y = (row as f32 + 0.5) * pitch;
-                if !on {
+                if share <= 0. {
                     paint_dot(window, o, x, y, pitch * 0.2, st.miss);
+                    continue;
+                }
+                if share < 0.5 {
+                    // Some of the cell's pieces are here: a dimmer, smaller dot, so a torrent
+                    // that fetches pieces all over still shows how far it got.
+                    let c = st.on.opacity(st.on.a * (0.3 + share));
+                    paint_dot(window, o, x, y, pitch * 0.27, c);
                     continue;
                 }
                 let t = flash_t[i];
