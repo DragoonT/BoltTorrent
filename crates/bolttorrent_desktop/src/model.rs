@@ -1136,7 +1136,6 @@ impl AppModel {
 
     /// Theme preset, accent, fonts and sizes; the root view applies them. Saved unless this is
     /// the demo.
-    #[allow(dead_code)] // until Settings → «Оформление» / «Раскладка» call it
     pub fn set_appearance(&mut self, a: Appearance, cx: &mut Context<Self>) {
         if self.prefs.appearance != a {
             self.prefs.appearance = a;

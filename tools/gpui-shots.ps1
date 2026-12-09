@@ -143,6 +143,33 @@ $views = [ordered]@{
     "stats-window"       = "open=stats-window&theme=dark"
     "details-window"     = "mode=intake&pick=arch&open=details-window&theme=dark"
     "details-window-classic" = "mode=intake&look=classic&pick=arch&open=details-window&theme=light"
+    # «Оформление»: the page in both looks and modes.
+    "appearance"               = "open=settings&section=appearance&theme=dark"
+    "appearance-light"         = "open=settings&section=appearance&theme=light"
+    "appearance-classic"       = "look=classic&open=settings&section=appearance&theme=dark"
+    "appearance-classic-light" = "look=classic&open=settings&section=appearance&theme=light"
+    # Each theme preset of each look (--preset brings its look and light/dark).
+    "preset-night"            = "look=tablo&preset=night&mode=intake&pick=arch"
+    "preset-graphite"         = "look=tablo&preset=graphite&mode=intake&pick=arch"
+    "preset-midnight"         = "look=tablo&preset=midnight&mode=intake&pick=arch"
+    "preset-contrast"         = "look=tablo&preset=contrast&mode=intake&pick=arch"
+    "preset-paper"            = "look=tablo&preset=paper&mode=intake&pick=arch"
+    "preset-sand"             = "look=tablo&preset=sand&mode=intake&pick=arch"
+    "preset-chalk"            = "look=tablo&preset=chalk&mode=intake&pick=arch"
+    "preset-classic-dark"     = "look=classic&preset=classic-dark&mode=intake&pick=arch"
+    "preset-fjord"            = "look=classic&preset=fjord&mode=intake&pick=arch"
+    "preset-oled"             = "look=classic&preset=oled&mode=intake&pick=arch"
+    "preset-classic-contrast" = "look=classic&preset=classic-contrast&mode=intake&pick=arch"
+    "preset-classic-light"    = "look=classic&preset=classic-light&mode=intake&pick=arch"
+    "preset-frost"            = "look=classic&preset=frost&mode=intake&pick=arch"
+    "preset-parchment"        = "look=classic&preset=parchment&mode=intake&pick=arch"
+    # A custom appearance: own accent, Segoe UI Variable, bigger text, compact rows, square corners.
+    "appearance-custom"         = "mode=intake&pick=arch&theme=dark&appearance={'tablo_accent':'#ec4899','font_text':'Segoe UI Variable Text','font_display':'Segoe UI Variable Display','text_size':110,'density':'compact','corners':'square'}"
+    "appearance-custom-classic" = "look=classic&mode=intake&pick=arch&theme=light&appearance={'classic_accent':'#8b5cf6','classic_light':'parchment','density':'comfortable','corners':'soft'}"
+    # The biggest text: the window, Classic and the page itself.
+    "appearance-large"          = "mode=intake&pick=arch&theme=light&appearance={'text_size':125,'density':'comfortable','corners':'soft'}"
+    "appearance-large-classic"  = "look=classic&mode=intake&pick=arch&theme=dark&appearance={'text_size':125}"
+    "appearance-large-settings" = "open=settings&section=appearance&theme=dark&appearance={'text_size':125,'corners':'square'}"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

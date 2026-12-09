@@ -231,7 +231,16 @@ impl AppView {
         };
         let want = (dark, m.mode, m.look(), m.prefs.appearance.clone());
         if self.applied.as_ref() != Some(&want) {
-            theme::apply(cx, dark, want.1, self.mica, want.2, &want.3);
+            // Mica where Windows has it and the user keeps it on («Оформление»).
+            let mica = self.mica && want.3.mica;
+            if self.mica && self.applied.as_ref().is_some_and(|a| a.3.mica != mica) {
+                window.set_background_appearance(if mica {
+                    WindowBackgroundAppearance::MicaBackdrop
+                } else {
+                    WindowBackgroundAppearance::Opaque
+                });
+            }
+            theme::apply(cx, dark, want.1, mica, want.2, &want.3);
             self.applied = Some(want);
             // Fonts and sizes reach every view, not only those that watch the model.
             cx.refresh_windows();
@@ -584,7 +593,7 @@ impl Render for AppView {
 }
 
 /// Mica needs Windows 11 22H2 (build 22621): GPUI asks DWM for it only from that build on.
-const MICA_BUILD: u32 = 22621;
+pub const MICA_BUILD: u32 = 22621;
 
 /// What `run` needs besides the engine.
 pub struct RunOptions {
@@ -664,7 +673,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 show,
                 focus: show,
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_background: if mica {
+                window_background: if mica && o.prefs.appearance.mica {
                     WindowBackgroundAppearance::MicaBackdrop
                 } else {
                     WindowBackgroundAppearance::Opaque

@@ -89,6 +89,21 @@ fn run_options(args: cli::Args, prefs_path: Option<std::path::PathBuf>) -> app::
     if let Some(l) = args.layout.as_deref() {
         prefs.layout = layout::from_arg(l);
     }
+    // `--appearance` and `--preset` are for this run too; a preset brings its look and mode.
+    if let Some(a) = args.appearance {
+        prefs.appearance = a;
+    }
+    if let Some(p) = args.preset.as_deref().and_then(theme::preset) {
+        prefs.appearance.set_preset(p.look, p.dark, p.key);
+        prefs.look = Some(args.look.unwrap_or(p.look));
+        if args.theme.is_none() {
+            prefs.theme = if p.dark {
+                api::ThemePref::Dark
+            } else {
+                api::ThemePref::Light
+            };
+        }
+    }
     i18n::set_lang(prefs.lang);
 
     app::RunOptions {

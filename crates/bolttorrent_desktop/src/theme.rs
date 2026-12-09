@@ -8,13 +8,19 @@
 use std::{
     borrow::Cow,
     path::PathBuf,
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock, RwLock},
 };
 
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, BoxShadow, FontFeatures, Global, Hsla, Rgba, point, px, rgba};
+use gpui_kit::{App, BoxShadow, FontFeatures, Global, Hsla, Pixels, Rgba, point, px, rgba};
 
-use crate::{api::Kind, appearance::Appearance, prefs::Look};
+#[cfg(test)]
+use crate::appearance::Corners;
+use crate::{
+    api::Kind,
+    appearance::{Appearance, FontSlot},
+    prefs::Look,
+};
 
 // ---- tokens, as in app.css (0xRRGGBBAA) ---------------------------------------------------
 
@@ -47,6 +53,12 @@ pub struct Tokens {
     pub shadow: (u32, f32, f32),
     /// `--shadow-sm`.
     pub shadow_sm: (u32, f32, f32),
+    /// Classic's own: `--card` (inputs, outlined buttons), `--card2` (the framed highlight of
+    /// the sidebar and the pane tabs), `--sel` (a selected row), `--hov` (a row under the mouse).
+    pub card: u32,
+    pub card2: u32,
+    pub sel: u32,
+    pub hov: u32,
 }
 
 /// «Табло» (docs/internal/ui-research/bolttorrent3/tablo.html), dark: near-black panels, white
@@ -76,6 +88,10 @@ pub const DARK: Tokens = Tokens {
     smoke: 0x0000008c,
     shadow: (0x000000a6, 30.0, 80.0),
     shadow_sm: (0x00000073, 8.0, 20.0),
+    card: 0x18181bff,
+    card2: 0x1f1f23ff,
+    sel: 0x22241aff,
+    hov: 0x141416ff,
 };
 
 /// «Бумага»: the light Tablo. Black dots, a black pill with lime text.
@@ -103,6 +119,10 @@ pub const LIGHT: Tokens = Tokens {
     smoke: 0x1a170f38,
     shadow: (0x1a170f2e, 24.0, 64.0),
     shadow_sm: (0x1a170f1a, 6.0, 16.0),
+    card: 0xf4f3eeff,
+    card2: 0xfbfaf7ff,
+    sel: 0xe6e8d2ff,
+    hov: 0xf2f1ecff,
 };
 
 /// «Классика» (docs/internal/ui-research/bolttorrent4/torrent.html, variant A), dark: neutral
@@ -131,6 +151,10 @@ pub const CLASSIC_DARK: Tokens = Tokens {
     smoke: 0x0000008c,
     shadow: (0x000000a6, 30.0, 80.0),
     shadow_sm: (0x00000073, 8.0, 20.0),
+    card: 0x1b1b1eff,
+    card2: 0x222226ff,
+    sel: 0x1f2633ff,
+    hov: 0x1a1a1dff,
 };
 
 /// «Классика», light: white, light grey side panels.
@@ -158,7 +182,476 @@ pub const CLASSIC_LIGHT: Tokens = Tokens {
     smoke: 0x18181b38,
     shadow: (0x18181b24, 24.0, 64.0),
     shadow_sm: (0x18181b14, 6.0, 16.0),
+    card: 0xf4f4f5ff,
+    card2: 0xffffffff,
+    sel: 0xe8f0ffff,
+    hov: 0xf6f6f7ff,
 };
+
+// ---- presets ---------------------------------------------------------------------------------
+
+/// «Графит»: a softer charcoal Tablo with a mint accent.
+const GRAPHITE: Tokens = Tokens {
+    bg: 0x1b1c1fff,
+    bg_2: 0x222327ff,
+    raise: 0xffffff09,
+    raise_2: 0xffffff12,
+    raise_3: 0xffffff1f,
+    line: 0xffffff14,
+    line_2: 0xffffff24,
+    text: 0xececeeff,
+    text_2: 0xa6a7aeff,
+    text_3: 0x7a7b83ff,
+    green: 0x6ee7b7ff,
+    green_ink: 0x05201aff,
+    blue: 0xd9dbe2ff,
+    blue_ink: 0x1b1c1fff,
+    red: 0xff7a70ff,
+    amber: 0xffbd59ff,
+    gray: 0x8e9098ff,
+    surface: 0x222327ff,
+    menu: 0x28292eff,
+    piece_miss: 0x313238ff,
+    smoke: 0x0000008c,
+    shadow: (0x000000a6, 30.0, 80.0),
+    shadow_sm: (0x00000073, 8.0, 20.0),
+    card: 0x26272bff,
+    card2: 0x2c2d32ff,
+    sel: 0x24342fff,
+    hov: 0x212226ff,
+};
+
+/// «Полночь»: a deep blue-black Tablo with an ice-blue accent.
+const MIDNIGHT: Tokens = Tokens {
+    bg: 0x090d17ff,
+    bg_2: 0x0f1522ff,
+    raise: 0xc8d7ff0a,
+    raise_2: 0xc8d7ff12,
+    raise_3: 0xc8d7ff1f,
+    line: 0xc8d7ff14,
+    line_2: 0xc8d7ff24,
+    text: 0xe8edf7ff,
+    text_2: 0x97a2baff,
+    text_3: 0x69748cff,
+    green: 0x7dd3fcff,
+    green_ink: 0x041420ff,
+    blue: 0xd6def0ff,
+    blue_ink: 0x090d17ff,
+    red: 0xff6b7aff,
+    amber: 0xfbbf5aff,
+    gray: 0x8390a8ff,
+    surface: 0x0f1522ff,
+    menu: 0x141b2bff,
+    piece_miss: 0x1c2436ff,
+    smoke: 0x02040a99,
+    shadow: (0x000000b3, 30.0, 80.0),
+    shadow_sm: (0x00000080, 8.0, 20.0),
+    card: 0x131a29ff,
+    card2: 0x182033ff,
+    sel: 0x13283aff,
+    hov: 0x0f1522ff,
+};
+
+/// Tablo «Высокий контраст»: black, white text, firm hairlines and a yellow accent.
+const TABLO_CONTRAST: Tokens = Tokens {
+    bg: 0x000000ff,
+    bg_2: 0x0a0a0aff,
+    raise: 0xffffff0f,
+    raise_2: 0xffffff1c,
+    raise_3: 0xffffff33,
+    line: 0xffffff4d,
+    line_2: 0xffffff80,
+    text: 0xffffffff,
+    text_2: 0xd9d9deff,
+    text_3: 0xb0b0b8ff,
+    green: 0xfff200ff,
+    green_ink: 0x000000ff,
+    blue: 0xffffffff,
+    blue_ink: 0x000000ff,
+    red: 0xff6b6bff,
+    amber: 0xffb020ff,
+    gray: 0xb8b8c0ff,
+    surface: 0x0a0a0aff,
+    menu: 0x121212ff,
+    piece_miss: 0x3a3a3fff,
+    smoke: 0x000000b3,
+    shadow: (0x000000cc, 30.0, 80.0),
+    shadow_sm: (0x00000099, 8.0, 20.0),
+    card: 0x0d0d0dff,
+    card2: 0x1a1a1aff,
+    sel: 0x2e2c00ff,
+    hov: 0x141414ff,
+};
+
+/// «Песок»: a warm sand Tablo with a sea-teal accent.
+const SAND: Tokens = Tokens {
+    bg: 0xece3d4ff,
+    bg_2: 0xf5efe5ff,
+    raise: 0xfaf6efff,
+    raise_2: 0x3a28140f,
+    raise_3: 0x3a28141a,
+    line: 0x3a281419,
+    line_2: 0x3a28142e,
+    text: 0x2a2118ff,
+    text_2: 0x66584aff,
+    text_3: 0x85776aff,
+    green: 0x0e7065ff,
+    green_ink: 0xf2fffcff,
+    blue: 0x4a3f33ff,
+    blue_ink: 0xfffaf3ff,
+    red: 0xb42318ff,
+    amber: 0x8f5300ff,
+    gray: 0x857865ff,
+    surface: 0xf5efe5ff,
+    menu: 0xfffbf5ff,
+    piece_miss: 0xddd2bfff,
+    smoke: 0x2a211838,
+    shadow: (0x3a281430, 24.0, 64.0),
+    shadow_sm: (0x3a28141a, 6.0, 16.0),
+    card: 0xf0e8dbff,
+    card2: 0xfaf6efff,
+    sel: 0xd8e2d8ff,
+    hov: 0xf2ebdfff,
+};
+
+/// «Мел»: a cool chalk-white Tablo with an indigo accent.
+const CHALK: Tokens = Tokens {
+    bg: 0xeef0f3ff,
+    bg_2: 0xf7f8faff,
+    raise: 0xfdfdfeff,
+    raise_2: 0x1a22330d,
+    raise_3: 0x1a223317,
+    line: 0x1a223317,
+    line_2: 0x1a22332b,
+    text: 0x161a22ff,
+    text_2: 0x535b6aff,
+    text_3: 0x7b8392ff,
+    green: 0x3f47d4ff,
+    green_ink: 0xffffffff,
+    blue: 0x343a46ff,
+    blue_ink: 0xffffffff,
+    red: 0xc8302bff,
+    amber: 0x945500ff,
+    gray: 0x737b88ff,
+    surface: 0xf7f8faff,
+    menu: 0xffffffff,
+    piece_miss: 0xd9dde4ff,
+    smoke: 0x161a2238,
+    shadow: (0x1a22332e, 24.0, 64.0),
+    shadow_sm: (0x1a22331a, 6.0, 16.0),
+    card: 0xf1f3f6ff,
+    card2: 0xffffffff,
+    sel: 0xe3e5f7ff,
+    hov: 0xf3f4f7ff,
+};
+
+/// «Фьорд»: a cool slate Classic, northern blues, a soft green for seeding.
+const FJORD: Tokens = Tokens {
+    bg: 0x2e3440ff,
+    bg_2: 0x2a303bff,
+    raise: 0xeceff40a,
+    raise_2: 0xeceff414,
+    raise_3: 0xeceff421,
+    line: 0xeceff414,
+    line_2: 0xeceff424,
+    text: 0xeceff4ff,
+    text_2: 0xc0c8d6ff,
+    text_3: 0x929cafff,
+    green: 0xa3be8cff,
+    green_ink: 0x1b2613ff,
+    blue: 0x88c0d0ff,
+    blue_ink: 0x12232aff,
+    red: 0xe08088ff,
+    amber: 0xebcb8bff,
+    gray: 0x939db0ff,
+    surface: 0x353c4aff,
+    menu: 0x3b4252ff,
+    piece_miss: 0x434c5eff,
+    smoke: 0x0b0e1499,
+    shadow: (0x0000008c, 30.0, 80.0),
+    shadow_sm: (0x00000059, 8.0, 20.0),
+    card: 0x353c4aff,
+    card2: 0x3b4252ff,
+    sel: 0x3b4b5fff,
+    hov: 0x323845ff,
+};
+
+/// «Иней»: the light twin of «Фьорд», frosty greys and steel blue.
+const FROST: Tokens = Tokens {
+    bg: 0xf3f5f8ff,
+    bg_2: 0xe9edf2ff,
+    raise: 0xeef1f5ff,
+    raise_2: 0x2e34400d,
+    raise_3: 0x2e344017,
+    line: 0x2e344017,
+    line_2: 0x2e344026,
+    text: 0x2e3440ff,
+    text_2: 0x4c566aff,
+    text_3: 0x737d90ff,
+    green: 0x4a7537ff,
+    green_ink: 0xffffffff,
+    blue: 0x3b6ea5ff,
+    blue_ink: 0xffffffff,
+    red: 0xb0434dff,
+    amber: 0x8c6100ff,
+    gray: 0x8f98a8ff,
+    surface: 0xf8f9fbff,
+    menu: 0xffffffff,
+    piece_miss: 0xdde2e9ff,
+    smoke: 0x2e344038,
+    shadow: (0x2e344024, 24.0, 64.0),
+    shadow_sm: (0x2e344014, 6.0, 16.0),
+    card: 0xe9edf2ff,
+    card2: 0xffffffff,
+    sel: 0xdce6f2ff,
+    hov: 0xedf0f4ff,
+};
+
+/// «Пергамент»: a warm cream Classic with muted, ink-like colours.
+const PARCHMENT: Tokens = Tokens {
+    bg: 0xfdf6e3ff,
+    bg_2: 0xf5eedbff,
+    raise: 0xf7f0ddff,
+    raise_2: 0x586e7512,
+    raise_3: 0x586e751c,
+    line: 0x586e751a,
+    line_2: 0x586e752e,
+    text: 0x2f3d43ff,
+    text_2: 0x52666dff,
+    text_3: 0x7d8c8eff,
+    green: 0x5c7600ff,
+    green_ink: 0xffffffff,
+    blue: 0x1f6fb0ff,
+    blue_ink: 0xffffffff,
+    red: 0xc0302cff,
+    amber: 0x8c6500ff,
+    gray: 0x93a1a1ff,
+    surface: 0xfffaedff,
+    menu: 0xfffcf3ff,
+    piece_miss: 0xe8e0c8ff,
+    smoke: 0x2f3d4338,
+    shadow: (0x5b4a2a24, 24.0, 64.0),
+    shadow_sm: (0x5b4a2a14, 6.0, 16.0),
+    card: 0xf3ecd8ff,
+    card2: 0xfffaedff,
+    sel: 0xe9e1c8ff,
+    hov: 0xf7f0dcff,
+};
+
+/// «OLED-чёрная»: Classic on true black, for screens that switch black pixels off.
+const OLED: Tokens = Tokens {
+    bg: 0x000000ff,
+    bg_2: 0x050506ff,
+    raise: 0xffffff08,
+    raise_2: 0xffffff10,
+    raise_3: 0xffffff1c,
+    line: 0xffffff14,
+    line_2: 0xffffff22,
+    text: 0xf2f2f3ff,
+    text_2: 0xa1a1aaff,
+    text_3: 0x6e6e78ff,
+    green: 0x3ecf8eff,
+    green_ink: 0x04140cff,
+    blue: 0x4d8dffff,
+    blue_ink: 0xffffffff,
+    red: 0xf87171ff,
+    amber: 0xfbbf24ff,
+    gray: 0x8b8b94ff,
+    surface: 0x0c0c0dff,
+    menu: 0x121214ff,
+    piece_miss: 0x1f1f23ff,
+    smoke: 0x000000a6,
+    shadow: (0x000000b3, 30.0, 80.0),
+    shadow_sm: (0x00000080, 8.0, 20.0),
+    card: 0x0e0e10ff,
+    card2: 0x161618ff,
+    sel: 0x0f1a2eff,
+    hov: 0x0a0a0bff,
+};
+
+/// Classic «Высокий контраст»: black, white text, firm hairlines, bright green and cyan.
+const CLASSIC_CONTRAST: Tokens = Tokens {
+    bg: 0x000000ff,
+    bg_2: 0x000000ff,
+    raise: 0xffffff0f,
+    raise_2: 0xffffff1c,
+    raise_3: 0xffffff33,
+    line: 0xffffff4d,
+    line_2: 0xffffff80,
+    text: 0xffffffff,
+    text_2: 0xe0e0e0ff,
+    text_3: 0xb3b3b3ff,
+    green: 0x3ff58aff,
+    green_ink: 0x000000ff,
+    blue: 0x4fc3ffff,
+    blue_ink: 0x000000ff,
+    red: 0xff6b6bff,
+    amber: 0xffd21fff,
+    gray: 0xbdbdbdff,
+    surface: 0x0a0a0aff,
+    menu: 0x111111ff,
+    piece_miss: 0x3a3a3aff,
+    smoke: 0x000000b3,
+    shadow: (0x000000cc, 30.0, 80.0),
+    shadow_sm: (0x00000099, 8.0, 20.0),
+    card: 0x0d0d0dff,
+    card2: 0x1a1a1aff,
+    sel: 0x003550ff,
+    hov: 0x141414ff,
+};
+
+/// A finished theme of one look, dark or light: what Settings → «Оформление» offers.
+pub struct Preset {
+    /// Saved in window.json and taken by `--preset`.
+    pub key: &'static str,
+    pub look: Look,
+    pub dark: bool,
+    /// English and Russian.
+    pub name: (&'static str, &'static str),
+    pub tokens: Tokens,
+}
+
+impl Preset {
+    pub fn name(&self) -> &'static str {
+        crate::i18n::L(self.name.0, self.name.1)
+    }
+}
+
+/// Every preset, the defaults first in each look and mode.
+pub const PRESETS: [Preset; 14] = [
+    Preset {
+        key: "night",
+        look: Look::Tablo,
+        dark: true,
+        name: ("Night", "Ночь"),
+        tokens: DARK,
+    },
+    Preset {
+        key: "graphite",
+        look: Look::Tablo,
+        dark: true,
+        name: ("Graphite", "Графит"),
+        tokens: GRAPHITE,
+    },
+    Preset {
+        key: "midnight",
+        look: Look::Tablo,
+        dark: true,
+        name: ("Midnight", "Полночь"),
+        tokens: MIDNIGHT,
+    },
+    Preset {
+        key: "contrast",
+        look: Look::Tablo,
+        dark: true,
+        name: ("High contrast", "Высокий контраст"),
+        tokens: TABLO_CONTRAST,
+    },
+    Preset {
+        key: "paper",
+        look: Look::Tablo,
+        dark: false,
+        name: ("Paper", "Бумага"),
+        tokens: LIGHT,
+    },
+    Preset {
+        key: "sand",
+        look: Look::Tablo,
+        dark: false,
+        name: ("Sand", "Песок"),
+        tokens: SAND,
+    },
+    Preset {
+        key: "chalk",
+        look: Look::Tablo,
+        dark: false,
+        name: ("Chalk", "Мел"),
+        tokens: CHALK,
+    },
+    Preset {
+        key: "classic-dark",
+        look: Look::Classic,
+        dark: true,
+        name: ("Dark", "Тёмная"),
+        tokens: CLASSIC_DARK,
+    },
+    Preset {
+        key: "fjord",
+        look: Look::Classic,
+        dark: true,
+        name: ("Fjord", "Фьорд"),
+        tokens: FJORD,
+    },
+    Preset {
+        key: "oled",
+        look: Look::Classic,
+        dark: true,
+        name: ("OLED black", "OLED-чёрная"),
+        tokens: OLED,
+    },
+    Preset {
+        key: "classic-contrast",
+        look: Look::Classic,
+        dark: true,
+        name: ("High contrast", "Высокий контраст"),
+        tokens: CLASSIC_CONTRAST,
+    },
+    Preset {
+        key: "classic-light",
+        look: Look::Classic,
+        dark: false,
+        name: ("Light", "Светлая"),
+        tokens: CLASSIC_LIGHT,
+    },
+    Preset {
+        key: "frost",
+        look: Look::Classic,
+        dark: false,
+        name: ("Frost", "Иней"),
+        tokens: FROST,
+    },
+    Preset {
+        key: "parchment",
+        look: Look::Classic,
+        dark: false,
+        name: ("Parchment", "Пергамент"),
+        tokens: PARCHMENT,
+    },
+];
+
+pub fn preset(key: &str) -> Option<&'static Preset> {
+    PRESETS.iter().find(|p| p.key == key)
+}
+
+/// The presets of a look, dark or light, in the order the page shows them.
+pub fn presets(look: Look, dark: bool) -> impl Iterator<Item = &'static Preset> {
+    PRESETS
+        .iter()
+        .filter(move |p| p.look == look && p.dark == dark)
+}
+
+/// The preset the appearance picks for a look and mode; its default when the key is unknown or
+/// belongs elsewhere.
+pub fn chosen(a: &Appearance, look: Look, dark: bool) -> &'static Preset {
+    preset(a.preset_key(look, dark))
+        .filter(|p| p.look == look && p.dark == dark)
+        .or_else(|| presets(look, dark).next())
+        .unwrap_or(&PRESETS[0])
+}
+
+/// The curated accents of the page: English and Russian names, 0xRRGGBB.
+pub const SWATCHES: [(&str, &str, u32); 10] = [
+    ("Lime", "Лайм", 0xe4f21a),
+    ("Mint", "Мята", 0x34d399),
+    ("Teal", "Бирюза", 0x14b8a6),
+    ("Sky", "Небо", 0x38bdf8),
+    ("Blue", "Синий", 0x3b82f6),
+    ("Violet", "Фиалка", 0x8b5cf6),
+    ("Pink", "Розовый", 0xec4899),
+    ("Orange", "Апельсин", 0xf97316),
+    ("Gold", "Золото", 0xeab308),
+    ("Silver", "Серебро", 0xc0c4cc),
+];
 
 /// Layout measures of the Tablo window, in px.
 pub mod size {
@@ -227,9 +720,18 @@ pub struct Palette {
     pub menu: Hsla,
     pub piece_miss: Hsla,
     pub smoke: Hsla,
+    /// Classic's `--card`, `--card2`, `--sel`, `--hov` (`views::classic::ui::tok`).
+    pub card: Hsla,
+    pub card2: Hsla,
+    pub sel: Hsla,
+    pub hov: Hsla,
+    /// The mark of a selected row: Classic's blue, Tablo's lime, or the user's accent.
+    pub select: Hsla,
     /// `--k`: the open tab's colour (green Air, blue Intake) and the ink on it.
     pub k: Hsla,
     pub k_ink: Hsla,
+    /// The user's accent and its ink, for every tab; none: the preset's own.
+    custom: Option<(Hsla, Hsla)>,
     shadow: (u32, f32, f32),
     shadow_sm: (u32, f32, f32),
 }
@@ -237,13 +739,26 @@ pub struct Palette {
 impl Global for Palette {}
 
 impl Palette {
+    /// The default theme of a look: what a user who never opened «Оформление» sees.
     pub fn new(dark: bool, kind: Kind, mica: bool, look: Look) -> Self {
-        let t = match (look, dark) {
-            (Look::Tablo, true) => DARK,
-            (Look::Tablo, false) => LIGHT,
-            (Look::Classic, true) => CLASSIC_DARK,
-            (Look::Classic, false) => CLASSIC_LIGHT,
-        };
+        Palette::themed(dark, kind, mica, look, &Appearance::default())
+    }
+
+    /// The theme the appearance picks for a look in dark or light, with its accent.
+    pub fn themed(dark: bool, kind: Kind, mica: bool, look: Look, a: &Appearance) -> Self {
+        let t = chosen(a, look, dark).tokens;
+        Palette::of(&t, dark, kind, mica, look, a.accent(look))
+    }
+
+    /// The palette of some tokens, with `accent` (0xRRGGBB) instead of the tokens' own.
+    pub fn of(
+        t: &Tokens,
+        dark: bool,
+        kind: Kind,
+        mica: bool,
+        look: Look,
+        accent: Option<u32>,
+    ) -> Self {
         let mut p = Palette {
             dark,
             look,
@@ -269,18 +784,43 @@ impl Palette {
             menu: hsla(t.menu),
             piece_miss: hsla(t.piece_miss),
             smoke: hsla(t.smoke),
+            card: hsla(t.card),
+            card2: hsla(t.card2),
+            sel: hsla(t.sel),
+            hov: hsla(t.hov),
+            select: hsla(match look {
+                Look::Classic => t.blue,
+                Look::Tablo => t.green,
+            }),
             k: Hsla::default(),
             k_ink: Hsla::default(),
+            custom: None,
             shadow: t.shadow,
             shadow_sm: t.shadow_sm,
         };
+        if let Some(rgb) = accent {
+            let pair = accent_pair(rgb_hsla(rgb), t, dark, look);
+            p.custom = Some(pair);
+            p.select = pair.0;
+            match look {
+                // Tablo's lime is its one accent, also where the views say `green`.
+                Look::Tablo => (p.green, p.green_ink) = pair,
+                // Classic's green and blue stay the colours of a torrent's state; a selected
+                // row takes a tint of the accent, as it took one of the blue.
+                Look::Classic => p.sel = mix(pair.0, p.bg, if dark { 0.16 } else { 0.11 }),
+            }
+        }
         (p.k, p.k_ink) = p.accent(kind);
         p
     }
 
     /// A tab's colour and its ink. Tablo gives both tabs the one lime (black on paper);
-    /// Classic paints Air green and Intake blue, like the state of a torrent.
+    /// Classic paints Air green and Intake blue, like the state of a torrent. The user's own
+    /// accent is the colour of both tabs.
     pub fn accent(&self, kind: Kind) -> (Hsla, Hsla) {
+        if let Some(pair) = self.custom {
+            return pair;
+        }
         match (self.look, kind) {
             (Look::Classic, Kind::Intake) => (self.blue, self.blue_ink),
             _ => (self.green, self.green_ink),
@@ -320,6 +860,82 @@ fn shadow_of((color, y, blur): (u32, f32, f32)) -> BoxShadow {
 /// The current palette.
 pub fn colors(cx: &App) -> Palette {
     *cx.global::<Palette>()
+}
+
+// ---- contrast ---------------------------------------------------------------------------------
+
+fn rgb_hsla(rgb: u32) -> Hsla {
+    gpui_kit::rgb(rgb).into()
+}
+
+/// WCAG relative luminance of an opaque colour.
+pub fn luminance(c: Hsla) -> f32 {
+    let lin = |v: f32| {
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let c = c.to_rgb();
+    0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+
+/// WCAG contrast ratio of two opaque colours, 1 to 21.
+pub fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// A see-through colour as it shows over `under`.
+pub fn over(c: Hsla, under: Hsla) -> Hsla {
+    mix(Hsla { a: 1., ..c }, under, c.a)
+}
+
+/// `c`, moved toward `to` until it stands `min` apart from `bg` (`to` itself at worst).
+fn readable(c: Hsla, bg: Hsla, min: f32, to: Hsla) -> Hsla {
+    (0..=20)
+        .map(|i| mix(to, c, i as f32 / 20.))
+        .find(|m| contrast(*m, bg) >= min)
+        .unwrap_or(to)
+}
+
+/// The ink for text on a fill of `c`: a deep or a pale tint of it, else black or white.
+pub fn ink_for(c: Hsla) -> Hsla {
+    let (black, white) = (gpui_kit::black(), gpui_kit::white());
+    let deep = mix(c, black, 0.1);
+    let pale = mix(c, white, 0.06);
+    let best = if contrast(deep, c) >= contrast(pale, c) {
+        deep
+    } else {
+        pale
+    };
+    if contrast(best, c) >= 4.5 {
+        best
+    } else if contrast(black, c) >= contrast(white, c) {
+        black
+    } else {
+        white
+    }
+}
+
+/// The user's accent on a theme: the tab colour and its ink. It is kept apart from the
+/// background so a selected row, a focus ring or a link still shows. Light Tablo does what
+/// «Бумага» does with its lime: an accent too pale for the paper becomes the ink of a pill in
+/// the text colour.
+fn accent_pair(c: Hsla, t: &Tokens, dark: bool, look: Look) -> (Hsla, Hsla) {
+    let bg = hsla(t.bg);
+    if dark {
+        let k = readable(c, bg, 3.0, gpui_kit::white());
+        return (k, ink_for(k));
+    }
+    if look == Look::Tablo && contrast(c, bg) < 3.0 {
+        let pill = hsla(t.text);
+        let ink = readable(c, pill, 4.5, gpui_kit::white());
+        return (pill, ink);
+    }
+    let k = readable(c, bg, 3.0, gpui_kit::black());
+    (k, ink_for(k))
 }
 
 // ---- fonts and icons -------------------------------------------------------------------------
@@ -363,14 +979,94 @@ pub fn load_fonts(cx: &App) {
     }
 }
 
-/// `--font`: Inter, the text cut.
-pub fn font_text() -> &'static str {
-    "Inter"
+/// The bundled text cut.
+pub const INTER: &str = "Inter";
+/// The bundled display cut.
+pub const INTER_DISPLAY: &str = "Inter Display";
+
+/// What the appearance asks of every view, read by the free functions below so the views need
+/// no palette or context for it: the fonts (none: the default) and the factors of text size,
+/// row height and corner radius. `apply` sets it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Live {
+    text: Option<&'static str>,
+    display: Option<&'static str>,
+    mono: Option<&'static str>,
+    scale: f32,
+    density: f32,
+    corners: f32,
 }
 
-/// `--font-d`: big numbers and headings, Inter's display cut (Medium, SemiBold, Bold).
+static LIVE: RwLock<Live> = RwLock::new(Live {
+    text: None,
+    display: None,
+    mono: None,
+    scale: 1.,
+    density: 1.,
+    corners: 1.,
+});
+
+fn live() -> Live {
+    *LIVE.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A family name that lives as long as the program; each name is kept once.
+fn intern(name: &str) -> &'static str {
+    static NAMES: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(n) = names.iter().find(|n| **n == name) {
+        return n;
+    }
+    let n: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    names.push(n);
+    n
+}
+
+/// The font families Windows has, and the bundled ones, sorted. Read once.
+pub fn installed_fonts(cx: &App) -> &'static [String] {
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    NAMES.get_or_init(|| cx.text_system().all_font_names())
+}
+
+/// `want` as Windows spells it, if it is there.
+pub fn find_font<'a>(names: &'a [String], want: &str) -> Option<&'a str> {
+    let want = want.trim();
+    names
+        .iter()
+        .find(|n| n.eq_ignore_ascii_case(want))
+        .map(String::as_str)
+}
+
+/// The first of `choices` that is installed.
+pub fn first_font<'a>(names: &'a [String], choices: &[&str]) -> Option<&'a str> {
+    choices.iter().find_map(|c| find_font(names, c))
+}
+
+/// Takes the appearance's fonts and sizes for every view. A saved font that is no longer
+/// installed falls back to the default.
+fn set_live(cx: &App, a: &Appearance) {
+    let names = installed_fonts(cx);
+    let pick = |slot| a.font(slot).and_then(|f| find_font(names, f)).map(intern);
+    let next = Live {
+        text: pick(FontSlot::Text),
+        display: pick(FontSlot::Display),
+        mono: pick(FontSlot::Mono),
+        scale: a.text_scale(),
+        density: a.density.factor(),
+        corners: a.corners.factor(),
+    };
+    *LIVE.write().unwrap_or_else(|e| e.into_inner()) = next;
+}
+
+/// `--font`: Inter, the text cut, or the user's interface font.
+pub fn font_text() -> &'static str {
+    live().text.unwrap_or(INTER)
+}
+
+/// `--font-d`: big numbers and headings, Inter's display cut (Medium, SemiBold, Bold), or the
+/// user's font for them.
 pub fn font_display() -> &'static str {
-    "Inter Display"
+    live().display.unwrap_or(INTER_DISPLAY)
 }
 
 /// Tabular figures: live numbers keep their width while they change.
@@ -378,8 +1074,13 @@ pub fn tnum() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }
 
-/// `--mono`: hashes, addresses, the log.
+/// `--mono`: hashes, addresses, the log; or the user's mono font.
 pub fn font_mono() -> &'static str {
+    live().mono.unwrap_or_else(default_mono)
+}
+
+/// The mono font without a choice: Cascadia Mono, else Consolas.
+pub fn default_mono() -> &'static str {
     static F: OnceLock<&str> = OnceLock::new();
     F.get_or_init(|| {
         first_installed(&[
@@ -387,6 +1088,44 @@ pub fn font_mono() -> &'static str {
             ("Consolas", "consola.ttf"),
         ])
     })
+}
+
+/// A text size of the design, in the user's text size. Body text follows it fully; big
+/// figures less and less (not at all from 40 px), so tiles and headings keep their room.
+pub fn fs(size: f32) -> Pixels {
+    px(scaled(size, live().scale))
+}
+
+fn scaled(size: f32, scale: f32) -> f32 {
+    if scale == 1. {
+        return size;
+    }
+    let weight = ((40. - size) / 24.).clamp(0., 1.);
+    let s = size * (1. + (scale - 1.) * weight);
+    (s * 2.).round() / 2.
+}
+
+/// A corner radius of the design, in the user's corners (rounded, soft, square). Radii up to
+/// 3 px belong to dots, bars and marks and stay as they are.
+pub fn r(radius: f32) -> Pixels {
+    px(rounded(radius, live().corners))
+}
+
+fn rounded(radius: f32, factor: f32) -> f32 {
+    if factor == 1. || radius <= 3. {
+        return radius;
+    }
+    (((radius * factor) * 2.).round() / 2.).max(2.)
+}
+
+/// The row height factor of the user's density: 0.85 compact, 1 normal, 1.15 comfortable.
+pub fn density() -> f32 {
+    live().density
+}
+
+/// A row height of the design at the user's density, in whole pixels.
+pub fn row_h(height: f32) -> f32 {
+    (height * density()).round()
 }
 
 /// Segoe Fluent Icons (Windows 11); Segoe MDL2 Assets on Windows 10 has the same code points.
@@ -607,17 +1346,19 @@ pub fn caption_icon(g: char, size: f32) -> gpui_kit::Div {
 // ---- gpui-component's theme -----------------------------------------------------------------
 
 /// Puts the tokens of `dark`/`kind` into gpui-component's theme and the `Palette` global, and
-/// refreshes the windows. Called at start, when the tab changes and when light/dark changes.
-/// `_appearance`: the user's presets, accent, fonts and sizes (`crate::appearance`).
+/// refreshes the windows. Called at start, when the tab changes, when light/dark changes and
+/// when the appearance changes: its preset of the look, accent, fonts, sizes and corners
+/// (`crate::appearance`). `mica`: the window is on the Mica backdrop now.
 pub fn apply(
     cx: &mut App,
     dark: bool,
     kind: Kind,
     mica: bool,
     look: Look,
-    _appearance: &Appearance,
+    appearance: &Appearance,
 ) {
-    let p = Palette::new(dark, kind, mica, look);
+    set_live(cx, appearance);
+    let p = Palette::themed(dark, kind, mica, look, appearance);
     cx.set_global(p);
     Theme::change(
         if dark {
@@ -632,11 +1373,11 @@ pub fn apply(
     let clear = gpui_kit::transparent_black();
     Theme::update(cx, |t| {
         t.font_family = font_text().into();
-        t.font_size = px(14.);
+        t.font_size = fs(14.);
         t.mono_font_family = font_mono().into();
-        t.mono_font_size = px(13.);
-        t.radius = px(8.);
-        t.radius_lg = px(16.);
+        t.mono_font_size = fs(13.);
+        t.radius = r(8.);
+        t.radius_lg = r(16.);
         t.shadow = true;
 
         let c = &mut t.colors;
@@ -830,6 +1571,155 @@ mod tests {
         assert_eq!(air.k, air.green);
         assert_eq!(intake.k, intake.blue);
         assert_ne!(air.bg, Palette::new(true, Kind::Air, false, Look::Tablo).bg);
+    }
+
+    #[test]
+    fn the_default_appearance_is_the_old_look() {
+        let a = Appearance::default();
+        for (look, dark, t) in [
+            (Look::Tablo, true, DARK),
+            (Look::Tablo, false, LIGHT),
+            (Look::Classic, true, CLASSIC_DARK),
+            (Look::Classic, false, CLASSIC_LIGHT),
+        ] {
+            let p = Palette::themed(dark, Kind::Intake, false, look, &a);
+            assert_eq!(p.bg, hsla(t.bg));
+            assert_eq!(p.k, Palette::new(dark, Kind::Intake, false, look).k);
+            assert_eq!(chosen(&a, look, dark).tokens.bg, t.bg);
+        }
+        // Classic's own tokens were these before they moved into the palette.
+        let p = Palette::new(true, Kind::Air, false, Look::Classic);
+        assert_eq!(p.card, Hsla::from(gpui_kit::rgb(0x1b1b1e)));
+        assert_eq!(p.sel, Hsla::from(gpui_kit::rgb(0x1f2633)));
+        let p = Palette::new(false, Kind::Air, false, Look::Classic);
+        assert_eq!(p.card2, Hsla::from(gpui_kit::rgb(0xffffff)));
+        assert_eq!(p.hov, Hsla::from(gpui_kit::rgb(0xf6f6f7)));
+        assert_eq!(
+            p.select, p.blue,
+            "Classic marks a selected row in blue on both tabs"
+        );
+    }
+
+    #[test]
+    fn every_look_has_dark_and_light_presets_with_unique_keys() {
+        for look in [Look::Tablo, Look::Classic] {
+            for dark in [true, false] {
+                assert!(presets(look, dark).count() >= 3, "{look:?} dark={dark}");
+            }
+        }
+        for (i, p) in PRESETS.iter().enumerate() {
+            assert!(PRESETS[i + 1..].iter().all(|q| q.key != p.key), "{}", p.key);
+            assert!(!p.name.0.is_empty() && !p.name.1.is_empty());
+        }
+        let mut a = Appearance::default();
+        a.set_preset(Look::Tablo, true, "paper");
+        assert_eq!(
+            chosen(&a, Look::Tablo, true).key,
+            "night",
+            "a light preset is not dark"
+        );
+        a.set_preset(Look::Classic, true, "nope");
+        assert_eq!(chosen(&a, Look::Classic, true).key, "classic-dark");
+    }
+
+    /// Each preset is tuned by hand; these are the floors it keeps.
+    #[test]
+    fn presets_read_well() {
+        for p in &PRESETS {
+            let t = &p.tokens;
+            let bg = hsla(t.bg);
+            let on = |c: u32| contrast(hsla(c), bg);
+            let k = p.key;
+            assert_eq!(luminance(bg) < 0.2, p.dark, "{k}: dark or light");
+            assert!(on(t.text) >= 7.0, "{k}: text {}", on(t.text));
+            assert!(on(t.text_2) >= 4.5, "{k}: text_2 {}", on(t.text_2));
+            assert!(on(t.text_3) >= 2.9, "{k}: text_3 {}", on(t.text_3));
+            assert!(
+                contrast(hsla(t.text), hsla(t.surface)) >= 7.0,
+                "{k}: surface"
+            );
+            for (name, c) in [("red", t.red), ("amber", t.amber), ("green", t.green)] {
+                assert!(on(c) >= 2.9, "{k}: {name} {}", on(c));
+            }
+            for (fill, ink) in [(t.green, t.green_ink), (t.blue, t.blue_ink)] {
+                let c = contrast(hsla(fill), hsla(ink));
+                assert!(c >= 3.0, "{k}: ink on {fill:08x}: {c}");
+            }
+            let hair = contrast(over(hsla(t.line_2), bg), bg);
+            assert!(hair >= 1.15, "{k}: line_2 {hair}");
+        }
+    }
+
+    #[test]
+    fn a_custom_accent_stays_readable() {
+        for p in &PRESETS {
+            for (_, _, rgb) in SWATCHES
+                .iter()
+                .chain(&[("", "", 0x000080), ("", "", 0xffffff)])
+            {
+                let mut a = Appearance::default();
+                a.set_preset(p.look, p.dark, p.key);
+                a.set_accent(p.look, Some(*rgb));
+                let pal = Palette::themed(p.dark, Kind::Intake, false, p.look, &a);
+                let (k, ink) = (pal.k, pal.k_ink);
+                assert!(contrast(k, ink) >= 4.5, "{} {rgb:06x}: ink", p.key);
+                assert!(contrast(k, pal.bg) >= 2.9, "{} {rgb:06x}: on bg", p.key);
+                assert_eq!(pal.accent(Kind::Air), pal.accent(Kind::Intake));
+            }
+        }
+        // Classic keeps its state colours; Tablo's lime is its accent.
+        let mut a = Appearance::default();
+        a.set_accent(Look::Classic, Some(0xec4899));
+        a.set_accent(Look::Tablo, Some(0xec4899));
+        let c = Palette::themed(true, Kind::Air, false, Look::Classic, &a);
+        assert_eq!(c.green, hsla(CLASSIC_DARK.green));
+        let t = Palette::themed(true, Kind::Air, false, Look::Tablo, &a);
+        assert_eq!(t.green, t.k);
+        // On paper a pale accent is the ink of a dark pill, as the lime is.
+        a.set_accent(Look::Tablo, Some(0xe4f21a));
+        let paper = Palette::themed(false, Kind::Air, false, Look::Tablo, &a);
+        assert_eq!(paper.k, hsla(LIGHT.text));
+    }
+
+    #[test]
+    fn inks_are_tints_when_they_can_be() {
+        let lime = rgb_hsla(0xe4f21a);
+        assert!(luminance(ink_for(lime)) < 0.05);
+        let blue = rgb_hsla(0x1d4ed8);
+        assert!(luminance(ink_for(blue)) > 0.8);
+    }
+
+    #[test]
+    fn text_grows_and_big_figures_keep_their_room() {
+        assert_eq!(scaled(13., 1.), 13.);
+        assert_eq!(
+            scaled(12.25, 1.),
+            12.25,
+            "the default size is the design's, exactly"
+        );
+        assert_eq!(rounded(10.25, 1.), 10.25);
+        assert_eq!(rounded(10., Corners::Soft.factor()), 5.5);
+        assert_eq!(rounded(10., Corners::Square.factor()), 2.);
+        assert_eq!(rounded(16., Corners::Square.factor()), 3.);
+        assert_eq!(rounded(3., Corners::Square.factor()), 3., "dots stay round");
+        assert_eq!(scaled(12., 1.25), 15.);
+        assert_eq!(scaled(14., 0.9), 12.5);
+        assert_eq!(scaled(48., 1.25), 48.);
+        assert!(scaled(24., 1.25) > 24. && scaled(24., 1.25) < 30.);
+    }
+
+    #[test]
+    fn fonts_are_found_however_they_are_spelt() {
+        let names: Vec<String> = ["Consolas", "Inter", "Segoe UI Variable Text"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(find_font(&names, " consolas "), Some("Consolas"));
+        assert_eq!(find_font(&names, "Comic Sans MS"), None);
+        assert_eq!(
+            first_font(&names, &["Segoe UI Variable", "Segoe UI Variable Text"]),
+            Some("Segoe UI Variable Text")
+        );
+        assert!(std::ptr::eq(intern("Inter X"), intern("Inter X")));
     }
 
     #[test]

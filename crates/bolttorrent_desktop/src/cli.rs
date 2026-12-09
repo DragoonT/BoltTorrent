@@ -6,6 +6,7 @@ use std::{ffi::OsString, path::PathBuf};
 
 use crate::{
     api::{Kind, ThemePref, demo::Scenario},
+    appearance::Appearance,
     i18n::Lang,
     model::{SettingsSection, StartOptions, ViewMode},
     prefs::Look,
@@ -31,6 +32,10 @@ pub struct Args {
     pub look: Option<Look>,
     /// `--layout <file.json>` or `default`: the arrangement for this run (pictures).
     pub layout: Option<String>,
+    /// This run only: a theme preset (`theme::PRESETS`), with its look and light/dark.
+    pub preset: Option<String>,
+    /// This run only: the appearance from a .json file or inline JSON.
+    pub appearance: Option<Appearance>,
     pub scenario: Scenario,
     /// `--reach none`: nobody has reached Air.
     pub reach_none: bool,
@@ -58,6 +63,12 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --look tablo|classic       the window's look for this run
   --layout <file.json>|default   the panels, columns and tiles for this run (the layout
                              object of window.json); default: the arrangement out of the box
+  --preset <key>             a theme preset for this run, with its look and light/dark:
+                             night, graphite, midnight, contrast, paper, sand, chalk (Tablo);
+                             classic-dark, fjord, oled, classic-contrast, classic-light,
+                             frost, parchment (Classic)
+  --appearance <file|json>   the appearance for this run: an exported theme .json, or the
+                             JSON itself ('single quotes' work), e.g. {'density':'compact'}
 
   What to show at start (the demo address options of the React window):
   --mode air|intake          the tab
@@ -139,6 +150,17 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--layout" => out.layout = Some(value("a .json file or default")?),
+            "--preset" => {
+                let v = value("a preset")?;
+                if crate::theme::preset(&v).is_none() {
+                    let all: Vec<&str> = crate::theme::PRESETS.iter().map(|p| p.key).collect();
+                    return Err(bad(&key, &all.join(", ")));
+                }
+                out.preset = Some(v);
+            }
+            "--appearance" => {
+                out.appearance = Some(Appearance::from_arg(&value("a .json file or JSON")?)?)
+            }
             "--scenario" => {
                 out.scenario = Scenario::parse(&value("a scenario")?)
                     .ok_or_else(|| bad(&key, "normal, lost, empty, starting, or firstday"))?
@@ -420,5 +442,20 @@ mod tests {
             p(&["--scenario", "firstday"]).unwrap().scenario,
             Scenario::FirstDay
         );
+    }
+
+    #[test]
+    fn takes_a_preset_and_an_appearance_for_the_run() {
+        assert_eq!(
+            p(&["--preset", "fjord"]).unwrap().preset.as_deref(),
+            Some("fjord")
+        );
+        assert!(p(&["--preset", "solarized"]).is_err());
+        let a = p(&["--appearance", "{'text_size':110}"])
+            .unwrap()
+            .appearance
+            .unwrap();
+        assert_eq!(a.text_size, 110);
+        assert!(p(&["--appearance", "Z:\\no\\such.json"]).is_err());
     }
 }
