@@ -20,12 +20,17 @@ use crate::{
 
 use self::badge::Badge;
 use super::{
-    dots::{self, DotStyle},
     hero::{readout, split_unit, tile, tile_foot, tile_head},
+    tablo::{
+        figure::figure,
+        meters::{self, Snap},
+    },
 };
 
 const WEEKS: usize = 53;
 const WEEK: usize = 7;
+/// The size of the tiles' figures.
+const FIG: f32 = 38.;
 const TIB: u64 = 1 << 40;
 const MARATHON_DAYS: u32 = 30;
 
@@ -112,13 +117,21 @@ fn readout_tile(
     window: &mut Window,
     cx: &mut Context<StatsView>,
 ) -> Div {
-    let digits = dots::dot_text(id, &number, DotStyle::new(6., p.text), window, cx);
+    let blank = number == "—";
+    let digits = figure(
+        id,
+        &number,
+        FIG,
+        if blank { p.text_3 } else { p.text },
+        window,
+        cx,
+    );
     tile(p)
         .flex_1()
         .min_w_0()
         .h(px(132.))
         .child(tile_head(title, None, false, p))
-        .child(readout(digits, unit, p).mt(px(6.)))
+        .child(readout(digits, unit, FIG, p).mt(px(8.)))
         .child(tile_foot(foot, String::new(), false, p))
 }
 
@@ -127,10 +140,9 @@ fn year_tile(year: Year, streak: u32, p: &Palette) -> Div {
     let caption = format!(
         "{} · {} {}",
         L("Sent + received", "Отдано + скачано"),
-        L("Streak", "Серия раздач"),
+        L("streak", "серия раздач"),
         days
-    )
-    .to_uppercase();
+    );
     let start = year.first;
     let end = year.today;
     let month_with_year = |date| format!("{} {}", format::month_short(date), date.year());
@@ -153,7 +165,7 @@ fn year_tile(year: Year, streak: u32, p: &Palette) -> Div {
         .flex_shrink_0()
         .child(tile_head(
             L("Every day of the year", "Каждый день за год"),
-            Some((caption, true)),
+            Some((caption, false)),
             true,
             p,
         ))
@@ -161,10 +173,12 @@ fn year_tile(year: Year, streak: u32, p: &Palette) -> Div {
             canvas(
                 |_, _, _| {},
                 move |bounds: Bounds<Pixels>, (), window, _| {
-                    let x = f32::from(bounds.size.width) / WEEKS as f32;
+                    // A rounded square a day, a week a column, on whole device pixels.
+                    let snap = Snap::new(window);
+                    let (left, w) = (f32::from(bounds.origin.x), f32::from(bounds.size.width));
                     let height = f32::from(bounds.size.height);
-                    let y = x.min(height / WEEK as f32);
-                    let top = (height - y * WEEK as f32) / 2.;
+                    let q = (w / WEEKS as f32).min(height / WEEK as f32);
+                    let top = f32::from(bounds.origin.y) + (height - q * WEEK as f32) / 2.;
                     for (i, &total) in year.traffic.iter().enumerate() {
                         let col = i / WEEK;
                         let row = i % WEEK;
@@ -182,14 +196,10 @@ fn year_tile(year: Year, streak: u32, p: &Palette) -> Div {
                             let ink = if col == WEEKS - 1 { accent } else { text };
                             ink.opacity(ink.a * opacity)
                         };
-                        dots::paint_dot(
-                            window,
-                            bounds.origin,
-                            (col as f32 + 0.5) * x,
-                            top + (row as f32 + 0.5) * y,
-                            y * 0.24,
-                            color,
-                        );
+                        let gap = 4.;
+                        let (x0, x1) = meters::span(snap, left, w, col, WEEKS, gap);
+                        let (y0, y1) = meters::span(snap, top, q * WEEK as f32, row, WEEK, gap);
+                        snap.rect(window, [x0, y0, x1, y1], [3.; 4], color);
                     }
                 },
             )
@@ -200,10 +210,9 @@ fn year_tile(year: Year, streak: u32, p: &Palette) -> Div {
             div()
                 .flex()
                 .justify_between()
-                .font_family(theme::font_mono())
-                .text_size(px(10.))
+                .text_size(px(11.))
                 .text_color(p.text_3)
-                .children(months.map(|month| div().child(month.to_uppercase()))),
+                .children(months.map(|month| div().child(month))),
         )
 }
 
@@ -310,12 +319,12 @@ fn most_shared(torrents: &[Torrent], p: &Palette) -> Div {
                         .whitespace_nowrap()
                         .child(name.clone()),
                 )
-                .child(dots::meter(24, 5.6, copies / max, p.text, p.piece_miss))
+                .child(meters::meter((copies / max) as f32, 5., p.text, p.piece_miss).w(px(134.)))
                 .child(
                     div()
                         .min_w(px(40.))
                         .text_right()
-                        .font_family(theme::font_mono())
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .child(format::ratio(copies)),
                 )
         }))

@@ -1,6 +1,6 @@
 //! The rows view (`Row` of List.tsx, Tablo): one line per torrent in a single panel, with its
-//! state as a 5×5 dot icon, name and tags, a mono story line, a dot strip (pieces while it
-//! downloads, copies given away in Air), the number, and the speed or the round buttons.
+//! state icon, name and tags, a story line, a solid strip (the pieces while it downloads, the
+//! copies given away in Air), the number, and the speed or the round buttons.
 
 use std::collections::HashSet;
 
@@ -16,8 +16,11 @@ use crate::{
     i18n::{L, Lang, lang},
     motion,
     present::{Tone, copies, line, tone},
-    theme::{self, Palette, glyph},
-    views::dots::{self, DotIcon},
+    theme::{Palette, glyph},
+    views::tablo::{
+        meters::{self, BarStyle},
+        state_icon,
+    },
 };
 
 use super::{
@@ -114,17 +117,17 @@ impl ListView {
             return vec![1.; n];
         }
         if t.state == StateName::Checking {
-            return dots::cells_from_left(t.check_fraction.unwrap_or(0.), n);
+            return meters::cells_from_left(t.check_fraction.unwrap_or(0.), n);
         }
         match self.haves.get(&t.info_hash) {
-            Some(h) if h.pieces > 0 => dots::cells_of(h, n),
+            Some(h) if h.pieces > 0 => meters::cells_of(h, n),
             _ => {
                 let share = if t.selected_bytes > 0 {
                     t.progress_bytes as f32 / t.selected_bytes as f32
                 } else {
                     0.
                 };
-                dots::cells_from_left(share, n)
+                meters::cells_from_left(share, n)
             }
         }
     }
@@ -170,7 +173,12 @@ impl ListView {
         } else {
             p.text_3
         };
-        let state_dots = dots::dot_icon(state_icon(t), 3.1, icon_c);
+        let state_mark = div()
+            .w(px(18.))
+            .flex()
+            .justify_center()
+            .flex_shrink_0()
+            .child(state_icon(t.state, 15., icon_c));
 
         let mut name_line = div().flex().items_center().gap(px(7.)).min_w_0().child(
             div()
@@ -222,9 +230,8 @@ impl ListView {
                     .id(SharedString::from(format!("row-l-{h}")))
                     .min_w_0()
                     .truncate()
-                    .font_family(theme::font_mono())
-                    .text_size(px(11.))
-                    .line_height(px(15.))
+                    .text_size(px(12.))
+                    .line_height(px(16.))
                     .text_color(if tn == Tone::Red { p.red } else { p.text_3 })
                     .child(story.clone())
                     .tooltip(tip(story)),
@@ -232,39 +239,33 @@ impl ListView {
 
         // The strip: pieces while it downloads, copies given away in Air.
         let miss = p.piece_miss;
+        // The strip sits in a box as high as the row's text, centred, so the tooltip has room.
         let meter: AnyElement = if t.kind == Kind::Air && t.state != StateName::Checking {
             div()
                 .id(SharedString::from(format!("copies-{h}")))
+                .w(px(STRIP_W))
+                .py(px(10.))
                 .flex_shrink_0()
-                .child(dots::copies(
-                    copies(t) as f32,
-                    5,
-                    6,
-                    2,
-                    STRIP_PITCH,
-                    p.text,
-                    miss,
-                ))
+                .child(meters::copies(copies(t) as f32, 5, 4., STRIP_H, p.text, miss).w_full())
                 .tooltip(tip(copies_title(t)))
                 .into_any_element()
         } else {
-            let cells = self.strip_cells(t, STRIP_COLS * 2);
-            let strip = dots::piece_strip(
+            let cells = self.strip_cells(t, STRIP_CELLS);
+            let strip = meters::piece_bar(
                 SharedString::from(format!("strip-{h}")),
                 cells,
-                dots::StripStyle {
-                    cols: STRIP_COLS,
-                    rows: 2,
-                    pitch: STRIP_PITCH,
-                    on: p.text,
-                    miss,
+                BarStyle {
                     flash: downloading.then_some(p.k),
+                    ..BarStyle::line(STRIP_H, p.text, miss)
                 },
                 window,
                 cx,
-            );
+            )
+            .w_full();
             div()
                 .id(SharedString::from(format!("prog-{h}")))
+                .w(px(STRIP_W))
+                .py(px(10.))
                 .flex_shrink_0()
                 .when(
                     matches!(t.state, StateName::Paused | StateName::Queued),
@@ -289,8 +290,8 @@ impl ListView {
             .flex()
             .justify_end()
             .whitespace_nowrap()
-            .font_family(theme::font_mono())
-            .text_size(px(12.))
+            .text_size(px(12.5))
+            .font_weight(FontWeight::MEDIUM)
             .text_color(p.text_2)
             .child(pct);
 
@@ -310,8 +311,8 @@ impl ListView {
             .flex()
             .items_center()
             .whitespace_nowrap()
-            .font_family(theme::font_mono())
-            .text_size(px(12.))
+            .text_size(px(12.5))
+            .font_weight(FontWeight::MEDIUM)
             .text_color(if sp > 0 { p.text } else { p.text_3 })
             .map(|s| {
                 if selected {
@@ -437,7 +438,7 @@ impl ListView {
                             .border_color(p.k),
                     )
                 })
-                .child(state_dots)
+                .child(state_mark)
                 .child(text)
                 .child(meter)
                 .child(pct_el)
@@ -446,22 +447,10 @@ impl ListView {
     }
 }
 
-/// The strip of a row: 34 columns of 2 dots.
-const STRIP_COLS: usize = 34;
-const STRIP_PITCH: f32 = 5.6;
-
-/// The 5×5 dot icon of a torrent's state.
-fn state_icon(t: &Torrent) -> DotIcon {
-    match t.state {
-        StateName::Error => DotIcon::Error,
-        StateName::Checking => DotIcon::Check,
-        StateName::Paused => DotIcon::Pause,
-        StateName::Queued | StateName::WaitingAdapter | StateName::WaitingNetwork => DotIcon::Wait,
-        StateName::Downloading => DotIcon::Down,
-        StateName::Seeding => DotIcon::Up,
-        StateName::Done => DotIcon::Done,
-    }
-}
+/// The strip of a row: its width, height and how many piece cells it shows.
+const STRIP_W: f32 = 190.;
+const STRIP_H: f32 = 6.;
+const STRIP_CELLS: usize = 96;
 
 fn copies_title(t: &Torrent) -> String {
     let c = copies(t);

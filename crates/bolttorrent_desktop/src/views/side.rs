@@ -897,8 +897,7 @@ impl SideView {
                     )
                     .child(
                         div()
-                            .font_family(theme::font_mono())
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .text_color(p.text_3)
                             .child(bytes(t.size)),
                     )

@@ -29,7 +29,6 @@
 
 pub mod details;
 pub mod dialogs;
-pub mod dots;
 pub mod heatmap;
 pub mod hero;
 pub mod list;
@@ -41,6 +40,7 @@ pub mod settings;
 pub mod side;
 pub mod stats;
 pub mod status_bar;
+pub mod tablo;
 pub mod title_bar;
 pub mod toasts;
 pub mod tree;

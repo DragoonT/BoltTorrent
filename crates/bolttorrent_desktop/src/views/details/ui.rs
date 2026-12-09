@@ -125,17 +125,16 @@ pub fn check_box(on: bool, mixed: bool, p: &Palette) -> Div {
         })
 }
 
-/// `.dt-body h4` (and `.to h4`): a small mono heading in capitals.
+/// `.dt-body h4` (and `.to h4`): a small heading.
 pub fn h4(text: &str, top: f32, p: &Palette) -> Div {
     div()
         .mt(px(top))
         .mb(px(8.))
-        .font_family(theme::font_mono())
-        .text_size(px(11.))
-        .line_height(px(11.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(p.text_3)
-        .child(text.to_uppercase())
+        .text_size(px(12.))
+        .line_height(px(14.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.text_2)
+        .child(text.to_owned())
 }
 
 /// `.cs`: a quiet note under a control.

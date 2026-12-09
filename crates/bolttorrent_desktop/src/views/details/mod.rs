@@ -38,7 +38,7 @@ use crate::{
     model::{AppModel, DetailsTab, ToastTone},
     present::{state_word, tone},
     theme::{self, Palette, glyph, size},
-    views::dots::{self, DotIcon},
+    views::tablo::state_icon,
 };
 
 use peers::PeerSort;
@@ -630,17 +630,6 @@ impl DetailsView {
             Kind::Air => L("AIR", "ЭФИР"),
             Kind::Intake => L("INTAKE", "ПРИЁМНАЯ"),
         };
-        let icon = match t.state {
-            StateName::Error => DotIcon::Error,
-            StateName::Checking => DotIcon::Check,
-            StateName::Paused => DotIcon::Pause,
-            StateName::Queued | StateName::WaitingAdapter | StateName::WaitingNetwork => {
-                DotIcon::Wait
-            }
-            StateName::Downloading => DotIcon::Down,
-            StateName::Seeding => DotIcon::Up,
-            StateName::Done => DotIcon::Done,
-        };
         div()
             .flex()
             .items_start()
@@ -660,7 +649,7 @@ impl DetailsView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(dots::dot_icon(icon, 3.2, if red { p.red } else { p.text })),
+                    .child(state_icon(t.state, 16., if red { p.red } else { p.text })),
             )
             .child(
                 div()
@@ -668,9 +657,9 @@ impl DetailsView {
                     .min_w_0()
                     .child(
                         div()
-                            .font_family(theme::font_mono())
-                            .text_size(px(10.))
+                            .text_size(px(10.5))
                             .line_height(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if red { p.red } else { p.text_3 })
                             .child(format!("{kind_label} · {}", state_word(t).to_uppercase())),
                     )
@@ -847,9 +836,9 @@ impl DetailsView {
                     .flex()
                     .items_center()
                     .whitespace_nowrap()
-                    .font_family(theme::font_mono())
-                    .text_size(px(10.5))
-                    .line_height(px(14.))
+                    .text_size(px(12.5))
+                    .line_height(px(15.))
+                    .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
                     .map(|this| {
                         if on {
@@ -861,7 +850,7 @@ impl DetailsView {
                         }
                     })
                     .when(on && focused, |this| this.underline())
-                    .child(tab_label(k, t).to_uppercase())
+                    .child(tab_label(k, t))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.tabs_focus, cx);
                         this.set_tab(k, cx);

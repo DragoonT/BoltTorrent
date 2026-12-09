@@ -452,15 +452,17 @@ impl DetailsView {
                 div()
                     .id(SharedString::from(format!("ft-p-{idx}")))
                     .flex_shrink_0()
-                    .child(crate::views::dots::copies(
-                        s as f32,
-                        1,
-                        14,
-                        1,
-                        5.,
-                        if s >= 1. { p.k } else { p.text },
-                        p.piece_miss,
-                    ))
+                    .w(px(70.))
+                    .py(px(4.))
+                    .child(
+                        crate::views::tablo::meters::meter(
+                            s as f32,
+                            4.,
+                            if s >= 1. { p.k } else { p.text },
+                            p.piece_miss,
+                        )
+                        .w_full(),
+                    )
                     .tooltip(ui::tip(percent(s))),
             );
         }

@@ -197,8 +197,9 @@ impl DetailsView {
                         .child(
                             div()
                                 .truncate()
-                                .font_family(crate::theme::font_mono())
-                                .text_size(px(13.5))
+                                .font_family(crate::theme::font_display())
+                                .text_size(px(16.))
+                                .line_height(px(20.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(val),

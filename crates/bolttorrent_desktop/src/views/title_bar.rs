@@ -16,7 +16,6 @@ use crate::{
     model::{AppModel, SettingsSection},
     motion,
     theme::{self, Palette, glyph, size},
-    views::dots::{self, DotIcon},
 };
 
 /// The mark: a 3×3 grid of dots, the middle one lime (Tablo's `.t-logo`).
@@ -228,7 +227,6 @@ impl Render for TitleBarView {
                     div()
                         .id("tb-demo")
                         .occlude()
-                        .font_family(theme::font_mono())
                         .text_size(px(10.))
                         .line_height(px(10.))
                         .font_weight(FontWeight::BOLD)
@@ -271,13 +269,13 @@ impl Render for TitleBarView {
             let color = if on { p.text } else { p.text_2 };
             let hover = p.text;
             let icon = if let Some(kind) = kind {
-                dots::dot_icon(
+                theme::svg_icon(
                     if kind == Kind::Air {
-                        DotIcon::Up
+                        "arrow-up"
                     } else {
-                        DotIcon::Down
+                        "arrow-down"
                     },
-                    2.6,
+                    13.,
                     if on && count > 0 { p.k } else { color },
                 )
                 .into_any_element()
@@ -365,8 +363,8 @@ impl Render for TitleBarView {
             .min_w_0()
             .overflow_hidden()
             .whitespace_nowrap()
-            .font_family(theme::font_mono())
-            .text_size(px(10.5))
+            .text_size(px(11.5))
+            .font_weight(FontWeight::MEDIUM)
             .text_color(net_fg)
             .cursor_pointer()
             .hover(move |s| s.text_color(p.text))
@@ -376,7 +374,7 @@ impl Render for TitleBarView {
             } else {
                 motion::pulse_dot("tb-led", 6., if ok { p.k } else { p.red }, ok).into_any_element()
             })
-            .child(pill.label.to_uppercase())
+            .child(pill.label)
             .when(!pill.tip.is_empty(), |this| this.tooltip(tip(pill.tip)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| {
@@ -416,9 +414,9 @@ impl Render for TitleBarView {
                     .rounded(px(4.))
                     .border_1()
                     .border_color(p.line_2)
-                    .font_family(theme::font_mono())
-                    .text_size(px(10.))
+                    .text_size(px(10.5))
                     .line_height(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text_2)
                     .child("Ctrl+P"),
             )

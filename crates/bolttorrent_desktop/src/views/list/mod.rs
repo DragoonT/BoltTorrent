@@ -165,7 +165,7 @@ pub struct ListView {
     kbd: bool,
     /// The selection the list last scrolled to.
     scrolled_to: Option<String>,
-    /// Piece maps of the rows still downloading, for their dot strips.
+    /// Piece maps of the rows still downloading, for their piece bars.
     haves: HashMap<String, Haves>,
     _haves_poll: Task<()>,
 }
@@ -973,9 +973,9 @@ impl ListView {
                                 .py(px(1.))
                                 .rounded(px(4.))
                                 .bg(p.raise_3)
-                                .font_family(theme::font_mono())
-                                .text_size(px(10.))
+                                .text_size(px(10.5))
                                 .line_height(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(p.text_3)
                                 .child("Ctrl+F"),
                         )
