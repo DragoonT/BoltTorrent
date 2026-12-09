@@ -1,9 +1,11 @@
 //! The root view (App.tsx): the layout of the window, the global shortcuts, files dropped on the
 //! window, the theme that follows the tab and Windows; and `run`, which opens the window.
 //!
-//! Layout, top to bottom: title bar 48 px, hero 262 px, the main area (list column + side
-//! column, 300 px), status bar 30 px. The details drawer lies over the main area on the right,
-//! under the title bar; dialogs and toasts lie over everything.
+//! Two looks. Tablo, top to bottom: title bar 44 px, the tiles, the main area (list column +
+//! inspector), status bar 28 px; the details drawer lies over the main area on the right, under
+//! the title bar. Classic (`views::classic`) has its own title bar, toolbar, sidebar, table,
+//! details pane and status bar. Dialogs and toasts lie over either; the first-start choice of
+//! the look lies over everything.
 
 use std::{
     sync::{
@@ -33,6 +35,7 @@ use crate::{
     theme::{self, size as sz},
     tray::{self, WindowAction},
     views::{
+        classic::{ClassicView, picker::LookPicker},
         details::DetailsView,
         dialogs::{
             add_peers::AddPeersView, create::CreateView, gate::GateView, logs::LogsView,
@@ -122,6 +125,7 @@ pub fn bind_keys(cx: &mut App) {
     ]);
     cx.on_action(|_: &ToggleMini, cx| cx.defer(mini::toggle));
     crate::views::list::bind_keys(cx);
+    crate::views::classic::bind_keys(cx);
 }
 
 pub struct AppView {
@@ -148,12 +152,15 @@ pub struct AppView {
     search: Entity<SearchView>,
     palette: Entity<PaletteView>,
     toasts: Entity<ToastsView>,
+    classic: Entity<ClassicView>,
+    picker: Entity<LookPicker>,
 }
 
 impl AppView {
     pub fn new(
         model: Entity<AppModel>,
         mica: bool,
+        offscreen: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -164,7 +171,14 @@ impl AppView {
         .detach();
         cx.observe_window_appearance(window, |this, window, cx| this.sync_theme(window, cx))
             .detach();
+        // The first start asks for the look; checks off screen get Tablo without asking.
+        if !offscreen && model.read(cx).prefs.look.is_none() {
+            model.update(cx, |m, _| m.picking_look = true);
+        }
         let m = &model;
+        let details = cx.new(|cx| DetailsView::new(m.clone(), cx));
+        let stats = cx.new(|cx| StatsView::new(m.clone(), cx));
+        let (d, s) = (details.clone(), stats.clone());
         let mut this = AppView {
             focus: cx.focus_handle(),
             mica,
@@ -173,9 +187,9 @@ impl AppView {
             hero: cx.new(|cx| HeroView::new(m.clone(), cx)),
             list: cx.new(|cx| ListView::new(m.clone(), cx)),
             side: cx.new(|cx| SideView::new(m.clone(), cx)),
-            stats: cx.new(|cx| StatsView::new(m.clone(), cx)),
+            stats,
             status_bar: cx.new(|cx| StatusBarView::new(m.clone(), cx)),
-            details: cx.new(|cx| DetailsView::new(m.clone(), cx)),
+            details,
             gate: cx.new(|cx| GateView::new(m.clone(), cx)),
             create: cx.new(|cx| CreateView::new(m.clone(), cx)),
             remove: cx.new(|cx| RemoveView::new(m.clone(), cx)),
@@ -186,6 +200,8 @@ impl AppView {
             search: cx.new(|cx| SearchView::new(m.clone(), cx)),
             palette: cx.new(|cx| PaletteView::new(m.clone(), cx)),
             toasts: cx.new(|cx| ToastsView::new(m.clone(), cx)),
+            classic: cx.new(|cx| ClassicView::new(m.clone(), d, s, cx)),
+            picker: cx.new(|cx| LookPicker::new(m.clone(), cx)),
             model,
         };
         this.sync_theme(window, cx);
@@ -255,8 +271,11 @@ impl Render for AppView {
         let m = self.model.read(cx);
         let ready = m.snap.is_some();
         let show_side = m.view == ViewMode::Rows || m.side_open;
+        let look = m.look();
 
-        let body = if ready {
+        let body = if look == Look::Classic {
+            div()
+        } else if ready {
             // Tablo: the tiles over the list on the left, the inspector the full height on the
             // right, the status bar under both.
             div()
@@ -318,6 +337,29 @@ impl Render for AppView {
                         .child(L("Starting BoltTorrent…", "Запуск BoltTorrent…")),
                 )
         };
+
+        // The chosen look comes in with a short glide (on a switch, and once at start).
+        let layout = match look {
+            Look::Classic => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(self.classic.clone()),
+            Look::Tablo => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(self.title_bar.clone())
+                .child(body),
+        };
+        let layout = motion::enter_fade_slide_y(
+            layout,
+            gpui_kit::SharedString::from(format!("look-in-{}", look.as_str())),
+            8.,
+            motion::MEDIUM,
+        );
 
         let drop_border = p.k;
         let drop_bg = theme::mix(p.k, p.window_bg(), 0.08);
@@ -423,9 +465,8 @@ impl Render for AppView {
                 this.model.read(cx).backend().toggle_adapter();
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.on_drop(paths, cx)))
-            .child(self.title_bar.clone())
-            .child(body)
-            .child(self.details.clone())
+            .child(layout)
+            .when(look == Look::Tablo, |this| this.child(self.details.clone()))
             .child(self.remove.clone())
             .child(self.add_peers.clone())
             .child(self.gate.clone())
@@ -436,6 +477,7 @@ impl Render for AppView {
             .child(self.search.clone())
             .child(self.palette.clone())
             .child(self.toasts.clone())
+            .child(self.picker.clone())
     }
 }
 
@@ -530,8 +572,9 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             let model =
                 cx.new(|cx| AppModel::new_with_prefs(backend, prefs, prefs_path, start, cx));
             let view_model = model.clone();
+            let offscreen = o.offscreen;
             let opened = cx.open_window(options, move |window, cx| {
-                let view = cx.new(|cx| AppView::new(view_model, mica, window, cx));
+                let view = cx.new(|cx| AppView::new(view_model, mica, offscreen, window, cx));
                 let focus = view.read(cx).focus_handle();
                 window.focus(&focus, cx);
                 cx.new(|cx| {

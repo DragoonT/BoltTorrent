@@ -15,6 +15,7 @@ use crate::{
     i18n::{L, Lang, lang},
     model::{AppModel, Gate, SettingsSection, ViewMode},
     motion,
+    prefs::Look,
     present::{content_glyph, state_word},
     theme::{self, Palette, glyph, size as sz},
     views::smoke,
@@ -56,6 +57,7 @@ enum PaletteAction {
     PauseAll(Kind),
     ResumeAll(Kind),
     OpenTorrent(Kind, String),
+    SetLook(Look),
 }
 
 struct PaletteItem {
@@ -218,6 +220,7 @@ impl PaletteView {
                 *m.selected.get_mut(k) = Some(hash.clone());
                 m.open_details(Some(hash), None, cx);
             }
+            PaletteAction::SetLook(l) => m.set_look(l, cx),
         });
     }
 
@@ -308,6 +311,20 @@ impl PaletteView {
                 "mini window мини-окно",
                 Some("Ctrl+Shift+M"),
                 PaletteAction::ToggleMini,
+            ),
+            (
+                "layout-grid",
+                L("Look: Tablo", "Вид: Табло"),
+                "look layout tablo dashboard вид раскладка табло",
+                None,
+                PaletteAction::SetLook(Look::Tablo),
+            ),
+            (
+                "table-2",
+                L("Look: Classic", "Вид: Классика"),
+                "look layout classic table qbittorrent вид раскладка классика таблица",
+                None,
+                PaletteAction::SetLook(Look::Classic),
             ),
             (
                 "languages",

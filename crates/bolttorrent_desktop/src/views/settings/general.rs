@@ -10,6 +10,7 @@ use super::{Key, Load, SettingsView, ui};
 use crate::{
     api::{AppSettings, Associations, ThemePref},
     i18n::{L, Lang, lang},
+    prefs::Look,
     theme::{Palette, glyph},
     views::dialogs::{Btn, Size, btn, wait},
 };
@@ -21,6 +22,25 @@ impl SettingsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
+        let look_now = self.model.read(cx).look();
+        let mut look_seg = ui::seg(p);
+        for (l, svg, label) in [
+            (Look::Tablo, "layout-grid", L("Tablo", "Табло")),
+            (Look::Classic, "table-2", L("Classic", "Классика")),
+        ] {
+            look_seg = look_seg.child(
+                ui::seg_item_icon(
+                    format!("set-look-{}", l.as_str()),
+                    svg,
+                    label,
+                    l == look_now,
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.model.update(cx, |m, cx| m.set_look(l, cx));
+                })),
+            );
+        }
         let theme_now = self.model.read(cx).prefs.theme;
         let themes = [
             (
@@ -72,6 +92,22 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
+            .child(
+                ui::row(p)
+                    .child(ui::label(
+                        L("Window look", "Вид окна"),
+                        Some((
+                            L(
+                                "Tablo: dot tiles over the list. Classic: a table of torrents with filters and details below.",
+                                "Табло: плитки из точек над списком. Классика: таблица раздач, фильтры слева, подробности снизу.",
+                            )
+                            .into(),
+                            p.text_3,
+                        )),
+                        p,
+                    ))
+                    .child(look_seg),
+            )
             .child(
                 ui::row(p)
                     .child(ui::label(L("Theme", "Тема"), None, p))

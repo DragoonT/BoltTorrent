@@ -5,9 +5,10 @@
 //! The order of the rows stays put while speeds change (`sort::order_key`); Ctrl+F arrives as
 //! `UiEvent::FocusSearch` from the model and focuses the search box.
 
-mod menu;
+pub(crate) mod actions;
+pub(crate) mod menu;
 mod row;
-mod sort;
+pub(crate) mod sort;
 mod table;
 mod ui;
 
@@ -19,9 +20,9 @@ use std::{
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, ClickEvent, ClipboardItem, Context, Div, Entity,
-    FocusHandle, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, KeyBinding,
-    MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    AnyElement, App, AppContext as _, AsyncApp, ClickEvent, Context, Div, Entity, FocusHandle,
+    Focusable as _, FontWeight, InteractiveElement as _, IntoElement, KeyBinding, MouseButton,
+    ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun, WeakEntity, Window,
     actions, anchored, deferred, div, font, point, prelude::FluentBuilder as _, px,
 };
@@ -30,15 +31,14 @@ use crate::{
     api::{Backend, Call, Haves, Kind, StateName, Torrent, WindowShare},
     format::{bytes, count},
     i18n::{L, Lang, lang},
-    model::{AppModel, DetailsTab, Filter, Gate, SortKey, ToastTone, UiEvent, ViewMode},
+    model::{AppModel, Filter, Gate, SortKey, ToastTone, UiEvent, ViewMode},
     motion,
+    prefs::Look,
     theme::{self, Palette, glyph},
 };
 
 use menu::{Cat, Entry, Pick, RowAct, cat_menu, row_menu, sort_menu};
-use sort::{
-    filter_label, filters, order_key, passes, paused_now, queue_numbers, sort_label, sorted, sorts,
-};
+use sort::{filter_label, filters, order_key, passes, queue_numbers, sort_label, sorted, sorts};
 use ui::{Variant, button, icon, icon_button, seg_button, select_box, tip};
 
 const LIST: &str = "TorrentList";
@@ -300,6 +300,8 @@ impl ListView {
             &self.model,
             window,
             |this, _, ev: &UiEvent, window, cx| match ev {
+                // Classic has its own filter box; this list is not on screen then.
+                UiEvent::FocusSearch if this.model.read(cx).look() == Look::Classic => {}
                 UiEvent::FocusSearch => {
                     let shown = this
                         .model
@@ -378,140 +380,22 @@ impl ListView {
         f
     }
 
-    // ---- engine calls ----------------------------------------------------------------------
-
-    /// One engine call through `AppModel::act` (its failure becomes a toast).
-    fn call<T: Send + 'static>(
-        &self,
-        what: &str,
-        make: impl FnOnce(&Arc<dyn Backend>) -> Call<T>,
-        cx: &mut Context<Self>,
-    ) -> Task<Option<T>> {
-        let what = what.to_owned();
-        self.model.update(cx, |m, cx| {
-            let b = m.backend();
-            let call = make(&b);
-            m.act(what, call, cx)
-        })
-    }
+    // ---- engine calls (`actions`, shared with the Classic table) ----------------------------
 
     fn toggle_pause(&self, t: &Torrent, cx: &mut Context<Self>) {
-        let paused = paused_now(t);
-        let h = t.info_hash.clone();
-        self.call(
-            if paused {
-                L("Couldn't resume", "Не удалось продолжить")
-            } else {
-                L("Couldn't pause", "Не удалось поставить на паузу")
-            },
-            move |b| b.set_paused(&h, !paused),
-            cx,
-        )
-        .detach();
+        actions::toggle_pause(&self.model, t, cx);
     }
 
     fn reveal(&self, t: &Torrent, cx: &mut Context<Self>) {
-        let folder = t.folder.clone();
-        self.call(
-            L("Couldn't open the folder", "Не удалось открыть папку"),
-            move |b| b.reveal(&folder),
-            cx,
-        )
-        .detach();
+        actions::reveal(&self.model, t, cx);
     }
 
     fn move_in_queue(&self, hash: &str, pos: u32, cx: &mut Context<Self>) {
-        let h = hash.to_owned();
-        self.call(
-            L(
-                "Couldn't move it in the queue",
-                "Не удалось сдвинуть в очереди",
-            ),
-            move |b| b.move_in_queue(&h, pos),
-            cx,
-        )
-        .detach();
+        actions::move_in_queue(&self.model, hash, pos, cx);
     }
 
     fn run_row(&mut self, act: RowAct, hash: &str, cx: &mut Context<Self>) {
-        let Some(t) = self.model.read(cx).torrent(hash).cloned() else {
-            return;
-        };
-        let h = t.info_hash.clone();
-        let model = self.model.clone();
-        match act {
-            RowAct::PauseResume => self.toggle_pause(&t, cx),
-            RowAct::Details => model.update(cx, |m, cx| m.open_details(Some(h), None, cx)),
-            RowAct::OpenFolder => self.reveal(&t, cx),
-            RowAct::Check => self
-                .call(
-                    L("Couldn't start the check", "Не удалось начать проверку"),
-                    move |b| b.recheck(&h),
-                    cx,
-                )
-                .detach(),
-            RowAct::SaveTorrent => crate::views::dialogs::save_torrent_dialog(
-                model,
-                h,
-                &t.name,
-                crate::views::dialogs::save_dir(&t.folder),
-                false,
-                cx,
-            ),
-            RowAct::AddPeers => model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx)),
-            RowAct::Options => model.update(cx, |m, cx| {
-                m.open_details(Some(h), Some(DetailsTab::Options), cx)
-            }),
-            RowAct::Force => {
-                let forced = t.forced;
-                self.call(
-                    L(
-                        "Couldn't change forced start",
-                        "Не удалось изменить запуск вне очереди",
-                    ),
-                    move |b| b.set_forced(&h, !forced),
-                    cx,
-                )
-                .detach()
-            }
-            RowAct::CopyMagnet => {
-                let task = self.call(
-                    L(
-                        "Couldn't make the magnet link",
-                        "Не удалось получить magnet-ссылку",
-                    ),
-                    move |b| b.magnet_link(&h),
-                    cx,
-                );
-                cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-                    if let Some(link) = task.await {
-                        model.update(cx, |m, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(link));
-                            m.toast(
-                                L("Magnet link copied", "Magnet-ссылка скопирована"),
-                                ToastTone::Ok,
-                                None,
-                                None,
-                                cx,
-                            );
-                        });
-                    }
-                })
-                .detach();
-            }
-            RowAct::MoveFiles => {
-                crate::views::dialogs::move_storage_dialog(model, h, |_, _, _| {}, cx);
-            }
-            RowAct::QueueUp => {
-                let pos = t.queue_pos.unwrap_or(0);
-                if pos > 0 {
-                    self.move_in_queue(&h, pos - 1, cx)
-                }
-            }
-            RowAct::QueueDown => self.move_in_queue(&h, t.queue_pos.unwrap_or(0) + 1, cx),
-            RowAct::QueueTop => self.move_in_queue(&h, 0, cx),
-            RowAct::Remove => model.update(cx, |m, cx| m.ask_remove(Some(vec![h]), cx)),
-        }
+        actions::run_row(&self.model, act, hash, cx);
     }
 
     /// Runs one engine call per picked torrent; the failures come back as one toast.

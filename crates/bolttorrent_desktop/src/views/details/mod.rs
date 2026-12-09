@@ -9,6 +9,7 @@
 mod files;
 mod options;
 mod overview;
+mod pane;
 mod peers;
 mod pieces;
 mod trackers;
@@ -111,6 +112,8 @@ pub struct DetailsView {
     moving: bool,
     popup: Option<Popup>,
     subs: Vec<Subscription>,
+    /// Drawn as Classic's bottom pane last (`pane.rs`): the drawer starts afresh after it.
+    docked: bool,
 }
 
 fn unix_now() -> u64 {
@@ -193,6 +196,7 @@ impl DetailsView {
             moving: false,
             popup: None,
             subs: Vec::new(),
+            docked: false,
         }
     }
 
@@ -863,6 +867,13 @@ impl DetailsView {
 
 impl Render for DetailsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.model.read(cx).look() == crate::prefs::Look::Classic {
+            return self.render_docked(window, cx);
+        }
+        if std::mem::take(&mut self.docked) {
+            self.hash = None;
+            self.reset_for_torrent();
+        }
         let m = self.model.read(cx);
         let want = m.details.clone();
         let want_tab = m.details_tab;

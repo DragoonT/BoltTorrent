@@ -97,6 +97,41 @@ impl DetailsTab {
     ];
 }
 
+/// The tabs of Classic's bottom pane, in their order. HTTP sources are left out: the engine
+/// tells how many web seeds a torrent has, not their addresses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum PaneTab {
+    #[default]
+    General,
+    Trackers,
+    Peers,
+    Files,
+    Speed,
+    Options,
+}
+
+impl PaneTab {
+    pub const ALL: [PaneTab; 6] = [
+        PaneTab::General,
+        PaneTab::Trackers,
+        PaneTab::Peers,
+        PaneTab::Files,
+        PaneTab::Speed,
+        PaneTab::Options,
+    ];
+
+    /// Where a request for a drawer tab lands in the pane.
+    pub fn of(t: DetailsTab) -> PaneTab {
+        match t {
+            DetailsTab::Overview => PaneTab::General,
+            DetailsTab::Files => PaneTab::Files,
+            DetailsTab::Peers => PaneTab::Peers,
+            DetailsTab::Trackers => PaneTab::Trackers,
+            DetailsTab::Options => PaneTab::Options,
+        }
+    }
+}
+
 /// The sections of Settings, in their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SettingsSection {
@@ -217,7 +252,8 @@ pub struct Toast {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StartOptions {
     pub mode: Option<Kind>,
-    /// details | gate | settings | logs | rss | search | create | player | addpeers | remove | stats
+    /// details | gate | settings | logs | rss | search | create | player | addpeers | remove |
+    /// stats | look
     pub open: Option<String>,
     /// A part of a torrent's name; else the first one that is not in error.
     pub pick: Option<String>,
@@ -311,6 +347,11 @@ pub struct AppModel {
     next_toast: u64,
     /// The toast of the after-done countdown, to replace when it is cancelled.
     countdown: Option<u64>,
+    /// The full-window choice between the two looks is on screen.
+    pub picking_look: bool,
+    /// Classic's bottom pane: its open tab and whether it is folded to its tab strip.
+    pub pane_tab: PaneTab,
+    pub pane_folded: bool,
 
     /// Language and theme; saved in window.json unless this is the demo.
     pub prefs: Prefs,
@@ -379,6 +420,9 @@ impl AppModel {
             toasts: Vec::new(),
             next_toast: 0,
             countdown: None,
+            picking_look: false,
+            pane_tab: PaneTab::default(),
+            pane_folded: false,
             prefs,
             prefs_path,
             start: Some(start),
@@ -736,6 +780,26 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Back from Statistics to the tab that was open.
+    pub fn close_stats(&mut self, cx: &mut Context<Self>) {
+        if self.stats_open {
+            self.stats_open = false;
+            cx.notify();
+        }
+    }
+
+    /// Classic's bottom pane: shows a tab and unfolds.
+    pub fn set_pane_tab(&mut self, tab: PaneTab, cx: &mut Context<Self>) {
+        self.pane_tab = tab;
+        self.pane_folded = false;
+        cx.notify();
+    }
+
+    pub fn fold_pane(&mut self, folded: bool, cx: &mut Context<Self>) {
+        self.pane_folded = folded;
+        cx.notify();
+    }
+
     pub fn select(&mut self, hash: Option<String>, cx: &mut Context<Self>) {
         *self.selected.get_mut(self.mode) = hash;
         cx.notify();
@@ -749,6 +813,20 @@ impl AppModel {
     ) {
         if let Some(h) = &hash {
             *self.selected.get_mut(self.mode) = Some(h.clone());
+        }
+        if self.look() == Look::Classic {
+            // Classic has no drawer: its bottom pane always shows the selected torrent, so
+            // "open the details" picks the row, unfolds the pane and turns to the tab.
+            if hash.is_some() {
+                if let Some(t) = tab {
+                    self.pane_tab = PaneTab::of(t);
+                }
+                self.pane_folded = false;
+            }
+            self.details = None;
+            self.details_tab = None;
+            cx.notify();
+            return;
         }
         self.details = hash;
         self.details_tab = tab;
@@ -882,6 +960,7 @@ impl AppModel {
     /// Whether a dialog is open: the global shortcuts wait while one is.
     pub fn modal_open(&self) -> bool {
         self.palette_open
+            || self.picking_look
             || self.gate.is_some()
             || self.settings_open
             || self.removing.is_some()
@@ -957,10 +1036,16 @@ impl AppModel {
 
     /// The look picked on the first start or in Settings; the root view applies it. Saved
     /// unless this is the demo.
-    #[allow(dead_code)] // until the look picker and Settings call it
     pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
         self.prefs.look = Some(look);
         self.save_prefs();
+        // An open drawer becomes the pane's torrent.
+        if look == Look::Classic
+            && let Some(h) = self.details.take()
+        {
+            let tab = self.details_tab.take();
+            self.open_details(Some(h), tab, cx);
+        }
         cx.notify();
     }
 
@@ -1284,6 +1369,7 @@ impl AppModel {
             Some("addpeers") => self.add_peers_for = pick.clone(),
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
             Some("palette") => self.palette_open = true,
+            Some("look") => self.picking_look = true,
             // "player": the in-window player is gone; Play opens the owner's player.
             _ => {}
         }
