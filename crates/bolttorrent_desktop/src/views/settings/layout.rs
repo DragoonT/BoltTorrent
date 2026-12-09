@@ -13,10 +13,11 @@ use crate::{
     api::{AppSettings, Kind},
     i18n::L,
     layout::{
-        ClassicLayout, Column, InspectorDock, Layout, PaneDock, StatusItem, TabloLayout, Tile,
+        ClassicLayout, Column, InspectorDock, Layout, PaneDock, Panel, StatusItem, TabloLayout,
+        Tile,
     },
     theme::{self, Palette},
-    views::dialogs::tip,
+    views::{dialogs::tip, popout},
 };
 
 /// A 28 px square button with a Lucide icon and its hint; a disabled one is quiet.
@@ -36,7 +37,11 @@ fn mini(
         .flex()
         .items_center()
         .justify_center()
-        .text_color(if enabled { p.text_2 } else { p.text_3.opacity(0.5) })
+        .text_color(if enabled {
+            p.text_2
+        } else {
+            p.text_3.opacity(0.5)
+        })
         .when(enabled, |d| {
             d.cursor_pointer()
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
@@ -138,16 +143,10 @@ impl SettingsView {
             (InspectorDock::Hidden, "eye-off", L("Hidden", "Скрыт")),
         ] {
             dock = dock.child(
-                ui::seg_item_icon(
-                    format!("lay-insp-{d:?}"),
-                    icon,
-                    label,
-                    t.inspector == d,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.edit_arrangement(cx, |l| l.tablo.inspector = d);
-                })),
+                ui::seg_item_icon(format!("lay-insp-{d:?}"), icon, label, t.inspector == d, p)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.edit_arrangement(cx, |l| l.tablo.inspector = d);
+                    })),
             );
         }
         let width_line: SharedString = match t.inspector_w {
@@ -258,11 +257,12 @@ impl SettingsView {
             (PaneDock::Hidden, "eye-off", L("Hidden", "Скрыта")),
         ] {
             dock = dock.child(
-                ui::seg_item_icon(format!("lay-pane-{d:?}"), icon, label, c.pane == d, p)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                ui::seg_item_icon(format!("lay-pane-{d:?}"), icon, label, c.pane == d, p).on_click(
+                    cx.listener(move |this, _, _, cx| {
                         this.edit_arrangement(cx, |l| l.classic.pane = d);
                         this.model.update(cx, |m, cx| m.fold_pane(false, cx));
-                    })),
+                    }),
+                ),
             );
         }
 
@@ -505,11 +505,48 @@ impl SettingsView {
     ) -> Div {
         let l = self.model.read(cx).prefs.layout.clone();
         let changed = l.reset() != Layout::default();
+        let mut windows = div()
+            .flex()
+            .flex_col()
+            .child(ui::sub(L("Windows", "Окна"), false, p));
+        for (panel, id, name, line) in [
+            (
+                Panel::Stats,
+                "lay-win-stats",
+                L(
+                    "Statistics in a window of their own",
+                    "Статистика в отдельном окне",
+                ),
+                L(
+                    "Its place and size are remembered; it opens again with BoltTorrent.",
+                    "Место и размер запоминаются; окно откроется снова вместе с BoltTorrent.",
+                ),
+            ),
+            (
+                Panel::Details,
+                "lay-win-details",
+                L(
+                    "Details in a window of their own",
+                    "Подробности в отдельном окне",
+                ),
+                L(
+                    "The selected torrent's tabs, in either look. Its place and size are remembered.",
+                    "Вкладки выбранной раздачи, в любом виде окна. Место и размер запоминаются.",
+                ),
+            ),
+        ] {
+            windows = windows.child(ui::toggle_row(
+                ui::check_label(id, popout::is_open(cx, panel), name, Some(line.into()), p)
+                    .on_click(move |_, _, cx| cx.defer(move |cx| popout::toggle(cx, panel))),
+                p,
+            ));
+        }
         div()
             .flex()
             .flex_col()
             .child(self.tablo_part(&l.tablo, p, cx))
             .child(self.classic_part(&l.classic, p, cx))
+            .child(windows)
             .child(ui::sub(L("Everything", "Всё сразу"), false, p))
             .child(
                 ui::row(p)

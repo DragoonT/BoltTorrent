@@ -1111,15 +1111,17 @@ impl AppModel {
         }
         self.prefs.layout = l;
         if !self.is_demo() {
-            self.layout_save = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(400))
-                    .await;
-                let _ = this.update(cx, |m, _| {
-                    m.layout_save = None;
-                    m.save_prefs();
-                });
-            }));
+            self.layout_save = Some(cx.spawn(
+                async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(400))
+                        .await;
+                    let _ = this.update(cx, |m, _| {
+                        m.layout_save = None;
+                        m.save_prefs();
+                    });
+                },
+            ));
         }
         cx.notify();
     }

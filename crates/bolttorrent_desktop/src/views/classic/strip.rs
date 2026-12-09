@@ -143,13 +143,19 @@ impl ClassicView {
         let (dock_icon, dock_hint, dock_to) = if right {
             (
                 "panel-bottom",
-                L("Dock under the table", "Поставить под таблицу"),
+                L(
+                    "Dock under the table (Ctrl+Shift+J)",
+                    "Поставить под таблицу (Ctrl+Shift+J)",
+                ),
                 PaneDock::Bottom,
             )
         } else {
             (
                 "panel-right",
-                L("Dock beside the table", "Поставить справа от таблицы"),
+                L(
+                    "Dock beside the table (Ctrl+Shift+J)",
+                    "Поставить справа от таблицы (Ctrl+Shift+J)",
+                ),
                 PaneDock::Right,
             )
         };

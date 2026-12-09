@@ -60,6 +60,8 @@ enum PaletteAction {
     SetLook(Look),
     /// A panel into a window of its own, or back (`views::popout`).
     Detach(crate::layout::Panel),
+    /// A change of the arrangement (`layout.rs`).
+    Arrange(fn(&mut crate::layout::Layout)),
 }
 
 struct PaletteItem {
@@ -230,6 +232,7 @@ impl PaletteView {
             }
             PaletteAction::SetLook(l) => m.set_look(l, cx),
             PaletteAction::Detach(p) => cx.defer(move |cx| super::popout::toggle(cx, p)),
+            PaletteAction::Arrange(edit) => m.edit_layout(edit, cx),
         });
     }
 
@@ -244,6 +247,7 @@ impl PaletteView {
         let compact = m.hero_compact;
         let table = m.view == ViewMode::Table;
         let mode = m.mode;
+        let arrangement = &m.prefs.layout;
 
         let mut items = Vec::new();
 
@@ -354,6 +358,61 @@ impl PaletteView {
                 "window detach pop out separate details окно отдельное открепить подробности",
                 None,
                 PaletteAction::Detach(crate::layout::Panel::Details),
+            ),
+            if arrangement.classic.pane == crate::layout::PaneDock::Right {
+                (
+                    "panel-bottom",
+                    L(
+                        "Classic: details pane under the table",
+                        "Классика: подробности под таблицей",
+                    ),
+                    "layout pane dock bottom раскладка панель снизу",
+                    None,
+                    PaletteAction::Arrange(|l| l.classic.pane = crate::layout::PaneDock::Bottom),
+                )
+            } else {
+                (
+                    "panel-right",
+                    L(
+                        "Classic: details pane beside the table",
+                        "Классика: подробности справа от таблицы",
+                    ),
+                    "layout pane dock right раскладка панель справа",
+                    None,
+                    PaletteAction::Arrange(|l| l.classic.pane = crate::layout::PaneDock::Right),
+                )
+            },
+            if arrangement.tablo.inspector == crate::layout::InspectorDock::Left {
+                (
+                    "panel-right",
+                    L("Tablo: inspector on the right", "Табло: инспектор справа"),
+                    "layout inspector side right раскладка инспектор справа",
+                    None,
+                    PaletteAction::Arrange(|l| {
+                        l.tablo.inspector = crate::layout::InspectorDock::Right
+                    }),
+                )
+            } else {
+                (
+                    "panel-left",
+                    L("Tablo: inspector on the left", "Табло: инспектор слева"),
+                    "layout inspector side left раскладка инспектор слева",
+                    None,
+                    PaletteAction::Arrange(|l| {
+                        l.tablo.inspector = crate::layout::InspectorDock::Left
+                    }),
+                )
+            },
+            (
+                "layout-dashboard",
+                if arrangement.tablo.hero {
+                    L("Tablo: hide the row of tiles", "Табло: скрыть ряд плиток")
+                } else {
+                    L("Tablo: show the row of tiles", "Табло: показать ряд плиток")
+                },
+                "layout tiles hero row раскладка плитки ряд",
+                None,
+                PaletteAction::Arrange(|l| l.tablo.hero = !l.tablo.hero),
             ),
             (
                 "layout-grid",

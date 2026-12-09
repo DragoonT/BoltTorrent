@@ -16,10 +16,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, DismissEvent, Div, DragMoveEvent,
-    Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
-    Point, SharedString, StatefulInteractiveElement as _, Styled as _, TextRun, Window, div,
-    point, prelude::FluentBuilder as _, px,
+    Focusable as _, FontWeight, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement as _, Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TextRun, Window, div, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -680,9 +679,11 @@ impl ClassicView {
                     cx.notify();
                 }
             }))
-            .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<ColumnResize>, _, cx| {
-                this.resize_column(ev, cx)
-            }))
+            .on_drag_move(
+                cx.listener(|this, ev: &DragMoveEvent<ColumnResize>, _, cx| {
+                    this.resize_column(ev, cx)
+                }),
+            )
             .on_drop(cx.listener(|this, m: &ColumnMove, _, cx| {
                 if let Some((target, after)) = this.col_drop.take() {
                     let c = m.0;
@@ -729,9 +730,11 @@ impl ClassicView {
                 .on_drag(ColumnMove(c), move |_, at, _, cx| {
                     drag::Ghost::new(c.label(), Some("grip-vertical"), at, cx)
                 })
-                .on_drag_move(cx.listener(move |this, ev: &DragMoveEvent<ColumnMove>, _, cx| {
-                    this.column_drag_over(c, ev, cx)
-                }))
+                .on_drag_move(
+                    cx.listener(move |this, ev: &DragMoveEvent<ColumnMove>, _, cx| {
+                        this.column_drag_over(c, ev, cx)
+                    }),
+                )
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -767,9 +770,7 @@ impl ClassicView {
                     });
                 }),
             )
-            .on_drag(ColumnResize, |_, _, _, cx| {
-                cx.new(|_| gpui_kit::EmptyView)
-            })
+            .on_drag(ColumnResize, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 if ev.click_count() == 2 {
                     this.fit_column(d.col, window, cx);
@@ -787,7 +788,11 @@ impl ClassicView {
             let mut x = PAD;
             for &(c, w) in targets {
                 if c == target {
-                    let at = if after { x + w + GAP / 2. } else { x - GAP / 2. };
+                    let at = if after {
+                        x + w + GAP / 2.
+                    } else {
+                        x - GAP / 2.
+                    };
                     head = head.child(drag::marker(true, p.blue).left(px(at - 1.)));
                     break;
                 }

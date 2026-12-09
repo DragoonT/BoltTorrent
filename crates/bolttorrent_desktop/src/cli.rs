@@ -355,7 +355,11 @@ mod tests {
         );
         assert!(p(&["--layout"]).is_err());
         assert_eq!(
-            p(&["--open", "details-window"]).unwrap().start.open.as_deref(),
+            p(&["--open", "details-window"])
+                .unwrap()
+                .start
+                .open
+                .as_deref(),
             Some("details-window")
         );
         assert!(p(&["--indexers", "all"]).is_err());

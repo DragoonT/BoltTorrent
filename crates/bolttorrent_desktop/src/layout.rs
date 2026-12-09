@@ -102,9 +102,7 @@ fn toggle<T: PartialEq>(v: &mut Vec<T>, x: T) {
 // ---- Classic: the table's columns -------------------------------------------------------------
 
 /// The columns of Classic's table (`.t-cols` of variant A).
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Column {
     Num,
@@ -864,7 +862,8 @@ mod tests {
     #[test]
     fn reads_what_it_writes() {
         let mut l = Layout::default();
-        l.classic.move_column(Column::Ratio, Some(Column::Name), false);
+        l.classic
+            .move_column(Column::Ratio, Some(Column::Name), false);
         l.classic.toggle_column(Column::Peers);
         l.classic.set_width(Column::Size, 90.);
         l.classic.pane = PaneDock::Right;
@@ -1069,7 +1068,10 @@ mod tests {
         );
         t.move_tile(Tile::Today, Some(Tile::Speed), false);
         t.toggle_tile(Tile::Copies);
-        assert_eq!(t.tiles_of(Kind::Air), [Tile::Today, Tile::Speed, Tile::Adapter]);
+        assert_eq!(
+            t.tiles_of(Kind::Air),
+            [Tile::Today, Tile::Speed, Tile::Adapter]
+        );
         assert_eq!(
             t.tiles_of(Kind::Intake),
             [Tile::Today, Tile::Speed, Tile::Upload, Tile::Queue]

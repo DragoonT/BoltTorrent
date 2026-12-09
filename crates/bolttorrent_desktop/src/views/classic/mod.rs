@@ -29,10 +29,10 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
     App, AppContext as _, Context, DragMoveEvent, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _,
-    IntoElement, KeyBinding, KeyDownEvent, ModifiersChangedEvent, MouseButton, ParentElement as _,
-    Pixels, Point, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, Window, actions, anchored, deferred, div, prelude::FluentBuilder as _, px,
+    InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, ModifiersChangedEvent,
+    MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, anchored,
+    deferred, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -72,6 +72,8 @@ actions!(
         QueueDownSelected,
         /// View → Details pane
         TogglePane,
+        /// Ctrl+Shift+J: the details pane under the table or beside it
+        SwapPaneDock,
         /// View → Look
         LookTablo,
         LookClassic,
@@ -105,6 +107,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-up", QueueUpSelected, Some(ROOT)),
         KeyBinding::new("alt-down", QueueDownSelected, Some(ROOT)),
         KeyBinding::new("ctrl-j", TogglePane, Some(ROOT)),
+        KeyBinding::new("ctrl-shift-j", SwapPaneDock, Some(ROOT)),
     ]);
 }
 
@@ -191,8 +194,7 @@ struct RowMenu {
 }
 
 /// What a menu of the layout runs on the view.
-pub(super) type Run =
-    std::rc::Rc<dyn Fn(&mut ClassicView, &mut Window, &mut Context<ClassicView>)>;
+pub(super) type Run = std::rc::Rc<dyn Fn(&mut ClassicView, &mut Window, &mut Context<ClassicView>)>;
 
 /// A line of a menu of the layout (`ClassicView::popup`).
 pub(super) enum Pop {
@@ -686,18 +688,19 @@ impl ClassicView {
         }
     }
 
-    /// The details pane with its strip and the grip of its edge.
+    /// The details pane with its strip and the grip of its edge, in a main area `main` (width,
+    /// height) big.
     fn render_pane(
         &mut self,
         f: &Frame,
         l: &ClassicLayout,
-        main_h: f32,
-        main_w: f32,
-        dragging: bool,
+        (main_w, main_h): (f32, f32),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let p = theme::colors(cx);
+        // A drag holds the size: it follows the pointer instead of easing.
+        let dragging = cx.has_active_drag();
         let folded = self.model.read(cx).pane_folded;
         let right = l.pane == PaneDock::Right;
         let strip = self.render_strip(f, right, window, cx);
@@ -820,7 +823,7 @@ impl Render for ClassicView {
         } else {
             let table = self.render_table(&f, window, cx);
             let pane = (pane_dock != PaneDock::Hidden)
-                .then(|| self.render_pane(&f, &l, main_h, main_w, dragging, window, cx));
+                .then(|| self.render_pane(&f, &l, (main_w, main_h), window, cx));
             div()
                 .id("cl-main")
                 .flex_1()
@@ -828,9 +831,9 @@ impl Render for ClassicView {
                 .min_h_0()
                 .flex()
                 .when(pane_dock != PaneDock::Right, |d| d.flex_col())
-                .on_drag_move(cx.listener(
-                    |this, ev: &DragMoveEvent<PaneDrag>, _, cx| this.drag_pane(ev, cx),
-                ))
+                .on_drag_move(
+                    cx.listener(|this, ev: &DragMoveEvent<PaneDrag>, _, cx| this.drag_pane(ev, cx)),
+                )
                 .child(table)
                 .children(pane)
                 .into_any_element()
@@ -891,6 +894,13 @@ impl Render for ClassicView {
                 cx.listener(|this, _: &QueueDownSelected, _, cx| this.queue_selected(false, cx)),
             )
             .on_action(cx.listener(|this, _: &TogglePane, _, cx| this.toggle_pane(cx)))
+            .on_action(cx.listener(|this, _: &SwapPaneDock, _, cx| {
+                let next = match this.layout(cx).pane {
+                    PaneDock::Right => PaneDock::Bottom,
+                    _ => PaneDock::Right,
+                };
+                this.dock_pane(next, cx);
+            }))
             .on_action(cx.listener(|this, _: &LookTablo, _, cx| {
                 this.model.update(cx, |m, cx| m.set_look(Look::Tablo, cx));
             }))
@@ -904,9 +914,9 @@ impl Render for ClassicView {
                     m.open_settings(true, Some(crate::model::SettingsSection::Keys), cx)
                 });
             }))
-            .on_modifiers_changed(cx.listener(|this, ev: &ModifiersChangedEvent, _, cx| {
-                this.modifiers(ev, cx)
-            }))
+            .on_modifiers_changed(
+                cx.listener(|this, ev: &ModifiersChangedEvent, _, cx| this.modifiers(ev, cx)),
+            )
             .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, _| {
                 this.alt_alone = false;
             }))

@@ -168,18 +168,14 @@ impl ClassicView {
                 icon: Some("arrow-up"),
                 checked: false,
                 disabled: i == 0,
-                run: Rc::new(move |this, _, cx| {
-                    this.edit_layout(cx, |l| l.step_section(s, true))
-                }),
+                run: Rc::new(move |this, _, cx| this.edit_layout(cx, |l| l.step_section(s, true))),
             },
             Pop::Item {
                 label: L("Move down", "Ниже").into(),
                 icon: Some("arrow-down"),
                 checked: false,
                 disabled: i >= last,
-                run: Rc::new(move |this, _, cx| {
-                    this.edit_layout(cx, |l| l.step_section(s, false))
-                }),
+                run: Rc::new(move |this, _, cx| this.edit_layout(cx, |l| l.step_section(s, false))),
             },
             Pop::item(
                 L("Hide the section", "Скрыть раздел"),
@@ -512,9 +508,10 @@ impl ClassicView {
         for s in l.shown_sections() {
             let folded = l.folded(s);
             let body: Option<AnyElement> = match s {
-                Section::Status => statuses
-                    .take()
-                    .map(|it| self.section("status", it, &p, window, cx).into_any_element()),
+                Section::Status => statuses.take().map(|it| {
+                    self.section("status", it, &p, window, cx)
+                        .into_any_element()
+                }),
                 Section::Network => nets
                     .take()
                     .map(|it| self.section("net", it, &p, window, cx).into_any_element()),
@@ -544,10 +541,13 @@ impl ClassicView {
                 None
             };
             let marker = match self.section_drop {
-                Some((t, after)) if t == s => Some(
-                    drag::marker(false, p.blue)
-                        .map(|m| if after { m.bottom(px(-1.)) } else { m.top(px(3.)) }),
-                ),
+                Some((t, after)) if t == s => Some(drag::marker(false, p.blue).map(|m| {
+                    if after {
+                        m.bottom(px(-1.))
+                    } else {
+                        m.top(px(3.))
+                    }
+                })),
                 _ => None,
             };
             side = side.child(

@@ -303,7 +303,13 @@ impl AppView {
         let grip = show_side.then(|| {
             let model = self.model.clone();
             crate::views::drag::grip("tablo-side-grip", true, p.k.opacity(0.7))
-                .map(|g| if left { g.left(px(edge)) } else { g.right(px(edge)) })
+                .map(|g| {
+                    if left {
+                        g.left(px(edge))
+                    } else {
+                        g.right(px(edge))
+                    }
+                })
                 .on_drag(InspectorDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
                 .on_click(move |ev: &gpui_kit::ClickEvent, _, cx| {
                     if ev.click_count() == 2 {
@@ -322,22 +328,24 @@ impl AppView {
             .flex()
             .gap(px(12.))
             .p(px(12.))
-            .on_drag_move(move |ev: &gpui_kit::DragMoveEvent<InspectorDrag>, window, cx| {
-                let b = ev.bounds;
-                let x = ev.event.position.x;
-                let want = if left {
-                    (x - b.left()).as_f32() - 12. - 6.
-                } else {
-                    (b.right() - x).as_f32() - 12. - 6.
-                };
-                let room = window.viewport_size().width.as_f32() - LIST_MIN;
-                let w = want.clamp(INSPECTOR_MIN, INSPECTOR_MAX.min(room).max(INSPECTOR_MIN));
-                model.update(cx, |m, cx| {
-                    if m.prefs.layout.tablo.inspector_w != Some(w) {
-                        m.edit_layout(|l| l.tablo.inspector_w = Some(w), cx);
-                    }
-                });
-            })
+            .on_drag_move(
+                move |ev: &gpui_kit::DragMoveEvent<InspectorDrag>, window, cx| {
+                    let b = ev.bounds;
+                    let x = ev.event.position.x;
+                    let want = if left {
+                        (x - b.left()).as_f32() - 12. - 6.
+                    } else {
+                        (b.right() - x).as_f32() - 12. - 6.
+                    };
+                    let room = window.viewport_size().width.as_f32() - LIST_MIN;
+                    let w = want.clamp(INSPECTOR_MIN, INSPECTOR_MAX.min(room).max(INSPECTOR_MIN));
+                    model.update(cx, |m, cx| {
+                        if m.prefs.layout.tablo.inspector_w != Some(w) {
+                            m.edit_layout(|l| l.tablo.inspector_w = Some(w), cx);
+                        }
+                    });
+                },
+            )
             .when(show_side && left, |d| d.child(self.side.clone()))
             .child(list)
             .when(show_side && !left, |d| d.child(self.side.clone()))

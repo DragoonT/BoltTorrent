@@ -7,9 +7,8 @@ use std::time::Duration;
 
 use gpui_kit::{
     AnyElement, AsyncApp, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div,
-    prelude::FluentBuilder as _, px,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, StatefulInteractiveElement as _,
+    Styled as _, Task, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -141,9 +140,14 @@ impl ClassicView {
         let l = self.layout(cx);
         let mut items = vec![Pop::Title(L("Status bar", "Строка состояния"))];
         for i in StatusItem::ALL {
-            items.push(Pop::check(i.name(), l.shows(i), false, move |this, _, cx| {
-                this.edit_layout(cx, |l| l.toggle_status(i));
-            }));
+            items.push(Pop::check(
+                i.name(),
+                l.shows(i),
+                false,
+                move |this, _, cx| {
+                    this.edit_layout(cx, |l| l.toggle_status(i));
+                },
+            ));
         }
         self.popup(at, items, window, cx);
     }

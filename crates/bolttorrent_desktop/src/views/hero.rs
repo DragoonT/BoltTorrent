@@ -368,7 +368,13 @@ impl HeroView {
     }
 
     /// The menu of a tile's title: hide the tile or the whole row.
-    fn tile_menu(&mut self, t: Tile, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    fn tile_menu(
+        &mut self,
+        t: Tile,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let model = self.model.clone();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
             let (m1, m2, m3) = (model.clone(), model.clone(), model.clone());
@@ -418,19 +424,17 @@ impl HeroView {
         stretch: bool,
         tag: &str,
         delay_ms: u64,
-        p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let p = theme::colors(cx);
         let marker = match self.tile_drop {
-            Some((target, after)) if target == t => {
-                Some(drag::marker(true, p.k).map(|m| {
-                    if after {
-                        m.right(px(-6.))
-                    } else {
-                        m.left(px(-6.))
-                    }
-                }))
-            }
+            Some((target, after)) if target == t => Some(drag::marker(true, p.k).map(|m| {
+                if after {
+                    m.right(px(-6.))
+                } else {
+                    m.left(px(-6.))
+                }
+            })),
             _ => None,
         };
         let handle = div()
@@ -473,9 +477,11 @@ impl HeroView {
                     d.flex_shrink_0()
                 }
             })
-            .on_drag_move(cx.listener(move |this, ev: &DragMoveEvent<TileMove>, _, cx| {
-                this.tile_drag_over(t, ev, cx)
-            }))
+            .on_drag_move(
+                cx.listener(move |this, ev: &DragMoveEvent<TileMove>, _, cx| {
+                    this.tile_drag_over(t, ev, cx)
+                }),
+            )
             .child(el)
             .child(handle)
             .children(marker);
@@ -1458,7 +1464,7 @@ impl Render for HeroView {
         for (i, t) in order.iter().enumerate() {
             if let Some(pos) = els.iter().position(|(x, _)| x == t) {
                 let (_, el) = els.swap_remove(pos);
-                placed.push(self.place_tile(*t, el, stretch, tag, 30 * i as u64, &p, cx));
+                placed.push(self.place_tile(*t, el, stretch, tag, 30 * i as u64, cx));
             }
         }
         let menu = self.menu.as_ref().map(|(menu, at, _)| {
