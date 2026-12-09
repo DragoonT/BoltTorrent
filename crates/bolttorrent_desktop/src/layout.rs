@@ -633,11 +633,13 @@ pub enum InspectorDock {
     Hidden,
 }
 
-pub const INSPECTOR_W: f32 = 300.;
+pub const INSPECTOR_W: f32 = crate::theme::size::SIDE;
 /// The width the inspector takes in a window under 1120 px when left as it was.
 pub const INSPECTOR_NARROW: f32 = 264.;
 pub const INSPECTOR_MIN: f32 = 240.;
 pub const INSPECTOR_MAX: f32 = 520.;
+/// The list keeps at least this much of the window beside the inspector.
+pub const LIST_MIN: f32 = 560.;
 
 /// «Табло».
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -8,6 +8,9 @@
 //! The columns are painted on a canvas; the marks, the band, the tip and the bubble are absolute
 //! elements over it, placed in the pixels of the canvas as it was last painted. When the width
 //! changes the canvas asks for one more frame, so both agree again.
+//!
+//! The tiles are the user's to arrange (`layout::TabloLayout`): a tile's title is a handle that
+//! drags it to another place in the row, a right click on it hides it or the whole row.
 
 use std::{
     cell::Cell,
@@ -15,12 +18,13 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{
-    AnyElement, Bounds, Context, DispatchPhase, Div, Entity, FocusHandle, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, deferred, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, Bounds, Context, DismissEvent, DispatchPhase, Div, DragMoveEvent, Entity,
+    FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
+    Pixels, Point, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, anchored, canvas, deferred, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -30,18 +34,27 @@ use crate::{
     app::CloseTop,
     format::{bytes, clock, duration, speed, speed_parts},
     i18n::{L, Lang, count, lang},
+    layout::Tile,
     model::{self, AppModel, Brush, SettingsSection},
     motion,
     present::{EventTone, event_for, event_text, event_tone},
     theme::{self, Palette},
     views::{
         dialogs::tip,
+        drag,
         tablo::{
             figure::{figure, split_sign, with_unit},
             meters::{self, Snap},
         },
     },
 };
+
+/// A tile being dragged to another place in the row.
+#[derive(Clone, Copy)]
+struct TileMove(Tile);
+
+/// The height of a tile's title, which is its drag handle.
+const HANDLE_H: f32 = 32.;
 
 /// Half an hour, in seconds.
 const SPAN: u64 = model::SPAN as u64;
@@ -299,6 +312,12 @@ pub struct HeroView {
     hover_mark: Option<(u64, usize)>,
     /// The chart's column pitch rounded to the screen's pixels (set at every render).
     pitch: f32,
+    /// Where a dragged tile would land: before (false) or after this one.
+    tile_drop: Option<(Tile, bool)>,
+    /// The tile dropped last and how many drops there were: it rises into its new place.
+    settled: (Option<Tile>, u32),
+    /// A tile's menu (hide it, hide the row).
+    menu: Option<(Entity<PopupMenu>, Point<Pixels>, Subscription)>,
 }
 
 impl HeroView {
@@ -315,7 +334,159 @@ impl HeroView {
             anchor: None,
             hover_mark: None,
             pitch: PITCH,
+            tile_drop: None,
+            settled: (None, 0),
+            menu: None,
         }
+    }
+
+    // ---- the tiles' arrangement ------------------------------------------------------------
+
+    fn tile_drag_over(&mut self, t: Tile, ev: &DragMoveEvent<TileMove>, cx: &mut Context<Self>) {
+        let b = ev.bounds;
+        let at = ev.event.position;
+        if !b.contains(&at) {
+            return;
+        }
+        let after = at.x > b.center().x;
+        if self.tile_drop != Some((t, after)) {
+            self.tile_drop = Some((t, after));
+            cx.notify();
+        }
+    }
+
+    fn drop_tile(&mut self, moved: Tile, cx: &mut Context<Self>) {
+        if let Some((target, after)) = self.tile_drop.take()
+            && target != moved
+        {
+            self.model.update(cx, |m, cx| {
+                m.edit_layout(|l| l.tablo.move_tile(moved, Some(target), after), cx)
+            });
+            self.settled = (Some(moved), self.settled.1 + 1);
+        }
+        cx.notify();
+    }
+
+    /// The menu of a tile's title: hide the tile or the whole row.
+    fn tile_menu(&mut self, t: Tile, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let model = self.model.clone();
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            let (m1, m2, m3) = (model.clone(), model.clone(), model.clone());
+            menu.label(t.name())
+                .item(
+                    PopupMenuItem::new(L("Hide this tile", "Скрыть плитку")).on_click(
+                        move |_, _, cx| {
+                            m1.update(cx, |m, cx| m.edit_layout(|l| l.tablo.toggle_tile(t), cx))
+                        },
+                    ),
+                )
+                .item(
+                    PopupMenuItem::new(L("Hide the row of tiles", "Скрыть ряд плиток")).on_click(
+                        move |_, _, cx| {
+                            m2.update(cx, |m, cx| m.edit_layout(|l| l.tablo.hero = false, cx))
+                        },
+                    ),
+                )
+                .separator()
+                .item(
+                    PopupMenuItem::new(L("Layout settings…", "Настроить раскладку…")).on_click(
+                        move |_, _, cx| {
+                            m3.update(cx, |m, cx| {
+                                m.open_settings(true, Some(SettingsSection::Layout), cx)
+                            })
+                        },
+                    ),
+                )
+                .min_w(px(220.))
+        });
+        let sub = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
+            this.menu = None;
+            cx.notify();
+        });
+        let fh = menu.read(cx).focus_handle(cx);
+        window.focus(&fh, cx);
+        self.menu = Some((menu, at, sub));
+        cx.notify();
+    }
+
+    /// A tile in its place in the row: its title is a handle that drags it, the tile under a
+    /// dragged one shows where it would land.
+    fn place_tile(
+        &self,
+        t: Tile,
+        el: AnyElement,
+        stretch: bool,
+        tag: &str,
+        delay_ms: u64,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let marker = match self.tile_drop {
+            Some((target, after)) if target == t => {
+                Some(drag::marker(true, p.k).map(|m| {
+                    if after {
+                        m.right(px(-6.))
+                    } else {
+                        m.left(px(-6.))
+                    }
+                }))
+            }
+            _ => None,
+        };
+        let handle = div()
+            .id(SharedString::from(format!("tile-handle-{t:?}")))
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(HANDLE_H))
+            // Windows has no open hand in GPUI's cursors: the pointing hand says "take me".
+            .cursor_pointer()
+            .on_drag(TileMove(t), move |_, at, _, cx| {
+                drag::Ghost::new(t.name(), Some("grip-vertical"), at, cx)
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                    this.tile_menu(t, ev.position, window, cx)
+                }),
+            )
+            .tooltip(tip(L(
+                "Drag to move the tile · right click to hide it",
+                "Перетащите, чтобы переставить плитку · правый щелчок — скрыть",
+            )));
+        // A tile that was just dropped rises into its new place.
+        let key = match self.settled {
+            (Some(s), n) if s == t => format!("tile-{t:?}-{tag}-{n}"),
+            _ => format!("tile-{t:?}-{tag}"),
+        };
+        let wrap = div()
+            .id(SharedString::from(format!("tile-slot-{t:?}")))
+            .relative()
+            .flex()
+            .map(|d| {
+                if stretch {
+                    d.flex_1().min_w(px(TILE_W))
+                } else if t == Tile::Speed {
+                    d.flex_1().min_w(px(250.))
+                } else {
+                    d.flex_shrink_0()
+                }
+            })
+            .on_drag_move(cx.listener(move |this, ev: &DragMoveEvent<TileMove>, _, cx| {
+                this.tile_drag_over(t, ev, cx)
+            }))
+            .child(el)
+            .child(handle)
+            .children(marker);
+        motion::enter_staggered(
+            wrap,
+            SharedString::from(key),
+            8.,
+            motion::SMOKE,
+            std::time::Duration::from_millis(delay_ms),
+        )
+        .into_any_element()
     }
 
     fn width(&self) -> f32 {
@@ -529,12 +700,25 @@ impl Render for HeroView {
                 return render_compact_hero(m, m.mode, &p, cx).into_any_element();
             }
         }
+        if !cx.has_active_drag() {
+            self.tile_drop = None;
+        }
         let w = self.width();
         let (n, wc) = self.grid();
 
         // Everything read from the model, so the digits below can borrow the app.
         let m = self.model.read(cx);
         let mode = m.mode;
+        // The user's tiles of this tab; without the speed tile the others share its room.
+        let order = m.prefs.layout.tablo.tiles_of(mode);
+        let stretch = !order.contains(&Tile::Speed);
+        let sized = move |d: Div| {
+            if stretch {
+                d.flex_1().min_w(px(TILE_W))
+            } else {
+                d.w(px(TILE_W))
+            }
+        };
         let history: Option<&History> = m.history.as_ref();
         self.end = history.map_or_else(now_unix, |h| h.end_unix);
         let end = self.end;
@@ -995,7 +1179,7 @@ impl Render for HeroView {
             });
 
         let today_tile = tile(&p)
-            .w(px(TILE_W))
+            .map(sized)
             .flex_shrink_0()
             .child(tile_head(
                 L("Today", "Сегодня"),
@@ -1027,7 +1211,7 @@ impl Render for HeroView {
                     ),
             );
 
-        let smalls: Vec<AnyElement> = match smalls {
+        let smalls: Vec<(Tile, AnyElement)> = match smalls {
             Smalls::Intake {
                 up_bps,
                 seeding,
@@ -1081,7 +1265,7 @@ impl Render for HeroView {
                     AfterDone::Shutdown => L("Shut down", "Выключить"),
                 };
                 let up_tile = tile(&p)
-                    .w(px(TILE_W))
+                    .map(sized)
                     .flex_shrink_0()
                     .child(tile_head(
                         L("Upload", "Отдача"),
@@ -1099,7 +1283,7 @@ impl Render for HeroView {
                     .child(tile_foot(L("peers", "пиры"), peers.to_string(), false, &p));
                 let (shown, on, hot) = blocks;
                 let queue_tile = tile(&p)
-                    .w(px(TILE_W))
+                    .map(sized)
                     .flex_shrink_0()
                     .child(tile_head(
                         L("Queue", "Очередь"),
@@ -1144,7 +1328,10 @@ impl Render for HeroView {
                             });
                         })),
                     );
-                vec![up_tile.into_any_element(), queue_tile.into_any_element()]
+                vec![
+                    (Tile::Upload, up_tile.into_any_element()),
+                    (Tile::Queue, queue_tile.into_any_element()),
+                ]
             }
             Smalls::Air {
                 adapter,
@@ -1173,7 +1360,7 @@ impl Render for HeroView {
                 // of note.
                 let adapter_tile =
                     tile(&p)
-                        .w(px(TILE_W))
+                        .map(sized)
                         .flex_shrink_0()
                         .gap(px(4.))
                         .child(tile_head(
@@ -1239,7 +1426,7 @@ impl Render for HeroView {
                             &p,
                         ));
                 let copies_tile = tile(&p)
-                    .w(px(TILE_W))
+                    .map(sized)
                     .flex_shrink_0()
                     .child(tile_head(
                         L("Copies", "Копии"),
@@ -1255,13 +1442,34 @@ impl Render for HeroView {
                         &p,
                     ));
                 vec![
-                    adapter_tile.into_any_element(),
-                    copies_tile.into_any_element(),
+                    (Tile::Adapter, adapter_tile.into_any_element()),
+                    (Tile::Copies, copies_tile.into_any_element()),
                 ]
             }
         };
 
         let tag = if mode == Kind::Air { "air" } else { "intake" };
+        // The tiles in the user's order; they rise one after another when the tab changes
+        // (Tablo: 180 ms + 30 ms a step).
+        let mut els: Vec<(Tile, AnyElement)> = smalls;
+        els.push((Tile::Speed, main.into_any_element()));
+        els.push((Tile::Today, today_tile.into_any_element()));
+        let mut placed = Vec::new();
+        for (i, t) in order.iter().enumerate() {
+            if let Some(pos) = els.iter().position(|(x, _)| x == t) {
+                let (_, el) = els.swap_remove(pos);
+                placed.push(self.place_tile(*t, el, stretch, tag, 30 * i as u64, &p, cx));
+            }
+        }
+        let menu = self.menu.as_ref().map(|(menu, at, _)| {
+            deferred(
+                anchored()
+                    .position(*at)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(menu.clone()),
+            )
+            .with_priority(2)
+        });
         div()
             .id("hero")
             .track_focus(&self.focus)
@@ -1281,30 +1489,9 @@ impl Render for HeroView {
                     cx.propagate();
                 }
             }))
-            // Tiles rise one after another when the tab changes (Tablo: 180 ms + 30 ms a step).
-            .child(motion::enter_staggered(
-                div().flex().flex_1().min_w(px(250.)).child(main),
-                SharedString::from(format!("tile-main-{tag}")),
-                8.,
-                motion::SMOKE,
-                std::time::Duration::ZERO,
-            ))
-            .children(smalls.into_iter().enumerate().map(|(i, el)| {
-                motion::enter_staggered(
-                    div().flex().flex_shrink_0().child(el),
-                    SharedString::from(format!("tile-{i}-{tag}")),
-                    8.,
-                    motion::SMOKE,
-                    std::time::Duration::from_millis(30 * (i as u64 + 1)),
-                )
-            }))
-            .child(motion::enter_staggered(
-                div().flex().flex_shrink_0().child(today_tile),
-                SharedString::from(format!("tile-today-{tag}")),
-                8.,
-                motion::SMOKE,
-                std::time::Duration::from_millis(90),
-            ))
+            .on_drop(cx.listener(|this, m: &TileMove, _, cx| this.drop_tile(m.0, cx)))
+            .children(placed)
+            .children(menu)
             .into_any_element()
     }
 }
