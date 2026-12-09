@@ -207,6 +207,9 @@ pub struct Toast {
     pub text: String,
     pub tone: ToastTone,
     pub action: Option<ToastAction>,
+    /// When it came and how many seconds it stays (0: until closed), for its countdown dots.
+    pub born: std::time::Instant,
+    pub ttl: u32,
 }
 
 /// What the window can be asked to show at start: the demo address options of the React window
@@ -1157,6 +1160,8 @@ impl AppModel {
             text: text.into(),
             tone,
             action,
+            born: std::time::Instant::now(),
+            ttl,
         });
         // Keep four; drop the oldest plain ones first, so a countdown with its Cancel stays.
         while self.toasts.len() > 4 {

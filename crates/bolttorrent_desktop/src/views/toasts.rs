@@ -1,17 +1,23 @@
-//! Toasts (`Toasts` of components/Overlays.tsx): short notes at the bottom centre, with an
-//! optional button and a close button. They live in the model (`AppModel::toast`), which also
-//! removes them when their time is up.
+//! Toasts (Tablo): short notes that slide in at the bottom right, over the status bar, with an
+//! optional button and a close button. A note that goes away by itself shows its time left as a
+//! row of dots going dark. They live in the model (`AppModel::toast`), which also removes them
+//! when their time is up.
 
 use gpui_kit::{
     Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     model::{AppModel, ToastTone},
     motion,
-    theme::{self, glyph},
+    theme::{self, glyph, size},
+    views::dots,
 };
+
+/// Dots in a countdown row.
+const COUNTDOWN: usize = 18;
 
 pub struct ToastsView {
     model: Entity<AppModel>,
@@ -25,58 +31,52 @@ impl ToastsView {
 }
 
 impl Render for ToastsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
         let toasts = self.model.read(cx).toasts.clone();
-        let mut column = div().flex().flex_col().items_center().gap_2();
+        let still = cx.reduce_motion();
+        let mut ticking = false;
+        let mut column = div().flex().flex_col().items_end().gap(px(8.));
         for t in toasts {
-            let (svg, color) = match t.tone {
-                ToastTone::Error => ("circle-x", p.red),
-                ToastTone::Ok => ("circle-check", p.green),
-                ToastTone::Info => ("info", p.blue),
+            let color = match t.tone {
+                ToastTone::Error => p.red,
+                ToastTone::Ok => p.k,
+                ToastTone::Info => p.text_2,
             };
             let id = t.id;
             let (hover, hover_fg, raise_3) = (p.raise_2, p.text, p.raise_3);
-            let mut toast = div()
-                .id(SharedString::from(format!("toast-{id}")))
-                .occlude()
-                .max_w(px(640.))
+            let left = (t.ttl > 0).then(|| {
+                let spent = t.born.elapsed().as_secs_f32() / t.ttl as f32;
+                (1. - spent).clamp(0., 1.)
+            });
+            ticking |= left.is_some_and(|l| l > 0.);
+            let mut line = div()
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .pl(px(10.))
-                .pr(px(6.))
-                .py(px(6.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(p.line_2)
-                .border_l_2()
-                .bg(p.menu)
-                .shadow(p.shadow_sm())
-                .text_size(px(13.))
-                .text_color(p.text)
+                .child(div().flex_shrink_0().size(px(7.)).rounded_full().bg(color))
                 .child(
                     div()
-                        .flex_shrink_0()
-                        .size(px(24.))
-                        .rounded_full()
-                        .bg(color.opacity(0.14))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(theme::svg_icon(svg, 14., color)),
-                )
-                .child(div().flex_1().min_w_0().child(t.text.clone()));
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(if t.tone == ToastTone::Error {
+                            p.red
+                        } else {
+                            p.text
+                        })
+                        .child(t.text.clone()),
+                );
             if let Some(a) = &t.action {
-                toast = toast.child(
+                line = line.child(
                     div()
                         .id(SharedString::from(format!("toast-{id}-action")))
                         .h(px(28.))
-                        .px(px(10.))
-                        .rounded(px(6.))
+                        .px(px(12.))
+                        .rounded_full()
                         .flex()
                         .items_center()
-                        .bg(p.raise_2)
+                        .border_1()
+                        .border_color(p.line_2)
                         .hover(move |s| s.bg(raise_3))
                         .active(|s| s.opacity(0.84))
                         .text_size(px(12.))
@@ -88,38 +88,65 @@ impl Render for ToastsView {
                         })),
                 );
             }
-            toast = toast.child(
+            line = line.child(
                 div()
                     .id(SharedString::from(format!("toast-{id}-close")))
-                    .size(px(30.))
-                    .rounded(px(6.))
+                    .size(px(26.))
+                    .rounded_full()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(p.text_2)
+                    .text_color(p.text_3)
                     .hover(move |s| s.bg(hover).text_color(hover_fg))
                     .active(|s| s.opacity(0.82))
                     .cursor_pointer()
-                    .child(theme::icon_inherit(glyph::CANCEL, 13.))
+                    .child(theme::icon_inherit(glyph::CANCEL, 12.))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.model.update(cx, |m, cx| m.dismiss(id, cx));
                     })),
             );
-            column = column.child(motion::enter_fade_slide_y(
+            let toast = div()
+                .id(SharedString::from(format!("toast-{id}")))
+                .occlude()
+                .w(px(380.))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .pl(px(14.))
+                .pr(px(8.))
+                .py(px(10.))
+                .rounded(px(14.))
+                .border_1()
+                .border_color(p.line_2)
+                .bg(p.menu)
+                .shadow(p.shadow())
+                .text_size(px(12.5))
+                .child(line)
+                .when_some(left, |d, l| {
+                    d.child(div().pl(px(17.)).child(dots::copies(
+                        l,
+                        1,
+                        COUNTDOWN,
+                        1,
+                        5.,
+                        p.text_3,
+                        p.piece_miss,
+                    )))
+                });
+            column = column.child(motion::enter_drawer(
                 toast,
                 SharedString::from(format!("toast-anim-{id}")),
-                10.,
-                motion::MEDIUM,
+                28.,
             ));
         }
-        // `.toasts`: centred, 18 px over the bottom edge, above everything.
+        if ticking && !still {
+            window.request_animation_frame();
+        }
+        // Bottom right, just over the status bar, above everything.
         div()
             .absolute()
-            .left_0()
-            .right_0()
-            .bottom(px(18.))
-            .flex()
-            .justify_center()
+            .right(px(16.))
+            .bottom(px(size::STATUS_BAR + 12.))
             .child(column)
     }
 }
