@@ -3,8 +3,8 @@
 //! peers and the main actions. The tabs open the details drawer on that tab.
 
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
@@ -64,7 +64,9 @@ fn fact(label: &str, value: String, mono: bool, p: &Palette) -> Div {
             div()
                 .min_w_0()
                 .truncate()
-                .when(mono, |d| d.font_family(theme::font_mono()).text_size(px(11.5)))
+                .when(mono, |d| {
+                    d.font_family(theme::font_mono()).text_size(px(11.5))
+                })
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text)
                 .child(value),
@@ -182,9 +184,10 @@ impl SideView {
                 ),
             }
         } else {
-            let limit = t
-                .ratio_limit
-                .map_or_else(|| L("no limit", "без предела").to_owned(), |r| ratio(r as f64));
+            let limit = t.ratio_limit.map_or_else(
+                || L("no limit", "без предела").to_owned(),
+                |r| ratio(r as f64),
+            );
             let sp = if t.up_bps > 0 {
                 format!(" · ↑ {}", speed(t.up_bps))
             } else {
@@ -531,31 +534,35 @@ impl SideView {
             .child(map)
             .child(facts)
             .when(!peers.is_empty(), |d| {
-                d.child(div().flex().flex_col().gap(px(2.)).children(peers.into_iter().map(
-                    |(client, bps)| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .text_size(px(11.5))
-                            .text_color(p.text_2)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(theme::font_mono())
-                                    .text_color(p.text)
-                                    .child(client),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .font_family(theme::font_mono())
-                                    .child(speed(bps)),
-                            )
-                    },
-                )))
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .children(peers.into_iter().map(|(client, bps)| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .text_size(px(11.5))
+                                .text_color(p.text_2)
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .font_family(theme::font_mono())
+                                        .text_color(p.text)
+                                        .child(client),
+                                )
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .font_family(theme::font_mono())
+                                        .child(speed(bps)),
+                                )
+                        })),
+                )
             })
             .child(actions)
             .into_any_element()

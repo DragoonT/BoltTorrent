@@ -25,8 +25,7 @@ use gpui_kit::{
 
 use crate::{
     api::{
-        AfterDone, EngineEvent, EventKind, History, IntakeLink, Kind, Link, StateName,
-        WindowShare,
+        AfterDone, EngineEvent, EventKind, History, IntakeLink, Kind, Link, StateName, WindowShare,
     },
     app::CloseTop,
     format::{bytes, clock, duration, speed, speed_parts},
@@ -236,6 +235,8 @@ struct Scene {
     peak: f64,
     lost: Vec<bool>,
     hover: Option<usize>,
+    /// The pitch of the dots, already whole device pixels.
+    pitch: f32,
     on: Hsla,
     off: Hsla,
     hot: Hsla,
@@ -243,14 +244,14 @@ struct Scene {
 }
 
 fn paint_columns(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
-    let o = bounds.origin;
+    let g = dots::Grid::new(bounds.origin, s.pitch, window);
     let n = s.cols.len();
     for (x, v) in s.cols.iter().enumerate() {
-        let cx = (x as f32 + 0.5) * PITCH;
+        let cx = x as f32 + 0.5;
         let lit = lit_rows(*v, s.peak);
         let lost = s.lost.get(x).copied().unwrap_or(false);
         for y in 0..ROWS {
-            let cy = (y as f32 + MARKS + 0.5) * PITCH;
+            let cy = y as f32 + MARKS + 0.5;
             let c = if lost {
                 // No adapter: one red dot on the floor, the rest faint.
                 if y + 1 == ROWS {
@@ -269,7 +270,7 @@ fn paint_columns(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
             } else {
                 s.off
             };
-            dots::paint_dot(window, o, cx, cy, PITCH * 0.3, c);
+            g.dot(window, cx, cy, 0.3, c);
         }
     }
 }
@@ -289,6 +290,8 @@ pub struct HeroView {
     anchor: Option<u64>,
     /// The event mark under the pointer (its time), whose label shows.
     hover_mark: Option<(u64, usize)>,
+    /// The chart's dot pitch rounded to the screen's pixels (set at every render).
+    pitch: f32,
 }
 
 impl HeroView {
@@ -304,6 +307,7 @@ impl HeroView {
             cursor: None,
             anchor: None,
             hover_mark: None,
+            pitch: PITCH,
         }
     }
 
@@ -314,8 +318,8 @@ impl HeroView {
 
     /// The columns that fit the chart, and the width they take.
     fn grid(&self) -> (usize, f32) {
-        let n = ((self.width() / PITCH).floor() as usize).max(12);
-        (n, n as f32 * PITCH)
+        let n = ((self.width() / self.pitch).floor() as usize).max(12);
+        (n, n as f32 * self.pitch)
     }
 
     fn axis(&self) -> Axis {
@@ -433,12 +437,17 @@ pub(super) fn tile_head(
             .child(div().flex_1())
             .children(cap)
     } else {
-        div().flex().flex_col().gap(px(1.)).child(title).children(cap)
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .child(title)
+            .children(cap)
     }
 }
 
 /// Digits and their unit, side by side on the digits' baseline.
-pub(super) fn readout(digits: gpui_kit::Canvas<()>, unit: String, p: &Palette) -> Div {
+pub(super) fn readout(digits: dots::Dots, unit: String, p: &Palette) -> Div {
     div()
         .flex()
         .items_end()
@@ -512,6 +521,8 @@ enum Smalls {
 impl Render for HeroView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
+        self.pitch = dots::snap(PITCH, window.scale_factor());
+        let pitch = self.pitch;
         let focused = self.focus.is_focused(window);
         if !focused {
             self.cursor = None;
@@ -558,7 +569,7 @@ impl Render for HeroView {
         };
         let lost: Vec<bool> = (0..n)
             .map(|c| {
-                let t = axis.t_of((c as f32 + 0.5) * PITCH);
+                let t = axis.t_of((c as f32 + 0.5) * pitch);
                 spans.iter().any(|&(a, b)| t >= a && t <= b)
             })
             .collect();
@@ -606,7 +617,7 @@ impl Render for HeroView {
 
         let cursor_x = self.cursor.map(|c| axis.x_of(end.saturating_sub(c)));
         let pointer = self.hover.or(cursor_x).filter(|x| *x >= 0. && *x < wc);
-        let hover_col = pointer.map(|x| ((x / PITCH).floor() as usize).min(n - 1));
+        let hover_col = pointer.map(|x| ((x / pitch).floor() as usize).min(n - 1));
         let tip_el = match (pointer, self.drag, history) {
             (Some(x), None, Some(_)) => {
                 let t = axis.t_of(x);
@@ -639,23 +650,24 @@ impl Render for HeroView {
         let (today_num, today_unit) = split_unit(bytes(today));
         let last_days = days(&m.daily, 24, mode == Kind::Air);
 
-        let session_down = (mode == Kind::Intake
-            && !snap.is_some_and(|s| s.intake_link.is_up()))
-        .then(|| match snap.map(|s| &s.intake_link) {
-            Some(IntakeLink::Error { reason }) => match lang() {
-                Lang::Ru => {
-                    format!("Сессия загрузок остановилась: {reason}. BoltTorrent повторит сам.")
-                }
-                Lang::En => {
-                    format!("The download session stopped: {reason}. BoltTorrent retries by itself.")
-                }
-            },
-            _ => L(
-                "Starting the download session…",
-                "Запускаем сессию загрузок…",
-            )
-            .to_owned(),
-        });
+        let session_down = (mode == Kind::Intake && !snap.is_some_and(|s| s.intake_link.is_up()))
+            .then(|| match snap.map(|s| &s.intake_link) {
+                Some(IntakeLink::Error { reason }) => match lang() {
+                    Lang::Ru => {
+                        format!("Сессия загрузок остановилась: {reason}. BoltTorrent повторит сам.")
+                    }
+                    Lang::En => {
+                        format!(
+                            "The download session stopped: {reason}. BoltTorrent retries by itself."
+                        )
+                    }
+                },
+                _ => L(
+                    "Starting the download session…",
+                    "Запускаем сессию загрузок…",
+                )
+                .to_owned(),
+            });
 
         let smalls = match mode {
             Kind::Intake => {
@@ -686,16 +698,18 @@ impl Render for HeroView {
                         (downloading.len() + queued).min(shown),
                         downloading.len().min(shown),
                     ),
-                    after: m
-                        .app
-                        .as_ref()
-                        .map_or(AfterDone::Nothing, |a| a.after_done),
+                    after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
                 }
             }
             Kind::Air => {
                 let now = now_unix();
                 let adapter = match snap.map(|s| (&s.link, &s.air_reach)) {
-                    Some((Link::Up { adapter, address, .. }, reach)) => {
+                    Some((
+                        Link::Up {
+                            adapter, address, ..
+                        },
+                        reach,
+                    )) => {
                         let back = m
                             .events
                             .iter()
@@ -819,6 +833,7 @@ impl Render for HeroView {
             peak,
             lost,
             hover: hover_col,
+            pitch,
             on: p.text,
             off: panel_off,
             hot: p.k,
@@ -888,7 +903,7 @@ impl Render for HeroView {
                 el.child(
                     div()
                         .absolute()
-                        .top(px(MARKS * PITCH - 3.))
+                        .top(px(MARKS * pitch - 3.))
                         .bottom(px(-3.))
                         .left(px(a))
                         .w(px((b - a).max(1.)))
@@ -1041,13 +1056,8 @@ impl Render for HeroView {
                 } else {
                     ("0".to_owned(), L("B/s", "Б/с").to_owned())
                 };
-                let up_led = dots::dot_text(
-                    "hero-up",
-                    &up_num,
-                    DotStyle::new(SMALL, p.text),
-                    window,
-                    cx,
-                );
+                let up_led =
+                    dots::dot_text("hero-up", &up_num, DotStyle::new(SMALL, p.text), window, cx);
                 let (eta_num, eta_unit) = match eta {
                     Some(s) if s < 3600 => (
                         s.div_ceil(60).max(1).to_string(),
@@ -1684,7 +1694,11 @@ mod tests {
         let c = columns(&vals, 30);
         assert_eq!(c.len(), 30);
         assert!(c[..19].iter().all(Option::is_none));
-        assert!(c[21..].iter().all(|v| v.is_some_and(|v| (v - 100.).abs() < 1e-9)));
+        assert!(
+            c[21..]
+                .iter()
+                .all(|v| v.is_some_and(|v| (v - 100.).abs() < 1e-9))
+        );
     }
 
     #[test]

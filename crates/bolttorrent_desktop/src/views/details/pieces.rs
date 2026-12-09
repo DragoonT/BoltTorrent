@@ -2,8 +2,7 @@
 //! dot where its share of pieces is here, a faint one where it is missing, and the count under it.
 
 use gpui_kit::{
-    AnyElement, Bounds, Hsla, IntoElement, ParentElement as _, Pixels, Styled as _, canvas, div,
-    px,
+    AnyElement, Bounds, Hsla, IntoElement, ParentElement as _, Pixels, Styled as _, canvas, div, px,
 };
 
 use crate::{

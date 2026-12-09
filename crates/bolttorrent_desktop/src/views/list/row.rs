@@ -236,7 +236,15 @@ impl ListView {
             div()
                 .id(SharedString::from(format!("copies-{h}")))
                 .flex_shrink_0()
-                .child(dots::copies(copies(t) as f32, 5, 6, 2, STRIP_PITCH, p.text, miss))
+                .child(dots::copies(
+                    copies(t) as f32,
+                    5,
+                    6,
+                    2,
+                    STRIP_PITCH,
+                    p.text,
+                    miss,
+                ))
                 .tooltip(tip(copies_title(t)))
                 .into_any_element()
         } else {
@@ -268,8 +276,8 @@ impl ListView {
         };
 
         let (share, seed) = share_of(t);
-        let shares_now = t.state != StateName::Checking
-            && (t.kind == Kind::Air || t.finished || seed.is_some());
+        let shares_now =
+            t.state != StateName::Checking && (t.kind == Kind::Air || t.finished || seed.is_some());
         let pct = if shares_now {
             ratio(copies(t))
         } else {
@@ -389,52 +397,51 @@ impl ListView {
             .child(speed_el)
             .child(actions);
 
-        let el = div()
-            .id(SharedString::from(format!("row-{h}")))
-            .group("row")
-            .relative()
-            .flex_shrink_0()
-            .h(px(52.))
-            .flex()
-            .items_center()
-            .gap(px(13.))
-            .pl(px(14.))
-            .pr(px(12.))
-            .bg(bg)
-            .when(!last, |s| s.border_b_1().border_color(p.line))
-            .when(first, |s| s.rounded_t(px(15.)))
-            .when(last, |s| s.rounded_b(px(15.)))
-            .when(marks.dim, |s| s.opacity(0.45))
-            .when(plain, move |s| s.hover(move |s| s.bg(hover_bg)))
-            .when(marks.selected || marks.picked, |s| {
-                s.child(
-                    div().absolute().left_0().top(px(12.)).h(px(28.)).child(
+        let el =
+            div()
+                .id(SharedString::from(format!("row-{h}")))
+                .group("row")
+                .relative()
+                .flex_shrink_0()
+                .h(px(52.))
+                .flex()
+                .items_center()
+                .gap(px(13.))
+                .pl(px(14.))
+                .pr(px(12.))
+                .bg(bg)
+                .when(!last, |s| s.border_b_1().border_color(p.line))
+                .when(first, |s| s.rounded_t(px(15.)))
+                .when(last, |s| s.rounded_b(px(15.)))
+                .when(marks.dim, |s| s.opacity(0.45))
+                .when(plain, move |s| s.hover(move |s| s.bg(hover_bg)))
+                .when(marks.selected || marks.picked, |s| {
+                    s.child(div().absolute().left_0().top(px(12.)).h(px(28.)).child(
                         motion::grow_y(
                             div().w(px(3.)).h(px(28.)).rounded_r(px(3.)).bg(p.k),
                             SharedString::from(format!("row-mark-{h}")),
                             28.,
                         ),
-                    ),
-                )
-            })
-            .when(marks.ring, |s| {
-                s.child(
-                    div()
-                        .absolute()
-                        .top(px(2.))
-                        .bottom(px(2.))
-                        .left(px(2.))
-                        .right(px(2.))
-                        .rounded(px(10.))
-                        .border_1()
-                        .border_color(p.k),
-                )
-            })
-            .child(state_dots)
-            .child(text)
-            .child(meter)
-            .child(pct_el)
-            .child(slot);
+                    ))
+                })
+                .when(marks.ring, |s| {
+                    s.child(
+                        div()
+                            .absolute()
+                            .top(px(2.))
+                            .bottom(px(2.))
+                            .left(px(2.))
+                            .right(px(2.))
+                            .rounded(px(10.))
+                            .border_1()
+                            .border_color(p.k),
+                    )
+                })
+                .child(state_dots)
+                .child(text)
+                .child(meter)
+                .child(pct_el)
+                .child(slot);
         self.row_events(el, &h, cx).into_any_element()
     }
 }
@@ -449,9 +456,7 @@ fn state_icon(t: &Torrent) -> DotIcon {
         StateName::Error => DotIcon::Error,
         StateName::Checking => DotIcon::Check,
         StateName::Paused => DotIcon::Pause,
-        StateName::Queued | StateName::WaitingAdapter | StateName::WaitingNetwork => {
-            DotIcon::Wait
-        }
+        StateName::Queued | StateName::WaitingAdapter | StateName::WaitingNetwork => DotIcon::Wait,
         StateName::Downloading => DotIcon::Down,
         StateName::Seeding => DotIcon::Up,
         StateName::Done => DotIcon::Done,

@@ -55,38 +55,44 @@ impl SideView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         let heatmap = cx.new(|cx| HeatmapView::new(model.clone(), cx));
-        let poll = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
-            let Ok(want) = this.update(cx, |this, cx| {
-                let m = this.model.read(cx);
-                let t = m.selected.get(m.mode).as_deref().and_then(|h| m.torrent(h));
-                t.map(|t| {
-                    (
-                        m.backend(),
-                        t.info_hash.clone(),
-                        t.kind == Kind::Intake && !t.finished && t.progress_bytes > 0,
-                        t.peers_connected > 0,
-                    )
-                })
-            }) else {
-                break;
-            };
-            if let Some((b, hash, map, peers)) = want {
-                let haves = if map { b.haves(&hash).await.ok() } else { None };
-                let list = if peers { b.peers(&hash).await.ok() } else { None };
-                let alive = this.update(cx, |this, cx| {
-                    let haves = haves.map(|h| (hash.clone(), h));
-                    let list = list.map(|l| (hash.clone(), l));
-                    if this.sel_haves != haves || this.sel_peers != list {
-                        this.sel_haves = haves;
-                        this.sel_peers = list;
-                        cx.notify();
-                    }
-                });
-                if alive.is_err() {
+        let poll = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                let Ok(want) = this.update(cx, |this, cx| {
+                    let m = this.model.read(cx);
+                    let t = m.selected.get(m.mode).as_deref().and_then(|h| m.torrent(h));
+                    t.map(|t| {
+                        (
+                            m.backend(),
+                            t.info_hash.clone(),
+                            t.kind == Kind::Intake && !t.finished && t.progress_bytes > 0,
+                            t.peers_connected > 0,
+                        )
+                    })
+                }) else {
                     break;
+                };
+                if let Some((b, hash, map, peers)) = want {
+                    let haves = if map { b.haves(&hash).await.ok() } else { None };
+                    let list = if peers {
+                        b.peers(&hash).await.ok()
+                    } else {
+                        None
+                    };
+                    let alive = this.update(cx, |this, cx| {
+                        let haves = haves.map(|h| (hash.clone(), h));
+                        let list = list.map(|l| (hash.clone(), l));
+                        if this.sel_haves != haves || this.sel_peers != list {
+                            this.sel_haves = haves;
+                            this.sel_peers = list;
+                            cx.notify();
+                        }
+                    });
+                    if alive.is_err() {
+                        break;
+                    }
                 }
+                cx.background_executor().timer(INSPECT_EVERY).await;
             }
-            cx.background_executor().timer(INSPECT_EVERY).await;
         });
         Self {
             model,
@@ -305,7 +311,6 @@ fn now_unix() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
-
 
 // ---- the journal ---------------------------------------------------------------------------
 

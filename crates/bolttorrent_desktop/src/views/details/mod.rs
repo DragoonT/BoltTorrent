@@ -130,7 +130,6 @@ fn tab_name(t: DetailsTab) -> &'static str {
     }
 }
 
-
 /// The label of a tab, with the peer count and a mark for a tracker in error.
 fn tab_label(k: DetailsTab, t: &Torrent) -> String {
     match k {
@@ -673,10 +672,7 @@ impl DetailsView {
                             .text_size(px(10.))
                             .line_height(px(12.))
                             .text_color(if red { p.red } else { p.text_3 })
-                            .child(format!(
-                                "{kind_label} · {}",
-                                state_word(t).to_uppercase()
-                            )),
+                            .child(format!("{kind_label} · {}", state_word(t).to_uppercase())),
                     )
                     .child(
                         div()

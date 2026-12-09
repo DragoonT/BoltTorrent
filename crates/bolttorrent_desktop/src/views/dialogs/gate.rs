@@ -764,15 +764,15 @@ impl GateView {
             .cursor_pointer()
             .map(|this| {
                 if on {
-                    this.border_color(c).text_color(p.text_2).shadow(vec![
-                        gpui_kit::BoxShadow {
+                    this.border_color(c)
+                        .text_color(p.text_2)
+                        .shadow(vec![gpui_kit::BoxShadow {
                             color: c.opacity(0.14),
                             offset: gpui_kit::point(px(0.), px(0.)),
                             blur_radius: px(0.),
                             spread_radius: px(3.),
                             inset: false,
-                        },
-                    ])
+                        }])
                 } else {
                     this.border_color(p.line_2)
                         .text_color(p.text_2)

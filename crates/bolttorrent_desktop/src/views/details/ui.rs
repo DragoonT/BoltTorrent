@@ -386,7 +386,6 @@ pub fn tone_text(p: &Palette, t: Tone) -> Hsla {
     }
 }
 
-
 /// `color-mix(in srgb, a p, b)` the way CSS does it, with premultiplied alpha.
 pub fn mix_over(a: Hsla, b: Hsla, p: f32) -> Hsla {
     let (a, b) = (a.to_rgb(), b.to_rgb());

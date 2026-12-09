@@ -97,7 +97,9 @@ pub fn check_box(on: bool, p: &Palette) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .when(on, |this| this.child(div().size(px(7.)).rounded_full().bg(p.k)))
+        .when(on, |this| {
+            this.child(div().size(px(7.)).rounded_full().bg(p.k))
+        })
 }
 
 /// Modern 38×22 pill toggle switch (`Fluent 2` / `Linear` style).

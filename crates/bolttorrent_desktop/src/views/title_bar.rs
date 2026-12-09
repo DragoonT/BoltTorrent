@@ -374,8 +374,7 @@ impl Render for TitleBarView {
             .child(if pill.spin {
                 motion::spinner("tb-pill-spin", 10., p.text_2).into_any_element()
             } else {
-                motion::pulse_dot("tb-led", 6., if ok { p.k } else { p.red }, ok)
-                    .into_any_element()
+                motion::pulse_dot("tb-led", 6., if ok { p.k } else { p.red }, ok).into_any_element()
             })
             .child(pill.label.to_uppercase())
             .when(!pill.tip.is_empty(), |this| this.tooltip(tip(pill.tip)))

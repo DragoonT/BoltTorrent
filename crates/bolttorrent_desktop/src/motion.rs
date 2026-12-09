@@ -15,7 +15,6 @@ pub const SMOKE: Duration = Duration::from_millis(180);
 pub const PULSE: Duration = Duration::from_millis(2200);
 pub const SPIN: Duration = Duration::from_millis(900);
 
-
 pub fn ease_out_cubic(t: f32) -> f32 {
     let u = 1. - t.clamp(0., 1.);
     1. - u * u * u

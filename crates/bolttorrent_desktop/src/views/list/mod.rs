@@ -185,25 +185,28 @@ fn unix_now() -> u64 {
 impl ListView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
-        let poll = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
-            let Ok((backend, hashes)) = this.update(cx, |this, cx| this.haves_wanted(cx)) else {
-                break;
-            };
-            for hash in hashes {
-                if let Ok(h) = backend.haves(&hash).await
-                    && this
-                        .update(cx, |this, cx| {
-                            if this.haves.get(&hash) != Some(&h) {
-                                this.haves.insert(hash, h);
-                                cx.notify();
-                            }
-                        })
-                        .is_err()
-                {
-                    return;
+        let poll = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                let Ok((backend, hashes)) = this.update(cx, |this, cx| this.haves_wanted(cx))
+                else {
+                    break;
+                };
+                for hash in hashes {
+                    if let Ok(h) = backend.haves(&hash).await
+                        && this
+                            .update(cx, |this, cx| {
+                                if this.haves.get(&hash) != Some(&h) {
+                                    this.haves.insert(hash, h);
+                                    cx.notify();
+                                }
+                            })
+                            .is_err()
+                    {
+                        return;
+                    }
                 }
+                cx.background_executor().timer(HAVES_EVERY).await;
             }
-            cx.background_executor().timer(HAVES_EVERY).await;
         });
         Self {
             model,
