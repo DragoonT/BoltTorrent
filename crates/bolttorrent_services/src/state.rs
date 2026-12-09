@@ -237,6 +237,7 @@ pub struct AppState {
     pub rss: crate::rss::Rss,
     pub indexers: crate::search::Indexers,
     pub schedule: crate::schedule::Scheduler,
+    pub achievements: crate::achievements::Achievements,
     settings_file: PathBuf,
 }
 
@@ -327,6 +328,7 @@ impl AppState {
             rss: crate::rss::Rss::load(&data_dir),
             indexers: crate::search::Indexers::load(&data_dir),
             schedule: crate::schedule::Scheduler::load(&data_dir),
+            achievements: crate::achievements::Achievements::load(&data_dir),
             settings_file,
         }
     }

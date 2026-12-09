@@ -184,7 +184,10 @@ impl PersistentDht {
                 // The remembered port may be taken by now: any port will do then (the stored
                 // peers went with the failed attempt; the routing table is kept).
                 Err(crate::Error::Bind(e)) if port.is_none() && listen_addr.port() != 0 => {
-                    warn!(?listen_addr, "DHT: the remembered port is not available: {e:#}");
+                    warn!(
+                        ?listen_addr,
+                        "DHT: the remembered port is not available: {e:#}"
+                    );
                     let listen_addr = dht_listen_addr(None, None, ipv4_only);
                     DhtState::with_config(make_config(listen_addr, routing_table, None)).await?
                 }

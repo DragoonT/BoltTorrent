@@ -1,5 +1,6 @@
 //! BoltTorrent app services shared by desktop windows.
 
+mod achievements;
 mod automation;
 mod commands;
 mod content;
@@ -26,6 +27,9 @@ use std::{path::Path, sync::Arc, time::Duration};
 use bolttorrent_core::{Engine, Snapshot, TorrentRow};
 use tokio::{runtime::Handle, sync::broadcast};
 
+pub use achievements::{
+    Award, AwardGroup, AwardRule, AwardState, Book, Facts, Metric, RULES, Tier, Unit,
+};
 pub use commands::TorrentExport;
 pub use logs::{LogLine, Logging};
 pub use notify::{APP_ID, ICON_PNG, set_notification_localizer};
@@ -44,13 +48,20 @@ pub enum ServiceEvent {
     Snapshot(Arc<Snapshot>),
     Log(Vec<LogLine>),
     RssChanged,
-    AfterDone { action: AfterDone, seconds: u64 },
+    AfterDone {
+        action: AfterDone,
+        seconds: u64,
+    },
     AfterDoneCancelled,
     OpenItems(Vec<String>),
-    DiskGuardPaused { volume: String },
+    DiskGuardPaused {
+        volume: String,
+    },
     ShowRequested,
     AppSettingsChanged,
     ExitRequested,
+    /// Every achievement, when an unlock or a progress changed.
+    Achievements(Vec<AwardState>),
 }
 
 /// Shared application state. Background tasks use the supplied runtime for their lifetime.
@@ -122,6 +133,7 @@ impl Services {
                 monitor.stop().await;
             }
         }
+        self.state.achievements.flush();
         self.state.engine.shutdown().await;
     }
 }
@@ -156,6 +168,7 @@ async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
         loop {
             let snap = rx.borrow_and_update().clone();
             state::watch_after_done(&st, &snap);
+            achievements::watch(&st, &snap, false);
             let _ = st.events.send(ServiceEvent::Snapshot(snap));
             if rx.changed().await.is_err() {
                 break;

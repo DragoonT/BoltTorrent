@@ -164,7 +164,9 @@ impl Services {
     }
 
     pub async fn create_torrent(&self, req: CreateRequest) -> Result<Created> {
-        self.state.engine.create_torrent(req).await
+        let created = self.state.engine.create_torrent(req).await?;
+        crate::achievements::note_created(&self.state);
+        Ok(created)
     }
 
     pub fn create_progress(&self) -> Option<(u64, u64)> {
