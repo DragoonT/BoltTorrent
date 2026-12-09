@@ -19,7 +19,7 @@ use crate::{
 
 use super::{
     StatsView,
-    data::{self, GroupRow, Group, RatioLine, Rank, Records, Span, Sum, WeekHours},
+    data::{self, Group, GroupRow, Rank, RatioLine, Records, Span, Sum, WeekHours},
     ui::{Skin, bubble, segmented, stat_row},
 };
 
@@ -61,7 +61,9 @@ pub fn records(r: &Records, skin: &Skin) -> Div {
         ),
         (
             L("Best month", "Лучший месяц"),
-            traffic(r.month, &|d| format!("{} {}", format::month_short(d), d.year())),
+            traffic(r.month, &|d| {
+                format!("{} {}", data::month_name(d), d.year())
+            }),
         ),
         (
             L("Peak speed", "Пиковая скорость"),
@@ -105,16 +107,28 @@ pub fn records(r: &Records, skin: &Skin) -> Div {
     ];
     skin.panel()
         .gap(px(2.))
-        .child(skin.head(
-            L("Records", "Рекорды"),
-            Some(L("all time · sent + received", "за всё время · отдано + скачано").into()),
-            None,
-        ))
+        .child(
+            skin.head(
+                L("Records", "Рекорды"),
+                Some(
+                    L(
+                        "all time · sent + received",
+                        "за всё время · отдано + скачано",
+                    )
+                    .into(),
+                ),
+                None,
+            ),
+        )
         .child(div().h(px(4.)))
-        .children(rows.into_iter().enumerate().map(|(i, (label, (value, note)))| {
-            stat_row(label, value, note, skin)
-                .when(i > 0, |d| d.border_t_1().border_color(p.line))
-        }))
+        .children(
+            rows.into_iter()
+                .enumerate()
+                .map(|(i, (label, (value, note)))| {
+                    stat_row(label, value, note, skin)
+                        .when(i > 0, |d| d.border_t_1().border_color(p.line))
+                }),
+        )
 }
 
 // ---- the ratio over time ---------------------------------------------------------------------
@@ -134,14 +148,30 @@ fn paint_line(l: &Line, bounds: Bounds<Pixels>, window: &mut Window) {
     let (top, h) = (bounds.origin.y.as_f32(), bounds.size.height.as_f32());
     let n = l.points.len();
     let y_of = |v: f64| top + h - ((v - l.lo) / (l.hi - l.lo)) as f32 * h;
-    let x_of = |i: usize| left + if n > 1 { i as f32 / (n - 1) as f32 * w } else { w };
-    snap.rect(window, [left, top + h - snap.one(), left + w, top + h], [0.; 4], l.grid);
+    let x_of = |i: usize| {
+        left + if n > 1 {
+            i as f32 / (n - 1) as f32 * w
+        } else {
+            w
+        }
+    };
+    snap.rect(
+        window,
+        [left, top + h - snap.one(), left + w, top + h],
+        [0.; 4],
+        l.grid,
+    );
     // 1×: as much sent as received, dashed.
     if (l.lo..=l.hi).contains(&1.) {
         let y = snap.edge(y_of(1.));
         let mut x = left;
         while x < left + w {
-            snap.rect(window, [x, y, (x + 4.).min(left + w), y + snap.one()], [0.; 4], l.rule);
+            snap.rect(
+                window,
+                [x, y, (x + 4.).min(left + w), y + snap.one()],
+                [0.; 4],
+                l.rule,
+            );
             x += 8.;
         }
     }
@@ -183,17 +213,30 @@ fn paint_line(l: &Line, bounds: Bounds<Pixels>, window: &mut Window) {
         window.paint_path(path, l.color);
     }
     let (x, y) = pts[pts.len() - 1];
-    snap.rect(window, [x - 3.5, y - 3.5, x + 3.5, y + 3.5], [3.5; 4], l.color);
+    snap.rect(
+        window,
+        [x - 3.5, y - 3.5, x + 3.5, y + 3.5],
+        [3.5; 4],
+        l.color,
+    );
 }
 
 pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
     let p = &skin.p;
     let now = line.points.last().copied().flatten();
-    let first = line.before.or_else(|| line.points.iter().flatten().next().copied());
+    let first = line
+        .before
+        .or_else(|| line.points.iter().flatten().next().copied());
     let known: Vec<f64> = line.points.iter().flatten().copied().collect();
     let head = skin.head(
         L("Ratio over time", "Рейтинг во времени"),
-        Some(L("sent ÷ received, all along", "отдано ÷ скачано, нарастающим итогом").into()),
+        Some(
+            L(
+                "sent ÷ received, all along",
+                "отдано ÷ скачано, нарастающим итогом",
+            )
+            .into(),
+        ),
         None,
     );
     let figure = |text: String| {
@@ -221,16 +264,27 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
             .child(skin.empty(text));
     };
     let change = first.map(|f| now - f);
+    // The line starts where the ratio does: the span's first day, or the first download.
+    let from = if line.before.is_some() {
+        span.start
+    } else {
+        let lead = line.points.iter().take_while(|v| v.is_none()).count() as u64;
+        span.start + Days::new(lead)
+    };
     let note = match change {
         Some(c) if c.abs() >= 0.05 => format!(
             "{}{} {} {}",
             if c > 0. { "+" } else { "−" },
             format::ratio(c.abs()),
             L("since", "с"),
-            short_date(span.start)
+            short_date(from)
         ),
-        Some(_) => format!("{} {}", L("steady since", "без изменений с"), short_date(span.start)),
-        None => format!("{} {}", L("since", "с"), short_date(span.start)),
+        Some(_) => format!(
+            "{} {}",
+            L("steady since", "без изменений с"),
+            short_date(from)
+        ),
+        None => format!("{} {}", L("since", "с"), short_date(from)),
     };
     let lo = known.iter().copied().fold(f64::INFINITY, f64::min);
     let hi = known.iter().copied().fold(0., f64::max);
@@ -244,9 +298,21 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
         grid: p.line,
     };
     let (lo, hi) = (l.lo, l.hi);
-    let graph = canvas(|_, _, _| {}, move |bounds, (), window, _| paint_line(&l, bounds, window))
-        .w_full()
-        .h(px(104.));
+    let graph = canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| paint_line(&l, bounds, window),
+    )
+    .flex_1()
+    .h(px(104.));
+    let scale = |text: String| {
+        div()
+            .absolute()
+            .left(px(8.))
+            .text_size(px(10.5))
+            .text_color(p.text_3)
+            .whitespace_nowrap()
+            .child(text)
+    };
     skin.panel()
         .child(head)
         .child(
@@ -268,31 +334,19 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
                 ),
         )
         .child(
-            div()
-                .relative()
-                .mt(px(6.))
-                .child(graph)
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(-2.))
-                        .right_0()
-                        .text_size(px(10.5))
-                        .text_color(p.text_3)
-                        .child(format::ratio(hi)),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .bottom(px(2.))
-                        .right_0()
-                        .text_size(px(10.5))
-                        .text_color(p.text_3)
-                        .child(format::ratio(lo)),
-                ),
+            div().mt(px(6.)).flex().child(graph).child(
+                div()
+                    .relative()
+                    .w(px(44.))
+                    .h(px(104.))
+                    .flex_shrink_0()
+                    .child(scale(format::ratio(hi)).top(px(-6.)))
+                    .child(scale(format::ratio(lo)).bottom(px(-6.))),
+            ),
         )
         .child(
             div()
+                .mr(px(44.))
                 .flex()
                 .justify_between()
                 .text_size(px(10.5))
@@ -311,6 +365,10 @@ pub struct HoursArgs {
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
     pub modal: bool,
 }
+
+/// The column of the weekdays' names, and the height of the week's grid.
+const DAY_COL: f32 = 30.;
+const GRID_H: f32 = 148.;
 
 /// Monday first: 0 is Monday.
 fn weekday_name(wd: usize) -> &'static str {
@@ -363,17 +421,19 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                     let mut c = if v <= 0. || max <= 0. {
                         off
                     } else {
+                        // Five steps by share of the busiest hour; the faintest still reads
+                        // apart from an hour without traffic.
                         let f = v / max;
                         let a = if f <= 0.2 {
-                            0.18
+                            0.24
                         } else if f <= 0.4 {
-                            0.34
+                            0.4
                         } else if f <= 0.6 {
-                            0.52
+                            0.57
                         } else if f <= 0.8 {
-                            0.72
+                            0.76
                         } else {
-                            0.95
+                            0.96
                         };
                         ink.opacity(ink.a * a)
                     };
@@ -391,12 +451,13 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                     }
                 }
             }
+            let visible = bounds.intersect(&window.content_mask().bounds);
             let weak = weak.clone();
             window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
                 if phase != DispatchPhase::Bubble {
                     return;
                 }
-                let inside = bounds.contains(&e.position) && !modal;
+                let inside = visible.contains(&e.position) && !modal;
                 let at = inside.then(|| {
                     let x = (e.position.x - bounds.origin.x).as_f32() / bounds.size.width.as_f32();
                     let y = (e.position.y - bounds.origin.y).as_f32() / bounds.size.height.as_f32();
@@ -415,7 +476,7 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
     let days = div()
         .flex()
         .flex_col()
-        .w(px(24.))
+        .w(px(DAY_COL))
         .h_full()
         .flex_shrink_0()
         .children((0..7).map(|wd| {
@@ -424,12 +485,16 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                 .flex()
                 .items_center()
                 .text_size(px(10.5))
-                .text_color(if hover.is_some_and(|(hw, _)| hw == wd) { p.text } else { p.text_3 })
+                .text_color(if hover.is_some_and(|(hw, _)| hw == wd) {
+                    p.text
+                } else {
+                    p.text_3
+                })
                 .child(weekday_name(wd))
         }));
     let hours_row = div()
         .flex()
-        .ml(px(24.))
+        .ml(px(DAY_COL))
         .h(px(14.))
         .children((0..24).map(|hr| {
             div().relative().flex_1().when(hr % 3 == 0, |d| {
@@ -460,9 +525,19 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
     });
     let bubble = hover.map(|(wd, hr)| {
         let w = a.bounds.get().size.width.as_f32().max(1.);
-        let x = 24. + (hr as f32 + 0.5) * w / 24.;
-        let y = (wd as f32 + 1.) * 148. / 7. + 6.;
-        let left = if x + 150. < 24. + w { x - 20. } else { x - 150. };
+        let x = DAY_COL + (hr as f32 + 0.5) * w / 24.;
+        // Under the cell in the top rows, over it in the bottom ones: the card stays inside.
+        let row_h = GRID_H / 7.;
+        let y = if wd >= 4 {
+            wd as f32 * row_h - 50.
+        } else {
+            (wd as f32 + 1.) * row_h + 6.
+        };
+        let left = if x + 150. < DAY_COL + w {
+            x - 20.
+        } else {
+            x - 150.
+        };
         bubble(skin)
             .left(px(left))
             .top(px(y))
@@ -470,7 +545,12 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child(format!("{} {:02}:00–{:02}:00", weekday_name(wd), hr, (hr + 1) % 24)),
+                    .child(format!(
+                        "{} {:02}:00–{:02}:00",
+                        weekday_name(wd),
+                        hr,
+                        (hr + 1) % 24
+                    )),
             )
             .child(format!(
                 "{} {}",
@@ -488,7 +568,7 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
             div()
                 .relative()
                 .mt(px(4.))
-                .child(div().flex().h(px(148.)).child(days).child(grid))
+                .child(div().flex().h(px(GRID_H)).child(days).child(grid))
                 .child(hours_row)
                 .children(bubble),
         )
@@ -503,16 +583,14 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
 
 // ---- Air and Intake --------------------------------------------------------------------------
 
-pub fn split(sum: &Sum, period_label: &str, unsplit_until: Option<NaiveDate>, skin: &Skin) -> Div {
+/// Air's and Intake's parts of the period, and how the period went: the days with uploads,
+/// the average day, the most peers at once.
+pub fn split(sum: &Sum, span: Span, unsplit_until: Option<NaiveDate>, skin: &Skin) -> Div {
     let p = &skin.p;
     let intake = sum.intake();
     let sent = sum.up.max(1) as f64;
     let share = |v: u64| format::percent(v as f64 / sent);
-    let head = skin.head(
-        L("Air and Intake", "Эфир и Приёмная"),
-        Some(period_label.to_lowercase()),
-        None,
-    );
+    let head = skin.head(L("Air and Intake", "Эфир и Приёмная"), None, None);
     if sum.up == 0 && sum.down == 0 {
         return skin.panel().child(head).child(skin.empty(L(
             "Nothing moved in this period.",
@@ -529,7 +607,10 @@ pub fn split(sum: &Sum, period_label: &str, unsplit_until: Option<NaiveDate>, sk
         move |bounds, (), window, _| {
             let snap = Snap::new(window);
             let (left, w) = (bounds.origin.x.as_f32(), bounds.size.width.as_f32());
-            let (y0, y1) = (bounds.origin.y.as_f32(), bounds.origin.y.as_f32() + bounds.size.height.as_f32());
+            let (y0, y1) = (
+                bounds.origin.y.as_f32(),
+                bounds.origin.y.as_f32() + bounds.size.height.as_f32(),
+            );
             let total: u64 = parts.iter().map(|(_, v)| v).sum();
             if total == 0 {
                 return;
@@ -538,11 +619,20 @@ pub fn split(sum: &Sum, period_label: &str, unsplit_until: Option<NaiveDate>, sk
             let mut x = left;
             for (i, (c, v)) in shown.iter().enumerate() {
                 let last = i + 1 == shown.len();
-                let x1 = if last { left + w } else { snap.edge(x + w * (*v as f32 / total as f32)) };
+                let x1 = if last {
+                    left + w
+                } else {
+                    snap.edge(x + w * (*v as f32 / total as f32))
+                };
                 let r = |on: bool| if on { 4. } else { 0. };
                 snap.rect(
                     window,
-                    [x, y0, (x1 - if last { 0. } else { 2. }).max(x + snap.one()), y1],
+                    [
+                        x,
+                        y0,
+                        (x1 - if last { 0. } else { 2. }).max(x + snap.one()),
+                        y1,
+                    ],
                     [r(i == 0), r(last), r(last), r(i == 0)],
                     *c,
                 );
@@ -560,7 +650,14 @@ pub fn split(sum: &Sum, period_label: &str, unsplit_until: Option<NaiveDate>, sk
             .min_h(px(24.))
             .text_size(px(12.))
             .child(div().size(px(8.)).rounded(px(2.)).bg(color))
-            .child(div().flex_1().min_w_0().whitespace_nowrap().text_color(p.text_2).child(label.to_owned()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .text_color(p.text_2)
+                    .child(label.to_owned()),
+            )
             .child(
                 skin.tnum()
                     .font_weight(FontWeight::SEMIBOLD)
@@ -576,7 +673,59 @@ pub fn split(sum: &Sum, period_label: &str, unsplit_until: Option<NaiveDate>, sk
                     .child(note),
             )
     };
-    let down_tone = skin.intake.opacity(skin.intake.a * 0.62);
+    let down_tone = skin.down(skin.intake);
+    let days = span.days().max(1);
+    let fact = |label: &str, value: String| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .min_h(px(22.))
+            .text_size(px(12.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_color(p.text_2)
+                    .child(label.to_owned()),
+            )
+            .child(
+                skin.tnum()
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.text)
+                    .child(value),
+            )
+    };
+    let facts = div()
+        .mt_auto()
+        .pt(px(8.))
+        .border_t_1()
+        .border_color(p.line)
+        .flex()
+        .flex_col()
+        .child(fact(
+            L("Days with uploads", "Дней с раздачей"),
+            format!("{} {} {days}", sum.active, L("of", "из")),
+        ))
+        .child(fact(
+            L("An average day", "В среднем за день"),
+            format!(
+                "↑ {}   ↓ {}",
+                format::bytes(sum.up / days),
+                format::bytes(sum.down / days)
+            ),
+        ))
+        .when(sum.peers > 0, |d| {
+            d.child(fact(
+                L("Most peers at once", "Больше всего пиров сразу"),
+                sum.peers.to_string(),
+            ))
+        });
     skin.panel()
         .child(head)
         .child(
@@ -587,12 +736,26 @@ pub fn split(sum: &Sum, period_label: &str, unsplit_until: Option<NaiveDate>, sk
                 .text_size(px(11.))
                 .text_color(p.text_3)
                 .child(L("of everything sent", "доля в отданном"))
-                .child(format!("{} {}", share(sum.air.up), L("through Air", "через Эфир"))),
+                .child(format!(
+                    "{} {}",
+                    share(sum.air.up),
+                    L("through Air", "через Эфир")
+                )),
         )
         .child(bar)
         .child(div().h(px(2.)))
-        .child(row(skin.air, L("Air sent", "Эфир отдал"), sum.air.up, share(sum.air.up)))
-        .child(row(skin.intake, L("Intake sent", "Приёмная отдала"), intake.up, share(intake.up)))
+        .child(row(
+            skin.air,
+            L("Air sent", "Эфир отдал"),
+            sum.air.up,
+            share(sum.air.up),
+        ))
+        .child(row(
+            skin.intake,
+            L("Intake sent", "Приёмная отдала"),
+            intake.up,
+            share(intake.up),
+        ))
         .when(sum.unsplit.up > 0, |d| {
             d.child(row(
                 skin.unsplit,
@@ -608,20 +771,30 @@ pub fn split(sum: &Sum, period_label: &str, unsplit_until: Option<NaiveDate>, sk
             String::new(),
         ))
         .when(sum.air.down > 0, |d| {
-            d.child(row(skin.air.opacity(0.62), L("Air received", "Эфир скачал"), sum.air.down, String::new()))
+            d.child(row(
+                skin.down(skin.air),
+                L("Air received", "Эфир скачал"),
+                sum.air.down,
+                String::new(),
+            ))
         })
-        .children(unsplit_until.filter(|_| sum.unsplit.up + sum.unsplit.down > 0).map(|date| {
-            div()
-                .mt(px(2.))
-                .text_size(px(11.))
-                .text_color(p.text_3)
-                .child(format!(
-                    "{} {} {}",
-                    L("Days before", "Дни до"),
-                    short_date(date),
-                    L("kept no split.", "хранятся без разбивки.")
-                ))
-        }))
+        .children(
+            unsplit_until
+                .filter(|_| sum.unsplit.up + sum.unsplit.down > 0)
+                .map(|date| {
+                    div()
+                        .mt(px(2.))
+                        .text_size(px(11.))
+                        .text_color(p.text_3)
+                        .child(format!(
+                            "{} {} {}",
+                            L("Days before", "Дни до"),
+                            short_date(date),
+                            L("kept no split.", "хранятся без разбивки.")
+                        ))
+                }),
+        )
+        .child(facts)
 }
 
 // ---- the torrents ----------------------------------------------------------------------------
@@ -683,10 +856,7 @@ pub fn top(torrents: &[Torrent], rank: Rank, skin: &Skin, cx: &mut Context<Stats
                         .text_color(p.text)
                         .child(t.name.clone()),
                 )
-                .child(
-                    meters::meter((v / max) as f32, 5., skin.accent, p.piece_miss)
-                        .w(px(96.)),
-                )
+                .child(meters::meter((v / max) as f32, 5., skin.accent, p.piece_miss).w(px(96.)))
                 .child(
                     skin.tnum()
                         .min_w(px(64.))

@@ -236,20 +236,22 @@ fn year_tile(year: Year, streak: u32, skin: &Skin) -> Div {
     skin.panel()
         .flex_grow(1.6)
         .flex_shrink(1.)
-        .flex_basis(px(520.))
+        .flex_basis(px(560.))
         .min_w(px(440.))
         .h(px(210.))
-        .child(skin.head(
-            L("Every day of the year", "Каждый день за год"),
-            None,
-            Some(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(p.text_3)
-                    .whitespace_nowrap()
-                    .child(caption),
+        .child(
+            skin.head(
+                L("Every day of the year", "Каждый день за год"),
+                None,
+                Some(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(p.text_3)
+                        .whitespace_nowrap()
+                        .child(caption),
+                ),
             ),
-        ))
+        )
         .child(
             canvas(
                 |_, _, _| {},
@@ -314,6 +316,18 @@ pub struct StatsView {
     hours_up: bool,
     rank: Rank,
     group: Group,
+    /// `--stats-hover` was applied: the pointer owns the hovers from then on.
+    start_hover_taken: bool,
+}
+
+/// `--stats-hover <column>[,<weekday 1-7>,<hour>]`.
+fn start_hover(s: &str) -> (Option<usize>, Option<(usize, usize)>) {
+    let n: Vec<usize> = s.split(',').filter_map(|n| n.parse().ok()).collect();
+    match n[..] {
+        [col, wd, h] => (Some(col), Some((wd.saturating_sub(1).min(6), h.min(23)))),
+        [col] => (Some(col), None),
+        _ => (None, None),
+    }
 }
 
 impl StatsView {
@@ -330,6 +344,7 @@ impl StatsView {
             hours_up: true,
             rank: Rank::default(),
             group: Group::default(),
+            start_hover_taken: false,
         }
     }
 
@@ -361,7 +376,11 @@ impl StatsView {
         }
     }
 
-    pub(super) fn set_hours_hover(&mut self, hover: Option<(usize, usize)>, cx: &mut Context<Self>) {
+    pub(super) fn set_hours_hover(
+        &mut self,
+        hover: Option<(usize, usize)>,
+        cx: &mut Context<Self>,
+    ) {
         if self.hours_hover != hover {
             self.hours_hover = hover;
             cx.notify();
@@ -421,7 +440,14 @@ impl StatsView {
         .detach();
     }
 
-    fn toolbar(&self, period: Period, span: data::Span, moved: bool, skin: &Skin, cx: &mut Context<Self>) -> Div {
+    fn toolbar(
+        &self,
+        period: Period,
+        span: data::Span,
+        moved: bool,
+        skin: &Skin,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let p = &skin.p;
         let on = Period::ALL.iter().position(|x| *x == period).unwrap_or(0);
         let switch = segmented(
@@ -505,19 +531,25 @@ impl Render for StatsView {
         let period = self.period(cx);
         let today = Local::now().date_naive();
 
+        if !self.start_hover_taken
+            && let Some(hover) = self.model.read(cx).stats_hover.as_deref()
+        {
+            (self.hover, self.hours_hover) = start_hover(hover);
+            self.start_hover_taken = true;
+        }
+
         // Everything is read out of the model first: the panels need `cx` for their listeners.
-        let (daily, archive, torrents, events, modal) = {
+        let (daily, archive, snap, events, modal) = {
             let m = self.model.read(cx);
             (
                 m.daily.clone(),
                 m.daily_archive.clone(),
-                m.snap
-                    .as_deref()
-                    .map_or_else(Vec::new, |snap| snap.torrents.clone()),
+                m.snap.clone(),
                 m.events.clone(),
                 m.modal_open(),
             )
         };
+        let torrents = snap.as_deref().map_or(&[][..], |s| s.torrents.as_slice());
         let (totals, year, streak) = summarize(&daily, &archive, today);
         let history = History::new(&daily, &archive, today);
         let moved = history.moved();
@@ -553,7 +585,14 @@ impl Render for StatsView {
             )
         };
         let since = history.since().map_or_else(String::new, |date| {
-            format!("{} {}", L("since", "с"), span_text(data::Span { start: date, end: date }))
+            format!(
+                "{} {}",
+                L("since", "с"),
+                span_text(data::Span {
+                    start: date,
+                    end: date
+                })
+            )
         });
         let foot = |now: u64, before: Option<u64>, good: Option<bool>| match before {
             Some(b) => match data::change(now as f64, b as f64) {
@@ -565,8 +604,13 @@ impl Render for StatsView {
                 )),
             },
             None if all => Foot::Text(since.clone()),
+            None if !moved => Foot::Text(L("nothing yet", "пока ничего").into()),
             None if first_day => Foot::Text(
-                L("first day: comparisons come later", "первый день, сравнение позже").into(),
+                L(
+                    "first day: comparisons come later",
+                    "первый день, сравнение позже",
+                )
+                .into(),
             ),
             None => Foot::Text(average(now)),
         };
@@ -577,12 +621,10 @@ impl Render for StatsView {
             None => blank(),
         };
         let ratio_foot = match (ratio_now, prev.and_then(|s| s.ratio())) {
-            (Some(now), Some(was)) => Foot::Text(format!(
-                "{} {}",
-                L("before:", "было:"),
-                format::ratio(was)
-            ))
-            .or_change(now, was, period),
+            (Some(now), Some(was)) => {
+                Foot::Text(format!("{} {}", L("before:", "было:"), format::ratio(was)))
+                    .or_change(now, was, period)
+            }
             _ if all => Foot::Text(L("sent ÷ received", "отдано ÷ скачано").into()),
             _ => Foot::Text(L("sent ÷ received", "отдано ÷ скачано").into()),
         };
@@ -674,7 +716,7 @@ impl Render for StatsView {
             .flex_shrink(1.)
             .flex_basis(px(380.))
             .min_w(px(360.))
-            .child(badge::tile(&totals, streak, &torrents, &events, &p));
+            .child(badge::tile(&totals, streak, torrents, &events, &p));
 
         let mut page = div()
             .id("stats")
@@ -717,15 +759,27 @@ impl Render for StatsView {
             .rev()
             .find(|(_, d)| d.air.is_none() && (d.up > 0 || d.down > 0))
             .map(|(date, _)| *date + Days::new(1));
-        let split = tiles::split(&sum, &span_text(span), unsplit_until, &skin);
-        let top = tiles::top(&torrents, self.rank, &skin, cx);
-        let groups = tiles::groups(&torrents, self.group, &skin, cx);
+        let split = tiles::split(&sum, span, unsplit_until, &skin);
+        let top = tiles::top(torrents, self.rank, &skin, cx);
+        let groups = tiles::groups(torrents, self.group, &skin, cx);
 
         page.child(figures)
             .child(chart)
-            .child(row().child(cell(380., 1., records)).child(cell(380., 1., ratio)))
-            .child(row().child(cell(440., 1.4, hours)).child(cell(300., 1., split)))
-            .child(row().child(cell(380., 1.2, top)).child(cell(340., 1., groups)))
+            .child(
+                row()
+                    .child(cell(380., 1., records))
+                    .child(cell(380., 1., ratio)),
+            )
+            .child(
+                row()
+                    .child(cell(440., 1.4, hours))
+                    .child(cell(300., 1., split)),
+            )
+            .child(
+                row()
+                    .child(cell(380., 1.2, top))
+                    .child(cell(340., 1., groups)),
+            )
             .child(row().child(year_tile(year, streak, &skin)).child(badges))
     }
 }

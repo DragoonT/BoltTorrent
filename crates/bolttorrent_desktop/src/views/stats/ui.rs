@@ -146,6 +146,12 @@ impl Skin {
     pub fn tnum(&self) -> Div {
         div().font_features(theme::tnum())
     }
+
+    /// A tab's colour for what it received: the same hue, lighter, so the part under the line
+    /// reads as the other direction.
+    pub fn down(&self, c: Hsla) -> Hsla {
+        c.opacity(c.a * if self.classic { 0.62 } else { 0.78 })
+    }
 }
 
 /// Choices side by side, one of them on: the period switch and the tabs of the panels.
@@ -248,7 +254,7 @@ pub fn stat_row(label: &str, value: String, note: String, skin: &Skin) -> Div {
         .child(
             skin.tnum()
                 .flex_shrink_0()
-                .w(px(124.))
+                .w(px(150.))
                 .text_right()
                 .whitespace_nowrap()
                 .overflow_hidden()

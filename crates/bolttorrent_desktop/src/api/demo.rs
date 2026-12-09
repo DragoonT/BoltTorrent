@@ -705,7 +705,13 @@ const LOGS: [(LogLevel, &str, &str); 5] = [
 /// A made-up day's traffic by hour over its first `hours` hours: seeding all day with the
 /// evening busiest (weekends from noon), downloads mostly at night and in the evening. The
 /// hours add up to `up` and `down` exactly.
-fn demo_hours(r: &mut Rng, up: u64, down: u64, weekend: bool, hours: usize) -> bolttorrent_core::DayHours {
+fn demo_hours(
+    r: &mut Rng,
+    up: u64,
+    down: u64,
+    weekend: bool,
+    hours: usize,
+) -> bolttorrent_core::DayHours {
     let up_weight = |h: usize| match h {
         0..=1 => 0.9,
         2..=6 => 0.45,
@@ -1198,8 +1204,7 @@ impl State {
                     up: (up as f64 * (0.52 + detail_rng.next() * 0.3)) as u64,
                     down: 0,
                 }),
-                hours: moved
-                    .then(|| demo_hours(&mut detail_rng, up, down, weekend, hours_so_far)),
+                hours: moved.then(|| demo_hours(&mut detail_rng, up, down, weekend, hours_so_far)),
                 peers_max: if !moved {
                     0
                 } else if d == 5 {

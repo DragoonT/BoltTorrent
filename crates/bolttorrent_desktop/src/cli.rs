@@ -71,6 +71,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --bulk <n>                 pick n rows
   --toast countdown|error|info|all   show these toasts at start (for pictures)
   --stats-period 7d|30d|12m|all      the period Statistics opens on
+  --stats-hover <col>[,<wd>,<h>]     Statistics as if the pointer were on a column of the chart
+                                     (and on a weekday 1-7 and hour of the week's map)
   --scenario normal|lost|empty|starting|firstday   the demo engine's situation
   --reach none               nobody has reached Air yet
   --help                     show this help
@@ -230,6 +232,20 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 }
                 out.start.stats_period = Some(v);
             }
+            "--stats-hover" => {
+                let what = "<column> or <column>,<weekday 1-7>,<hour 0-23>";
+                let v = value(what)?;
+                let n: Vec<Option<usize>> = v.split(',').map(|n| n.parse().ok()).collect();
+                let ok = match n[..] {
+                    [Some(_)] => true,
+                    [Some(_), Some(wd), Some(h)] => (1..=7).contains(&wd) && h < 24,
+                    _ => false,
+                };
+                if !ok {
+                    return Err(bad(&key, what));
+                }
+                out.start.stats_hover = Some(v);
+            }
             "--" => {
                 out.items.extend(it);
                 break;
@@ -347,6 +363,17 @@ mod tests {
             Some("12m")
         );
         assert!(p(&["--stats-period", "week"]).is_err());
+        assert_eq!(
+            p(&["--stats-hover", "25,6,21"])
+                .unwrap()
+                .start
+                .stats_hover
+                .as_deref(),
+            Some("25,6,21")
+        );
+        assert!(p(&["--stats-hover", "3"]).is_ok());
+        assert!(p(&["--stats-hover", "3,8,1"]).is_err());
+        assert!(p(&["--stats-hover", "3,1"]).is_err());
         assert_eq!(
             p(&["--scenario", "firstday"]).unwrap().scenario,
             Scenario::FirstDay

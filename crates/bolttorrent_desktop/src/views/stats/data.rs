@@ -106,6 +106,14 @@ impl Span {
     }
 }
 
+/// A month on its own, "May" / "май": the short names of `format` are for dates ("9 мая").
+pub fn month_name(date: NaiveDate) -> &'static str {
+    match format::month_short(date) {
+        "мая" => "май",
+        other => other,
+    }
+}
+
 pub fn month_start(date: NaiveDate) -> NaiveDate {
     date.with_day(1).unwrap_or(date)
 }
@@ -334,7 +342,9 @@ impl<'a> History<'a> {
     }
 
     fn within(&self, span: Span) -> impl Iterator<Item = &(NaiveDate, &'a DayTotal)> {
-        self.days.iter().filter(move |(date, _)| span.contains(*date))
+        self.days
+            .iter()
+            .filter(move |(date, _)| span.contains(*date))
     }
 
     pub fn sum(&self, span: Span) -> Sum {
@@ -398,14 +408,12 @@ impl<'a> History<'a> {
             at_unix: p.at_unix,
             kind: p.kind.into(),
         });
-        let mut peers = self
-            .archive
-            .most_peers
-            .as_ref()
-            .and_then(|(date, n)| Some(Best {
+        let mut peers = self.archive.most_peers.as_ref().and_then(|(date, n)| {
+            Some(Best {
                 date: parse_ymd(date)?,
                 value: *n,
-            }));
+            })
+        });
         for (date, day) in &self.days {
             let total = day.up.saturating_add(day.down);
             *weeks.entry(week_start(*date)).or_default() += total;
@@ -672,7 +680,10 @@ mod tests {
             date: d.into(),
             up,
             down,
-            air: Some(UpDown { up: up / 2, down: 0 }),
+            air: Some(UpDown {
+                up: up / 2,
+                down: 0,
+            }),
             ..DayTotal::default()
         }
     }
@@ -751,7 +762,10 @@ mod tests {
         let span = h.span(Period::Year);
         let monthly = h.buckets(Period::Year, span);
         assert_eq!(monthly.len(), 12);
-        assert_eq!((monthly[0].start, monthly[0].end), (date("2026-01-01"), date("2026-01-31")));
+        assert_eq!(
+            (monthly[0].start, monthly[0].end),
+            (date("2026-01-01"), date("2026-01-31"))
+        );
         assert_eq!(monthly[0].sum.up, 5);
         assert_eq!((monthly[10].sum.up, monthly[11].sum.up), (7, 4));
         assert_eq!(monthly[11].end, date("2026-12-09"));
@@ -788,12 +802,24 @@ mod tests {
             totals.add_day(&d.date, d.up, d.down);
         }
         let r = h.records(&totals, 0);
-        assert_eq!(r.day.map(|b| (b.date, b.value)), Some((date("2024-03-01"), 900)));
+        assert_eq!(
+            r.day.map(|b| (b.date, b.value)),
+            Some((date("2024-03-01"), 900))
+        );
         // Mon 30 Nov – Sun 6 Dec.
-        assert_eq!(r.week.map(|b| (b.date, b.value)), Some((date("2026-11-30"), 350)));
-        assert_eq!(r.month.map(|b| (b.date, b.value)), Some((date("2026-12-01"), 370)));
+        assert_eq!(
+            r.week.map(|b| (b.date, b.value)),
+            Some((date("2026-11-30"), 350))
+        );
+        assert_eq!(
+            r.month.map(|b| (b.date, b.value)),
+            Some((date("2026-12-01"), 370))
+        );
         assert_eq!(r.peak.map(|p| p.bytes_per_sec), Some(99));
-        assert_eq!(r.peers.map(|b| (b.date, b.value)), Some((date("2026-12-07"), 70)));
+        assert_eq!(
+            r.peers.map(|b| (b.date, b.value)),
+            Some((date("2026-12-07"), 70))
+        );
         assert_eq!(r.longest_streak, 2);
     }
 
@@ -846,7 +872,10 @@ mod tests {
         assert_eq!(week.days, 3);
         assert_eq!(week.cells[0][21], 200.);
         assert_eq!(week.busiest(), Some((0, 21)));
-        assert_eq!(h.week_hours(h.span(Period::Month), false).cells[0][21], 100.);
+        assert_eq!(
+            h.week_hours(h.span(Period::Month), false).cells[0][21],
+            100.
+        );
         let none = History::new(&days[2..], &archive, date("2026-12-09"));
         assert_eq!(none.week_hours(none.span(Period::Month), true).days, 0);
     }
@@ -881,7 +910,11 @@ mod tests {
         }];
         a.trackers = tracker.clone();
         let list = [a, b, c];
-        let names = |v: Vec<(&Torrent, f64)>| v.into_iter().map(|(t, _)| t.name.clone()).collect::<Vec<_>>();
+        let names = |v: Vec<(&Torrent, f64)>| {
+            v.into_iter()
+                .map(|(t, _)| t.name.clone())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(names(top(&list, Rank::Uploaded, 5)), ["b", "a"]);
         assert_eq!(names(top(&list, Rank::Ratio, 5)), ["a", "b"]);
         assert_eq!(names(top(&list, Rank::Seeding, 1)), ["b"]);

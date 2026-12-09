@@ -547,14 +547,20 @@ mod tests {
         )
         .unwrap();
         let hours = listed.hours.unwrap();
-        assert_eq!((hours.up[..4].to_vec(), hours.up[23]), (vec![0, 1, 2, 0], 0));
+        assert_eq!(
+            (hours.up[..4].to_vec(), hours.up[23]),
+            (vec![0, 1, 2, 0], 0)
+        );
         assert_eq!(hours.down[..3], [7, 0, 9]);
 
         // A day of an older file had traffic before the split: it never gets half of one.
         let mut old: DayTotals = serde_json::from_str(r#"{"up":7,"down":11}"#).unwrap();
         assert_eq!((old.air, old.hours, old.peers_max), (None, None, 0));
         old.add_traffic(10, 0, air(10, 0), 5, 2);
-        assert_eq!((old.up, old.air, old.hours, old.peers_max), (17, None, None, 2));
+        assert_eq!(
+            (old.up, old.air, old.hours, old.peers_max),
+            (17, None, None, 2)
+        );
         assert_eq!(
             serde_json::to_string(&old).unwrap(),
             r#"{"up":17,"down":11,"peers_max":2}"#

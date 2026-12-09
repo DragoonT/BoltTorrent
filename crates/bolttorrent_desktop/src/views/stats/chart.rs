@@ -15,14 +15,14 @@ use crate::{api::Kind, format, i18n::L, motion, views::tablo::meters::Snap};
 
 use super::{
     StatsView,
-    data::{Bucket, Period},
+    data::{Bucket, Period, month_name},
     ui::{Skin, bubble, bubble_line},
 };
 
 pub const CHART_H: f32 = 196.;
 /// The column of the scale's labels on the left.
 const GUTTER: f32 = 52.;
-const BUBBLE_W: f32 = 214.;
+const BUBBLE_W: f32 = 244.;
 /// How far behind the first column the last one starts growing, as a share of the growth.
 const STAGGER: f32 = 0.45;
 
@@ -66,6 +66,7 @@ struct Scene {
     hover: Option<usize>,
     t: f32,
     colors: [Hsla; 3],
+    down_colors: [Hsla; 3],
     ghost: Option<Hsla>,
     line: Hsla,
     mid: Hsla,
@@ -81,7 +82,11 @@ fn paint(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
     let bottom = top + h;
     let mid = snap.edge(top + h * split_at(s.max_up, s.max_down));
     let total = s.max_up + s.max_down;
-    let scale = if total > 0. { (h - 2.) as f64 / total } else { 0. };
+    let scale = if total > 0. {
+        (h - 2.) as f64 / total
+    } else {
+        0.
+    };
     let slot = w / n as f32;
     let bar = if n > 45 {
         (slot * 0.72).max(1.5)
@@ -89,13 +94,28 @@ fn paint(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
         (slot * 0.62).clamp(3., 42.)
     };
     // The scale's rules: the top and bottom of the busiest column, and the line itself.
-    snap.rect(window, [left, top, left + w, top + snap.one()], [0.; 4], s.line);
+    snap.rect(
+        window,
+        [left, top, left + w, top + snap.one()],
+        [0.; 4],
+        s.line,
+    );
     if s.max_down > 0. {
-        snap.rect(window, [left, bottom - snap.one(), left + w, bottom], [0.; 4], s.line);
+        snap.rect(
+            window,
+            [left, bottom - snap.one(), left + w, bottom],
+            [0.; 4],
+            s.line,
+        );
     }
     if let Some(i) = s.hover {
         let x = snap.edge(left + (i as f32 + 0.5) * slot);
-        snap.rect(window, [x0_of(x, slot), top, x1_of(x, slot), bottom], [3.; 4], s.ghost.unwrap_or(s.line).opacity(0.6));
+        snap.rect(
+            window,
+            [x0_of(x, slot), top, x1_of(x, slot), bottom],
+            [3.; 4],
+            s.ghost.unwrap_or(s.line).opacity(0.6),
+        );
         snap.rect(window, [x, top, x + snap.one(), bottom], [0.; 4], s.cross);
     }
     for (i, col) in s.cols.iter().enumerate() {
@@ -108,10 +128,7 @@ fn paint(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
         }
         let e = grown(s.t, i, n) as f64;
         let dim = s.hover.is_some_and(|h| h != i);
-        let tone = |c: Hsla, down: bool| {
-            let c = if down { c.opacity(c.a * 0.62) } else { c };
-            if dim { c.opacity(c.a * 0.45) } else { c }
-        };
+        let tone = |c: Hsla| if dim { c.opacity(c.a * 0.45) } else { c };
         // Sent: from the line upwards, the last part rounded at the top.
         let top_part = col.up.iter().rposition(|v| *v > 0.);
         let mut y = mid - snap.one();
@@ -121,7 +138,12 @@ fn paint(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
             }
             let tall = (*v * scale * e) as f32;
             let r = if Some(k) == top_part { s.radius } else { 0. };
-            snap.rect(window, [x0, y - tall, x1, y], [r, r, 0., 0.], tone(s.colors[k], false));
+            snap.rect(
+                window,
+                [x0, y - tall, x1, y],
+                [r, r, 0., 0.],
+                tone(s.colors[k]),
+            );
             y -= tall;
         }
         // Received: from the line downwards, Intake's first.
@@ -135,11 +157,21 @@ fn paint(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
             }
             let tall = (v * scale * e) as f32;
             let r = if Some(j) == last_part { s.radius } else { 0. };
-            snap.rect(window, [x0, y, x1, y + tall], [0., 0., r, r], tone(s.colors[k], true));
+            snap.rect(
+                window,
+                [x0, y, x1, y + tall],
+                [0., 0., r, r],
+                tone(s.down_colors[k]),
+            );
             y += tall;
         }
     }
-    snap.rect(window, [left, mid, left + w, mid + snap.one()], [0.; 4], s.mid);
+    snap.rect(
+        window,
+        [left, mid, left + w, mid + snap.one()],
+        [0.; 4],
+        s.mid,
+    );
 }
 
 fn x0_of(x: f32, slot: f32) -> f32 {
@@ -153,7 +185,7 @@ fn x1_of(x: f32, slot: f32) -> f32 {
 /// The name of a column: "Mon, 7 Dec" or "Nov 2026".
 pub fn bucket_name(b: &Bucket, monthly: bool) -> String {
     if monthly {
-        format!("{} {}", format::month_short(b.start), b.start.year())
+        format!("{} {}", month_name(b.start), b.start.year())
     } else {
         format::day(b.start)
     }
@@ -164,13 +196,9 @@ pub fn bucket_name(b: &Bucket, monthly: bool) -> String {
 fn tick(b: &Bucket, i: usize, monthly: bool, n: usize) -> String {
     if monthly {
         if i == 0 || b.start.month() == 1 {
-            format!(
-                "{} '{:02}",
-                format::month_short(b.start),
-                b.start.year() % 100
-            )
+            format!("{} '{:02}", month_name(b.start), b.start.year() % 100)
         } else {
-            format::month_short(b.start).to_owned()
+            month_name(b.start).to_owned()
         }
     } else if n <= 7 {
         format::day(b.start)
@@ -201,7 +229,10 @@ pub fn chart(a: ChartArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
         .iter()
         .map(|c| c.down.iter().sum::<f64>())
         .fold(0., f64::max);
-    let has_unsplit = a.buckets.iter().any(|b| b.sum.unsplit.up + b.sum.unsplit.down > 0);
+    let has_unsplit = a
+        .buckets
+        .iter()
+        .any(|b| b.sum.unsplit.up + b.sum.unsplit.down > 0);
     let moved = max_up + max_down > 0.;
     let hover = a.hover.filter(|&i| i < n && !a.modal);
 
@@ -212,6 +243,7 @@ pub fn chart(a: ChartArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
         hover,
         t: a.t,
         colors: [skin.air, skin.intake, skin.unsplit],
+        down_colors: [skin.air, skin.intake, skin.unsplit].map(|c| skin.down(c)),
         ghost: (!skin.classic).then_some(p.raise),
         line: p.line,
         mid: p.line_2,
@@ -225,12 +257,14 @@ pub fn chart(a: ChartArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
         move |bounds, _, _| cell.set(bounds),
         move |bounds, (), window, _| {
             paint(&scene, bounds, window);
+            // Only the part the scrolled page shows: not what slid under the title bar.
+            let visible = bounds.intersect(&window.content_mask().bounds);
             let weak = weak.clone();
             window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
                 if phase != DispatchPhase::Bubble {
                     return;
                 }
-                let inside = bounds.contains(&e.position) && !modal && n > 0;
+                let inside = visible.contains(&e.position) && !modal && n > 0;
                 let i = inside.then(|| {
                     let x = (e.position.x - bounds.origin.x).as_f32();
                     ((x / bounds.size.width.as_f32() * n as f32).floor() as usize).min(n - 1)
@@ -271,7 +305,13 @@ pub fn chart(a: ChartArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
     // The dates under the columns, as many as fit.
     let width = a.bounds.get().size.width.as_f32();
     let width = if width > 1. { width } else { 900. };
-    let room = if a.monthly { 52. } else if n <= 7 { 96. } else { 64. };
+    let room = if a.monthly {
+        52.
+    } else if n <= 7 {
+        96.
+    } else {
+        64.
+    };
     let every = ((n as f32 * room / width).ceil() as usize).max(1);
     let ticks = div()
         .flex()
@@ -407,7 +447,7 @@ fn tooltip(b: &Bucket, monthly: bool, skin: &Skin) -> Div {
             ))
         })
         .child(bubble_line(
-            Some(skin.intake.opacity(skin.intake.a * 0.62)),
+            Some(skin.down(skin.intake)),
             L("Received", "Скачано"),
             format::bytes(s.down),
             skin,
@@ -416,8 +456,7 @@ fn tooltip(b: &Bucket, monthly: bool, skin: &Skin) -> Div {
         .child(bubble_line(
             None,
             L("Ratio", "Рейтинг"),
-            s.ratio()
-                .map_or_else(|| "∞".into(), format::ratio),
+            s.ratio().map_or_else(|| "∞".into(), format::ratio),
             skin,
         ));
     if let Some(peak) = s.peak {
@@ -441,7 +480,7 @@ fn tooltip(b: &Bucket, monthly: bool, skin: &Skin) -> Div {
     if s.peers > 0 {
         card = card.child(bubble_line(
             None,
-            L("Most peers at once", "Пиров сразу, больше всего"),
+            L("Peers at once", "Пиров сразу"),
             s.peers.to_string(),
             skin,
         ));

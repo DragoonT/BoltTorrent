@@ -112,6 +112,9 @@ $views = [ordered]@{
     "stats-all"      = "open=stats&stats-period=all&theme=light"
     "stats-empty"    = "open=stats&scenario=empty&theme=dark"
     "stats-firstday" = "open=stats&scenario=firstday&theme=light"
+    # The pointer on a column of the chart and on an hour of the week's map.
+    "stats-hover"    = "open=stats&theme=dark&stats-hover=26,6,21"
+    "classic-stats-hover" = "look=classic&theme=light&open=stats&stats-period=12m&stats-hover=9,3,9"
     "classic-settings" = "mode=intake&look=classic&theme=dark&open=settings"
     "look-picker"    = "open=look&theme=dark"
     "look-picker-light" = "open=look&theme=light"
