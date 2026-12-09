@@ -287,7 +287,7 @@ impl Render for StatsView {
             .flex_1()
             .min_h(px(180.))
             .gap(px(10.))
-            .child(badge::tile(&totals, streak, torrents, &m.events, &p))
+            .child(badge::tile(&m.achievements, &self.model, &p))
             .child(most_shared(torrents, &p));
 
         let since =

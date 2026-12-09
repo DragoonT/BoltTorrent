@@ -36,6 +36,7 @@ use crate::{
     theme::{self, size as sz},
     tray::{self, WindowAction},
     views::{
+        achievements::AchievementsView,
         classic::{ClassicView, picker::LookPicker},
         details::DetailsView,
         dialogs::{
@@ -152,6 +153,7 @@ pub struct AppView {
     rss: Entity<RssView>,
     search: Entity<SearchView>,
     palette: Entity<PaletteView>,
+    achievements: Entity<AchievementsView>,
     toasts: Entity<ToastsView>,
     classic: Entity<ClassicView>,
     picker: Entity<LookPicker>,
@@ -200,6 +202,7 @@ impl AppView {
             rss: cx.new(|cx| RssView::new(m.clone(), cx)),
             search: cx.new(|cx| SearchView::new(m.clone(), cx)),
             palette: cx.new(|cx| PaletteView::new(m.clone(), cx)),
+            achievements: cx.new(|cx| AchievementsView::new(m.clone(), cx)),
             toasts: cx.new(|cx| ToastsView::new(m.clone(), cx)),
             classic: cx.new(|cx| ClassicView::new(m.clone(), d, s, cx)),
             picker: cx.new(|cx| LookPicker::new(m.clone(), cx)),
@@ -478,6 +481,7 @@ impl Render for AppView {
             .child(self.logs.clone())
             .child(self.rss.clone())
             .child(self.search.clone())
+            .child(self.achievements.clone())
             .child(self.palette.clone())
             .child(self.toasts.clone())
             .child(self.picker.clone())

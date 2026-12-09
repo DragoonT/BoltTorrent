@@ -28,7 +28,7 @@ use bolttorrent_core::{Engine, Snapshot, TorrentRow};
 use tokio::{runtime::Handle, sync::broadcast};
 
 pub use achievements::{
-    Award, AwardGroup, AwardRule, AwardState, Book, Facts, Metric, RULES, Tier, Unit,
+    Award, AwardGroup, AwardRule, AwardState, Book, Facts, Metric, Observed, RULES, Tier, Unit,
 };
 pub use commands::TorrentExport;
 pub use logs::{LogLine, Logging};

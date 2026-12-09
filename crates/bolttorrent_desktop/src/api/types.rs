@@ -588,6 +588,9 @@ pub use bolttorrent_services::{
     Found as SearchResponse, Hit as SearchResult, Indexer, IndexerError, Rule as RssRule,
 };
 
+/// The achievements («Награды»): their catalogue and rules live in bolttorrent_services.
+pub use bolttorrent_services::{Award, AwardGroup, AwardState, Tier, Unit};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Associations {
     pub torrent: bool,

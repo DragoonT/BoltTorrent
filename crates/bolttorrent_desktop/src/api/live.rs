@@ -63,6 +63,7 @@ impl LiveBackend {
                         let _ = window.try_send(WindowAction::Quit);
                         break;
                     }
+                    Ok(ServiceEvent::Achievements(list)) => BackendEvent::Achievements(list),
                     Err(RecvError::Lagged(n)) => {
                         tracing::warn!("The window missed {n} service events");
                         continue;
@@ -533,6 +534,14 @@ impl Backend for LiveBackend {
 
     fn set_associations(&self, a: Associations) -> Call<()> {
         self.call(async move |s| s.set_associations(a.torrent, a.magnet).map(|_| ()))
+    }
+
+    fn achievements(&self) -> Call<Vec<AwardState>> {
+        self.call(async move |s| Ok(s.achievements()))
+    }
+
+    fn achievements_seen(&self, awards: Vec<Award>) -> Call<()> {
+        self.call(async move |s| s.achievements_seen(&awards))
     }
 }
 

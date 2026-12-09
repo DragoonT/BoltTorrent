@@ -47,22 +47,24 @@ impl Render for ToastsView {
                 (1. - spent).clamp(0., 1.)
             });
             ticking |= left.is_some_and(|l| l > 0.);
-            let mut line = div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(div().flex_shrink_0().size(px(7.)).rounded_full().bg(color))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_color(if t.tone == ToastTone::Error {
-                            p.red
-                        } else {
-                            p.text
-                        })
-                        .child(t.text.clone()),
-                );
+            let mut line = div().flex().items_center().gap(px(10.));
+            line = if t.awards.is_empty() {
+                line.child(div().flex_shrink_0().size(px(7.)).rounded_full().bg(color))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(if t.tone == ToastTone::Error {
+                                p.red
+                            } else {
+                                p.text
+                            })
+                            .child(t.text.clone()),
+                    )
+            } else {
+                // An unlock: its badge, what it is and how it was earned.
+                line.child(crate::views::achievements::toast_line(&t, &p))
+            };
             if let Some(a) = &t.action {
                 line = line.child(
                     div()

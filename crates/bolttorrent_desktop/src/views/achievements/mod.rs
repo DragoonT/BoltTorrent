@@ -1,0 +1,886 @@
+//! Achievements («Награды») in the window: the gallery (Ctrl+P → «Награды», the «Награды» tile
+//! of Statistics, `--open achievements`), the toasts of new unlocks and the badges themselves.
+//!
+//! The rules and the record of what was earned are in bolttorrent_services; the model keeps the list
+//! (`AppModel::achievements`) and greets unlocks it has not shown yet: one toast each, or one
+//! summary for a batch or for the history counted on the first run.
+
+pub mod art;
+pub mod copy;
+
+use std::rc::Rc;
+
+use gpui_kit::{
+    AnyElement, AsyncApp, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+};
+
+use crate::{
+    api::{Award, AwardGroup, AwardState, Tier},
+    i18n::{L, Lang, lang},
+    model::{AppModel, Toast, ToastAction, ToastTone},
+    prefs::Look,
+    theme::{self, Palette},
+    views::{
+        dialogs::{DialogFocus, Frame, dialog},
+        tablo::meters,
+    },
+};
+
+use art::{Shown, badge};
+
+// ---- the model's part -------------------------------------------------------------------------
+
+/// How a batch of unlocks is greeted.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Greeting {
+    /// One toast per award.
+    Each(Vec<Award>),
+    /// One toast for all of them; `past`: the history counted on the first run.
+    Summary { awards: Vec<Award>, past: bool },
+}
+
+/// Unlocks of the history, or three and more at once, make one toast; one or two come one by one.
+pub fn greeting(fresh: &[&AwardState]) -> Option<Greeting> {
+    if fresh.is_empty() {
+        return None;
+    }
+    let mut awards: Vec<&AwardState> = fresh.to_vec();
+    // The newest first, the rarest first among the same moment.
+    awards.sort_by(|a, b| {
+        b.earned_unix
+            .cmp(&a.earned_unix)
+            .then_with(|| b.tier.cmp(&a.tier))
+    });
+    let past = awards.iter().any(|s| s.past);
+    let awards: Vec<Award> = awards.into_iter().map(|s| s.award).collect();
+    Some(if past || awards.len() >= 3 {
+        Greeting::Summary { awards, past }
+    } else {
+        Greeting::Each(awards)
+    })
+}
+
+impl AppModel {
+    /// Asks the engine for the list once (at start); later lists come as events.
+    pub fn load_achievements(&mut self, cx: &mut Context<Self>) {
+        let call = self.backend().achievements();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Ok(list) = call.await {
+                let _ = this.update(cx, |m, cx| m.set_achievements(list, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Opens or closes the gallery, at `focus` or where it chooses.
+    pub fn open_achievements(&mut self, open: bool, focus: Option<Award>, cx: &mut Context<Self>) {
+        self.achievements_open = open;
+        self.achievements_focus = focus;
+        cx.notify();
+    }
+
+    /// Keeps a fresh list and greets what it unlocked that this window has not shown.
+    pub fn set_achievements(&mut self, list: Vec<AwardState>, cx: &mut Context<Self>) {
+        let fresh: Vec<&AwardState> = list
+            .iter()
+            .filter(|s| s.earned() && !s.seen && !self.achievements_shown.contains(&s.award))
+            .collect();
+        let greeting = greeting(&fresh);
+        let ids: Vec<Award> = fresh.iter().map(|s| s.award).collect();
+        self.achievements = list;
+        if let Some(g) = greeting {
+            self.achievements_shown.extend(ids.iter().copied());
+            self.greet(g, cx);
+            let call = self.backend().achievements_seen(ids);
+            self.act(
+                L("Couldn't save the awards", "Не удалось сохранить награды"),
+                call,
+                cx,
+            )
+            .detach();
+        }
+        cx.notify();
+    }
+
+    fn greet(&mut self, g: Greeting, cx: &mut Context<Self>) {
+        match g {
+            Greeting::Each(awards) => {
+                for a in awards {
+                    let open = ToastAction {
+                        label: L("Open", "Открыть").to_owned(),
+                        run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                            m.open_achievements(true, Some(a), cx)
+                        }),
+                    };
+                    let text = L("New award", "Новая награда");
+                    let id = self.toast(text, ToastTone::Ok, Some(9), Some(open), cx);
+                    self.badge_toast(id, vec![a]);
+                }
+            }
+            Greeting::Summary { awards, past } => {
+                let all = ToastAction {
+                    label: L("See all", "Смотреть все").to_owned(),
+                    run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
+                        m.open_achievements(true, None, cx)
+                    }),
+                };
+                let text = copy::summary(awards.len(), past);
+                let id = self.toast(text, ToastTone::Ok, Some(12), Some(all), cx);
+                self.badge_toast(id, awards);
+            }
+        }
+    }
+
+    fn badge_toast(&mut self, id: u64, awards: Vec<Award>) {
+        if let Some(t) = self.toasts.iter_mut().find(|t| t.id == id) {
+            t.awards = awards;
+        }
+    }
+
+    /// `--toast achievement`: a fresh unlock and the summary of the first run, for pictures.
+    pub fn demo_achievement_toasts(&mut self, cx: &mut Context<Self>) {
+        let mut earned: Vec<&AwardState> =
+            self.achievements.iter().filter(|s| s.earned()).collect();
+        earned.sort_by_key(|s| std::cmp::Reverse(s.earned_unix));
+        let summary = earned.iter().map(|s| s.award).collect::<Vec<_>>();
+        let single = earned
+            .iter()
+            .find(|s| s.award == Award::Up1T)
+            .or(earned.first())
+            .map(|s| s.award);
+        if !summary.is_empty() {
+            self.greet(
+                Greeting::Summary {
+                    awards: summary,
+                    past: true,
+                },
+                cx,
+            );
+        }
+        if let Some(a) = single {
+            self.greet(Greeting::Each(vec![a]), cx);
+        }
+    }
+}
+
+// ---- shared looks ---------------------------------------------------------------------------------
+
+/// Progress and the picked card: Tablo's lime (ink on paper), Classic's blue.
+pub fn accent(p: &Palette) -> Hsla {
+    match p.look {
+        Look::Tablo => p.k,
+        Look::Classic => p.blue,
+    }
+}
+
+/// The mark of an earned award: Tablo's lime, Classic's green.
+pub fn done_color(p: &Palette) -> Hsla {
+    match p.look {
+        Look::Tablo => p.k,
+        Look::Classic => p.green,
+    }
+}
+
+/// A see-through colour laid over an opaque one, as one opaque colour.
+pub fn flat(top: Hsla, under: Hsla) -> Hsla {
+    theme::mix(Hsla { a: 1., ..top }, under, top.a)
+}
+
+/// The colour of a tier: its rim's light, for dots and words.
+pub fn tier_color(t: Tier, p: &Palette) -> Hsla {
+    let hex = match (t, p.dark) {
+        (Tier::Bronze, true) => 0xd99a66,
+        (Tier::Bronze, false) => 0xa0602f,
+        (Tier::Silver, true) => 0xc9ced6,
+        (Tier::Silver, false) => 0x7c838d,
+        (Tier::Gold, true) => 0xf2c44f,
+        (Tier::Gold, false) => 0xa87708,
+        (Tier::Platinum, true) => 0xb9d3f2,
+        (Tier::Platinum, false) => 0x5c7ea8,
+    };
+    gpui_kit::rgb(hex).into()
+}
+
+/// What a badge says under its name: the date, or a bar and the numbers.
+pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
+    let mut d = div().flex().flex_col().items_center().gap(px(4.)).w_full();
+    if let Some(at) = s.earned_unix {
+        d = d.child(
+            div()
+                .text_size(px(11.))
+                .line_height(px(14.))
+                .text_color(p.text_2)
+                .whitespace_nowrap()
+                .child(copy::earned_on(at)),
+        );
+    } else if let Some(text) = copy::progress(s) {
+        d = d
+            .child(meters::meter(s.fraction(), 4., accent(p), p.piece_miss).w(px(w)))
+            .child(
+                div()
+                    .max_w_full()
+                    .text_size(px(11.))
+                    .line_height(px(14.))
+                    .text_color(p.text_2)
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(text),
+            );
+    } else {
+        d = d.child(
+            div()
+                .text_size(px(11.))
+                .line_height(px(14.))
+                .text_color(p.text_3)
+                .child(if copy::hidden(s) {
+                    L("Secret", "Секрет")
+                } else {
+                    L("Not yet", "Пока нет")
+                }),
+        );
+    }
+    d
+}
+
+// ---- the toast ----------------------------------------------------------------------------------
+
+/// The inside of an achievement toast: its badges, what happened and what it was.
+pub fn toast_line(t: &Toast, p: &Palette) -> Div {
+    let panel = p.menu;
+    let single = t.awards.len() == 1;
+    let mut stack = div().relative().flex_shrink_0();
+    if single {
+        stack = stack
+            .w(px(40.))
+            .h(px(46.))
+            .child(badge(t.awards[0], Shown::Earned, 40., panel));
+    } else {
+        let n = t.awards.len().min(3);
+        stack = stack.w(px(34. + 15. * (n as f32 - 1.))).h(px(40.));
+        // The first award on top: drawn last.
+        for (i, a) in t.awards.iter().take(n).enumerate().rev() {
+            stack = stack.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(15. * i as f32))
+                    .child(badge(*a, Shown::Earned, 34., panel)),
+            );
+        }
+    }
+    let stack = crate::motion::enter_staggered(
+        stack,
+        SharedString::from(format!("toast-badge-{}", t.id)),
+        6.,
+        crate::motion::PANEL,
+        std::time::Duration::from_millis(140),
+    );
+    let text = if single {
+        let (name, rule) = copy::text(t.awards[0]);
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(done_color(p))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(t.text.clone()),
+            )
+            .child(
+                div()
+                    .text_size(px(13.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(name),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .text_color(p.text_2)
+                    .child(rule),
+            )
+    } else {
+        let names: Vec<&str> = t.awards.iter().take(3).map(|a| copy::text(*a).0).collect();
+        let more = t.awards.len().saturating_sub(3);
+        let mut list = names.join(", ");
+        if more > 0 {
+            list = match lang() {
+                Lang::En => format!("{list} and {more} more"),
+                Lang::Ru => format!("{list} и ещё {more}"),
+            };
+        }
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(t.text.clone()),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .text_color(p.text_2)
+                    .child(list),
+            )
+    };
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(stack)
+        .child(text)
+}
+
+// ---- the gallery --------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum Filter {
+    #[default]
+    All,
+    Earned,
+    Ahead,
+}
+
+pub struct AchievementsView {
+    model: Entity<AppModel>,
+    focus: DialogFocus,
+    picked: Option<Award>,
+    filter: Filter,
+}
+
+impl AchievementsView {
+    pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        Self {
+            model,
+            focus: DialogFocus::new(cx),
+            picked: None,
+            filter: Filter::All,
+        }
+    }
+
+    fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.model
+            .update(cx, |m, cx| m.open_achievements(false, None, cx));
+    }
+}
+
+/// Where the gallery opens: the badge asked for, else the newest earned, else the closest.
+fn first_pick(list: &[AwardState]) -> Option<Award> {
+    list.iter()
+        .filter(|s| s.earned())
+        .max_by_key(|s| s.earned_unix)
+        .or_else(|| {
+            list.iter()
+                .filter(|s| !copy::hidden(s))
+                .max_by(|a, b| a.fraction().total_cmp(&b.fraction()))
+        })
+        .map(|s| s.award)
+}
+
+fn seg(id: &'static str, label: String, on: bool, p: &Palette) -> gpui_kit::Stateful<Div> {
+    let hover = p.text;
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .px(px(10.))
+        .py(px(3.))
+        .rounded(px(if p.look == Look::Classic { 4. } else { 6. }))
+        .text_size(px(12.))
+        .line_height(px(18.))
+        .font_weight(FontWeight::MEDIUM)
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .map(|this| {
+            if on {
+                let this = this.text_color(p.text);
+                if p.dark {
+                    this.bg(p.raise_3)
+                } else {
+                    this.bg(gpui_kit::white()).shadow(p.shadow_sm())
+                }
+            } else {
+                this.text_color(p.text_2)
+                    .hover(move |s| s.text_color(hover))
+            }
+        })
+        .child(label)
+}
+
+impl Render for AchievementsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::colors(cx);
+        let (open, asked) = {
+            let m = self.model.read(cx);
+            (m.achievements_open, m.achievements_focus)
+        };
+        let opened = self.focus.sync(open, window, cx);
+        if !open {
+            return div().into_any_element();
+        }
+        let list = self.model.read(cx).achievements.clone();
+        if opened {
+            self.picked = asked.or_else(|| first_pick(&list));
+            self.filter = Filter::All;
+        }
+        let classic = p.look == Look::Classic;
+        let radius = if classic { 6. } else { 12. };
+        let card_bg = flat(p.raise, p.surface);
+        let earned = list.iter().filter(|s| s.earned()).count();
+        let total = list.len();
+
+        // The bar over the grid: the filter, and the medals by tier.
+        let counts = [
+            (Filter::All, "ach-f-all", L("All", "Все"), total),
+            (
+                Filter::Earned,
+                "ach-f-earned",
+                L("Earned", "Получено"),
+                earned,
+            ),
+            (
+                Filter::Ahead,
+                "ach-f-ahead",
+                L("Ahead", "Впереди"),
+                total - earned,
+            ),
+        ];
+        let mut segs = div()
+            .flex()
+            .flex_shrink_0()
+            .gap(px(2.))
+            .p(px(3.))
+            .rounded(px(if classic { 6. } else { 8. }))
+            .bg(p.raise_2);
+        for (f, id, label, n) in counts {
+            segs = segs.child(
+                seg(id, format!("{label} {n}"), self.filter == f, &p).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.filter = f;
+                        cx.notify();
+                    },
+                )),
+            );
+        }
+        let mut medals = div().flex().items_center().gap(px(12.));
+        for t in [Tier::Bronze, Tier::Silver, Tier::Gold, Tier::Platinum] {
+            let all = list.iter().filter(|s| s.tier == Some(t)).count();
+            let got = list
+                .iter()
+                .filter(|s| s.tier == Some(t) && s.earned())
+                .count();
+            medals = medals.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(p.text_2)
+                    .child(div().size(px(9.)).rounded_full().bg(tier_color(t, &p)))
+                    .child(format!("{} {got}/{all}", copy::tier_name(t))),
+            );
+        }
+        let bar = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .pb(px(10.))
+            .child(segs)
+            .child(div().flex_1())
+            .child(medals);
+
+        // The sections and their cards.
+        let mut grid = div()
+            .id("ach-grid")
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .overflow_y_scroll()
+            .pr(px(6.))
+            .flex()
+            .flex_col()
+            .gap(px(16.));
+        let accent = accent(&p);
+        let hover = flat(p.raise_2, p.surface);
+        for g in AwardGroup::ALL {
+            let in_group: Vec<&AwardState> = list.iter().filter(|s| s.group == g).collect();
+            let shown: Vec<&AwardState> = in_group
+                .iter()
+                .copied()
+                .filter(|s| match self.filter {
+                    Filter::All => true,
+                    Filter::Earned => s.earned(),
+                    Filter::Ahead => !s.earned(),
+                })
+                .collect();
+            if shown.is_empty() {
+                continue;
+            }
+            let got = in_group.iter().filter(|s| s.earned()).count();
+            let mut cards = div().flex().flex_wrap().gap(px(10.));
+            for s in shown {
+                let a = s.award;
+                let picked = self.picked == Some(a);
+                let dim = !s.earned();
+                cards = cards.child(
+                    div()
+                        .id(SharedString::from(format!("ach-{}", a.rule().key)))
+                        .w(px(124.))
+                        .h(px(156.))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(4.))
+                        .px(px(8.))
+                        .pt(px(10.))
+                        .rounded(px(radius))
+                        .bg(card_bg)
+                        .border_1()
+                        .border_color(if picked { accent } else { p.line })
+                        .cursor_pointer()
+                        .hover(move |st| st.bg(hover))
+                        .child(badge(a, Shown::of(s), 52., card_bg))
+                        .child(
+                            div()
+                                .h(px(30.))
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_center()
+                                .text_size(px(12.))
+                                .line_height(px(15.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(if dim { p.text_2 } else { p.text })
+                                .child(copy::name(s)),
+                        )
+                        .child(status_line(s, 84., &p))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.picked = Some(a);
+                            cx.notify();
+                        })),
+                );
+            }
+            grid = grid.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child(copy::group_name(g)),
+                            )
+                            .child(div().text_size(px(12.)).text_color(p.text_3).child(
+                                match lang() {
+                                    Lang::En => format!("{got} of {}", in_group.len()),
+                                    Lang::Ru => format!("{got} из {}", in_group.len()),
+                                },
+                            )),
+                    )
+                    .child(cards),
+            );
+        }
+
+        let detail = self
+            .picked
+            .and_then(|a| list.iter().find(|s| s.award == a))
+            .map(|s| detail(s, &list, &p, cx));
+
+        let vh = f32::from(window.viewport_size().height);
+        let vw = f32::from(window.viewport_size().width);
+        let body_h = (vh - 48. - 70. - 16.).clamp(260., 660.);
+        let body = div().h(px(body_h)).flex().flex_col().child(bar).child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .gap(px(16.))
+                .pb(px(12.))
+                .child(grid)
+                .children(detail),
+        );
+        let width = (vw - 48.).min(1080.);
+        dialog(
+            Frame {
+                id: "achievements",
+                width,
+                title: L("Awards", "Награды").into(),
+                sub: Some(copy::counter(earned, total).into()),
+                body: body.into_any_element(),
+                footer: None,
+            },
+            &self.focus.handle,
+            &p,
+            window,
+            cx,
+            Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
+        )
+    }
+}
+
+/// The panel on the right: the picked award in full, and its family's steps.
+fn detail(
+    s: &AwardState,
+    list: &[AwardState],
+    p: &Palette,
+    cx: &mut Context<AchievementsView>,
+) -> AnyElement {
+    let classic = p.look == Look::Classic;
+    let panel = p.bg_2;
+    let rule = s.award.rule();
+    let hidden = copy::hidden(s);
+    let mut kicker = vec![copy::group_name(s.group).to_owned()];
+    if let Some(t) = s.tier
+        && !hidden
+    {
+        kicker.insert(0, copy::tier_name(t).to_owned());
+    }
+    let state_line = if let Some(at) = s.earned_unix {
+        let when = copy::earned_on(at);
+        let text = if s.past {
+            match lang() {
+                Lang::En => format!("Earned by the history, {when}"),
+                Lang::Ru => format!("Получено по истории, {when}"),
+            }
+        } else {
+            match lang() {
+                Lang::En => format!("Earned {when}"),
+                Lang::Ru => format!("Получено {when}"),
+            }
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .text_size(px(12.5))
+            .text_color(p.text)
+            .child(theme::svg_icon("circle-check", 15., done_color(p)))
+            .child(text)
+    } else if let Some(progress) = copy::progress(s) {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .w_full()
+            .child(meters::meter(s.fraction(), 6., accent(p), p.piece_miss).w_full())
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .text_size(px(12.))
+                    .text_color(p.text_2)
+                    .child(progress)
+                    .child(crate::format::percent(f64::from(s.fraction()))),
+            )
+    } else {
+        div()
+            .text_size(px(12.5))
+            .text_color(p.text_2)
+            .child(if hidden {
+                L("Not found yet", "Ещё не найдена")
+            } else {
+                L("Not earned yet", "Ещё не получена")
+            })
+    };
+
+    // The steps of one measure: the same metric in the same section.
+    let family: Vec<&AwardState> = list
+        .iter()
+        .filter(|o| {
+            let r = o.award.rule();
+            r.metric == rule.metric && r.group == rule.group
+        })
+        .collect();
+    let steps = (family.len() > 1 && !hidden).then(|| {
+        let mut row = div().flex().gap(px(6.)).flex_wrap();
+        for f in &family {
+            let a = f.award;
+            let on = a == s.award;
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!("ach-step-{}", a.rule().key)))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(2.))
+                    .p(px(4.))
+                    .rounded(px(if classic { 4. } else { 8. }))
+                    .when(on, |d| d.bg(p.raise_2))
+                    .cursor_pointer()
+                    .child(badge(a, Shown::of(f), 30., panel))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.picked = Some(a);
+                        cx.notify();
+                    })),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(p.text_3)
+                    .child(L("Steps", "Ступени")),
+            )
+            .child(row)
+    });
+
+    div()
+        .id("ach-detail")
+        .w(px(276.))
+        .flex_shrink_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(12.))
+        .p(px(18.))
+        .rounded(px(if classic { 6. } else { 14. }))
+        .bg(panel)
+        .border_1()
+        .border_color(p.line)
+        .overflow_y_scroll()
+        .child(crate::motion::enter_fade_slide_y(
+            badge(s.award, Shown::of(s), 104., panel),
+            SharedString::from(format!("ach-detail-{}", rule.key)),
+            6.,
+            crate::motion::MEDIUM,
+        ))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(4.))
+                .text_center()
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(match s.tier {
+                            Some(t) if !hidden => tier_color(t, p),
+                            _ => p.text_3,
+                        })
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(kicker.join(" · ")),
+                )
+                .child(
+                    div()
+                        .font_family(theme::font_display())
+                        .text_size(px(19.))
+                        .line_height(px(24.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(copy::name(s)),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .text_color(p.text_2)
+                        .child(copy::rule_text(s)),
+                ),
+        )
+        .child(div().w_full().pt(px(4.)).child(state_line))
+        .children(steps.map(|s| div().w_full().pt(px(4.)).child(s)))
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(award: Award, earned: Option<u64>, past: bool) -> AwardState {
+        let r = award.rule();
+        AwardState {
+            award,
+            group: r.group,
+            tier: r.tier,
+            unit: r.metric.unit(),
+            value: 0,
+            target: r.target,
+            earned_unix: earned,
+            past,
+            seen: false,
+        }
+    }
+
+    #[test]
+    fn a_batch_or_the_history_makes_one_toast() {
+        assert_eq!(greeting(&[]), None);
+        let a = state(Award::Streak7, Some(5), false);
+        let b = state(Award::Up1T, Some(9), false);
+        let c = state(Award::Crowd25, Some(7), false);
+        assert_eq!(
+            greeting(&[&a, &b]),
+            Some(Greeting::Each(vec![Award::Up1T, Award::Streak7]))
+        );
+        assert_eq!(
+            greeting(&[&a, &b, &c]),
+            Some(Greeting::Summary {
+                awards: vec![Award::Up1T, Award::Crowd25, Award::Streak7],
+                past: false
+            })
+        );
+        let old = state(Award::FirstCopy, Some(1), true);
+        assert_eq!(
+            greeting(&[&old]),
+            Some(Greeting::Summary {
+                awards: vec![Award::FirstCopy],
+                past: true
+            })
+        );
+    }
+
+    #[test]
+    fn the_gallery_opens_at_the_newest_or_the_closest() {
+        let mut near = state(Award::Streak30, None, false);
+        near.value = 23;
+        let far = state(Award::Up10T, None, false);
+        let mut secret = state(Award::Lightspeed, None, false);
+        secret.value = secret.target - 1;
+        assert_eq!(
+            first_pick(&[far.clone(), near.clone(), secret.clone()]),
+            Some(Award::Streak30)
+        );
+        let got = state(Award::Feeds, Some(3), false);
+        assert_eq!(first_pick(&[far, near, got]), Some(Award::Feeds));
+    }
+
+    #[test]
+    fn the_icons_are_in_the_assets() {
+        for name in ["award", "trophy", "circle-check"] {
+            let path = format!("icons/{name}.svg");
+            let bytes = gpui_kit::AssetSource::load(&gpui_kit::assets::AllAssets, &path)
+                .expect("AllAssets load error")
+                .unwrap_or_else(|| panic!("missing {path}"));
+            assert!(!bytes.is_empty());
+        }
+    }
+}
