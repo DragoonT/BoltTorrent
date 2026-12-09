@@ -160,7 +160,14 @@ pub struct ChartMotion {
     /// The last column under the pointer, and its card with where it stood.
     hover_key: Option<i64>,
     tip: Option<(Bucket, bool, f32)>,
+    /// When the chart was last drawn: back after a while away (the screen was closed), it
+    /// shows what is there without replaying what changed meanwhile.
+    seen: Option<Instant>,
 }
+
+/// Longer than any pause between frames while the chart is on screen (the model ticks every
+/// second or so): a gap this long means the chart was not shown.
+const AWAY: Duration = Duration::from_secs(5);
 
 impl Default for ChartMotion {
     fn default() -> Self {
@@ -179,6 +186,7 @@ impl Default for ChartMotion {
             grown: false,
             hover_key: None,
             tip: None,
+            seen: None,
         }
     }
 }
@@ -250,6 +258,18 @@ impl ChartMotion {
     /// Heads for the columns of this frame and says what to draw.
     fn step(&mut self, cols: BTreeMap<i64, Column>, monthly: bool, still: bool) -> Frame {
         let geo = Geo::of(&cols);
+        let away = self.seen.is_some_and(|t| t.elapsed() > AWAY);
+        self.seen = Some(Instant::now());
+        if away && self.monthly.is_some() {
+            // Reopened: the chart is simply there, as it is now.
+            self.monthly = Some(monthly);
+            self.leaving = None;
+            self.swapped = None;
+            self.relabeled = None;
+            self.hover_key = None;
+            self.grown |= geo.any();
+            self.rest(geo, cols.clone());
+        }
         match self.monthly {
             None => {
                 self.rest(geo, cols);
@@ -999,6 +1019,19 @@ mod tests {
             m.from, m.to,
             "the new unit's plot stands still while it fades in"
         );
+    }
+
+    #[test]
+    fn a_reopened_chart_stands_as_it_is() {
+        let mut m = ChartMotion::default();
+        m.step(days(100, &[1., 2.]), false, true);
+        m.seen = Instant::now().checked_sub(Duration::from_secs(60));
+        let f = m.step(days(101, &[3., 4.]), false, false);
+        assert!(!f.moving && f.grow.is_none());
+        assert_eq!(f.plot.geo, m.to);
+        // On screen again, the next change moves as usual.
+        let f = m.step(days(101, &[3., 5.]), false, false);
+        assert!(f.moving);
     }
 
     #[test]
