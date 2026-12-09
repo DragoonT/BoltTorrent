@@ -12,8 +12,9 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, AsyncApp, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -379,6 +380,7 @@ pub struct AchievementsView {
     focus: DialogFocus,
     picked: Option<Award>,
     filter: Filter,
+    scroll: ScrollHandle,
 }
 
 impl AchievementsView {
@@ -389,6 +391,7 @@ impl AchievementsView {
             focus: DialogFocus::new(cx),
             picked: None,
             filter: Filter::All,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -456,6 +459,11 @@ impl Render for AchievementsView {
         if opened {
             self.picked = asked;
             self.filter = Filter::All;
+            // Opened at a badge (a toast, the Statistics tile): its section comes into view.
+            let section = asked
+                .and_then(|a| AwardGroup::ALL.iter().position(|g| *g == a.rule().group))
+                .unwrap_or(0);
+            self.scroll.scroll_to_top_of_item(section);
         }
         // The list may come after the gallery opened (--open achievements at start).
         if self
@@ -540,6 +548,7 @@ impl Render for AchievementsView {
         let card_w = ((grid_w - gap * (cols - 1.)) / cols).floor();
         let mut grid = div()
             .id("ach-grid")
+            .track_scroll(&self.scroll)
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -643,7 +652,7 @@ impl Render for AchievementsView {
             .map(|s| detail(s, &list, &p, cx));
 
         // The dialog's frame takes about 140 px of the window's height: the grid scrolls, not it.
-        let body_h = (vh - 142.).clamp(240., 660.);
+        let body_h = (vh - 142.).max(240.);
         let body = div().h(px(body_h)).flex().flex_col().child(bar).child(
             div()
                 .flex_1()

@@ -316,7 +316,9 @@ fn hours(secs: u64) -> String {
 
 /// "412 GB of 1 TB", "23 of 30 days", "×1.4 of ×2"; None for what is simply done or not.
 pub fn progress(s: &AwardState) -> Option<String> {
-    if s.unit == Unit::Flag || hidden(s) {
+    // Done-or-not, and a first of something ("0 of 1"), read better as words.
+    let first = s.unit == Unit::Count && s.target == 1;
+    if s.unit == Unit::Flag || first || hidden(s) {
         return None;
     }
     let value = s.value.min(s.target);
