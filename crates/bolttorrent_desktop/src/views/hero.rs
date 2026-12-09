@@ -43,6 +43,7 @@ use crate::{
         dialogs::tip,
         drag,
         tablo::{
+            anim,
             figure::{figure, split_sign, with_unit},
             meters::{self, Snap},
         },
@@ -314,10 +315,16 @@ pub struct HeroView {
     pitch: f32,
     /// Where a dragged tile would land: before (false) or after this one.
     tile_drop: Option<(Tile, bool)>,
-    /// The tile dropped last and how many drops there were: it rises into its new place.
-    settled: (Option<Tile>, u32),
+    /// The tile dropped last, in which tab, and how many drops there were: it rises into its
+    /// new place (once: another tab forgets it).
+    settled: Option<(Tile, Kind, u32)>,
+    drops: u32,
     /// A tile's menu (hide it, hide the row).
     menu: Option<(Entity<PopupMenu>, Point<Pixels>, Subscription)>,
+    /// The tile's menu on its way out, drawn as it was until its exit ends.
+    menu_gone: Option<(Entity<PopupMenu>, Point<Pixels>)>,
+    /// Where the focus was before the tile's menu took it; Esc gives it back.
+    menu_back: Option<FocusHandle>,
 }
 
 impl HeroView {
@@ -335,8 +342,11 @@ impl HeroView {
             hover_mark: None,
             pitch: PITCH,
             tile_drop: None,
-            settled: (None, 0),
+            settled: None,
+            drops: 0,
             menu: None,
+            menu_gone: None,
+            menu_back: None,
         }
     }
 
@@ -359,10 +369,12 @@ impl HeroView {
         if let Some((target, after)) = self.tile_drop.take()
             && target != moved
         {
+            let mode = self.model.read(cx).mode;
             self.model.update(cx, |m, cx| {
                 m.edit_layout(|l| l.tablo.move_tile(moved, Some(target), after), cx)
             });
-            self.settled = (Some(moved), self.settled.1 + 1);
+            self.drops += 1;
+            self.settled = Some((moved, mode, self.drops));
         }
         cx.notify();
     }
@@ -406,11 +418,16 @@ impl HeroView {
                 .min_w(px(220.))
         });
         let sub = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
-            this.menu = None;
+            // It leaves as it was drawn; the subscription goes with it.
+            this.menu_gone = this.menu.take().map(|(menu, at, _)| (menu, at));
             cx.notify();
         });
         let fh = menu.read(cx).focus_handle(cx);
+        if self.menu.is_none() {
+            self.menu_back = window.focused(cx);
+        }
         window.focus(&fh, cx);
+        self.menu_gone = None;
         self.menu = Some((menu, at, sub));
         cx.notify();
     }
@@ -422,8 +439,6 @@ impl HeroView {
         t: Tile,
         el: AnyElement,
         stretch: bool,
-        tag: &str,
-        delay_ms: u64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = theme::colors(cx);
@@ -452,18 +467,19 @@ impl HeroView {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                    this.tile_menu(t, ev.position, window, cx)
+                    this.tile_menu(t, ev.position, window, cx);
+                    // The row of tiles takes the focus on a mouse down unless told not to:
+                    // the menu keeps it.
+                    window.prevent_default();
                 }),
             )
-            .tooltip(tip(L(
-                "Drag to move the tile · right click to hide it",
-                "Перетащите, чтобы переставить плитку · правый щелчок — скрыть",
-            )));
-        // A tile that was just dropped rises into its new place.
-        let key = match self.settled {
-            (Some(s), n) if s == t => format!("tile-{t:?}-{tag}-{n}"),
-            _ => format!("tile-{t:?}-{tag}"),
-        };
+            // The hint would cover the menu it explains.
+            .when(self.menu.is_none(), |d| {
+                d.tooltip(tip(L(
+                    "Drag to move the tile · right click to hide it",
+                    "Перетащите, чтобы переставить плитку · правый щелчок — скрыть",
+                )))
+            });
         let wrap = div()
             .id(SharedString::from(format!("tile-slot-{t:?}")))
             .relative()
@@ -485,14 +501,18 @@ impl HeroView {
             .child(el)
             .child(handle)
             .children(marker);
-        motion::enter_staggered(
-            wrap,
-            SharedString::from(key),
-            8.,
-            motion::SMOKE,
-            std::time::Duration::from_millis(delay_ms),
-        )
-        .into_any_element()
+        // The tiles are simply there, at start and when the tab changes (that happens all day
+        // long); only a tile the user just dropped rises into its new place.
+        match self.settled {
+            Some((s, _, n)) if s == t => motion::enter_fade_slide_y(
+                wrap,
+                SharedString::from(format!("tile-{t:?}-dropped-{n}")),
+                motion::RISE,
+                motion::MOVE,
+            )
+            .into_any_element(),
+            _ => wrap.into_any_element(),
+        }
     }
 
     fn width(&self) -> f32 {
@@ -709,6 +729,30 @@ impl Render for HeroView {
         if !cx.has_active_drag() {
             self.tile_drop = None;
         }
+        // A dropped tile rises once, in its own tab; coming back to it later it is just there.
+        let mode_now = self.model.read(cx).mode;
+        if self.settled.is_some_and(|(_, k, _)| k != mode_now) {
+            self.settled = None;
+        }
+        // The tile's menu drops in at the pointer and leaves the same way.
+        let menu_v = anim::pop(window, cx, "hero-tile-menu", self.menu.is_some());
+        if menu_v.is_none() {
+            self.menu_gone = None;
+        }
+        // The brush's bubble rises in when a stretch is picked with the pointer; picked from
+        // the keyboard it is simply there.
+        let bubbled = {
+            let m = self.model.read(cx);
+            m.brush.is_some() && m.history.is_some() && self.drag.is_none()
+        };
+        let bubble_v = motion::tween_unless(
+            window,
+            cx,
+            "hero-bubble",
+            if bubbled { 1. } else { 0. },
+            motion::POP_IN,
+            self.cursor.is_some(),
+        );
         let w = self.width();
         let (n, wc) = self.grid();
 
@@ -795,6 +839,7 @@ impl Render for HeroView {
                 mode,
                 m.shares.as_deref(),
                 kind_of,
+                bubble_v,
                 &p,
             )),
             _ => None,
@@ -1317,6 +1362,7 @@ impl Render for HeroView {
                         .id("hero-after")
                         .cursor_pointer()
                         .hover(|s| s.text_color(p.text))
+                        .active(|s| s.text_color(p.text).opacity(0.7))
                         .tooltip(tip(L(
                             "What the computer does when the queue is done. Click to change.",
                             "Что сделать с компьютером, когда очередь скачается. Нажмите, чтобы сменить.",
@@ -1454,25 +1500,44 @@ impl Render for HeroView {
             }
         };
 
-        let tag = if mode == Kind::Air { "air" } else { "intake" };
-        // The tiles in the user's order; they rise one after another when the tab changes
-        // (Tablo: 180 ms + 30 ms a step).
+        // The tiles in the user's order.
         let mut els: Vec<(Tile, AnyElement)> = smalls;
         els.push((Tile::Speed, main.into_any_element()));
         els.push((Tile::Today, today_tile.into_any_element()));
         let mut placed = Vec::new();
-        for (i, t) in order.iter().enumerate() {
+        for t in order.iter() {
             if let Some(pos) = els.iter().position(|(x, _)| x == t) {
                 let (_, el) = els.swap_remove(pos);
-                placed.push(self.place_tile(*t, el, stretch, tag, 30 * i as u64, cx));
+                placed.push(self.place_tile(*t, el, stretch, cx));
             }
         }
-        let menu = self.menu.as_ref().map(|(menu, at, _)| {
+        // The tiles' titles are at the top of the window: the menu always opens downward.
+        let live = self
+            .menu
+            .as_ref()
+            .map(|(menu, at, _)| (menu.clone(), *at, true));
+        let gone = self.menu_gone.clone().map(|(menu, at)| (menu, at, false));
+        let menu = menu_v.zip(live.or(gone)).map(|(v, (menu, at, live))| {
+            let card = div()
+                .relative()
+                .child(menu)
+                // On its way out it is only a picture: a clear sheet over it takes the clicks.
+                .when(!live, |d| {
+                    d.child(
+                        div()
+                            .id("hero-menu-gone")
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .occlude(),
+                    )
+                });
             deferred(
                 anchored()
-                    .position(*at)
+                    .position(at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(menu.clone()),
+                    .child(anim::popped(card, v, false)),
             )
             .with_priority(2)
         });
@@ -1485,7 +1550,16 @@ impl Render for HeroView {
             .w_full()
             .flex_shrink_0()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
-            .on_action(cx.listener(|this, _: &CloseTop, _, cx| {
+            .on_action(cx.listener(|this, _: &CloseTop, window, cx| {
+                // The app binds Esc after the kit does, so in a tile's menu Esc comes here as
+                // CloseTop, not as the menu's own Cancel: close it the way Cancel would.
+                if let Some((menu, _, _)) = &this.menu {
+                    let menu = menu.clone();
+                    menu.update(cx, |_, cx| cx.emit(DismissEvent));
+                    let back = this.menu_back.take().unwrap_or_else(|| this.focus.clone());
+                    window.focus(&back, cx);
+                    return;
+                }
                 let brushed = this.model.read(cx).brush.is_some();
                 if brushed || this.anchor.is_some() {
                     this.anchor = None;
@@ -1712,7 +1786,7 @@ fn render_compact_hero(
                 .text_color(p.text_2)
                 .cursor_pointer()
                 .hover(|s| s.bg(p.raise_3).text_color(p.text))
-                .active(|s| s.opacity(0.84))
+                .active(|s| s.bg(anim::pressed(p.raise_3, p.text)).text_color(p.text))
                 .child(theme::svg_icon_inherit("chevrons-down", 12.))
                 .child(L("Chart", "График"))
                 .tooltip(tip(L(
@@ -1725,7 +1799,8 @@ fn render_compact_hero(
         )
 }
 
-/// `.bubble`: what moved in the brushed stretch and who moved the most.
+/// `.bubble`: what moved in the brushed stretch and who moved the most; `shown` 0..1 as it
+/// rises in.
 #[allow(clippy::too_many_arguments)]
 fn bubble(
     brush: Brush,
@@ -1737,6 +1812,7 @@ fn bubble(
     mode: Kind,
     shares: Option<&[WindowShare]>,
     kind_of: impl Fn(&str) -> Option<Kind>,
+    shown: f32,
     p: &Palette,
 ) -> AnyElement {
     let pad = SPAN as i64 - series.len() as i64;
@@ -1860,7 +1936,7 @@ fn bubble(
     } else {
         el.left(px(b + 10.))
     };
-    motion::enter_fade_slide_y(placed, "hero-bubble-anim", 6., motion::FAST).into_any_element()
+    motion::rise_by(placed, shown, 6.).into_any_element()
 }
 
 #[cfg(test)]

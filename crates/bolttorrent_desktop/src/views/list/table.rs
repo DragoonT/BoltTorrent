@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use gpui_kit::{
     AnyElement, Context, DefiniteLength, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px, relative,
 };
 
@@ -16,12 +16,13 @@ use crate::{
     model::SortKey,
     present::{content_glyph, copies, state_word, tone},
     theme::{self, Palette, glyph},
+    views::tablo::anim,
 };
 
 use super::{
     Frame, ListView,
     sort::share_of,
-    ui::{icon, mix_over, tone_bar, tone_text},
+    ui::{icon, mix_over, text_width, tip, tone_bar, tone_text},
 };
 
 /// What a column shows.
@@ -176,7 +177,7 @@ impl ListView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let on = key == Some(current);
-        let hover = p.text;
+        let (hover, press) = (p.text, p.raise_2);
         let inner = div()
             .w_full()
             .flex()
@@ -200,6 +201,7 @@ impl ListView {
                         .id(SharedString::from(format!("th-{k:?}")))
                         .cursor_pointer()
                         .hover(move |s| s.text_color(hover))
+                        .active(move |s| s.text_color(hover).bg(press))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.model.update(cx, |m, cx| m.set_sort(k, cx))
                         })),
@@ -209,6 +211,7 @@ impl ListView {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_table(
         &self,
         f: &Frame,
@@ -216,6 +219,7 @@ impl ListView {
         ring: bool,
         extra: Option<AnyElement>,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let cols = columns(f.mode);
@@ -256,20 +260,37 @@ impl ListView {
             .track_scroll(&self.scroll)
             .flex()
             .flex_col();
+        // The name column's room for the text: its share of the table less the padding, the
+        // tone bar's air and the type icon (a picked line's tick takes a little more).
+        let table_w = self.scroll.bounds().size.width.as_f32();
+        let name_room = table_w * NAME_W - 14. - 8. - 13. - 8.;
         for t in &f.rows {
             let h = t.info_hash.clone();
+            let key = |what: &str| SharedString::from(format!("tt-{what}-{h}"));
             let selected = f.selected.as_deref() == Some(h.as_str());
             let pk = picked.contains(h.as_str());
             let tn = tone(t);
             let q = f.queue.get(&h).copied();
-            let bg = if pk {
-                Some(mix_over(p.k, p.raise, 0.12))
-            } else if selected {
-                Some(p.raise_3)
-            } else {
-                None
-            };
-            let hover = p.raise;
+            // Shades fade as the rows' do; a keyboard move lands at once.
+            let hov = anim::fade(
+                window,
+                cx,
+                key("hov"),
+                self.hovered.as_ref() == Some(&h),
+                false,
+            );
+            let sel = anim::fade(window, cx, key("sel"), selected, self.kbd);
+            let pkv = anim::fade(window, cx, key("pk"), pk, self.kbd);
+            let shades = [
+                (p.raise, hov * (1. - sel.max(pkv))),
+                (p.raise_3, sel * (1. - pkv)),
+                (mix_over(p.k, p.raise, 0.12), pkv),
+            ];
+            let room = name_room - if pk { 17. } else { 0. };
+            // No hint while a menu is open: it opens on the line, under the pointer.
+            let cut = table_w > 0.
+                && self.popup.is_none()
+                && text_width(window, &t.name, theme::fs(13.), FontWeight::SEMIBOLD) > room;
             let mut line = div()
                 .id(SharedString::from(format!("tt-{h}")))
                 .relative()
@@ -279,8 +300,19 @@ impl ListView {
                 .text_size(theme::fs(13.))
                 .border_b_1()
                 .border_color(p.line)
-                .when_some(bg, |s, bg| s.bg(bg))
-                .when(bg.is_none(), |s| s.hover(move |s| s.bg(hover)))
+                .children(
+                    shades
+                        .into_iter()
+                        .filter(|(_, v)| *v > 0.001)
+                        .map(|(c, v)| {
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full()
+                                .bg(c.opacity(v))
+                        }),
+                )
                 .when(ring && selected, |s| {
                     s.child(
                         div()
@@ -321,7 +353,14 @@ impl ListView {
                         .child(
                             theme::icon(content_glyph(t.content), 13., tone_bar(p, tn)).mr(px(8.)),
                         )
-                        .child(div().min_w_0().truncate().child(t.name.clone())),
+                        .child(
+                            div()
+                                .id(key("name"))
+                                .min_w_0()
+                                .truncate()
+                                .child(t.name.clone())
+                                .when(cut, |d| d.tooltip(tip(t.name.clone()))),
+                        ),
                 );
             for (c, w) in cols.iter().zip(&ws) {
                 let state = c.key == Key::State;
@@ -345,7 +384,13 @@ impl ListView {
                         .child(txt)
                         .into_any_element()
                 } else if done {
-                    let frac = share_of(t).0.clamp(0.0, 1.0) as f32;
+                    // The bar glides to the latest share instead of jumping at every update.
+                    let frac = anim::glide(
+                        window,
+                        cx,
+                        key("done-v"),
+                        share_of(t).0.clamp(0.0, 1.0) as f32,
+                    );
                     div()
                         .flex()
                         .items_center()

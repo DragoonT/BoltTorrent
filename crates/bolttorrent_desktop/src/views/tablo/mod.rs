@@ -1,6 +1,7 @@
 //! Tablo's own parts, shared by its views: the numbers ([`figure`]), the solid bars and columns
-//! ([`meters`]) and the state icons.
+//! ([`meters`]), the motion its views share ([`anim`]) and the state icons.
 
+pub mod anim;
 pub mod figure;
 pub mod meters;
 

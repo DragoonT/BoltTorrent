@@ -13,6 +13,7 @@ use gpui_kit::{
 use crate::{
     present::Tone,
     theme::{self, Palette, glyph, mix},
+    views::tablo::anim::{hit_area, pressed},
 };
 
 /// A tooltip with one line of text (the `title` of the React buttons).
@@ -64,9 +65,10 @@ pub fn button(
             if disabled {
                 this.opacity(0.45)
             } else {
+                let press = pressed(hover_bg, hover_fg);
                 this.cursor_pointer()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                    .active(|s| s.opacity(0.84))
+                    .active(move |s| s.bg(press).text_color(hover_fg))
             }
         })
         .when_some(g, |this, g| this.child(icon(g, 13.)))
@@ -78,7 +80,9 @@ pub fn icon(g: char, size: f32) -> Div {
     theme::icon_inherit(g, size)
 }
 
-/// `.ibtn`: a square button with a glyph (30 px; 26 px with an 11 px glyph in a file row).
+/// `.ibtn`: a square button with a glyph (30 px; 26 px with an 11 px glyph in a file row). It
+/// takes clicks 3 px past its sides (see [`icon_button_roomy`] where there is room above and
+/// below too). Its text colour is the outer box's, so a caller may tint it.
 pub fn icon_button(
     id: impl Into<SharedString>,
     g: char,
@@ -86,20 +90,39 @@ pub fn icon_button(
     label: &str,
     p: &Palette,
 ) -> Stateful<Div> {
+    icon_button_roomy(id, g, small, label, 1., p)
+}
+
+/// [`icon_button`] whose hit area also reaches `y` px above and below it: 5 makes a 30 px
+/// button a 40 px target. Keep it within half the air to the next row.
+pub fn icon_button_roomy(
+    id: impl Into<SharedString>,
+    g: char,
+    small: bool,
+    label: &str,
+    y: f32,
+    p: &Palette,
+) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
-    div()
-        .id(id.into())
-        .flex_shrink_0()
+    let press = pressed(hover_bg, hover_fg);
+    let id: SharedString = id.into();
+    let group = SharedString::from(format!("{id}-hit"));
+    // A play triangle looks centred a pixel toward its point.
+    let nudge = if g == glyph::PLAY { 1. } else { 0. };
+    let face = div()
+        .id(SharedString::from(format!("{id}-face")))
         .size(px(if small { 26. } else { 30. }))
         .rounded(theme::r(6.))
         .flex()
         .items_center()
         .justify_center()
+        .pl(px(nudge))
+        .group_hover(group.clone(), move |s| s.bg(hover_bg).text_color(hover_fg))
+        .group_active(group.clone(), move |s| s.bg(press).text_color(hover_fg))
+        .child(icon(g, if small { 11. } else { 13. }));
+    hit_area(id, group, 3., y)
         .text_color(p.text_2)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .active(|s| s.opacity(0.84))
-        .child(icon(g, if small { 11. } else { 13. }))
+        .child(face)
         .tooltip(tip(label.to_owned()))
 }
 
@@ -197,15 +220,23 @@ pub fn seg_button(
         .cursor_pointer()
         .map(|this| {
             if on {
-                let this = this.text_color(p.text);
+                // Hover and press change nothing on the chosen one; they keep GPUI tracking the
+                // pointer over it, so it does not come back lit when another one is chosen.
+                let this = this
+                    .text_color(p.text)
+                    .hover(move |s| s.text_color(hover_fg))
+                    .active(move |s| s.text_color(hover_fg));
                 if p.dark {
                     this.bg(p.raise_3).shadow(vec![small_shadow(0.2)])
                 } else {
                     this.bg(gpui_kit::white()).shadow(vec![small_shadow(0.12)])
                 }
             } else {
+                // The chosen one's surface, faintly, while the pointer presses.
+                let press = p.raise_2;
                 this.text_color(p.text_2)
                     .hover(move |s| s.text_color(hover_fg))
+                    .active(move |s| s.bg(press).text_color(hover_fg))
             }
         })
         .child(label.to_owned())
@@ -254,6 +285,8 @@ pub fn select_box(
     } else {
         (p.line, p.text)
     };
+    let bg = if small { p.raise } else { p.raise_2 };
+    let (hover_line, press) = (p.text_3, pressed(bg, p.text));
     div()
         .id(id.into())
         .flex_shrink_0()
@@ -263,7 +296,9 @@ pub fn select_box(
         .rounded(theme::r(6.))
         .border_1()
         .border_color(border)
-        .bg(if small { p.raise } else { p.raise_2 })
+        .bg(bg)
+        .when(!open, |s| s.hover(move |s| s.border_color(hover_line)))
+        .active(move |s| s.bg(press))
         .flex()
         .items_center()
         .justify_between()
@@ -280,11 +315,17 @@ pub fn select_box(
         .child(icon(glyph::CHEVRON_DOWN, if small { 8. } else { 10. }).text_color(fg))
 }
 
-/// A popup list of choices under a select (`option`s), the current one ticked.
-pub fn popup_card(id: impl Into<SharedString>, min_w: f32, p: &Palette) -> Stateful<Div> {
+/// A popup list of choices under a select (`option`s), the current one ticked. One on its way
+/// out (`live` false) lets the clicks through.
+pub fn popup_card(
+    id: impl Into<SharedString>,
+    min_w: f32,
+    live: bool,
+    p: &Palette,
+) -> Stateful<Div> {
     div()
         .id(id.into())
-        .occlude()
+        .when(live, |d| d.occlude())
         .min_w(px(min_w))
         .flex()
         .flex_col()
@@ -303,9 +344,10 @@ pub fn popup_item(
     id: impl Into<SharedString>,
     label: &str,
     on: bool,
+    live: bool,
     p: &Palette,
 ) -> Stateful<Div> {
-    let hover = p.raise_2;
+    let (hover, press) = (p.raise_2, pressed(p.raise_2, p.text));
     div()
         .id(id.into())
         .w_full()
@@ -316,8 +358,11 @@ pub fn popup_item(
         .py(px(5.))
         .rounded(theme::r(5.))
         .text_color(p.text)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
+        .when(live, |d| {
+            d.cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(press))
+        })
         .child(
             div()
                 .w(px(14.))

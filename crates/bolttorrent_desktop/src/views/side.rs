@@ -28,7 +28,7 @@ use crate::{
     model::AppModel,
     present::{EventTone, content_glyph, event_for, event_text, event_tone},
     theme::{self, Palette, glyph},
-    views::heatmap::HeatmapView,
+    views::{heatmap::HeatmapView, tablo::anim},
 };
 
 /// The journal shows the latest this many events.
@@ -39,8 +39,9 @@ const RATIOS: [Option<f32>; 5] = [Some(1.), Some(1.5), Some(2.), Some(3.), None]
 pub struct SideView {
     model: Entity<AppModel>,
     heatmap: Entity<HeatmapView>,
-    /// The "Seed up to" list is open.
+    /// The "Seed up to" list is open, and where it is this frame as it comes and goes.
     ratio_open: bool,
+    ratio_v: Option<f32>,
     /// The selected torrent's piece map and peers, for the inspector.
     sel_haves: Option<(String, Haves)>,
     sel_peers: Option<(String, Vec<PeerDetail>)>,
@@ -97,6 +98,7 @@ impl SideView {
             model,
             heatmap,
             ratio_open: false,
+            ratio_v: None,
             sel_haves: None,
             sel_peers: None,
             _poll: poll,
@@ -220,7 +222,7 @@ fn segmented<T: Copy + PartialEq + 'static>(
         .border_color(p.line);
     for (i, o) in options.into_iter().enumerate() {
         let on = value == Some(o.value);
-        let hover = p.text;
+        let (hover, press) = (p.text, p.raise_2);
         let model = model.clone();
         let v = o.value;
         let button = div()
@@ -247,7 +249,14 @@ fn segmented<T: Copy + PartialEq + 'static>(
                         .shadow(shadow(0x1a170f1f, 1., 2.))
                 }
             })
-            .when(!on, |this| this.hover(move |s| s.text_color(hover)))
+            // On the chosen one hover and press change nothing, but they keep GPUI tracking the
+            // pointer over it, so it does not come back lit when another one is chosen. On the
+            // others a press shows the chosen one's surface, faintly.
+            .hover(move |s| s.text_color(hover))
+            .active(move |s| {
+                let s = s.text_color(hover);
+                if on { s } else { s.bg(press) }
+            })
             .when_some(o.glyph, |this, g| this.child(theme::icon_inherit(g, 12.)))
             .child(o.label)
             .when_some(o.hint, |this, h| this.tooltip(tip(h)))
@@ -262,6 +271,8 @@ fn segmented<T: Copy + PartialEq + 'static>(
 }
 
 /// `.ibtn` of the stepper: 26 px, a Lucide glyph, dimmed and inert when `enabled` is false.
+/// It takes clicks on a 30 × 34 box around its circle (the row is 34 px high, the number
+/// beside it 4 px away).
 fn step_button(
     id: &'static str,
     svg: &'static str,
@@ -270,8 +281,10 @@ fn step_button(
     p: &Palette,
 ) -> gpui_kit::Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_3, p.text);
-    div()
-        .id(id)
+    let press = anim::pressed(hover_bg, hover_fg);
+    let group = SharedString::from(format!("{id}-hit"));
+    let face = div()
+        .id(SharedString::from(format!("{id}-face")))
         .size(px(26.))
         .rounded_full()
         .flex()
@@ -281,13 +294,15 @@ fn step_button(
         .border_color(p.line_2)
         .text_color(p.text_2)
         .child(theme::svg_icon_inherit(svg, 11.))
-        .tooltip(tip(hint))
         .when(enabled, |this| {
-            this.cursor_pointer()
-                .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                .active(|s| s.opacity(0.8))
+            this.group_hover(group.clone(), move |s| s.bg(hover_bg).text_color(hover_fg))
+                .group_active(group.clone(), move |s| s.bg(press).text_color(hover_fg))
         })
-        .when(!enabled, |this| this.opacity(0.35))
+        .when(!enabled, |this| this.opacity(0.35));
+    anim::hit_area(SharedString::from(id), group.clone(), 2., 4.)
+        .when(!enabled, |this| this.cursor_default())
+        .child(face)
+        .tooltip(tip(hint))
 }
 
 fn ratio_label(r: Option<f32>) -> String {
@@ -439,6 +454,7 @@ impl SideView {
                 Some(hash) => this
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(anim::pressed(hover, gpui_kit::white())))
                     .tooltip(tip(L("Show in the list", "Показать в списке")))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let hash = hash.clone();
@@ -721,6 +737,7 @@ impl SideView {
     fn ratio_select(&self, limit: Option<f32>, p: &Palette, cx: &mut Context<Self>) -> Div {
         let open = self.ratio_open;
         let (hover_bg, line_2) = (p.raise_3, p.line_2);
+        let press = anim::pressed(hover_bg, p.text);
         let button = div()
             .id("ratio")
             .h(px(30.))
@@ -740,15 +757,23 @@ impl SideView {
             .text_color(p.text)
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg).border_color(line_2))
+            .active(move |s| s.bg(press).border_color(line_2))
             .child(ratio_label(limit))
             .child(theme::icon(glyph::CHEVRON_DOWN, 10., p.text_2))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.ratio_open = !this.ratio_open;
                 cx.notify();
             }));
+        // The list drops in under the button and leaves the same way; on its way out it takes
+        // no clicks.
+        let live = open;
         let mut menu = div()
-            .id("ratio-menu")
-            .occlude()
+            .id(if live {
+                "ratio-menu"
+            } else {
+                "ratio-menu-gone"
+            })
+            .when(live, |d| d.occlude())
             .min_w(px(104.))
             .flex()
             .flex_col()
@@ -761,25 +786,31 @@ impl SideView {
         for (i, r) in RATIOS.into_iter().enumerate() {
             let on = same_ratio(r, limit);
             let hover = p.raise_2;
+            let item_press = anim::pressed(hover, p.text);
+            let item = div()
+                .id(SharedString::from(format!("ratio-{i}")))
+                .h(px(28.))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .rounded(theme::r(5.))
+                .text_size(theme::fs(13.))
+                .text_color(p.text)
+                .child(
+                    div()
+                        .w(px(12.))
+                        .when(on, |this| this.child(theme::icon(glyph::CHECK, 11., p.k))),
+                )
+                .child(ratio_label(r));
+            if !live {
+                menu = menu.child(item);
+                continue;
+            }
             menu = menu.child(
-                div()
-                    .id(SharedString::from(format!("ratio-{i}")))
-                    .h(px(28.))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .rounded(theme::r(5.))
-                    .text_size(theme::fs(13.))
-                    .text_color(p.text)
-                    .cursor_pointer()
+                item.cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .child(
-                        div()
-                            .w(px(12.))
-                            .when(on, |this| this.child(theme::icon(glyph::CHECK, 11., p.k))),
-                    )
-                    .child(ratio_label(r))
+                    .active(move |s| s.bg(item_press))
                     // Mouse down, not click: the column closes the list on any mouse down
                     // outside it, and this one is outside too.
                     .on_mouse_down(
@@ -814,7 +845,7 @@ impl SideView {
                 }
             }))
             .child(button)
-            .when(open, |this| {
+            .when_some(self.ratio_v, |this, v| {
                 // A zero-size box at the button's bottom right corner: `anchored` hangs the
                 // list from where it is laid out.
                 this.child(
@@ -823,7 +854,7 @@ impl SideView {
                             anchored()
                                 .anchor(gpui_kit::Anchor::TopRight)
                                 .snap_to_window_with_margin(px(8.))
-                                .child(menu),
+                                .child(anim::popped(menu, v, false)),
                         )
                         .with_priority(1),
                     ),
@@ -858,6 +889,7 @@ impl SideView {
             let folder = t.folder.clone();
             let hash = t.hash.clone();
             let hover_line = p.line_2;
+            let tile_press = anim::pressed(p.menu, p.text);
             row = row.child(
                 div()
                     .id(SharedString::from(format!("tile-{}", t.hash)))
@@ -877,7 +909,7 @@ impl SideView {
                     .border_color(p.line)
                     .bg(p.menu)
                     .hover(move |s| s.border_color(hover_line))
-                    .active(|s| s.opacity(0.88))
+                    .active(move |s| s.border_color(hover_line).bg(tile_press))
                     .child(
                         div()
                             .absolute()
@@ -957,22 +989,16 @@ impl Render for SideView {
                 .filter(|t| t.kind == mode)
                 .cloned()
         };
-        let key = selected.as_ref().map(|t| t.info_hash.clone());
+        // The column follows the selection and the tab at once: both change all day long (the
+        // arrow keys move the selection), so its content swaps without an entrance.
+        let ratio_v = anim::pop(window, cx, "side-ratio-menu", self.ratio_open);
+        self.ratio_v = ratio_v;
         let body = match (selected, mode) {
             (Some(t), _) => self.inspector(t, &p, window, cx),
             (None, Kind::Air) => self.air(&p, cx),
             (None, Kind::Intake) => self.intake(&p, cx),
         };
-        let body = crate::motion::enter_fade_slide_y(
-            div().flex_1().min_h_0().flex().flex_col().child(body),
-            SharedString::from(format!(
-                "side-{}-{}",
-                if mode == Kind::Air { "air" } else { "intake" },
-                key.unwrap_or_default()
-            )),
-            6.,
-            crate::motion::FAST,
-        );
+        let body = div().flex_1().min_h_0().flex().flex_col().child(body);
         div()
             .w(px(width))
             .flex_shrink_0()

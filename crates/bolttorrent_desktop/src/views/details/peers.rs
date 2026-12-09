@@ -19,7 +19,7 @@ use crate::{
 
 use super::{
     DetailsView, l2,
-    ui::{self, Variant, button, icon, icon_button},
+    ui::{self, Variant, button, icon},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -323,11 +323,12 @@ impl DetailsView {
             )
             .child(
                 cell(W_ACT, true).child(
-                    icon_button(
+                    ui::icon_button_roomy(
                         SharedString::from(format!("dt-ban-{i}")),
                         glyph::CANCEL,
                         false,
                         &l2(format!("Ban {addr}"), format!("Заблокировать {addr}")),
+                        5.,
                         p,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
