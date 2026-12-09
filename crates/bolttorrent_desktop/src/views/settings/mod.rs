@@ -218,6 +218,8 @@ pub struct SettingsView {
     /// The folder of the category being added.
     cat_folder: Option<String>,
     cat_error: Option<String>,
+    /// «Оформление»: the open font list, the search and colour boxes.
+    look_page: appearance::Page,
 }
 
 impl SettingsView {
@@ -245,6 +247,7 @@ impl SettingsView {
             idx_subs: Vec::new(),
             cat_folder: None,
             cat_error: None,
+            look_page: appearance::Page::default(),
         }
     }
 

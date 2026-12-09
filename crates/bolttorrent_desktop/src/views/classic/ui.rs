@@ -34,27 +34,15 @@ pub struct Tok {
 }
 
 pub fn tok(p: &Palette) -> Tok {
-    let rgb = |v: u32| -> Hsla { gpui_kit::rgb(v).into() };
-    if p.dark {
-        Tok {
-            card: rgb(0x1b1b1e),
-            card2: rgb(0x222226),
-            sel: rgb(0x1f2633),
-            hov: rgb(0x1a1a1d),
-            btn: p.text,
-            btn_tx: p.bg,
-            track: p.piece_miss,
-        }
-    } else {
-        Tok {
-            card: rgb(0xf4f4f5),
-            card2: rgb(0xffffff),
-            sel: rgb(0xe8f0ff),
-            hov: rgb(0xf6f6f7),
-            btn: p.text,
-            btn_tx: p.bg,
-            track: p.piece_miss,
-        }
+    // The theme preset holds them (`theme::Tokens::card` …), so every Classic preset has its own.
+    Tok {
+        card: p.card,
+        card2: p.card2,
+        sel: p.sel,
+        hov: p.hov,
+        btn: p.text,
+        btn_tx: p.bg,
+        track: p.piece_miss,
     }
 }
 

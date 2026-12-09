@@ -398,13 +398,16 @@ impl ListView {
             .child(speed_el)
             .child(actions);
 
+        // The height follows the density (theme::row_h); the selection mark stays centred.
+        let row_h = crate::theme::row_h(52.);
+        let top = (row_h - 28.) / 2.;
         let el =
             div()
                 .id(SharedString::from(format!("row-{h}")))
                 .group("row")
                 .relative()
                 .flex_shrink_0()
-                .h(px(52.))
+                .h(px(row_h))
                 .flex()
                 .items_center()
                 .gap(px(13.))
@@ -417,7 +420,7 @@ impl ListView {
                 .when(marks.dim, |s| s.opacity(0.45))
                 .when(plain, move |s| s.hover(move |s| s.bg(hover_bg)))
                 .when(marks.selected || marks.picked, |s| {
-                    s.child(div().absolute().left_0().top(px(12.)).h(px(28.)).child(
+                    s.child(div().absolute().left_0().top(px(top)).h(px(28.)).child(
                         motion::grow_y(
                             div().w(px(3.)).h(px(28.)).rounded_r(px(3.)).bg(p.k),
                             SharedString::from(format!("row-mark-{h}")),

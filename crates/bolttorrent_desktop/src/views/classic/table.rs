@@ -621,7 +621,7 @@ impl ClassicView {
             .id(id("row"))
             .relative()
             .flex_shrink_0()
-            .h(px(ROW_H))
+            .h(px(theme::row_h(ROW_H)))
             .flex()
             .items_center()
             .gap(px(GAP))
@@ -644,7 +644,7 @@ impl ClassicView {
                     .bottom_0()
                     .left_0()
                     .w(px(2.))
-                    .bg(p.blue.opacity(bar)),
+                    .bg(p.select.opacity(bar)),
             );
         for &c in cols {
             let cell = div()

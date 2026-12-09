@@ -202,7 +202,7 @@ pub fn toggle_row(check: Stateful<Div>, _p: &Palette) -> Div {
 pub fn seg(p: &Palette) -> Div {
     div()
         .flex_shrink_0()
-        .w(px(300.))
+        .min_w(px(300.))
         .flex()
         .gap(px(2.))
         .p(px(3.))
