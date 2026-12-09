@@ -106,7 +106,10 @@ impl ClassicView {
     ) -> AnyElement {
         let p = theme::colors(cx);
         let tk = tok(&p);
-        let narrow = window.viewport_size().width.as_f32() < NARROW;
+        // The layout may ask for icons only (Settings → «Раскладка»).
+        let labels = self.layout(cx).labels;
+        let small = window.viewport_size().width.as_f32() < NARROW;
+        let narrow = small || !labels;
         let targets = self.targets(cx);
         let can_start = targets.iter().any(paused_now);
         let can_pause = targets
@@ -127,11 +130,11 @@ impl ClassicView {
             "cl-add",
             Btn::Primary,
             "plus",
-            Some(if narrow {
-                L("Add", "Добавить")
-            } else {
-                L("Add torrent", "Добавить торрент")
-            }),
+            match (labels, narrow) {
+                (false, _) => None,
+                (true, true) => Some(L("Add", "Добавить")),
+                (true, false) => Some(L("Add torrent", "Добавить торрент")),
+            },
             true,
             &p,
         )
@@ -154,7 +157,7 @@ impl ClassicView {
             "cl-magnet",
             Btn::Outline,
             "link",
-            Some(L("Magnet", "Магнет")),
+            labels.then_some(L("Magnet", "Магнет")),
             true,
             &p,
         )
@@ -239,7 +242,7 @@ impl ClassicView {
             }))
             .ml_auto()
             .flex_shrink_0()
-            .w(px(if narrow { 180. } else { 250. }))
+            .w(px(if small { 180. } else { 250. }))
             .h(px(32.))
             .rounded(px(8.))
             .bg(tk.card)

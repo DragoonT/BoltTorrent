@@ -7,14 +7,16 @@ use std::time::Duration;
 
 use gpui_kit::{
     AnyElement, AsyncApp, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Task,
-    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::{IntakeLink, Kind, Link, SpeedMode},
     format::{bytes, speed},
     i18n::{L, Lang, lang, plural},
+    layout::StatusItem,
     model::{AppModel, SettingsSection},
     motion,
     prefs::Look,
@@ -22,7 +24,7 @@ use crate::{
 };
 
 use super::{
-    ClassicView, Frame, STATUS_H,
+    ClassicView, Frame, Pop, STATUS_H,
     ui::{grouped, tip},
 };
 
@@ -129,6 +131,23 @@ fn part(id: &'static str) -> gpui_kit::Stateful<Div> {
 }
 
 impl ClassicView {
+    /// The status bar's menu: which parts show.
+    fn status_menu(
+        &mut self,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l = self.layout(cx);
+        let mut items = vec![Pop::Title(L("Status bar", "Строка состояния"))];
+        for i in StatusItem::ALL {
+            items.push(Pop::check(i.name(), l.shows(i), false, move |this, _, cx| {
+                this.edit_layout(cx, |l| l.toggle_status(i));
+            }));
+        }
+        self.popup(at, items, window, cx);
+    }
+
     pub(super) fn render_status(
         &self,
         f: &Frame,
@@ -218,24 +237,16 @@ impl ClassicView {
                 });
             }));
 
-        let mut bar = div()
-            .h(px(STATUS_H))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(14.))
-            .px(px(12.))
-            .bg(p.bg_2)
-            .border_t_1()
-            .border_color(p.line)
-            .text_size(px(11.5))
-            .text_color(p.text_2)
-            .whitespace_nowrap()
-            .overflow_hidden()
-            .child(conn);
+        // The parts the layout keeps, in groups with a rule between them.
+        let l = self.layout(cx);
+        let shows = |i: StatusItem| l.shows(i);
+        let mut groups: Vec<Vec<AnyElement>> = Vec::new();
+        if shows(StatusItem::Connection) {
+            groups.push(vec![conn.into_any_element()]);
+        }
 
         let st = self.session.as_ref();
-        if let Some(st) = st {
+        if let Some(st) = st.filter(|_| shows(StatusItem::Dht)) {
             let dht: AnyElement = match &st.dht {
                 Some(d) => div()
                     .flex()
@@ -250,15 +261,16 @@ impl ClassicView {
                     .into_any_element(),
                 None => div().child(L("DHT off", "DHT выкл.")).into_any_element(),
             };
-            bar = bar.child(sep(&p)).child(
+            groups.push(vec![
                 part("cl-sb-dht")
                     .child(dht)
-                    .tooltip(tip(L("Nodes in the DHT table", "Узлы в таблице DHT"))),
-            );
+                    .tooltip(tip(L("Nodes in the DHT table", "Узлы в таблице DHT")))
+                    .into_any_element(),
+            ]);
         }
 
         let (down, up) = snap.map_or((0, 0), |s| (s.down_bps, s.up_bps));
-        let totals = w >= NO_TOTALS;
+        let totals = w >= NO_TOTALS && shows(StatusItem::Totals);
         let settings = snap.map(|s| &s.settings);
         let up_limit = settings.and_then(|s| {
             if s.speed_mode == SpeedMode::Quiet {
@@ -276,9 +288,9 @@ impl ClassicView {
                 L("0 B/s", "0 Б/с").to_owned()
             }
         };
-        bar = bar
-            .child(sep(&p))
-            .child(
+        let mut speeds = Vec::new();
+        if shows(StatusItem::Down) {
+            speeds.push(
                 part("cl-sb-down")
                     .child("↓")
                     .child(strong(sp(down), p.text))
@@ -289,9 +301,12 @@ impl ClassicView {
                     .tooltip(tip(L(
                         "Download now (this session)",
                         "Приём сейчас (за сессию)",
-                    ))),
-            )
-            .child(
+                    )))
+                    .into_any_element(),
+            );
+        }
+        if shows(StatusItem::Up) {
+            speeds.push(
                 part("cl-sb-up")
                     .child("↑")
                     .child(strong(sp(up), p.text))
@@ -302,11 +317,17 @@ impl ClassicView {
                     .tooltip(tip(L(
                         "Upload now / its limit (this session)",
                         "Отдача сейчас / предел (за сессию)",
-                    ))),
+                    )))
+                    .into_any_element(),
             );
+        }
+        if !speeds.is_empty() {
+            groups.push(speeds);
+        }
 
         // TorrentVPN: the adapter's address and who came in through it.
         if w >= NO_VPN
+            && shows(StatusItem::Vpn)
             && let Some(s) = snap
         {
             let vpn = match &s.link {
@@ -335,16 +356,48 @@ impl ClassicView {
                     .child(L("TorrentVPN: no adapter", "TorrentVPN: нет адаптера"))
                     .into_any_element(),
             };
-            bar = bar
-                .child(sep(&p))
-                .child(part("cl-sb-vpn").child(vpn).tooltip(tip(L(
-                    "Air's adapter and the connections that came in through it",
-                    "Адаптер Эфира и соединения, пришедшие через него",
-                ))));
+            groups.push(vec![
+                part("cl-sb-vpn")
+                    .child(vpn)
+                    .tooltip(tip(L(
+                        "Air's adapter and the connections that came in through it",
+                        "Адаптер Эфира и соединения, пришедшие через него",
+                    )))
+                    .into_any_element(),
+            ]);
+        }
+
+        let mut bar = div()
+            .id("cl-sb")
+            .h(px(STATUS_H))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .px(px(12.))
+            .bg(p.bg_2)
+            .border_t_1()
+            .border_color(p.line)
+            .text_size(px(11.5))
+            .text_color(p.text_2)
+            .whitespace_nowrap()
+            .overflow_hidden()
+            // A right click chooses the parts, as in other programs' status bars.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    this.status_menu(ev.position, window, cx)
+                }),
+            );
+        for (i, g) in groups.into_iter().enumerate() {
+            if i > 0 {
+                bar = bar.child(sep(&p));
+            }
+            bar = bar.children(g);
         }
 
         bar = bar.child(div().flex_1());
-        if let Some((drive, free)) = &self.free {
+        if let Some((drive, free)) = self.free.as_ref().filter(|_| shows(StatusItem::Free)) {
             let label = if drive.is_empty() {
                 L("Free:", "Свободно:").to_owned()
             } else if ru {

@@ -76,6 +76,33 @@ pub fn ease(
     v
 }
 
+/// `ease` while `still` is false; while it is true (a drag holds the value) the value follows
+/// its target at once, and the next move eases from where it was left.
+pub fn ease_unless(
+    window: &mut Window,
+    cx: &mut App,
+    id: impl Into<ElementId>,
+    target: f32,
+    dur: Duration,
+    still: bool,
+) -> f32 {
+    if !still {
+        return ease(window, cx, id, target, dur);
+    }
+    let state = window.use_keyed_state(id, cx, |_, _| Tween {
+        from: target,
+        to: target,
+        at: Instant::now() - dur,
+        dur,
+    });
+    state.update(cx, |s, _| {
+        s.from = target;
+        s.to = target;
+        s.at = Instant::now() - dur;
+    });
+    target
+}
+
 /// 0..1 toward `on`: hover and selection fades.
 pub fn fade(
     window: &mut Window,

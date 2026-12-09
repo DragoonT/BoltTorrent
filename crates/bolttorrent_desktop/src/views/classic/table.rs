@@ -3,117 +3,78 @@
 //! a second click; rows are picked with a click, Ctrl, Shift and the keys of Tablo's list; the
 //! row menu is Tablo's, in a gpui-component popup. Narrow windows let the less important
 //! columns go, down to the 960 px minimum.
+//!
+//! The columns are the user's (`layout::ClassicLayout`): a header dragged sideways moves its
+//! column, an edge dragged resizes the column it belongs to (a double click fits it to what it
+//! shows), a right click on the header shows and hides columns.
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::HashMap};
 
 use gpui_kit::component::{
     Icon,
     menu::{PopupMenu, PopupMenuItem},
 };
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, DismissEvent, Div, Focusable as _, FontWeight,
+    AnyElement, AppContext as _, ClickEvent, Context, DismissEvent, Div, DragMoveEvent,
+    Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
-    Point, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point,
-    prelude::FluentBuilder as _, px,
+    Point, SharedString, StatefulInteractiveElement as _, Styled as _, TextRun, Window, div,
+    point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::{ContentHint, Kind, StateName, Torrent},
     format::{bytes, speed},
     i18n::{L, Lang, lang},
-    model::{Gate, SortKey},
+    layout::{self, COL_GAP as GAP, COL_PAD as PAD, ClassicLayout, NAME_MIN},
+    model::{Gate, SettingsSection, SortKey},
     motion,
     theme::{self, Palette},
-    views::list::{
-        self as tablo,
-        menu::{Entry, Pick, RowAct, row_menu},
-        sort::{cmp_names, order_key, share_of, sorted},
+    views::{
+        drag,
+        list::{
+            self as tablo,
+            menu::{Entry, Pick, RowAct, row_menu},
+            sort::{cmp_names, order_key, share_of, sorted},
+        },
     },
 };
 
 use super::{
-    ClassicView, Frame, LIST, RowMenu, anim, row_actions,
+    ClassicView, Frame, LIST, Pop, RowMenu, anim, row_actions,
     ui::{self, cat_color, look_of, short_eta, tok, two},
 };
 
+pub use crate::layout::Column as Col;
+
 pub const HEAD_H: f32 = 32.;
 pub const ROW_H: f32 = 34.;
-const GAP: f32 = 8.;
-const PAD: f32 = 12.;
-/// The name keeps at least this much before other columns go.
-const NAME_MIN: f32 = 150.;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Col {
-    Num,
-    Name,
-    Size,
-    Progress,
-    Status,
-    Seeds,
-    Peers,
-    Down,
-    Up,
-    Eta,
-    Ratio,
+/// A header being dragged to another place among the columns.
+#[derive(Clone, Copy)]
+pub(super) struct ColumnMove(Col);
+
+/// A column's edge being dragged (its numbers are in `ClassicView::resizing`).
+#[derive(Clone, Copy)]
+pub(super) struct ColumnResize;
+
+/// Where a column's resize began: the column, which way widens it, the pointer's x, the width
+/// and how much the name had above its minimum.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Resize {
+    col: Col,
+    sign: f32,
+    x0: f32,
+    w0: f32,
+    room: f32,
 }
 
 impl Col {
-    const ALL: [Col; 11] = [
-        Col::Num,
-        Col::Name,
-        Col::Size,
-        Col::Progress,
-        Col::Status,
-        Col::Seeds,
-        Col::Peers,
-        Col::Down,
-        Col::Up,
-        Col::Eta,
-        Col::Ratio,
-    ];
-
-    /// The columns a narrowing window lets go of, first to go first.
-    const DROP: [Col; 5] = [Col::Ratio, Col::Peers, Col::Seeds, Col::Eta, Col::Num];
-
-    /// The concept's grid widths; the name takes what is left.
-    fn width(self) -> f32 {
-        match self {
-            Col::Num => 22.,
-            Col::Name => 0.,
-            Col::Size => 66.,
-            Col::Progress => 128.,
-            Col::Status => 104.,
-            Col::Seeds => 62.,
-            Col::Peers => 56.,
-            Col::Down => 74.,
-            Col::Up => 68.,
-            Col::Eta => 66.,
-            Col::Ratio => 44.,
-        }
-    }
-
     fn right(self) -> bool {
         matches!(
             self,
             Col::Size | Col::Seeds | Col::Peers | Col::Down | Col::Up | Col::Eta | Col::Ratio
         )
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Col::Num => "#",
-            Col::Name => L("Name", "Название"),
-            Col::Size => L("Size", "Размер"),
-            Col::Progress => L("Progress", "Прогресс"),
-            Col::Status => L("Status", "Статус"),
-            Col::Seeds => L("Seeds", "Сиды"),
-            Col::Peers => L("Peers", "Пиры"),
-            Col::Down => L("Down", "Приём"),
-            Col::Up => L("Up", "Отдача"),
-            Col::Eta => L("ETA", "Осталось"),
-            Col::Ratio => L("Ratio", "Рейт."),
-        }
     }
 
     /// Big numbers first on the first click.
@@ -128,23 +89,6 @@ impl Col {
     fn steady(self) -> bool {
         matches!(self, Col::Num | Col::Name | Col::Size | Col::Status)
     }
-}
-
-/// The columns that fit in a table `width` wide.
-pub fn columns(width: f32) -> Vec<Col> {
-    let mut cols: Vec<Col> = Col::ALL.to_vec();
-    let fixed = |cols: &[Col]| {
-        cols.iter().map(|c| c.width()).sum::<f32>()
-            + GAP * (cols.len().saturating_sub(1)) as f32
-            + 2. * PAD
-    };
-    for c in Col::DROP {
-        if width - fixed(&cols) >= NAME_MIN {
-            break;
-        }
-        cols.retain(|x| *x != c);
-    }
-    cols
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -280,6 +224,40 @@ fn pair((n, swarm): (Option<u32>, Option<u32>)) -> String {
     match swarm {
         Some(s) => format!("{n} ({s})"),
         None => n,
+    }
+}
+
+/// What a cell shows as text (`status`: the state's word), and the room its icon or bar takes
+/// beside it: what a double click on a column's edge fits the column to.
+fn cell_text_of(
+    numbers: &HashMap<String, usize>,
+    c: Col,
+    t: &Torrent,
+    status: &str,
+) -> (String, f32) {
+    let running = matches!(t.state, StateName::Downloading | StateName::Seeding);
+    match c {
+        Col::Num => (
+            numbers
+                .get(&t.info_hash)
+                .map(|n| n.to_string())
+                .unwrap_or_default(),
+            0.,
+        ),
+        Col::Name => (t.name.clone(), 24.),
+        Col::Size => (bytes(size_of(t)), 0.),
+        Col::Progress => (pct(share_of(t).0), 36.),
+        Col::Status => (status.to_owned(), 19.),
+        Col::Seeds => (pair(seeds(t)), 0.),
+        Col::Peers => {
+            let (n, s) = leeches(t);
+            (pair((Some(n), s)), 0.)
+        }
+        Col::Down if running => (speed(t.down_bps), 0.),
+        Col::Up if running => (speed(t.up_bps), 0.),
+        Col::Down | Col::Up => ("—".to_owned(), 0.),
+        Col::Eta => (eta(t).map(short_eta).unwrap_or_else(|| "∞".into()), 0.),
+        Col::Ratio => (two(crate::present::copies(t)), 0.),
     }
 }
 
@@ -534,11 +512,140 @@ impl ClassicView {
         cx.notify();
     }
 
+    // ---- the columns' arrangement ------------------------------------------------------------
+
+    /// A double click on a column's edge: as wide as the widest of its cells and its header.
+    fn fit_column(&mut self, c: Col, window: &mut Window, cx: &mut Context<Self>) {
+        if c == Col::Name {
+            return;
+        }
+        let measure = |text: &str, size: f32, window: &mut Window| -> f32 {
+            if text.is_empty() {
+                return 0.;
+            }
+            let mut font = gpui_kit::font(theme::font_text());
+            font.features = theme::tnum();
+            let run = TextRun {
+                len: text.len(),
+                font,
+                color: gpui_kit::black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            window
+                .text_system()
+                .shape_line(text.to_owned().into(), px(size), &[run], None)
+                .width
+                .as_f32()
+        };
+        let head = measure(c.label(), 11.5, window) + 15.;
+        let p = theme::colors(cx);
+        let m = self.model.read(cx);
+        let rows: Vec<Torrent> = m.torrents_of(m.mode).into_iter().cloned().collect();
+        let mut w = head;
+        for t in &rows {
+            let (text, extra) = cell_text_of(&self.numbers, c, t, look_of(t, &p).word);
+            w = w.max(measure(&text, 12.5, window) + extra);
+        }
+        let w = (w + 4.).ceil();
+        let l = self.layout(cx);
+        let cols = l.fit(self.table_w);
+        let room = cols
+            .iter()
+            .find(|x| x.0 == Col::Name)
+            .map_or(0., |x| x.1 - NAME_MIN);
+        let w = w.min(l.width_of(c) + room.max(0.));
+        self.edit_layout(cx, |l| l.set_width(c, w));
+    }
+
+    /// While a header is dragged, the one under the pointer takes it before or after itself.
+    fn column_drag_over(&mut self, c: Col, ev: &DragMoveEvent<ColumnMove>, cx: &mut Context<Self>) {
+        let b = ev.bounds;
+        let at = ev.event.position;
+        if !b.contains(&at) {
+            return;
+        }
+        let after = at.x > b.center().x;
+        if self.col_drop != Some((c, after)) {
+            self.col_drop = Some((c, after));
+            cx.notify();
+        }
+    }
+
+    fn resize_column(&mut self, ev: &DragMoveEvent<ColumnResize>, cx: &mut Context<Self>) {
+        let Some(r) = self.resizing else { return };
+        let dx = ev.event.position.x.as_f32() - r.x0;
+        let w = layout::resized(r.col, r.w0, r.sign, dx, r.room);
+        if (self.layout(cx).width_of(r.col) - w).abs() > 0.25 {
+            self.edit_layout(cx, |l| l.set_width(r.col, w));
+        }
+    }
+
+    /// The header's menu: the columns to show, fitting and resetting them.
+    fn header_menu(
+        &mut self,
+        on: Option<Col>,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l = self.layout(cx);
+        let mut items = vec![Pop::Title(L("Columns", "Колонки"))];
+        for c in l.columns.iter().copied() {
+            let shown = c == Col::Name || !l.hidden.contains(&c);
+            items.push(Pop::check(
+                c.name(),
+                shown,
+                c == Col::Name,
+                move |this, _, cx| {
+                    this.edit_layout(cx, |l| l.toggle_column(c));
+                },
+            ));
+        }
+        items.push(Pop::Sep);
+        if let Some(c) = on.filter(|c| *c != Col::Name) {
+            items.push(Pop::item(
+                format!("{} «{}»", L("Fit", "Подогнать"), c.label()),
+                Some("move-horizontal"),
+                move |this, window, cx| this.fit_column(c, window, cx),
+            ));
+            items.push(Pop::item(
+                format!("{} «{}»", L("Hide", "Скрыть"), c.label()),
+                Some("eye-off"),
+                move |this, _, cx| this.edit_layout(cx, |l| l.toggle_column(c)),
+            ));
+        }
+        items.push(Pop::item(
+            L("Reset the columns", "Сбросить колонки"),
+            Some("rotate-ccw"),
+            |this, _, cx| this.edit_layout(cx, ClassicLayout::reset_columns),
+        ));
+        items.push(Pop::item(
+            L("Layout settings…", "Настроить раскладку…"),
+            Some("layout-dashboard"),
+            |this, _, cx| {
+                this.model.update(cx, |m, cx| {
+                    m.open_settings(true, Some(SettingsSection::Layout), cx)
+                });
+            },
+        ));
+        self.popup(at, items, window, cx);
+    }
+
     // ---- drawing -----------------------------------------------------------------------------
 
-    fn render_head(&self, cols: &[Col], p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn render_head(
+        &self,
+        cols: &[(Col, f32)],
+        targets: &[(Col, f32)],
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let sort = self.sort;
         let mut head = div()
+            .id("cl-head")
+            .relative()
             .flex_shrink_0()
             .h(px(HEAD_H))
             .flex()
@@ -548,8 +655,30 @@ impl ClassicView {
             .border_b_1()
             .border_color(p.line)
             .text_size(px(11.5))
-            .text_color(p.text_3);
-        for &c in cols {
+            .text_color(p.text_3)
+            // A header dragged out of the row lands nowhere.
+            .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<ColumnMove>, _, cx| {
+                if !ev.bounds.contains(&ev.event.position) && this.col_drop.take().is_some() {
+                    cx.notify();
+                }
+            }))
+            .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<ColumnResize>, _, cx| {
+                this.resize_column(ev, cx)
+            }))
+            .on_drop(cx.listener(|this, m: &ColumnMove, _, cx| {
+                if let Some((target, after)) = this.col_drop.take() {
+                    let c = m.0;
+                    this.edit_layout(cx, |l| l.move_column(c, Some(target), after));
+                }
+                cx.notify();
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    this.header_menu(None, ev.position, window, cx)
+                }),
+            );
+        for &(c, w) in cols {
             let on = sort.col == c;
             let hover = p.text_2;
             let arrow = if sort.desc {
@@ -571,24 +700,94 @@ impl ClassicView {
                 .when(!on, |d| d.hover(move |s| s.text_color(hover)))
                 .map(|d| match c {
                     Col::Name => d.flex_1().min_w_0(),
-                    _ => d.w(px(c.width())).flex_shrink_0(),
+                    _ => d.w(px(w)).flex_shrink_0(),
                 })
                 .child(c.label())
                 .when(on, |d| d.child(theme::svg_icon_inherit(arrow, 11.)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.sort = this.sort.click(c);
                     cx.notify();
-                }));
+                }))
+                .on_drag(ColumnMove(c), move |_, at, _, cx| {
+                    drag::Ghost::new(c.label(), Some("grip-vertical"), at, cx)
+                })
+                .on_drag_move(cx.listener(move |this, ev: &DragMoveEvent<ColumnMove>, _, cx| {
+                    this.column_drag_over(c, ev, cx)
+                }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.header_menu(Some(c), ev.position, window, cx)
+                    }),
+                );
             head = head.child(cell);
         }
-        head
+
+        // The edges that resize, where the columns will be once they settle.
+        let name_w = targets
+            .iter()
+            .find(|x| x.0 == Col::Name)
+            .map_or(0., |x| x.1);
+        for (i, d) in ClassicLayout::dividers(targets).into_iter().enumerate() {
+            let start_w = self.layout_width(d.col, cx);
+            let grip = drag::grip(
+                SharedString::from(format!("cl-th-edge-{i}")),
+                true,
+                p.blue.opacity(0.6),
+            )
+            .left(px(d.x - 3.5))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &MouseDownEvent, _, _| {
+                    this.resizing = Some(Resize {
+                        col: d.col,
+                        sign: d.sign,
+                        x0: ev.position.x.as_f32(),
+                        w0: start_w,
+                        room: name_w - NAME_MIN,
+                    });
+                }),
+            )
+            .on_drag(ColumnResize, |_, _, _, cx| {
+                cx.new(|_| gpui_kit::EmptyView)
+            })
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                if ev.click_count() == 2 {
+                    this.fit_column(d.col, window, cx);
+                }
+            }))
+            .tooltip(ui::tip(L(
+                "Drag to resize · double click to fit",
+                "Перетащите, чтобы изменить ширину · двойной щелчок — по содержимому",
+            )));
+            head = head.child(grip);
+        }
+
+        // Where a dragged header would land.
+        if let Some((target, after)) = self.col_drop {
+            let mut x = PAD;
+            for &(c, w) in targets {
+                if c == target {
+                    let at = if after { x + w + GAP / 2. } else { x - GAP / 2. };
+                    head = head.child(drag::marker(true, p.blue).left(px(at - 1.)));
+                    break;
+                }
+                x += w + GAP;
+            }
+        }
+        head.into_any_element()
+    }
+
+    fn layout_width(&self, c: Col, cx: &gpui_kit::App) -> f32 {
+        self.model.read(cx).prefs.layout.classic.width_of(c)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn render_row(
         &self,
         t: &Torrent,
-        cols: &[Col],
+        cols: &[(Col, f32)],
         highlighted: bool,
         cursor: bool,
         p: &Palette,
@@ -646,7 +845,7 @@ impl ClassicView {
                     .w(px(2.))
                     .bg(p.blue.opacity(bar)),
             );
-        for &c in cols {
+        for &(c, w) in cols {
             let cell = div()
                 .relative()
                 .h_full()
@@ -657,7 +856,7 @@ impl ClassicView {
                 .overflow_hidden()
                 .map(|d| match c {
                     Col::Name => d.flex_1().min_w_0(),
-                    _ => d.w(px(c.width())).flex_shrink_0(),
+                    _ => d.w(px(w)).flex_shrink_0(),
                 });
             let body: AnyElement = match c {
                 Col::Num => muted(
@@ -695,7 +894,7 @@ impl ClassicView {
                     } else {
                         lk.color
                     };
-                    ui::progress(shown, pct(share), color, c.width(), p).into_any_element()
+                    ui::progress(shown, pct(share), color, w, p).into_any_element()
                 }
                 Col::Status => div()
                     .flex()
@@ -899,8 +1098,22 @@ impl ClassicView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = theme::colors(cx);
-        let width = window.viewport_size().width.as_f32() - super::SIDE_W - 1.;
-        let cols = columns(width);
+        // The user's columns that fit; their widths ease to a new value (a fit, a reset) but
+        // follow the pointer while a drag holds them.
+        let targets = self.layout(cx).fit(self.table_w);
+        let dragging = cx.has_active_drag();
+        let cols: Vec<(Col, f32)> = targets
+            .iter()
+            .map(|&(c, w)| {
+                let key = SharedString::from(format!("cl-cw-{c:?}"));
+                let w = if c == Col::Name {
+                    w
+                } else {
+                    anim::ease_unless(window, cx, key, w, anim::SLIDE, dragging)
+                };
+                (c, w)
+            })
+            .collect();
 
         // Keep the selected row in sight when the selection changes.
         if f.selected != self.scrolled_to {
@@ -1011,7 +1224,7 @@ impl ClassicView {
                     this.set_picked(Vec::new(), cx);
                 }
             }))
-            .child(self.render_head(&cols, &p, cx))
+            .child(self.render_head(&cols, &targets, &p, cx))
             .child(body)
             .into_any_element()
     }
@@ -1023,16 +1236,24 @@ mod tests {
     use crate::views::list::sort::tests::torrent;
 
     #[test]
-    fn narrow_tables_let_the_minor_columns_go() {
-        assert_eq!(columns(1200. - 215.).len(), 11);
-        // A 1200 px window's client area is a little narrower than 1200.
-        assert_eq!(columns(1184. - 215.).len(), 11);
-        let at_min = columns(960. - 215.);
-        assert!(at_min.contains(&Col::Name) && at_min.contains(&Col::Progress));
-        for gone in [Col::Ratio, Col::Peers, Col::Seeds, Col::Eta] {
-            assert!(!at_min.contains(&gone), "{gone:?} should go at 960 px");
+    fn every_column_measures_as_text() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(Lang::En);
+        let mut t = torrent("Arch Linux", Kind::Intake, StateName::Downloading);
+        t.down_bps = 2048;
+        t.eta_secs = Some(90);
+        let numbers = HashMap::from([(t.info_hash.clone(), 7)]);
+        for c in Col::ALL {
+            let (text, extra) = cell_text_of(&numbers, c, &t, "Downloading");
+            assert!(extra >= 0.);
+            assert!(!text.is_empty(), "{c:?}");
         }
-        assert!(at_min.contains(&Col::Down) && at_min.contains(&Col::Up));
+        assert_eq!(cell_text_of(&numbers, Col::Num, &t, "").0, "7");
+        assert_eq!(cell_text_of(&numbers, Col::Eta, &t, "").0, "1 m");
+        assert_eq!(
+            cell_text_of(&numbers, Col::Status, &t, "Downloading"),
+            ("Downloading".to_owned(), 19.)
+        );
     }
 
     #[test]

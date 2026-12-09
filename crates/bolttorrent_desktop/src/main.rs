@@ -86,6 +86,9 @@ fn run_options(args: cli::Args, prefs_path: Option<std::path::PathBuf>) -> app::
     if let Some(l) = args.look {
         prefs.look = Some(l);
     }
+    if let Some(l) = args.layout.as_deref() {
+        prefs.layout = layout::from_arg(l);
+    }
     i18n::set_lang(prefs.lang);
 
     app::RunOptions {

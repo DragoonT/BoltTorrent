@@ -30,6 +30,7 @@
 pub mod classic;
 pub mod details;
 pub mod dialogs;
+pub mod drag;
 pub mod heatmap;
 pub mod hero;
 pub mod list;

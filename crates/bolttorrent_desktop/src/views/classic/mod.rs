@@ -3,9 +3,12 @@
 //! with its menus (40 px), the toolbar (48), the sidebar of filters (214 wide) beside the table
 //! of torrents with the details pane under it, the status bar (28).
 //!
-//! The pane is the details view docked under the table (`DetailsView::render_docked`); this view
-//! draws its tab strip, keeps its height and lets it be dragged. Dialogs, toasts, the palette,
-//! Settings and the other windows stay the shared overlays of the root view.
+//! The pane is the details view docked under the table or beside it
+//! (`DetailsView::render_docked`); this view draws its tab strip, keeps its size and lets it be
+//! dragged. The arrangement is the user's (`layout::ClassicLayout`): the sidebar's width and
+//! sections, the columns, where the pane docks, the toolbar's labels, the menu bar, the status
+//! bar's parts. Dialogs, toasts, the palette, Settings and the other windows stay the shared
+//! overlays of the root view.
 
 mod anim;
 pub mod picker;
@@ -25,20 +28,23 @@ use std::{
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
-    App, AppContext as _, Context, DragMoveEvent, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Pixels, Point, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, anchored,
-    deferred, div, px,
+    App, AppContext as _, Context, DragMoveEvent, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _,
+    IntoElement, KeyBinding, KeyDownEvent, ModifiersChangedEvent, MouseButton, ParentElement as _,
+    Pixels, Point, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Task, Window, actions, anchored, deferred, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::{Kind, SessionStats, Source, StateName, Torrent},
     i18n::{L, Lang},
+    layout::{self, ClassicLayout, Column, PaneDock, Section},
     model::{AppModel, Gate, ToastTone},
     prefs::Look,
     theme,
     views::{
         details::DetailsView,
+        drag,
         list::{actions as row_actions, sort::paused_now},
         stats::StatsView,
     },
@@ -82,12 +88,11 @@ const LIST: &str = "TorrentList";
 
 pub const TITLE_H: f32 = 40.;
 pub const TOOL_H: f32 = 48.;
-pub const SIDE_W: f32 = 214.;
 pub const STATUS_H: f32 = 28.;
 /// The pane's tab strip; a folded pane keeps only it.
 pub const STRIP_H: f32 = 38.;
-const PANE_H: f32 = 270.;
-const PANE_MIN: f32 = 140.;
+/// The table keeps at least this much beside a pane docked on the right.
+const TABLE_MIN: f32 = 420.;
 
 /// Hints in the menus for the keys the table already has.
 pub fn bind_keys(cx: &mut App) {
@@ -182,9 +187,61 @@ struct RowMenu {
     _sub: Subscription,
 }
 
-/// The pane's divider being dragged.
+/// What a menu of the layout runs on the view.
+pub(super) type Run =
+    std::rc::Rc<dyn Fn(&mut ClassicView, &mut Window, &mut Context<ClassicView>)>;
+
+/// A line of a menu of the layout (`ClassicView::popup`).
+pub(super) enum Pop {
+    Sep,
+    Title(&'static str),
+    Item {
+        label: String,
+        icon: Option<&'static str>,
+        checked: bool,
+        disabled: bool,
+        run: Run,
+    },
+}
+
+impl Pop {
+    pub(super) fn item(
+        label: impl Into<String>,
+        icon: Option<&'static str>,
+        run: impl Fn(&mut ClassicView, &mut Window, &mut Context<ClassicView>) + 'static,
+    ) -> Pop {
+        Pop::Item {
+            label: label.into(),
+            icon,
+            checked: false,
+            disabled: false,
+            run: std::rc::Rc::new(run),
+        }
+    }
+
+    pub(super) fn check(
+        label: impl Into<String>,
+        checked: bool,
+        disabled: bool,
+        run: impl Fn(&mut ClassicView, &mut Window, &mut Context<ClassicView>) + 'static,
+    ) -> Pop {
+        Pop::Item {
+            label: label.into(),
+            icon: None,
+            checked,
+            disabled,
+            run: std::rc::Rc::new(run),
+        }
+    }
+}
+
+/// The pane's edge being dragged: its top under the table, its left beside it.
 #[derive(Clone, Copy)]
 struct PaneDrag;
+
+/// The sidebar's right edge being dragged.
+#[derive(Clone, Copy)]
+struct SideDrag;
 
 /// What one frame of the layout reads from the model.
 pub(crate) struct Frame {
@@ -234,8 +291,18 @@ pub struct ClassicView {
     session: Option<SessionStats>,
     /// The drive of the download folder and its free bytes.
     free: Option<(String, u64)>,
-    pane_h: f32,
     focus_taken: bool,
+    /// Where a dragged column or section would land: before (false) or after this one.
+    col_drop: Option<(Column, bool)>,
+    section_drop: Option<(Section, bool)>,
+    /// A column's edge being dragged.
+    resizing: Option<table::Resize>,
+    /// The table's width this frame.
+    table_w: f32,
+    /// The menu bar is shown by Alt while the layout hides it.
+    menu_peek: bool,
+    /// Alt is down and nothing was pressed with it yet.
+    alt_alone: bool,
     _polls: Vec<Task<()>>,
 }
 
@@ -285,9 +352,63 @@ impl ClassicView {
             row_menu: None,
             session: None,
             free: None,
-            pane_h: PANE_H,
             focus_taken: false,
+            col_drop: None,
+            section_drop: None,
+            resizing: None,
+            table_w: 0.,
+            menu_peek: false,
+            alt_alone: false,
             _polls: polls,
+        }
+    }
+
+    // ---- the arrangement ---------------------------------------------------------------------
+
+    pub(super) fn layout(&self, cx: &App) -> ClassicLayout {
+        self.model.read(cx).prefs.layout.classic.clone()
+    }
+
+    /// Changes the arrangement (saved shortly after).
+    pub(super) fn edit_layout(
+        &self,
+        cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut ClassicLayout),
+    ) {
+        self.model
+            .update(cx, |m, cx| m.edit_layout(|l| edit(&mut l.classic), cx));
+    }
+
+    /// The menu bar shows: by the layout, or for a while by Alt.
+    pub(super) fn menus_shown(&self, cx: &App) -> bool {
+        self.menu_peek || self.model.read(cx).prefs.layout.classic.menu_bar
+    }
+
+    /// Alt alone shows a hidden menu bar, or hides it again, as in Windows' own programs.
+    fn modifiers(&mut self, ev: &ModifiersChangedEvent, cx: &mut Context<Self>) {
+        let m = ev.modifiers;
+        if m.alt && !m.control && !m.shift && !m.platform {
+            self.alt_alone = true;
+        } else if !m.alt && std::mem::take(&mut self.alt_alone) {
+            if !self.layout(cx).menu_bar {
+                self.menu_peek = !self.menu_peek;
+                cx.notify();
+            }
+        } else {
+            self.alt_alone = false;
+        }
+    }
+
+    /// The width of the side bar as drawn (0 when it is hidden), with its border.
+    fn side_room(l: &ClassicLayout) -> f32 {
+        if l.side { l.side_w + 1. } else { 0. }
+    }
+
+    fn drag_side(&mut self, ev: &DragMoveEvent<SideDrag>, cx: &mut Context<Self>) {
+        let w = (ev.event.position.x - ev.bounds.left()).as_f32();
+        let w = w.clamp(layout::SIDE_MIN, layout::SIDE_MAX);
+        if (self.layout(cx).side_w - w).abs() > 0.5 {
+            self.edit_layout(cx, |l| l.side_w = w);
         }
     }
 
@@ -450,24 +571,193 @@ impl ClassicView {
         }
     }
 
+    /// A menu of the layout (the table's header, a sidebar section) at `at`, in the place of
+    /// the row menu.
+    pub(super) fn popup(
+        &mut self,
+        at: Point<Pixels>,
+        items: Vec<Pop>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let view = cx.weak_entity();
+        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            for it in items {
+                menu = match it {
+                    Pop::Sep => menu.separator(),
+                    Pop::Title(t) => menu.label(t),
+                    Pop::Item {
+                        label,
+                        icon,
+                        checked,
+                        disabled,
+                        run,
+                    } => {
+                        let view = view.clone();
+                        let mut item = gpui_kit::component::menu::PopupMenuItem::new(label)
+                            .checked(checked)
+                            .disabled(disabled)
+                            .on_click(move |_, window, cx| {
+                                let _ = view.update(cx, |this, cx| run(this, window, cx));
+                            });
+                        if let Some(i) = icon {
+                            item = item.icon(
+                                gpui_kit::component::Icon::empty().path(format!("icons/{i}.svg")),
+                            );
+                        }
+                        menu.item(item)
+                    }
+                };
+            }
+            menu.min_w(px(220.))
+        });
+        let sub = cx.subscribe_in(
+            &menu,
+            window,
+            |this, _, _: &gpui_kit::DismissEvent, window, cx| this.close_row_menu(window, cx),
+        );
+        let fh = menu.read(cx).focus_handle(cx);
+        window.focus(&fh, cx);
+        self.row_menu = Some(RowMenu {
+            menu,
+            at,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
     // ---- the pane ----------------------------------------------------------------------------
 
     /// The highest the pane may be in a main column of `main_h`: the table keeps a header and
     /// three rows.
     fn pane_max(main_h: f32) -> f32 {
-        (main_h - table::HEAD_H - 3. * table::ROW_H).max(PANE_MIN)
+        ClassicLayout::pane_max(main_h, table::HEAD_H, table::ROW_H)
     }
 
-    fn drag_pane(&mut self, ev: &DragMoveEvent<PaneDrag>, window: &Window, cx: &mut Context<Self>) {
-        let vh = window.viewport_size().height.as_f32();
-        let bottom = vh - STATUS_H;
-        let main_h = vh - TITLE_H - TOOL_H - STATUS_H;
-        let want = bottom - ev.event.position.y.as_f32();
-        self.pane_h = want.clamp(PANE_MIN, Self::pane_max(main_h));
+    /// The pane's edge follows the pointer; `ev.bounds` is the main area (table and pane).
+    fn drag_pane(&mut self, ev: &DragMoveEvent<PaneDrag>, cx: &mut Context<Self>) {
+        let l = self.layout(cx);
+        let b = ev.bounds;
+        let at = ev.event.position;
+        match l.pane {
+            PaneDock::Bottom => {
+                let want = (b.bottom() - at.y).as_f32();
+                let h = want.clamp(layout::PANE_MIN, Self::pane_max(b.size.height.as_f32()));
+                if (l.pane_h - h).abs() > 0.5 {
+                    self.edit_layout(cx, |l| l.pane_h = h);
+                }
+            }
+            PaneDock::Right => {
+                let want = (b.right() - at.x).as_f32();
+                let max = ClassicLayout::pane_w_max(b.size.width.as_f32(), TABLE_MIN);
+                let w = want.clamp(layout::PANE_W_MIN, max);
+                if (l.pane_w - w).abs() > 0.5 {
+                    self.edit_layout(cx, |l| l.pane_w = w);
+                }
+            }
+            PaneDock::Hidden => {}
+        }
         if self.model.read(cx).pane_folded {
             self.model.update(cx, |m, cx| m.fold_pane(false, cx));
         }
-        cx.notify();
+    }
+
+    /// Ctrl+J: folds or unfolds the pane; a hidden pane comes back under the table.
+    fn toggle_pane(&mut self, cx: &mut Context<Self>) {
+        if self.layout(cx).pane == PaneDock::Hidden {
+            self.edit_layout(cx, |l| l.pane = PaneDock::Bottom);
+            self.model.update(cx, |m, cx| m.fold_pane(false, cx));
+            return;
+        }
+        self.model.update(cx, |m, cx| {
+            let folded = !m.pane_folded;
+            m.fold_pane(folded, cx)
+        });
+    }
+
+    /// The pane under the table or beside it.
+    pub(super) fn dock_pane(&mut self, dock: PaneDock, cx: &mut Context<Self>) {
+        self.edit_layout(cx, |l| l.pane = dock);
+        if dock != PaneDock::Hidden {
+            self.model.update(cx, |m, cx| m.fold_pane(false, cx));
+        }
+    }
+
+    /// The details pane with its strip and the grip of its edge.
+    fn render_pane(
+        &mut self,
+        f: &Frame,
+        l: &ClassicLayout,
+        main_h: f32,
+        main_w: f32,
+        dragging: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let p = theme::colors(cx);
+        let folded = self.model.read(cx).pane_folded;
+        let right = l.pane == PaneDock::Right;
+        let strip = self.render_strip(f, right, window, cx);
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(self.details.clone());
+        if right {
+            let max = ClassicLayout::pane_w_max(main_w, TABLE_MIN);
+            let w = if folded { 0. } else { l.pane_w.min(max) };
+            let w = anim::ease_unless(window, cx, "cl-pane-w", w, anim::SLIDE, dragging);
+            let grip = drag::grip("cl-pane-grip-v", true, p.blue.opacity(0.6))
+                .left(px(-4.))
+                .on_drag(PaneDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
+                .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
+                    if ev.click_count() == 2 {
+                        this.edit_layout(cx, |l| l.pane_w = layout::PANE_W);
+                    }
+                }));
+            return div()
+                .relative()
+                .flex_shrink_0()
+                .w(px(w))
+                .h_full()
+                .flex()
+                .flex_col()
+                .when(w > 0.5, |d| d.border_l_1())
+                .border_color(p.line_2)
+                .bg(p.window_bg())
+                .overflow_hidden()
+                .child(strip)
+                .child(body)
+                .when(!folded, |d| d.child(grip))
+                .into_any_element();
+        }
+        let h = if folded {
+            STRIP_H
+        } else {
+            l.pane_h.min(Self::pane_max(main_h))
+        };
+        let h = anim::ease_unless(window, cx, "cl-pane-h", h, anim::SLIDE, dragging);
+        let grip = drag::grip("cl-pane-grip", false, p.blue.opacity(0.6))
+            .top(px(-4.))
+            .on_drag(PaneDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
+            .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
+                if ev.click_count() == 2 {
+                    this.edit_layout(cx, |l| l.pane_h = layout::PANE_H);
+                }
+            }));
+        div()
+            .relative()
+            .flex_shrink_0()
+            .h(px(h))
+            .flex()
+            .flex_col()
+            .border_t_1()
+            .border_color(p.line_2)
+            .bg(p.window_bg())
+            .child(strip)
+            .child(body)
+            .child(grip)
+            .into_any_element()
     }
 }
 
@@ -485,15 +775,24 @@ impl Render for ClassicView {
             window.focus(&self.table_focus, cx);
         }
 
-        let vh = window.viewport_size().height.as_f32();
-        let main_h = vh - TITLE_H - TOOL_H - STATUS_H;
+        // Drops that ended outside their targets leave nothing behind.
+        let dragging = cx.has_active_drag();
+        if !dragging {
+            self.col_drop = None;
+            self.section_drop = None;
+            self.resizing = None;
+        }
+        let l = self.layout(cx);
+        let vp = window.viewport_size();
+        let main_h = vp.height.as_f32() - TITLE_H - TOOL_H - STATUS_H;
+        let main_w = vp.width.as_f32() - Self::side_room(&l);
         let folded = self.model.read(cx).pane_folded;
-        let pane_h = if folded {
-            STRIP_H
-        } else {
-            self.pane_h.min(Self::pane_max(main_h))
+        self.table_w = match l.pane {
+            PaneDock::Right if !folded => {
+                main_w - 1. - l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN))
+            }
+            _ => main_w,
         };
-        let pane_h = anim::ease(window, cx, "cl-pane-h", pane_h, anim::SLIDE);
 
         let main = if f.stats_open {
             div()
@@ -506,44 +805,44 @@ impl Render for ClassicView {
                 .into_any_element()
         } else {
             let table = self.render_table(&f, window, cx);
-            let strip = self.render_strip(&f, window, cx);
-            let handle = div()
-                .id("cl-pane-grip")
-                .absolute()
-                .top(px(-3.))
-                .left_0()
-                .right_0()
-                .h(px(6.))
-                .cursor_row_resize()
-                .on_drag(PaneDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView));
-            let pane = div()
-                .relative()
-                .flex_shrink_0()
-                .h(px(pane_h))
-                .flex()
-                .flex_col()
-                .border_t_1()
-                .border_color(p.line_2)
-                .bg(p.window_bg())
-                .child(strip)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_hidden()
-                        .child(self.details.clone()),
-                )
-                .child(handle);
+            let pane = (l.pane != PaneDock::Hidden)
+                .then(|| self.render_pane(&f, &l, main_h, main_w, dragging, window, cx));
             div()
+                .id("cl-main")
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
                 .flex()
-                .flex_col()
+                .when(l.pane != PaneDock::Right, |d| d.flex_col())
+                .on_drag_move(cx.listener(
+                    |this, ev: &DragMoveEvent<PaneDrag>, _, cx| this.drag_pane(ev, cx),
+                ))
                 .child(table)
-                .child(pane)
+                .children(pane)
                 .into_any_element()
         };
+
+        // The sidebar, eased in and out; its right edge resizes it.
+        let side_w = if l.side { l.side_w } else { 0. };
+        let side_w = anim::ease_unless(window, cx, "cl-side-w", side_w, anim::SLIDE, dragging);
+        let side = (side_w > 0.5).then(|| {
+            div()
+                .flex_shrink_0()
+                .w(px(side_w))
+                .h_full()
+                .overflow_hidden()
+                .child(self.render_side(&f, l.side_w, window, cx))
+        });
+        let side_grip = l.side.then(|| {
+            drag::grip("cl-side-grip", true, p.blue.opacity(0.6))
+                .left(px(side_w - 4.))
+                .on_drag(SideDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
+                .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
+                    if ev.click_count() == 2 {
+                        this.edit_layout(cx, |l| l.side_w = layout::SIDE_W);
+                    }
+                }))
+        });
 
         let row_menu = self.row_menu.as_ref().map(|rm| {
             deferred(
@@ -577,12 +876,7 @@ impl Render for ClassicView {
             .on_action(
                 cx.listener(|this, _: &QueueDownSelected, _, cx| this.queue_selected(false, cx)),
             )
-            .on_action(cx.listener(|this, _: &TogglePane, _, cx| {
-                this.model.update(cx, |m, cx| {
-                    let folded = !m.pane_folded;
-                    m.fold_pane(folded, cx)
-                });
-            }))
+            .on_action(cx.listener(|this, _: &TogglePane, _, cx| this.toggle_pane(cx)))
             .on_action(cx.listener(|this, _: &LookTablo, _, cx| {
                 this.model.update(cx, |m, cx| m.set_look(Look::Tablo, cx));
             }))
@@ -596,20 +890,36 @@ impl Render for ClassicView {
                     m.open_settings(true, Some(crate::model::SettingsSection::Keys), cx)
                 });
             }))
-            .on_drag_move(
-                cx.listener(|this, ev: &DragMoveEvent<PaneDrag>, window, cx| {
-                    this.drag_pane(ev, window, cx)
-                }),
-            )
+            .on_modifiers_changed(cx.listener(|this, ev: &ModifiersChangedEvent, _, cx| {
+                this.modifiers(ev, cx)
+            }))
+            .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, _| {
+                this.alt_alone = false;
+            }))
             .child(self.render_title(window, cx))
             .child(self.render_toolbar(&f, window, cx))
             .child(
                 div()
+                    .id("cl-body")
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .child(self.render_side(&f, window, cx))
-                    .child(main),
+                    .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<SideDrag>, _, cx| {
+                        this.drag_side(ev, cx)
+                    }))
+                    // A click in the window puts away a menu bar that Alt showed.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            if std::mem::take(&mut this.menu_peek) {
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .children(side)
+                    .child(main)
+                    .children(side_grip),
             )
             .child(self.render_status(&f, window, cx))
             .children(row_menu)
