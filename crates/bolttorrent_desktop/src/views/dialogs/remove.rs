@@ -10,17 +10,18 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::Kind,
+    api::{Kind, Torrent},
     format::bytes,
     i18n::{L, Lang, count, lang},
     model::{AppModel, ToastTone},
     theme::{self, glyph},
-    views::dialogs::{Btn, DialogFocus, Frame, Size, btn, check, dialog, rich},
+    views::dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, check, dialog, rich},
 };
 
 pub struct RemoveView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    shown: Shown<Vec<Torrent>>,
     with_files: bool,
     /// The hashes the dialog was opened for: a new set unticks the box.
     for_hashes: Option<Vec<String>>,
@@ -32,6 +33,7 @@ impl RemoveView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            shown: Shown::default(),
             with_files: false,
             for_hashes: None,
         }
@@ -115,13 +117,15 @@ impl Render for RemoveView {
             .unwrap_or_default();
         let open = hashes.is_some() && !list.is_empty();
         self.focus.sync(open, window, cx);
-        if hashes != self.for_hashes {
+        if open && hashes != self.for_hashes {
             self.for_hashes = hashes;
             self.with_files = false;
         }
-        if !open {
+        // On its way out it shows the torrents it was asked about, the box as it was ticked.
+        let Some((list, at)) = self.shown.tick(open.then_some(list), window, cx) else {
+            self.for_hashes = None;
             return div().into_any_element();
-        }
+        };
 
         let air = list.iter().all(|t| t.kind == Kind::Air);
         let one = (list.len() == 1).then(|| &list[0]);
@@ -282,6 +286,7 @@ impl Render for RemoveView {
                 sub: None,
                 body: body.into_any_element(),
                 footer: Some(footer),
+                at,
             },
             &self.focus.handle,
             &p,

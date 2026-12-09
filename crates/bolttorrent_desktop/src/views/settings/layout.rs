@@ -28,7 +28,7 @@ fn mini(
     enabled: bool,
     p: &Palette,
 ) -> Stateful<Div> {
-    let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let (hover_bg, hover_fg, press_bg) = (p.raise_2, p.text, p.raise_3);
     div()
         .id(id.into())
         .flex_shrink_0()
@@ -45,7 +45,7 @@ fn mini(
         .when(enabled, |d| {
             d.cursor_pointer()
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                .active(|s| s.opacity(0.8))
+                .active(move |s| s.bg(press_bg).text_color(hover_fg))
         })
         .child(theme::svg_icon_inherit(icon, 14.))
         .tooltip(tip(hint))
@@ -578,10 +578,10 @@ impl SettingsView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if changed { p.text } else { p.text_3 })
                             .when(changed, |d| {
-                                let hover = p.raise_2;
+                                let (hover, press) = (p.raise_2, p.raise_3);
                                 d.cursor_pointer()
                                     .hover(move |s| s.bg(hover))
-                                    .active(|s| s.opacity(0.85))
+                                    .active(move |s| s.bg(press))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.edit_arrangement(cx, |l| *l = l.reset());
                                         this.model.update(cx, |m, cx| m.fold_pane(false, cx));

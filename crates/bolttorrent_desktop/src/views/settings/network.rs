@@ -62,6 +62,7 @@ impl SettingsView {
         kind: Kind,
         now: Encryption,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let id = if kind == Kind::Air {
@@ -94,6 +95,7 @@ impl SettingsView {
             chosen,
             30.,
             p,
+            window,
             cx,
             |this: &mut Self| &mut this.menus,
             pick,
@@ -192,7 +194,7 @@ impl SettingsView {
             cx,
             p,
         );
-        let air_enc = self.enc_select(Kind::Air, s.air_encryption, p, cx);
+        let air_enc = self.enc_select(Kind::Air, s.air_encryption, p, window, cx);
 
         let port_line = match s.air_port {
             Some(n) => tr(
@@ -403,6 +405,7 @@ impl SettingsView {
             chosen,
             30.,
             p,
+            window,
             cx,
             |this: &mut Self| &mut this.menus,
             pick,
@@ -472,7 +475,7 @@ impl SettingsView {
                 },
             ),
         ];
-        let intake_enc = self.enc_select(Kind::Intake, s.intake_encryption, p, cx);
+        let intake_enc = self.enc_select(Kind::Intake, s.intake_encryption, p, window, cx);
 
         let status_dot_color = match &snap.link {
             Link::Up { .. } => p.green,

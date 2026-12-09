@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AppContext as _, ClipboardItem, Context, Entity, Focusable as _, FontWeight, Hsla,
+    AnyElement, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
     prelude::FluentBuilder as _, px,
@@ -20,10 +20,10 @@ use crate::{
     api::{EngineEvent, Kind, LogLevel, LogLine},
     format::{clock, day},
     i18n::{L, Lang, lang},
-    model::{AppModel, ToastTone},
+    model::{AppModel, SettingsSection, ToastTone},
     present::{EventTone, event_text, event_tone},
     theme::{self, Palette, glyph},
-    views::dialogs::{Btn, DialogFocus, Frame, Size, btn, dialog, glyph_el},
+    views::dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, dialog, glyph_el, tip},
 };
 
 /// The events that match the search (name or text), newest first as the engine keeps them.
@@ -100,6 +100,7 @@ pub fn filter<'a>(lines: &'a [LogLine], min: usize, q: &str) -> Vec<&'a LogLine>
 pub struct LogsView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    presence: Shown<()>,
     /// Index in `LEVELS` of the least important level shown: ERROR, WARN, INFO or DEBUG (all).
     min: usize,
     query: Option<Entity<InputState>>,
@@ -122,6 +123,7 @@ impl LogsView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            presence: Shown::default(),
             min: 2,
             query: None,
             q: String::new(),
@@ -192,10 +194,22 @@ impl LogsView {
         });
     }
 
-    /// The event journal's rows, newest first.
+    /// Shows every level and clears the search: the action of an empty filter.
+    fn show_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // «All»: the last of the four level buttons.
+        self.min = 3;
+        self.q.clear();
+        if let Some(q) = &self.query {
+            q.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        cx.notify();
+    }
+
+    /// The event journal's rows, newest first; `empty` stands in for none.
     fn render_events(
         &self,
         shown: &[EngineEvent],
+        empty: Option<AnyElement>,
         window: &Window,
         p: &Palette,
     ) -> gpui_kit::AnyElement {
@@ -212,16 +226,7 @@ impl LogsView {
             .text_size(theme::fs(12.5))
             .line_height(theme::fs(18.));
         if shown.is_empty() {
-            rows = rows.child(
-                div()
-                    .px(px(12.))
-                    .pt(px(8.))
-                    .text_color(p.text_3)
-                    .child(L(
-                        "Adapter drops, finished downloads, tracker errors and copies sent show up here.",
-                        "Здесь появятся пропажи адаптера, готовые загрузки, ошибки трекеров и отданные копии.",
-                    )),
-            );
+            rows = rows.children(empty);
         }
         let hover = p.raise;
         for (i, e) in shown.iter().enumerate() {
@@ -276,13 +281,16 @@ impl LogsView {
                             .flex()
                             .gap(px(6.))
                             .when_some(e.name.clone(), |d, n| {
+                                // A long name is cut: the whole of it on hover.
                                 d.child(
                                     div()
+                                        .id(("ev-name", i))
                                         .flex_shrink_0()
                                         .max_w(px(280.))
                                         .truncate()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(p.text)
+                                        .when(n.chars().count() > 40, |d| d.tooltip(tip(n.clone())))
                                         .child(n),
                                 )
                             })
@@ -302,6 +310,42 @@ impl LogsView {
         }
         rows.into_any_element()
     }
+}
+
+/// What an empty list says, in its middle: what belongs there, one line on it, and what to do.
+fn empty_note(
+    title: &'static str,
+    line: &'static str,
+    action: Option<AnyElement>,
+    p: &Palette,
+) -> gpui_kit::Div {
+    div()
+        .h_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .px(px(24.))
+        .font_family(theme::font_text())
+        .text_center()
+        .child(
+            div()
+                .text_size(theme::fs(14.))
+                .line_height(theme::fs(20.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .child(title),
+        )
+        .child(
+            div()
+                .max_w(px(460.))
+                .text_size(theme::fs(12.5))
+                .line_height(theme::fs(18.))
+                .text_color(p.text_2)
+                .child(line),
+        )
+        .children(action.map(|a| div().mt(px(6.)).child(a)))
 }
 
 /// One button of `.seg.seg-sm`.
@@ -334,8 +378,10 @@ fn seg(
                     this.bg(gpui_kit::white())
                 }
             } else {
+                let press = p.raise_3.opacity(0.6);
                 this.text_color(p.text_2)
                     .hover(move |s| s.text_color(hover))
+                    .active(move |s| s.text_color(hover).bg(press))
             }
         })
         .child(label)
@@ -356,10 +402,11 @@ impl Render for LogsView {
         let open = self.model.read(cx).logs_open;
         let opened = self.focus.sync(open, window, cx);
         let query = self.ensure_query(window, cx);
-        if !open {
+        // A paused stream stays paused until the dialog has gone.
+        let Some(at) = self.presence.tick_open(open, window, cx) else {
             self.frozen = None;
             return div().into_any_element();
-        }
+        };
         if opened {
             self.at_bottom = true;
             self.shown = 0;
@@ -407,19 +454,57 @@ impl Render for LogsView {
             .text_size(theme::fs(12.))
             .line_height(theme::fs(18.));
         if shown.is_empty() {
-            rows = rows.child(
-                div()
-                    .px(px(12.))
-                    .pt(px(8.))
-                    .font_family(theme::font_text())
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
-                    .text_color(p.text_3)
-                    .child(L(
-                        "No messages match this filter.",
-                        "Сообщений с таким фильтром нет.",
-                    )),
-            );
+            let note = if total == 0 {
+                empty_note(
+                    L("Nothing logged yet", "Пока ничего нет"),
+                    L(
+                        "Engine messages show up here as they come. How much is written is set in Settings → Log.",
+                        "Сообщения движка появляются здесь по ходу работы. Сколько писать, задаётся в настройках, раздел «Журнал».",
+                    ),
+                    Some(
+                        btn(
+                            "logs-settings",
+                            Btn::Ghost,
+                            Size::Sm,
+                            None,
+                            L("Log settings", "Настройки журнала"),
+                            false,
+                            &p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.model.update(cx, |m, cx| {
+                                m.open_logs(false, cx);
+                                m.open_settings(true, Some(SettingsSection::Logs), cx);
+                            });
+                        }))
+                        .into_any_element(),
+                    ),
+                    &p,
+                )
+            } else {
+                empty_note(
+                    L("No messages match", "Ничего не подходит"),
+                    L(
+                        "Try a wider level or another word.",
+                        "Попробуйте уровень пошире или другое слово.",
+                    ),
+                    Some(
+                        btn(
+                            "logs-all",
+                            Btn::Ghost,
+                            Size::Sm,
+                            None,
+                            L("Show everything", "Показать всё"),
+                            false,
+                            &p,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| this.show_all(window, cx)))
+                        .into_any_element(),
+                    ),
+                    &p,
+                )
+            };
+            rows = rows.child(note);
         }
         let hover = p.raise;
         for (i, l) in shown.iter().enumerate() {
@@ -453,10 +538,15 @@ impl Render for LogsView {
                     )
                     .child(
                         div()
+                            .id(("lg-target", i))
                             .w(px(210.))
                             .flex_shrink_0()
                             .truncate()
                             .text_color(p.text_3)
+                            // 210 px holds about 28 characters of the mono face.
+                            .when(l.target.chars().count() > 28, |d| {
+                                d.tooltip(tip(l.target.clone()))
+                            })
                             .child(l.target.clone()),
                     )
                     .child(
@@ -624,7 +714,42 @@ impl Render for LogsView {
         ];
 
         let list = if events {
-            self.render_events(&events_shown, window, &p)
+            let empty = events_shown.is_empty().then(|| {
+                if events_total == 0 {
+                    empty_note(
+                        L("No events yet", "Событий пока нет"),
+                        L(
+                            "Adapter drops, finished downloads, tracker errors and copies sent show up here.",
+                            "Здесь появятся пропажи адаптера, готовые загрузки, ошибки трекеров и отданные копии.",
+                        ),
+                        None,
+                        &p,
+                    )
+                } else {
+                    empty_note(
+                        L("No events match", "Ничего не подходит"),
+                        L("Try another word.", "Попробуйте другое слово."),
+                        Some(
+                            btn(
+                                "events-all",
+                                Btn::Ghost,
+                                Size::Sm,
+                                None,
+                                L("Clear the search", "Очистить поиск"),
+                                false,
+                                &p,
+                            )
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.show_all(window, cx)),
+                            )
+                            .into_any_element(),
+                        ),
+                        &p,
+                    )
+                }
+                .into_any_element()
+            });
+            self.render_events(&events_shown, empty, window, &p)
         } else {
             rows.into_any_element()
         };
@@ -655,6 +780,7 @@ impl Render for LogsView {
                 ),
                 body: body.into_any_element(),
                 footer: Some(footer),
+                at,
             },
             &self.focus.handle,
             &p,

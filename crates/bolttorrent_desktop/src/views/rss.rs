@@ -26,8 +26,8 @@ use crate::{
     model::{AppModel, Gate, ToastTone},
     theme::{self, Palette, glyph},
     views::dialogs::{
-        Btn, DialogFocus, Frame, Menus, Size, btn, check, dialog, field_err, glyph_el, input_frame,
-        select, spinner, tinted, tip, wait,
+        Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, field_err, glyph_el,
+        input_frame, press_shade, select, spinner, tinted, tip, wait,
     },
 };
 
@@ -131,7 +131,10 @@ pub(crate) fn tint_btn(
             if disabled {
                 b.opacity(0.45)
             } else {
-                b.cursor_pointer().hover(move |s| s.bg(hover))
+                let press = press_shade(bg, hover, p);
+                b.cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(press))
             }
         })
         .when_some(g, |b, g| b.child(glyph_el(g, 13.)))
@@ -147,7 +150,7 @@ pub(crate) fn ibtn(
     disabled: bool,
     p: &Palette,
 ) -> Stateful<Div> {
-    let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let (hover_bg, hover_fg, press_bg) = (p.raise_2, p.text, p.raise_3);
     let label: SharedString = label.into();
     div()
         .id(id)
@@ -166,6 +169,7 @@ pub(crate) fn ibtn(
             } else {
                 this.cursor_pointer()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                    .active(move |s| s.bg(press_bg).text_color(hover_fg))
             }
         })
 }
@@ -191,7 +195,8 @@ pub(crate) fn empty_state(
         .border_dashed()
         .border_color(p.line_2)
         .rounded(theme::r(12.))
-        .child(crate::motion::enter_fade_slide_y(
+        // Still: it shows up with its dialog or a tab, which are motion enough.
+        .child(
             div()
                 .size(px(60.))
                 .rounded(theme::r(16.))
@@ -212,10 +217,7 @@ pub(crate) fn empty_state(
                         .text_color(p.k)
                         .child(glyph_el(g, 20.)),
                 ),
-            "empty-rss-anim",
-            8.,
-            crate::motion::MEDIUM,
-        ))
+        )
         .child(
             div()
                 .font_family(theme::font_text())
@@ -502,6 +504,7 @@ struct Inputs {
 pub struct RssView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    presence: Shown<()>,
     inputs: Option<Inputs>,
     shown: bool,
     /// Bumped when the window closes: late answers to an earlier opening are dropped.
@@ -545,6 +548,7 @@ impl RssView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            presence: Shown::default(),
             inputs: None,
             shown: false,
             era: 0,
@@ -1039,17 +1043,18 @@ impl Render for RssView {
         let open = self.model.read(cx).rss_open;
         let opened = self.focus.sync(open, window, cx);
         self.ensure_inputs(window, cx);
-        if !open {
-            if self.shown {
-                self.shown = false;
-                self.era += 1;
-                self.confirm = None;
-                self.menus.close();
-            }
-            return div().into_any_element();
+        if !open && self.shown {
+            self.shown = false;
+            self.era += 1;
+            self.confirm = None;
+            self.menus.close();
         }
+        // The feeds and rules stay as they were while the dialog leaves.
+        let Some(at) = self.presence.tick_open(open, window, cx) else {
+            return div().into_any_element();
+        };
         let rev = self.model.read(cx).rss_rev;
-        if opened || !self.shown {
+        if open && (opened || !self.shown) {
             self.shown = true;
             self.failed = false;
             self.rev = rev;
@@ -1058,7 +1063,7 @@ impl Render for RssView {
             if !self.dirty() {
                 self.load_rules(cx);
             }
-        } else if rev != self.rev {
+        } else if open && rev != self.rev {
             self.rev = rev;
             self.load(cx);
         }
@@ -1083,7 +1088,7 @@ impl Render for RssView {
                 }
                 self.editing = r.map(|r| r.id);
             }
-            if let Some(f) = self.focus_next.take() {
+            if let Some(f) = self.focus_next.take().filter(|_| open) {
                 let h = match f {
                     Field::AddUrl => i.add_url.clone(),
                     Field::Name => i.name.clone(),
@@ -1110,7 +1115,7 @@ impl Render for RssView {
             .gap(px(20.))
             .child(side)
             .child(main);
-        let footer = self.render_footer(&p, cx);
+        let footer = self.render_footer(&p, window, cx);
 
         dialog(
             Frame {
@@ -1126,6 +1131,7 @@ impl Render for RssView {
                 ),
                 body: body.into_any_element(),
                 footer: Some(footer),
+                at,
             },
             &self.focus.handle,
             &p,
@@ -1470,7 +1476,7 @@ impl RssView {
     }
 
     /// `.rss-main`: the tabs, then the items or the rules.
-    fn render_main(&self, window: &Window, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn render_main(&self, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> Div {
         let shown = self.shown_items();
         let names: HashMap<String, String> = self
             .feeds
@@ -1798,7 +1804,7 @@ impl RssView {
             .map_or(30, |a| a.rss_refresh_mins)
     }
 
-    fn render_rules(&self, window: &Window, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_rules(&self, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let Some(rules) = &self.rules else {
             return wait(
                 "rss-rwait",
@@ -1875,7 +1881,8 @@ impl RssView {
                         if on {
                             d.bg(p.raise_3)
                         } else {
-                            d.hover(move |s| s.bg(hover))
+                            let press = p.raise_3;
+                            d.hover(move |s| s.bg(hover)).active(move |s| s.bg(press))
                         }
                     })
                     .child(feed_name(&name, !r.enabled, p))
@@ -1952,7 +1959,7 @@ impl RssView {
     fn render_editor(
         &self,
         rule: RssRule,
-        window: &Window,
+        window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2178,6 +2185,7 @@ impl RssView {
             chosen,
             32.,
             p,
+            window,
             cx,
             |this: &mut Self| &mut this.menus,
             Rc::new(move |this: &mut Self, n, _, cx| {
@@ -2402,7 +2410,12 @@ impl RssView {
     }
 
     /// `.dlg-f`: how often feeds are checked, the unsaved note, Save rules, Close.
-    fn render_footer(&self, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_footer(
+        &self,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let mins = self.mins(cx);
         let every = intervals(mins);
         let labels: Vec<String> = every.iter().map(|m| duration(u64::from(*m) * 60)).collect();
@@ -2414,6 +2427,7 @@ impl RssView {
             chosen,
             30.,
             p,
+            window,
             cx,
             |this: &mut Self| &mut this.menus,
             Rc::new(move |this: &mut Self, n, _, cx| this.set_interval(picks[n], cx)),
@@ -2500,7 +2514,8 @@ fn feed_shell(id: impl Into<gpui_kit::ElementId>, on: bool, p: &Palette) -> Stat
             if on {
                 d.bg(p.raise_3)
             } else {
-                d.hover(move |s| s.bg(hover))
+                let press = p.raise_3;
+                d.hover(move |s| s.bg(hover)).active(move |s| s.bg(press))
             }
         })
 }

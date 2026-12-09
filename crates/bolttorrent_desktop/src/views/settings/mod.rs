@@ -36,7 +36,10 @@ use crate::{
     model::{AppModel, SettingsSection, ToastTone},
     theme::{self, Palette, glyph, size as sz},
     views::{
-        dialogs::{DialogFocus, Menus, tip},
+        dialogs::{
+            At, DialogFocus, Menus, Shown, card_at, close_button, icon_button, inert_cover,
+            press_shade, smoke_still, tip,
+        },
         smoke,
     },
 };
@@ -197,6 +200,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
 pub struct SettingsView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    presence: Shown<()>,
     search: Option<Entity<InputState>>,
     search_query: String,
     _search_sub: Option<Subscription>,
@@ -230,6 +234,7 @@ impl SettingsView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            presence: Shown::default(),
             search: None,
             search_query: String::new(),
             _search_sub: None,
@@ -815,6 +820,7 @@ impl SettingsView {
             for s in matching {
                 let on = s == section;
                 let (hover_bg, hover_fg) = (p.raise_2, p.text);
+                let press_bg = press_shade(gpui_kit::transparent_black(), hover_bg, p);
                 list = list.child(
                     div()
                         .id(SharedString::from(format!("set-nav-{}", s.key())))
@@ -828,17 +834,16 @@ impl SettingsView {
                         .text_size(theme::fs(13.))
                         .line_height(theme::fs(18.))
                         .cursor_pointer()
+                        // The open section is told by its panel, text and icon colour; the
+                        // weight stays, so the label does not reflow when it is picked.
                         .map(|this| {
                             if on {
-                                this.bg(p.menu)
-                                    .border_color(p.line_2)
-                                    .text_color(p.text)
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                this.bg(p.menu).border_color(p.line_2).text_color(p.text)
                             } else {
                                 this.border_color(gpui_kit::transparent_black())
                                     .text_color(p.text_2)
                                     .hover(move |st| st.bg(hover_bg).text_color(hover_fg))
-                                    .active(|st| st.opacity(0.84))
+                                    .active(move |st| st.bg(press_bg).text_color(hover_fg))
                             }
                         })
                         .child(
@@ -886,24 +891,25 @@ impl SettingsView {
             )
             .when(!q.is_empty(), |this| {
                 this.child(
-                    div()
-                        .id("set-search-clear")
-                        .size(px(20.))
-                        .rounded(theme::r(5.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(p.text_3)
-                        .cursor_pointer()
-                        .hover(|s| s.bg(p.raise_3).text_color(p.text))
-                        .child(theme::icon_inherit(glyph::CANCEL, 10.))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.search_query.clear();
-                            if let Some(s) = &this.search {
-                                s.update(cx, |st, cx| st.set_value("", window, cx));
-                            }
-                            cx.notify();
-                        })),
+                    // 20 px to the eye, the box's whole height to the pointer.
+                    icon_button(
+                        "set-search-clear",
+                        theme::icon_inherit(glyph::CANCEL, 10.),
+                        20.,
+                        28.,
+                        5.,
+                        p.text_3,
+                        p.text,
+                        p,
+                    )
+                    .tooltip(tip(L("Clear", "Очистить")))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.search_query.clear();
+                        if let Some(s) = &this.search {
+                            s.update(cx, |st, cx| st.set_value("", window, cx));
+                        }
+                        cx.notify();
+                    })),
                 )
             });
 
@@ -939,11 +945,13 @@ impl SettingsView {
     }
 
     /// Two-pane Settings Studio card (`920×640` clamped to viewport) with sticky header banner.
+    #[allow(clippy::too_many_arguments)]
     fn frame(
         &mut self,
         section: SettingsSection,
         nav: Div,
         body: Div,
+        at: At,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -951,7 +959,7 @@ impl SettingsView {
         let caps = 3. * sz::CAPTION_BUTTON;
         let max_w = (window.viewport_size().width - px(48.)).max(px(640.));
         let max_h = (window.viewport_size().height - px(48.)).max(px(360.));
-        let hover = p.raise_2;
+        let leaving = at.leaving;
         let focus: FocusHandle = self.focus.handle.clone();
         let right_header = div()
             .flex_shrink_0()
@@ -1008,23 +1016,12 @@ impl SettingsView {
                     ),
             )
             .child(
-                div()
-                    .id("settings-close")
-                    .flex_shrink_0()
-                    .size(px(30.))
-                    .rounded(theme::r(7.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .active(|s| s.opacity(0.82))
-                    .child(theme::icon(glyph::CLOSE, 13., p.text_2))
-                    .tooltip(tip(L("Close (Esc)", "Закрыть (Esc)")))
-                    .on_click(cx.listener(|this, _, window, cx| {
+                close_button("settings-close".into(), p).on_click(cx.listener(
+                    |this, _, window, cx| {
                         this.menus.close();
                         this.close(window, cx)
-                    })),
+                    },
+                )),
             );
         let right_pane = div()
             .flex_1()
@@ -1046,12 +1043,17 @@ impl SettingsView {
                     .child(div().flex().flex_col().pb(px(12.)).child(body)),
             );
 
-        let card = div()
-            .id("settings-dlg")
-            .track_focus(&focus)
-            .on_action(
+        // On its way out the card keeps its look but takes no keys (no focus, no actions) and,
+        // under its cover, no clicks.
+        let card = div().id("settings-dlg");
+        let card = if leaving {
+            card
+        } else {
+            card.track_focus(&focus).on_action(
                 cx.listener(|this, _: &crate::app::CloseTop, window, cx| this.close(window, cx)),
             )
+        };
+        let card = card
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 let k = &e.keystroke;
                 if k.modifiers.modified() || !this.focus.handle.is_focused(window) {
@@ -1096,42 +1098,46 @@ impl SettingsView {
             .line_height(theme::fs(20.))
             .text_color(p.text)
             .child(nav)
-            .child(right_pane);
+            .child(right_pane)
+            .when(leaving, |this| this.child(inert_cover("settings")));
+        let smoke = if leaving {
+            smoke_still(p)
+        } else {
+            smoke("settings", p)
+                .child(
+                    div()
+                        .id("settings-out-bar")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right(px(caps))
+                        .h(px(sz::TITLE_BAR))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.menus.close();
+                            this.close(window, cx)
+                        })),
+                )
+                .child(
+                    div()
+                        .id("settings-out")
+                        .absolute()
+                        .top(px(sz::TITLE_BAR))
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.menus.close();
+                            this.close(window, cx)
+                        })),
+                )
+        };
+        // The card and its smoke come and go as one (`dialogs::dialog` does the same).
         div()
             .absolute()
             .top_0()
             .left_0()
             .size_full()
-            .child(crate::motion::enter_smoke(
-                smoke("settings", p)
-                    .child(
-                        div()
-                            .id("settings-out-bar")
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .right(px(caps))
-                            .h(px(sz::TITLE_BAR))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.menus.close();
-                                this.close(window, cx)
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id("settings-out")
-                            .absolute()
-                            .top(px(sz::TITLE_BAR))
-                            .left_0()
-                            .right_0()
-                            .bottom_0()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.menus.close();
-                                this.close(window, cx)
-                            })),
-                    ),
-                "settings-smoke-anim",
-            ))
+            .child(smoke.opacity(at.v))
             .child(
                 div()
                     .absolute()
@@ -1142,12 +1148,7 @@ impl SettingsView {
                     .items_center()
                     .justify_center()
                     .p(px(24.))
-                    .child(crate::motion::enter_fade_slide_y(
-                        card,
-                        "settings-card-anim",
-                        10.,
-                        crate::motion::MEDIUM,
-                    )),
+                    .child(card_at(card, at)),
             )
             .into_any_element()
     }
@@ -1283,31 +1284,36 @@ impl Render for SettingsView {
         };
         let ready = open && app.is_some() && snap.is_some();
         self.focus.sync(ready, window, cx);
-        let now = ready.then_some(section);
-        if now != self.shown {
-            self.shown = now;
-            self.menus.close();
-            if now.is_none() {
+        // On its way out the page stays as it was: the search box and the section are cleared
+        // once it has gone.
+        let Some(at) = self.presence.tick_open(ready, window, cx) else {
+            if self.shown.take().is_some() {
+                self.menus.close();
                 self.search_query.clear();
                 if let Some(s) = &self.search {
                     s.update(cx, |st, cx| st.set_value("", window, cx));
                 }
-            } else if let Some(s) = now {
-                self.scroll.set_offset(point(px(0.), px(0.)));
-                // A section opened again starts from the saved values (React mounts it anew).
-                for f in self.fields.values_mut() {
-                    f.synced = None;
-                    f.error = None;
-                }
-                cx.defer_in(window, move |this, window, cx| this.enter(s, window, cx));
             }
+            return div().into_any_element();
+        };
+        if !ready {
+            self.menus.close();
+        } else if self.shown != Some(section) {
+            self.shown = Some(section);
+            self.menus.close();
+            self.scroll.set_offset(point(px(0.), px(0.)));
+            // A section opened again starts from the saved values (React mounts it anew).
+            for f in self.fields.values_mut() {
+                f.synced = None;
+                f.error = None;
+            }
+            cx.defer_in(window, move |this, window, cx| {
+                this.enter(section, window, cx)
+            });
         }
         let (Some(app), Some(snap)) = (app, snap) else {
             return div().into_any_element();
         };
-        if !open {
-            return div().into_any_element();
-        }
         let s = &snap.settings;
         let body = match section {
             SettingsSection::General => self.general(&app, &p, cx),
@@ -1320,13 +1326,13 @@ impl Render for SettingsView {
             SettingsSection::Folders => self.folders(&app, s, &p, window, cx),
             SettingsSection::Search => self.indexers(&p, window, cx),
             SettingsSection::Access => self.access(&app, &p, window, cx),
-            SettingsSection::Logs => self.logs(&app, &p, cx),
+            SettingsSection::Logs => self.logs(&app, &p, window, cx),
             SettingsSection::Keys => access::keys(&p),
             SettingsSection::Appearance => self.appearance(&app, &p, window, cx),
             SettingsSection::Layout => self.layout(&app, &p, window, cx),
         };
         let nav = self.nav(section, &p, window, cx);
-        self.frame(section, nav, body, &p, window, cx)
+        self.frame(section, nav, body, at, &p, window, cx)
     }
 }
 

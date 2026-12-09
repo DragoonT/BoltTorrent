@@ -11,12 +11,12 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::Kind,
+    api::{Kind, Torrent},
     i18n::{L, Lang, lang},
     model::{AppModel, ToastTone},
     theme::{self, glyph},
     views::dialogs::{
-        Btn, DialogFocus, Frame, Size, btn, dialog, field, field_err, hint, input_frame,
+        Btn, DialogFocus, Frame, Shown, Size, btn, dialog, field, field_err, hint, input_frame,
     },
 };
 
@@ -25,6 +25,7 @@ const PLACEHOLDER: &str = "203.0.113.7:51413\n[2001:db8::1]:6881";
 pub struct AddPeersView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    shown: Shown<Torrent>,
     text: Option<Entity<TextareaState>>,
     _sub: Option<Subscription>,
     error: Option<String>,
@@ -38,6 +39,7 @@ impl AddPeersView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            shown: Shown::default(),
             text: None,
             _sub: None,
             error: None,
@@ -164,12 +166,14 @@ impl Render for AddPeersView {
         let open = t.is_some();
         self.focus.sync(open, window, cx);
         let text = self.ensure_text(window, cx);
-        if hash != self.for_hash {
+        if open && hash != self.for_hash {
             self.for_hash = hash;
             self.error = None;
             text.update(cx, |s, cx| s.set_value("", window, cx));
         }
-        let Some(t) = t else {
+        // On its way out it keeps the torrent and the addresses it had.
+        let Some((t, at)) = self.shown.tick(t, window, cx) else {
+            self.for_hash = None;
             return div().into_any_element();
         };
         let focused = text.focus_handle(cx).contains_focused(window, cx);
@@ -239,6 +243,7 @@ impl Render for AddPeersView {
                 sub: Some(t.name.clone().into()),
                 body: body.into_any_element(),
                 footer: Some(footer),
+                at,
             },
             &self.focus.handle,
             &p,

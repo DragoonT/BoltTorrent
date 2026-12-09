@@ -24,8 +24,8 @@ use crate::{
     theme::{self, Palette, glyph},
     views::{
         dialogs::{
-            self, Btn, DialogFocus, Frame, Menus, Size, btn, check, dialog, field_err, folder_box,
-            glyph_el, hint, input_frame, note, rich, select, tinted, wait,
+            self, Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, field_err,
+            folder_box, glyph_el, hint, input_frame, note, rich, select, tinted, wait,
         },
         tree::{Node, TreeFile, build as build_tree},
     },
@@ -105,6 +105,7 @@ struct Inputs {
 pub struct GateView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    shown: Shown<()>,
     inputs: Option<Inputs>,
     /// The gate this state was set up for: a new one starts over.
     seen: Option<Gate>,
@@ -144,6 +145,7 @@ impl GateView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            shown: Shown::default(),
             inputs: None,
             seen: None,
             kind: Kind::Intake,
@@ -726,7 +728,7 @@ impl GateView {
     fn choice(&self, kind: Kind, p: &Palette, cx: &mut Context<Self>) -> gpui_kit::Stateful<Div> {
         let on = self.kind == kind;
         let (c, _) = p.accent(kind);
-        let hover = p.raise_2;
+        let (hover, press) = (p.raise_2, p.raise_3);
         let (g, title, text) = match kind {
             Kind::Intake => (
                 glyph::DOWNLOAD,
@@ -777,6 +779,7 @@ impl GateView {
                     this.border_color(p.line_2)
                         .text_color(p.text_2)
                         .hover(move |s| s.bg(hover))
+                        .active(move |s| s.bg(press))
                 }
             })
             .child(
@@ -814,7 +817,6 @@ impl GateView {
                     .line_height(theme::fs(16.))
                     .child(text),
             )
-            .active(|s| s.opacity(0.88))
             .on_click(cx.listener(move |this, _, _, cx| this.set_kind(kind, cx)))
     }
 
@@ -1126,8 +1128,12 @@ impl Render for GateView {
             }
         }
         if gate.is_none() {
-            return div().into_any_element();
+            self.menus.close();
         }
+        // The view keeps what it shows: on its way out it looks as it was.
+        let Some(at) = self.shown.tick_open(gate.is_some(), window, cx) else {
+            return div().into_any_element();
+        };
         let p = tinted(&theme::colors(cx), self.kind);
         let air = self.kind == Kind::Air;
 
@@ -1543,7 +1549,7 @@ impl Render for GateView {
                         .children(rows),
                 );
                 if !air {
-                    b = b.child(self.render_opts(&categories, &p, cx));
+                    b = b.child(self.render_opts(&categories, &p, window, cx));
                 }
             }
             b.into_any_element()
@@ -1621,6 +1627,7 @@ impl Render for GateView {
                 sub: Some(sub),
                 body,
                 footer,
+                at,
             },
             &self.focus.handle,
             &p,
@@ -1637,6 +1644,7 @@ impl GateView {
         &self,
         categories: &[crate::api::Category],
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // When the three do not fit in one line (longer Russian labels), the last ones move
@@ -1681,6 +1689,7 @@ impl GateView {
                 chosen,
                 30.,
                 p,
+                window,
                 cx,
                 |this: &mut Self| &mut this.menus,
                 Rc::new(move |this: &mut Self, i, _, cx| {
@@ -1733,6 +1742,7 @@ impl GateView {
             chosen,
             30.,
             p,
+            window,
             cx,
             |this: &mut Self| &mut this.menus,
             Rc::new(|this: &mut Self, i, _, cx| {

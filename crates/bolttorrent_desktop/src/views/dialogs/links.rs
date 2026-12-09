@@ -19,8 +19,8 @@ use crate::{
     model::{AppModel, ToastTone},
     theme::{self, glyph},
     views::dialogs::{
-        Btn, DialogFocus, Frame, Menus, Size, btn, check, dialog, field, field_err, folder_box,
-        gate::link_source, hint, input_frame, note, select, wait,
+        Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, field, field_err,
+        folder_box, gate::link_source, hint, input_frame, note, select, wait,
     },
 };
 
@@ -61,10 +61,11 @@ fn short(link: &str) -> String {
 pub struct LinksView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    shown: Shown<()>,
     text: Option<Entity<TextareaState>>,
     _sub: Option<Subscription>,
     /// Whether the dialog was open last frame: a new opening takes the model's text.
-    shown: bool,
+    was_open: bool,
     folder: String,
     category: String,
     start_now: bool,
@@ -85,9 +86,10 @@ impl LinksView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            shown: Shown::default(),
             text: None,
             _sub: None,
-            shown: false,
+            was_open: false,
             folder: String::new(),
             category: String::new(),
             start_now: true,
@@ -300,7 +302,7 @@ impl Render for LinksView {
             .unwrap_or_default();
         self.focus.sync(open, window, cx);
         let text = self.ensure_text(window, cx);
-        if open && !self.shown {
+        if open && !self.was_open {
             // A new opening: the text it was opened with, the download folder, no leftovers.
             let start = wanted.clone().unwrap_or_default();
             text.update(cx, |s, cx| s.set_value(start, window, cx));
@@ -311,10 +313,14 @@ impl Render for LinksView {
             self.failed.clear();
             self.menus.close();
         }
-        self.shown = open;
+        self.was_open = open;
         if !open {
-            return div().into_any_element();
+            self.menus.close();
         }
+        // The box keeps its links until the dialog has gone; the next opening refills it.
+        let Some(at) = self.shown.tick_open(open, window, cx) else {
+            return div().into_any_element();
+        };
         if let Some(t) = self.refill.take() {
             text.update(cx, |s, cx| s.set_value(t, window, cx));
         }
@@ -442,6 +448,7 @@ impl Render for LinksView {
                 chosen,
                 30.,
                 &p,
+                window,
                 cx,
                 |this: &mut Self| &mut this.menus,
                 Rc::new(move |this: &mut Self, i, _, cx| {
@@ -556,6 +563,7 @@ impl Render for LinksView {
                 ),
                 body: body.into_any_element(),
                 footer: Some(footer),
+                at,
             },
             &self.focus.handle,
             &p,

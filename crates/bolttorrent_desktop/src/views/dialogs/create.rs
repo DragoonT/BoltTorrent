@@ -18,8 +18,8 @@ use crate::{
     model::{AppModel, ToastTone},
     theme::{self, glyph},
     views::dialogs::{
-        Btn, DialogFocus, Frame, Menus, Size, btn, check, dialog, downloads_dir, field, field_err,
-        file_safe, folder_box, hint, input_frame, leaf, note, select, tinted, wait,
+        Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, downloads_dir, field,
+        field_err, file_safe, folder_box, hint, input_frame, leaf, note, select, tinted, wait,
     },
 };
 
@@ -72,6 +72,7 @@ struct Inputs {
 pub struct CreateView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    shown: Shown<()>,
     inputs: Option<Inputs>,
     path: String,
     private: bool,
@@ -92,6 +93,7 @@ impl CreateView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            shown: Shown::default(),
             inputs: None,
             path: String::new(),
             private: true,
@@ -415,8 +417,12 @@ impl Render for CreateView {
             self.reset(window, cx);
         }
         if !open {
-            return div().into_any_element();
+            self.menus.close();
         }
+        // The form stays as it was until the dialog has gone; the next opening resets it.
+        let Some(at) = self.shown.tick_open(open, window, cx) else {
+            return div().into_any_element();
+        };
         // `.gate-air`: Create is always in Air's green.
         let p = tinted(&theme::colors(cx), Kind::Air);
         let Some(i) = &self.inputs else {
@@ -516,6 +522,7 @@ impl Render for CreateView {
                 self.piece,
                 32.,
                 &p,
+                window,
                 cx,
                 |this: &mut Self| &mut this.menus,
                 Rc::new(|this: &mut Self, i, _, cx| {
@@ -716,6 +723,7 @@ impl Render for CreateView {
                 ),
                 body,
                 footer: Some(footer),
+                at,
             },
             &self.focus.handle,
             &p,

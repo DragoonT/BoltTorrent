@@ -14,7 +14,6 @@ use crate::{
     format::{bytes, speed},
     i18n::{L, Lang, count, lang},
     model::{AppModel, Gate, SettingsSection, ViewMode},
-    motion,
     prefs::Look,
     present::{content_glyph, state_word},
     theme::{self, Palette, glyph, size as sz},
@@ -945,6 +944,9 @@ impl gpui_kit::Render for PaletteView {
             .flex_col()
             .gap(px(2.));
 
+        // Where each item sits among the list's children (group titles come between them), for
+        // the arrow keys to scroll the right row into view.
+        let mut child_ix: Vec<usize> = Vec::with_capacity(count);
         if items.is_empty() {
             list = list.child(
                 div()
@@ -958,15 +960,23 @@ impl gpui_kit::Render for PaletteView {
                     .child(
                         div()
                             .text_size(theme::fs(13.))
+                            .text_color(p.text_2)
                             .child(L("Nothing matches that search", "Ничего не найдено")),
-                    ),
+                    )
+                    .child(div().text_size(theme::fs(12.)).child(L(
+                        "Commands, settings and torrents are found by their names.",
+                        "Ищутся команды, разделы настроек и раздачи по названию.",
+                    ))),
             );
         } else {
             let mut last_group: Option<Group> = None;
             let hover_bg = p.raise_2;
+            let press_bg = p.raise_3;
+            let mut children = 0;
             for (idx, item) in items.into_iter().enumerate() {
                 if last_group != Some(item.group) {
                     last_group = Some(item.group);
+                    children += 1;
                     list = list.child(
                         div()
                             .mt(px(if idx == 0 { 2. } else { 8. }))
@@ -979,6 +989,8 @@ impl gpui_kit::Render for PaletteView {
                             .child(item.group.label().to_uppercase()),
                     );
                 }
+                child_ix.push(children);
+                children += 1;
                 let active = idx == selected_idx;
                 let action = item.action;
                 let icon_el = if let Some(svg) = item.svg {
@@ -1024,9 +1036,9 @@ impl gpui_kit::Render for PaletteView {
                             } else {
                                 this.border_color(gpui_kit::transparent_black())
                                     .hover(move |s| s.bg(hover_bg))
+                                    .active(move |s| s.bg(press_bg))
                             }
                         })
-                        .active(|s| s.opacity(0.84))
                         .child(
                             div()
                                 .flex_shrink_0()
@@ -1044,15 +1056,13 @@ impl gpui_kit::Render for PaletteView {
                                 .min_w_0()
                                 .flex()
                                 .flex_col()
+                                // One weight for every row: the highlight is the row's colour,
+                                // so the title never reflows as it moves.
                                 .child(
                                     div()
                                         .truncate()
                                         .text_size(theme::fs(13.))
-                                        .font_weight(if active {
-                                            FontWeight::SEMIBOLD
-                                        } else {
-                                            FontWeight::MEDIUM
-                                        })
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(p.text)
                                         .child(item.title),
                                 )
@@ -1131,12 +1141,14 @@ impl gpui_kit::Render for PaletteView {
             .on_action(
                 cx.listener(|this, _: &crate::app::CloseTop, window, cx| this.close(window, cx)),
             )
+            // The highlight moves at once: keyboard moves never animate.
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 let k = e.keystroke.key.as_str();
+                let row = |i: usize| child_ix.get(i).copied().unwrap_or(i);
                 match k {
                     "down" if !actions_for_keys.is_empty() => {
                         this.selected = (this.selected + 1) % actions_for_keys.len();
-                        this.scroll.scroll_to_item(this.selected);
+                        this.scroll.scroll_to_item(row(this.selected));
                         cx.notify();
                         cx.stop_propagation();
                     }
@@ -1146,7 +1158,7 @@ impl gpui_kit::Render for PaletteView {
                         } else {
                             this.selected - 1
                         };
-                        this.scroll.scroll_to_item(this.selected);
+                        this.scroll.scroll_to_item(row(this.selected));
                         cx.notify();
                         cx.stop_propagation();
                     }
@@ -1165,12 +1177,14 @@ impl gpui_kit::Render for PaletteView {
             .child(footer);
 
         let caps = 3. * sz::CAPTION_BUTTON;
+        // A command menu is opened many times a day: it opens and closes at once, with no
+        // motion to wait for (the `emil-animations` rule for things used a hundred times a day).
         div()
             .absolute()
             .top_0()
             .left_0()
             .size_full()
-            .child(motion::enter_smoke(
+            .child(
                 smoke("palette", &p)
                     .child(
                         div()
@@ -1192,8 +1206,7 @@ impl gpui_kit::Render for PaletteView {
                             .bottom_0()
                             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
                     ),
-                "palette-smoke-anim",
-            ))
+            )
             .child(
                 div()
                     .absolute()
@@ -1205,12 +1218,7 @@ impl gpui_kit::Render for PaletteView {
                     .justify_center()
                     .pt(px(80.))
                     .px(px(24.))
-                    .child(motion::enter_fade_slide_y(
-                        card,
-                        "palette-card-anim",
-                        10.,
-                        motion::MEDIUM,
-                    )),
+                    .child(card),
             )
             .into_any_element()
     }

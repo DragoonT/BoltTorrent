@@ -20,7 +20,7 @@ use crate::{
     theme::{self, Palette, glyph},
     views::{
         dialogs::{
-            Btn, DialogFocus, Frame, Size, btn, dialog, glyph_el, spinner, tinted, tip, wait,
+            Btn, DialogFocus, Frame, Shown, Size, btn, dialog, glyph_el, spinner, tinted, tip, wait,
         },
         rss::{
             cell, empty_state, full_date, fx_title, l2, source_of, th, thead, tint_btn, trow,
@@ -56,6 +56,7 @@ pub fn sorted(results: &[SearchResult], key: SortKey) -> Vec<SearchResult> {
 pub struct SearchView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    presence: Shown<()>,
     query: Option<Entity<InputState>>,
     _subs: Vec<Subscription>,
     shown: bool,
@@ -82,6 +83,7 @@ impl SearchView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            presence: Shown::default(),
             query: None,
             _subs: Vec::new(),
             shown: false,
@@ -231,14 +233,15 @@ impl Render for SearchView {
         let open = self.model.read(cx).search_open;
         let opened = self.focus.sync(open, window, cx);
         let query = self.ensure_query(window, cx);
-        if !open {
-            if self.shown {
-                self.shown = false;
-                self.era += 1;
-            }
-            return div().into_any_element();
+        if !open && self.shown {
+            self.shown = false;
+            self.era += 1;
         }
-        if opened || !self.shown {
+        // The results stay as they were while the dialog leaves.
+        let Some(at) = self.presence.tick_open(open, window, cx) else {
+            return div().into_any_element();
+        };
+        if open && (opened || !self.shown) {
             self.shown = true;
             self.failed = false;
             self.load(cx);
@@ -246,7 +249,7 @@ impl Render for SearchView {
         if let Some(t) = self.pending_text.take() {
             query.update(cx, |s, cx| s.set_value(t, window, cx));
         }
-        if std::mem::take(&mut self.focus_query) {
+        if open && std::mem::take(&mut self.focus_query) {
             let h = query.clone();
             window.defer(cx, move |window, cx| {
                 h.update(cx, |s, cx| s.focus(window, cx))
@@ -416,6 +419,7 @@ impl Render for SearchView {
                     .child(body)
                     .into_any_element(),
                 footer: Some(footer),
+                at,
             },
             &self.focus.handle,
             &p,
@@ -510,8 +514,8 @@ impl SearchView {
             out = out.child(errs);
         }
 
-        let hint = |title: String, text: String| {
-            empty_state(glyph::SEARCH, title, text, None, p).into_any_element()
+        let hint = |title: String, text: String, action: Option<AnyElement>| {
+            empty_state(glyph::SEARCH, title, text, action, p).into_any_element()
         };
         let rest = match &self.res {
             None => {
@@ -534,10 +538,26 @@ impl SearchView {
                             "Введите название и нажмите Enter. BoltTorrent спросит {ru_n}: {names}."
                         ),
                     ),
+                    None,
                 )
             }
             Some(res) if rows.is_empty() => {
                 let asked = &self.asked;
+                // The way on: back to the box, its words ready to change.
+                let q = query.clone();
+                let again = btn(
+                    "sx-again",
+                    Btn::Ghost,
+                    Size::Md,
+                    Some(glyph::SEARCH),
+                    L("Change the query", "Изменить запрос"),
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(move |_, _, window, cx| {
+                    q.update(cx, |s, cx| s.focus(window, cx));
+                }))
+                .into_any_element();
                 hint(
                     l2(
                         format!("Nothing found for \u{201c}{asked}\u{201d}"),
@@ -552,6 +572,7 @@ impl SearchView {
                         )
                     }
                     .to_owned(),
+                    Some(again),
                 )
             }
             Some(_) => self.render_table(rows, p, cx),
