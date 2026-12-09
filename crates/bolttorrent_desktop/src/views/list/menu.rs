@@ -472,7 +472,9 @@ mod tests {
             // A hint with a modifier names a key the window binds.
             if key.contains('+') && !key.starts_with("Alt+↑") && !key.starts_with("Alt+↓") {
                 assert!(
-                    super::super::actions::KEYS.iter().any(|(_, shown)| *shown == key),
+                    super::super::actions::KEYS
+                        .iter()
+                        .any(|(_, shown)| *shown == key),
                     "{key} is not bound"
                 );
             }
@@ -492,7 +494,10 @@ mod tests {
         let items = menu.iter().filter(|e| matches!(e, Entry::Item(_))).count();
         let seps = menu.len() - items;
         // 30 px a line, 9 a separator, 8 of padding: under 960×640 with room to spare.
-        assert!(items * 30 + seps * 9 + 8 <= 600, "{items} lines, {seps} separators");
+        assert!(
+            items * 30 + seps * 9 + 8 <= 600,
+            "{items} lines, {seps} separators"
+        );
         set_lang(Lang::En);
     }
 

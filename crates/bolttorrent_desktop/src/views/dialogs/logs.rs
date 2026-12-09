@@ -35,7 +35,9 @@ pub fn filter_events<'a>(events: &'a [EngineEvent], q: &str) -> Vec<&'a EngineEv
             needle.is_empty()
                 || e.text.to_lowercase().contains(&needle)
                 || event_text(e).to_lowercase().contains(&needle)
-                || e.name.as_deref().is_some_and(|n| n.to_lowercase().contains(&needle))
+                || e.name
+                    .as_deref()
+                    .is_some_and(|n| n.to_lowercase().contains(&needle))
         })
         .collect()
 }

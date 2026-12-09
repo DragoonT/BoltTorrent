@@ -315,7 +315,10 @@ mod tests {
         );
         assert!(p(&["--open", "picker"]).is_err());
         for what in ["links", "edit", "events"] {
-            assert_eq!(p(&["--open", what]).unwrap().start.open.as_deref(), Some(what));
+            assert_eq!(
+                p(&["--open", what]).unwrap().start.open.as_deref(),
+                Some(what)
+            );
         }
         assert_eq!(
             p(&["--section", "network"]).unwrap().start.section,

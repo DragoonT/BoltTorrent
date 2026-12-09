@@ -176,10 +176,12 @@ impl DetailsView {
                 tree = tree.child(self.file_row(f, 0, &tc, window, cx));
             }
         } else if found.is_empty() {
-            tree = tree.child(div().px(px(16.)).pt(px(6.)).child(ui::note(
-                L("No file matches.", "Таких файлов нет."),
-                p,
-            )));
+            tree = tree.child(
+                div()
+                    .px(px(16.))
+                    .pt(px(6.))
+                    .child(ui::note(L("No file matches.", "Таких файлов нет."), p)),
+            );
         } else {
             for f in rows.iter().filter(|f| found.contains(&f.index)) {
                 let flat = TreeFile {
@@ -223,7 +225,12 @@ impl DetailsView {
             .pb(px(8.));
         if let Some(b) = q_box {
             let focused = b.focus_handle(cx).is_focused(window);
-            bar = bar.child(div().w(px(240.)).flex_shrink_0().child(ui::input(b, focused, p)));
+            bar = bar.child(
+                div()
+                    .w(px(240.))
+                    .flex_shrink_0()
+                    .child(ui::input(b, focused, p)),
+            );
         }
         let shown = if q.is_empty() {
             count(
@@ -257,16 +264,14 @@ impl DetailsView {
             };
             bar = bar
                 .child(
-                    button("ft-all", Variant::Ghost, true, None, tick, false, p)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set_ticks(on.clone(), true, cx)
-                        })),
+                    button("ft-all", Variant::Ghost, true, None, tick, false, p).on_click(
+                        cx.listener(move |this, _, _, cx| this.set_ticks(on.clone(), true, cx)),
+                    ),
                 )
                 .child(
-                    button("ft-none", Variant::Ghost, true, None, untick, false, p)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set_ticks(off.clone(), false, cx)
-                        })),
+                    button("ft-none", Variant::Ghost, true, None, untick, false, p).on_click(
+                        cx.listener(move |this, _, _, cx| this.set_ticks(off.clone(), false, cx)),
+                    ),
                 );
         }
         bar.into_any_element()
@@ -729,7 +734,8 @@ mod tests {
         ];
         assert_eq!(matching(&rows, ""), vec![0, 1, 2]);
         assert_eq!(matching(&rows, "mkv"), vec![0, 2]);
-        assert_eq!(matching(&rows, "mkv season 1"), vec![0]);
+        assert_eq!(matching(&rows, "mkv season 2"), vec![2]);
+        assert_eq!(matching(&rows, "SRT"), vec![1]);
         assert!(matching(&rows, "flac").is_empty());
     }
 

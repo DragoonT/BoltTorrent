@@ -481,9 +481,9 @@ impl DetailsView {
                             p,
                         )
                         .when(copied, |this| this.text_color(p.green))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.copy_magnet(h.clone(), cx)
-                        })),
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.copy_magnet(h.clone(), cx)),
+                        ),
                     ),
                 )
                 .into_any_element(),

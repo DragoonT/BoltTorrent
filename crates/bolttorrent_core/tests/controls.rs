@@ -616,10 +616,7 @@ async fn relocate_points_air_at_files_moved_by_hand() {
         std::fs::read(moved.join(name)).unwrap()
     );
 
-    let err = engine
-        .relocate(&air.hash, moved.clone())
-        .await
-        .unwrap_err();
+    let err = engine.relocate(&air.hash, moved.clone()).await.unwrap_err();
     assert!(format!("{err:#}").contains("already seeds"), "{err:#}");
 
     // A download's files are carried over by move_storage instead.

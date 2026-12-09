@@ -28,19 +28,19 @@ use crate::{
     theme::{self, Palette, glyph},
     views::list::{
         actions::{
-            self as row_actions, AddFromClipboard, AddLinks, AddPeersTo, AfterDoneNothing, AfterDoneShutdown,
-            AfterDoneSleep, CopyHash, CopyMagnet, CopyName, EditTorrents, ForceStart,
-            OpenFolder, OpenQueueSettings, OpenSpeedSettings, PauseAll, PlayTorrent, QueueBottom,
-            QueueTop, Reannounce, Recheck, ResumeAll, SaveTorrentFile, SetLocation, ShowEvents,
-            SuperSeed,
+            self as row_actions, AddFromClipboard, AddLinks, AddPeersTo, AfterDoneNothing,
+            AfterDoneShutdown, AfterDoneSleep, CopyHash, CopyMagnet, CopyName, EditTorrents,
+            ForceStart, OpenFolder, OpenQueueSettings, OpenSpeedSettings, PauseAll, PlayTorrent,
+            QueueBottom, QueueTop, Reannounce, Recheck, ResumeAll, SaveTorrentFile, SetLocation,
+            ShowEvents, SuperSeed,
         },
         menu::{can_super_seed, force_label, playable, super_seed_label},
     },
 };
 
 use super::{
-    About, ClassicView, LookClassic, LookTablo, PauseSelected, QueueDownSelected,
-    QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowKeys, StartSelected, TITLE_H, TogglePane,
+    About, ClassicView, LookClassic, LookTablo, PauseSelected, QueueDownSelected, QueueUpSelected,
+    Quit, RemoveSelected, SelectAll, ShowKeys, StartSelected, TITLE_H, TogglePane,
 };
 
 /// The mark (`.t-logo`): "Sb" on a rounded square in the text colour.
@@ -231,11 +231,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 "link",
                 AddFromClipboard,
             ),
-            item(
-                L("Add links…", "Добавить ссылки…"),
-                "list-plus",
-                AddLinks,
-            ),
+            item(L("Add links…", "Добавить ссылки…"), "list-plus", AddLinks),
             item(
                 L("Create torrent…", "Создать торрент…"),
                 "file-plus",
@@ -331,7 +327,10 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 any,
             ),
             item_if(
-                t.map_or(L("Start super seeding", "Включить суперсид"), super_seed_label),
+                t.map_or(
+                    L("Start super seeding", "Включить суперсид"),
+                    super_seed_label,
+                ),
                 "upload",
                 SuperSeed,
                 t.is_some_and(can_super_seed),
@@ -356,7 +355,12 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 t.is_some_and(playable),
             ),
             Line::Sep,
-            item_if(L("Copy name", "Скопировать название"), "copy", CopyName, any),
+            item_if(
+                L("Copy name", "Скопировать название"),
+                "copy",
+                CopyName,
+                any,
+            ),
             item_if(
                 L("Copy magnet link", "Скопировать magnet-ссылку"),
                 "link",
@@ -388,11 +392,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 TogglePane,
             ),
             item(L("Statistics", "Статистика"), "chart-column", ShowStats),
-            item(
-                L("Event journal", "Журнал событий"),
-                "activity",
-                ShowEvents,
-            ),
+            item(L("Event journal", "Журнал событий"), "activity", ShowEvents),
             item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
             Line::Sep,
             item(L("Switch theme", "Сменить тему"), "sun-moon", CycleTheme),
@@ -566,11 +566,9 @@ impl ClassicView {
                     .text_size(px(12.5))
                     .dropdown_menu(move |menu, window, cx| {
                         let n = now(&model, cx);
-                        let menu = menu.action_context(ctx.clone()).min_w(px(if which == Menu::Help {
-                            230.
-                        } else {
-                            260.
-                        }));
+                        let menu = menu
+                            .action_context(ctx.clone())
+                            .min_w(px(if which == Menu::Help { 230. } else { 260. }));
                         build(menu, lines(which, &n), window, cx)
                     }),
             )
@@ -685,7 +683,10 @@ mod tests {
     }
 
     fn all(n: &Now) -> Vec<(String, &'static str, bool, Option<bool>)> {
-        Menu::ALL.iter().flat_map(|m| items(&lines(*m, n))).collect()
+        Menu::ALL
+            .iter()
+            .flat_map(|m| items(&lines(*m, n)))
+            .collect()
     }
 
     #[test]

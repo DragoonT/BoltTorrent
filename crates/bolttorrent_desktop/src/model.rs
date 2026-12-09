@@ -1433,14 +1433,12 @@ impl AppModel {
             Some("create") => self.create_open = true,
             Some("addpeers") => self.add_peers_for = pick.clone(),
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
-            Some("links") => {
-                self.links = Some(
-                    "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=Big+Buck+Bunny\n\
+            Some("links") => self.links = Some(
+                "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=Big+Buck+Bunny\n\
                      magnet:?xt=urn:btih:2c6b6858d61da9543d4231a71db4b1c9264b0685&dn=Sintel\n\
                      https://releases.example.org/arch-2026.12.01.torrent"
-                        .to_owned(),
-                )
-            }
+                    .to_owned(),
+            ),
             Some("edit") => {
                 self.editing = if bulk.is_empty() {
                     pick.clone().map(|h| vec![h])

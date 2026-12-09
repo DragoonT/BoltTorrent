@@ -262,7 +262,12 @@ impl SettingsView {
     }
 
     /// "Seed up to": the ratio new downloads seed to (Tablo's side panel sets the same).
-    fn default_ratio_row(&mut self, limit: Option<f32>, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn default_ratio_row(
+        &mut self,
+        limit: Option<f32>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let choices: [(Option<f32>, &str); 5] = [
             (Some(1.0), L("1.0×", "1,0×")),
             (Some(1.5), L("1.5×", "1,5×")),

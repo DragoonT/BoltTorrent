@@ -1029,9 +1029,18 @@ mod tests {
         std::fs::write(dir.join("Sintel.torrent"), b"x").unwrap();
         let mut taken = HashSet::new();
         // On disk already, then taken by this batch (any case).
-        assert_eq!(free_name(&dir, "Sintel", &mut taken), dir.join("Sintel (2).torrent"));
-        assert_eq!(free_name(&dir, "sintel", &mut taken), dir.join("sintel (3).torrent"));
-        assert_eq!(free_name(&dir, "Arch", &mut taken), dir.join("Arch.torrent"));
+        assert_eq!(
+            free_name(&dir, "Sintel", &mut taken),
+            dir.join("Sintel (2).torrent")
+        );
+        assert_eq!(
+            free_name(&dir, "sintel", &mut taken),
+            dir.join("sintel (3).torrent")
+        );
+        assert_eq!(
+            free_name(&dir, "Arch", &mut taken),
+            dir.join("Arch.torrent")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

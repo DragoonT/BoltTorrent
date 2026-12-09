@@ -19,8 +19,8 @@ use crate::{
     theme::{self, glyph},
     views::{
         dialogs::{
-            Btn, DialogFocus, Frame, Menus, Size, btn, dialog, field, field_err, hint,
-            input_frame, select,
+            Btn, DialogFocus, Frame, Menus, Size, btn, dialog, field, field_err, hint, input_frame,
+            select,
         },
         list::actions::report,
     },
@@ -263,7 +263,9 @@ impl EditView {
                             b.set_torrent_limits(&h, up, down, peers).await
                         }
                         Step::Ratio(r) => b.set_ratio(&h, r).await,
-                        Step::SeedLimits { ratio, mins } => b.set_seed_limits(&h, ratio, mins).await,
+                        Step::SeedLimits { ratio, mins } => {
+                            b.set_seed_limits(&h, ratio, mins).await
+                        }
                     };
                     if let Err(e) = r {
                         errors.push(e);
@@ -286,7 +288,10 @@ impl EditView {
                 m.ask_edit(None, cx);
                 report(
                     m,
-                    L("Couldn't save the changes", "Не удалось сохранить изменения"),
+                    L(
+                        "Couldn't save the changes",
+                        "Не удалось сохранить изменения",
+                    ),
                     total,
                     &errors,
                     Some(ok),
@@ -355,7 +360,13 @@ impl Render for EditView {
         let categories: Vec<String> = m
             .snap
             .as_deref()
-            .map(|s| s.settings.categories.iter().map(|c| c.name.clone()).collect())
+            .map(|s| {
+                s.settings
+                    .categories
+                    .iter()
+                    .map(|c| c.name.clone())
+                    .collect()
+            })
             .unwrap_or_default();
         let open = hashes.is_some() && !targets.is_empty();
         self.focus.sync(open, window, cx);
@@ -367,7 +378,14 @@ impl Render for EditView {
             self.busy = false;
             self.menus.close();
             if let Some(b) = &self.boxes {
-                for s in [&b.add_tags, &b.remove_tags, &b.up, &b.down, &b.peers, &b.seed] {
+                for s in [
+                    &b.add_tags,
+                    &b.remove_tags,
+                    &b.up,
+                    &b.down,
+                    &b.peers,
+                    &b.seed,
+                ] {
                     s.update(cx, |s, cx| s.set_value("", window, cx));
                 }
             }
@@ -573,13 +591,11 @@ impl Render for EditView {
                 }),
                 self.menus.open == Some("ed-ratio"),
             );
-            let seed_ph = now(
-                targets
-                    .iter()
-                    .filter(|t| t.kind == Kind::Intake)
-                    .map(|t| t.seed_time_limit_mins)
-                    .collect(),
-            );
+            let seed_ph = now(targets
+                .iter()
+                .filter(|t| t.kind == Kind::Intake)
+                .map(|t| t.seed_time_limit_mins)
+                .collect());
             let seed_box = self.text_box(&b_seed, seed_ph, bad("seed"), window, cx, &p);
             body = body.child(
                 div()
@@ -590,7 +606,10 @@ impl Render for EditView {
                         ratio_select,
                     ))
                     .child(half(
-                        L("Stop seeding after, minutes", "Остановить раздачу через, минут"),
+                        L(
+                            "Stop seeding after, minutes",
+                            "Остановить раздачу через, минут",
+                        ),
                         seed_box.into_any_element(),
                     )),
             );
@@ -647,7 +666,11 @@ impl Render for EditView {
             let more = if n > 3 { "…" } else { "" };
             format!(
                 "{}: {}{more}",
-                count(n as u64, ["torrent", "torrents"], ["раздача", "раздачи", "раздач"]),
+                count(
+                    n as u64,
+                    ["torrent", "torrents"],
+                    ["раздача", "раздачи", "раздач"]
+                ),
                 names.join(", ")
             )
         };

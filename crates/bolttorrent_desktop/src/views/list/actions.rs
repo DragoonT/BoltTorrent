@@ -344,13 +344,7 @@ pub(crate) fn move_in_queue<V: 'static>(
     cx: &mut Context<V>,
 ) {
     let h = hash.to_owned();
-    call(
-        model,
-        queue_what(),
-        move |b| b.move_in_queue(&h, pos),
-        cx,
-    )
-    .detach();
+    call(model, queue_what(), move |b| b.move_in_queue(&h, pos), cx).detach();
 }
 
 fn queue_what() -> &'static str {
@@ -711,9 +705,23 @@ mod tests {
         assert_eq!(strokes.len(), KEYS.len(), "a key bound twice");
         // Keys the window already uses for something else.
         for taken in [
-            "ctrl-o", "ctrl-n", "ctrl-f", "ctrl-l", "ctrl-r", "ctrl-k", "ctrl-p", "ctrl-h",
-            "ctrl-v", "ctrl-a", "ctrl-j", "ctrl-shift-n", "ctrl-shift-q", "ctrl-shift-t",
-            "ctrl-shift-p", "ctrl-shift-m", "ctrl-shift-l",
+            "ctrl-o",
+            "ctrl-n",
+            "ctrl-f",
+            "ctrl-l",
+            "ctrl-r",
+            "ctrl-k",
+            "ctrl-p",
+            "ctrl-h",
+            "ctrl-v",
+            "ctrl-a",
+            "ctrl-j",
+            "ctrl-shift-n",
+            "ctrl-shift-q",
+            "ctrl-shift-t",
+            "ctrl-shift-p",
+            "ctrl-shift-m",
+            "ctrl-shift-l",
         ] {
             assert!(!strokes.contains(&taken), "{taken} is taken");
         }
@@ -744,7 +752,11 @@ mod tests {
             ["a", "c"],
             "the keyboard takes the picked"
         );
-        assert_eq!(targets(&[], Some("b"), None), ["b"], "else the selected one");
+        assert_eq!(
+            targets(&[], Some("b"), None),
+            ["b"],
+            "else the selected one"
+        );
         assert_eq!(targets(&[], Some("b"), Some("c")), ["c"]);
         assert!(targets(&[], None, None).is_empty());
         assert_eq!(

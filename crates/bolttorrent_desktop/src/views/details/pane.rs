@@ -762,8 +762,7 @@ impl DetailsView {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let h = edit_hash.clone();
-                    this.model
-                        .update(cx, |m, cx| m.ask_edit(Some(vec![h]), cx));
+                    this.model.update(cx, |m, cx| m.ask_edit(Some(vec![h]), cx));
                 })),
             );
         let mut bar = div()

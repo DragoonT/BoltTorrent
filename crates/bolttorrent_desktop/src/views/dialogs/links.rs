@@ -494,11 +494,11 @@ impl Render for LinksView {
                 "These stayed in the box: fix them or try again.",
                 "Эти ссылки остались в поле: исправьте их или повторите.",
             );
-            body = body.child(
-                div()
-                    .mt(px(10.))
-                    .child(note(false, format!("{head}\n{}", lines.join("\n")), &p)),
-            );
+            body = body.child(div().mt(px(10.)).child(note(
+                false,
+                format!("{head}\n{}", lines.join("\n")),
+                &p,
+            )));
         }
 
         let footer = vec![
@@ -594,7 +594,10 @@ mod tests {
 
     #[test]
     fn a_magnet_is_shown_by_its_name() {
-        assert_eq!(short("magnet:?xt=urn:btih:aa&dn=Big+Buck+Bunny"), "Big Buck Bunny");
+        assert_eq!(
+            short("magnet:?xt=urn:btih:aa&dn=Big+Buck+Bunny"),
+            "Big Buck Bunny"
+        );
         assert_eq!(short("https://x.org/a.torrent"), "https://x.org/a.torrent");
         assert!(short(&format!("https://x.org/{}", "a".repeat(80))).ends_with('…'));
     }

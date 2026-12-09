@@ -184,7 +184,10 @@ pub(super) fn keys(p: &Palette) -> Div {
                         "Добавить .torrent, вставить magnet/http",
                     ),
                 ),
-                ("Ctrl+Shift+O", L("Add several links", "Добавить несколько ссылок")),
+                (
+                    "Ctrl+Shift+O",
+                    L("Add several links", "Добавить несколько ссылок"),
+                ),
                 ("Ctrl+Shift+N", L("Create a .torrent", "Создать .torrent")),
                 ("↑ ↓, Enter", L("Select, open Details", "Выбор, подробнее")),
                 (
@@ -209,7 +212,10 @@ pub(super) fn keys(p: &Palette) -> Div {
                 ),
                 (
                     "Ctrl+Shift+R, Ctrl+Shift+U",
-                    L("Check files, announce now", "Проверить файлы, обновить трекеры"),
+                    L(
+                        "Check files, announce now",
+                        "Проверить файлы, обновить трекеры",
+                    ),
                 ),
                 (
                     "Alt+Enter",
