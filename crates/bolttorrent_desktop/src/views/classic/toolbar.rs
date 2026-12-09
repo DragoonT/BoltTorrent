@@ -1,12 +1,14 @@
 //! The toolbar (`.t-tool`, 48 px): add, magnet | start, pause, remove | up and down the queue |
 //! the filter box (Ctrl+F) | the speed limits | Settings. The buttons that act on torrents wake
-//! up with the selection. Below 1100 px the middle buttons keep only their icons.
+//! up with the selection. Below 1100 px the middle buttons keep only their icons. The speed
+//! limits open a menu of common limits, quiet upload and the way to Settings.
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Anchor, AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div, point, prelude::FluentBuilder as _,
+    px,
 };
 
 use crate::{
@@ -20,9 +22,141 @@ use crate::{
 };
 
 use super::{
-    ClassicView, Frame, TOOL_H,
-    ui::{Btn, kbd, tip, tok, tool_button, vsep},
+    ClassicView, Frame, Pop, TOOL_H, pop,
+    ui::{Btn, kbd, probe, tip, tok, tool_button, vsep},
 };
+
+/// The common limits the speed menu offers, in KiB/s.
+const DOWN_STEPS: [u32; 5] = [1024, 2048, 5120, 10240, 20480];
+const UP_STEPS: [u32; 5] = [256, 512, 1024, 2048, 5120];
+const LIMITS_PROBE: &str = "cl-limits";
+
+/// The lines of a limit in the speed menu: none, the steps, and the one set now when it is not
+/// a step. `set` runs with the chosen limit.
+fn limit_lines(
+    now: Option<u32>,
+    steps: &[u32],
+    set: fn(&mut ClassicView, Option<u32>, &mut Context<ClassicView>),
+) -> Vec<Pop> {
+    let mut out = vec![Pop::check(
+        L("No limit", "Без предела"),
+        now.is_none(),
+        false,
+        move |this, _, cx| set(this, None, cx),
+    )];
+    let mut all: Vec<u32> = steps.to_vec();
+    if let Some(n) = now.filter(|n| !steps.contains(n)) {
+        all.push(n);
+        all.sort_unstable();
+    }
+    for k in all {
+        out.push(Pop::check(
+            speed(k as u64 * 1024),
+            now == Some(k),
+            false,
+            move |this, _, cx| set(this, Some(k), cx),
+        ));
+    }
+    out
+}
+
+impl ClassicView {
+    /// Sets the download limit, keeping the upload one (`None`: no limit).
+    fn set_down_limit(&mut self, kib: Option<u32>, cx: &mut Context<Self>) {
+        self.set_limits(None, Some(kib), cx);
+    }
+
+    fn set_up_limit(&mut self, kib: Option<u32>, cx: &mut Context<Self>) {
+        self.set_limits(Some(kib), None, cx);
+    }
+
+    /// The engine's limits with one of them changed (`Some(None)`: no limit).
+    fn set_limits(
+        &mut self,
+        up: Option<Option<u32>>,
+        down: Option<Option<u32>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.model.update(cx, |m, cx| {
+            let Some(s) = m.snap.as_deref().map(|s| &s.settings) else {
+                return;
+            };
+            let up = up.unwrap_or(s.upload_limit_kib);
+            let down = down.unwrap_or(s.download_limit_kib);
+            let call = m.backend().set_limits(up, down);
+            m.act(
+                L(
+                    "Couldn't change the speed limits",
+                    "Не удалось сменить пределы скорости",
+                ),
+                call,
+                cx,
+            )
+            .detach();
+        });
+    }
+
+    /// The speed menu under its button; a second press puts it away.
+    fn press_limits(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu_is(pop::LIMITS) {
+            if self.row_menu.as_ref().is_some_and(|m| m.is_open()) {
+                self.close_row_menu(window, cx);
+            }
+            return;
+        }
+        let Some(b) = self.probes.borrow().get(LIMITS_PROBE).copied() else {
+            return;
+        };
+        let Some(s) = self
+            .model
+            .read(cx)
+            .snap
+            .as_deref()
+            .map(|s| s.settings.clone())
+        else {
+            return;
+        };
+        let quiet = s.speed_mode == SpeedMode::Quiet;
+        let mut items = vec![Pop::Title(L("Download", "Загрузка"))];
+        items.extend(limit_lines(
+            s.download_limit_kib,
+            &DOWN_STEPS,
+            Self::set_down_limit,
+        ));
+        items.push(Pop::Sep);
+        items.push(Pop::Title(L("Upload", "Отдача")));
+        items.extend(limit_lines(
+            s.upload_limit_kib,
+            &UP_STEPS,
+            Self::set_up_limit,
+        ));
+        items.push(Pop::Sep);
+        items.push(Pop::check(
+            L("Quiet upload", "Тихая отдача"),
+            quiet,
+            false,
+            |this, _, cx| this.model.update(cx, |m, cx| m.toggle_quiet(cx)),
+        ));
+        items.push(Pop::item(
+            L("Speed settings…", "Настройки скорости…"),
+            Some("gauge"),
+            |this, _, cx| {
+                this.model.update(cx, |m, cx| {
+                    m.open_settings(true, Some(SettingsSection::Speed), cx)
+                });
+            },
+        ));
+        let at = point(b.right(), b.bottom() + px(4.));
+        self.popup_at(
+            at,
+            Some(Anchor::TopRight),
+            pop::LIMITS,
+            items,
+            window,
+            cx,
+        );
+    }
+}
 
 /// Below this window width the toolbar gets compact.
 const NARROW: f32 = 1100.;
@@ -162,7 +296,7 @@ impl ClassicView {
             &p,
         )
         .tooltip(tip(L(
-            "Add the links from the clipboard; several open \"Add links\" (Ctrl+Shift+O)",
+            "Add the links from the clipboard; several open “Add links” (Ctrl+Shift+O)",
             "Добавить ссылки из буфера обмена; несколько — в «Добавить ссылки» (Ctrl+Shift+O)",
         )))
         .on_click(cx.listener(|this, _, _, cx| {
@@ -278,7 +412,8 @@ impl ClassicView {
             Some(s) => (kib(s.download_limit_kib), kib(s.upload_limit_kib), false),
             None => ("∞".to_owned(), "∞".to_owned(), false),
         };
-        let hover_bg = p.raise_2;
+        let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
+        let open = self.menu_is(pop::LIMITS) && self.row_menu.as_ref().is_some_and(|m| m.is_open());
         let value = |text: String, c| {
             div()
                 .text_color(c)
@@ -287,6 +422,7 @@ impl ClassicView {
         };
         let limits = div()
             .id("cl-limits")
+            .relative()
             .flex_shrink_0()
             .h(px(32.))
             .rounded(theme::r(8.))
@@ -302,8 +438,10 @@ impl ClassicView {
             .px(px(10.))
             .text_color(p.text_2)
             .cursor_pointer()
-            .hover(move |s| s.bg(hover_bg))
-            .active(|s| s.opacity(0.85))
+            .when(open, |d| d.bg(press_bg))
+            .when(!open, |d| d.hover(move |s| s.bg(hover_bg)))
+            .active(move |s| s.bg(press_bg))
+            .child(probe(self.probes.clone(), LIMITS_PROBE))
             .child(
                 div()
                     .flex()
@@ -318,17 +456,22 @@ impl ClassicView {
                     .child("↑")
                     .child(value(up_l, if quiet { p.amber } else { p.text })),
             )
-            .tooltip(tip(match (quiet, lang()) {
-                (true, Lang::En) => "Quiet upload is on. Speed limits are in Settings",
-                (true, Lang::Ru) => "Включена тихая отдача. Пределы скорости — в настройках",
-                (false, Lang::En) => "Speed limits: click to change them in Settings",
-                (false, Lang::Ru) => "Пределы скорости: нажмите, чтобы изменить в настройках",
-            }))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.model.update(cx, |m, cx| {
-                    m.open_settings(true, Some(SettingsSection::Speed), cx)
-                });
-            }));
+            .when(!open, |d| {
+                d.tooltip(tip(match (quiet, lang()) {
+                    (true, Lang::En) => "Quiet upload is on. Click to change the speed limits",
+                    (true, Lang::Ru) => "Включена тихая отдача. Нажмите, чтобы сменить пределы скорости",
+                    (false, Lang::En) => "Speed limits: click to change them",
+                    (false, Lang::Ru) => "Пределы скорости: нажмите, чтобы сменить",
+                }))
+            })
+            // The menu opens on the press, so a second press can put it away.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.press_limits(window, cx);
+                }),
+            );
 
         let settings_btn = tool_button("cl-settings", Btn::Icon, "settings", None, true, &p)
             .tooltip(tip(L("Settings (Ctrl+,)", "Настройки (Ctrl+,)")))

@@ -5,9 +5,8 @@
 //! pane's body is the docked details view.
 
 use gpui_kit::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{i18n::L, layout::PaneDock, model::PaneTab, theme};
@@ -71,10 +70,12 @@ impl ClassicView {
                 PaneTab::Files => files,
                 _ => None,
             });
-            let hover_bg = p.raise_2;
+            let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
             let hover_fg = p.text;
             // Beside the table only the open tab says its name.
             let icon_only = right && !on;
+            // The open tab is told by its frame and colour; every tab keeps one weight, so
+            // switching moves no names.
             strip = strip.child(
                 div()
                     .id(SharedString::from(format!("cl-tab-{tab:?}")))
@@ -88,18 +89,13 @@ impl ClassicView {
                     .whitespace_nowrap()
                     .cursor_pointer()
                     .text_color(if on { p.text } else { p.text_2 })
-                    .when(on, |d| {
-                        d.bg(tk.card2)
-                            .border_1()
-                            .border_color(p.line_2)
-                            .font_weight(FontWeight::MEDIUM)
-                    })
+                    .when(on, |d| d.bg(tk.card2).border_1().border_color(p.line_2))
                     .when(!on, |d| {
                         d.border_1()
                             .border_color(gpui_kit::transparent_black())
                             .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                            .active(move |s| s.bg(press_bg).text_color(hover_fg))
                     })
-                    .active(|s| s.opacity(0.82))
                     .when(!narrow || on || icon_only, |d| {
                         d.child(theme::svg_icon_inherit(icon, 14.))
                     })
@@ -124,7 +120,7 @@ impl ClassicView {
             );
         }
         let small = |id: &'static str, icon: &'static str, hint: &'static str| {
-            let hover = p.raise_2;
+            let (hover, press, ink) = (p.raise_2, p.raise_3, p.text);
             div()
                 .id(id)
                 .flex_shrink_0()
@@ -135,8 +131,8 @@ impl ClassicView {
                 .justify_center()
                 .text_color(p.text_3)
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(|s| s.opacity(0.8))
+                .hover(move |s| s.bg(hover).text_color(ink))
+                .active(move |s| s.bg(press).text_color(ink))
                 .child(theme::svg_icon_inherit(icon, 14.))
                 .tooltip(tip(hint))
         };
@@ -174,12 +170,14 @@ impl ClassicView {
                     .justify_end()
                     .text_size(theme::fs(11.5))
                     .text_color(p.text_3)
-                    .when(!right, |d| {
+                    .when_some(t.filter(|_| !right), |d, t| {
                         d.child(
                             div()
+                                .id("cl-strip-name")
                                 .min_w_0()
                                 .truncate()
-                                .child(t.map(|t| t.name.clone()).unwrap_or_default()),
+                                .child(t.name.clone())
+                                .tooltip(tip(t.name.clone())),
                         )
                     }),
             )

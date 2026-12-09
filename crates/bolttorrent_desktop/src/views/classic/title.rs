@@ -1,19 +1,22 @@
 //! The title bar (`.t-title`, 40 px): the mark, the name, the menu bar and Windows' caption
-//! buttons. The menus are gpui-component dropdowns over the app's own actions, so every item
+//! buttons. The menus are gpui-component popup menus over the app's own actions, so every item
 //! shows its shortcut; they dispatch from the layout's root, where the actions are handled
 //! (the torrent commands by `views::list::actions`, the same ones the row menu and the keys
 //! run). The menus are data first (`lines`), so tests can read them.
+//!
+//! The menu bar behaves as Windows' own: a press opens a menu, and while one is open the
+//! pointer or ← and → open its neighbours at once, without a new entrance (`pop::Shown`).
 //! Empty parts of the bar move the window, as in Tablo's title bar.
 
 use gpui_kit::component::{
-    Icon, Sizable as _,
+    Icon, Selectable as _, Sizable as _,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
-    menu::{DropdownMenu as _, PopupMenu},
+    menu::PopupMenu,
 };
 use gpui_kit::{
-    Action, AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea,
-    div, px,
+    Action, Anchor, AnyElement, Context, Div, Focusable as _, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea, div, point, px,
 };
 
 use crate::{
@@ -529,6 +532,18 @@ impl Menu {
         Menu::Help,
     ];
 
+    /// The name its button is drawn under (`ClassicView::probes`).
+    fn probe(self) -> &'static str {
+        match self {
+            Menu::File => "cl-menu-file",
+            Menu::Edit => "cl-menu-edit",
+            Menu::Torrent => "cl-menu-torrent",
+            Menu::View => "cl-menu-view",
+            Menu::Tools => "cl-menu-tools",
+            Menu::Help => "cl-menu-help",
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Menu::File => L("File", "Файл"),
@@ -542,17 +557,97 @@ impl Menu {
 }
 
 impl ClassicView {
-    fn menu_button(&self, which: Menu, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// The open menu of the bar, if it is open (not on its way out).
+    fn bar_open(&self) -> Option<Menu> {
+        self.bar
+            .as_ref()
+            .filter(|b| b.is_open())
+            .and_then(|b| Menu::ALL.get(b.tag).copied())
+    }
+
+    /// Opens `which` under its button; with another menu of the bar open it takes that one's
+    /// place at once.
+    fn open_bar(&mut self, which: Menu, by_keys: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(b) = self.probes.borrow().get(which.probe()).copied() else {
+            return;
+        };
+        let at = point(b.left(), b.bottom() + px(4.));
+        let n = now(&self.model, cx);
         let ctx = self.focus.clone();
-        let model = self.model.clone();
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            let menu = menu
+                .action_context(ctx)
+                .min_w(px(if which == Menu::Help { 230. } else { 260. }));
+            build(menu, lines(which, &n), window, cx)
+        });
+        let sub = cx.subscribe_in(
+            &menu,
+            window,
+            |this, menu, _: &gpui_kit::DismissEvent, _, cx| {
+                let Some(b) = this.bar.as_mut().filter(|b| b.is_open() && b.menu == *menu)
+                else {
+                    return;
+                };
+                if b.close() {
+                    this.bar = None;
+                }
+                cx.notify();
+            },
+        );
+        let fh = menu.read(cx).focus_handle(cx);
+        window.focus(&fh, cx);
+        let tag = which as usize;
+        match self.bar.as_mut().filter(|b| b.is_open()) {
+            Some(b) => b.swap(menu, at, tag, sub),
+            None => {
+                self.bar = Some(super::pop::Shown::new(
+                    menu,
+                    at,
+                    Anchor::TopLeft,
+                    tag,
+                    by_keys,
+                    sub,
+                ))
+            }
+        }
+        cx.notify();
+    }
+
+    /// A press on a menu's name: opens it, or closes it when it is the open one.
+    fn press_bar(&mut self, which: Menu, window: &mut Window, cx: &mut Context<Self>) {
+        if self.bar_open() == Some(which) {
+            if let Some(b) = self.bar.as_mut()
+                && b.close()
+            {
+                self.bar = None;
+            }
+            window.focus(&self.table_focus, cx);
+            cx.notify();
+            return;
+        }
+        self.open_bar(which, false, window, cx);
+    }
+
+    /// ← and → in an open menu: the neighbour opens in its place.
+    pub(super) fn step_bar(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.bar_open() else { return };
+        let n = Menu::ALL.len();
+        let i = open as usize;
+        let j = if next { (i + 1) % n } else { (i + n - 1) % n };
+        self.open_bar(Menu::ALL[j], true, window, cx);
+    }
+
+    fn menu_button(&self, which: Menu, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let style = ButtonCustomVariant::new(cx)
             .foreground(p.text_2)
             .hover_foreground(p.text)
             .hover(p.raise_2)
             .active(p.raise_3);
         let id = which as usize;
+        let open = self.bar_open() == Some(which);
         div()
             .id(("cl-menu-wrap", id))
+            .relative()
             .occlude()
             .child(
                 Button::new(("cl-menu", id))
@@ -564,14 +659,24 @@ impl ClassicView {
                     .px(px(9.))
                     .h(px(26.))
                     .text_size(theme::fs(12.5))
-                    .dropdown_menu(move |menu, window, cx| {
-                        let n = now(&model, cx);
-                        let menu = menu
-                            .action_context(ctx.clone())
-                            .min_w(px(if which == Menu::Help { 230. } else { 260. }));
-                        build(menu, lines(which, &n), window, cx)
-                    }),
+                    .selected(open)
+                    // A menu opens on the press, as Windows' own.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            this.press_bar(which, window, cx);
+                        }),
+                    ),
             )
+            .child(super::ui::probe(self.probes.clone(), which.probe()))
+            // While a menu of the bar is open, the pointer opens the one it comes to.
+            .on_hover(cx.listener(move |this, on: &bool, window, cx| {
+                if *on && this.bar_open().is_some_and(|m| m != which) {
+                    this.open_bar(which, false, window, cx);
+                }
+            }))
             .into_any_element()
     }
 

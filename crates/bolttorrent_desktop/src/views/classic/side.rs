@@ -81,7 +81,7 @@ impl ClassicView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let hover = p.text_2;
+        let (hover, press) = (p.text_2, p.text);
         div()
             .id(SharedString::from(format!("cl-lab-{s:?}")))
             .flex_shrink_0()
@@ -96,6 +96,7 @@ impl ClassicView {
             .text_color(p.text_3)
             .cursor_pointer()
             .hover(move |st| st.text_color(hover))
+            .active(move |st| st.text_color(press))
             .child(theme::svg_icon_inherit(
                 if folded {
                     "chevron-right"
@@ -227,14 +228,16 @@ impl ClassicView {
         let tk = tok(p);
         let on = items.iter().position(|i| i.on);
         let key = |what: &str| SharedString::from(format!("cl-side-{id}-{what}"));
-        let y = anim::ease(
+        // The highlight moves on screen from item to item (in and out); it fades in where it
+        // is wanted and out where it was.
+        let shown = anim::fade(window, cx, key("a"), on.is_some(), anim::FADE);
+        let y = anim::place(
             window,
             cx,
             key("y"),
-            on.unwrap_or(0) as f32 * PITCH,
-            anim::SLIDE,
+            on.map(|i| i as f32 * PITCH),
+            shown,
         );
-        let shown = anim::fade(window, cx, key("a"), on.is_some(), anim::FADE);
         let mut list = div().relative().flex().flex_col().gap(px(1.)).child(
             div()
                 .absolute()
@@ -257,7 +260,7 @@ impl ClassicView {
                 }),
         );
         for (i, it) in items.into_iter().enumerate() {
-            let hover_bg = p.raise_2;
+            let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
             let fg = if it.on { p.text } else { p.text_2 };
             let mark = match it.mark {
                 Mark::Icon(name, c) => theme::svg_icon(name, 14., c).into_any_element(),
@@ -289,8 +292,10 @@ impl ClassicView {
                     .rounded(theme::r(7.))
                     .text_color(fg)
                     .cursor_pointer()
-                    .when(!it.on, |d| d.hover(move |s| s.bg(hover_bg)))
-                    .active(|s| s.opacity(0.8))
+                    .when(!it.on, |d| {
+                        d.hover(move |s| s.bg(hover_bg))
+                            .active(move |s| s.bg(press_bg))
+                    })
                     .child(mark)
                     .child(div().flex_1().min_w_0().truncate().child(it.label))
                     .child(
@@ -455,14 +460,22 @@ impl ClassicView {
             })
             .collect();
 
-        let hover = p.text;
+        let (hover, hover_bg, press_bg) = (p.text, p.raise_2, p.raise_3);
+        // A 20 px target for a sign of a few pixels, as wide as the label line is high.
         let add_cat = div()
             .id("cl-side-add-cat")
-            .px(px(4.))
-            .rounded(theme::r(4.))
+            .flex_shrink_0()
+            .size(px(20.))
+            .my(px(-4.))
+            .mr(px(-4.))
+            .rounded(theme::r(5.))
+            .flex()
+            .items_center()
+            .justify_center()
             .cursor_pointer()
-            .hover(move |s| s.text_color(hover))
-            .child("+")
+            .hover(move |s| s.text_color(hover).bg(hover_bg))
+            .active(move |s| s.text_color(hover).bg(press_bg))
+            .child(theme::svg_icon_inherit("plus", 12.))
             .tooltip(ui::tip(L(
                 "Categories are in Settings → Folders",
                 "Категории — в настройках, раздел «Папки»",

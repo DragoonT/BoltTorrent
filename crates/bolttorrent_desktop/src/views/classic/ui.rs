@@ -4,9 +4,9 @@
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyView, App, Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px, relative,
+    AnyView, App, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TextRun, Window, canvas,
+    div, prelude::FluentBuilder as _, px, relative,
 };
 
 use crate::{
@@ -14,6 +14,49 @@ use crate::{
     i18n::{L, Lang, lang},
     theme::{self, Palette, mix},
 };
+
+use super::Probes;
+
+/// The user's text size against the design's: 1 at 100 %, 1.25 at 125 %. Widths made for text
+/// (columns, the sidebar, labels) grow with it.
+pub fn text_scale() -> f32 {
+    theme::fs(16.).as_f32() / 16.
+}
+
+/// Records where the element it is put in was drawn, under `key`: a menu hangs from it. Put
+/// it in an element that is `relative`.
+pub fn probe(probes: Probes, key: &'static str) -> impl IntoElement {
+    canvas(
+        move |bounds, _, _| {
+            probes.borrow_mut().insert(key, bounds);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// How wide `text` is in the body font at `size` px: whether a name fits its cell.
+pub fn text_w(window: &mut Window, text: &str, size: f32) -> f32 {
+    if text.is_empty() {
+        return 0.;
+    }
+    let run = TextRun {
+        len: text.len(),
+        font: gpui_kit::font(theme::font_text()),
+        color: gpui_kit::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(text.to_owned().into(), px(size), &[run], None)
+        .width
+        .as_f32()
+}
 
 /// The concept's tokens that the palette has no name for.
 #[derive(Clone, Copy)]
@@ -64,7 +107,37 @@ pub enum Btn {
     Icon,
 }
 
+/// The group a button's hit area and its face share.
+const BUTTON: &str = "cl-button";
+
+/// A button's resting, hovered and pressed fills, and its ink. The press is the hover one step
+/// further, so the two read as one control.
+pub fn button_fills(kind: Btn, p: &Palette) -> (Hsla, Hsla, Hsla, Hsla) {
+    let t = tok(p);
+    let clear = gpui_kit::transparent_black();
+    match kind {
+        Btn::Primary => (
+            t.btn,
+            mix(t.btn, p.bg, 0.86),
+            mix(t.btn, p.bg, 0.74),
+            t.btn_tx,
+        ),
+        Btn::Outline => (
+            t.card,
+            mix(p.text, t.card, 0.07),
+            mix(p.text, t.card, 0.13),
+            p.text,
+        ),
+        Btn::Plain => (clear, p.raise_2, p.raise_3, p.text),
+        Btn::Icon => (clear, p.raise_2, p.raise_3, p.text_2),
+    }
+}
+
 /// A toolbar button (`.t-b`), 32 px high. A disabled one keeps its place in `--tx3`.
+///
+/// What it returns is the button's hit area: 40 px high and 3 px wider on each side than the
+/// face, reaching into the toolbar's gaps (the negative margin gives the room back, so nothing
+/// moves). The face lights up while the pointer is anywhere in it.
 pub fn tool_button(
     id: impl Into<SharedString>,
     kind: Btn,
@@ -73,17 +146,11 @@ pub fn tool_button(
     enabled: bool,
     p: &Palette,
 ) -> Stateful<Div> {
-    let t = tok(p);
-    let (bg, fg, hover_bg) = match kind {
-        Btn::Primary => (t.btn, t.btn_tx, mix(t.btn, p.bg, 0.86)),
-        Btn::Outline => (t.card, p.text, mix(p.text, t.card, 0.07)),
-        Btn::Plain => (gpui_kit::transparent_black(), p.text, p.raise_2),
-        Btn::Icon => (gpui_kit::transparent_black(), p.text_2, p.raise_2),
-    };
+    let (bg, hover_bg, press_bg, fg) = button_fills(kind, p);
     let fg = if enabled { fg } else { p.text_3 };
     let id: SharedString = id.into();
-    div()
-        .id(id)
+    let face = div()
+        .id(SharedString::from(format!("{id}-face")))
         .flex_shrink_0()
         .h(px(32.))
         .rounded(theme::r(8.))
@@ -111,12 +178,23 @@ pub fn tool_button(
             gpui_kit::transparent_black()
         })
         .when(enabled, |d| {
-            d.cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .active(move |s| s.bg(mix(hover_bg, fg, 0.9)).opacity(0.86))
+            d.group_hover(BUTTON, move |s| s.bg(hover_bg))
+                .group_active(BUTTON, move |s| s.bg(press_bg))
         })
         .child(theme::svg_icon_inherit(icon, 15.))
-        .when_some(label, |d, l| d.child(l.to_owned()))
+        .when_some(label, |d, l| d.child(l.to_owned()));
+    div()
+        .id(id)
+        .group(BUTTON)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .py(px(4.))
+        .my(px(-4.))
+        .px(px(3.))
+        .mx(px(-3.))
+        .when(enabled, |d| d.cursor_pointer())
+        .child(face)
 }
 
 /// `.t-vsep`: the rule between groups of the toolbar.
@@ -245,6 +323,14 @@ pub fn progress(frac: f32, text: String, color: Hsla, width: f32, p: &Palette) -
                 .overflow_hidden()
                 .child(label(ink_on(color))),
         )
+}
+
+/// `s` in the reader's quotation marks: «…» in Russian, “…” in English.
+pub fn quoted(s: &str) -> String {
+    match lang() {
+        Lang::Ru => format!("«{s}»"),
+        Lang::En => format!("“{s}”"),
+    }
 }
 
 /// "Air" or "Intake" in the reader's language.
