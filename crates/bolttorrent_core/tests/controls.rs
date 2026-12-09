@@ -564,6 +564,81 @@ async fn move_storage_moves_a_download_and_refuses_air() {
     third_source.stop().await;
 }
 
+/// The owner moved Air's files himself: `relocate` seeds them from the new folder, keeps the
+/// upload counter, and refuses a folder without the files, the same folder and a download.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn relocate_points_air_at_files_moved_by_hand() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let air_root = tmp.path().join("air");
+    std::fs::create_dir_all(&air_root).unwrap();
+    let air = make_single(&air_root, 9, &tracker).await;
+    let engine = start(&test_config(tmp.path())).await;
+    engine.add(&air.torrent_file, &air_root).await.unwrap();
+    wait_until("Air seeds", 30, || {
+        row(&engine, &air.hash).state == SeedState::Seeding
+    })
+    .await;
+    fetch(&engine, &air, tmp.path().join("peer-1")).await;
+    wait_until("the upload is counted", 20, || {
+        row(&engine, &air.hash).uploaded_bytes >= air.len
+    })
+    .await;
+    let uploaded = row(&engine, &air.hash).uploaded_bytes;
+    let added = row(&engine, &air.hash).added_unix;
+
+    // A folder without the file is refused and nothing changes.
+    let empty = tmp.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let err = engine.relocate(&air.hash, empty).await.unwrap_err();
+    assert!(format!("{err:#}").contains("missing files"), "{err:#}");
+    assert_eq!(row(&engine, &air.hash).folder, air_root);
+
+    // The file goes to another folder by hand; Air follows it there.
+    let moved = tmp.path().join("moved");
+    std::fs::create_dir_all(&moved).unwrap();
+    let name = air.source_file.file_name().unwrap();
+    std::fs::rename(&air.source_file, moved.join(name)).unwrap();
+    engine.relocate(&air.hash, moved.clone()).await.unwrap();
+    let r = row(&engine, &air.hash);
+    assert_eq!(r.folder, moved);
+    assert_eq!(r.added_unix, added);
+    assert!(r.uploaded_bytes >= uploaded, "the counter is kept");
+    wait_until("Air seeds from the new folder", 30, || {
+        row(&engine, &air.hash).state == SeedState::Seeding
+    })
+    .await;
+    // The old folder is empty now, so a peer can only get the file from the new one.
+    fetch(&engine, &air, tmp.path().join("peer-2")).await;
+    assert_eq!(
+        std::fs::read(tmp.path().join("peer-2").join(name)).unwrap(),
+        std::fs::read(moved.join(name)).unwrap()
+    );
+
+    let err = engine
+        .relocate(&air.hash, moved.clone())
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("already seeds"), "{err:#}");
+
+    // A download's files are carried over by move_storage instead.
+    let dl = make_single(tmp.path(), 10, &tracker).await;
+    let hash = engine
+        .add_request(paused(
+            Source::File(dl.torrent_file.clone()),
+            tmp.path().join("dl"),
+        ))
+        .await
+        .unwrap();
+    let err = engine
+        .relocate(&hash, tmp.path().to_owned())
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("Move files"), "{err:#}");
+    engine.shutdown().await;
+}
+
 /// Two single-file downloads that finish together both go to the folder for finished
 /// downloads (they share that folder, not a file), and each is reported done only once its
 /// file is there, so the program run on completion gets the new folder.

@@ -2610,6 +2610,35 @@ impl Backend for DemoBackend {
         })
     }
 
+    fn relocate(&self, hash: &str, folder: String) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            if t.t.kind != Kind::Air {
+                bail!("A download's files are moved with \"Move files\", which carries them over");
+            }
+            let folder = folder.trim_end_matches(['\\', '/']).to_owned();
+            if folder.is_empty() {
+                bail!("Choose the folder that holds the files");
+            }
+            if folder.eq_ignore_ascii_case(t.t.folder.trim_end_matches(['\\', '/'])) {
+                bail!("Air already seeds it from {folder}");
+            }
+            // As after an add: the pieces are verified again from the new place.
+            t.t.folder = folder.clone();
+            t.t.state = StateName::Checking;
+            t.t.check_fraction = Some(0.0);
+            t.t.progress_bytes = 0;
+            let name = t.t.name.clone();
+            s.add_log(
+                LogLevel::Info,
+                "bolttorrent_core::engine",
+                format!("{name}: seeding from {folder}"),
+            );
+            s.emit();
+            Ok(())
+        })
+    }
+
     fn set_seed_limits(
         &self,
         hash: &str,

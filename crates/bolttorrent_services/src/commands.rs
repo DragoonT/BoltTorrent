@@ -216,6 +216,11 @@ impl Services {
         self.state.engine.move_storage(hash, folder).await
     }
 
+    /// Air: seed from the folder the owner moved the files to.
+    pub async fn relocate(&self, hash: &str, folder: PathBuf) -> Result<()> {
+        self.state.engine.relocate(hash, folder).await
+    }
+
     pub async fn set_seed_limits(
         &self,
         hash: &str,
