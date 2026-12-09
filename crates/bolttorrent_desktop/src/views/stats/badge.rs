@@ -20,9 +20,12 @@ use crate::{
             art::{Shown, badge},
             copy, status_line,
         },
+        dialogs::tip,
         hero::tile as panel,
     },
 };
+
+use super::focus_ring;
 
 /// How many badges the tile shows.
 const SHOWN: usize = 4;
@@ -62,9 +65,11 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
         Lang::Ru => format!("{earned} из {} · Все награды →", list.len()),
     };
     let under = p.bg_2;
+    let (hover, press) = (p.raise_2, p.raise_3);
     let item = |s: &AwardState| {
         let a = s.award;
         let model = model.clone();
+        let ring = focus_ring(p);
         div()
             .id(SharedString::from(format!("stats-ach-{}", a.rule().key)))
             .flex()
@@ -74,7 +79,17 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
             .items_center()
             .gap(px(4.))
             .text_center()
+            // A shade over the badge and its words, on a box a little bigger than them; the
+            // margins give the padding back, so the row stays where it was.
+            .p(px(4.))
+            .m(px(-4.))
+            .rounded(crate::theme::r(10.))
             .cursor_pointer()
+            .tab_index(0)
+            .focus_visible(move |s| s.shadow(ring))
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(press))
+            .tooltip(tip(copy::name(s)))
             .child(badge(a, Shown::of(s), 56., under))
             .child(
                 div()
@@ -129,7 +144,8 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
         row = row.child(group(L("Next", "Следующие"), &ahead));
     }
     let model = model.clone();
-    let (link, hover) = (p.text_3, accent(p));
+    let (link, lit) = (p.text_3, accent(p));
+    let ring = focus_ring(p);
     let head = div()
         .flex()
         .items_center()
@@ -146,11 +162,19 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
         .child(
             div()
                 .id("stats-ach-all")
+                .px(px(6.))
+                .py(px(3.))
+                .mx(px(-6.))
+                .my(px(-3.))
+                .rounded(crate::theme::r(6.))
                 .text_size(crate::theme::fs(11.5))
                 .text_color(link)
                 .whitespace_nowrap()
                 .cursor_pointer()
-                .hover(move |s| s.text_color(hover))
+                .tab_index(0)
+                .focus_visible(move |s| s.shadow(ring))
+                .hover(move |s| s.text_color(lit))
+                .active(move |s| s.text_color(lit).bg(press))
                 .child(caption)
                 .on_click(move |_, _, cx| {
                     model.update(cx, |m, cx| m.open_achievements(true, None, cx));

@@ -1,19 +1,113 @@
 //! What the Statistics screen is built of, in either look: Tablo's tiles with big figures and
 //! the one lime accent, or Classic's calm panels with Air green and Intake blue.
 
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Instant,
+};
+
 use gpui_kit::{
-    Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
-    px,
+    Bounds, BoxShadow, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, div, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
+    motion,
     prefs::Look,
     theme::{self, Palette, mix},
     views::hero,
 };
 
 use super::StatsView;
+
+/// The ring of a control reached with Tab: grey around its box, never a colour of its own, and
+/// outside it, so nothing inside moves.
+pub fn focus_ring(p: &Palette) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: p.text_3,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(2.),
+        inset: false,
+    }]
+}
+
+/// Where a switch's segments stood in the last frame, and where its highlight set off from
+/// when the choice changed: the highlight slides from the old choice to the new one.
+struct Pill {
+    /// The box the highlight is placed in, and each segment's box (window coordinates).
+    frame: Rc<Cell<Bounds<Pixels>>>,
+    boxes: Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>,
+    on: usize,
+    from: Option<[f32; 4]>,
+    at: Instant,
+    /// Where it was drawn last: x, y, width, height in `frame`.
+    last: Option<[f32; 4]>,
+}
+
+impl Pill {
+    fn new(on: usize) -> Self {
+        Pill {
+            frame: Rc::default(),
+            boxes: Rc::default(),
+            on,
+            from: None,
+            at: Instant::now(),
+            last: None,
+        }
+    }
+
+    /// Where the highlight is this frame (None until the segments have been measured), and
+    /// whether it still moves.
+    fn place(&mut self, on: usize, n: usize, still: bool) -> (Option<[f32; 4]>, bool) {
+        self.boxes.borrow_mut().resize(n, None);
+        if on != self.on {
+            self.on = on;
+            self.from = if still { None } else { self.last };
+            self.at = Instant::now();
+        }
+        let f = self.frame.get();
+        let Some(b) = self.boxes.borrow().get(on).copied().flatten() else {
+            self.last = None;
+            return (None, false);
+        };
+        let to = [
+            (b.origin.x - f.origin.x).as_f32(),
+            (b.origin.y - f.origin.y).as_f32(),
+            b.size.width.as_f32(),
+            b.size.height.as_f32(),
+        ];
+        let (rect, moving) = match self.from {
+            Some(from) => {
+                let t = self.at.elapsed().as_secs_f32() / motion::d(motion::MOVE).as_secs_f32();
+                if t >= 1. {
+                    self.from = None;
+                    (to, false)
+                } else {
+                    let e = motion::ease_in_out(t);
+                    (
+                        std::array::from_fn(|i| from[i] + (to[i] - from[i]) * e),
+                        true,
+                    )
+                }
+            }
+            None => (to, false),
+        };
+        self.last = Some(rect);
+        (Some(rect), moving)
+    }
+}
+
+/// A canvas over its parent that notes the parent's box each frame.
+fn measure(note: impl Fn(Bounds<Pixels>) + 'static) -> impl IntoElement {
+    canvas(move |b, _, _| note(b), |_, _, _, _| {})
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+}
 
 /// The colours and measures of one look.
 #[derive(Clone, Copy)]
@@ -155,24 +249,71 @@ impl Skin {
 }
 
 /// Choices side by side, one of them on: the period switch and the tabs of the panels.
-/// `small` is the size inside a panel's title.
+/// `small` is the size inside a panel's title. The highlight of the choice slides to a new
+/// one; the others answer the pointer with a shade and Tab with a ring, Enter or Space picks.
+#[allow(clippy::too_many_arguments)]
 pub fn segmented(
     id: &'static str,
     labels: Vec<&'static str>,
     on: usize,
     small: bool,
     skin: &Skin,
+    window: &mut Window,
     cx: &mut Context<StatsView>,
     pick: impl Fn(&mut StatsView, usize, &mut Context<StatsView>) + Clone + 'static,
 ) -> Div {
-    let p = &skin.p;
+    let p = skin.p;
     let (h, size, pad) = if small {
         (22., 11.5, 8.)
     } else {
         (28., 12.5, 12.)
     };
     let radius = if skin.classic { 6. } else { 9. };
+    let n = labels.len();
+    let still = cx.reduce_motion();
+    let pill = window.use_keyed_state(SharedString::from(format!("{id}-pill")), cx, |_, _| {
+        Pill::new(on)
+    });
+    let (rect, moving) = pill.update(cx, |s, _| s.place(on, n, still));
+    if moving {
+        window.request_animation_frame();
+    }
+    let (frame, boxes) = {
+        let s = pill.read(cx);
+        (s.frame.clone(), s.boxes.clone())
+    };
+    // The look of the choice: on the sliding highlight once the segments are measured, on the
+    // segment itself before that.
+    fn chosen<E: gpui_kit::Styled>(d: E, classic: bool, p: &Palette) -> E {
+        if classic {
+            d.bg(p.raise_3)
+        } else {
+            d.bg(p.menu).shadow(vec![BoxShadow {
+                color: gpui_kit::black().opacity(if p.dark { 0.3 } else { 0.08 }),
+                offset: point(px(0.), px(1.)),
+                blur_radius: px(3.),
+                spread_radius: px(0.),
+                inset: false,
+            }])
+        }
+    }
+    let highlight = rect.map(|[x, y, w, hh]| {
+        chosen(
+            div()
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .w(px(w))
+                .h(px(hh))
+                .rounded(theme::r(radius)),
+            skin.classic,
+            &p,
+        )
+    });
+    let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
+    let ring = focus_ring(&p);
     div()
+        .relative()
         .flex()
         .flex_shrink_0()
         .gap(px(2.))
@@ -186,12 +327,24 @@ pub fn segmented(
                     .when(!small, |d| d.border_1().border_color(p.line))
             }
         })
+        .child(measure(move |b| frame.set(b)))
+        .children(highlight)
         .children(labels.into_iter().enumerate().map(|(i, label)| {
             let selected = i == on;
             let pick = pick.clone();
-            let hover = p.text;
+            let boxes = boxes.clone();
+            let ring = ring.clone();
+            // The label's colour follows the highlight rather than jumping ahead of it.
+            let k = motion::fade(
+                window,
+                cx,
+                SharedString::from(format!("{id}-{i}-on")),
+                selected,
+                motion::MOVE,
+            );
             div()
                 .id(SharedString::from(format!("{id}-{i}")))
+                .relative()
                 .h(px(h))
                 .px(px(pad))
                 .flex()
@@ -200,23 +353,19 @@ pub fn segmented(
                 .text_size(theme::fs(size))
                 .font_weight(FontWeight::MEDIUM)
                 .whitespace_nowrap()
-                .text_color(if selected { p.text } else { p.text_2 })
-                .when(selected, |d| {
-                    if skin.classic {
-                        d.bg(p.raise_3)
-                    } else {
-                        d.bg(p.menu).shadow(vec![gpui_kit::BoxShadow {
-                            color: gpui_kit::black().opacity(if p.dark { 0.3 } else { 0.08 }),
-                            offset: gpui_kit::point(px(0.), px(1.)),
-                            blur_radius: px(3.),
-                            spread_radius: px(0.),
-                            inset: false,
-                        }])
+                .text_color(mix(p.text, p.text_2, k))
+                .tab_index(0)
+                .focus_visible(move |s| s.shadow(ring))
+                .child(measure(move |b| {
+                    if let Some(slot) = boxes.borrow_mut().get_mut(i) {
+                        *slot = Some(b);
                     }
-                })
+                }))
+                .when(selected && rect.is_none(), |d| chosen(d, skin.classic, &p))
                 .when(!selected, |d| {
                     d.cursor_pointer()
-                        .hover(move |s| s.text_color(hover))
+                        .hover(move |s| s.bg(hover_bg).text_color(p.text))
+                        .active(move |s| s.bg(press_bg))
                         .on_click(cx.listener(move |this, _, _, cx| pick(this, i, cx)))
                 })
                 .child(label)

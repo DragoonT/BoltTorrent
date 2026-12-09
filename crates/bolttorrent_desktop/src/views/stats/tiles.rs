@@ -5,16 +5,21 @@ use std::{cell::Cell, rc::Rc};
 
 use chrono::{Datelike as _, Days, NaiveDate};
 use gpui_kit::{
-    Bounds, Context, DispatchPhase, Div, FontWeight, Hsla, MouseMoveEvent, ParentElement as _,
-    PathBuilder, Pixels, Styled as _, Window, canvas, div, linear_color_stop, linear_gradient,
-    point, prelude::FluentBuilder as _, px,
+    Bounds, Context, DispatchPhase, Div, FontWeight, Hsla, InteractiveElement as _, MouseMoveEvent,
+    ParentElement as _, PathBuilder, Pixels, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas, div, linear_color_stop, linear_gradient, point,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::{Kind, Torrent},
     format,
     i18n::L,
-    views::tablo::meters::{self, Snap},
+    motion,
+    views::{
+        dialogs::tip,
+        tablo::meters::{self, Snap},
+    },
 };
 
 use super::{
@@ -362,6 +367,11 @@ pub struct HoursArgs {
     pub week: WeekHours,
     pub up: bool,
     pub hover: Option<(usize, usize)>,
+    /// The last hour under the pointer, kept while its highlight and card fade out.
+    pub last: Option<(usize, usize)>,
+    /// How lit the hour under the pointer is, 0..1, and its card's presence.
+    pub lit: f32,
+    pub tip: Option<f32>,
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
     pub modal: bool,
 }
@@ -375,19 +385,22 @@ fn weekday_name(wd: usize) -> &'static str {
     format::weekday_short((wd + 1) % 7)
 }
 
-pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
+pub fn hours(a: HoursArgs, skin: &Skin, window: &mut Window, cx: &mut Context<StatsView>) -> Div {
     let p = &skin.p;
     let week = a.week;
     let max = week.max();
     let ink = if a.up { skin.accent } else { skin.intake };
     let off = p.piece_miss.opacity(if skin.classic { 0.7 } else { 1. });
     let hover = a.hover.filter(|_| !a.modal);
+    let lit = if a.modal { 0. } else { a.lit };
+    let last = a.last.filter(|_| lit > 0.);
     let tabs = segmented(
         "stats-hours",
         vec![L("Sent", "Отдача"), L("Received", "Загрузка")],
         usize::from(!a.up),
         true,
         skin,
+        window,
         cx,
         |this, i, cx| this.set_hours_up(i == 0, cx),
     );
@@ -437,13 +450,14 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                         };
                         ink.opacity(ink.a * a)
                     };
-                    if hover.is_some_and(|(hw, hh)| hw != wd && hh != hr) {
-                        c = c.opacity(c.a * 0.55);
+                    // The hour's row and column stay; the rest dims as the highlight fades in.
+                    if last.is_some_and(|(hw, hh)| hw != wd && hh != hr) {
+                        c = c.opacity(1. - 0.45 * lit);
                     }
                     snap.rect(window, [x0, y0, x1, y1], [2.5; 4], c);
-                    if hover == Some((wd, hr)) {
+                    if last == Some((wd, hr)) {
                         let t = snap.one() * 1.5;
-                        let ring = ink.opacity(1.);
+                        let ring = Hsla { a: lit, ..ink };
                         snap.rect(window, [x0, y0, x1, y0 + t], [0.; 4], ring);
                         snap.rect(window, [x0, y1 - t, x1, y1], [0.; 4], ring);
                         snap.rect(window, [x0, y0, x0 + t, y1], [0.; 4], ring);
@@ -523,16 +537,21 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
             (hr + 1) % 24
         )
     });
-    let bubble = hover.map(|(wd, hr)| {
+    // The card comes in quickly by the hour and leaves where it was; from hour to hour it moves
+    // with the pointer.
+    let shown = a.tip.filter(|_| !a.modal).zip(hover.or(a.last));
+    let bubble = shown.map(|(v, (wd, hr))| {
         let w = a.bounds.get().size.width.as_f32().max(1.);
         let x = DAY_COL + (hr as f32 + 0.5) * w / 24.;
         // Under the cell in the top rows, over it in the bottom ones: the card stays inside.
         let row_h = GRID_H / 7.;
-        let y = if wd >= 4 {
-            wd as f32 * row_h - 50.
-        } else {
+        let below = wd < 4;
+        let y = if below {
             (wd as f32 + 1.) * row_h + 6.
+        } else {
+            wd as f32 * row_h - 50.
         };
+        let nudge = motion::DROP * (1. - v) * if below { -1. } else { 1. };
         let left = if x + 150. < DAY_COL + w {
             x - 20.
         } else {
@@ -540,7 +559,8 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
         };
         bubble(skin)
             .left(px(left))
-            .top(px(y))
+            .top(px(y + nudge))
+            .opacity(v)
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
@@ -807,7 +827,26 @@ fn rank_value(rank: Rank, v: f64) -> String {
     }
 }
 
-pub fn top(torrents: &[Torrent], rank: Rank, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
+/// A name that may not fit: cut with an ellipsis, whole in a tooltip.
+fn long_name(id: String, name: String, color: Hsla) -> impl gpui_kit::IntoElement {
+    div()
+        .id(SharedString::from(id))
+        .min_w_0()
+        .overflow_hidden()
+        .text_ellipsis()
+        .whitespace_nowrap()
+        .text_color(color)
+        .child(name.clone())
+        .tooltip(tip(name))
+}
+
+pub fn top(
+    torrents: &[Torrent],
+    rank: Rank,
+    skin: &Skin,
+    window: &mut Window,
+    cx: &mut Context<StatsView>,
+) -> Div {
     let p = &skin.p;
     let ranked = data::top(torrents, rank, 5);
     let max = ranked.first().map_or(1., |(_, v)| *v);
@@ -818,6 +857,7 @@ pub fn top(torrents: &[Torrent], rank: Rank, skin: &Skin, cx: &mut Context<Stats
         on,
         true,
         skin,
+        window,
         cx,
         |this, i, cx| this.set_rank(Rank::ALL[i], cx),
     );
@@ -846,16 +886,11 @@ pub fn top(torrents: &[Torrent], rank: Rank, skin: &Skin, cx: &mut Context<Stats
                 .min_h(px(22.))
                 .text_size(crate::theme::fs(12.))
                 .child(div().size(px(7.)).rounded_full().flex_shrink_0().bg(dot))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .text_color(p.text)
-                        .child(t.name.clone()),
-                )
+                .child(div().flex_1().min_w_0().flex().child(long_name(
+                    format!("stats-top-{}", t.info_hash),
+                    t.name.clone(),
+                    p.text,
+                )))
                 .child(meters::meter((v / max) as f32, 5., skin.accent, p.piece_miss).w(px(96.)))
                 .child(
                     skin.tnum()
@@ -869,7 +904,13 @@ pub fn top(torrents: &[Torrent], rank: Rank, skin: &Skin, cx: &mut Context<Stats
         }))
 }
 
-pub fn groups(torrents: &[Torrent], by: Group, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
+pub fn groups(
+    torrents: &[Torrent],
+    by: Group,
+    skin: &Skin,
+    window: &mut Window,
+    cx: &mut Context<StatsView>,
+) -> Div {
     let p = &skin.p;
     let rows = data::groups(torrents, by);
     let max = rows.iter().map(|r| r.up).max().unwrap_or(0).max(1);
@@ -880,6 +921,7 @@ pub fn groups(torrents: &[Torrent], by: Group, skin: &Skin, cx: &mut Context<Sta
         on,
         true,
         skin,
+        window,
         cx,
         |this, i, cx| this.set_group(Group::ALL[i], cx),
     );
@@ -898,7 +940,7 @@ pub fn groups(torrents: &[Torrent], by: Group, skin: &Skin, cx: &mut Context<Sta
         .when(rows.is_empty(), |d| {
             d.child(skin.empty(L("No torrents yet.", "Раздач пока нет.")))
         })
-        .children(rows.iter().take(6).map(|r| {
+        .children(rows.iter().take(6).enumerate().map(|(i, r)| {
             div()
                 .mt(px(4.))
                 .flex()
@@ -912,15 +954,11 @@ pub fn groups(torrents: &[Torrent], by: Group, skin: &Skin, cx: &mut Context<Sta
                         .min_w_0()
                         .flex()
                         .gap(px(6.))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .text_color(if r.name.is_some() { p.text } else { p.text_2 })
-                                .child(name(r)),
-                        )
+                        .child(long_name(
+                            format!("stats-group-{i}"),
+                            name(r),
+                            if r.name.is_some() { p.text } else { p.text_2 },
+                        ))
                         .child(
                             div()
                                 .flex_shrink_0()

@@ -13,13 +13,13 @@ mod data;
 mod tiles;
 mod ui;
 
-use std::{cell::Cell, rc::Rc, time::Instant};
+use std::{cell::Cell, rc::Rc};
 
 use chrono::{Datelike as _, Days, Local, Months, NaiveDate};
 use gpui_kit::{
-    AsyncApp, Bounds, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _, Window,
-    canvas, div, prelude::FluentBuilder as _, px,
+    AsyncApp, Bounds, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 use bolttorrent_core::DailyArchive;
 
@@ -27,12 +27,14 @@ use crate::{
     api::{DayPeak, DayTotal, Kind},
     format::{self, parse_ymd},
     i18n::{L, Lang, lang},
-    model::{AppModel, ToastTone},
-    theme,
+    model::{AppModel, Gate, ToastTone},
+    motion, theme,
     views::dialogs::downloads_dir,
 };
 
+pub(crate) use self::ui::focus_ring;
 use self::{
+    chart::ChartMotion,
     data::{Group, History, Period, Rank},
     ui::{Skin, segmented},
 };
@@ -46,8 +48,6 @@ use super::{
 
 const WEEKS: usize = 53;
 const WEEK: usize = 7;
-/// How long a new period's columns take to grow in.
-const GROW_MS: f32 = 560.;
 
 struct Year {
     today: NaiveDate,
@@ -307,17 +307,25 @@ pub struct StatsView {
     model: Entity<AppModel>,
     /// The period picked here; until then the start option's, else 30 days.
     period: Option<Period>,
-    /// When the period changed, for the columns' growth.
-    switched: Instant,
+    /// How the chart moves between frames: its morphs, crossfades and the one growth.
+    chart_motion: ChartMotion,
     chart_bounds: Rc<Cell<Bounds<Pixels>>>,
     hover: Option<usize>,
     hours_bounds: Rc<Cell<Bounds<Pixels>>>,
     hours_hover: Option<(usize, usize)>,
+    /// The last hour under the pointer, while its highlight fades out.
+    hours_last: Option<(usize, usize)>,
     hours_up: bool,
     rank: Rank,
     group: Group,
     /// `--stats-hover` was applied: the pointer owns the hovers from then on.
     start_hover_taken: bool,
+    /// The page's focus: its switches take the keyboard with Tab. When the page goes while
+    /// one of them has it, the focus goes back to the window (`focus_back`), or the window's
+    /// keys would find nobody to answer them.
+    focus: FocusHandle,
+    held_focus: bool,
+    focus_back: Option<Subscription>,
     /// Shown in the main window: the toolbar offers a window of its own. False in that
     /// window (`views::popout`).
     pub docked: bool,
@@ -339,16 +347,35 @@ impl StatsView {
         Self {
             model,
             period: None,
-            switched: Instant::now(),
+            chart_motion: ChartMotion::default(),
             chart_bounds: Rc::default(),
             hover: None,
             hours_bounds: Rc::default(),
             hours_hover: None,
+            hours_last: None,
             hours_up: true,
             rank: Rank::default(),
             group: Group::default(),
             start_hover_taken: false,
+            focus: cx.focus_handle(),
+            held_focus: false,
+            focus_back: None,
             docked: true,
+        }
+    }
+
+    /// Once the page is drawn: if it goes away while it holds the focus, the focus returns to
+    /// the nearest part of the window that can take it.
+    fn guard_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.held_focus = self.focus.contains_focused(window, cx);
+        if self.focus_back.is_none() {
+            self.focus_back = Some(cx.on_focus_lost(window, |this, window, cx| {
+                if std::mem::take(&mut this.held_focus)
+                    && let Some(back) = window.focus_lost_restore_target(cx)
+                {
+                    window.focus(&back, cx);
+                }
+            }));
         }
     }
 
@@ -366,7 +393,6 @@ impl StatsView {
     fn set_period(&mut self, period: Period, cx: &mut Context<Self>) {
         if self.period(cx) != period {
             self.period = Some(period);
-            self.switched = Instant::now();
             self.hover = None;
             self.hours_hover = None;
             cx.notify();
@@ -450,6 +476,7 @@ impl StatsView {
         span: data::Span,
         moved: bool,
         skin: &Skin,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let p = &skin.p;
@@ -460,11 +487,13 @@ impl StatsView {
             on,
             false,
             skin,
+            window,
             cx,
             |this, i, cx| this.set_period(Period::ALL[i], cx),
         );
         let radius = if skin.classic { 6. } else { 9. };
-        let hover = p.raise_2;
+        let (hover, press) = (p.raise_2, p.raise_3);
+        let ring = focus_ring(p);
         let export = div()
             .id("stats-export")
             .flex_shrink_0()
@@ -484,8 +513,10 @@ impl StatsView {
             .child(L("Export CSV", "Экспорт в CSV"))
             .when(moved, |d| {
                 d.cursor_pointer()
+                    .tab_index(0)
+                    .focus_visible(move |s| s.shadow(ring))
                     .hover(move |s| s.bg(hover))
-                    .active(|s| s.opacity(0.84))
+                    .active(move |s| s.bg(press))
                     .on_click(cx.listener(|this, _, _, cx| this.export(cx)))
             })
             .tooltip(crate::views::dialogs::tip(L(
@@ -541,6 +572,7 @@ impl Render for StatsView {
         let skin = Skin::new(&p);
         let period = self.period(cx);
         let today = Local::now().date_naive();
+        self.guard_focus(window, cx);
 
         if !self.start_hover_taken
             && let Some(hover) = self.model.read(cx).stats_hover.as_deref()
@@ -571,16 +603,9 @@ impl Render for StatsView {
         let prev = compare.then(|| history.sum(before));
         let first_day = history.first() == Some(today);
 
-        let t = if cx.reduce_motion() {
-            1.
-        } else {
-            (self.switched.elapsed().as_secs_f32() * 1000. / GROW_MS).min(1.)
-        };
-        if t < 1. {
-            window.request_animation_frame();
-        }
-
         // ---- the figures ----
+        // A period switch changes them at once: each digit that changed ticks (the figures'
+        // own motion), but they never count up, which would hold back the number asked for.
         let blank = || ("—".to_owned(), String::new());
         let all = period == Period::All;
         let (up, down) = if all {
@@ -706,21 +731,34 @@ impl Render for StatsView {
 
         // ---- the chart ----
         let buckets = history.buckets(period, span);
+        // What the plot says when its period has nothing: before anything has ever moved, what
+        // the screen will show and how to start; later, that these days were quiet.
+        let quiet = if moved {
+            skin.empty(L(
+                "Nothing moved in this period.",
+                "За этот период ничего не передано.",
+            ))
+        } else {
+            intro(&skin, &self.model)
+        };
         let chart = chart::chart(
             chart::ChartArgs {
                 buckets: &buckets,
                 period,
                 monthly: period.monthly(span),
-                t,
                 hover: self.hover,
                 bounds: self.chart_bounds.clone(),
                 modal,
+                first_day,
+                quiet,
             },
+            &mut self.chart_motion,
             &skin,
+            window,
             cx,
         );
 
-        let toolbar = self.toolbar(period, span, moved, &skin, cx);
+        let toolbar = self.toolbar(period, span, moved, &skin, window, cx);
         let badges = div()
             .flex()
             .flex_grow(1.)
@@ -729,8 +767,9 @@ impl Render for StatsView {
             .min_w(px(360.))
             .child(badge::tile(&achievements, &self.model, &p));
 
-        let mut page = div()
+        let page = div()
             .id("stats")
+            .track_focus(&self.focus)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -741,27 +780,45 @@ impl Render for StatsView {
             .child(toolbar);
 
         if !moved {
-            // Nothing has ever moved: say what will be here, keep the figures and the chart
-            // as the frame they fill, and the badges as something to aim at.
-            page = page
-                .child(intro(&skin))
-                .child(figures)
-                .child(chart)
-                .child(row().child(badges));
-            return page;
+            // Nothing has ever moved: the figures and the chart stand as the frame they will
+            // fill, the chart saying what comes and how to start, so the first byte changes
+            // what is below them and moves nothing; the badges are something to aim at.
+            return page.child(figures).child(chart).child(row().child(badges));
         }
 
         let records = tiles::records(&history.records(&totals, streak), &skin);
         let ratio = tiles::ratio(&history.ratio_line(span), span, &skin);
+        // The hour under the pointer: lit and carded at once when the pointer moves between
+        // hours, faded in and out when it comes and goes.
+        let hours_on = self.hours_hover.is_some() && !modal;
+        if self.hours_hover.is_some() {
+            self.hours_last = self.hours_hover;
+        }
+        let hours_lit = motion::fade(window, cx, "stats-hours-lit", hours_on, motion::HOVER);
+        let hours_tip = motion::presence(
+            window,
+            cx,
+            "stats-hours-tip",
+            hours_on,
+            motion::POP_IN,
+            motion::POP_OUT,
+        );
+        if hours_tip.is_none() && hours_lit <= 0. {
+            self.hours_last = None;
+        }
         let hours = tiles::hours(
             tiles::HoursArgs {
                 week: history.week_hours(span, self.hours_up),
                 up: self.hours_up,
                 hover: self.hours_hover,
+                last: self.hours_last,
+                lit: hours_lit,
+                tip: hours_tip,
                 bounds: self.hours_bounds.clone(),
                 modal,
             },
             &skin,
+            window,
             cx,
         );
         let unsplit_until = history
@@ -771,8 +828,8 @@ impl Render for StatsView {
             .find(|(_, d)| d.air.is_none() && (d.up > 0 || d.down > 0))
             .map(|(date, _)| *date + Days::new(1));
         let split = tiles::split(&sum, span, unsplit_until, &skin);
-        let top = tiles::top(torrents, self.rank, &skin, cx);
-        let groups = tiles::groups(torrents, self.group, &skin, cx);
+        let top = tiles::top(torrents, self.rank, &skin, window, cx);
+        let groups = tiles::groups(torrents, self.group, &skin, window, cx);
 
         page.child(figures)
             .child(chart)
@@ -811,12 +868,55 @@ impl Foot {
     }
 }
 
-/// What the screen will show, before anything has moved.
-fn intro(skin: &Skin) -> Div {
+/// What the screen will show, before anything has moved, and the way to start: said inside
+/// the chart, so the page has the shape it will have.
+fn intro(skin: &Skin, model: &Entity<AppModel>) -> Div {
     let p = &skin.p;
-    skin.panel()
-        .flex_shrink_0()
+    let model = model.clone();
+    let (hover, press) = (p.raise_2, p.raise_3);
+    let ring = focus_ring(p);
+    let add = div()
+        .id("stats-add")
+        .mt(px(6.))
+        .h(px(30.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .rounded(theme::r(if skin.classic { 8. } else { 11. }))
+        .border_1()
+        .border_color(p.line_2)
+        .bg(p.menu)
+        .text_size(theme::fs(12.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.text)
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .tab_index(0)
+        .focus_visible(move |s| s.shadow(ring))
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(press))
+        .child(theme::svg_icon_inherit("plus", 14.))
+        .child(L("Add a torrent", "Добавить торрент"))
+        .child(div().ml(px(2.)).text_color(p.text_3).child("Ctrl+O"))
+        .on_click(move |_, _, cx| {
+            model.update(cx, |m, cx| {
+                let gate = Gate {
+                    kind: m.mode,
+                    source: None,
+                };
+                m.open_gate(Some(gate), cx);
+            });
+        });
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
         .gap(px(4.))
+        .px(px(24.))
+        .text_center()
         .child(
             div()
                 .text_size(theme::fs(14.))
@@ -829,6 +929,7 @@ fn intro(skin: &Skin) -> Div {
         )
         .child(
             div()
+                .max_w(px(620.))
                 .text_size(theme::fs(12.))
                 .line_height(theme::fs(18.))
                 .text_color(p.text_2)
@@ -837,6 +938,7 @@ fn intro(skin: &Skin) -> Div {
                     "BoltTorrent считает отданное и скачанное по дням и часам, отдельно для Эфира и Приёмной. Раздайте файл в Эфире или добавьте загрузку в Приёмной: первые цифры появятся через минуту, рекорды и часы недели заполнятся за несколько дней.",
                 )),
         )
+        .child(add)
 }
 
 #[cfg(test)]

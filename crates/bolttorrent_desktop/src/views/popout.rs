@@ -25,7 +25,12 @@ use crate::{
     model::{AppModel, PaneTab, RaisePanel},
     sys,
     theme::{self, Palette},
-    views::{classic, details::DetailsView, dialogs::tip, stats::StatsView},
+    views::{
+        classic,
+        details::DetailsView,
+        dialogs::tip,
+        stats::{StatsView, focus_ring},
+    },
 };
 
 struct Popouts {
@@ -200,7 +205,8 @@ pub fn toggle(cx: &mut App, panel: Panel) {
 
 /// The button in a panel's header that takes it out into a window of its own.
 pub fn button(id: &'static str, panel: Panel, p: &Palette) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let hover = p.raise_2;
+    let (hover, press, lit) = (p.raise_2, p.raise_3, p.text);
+    let ring = focus_ring(p);
     div()
         .id(id)
         .flex_shrink_0()
@@ -211,8 +217,10 @@ pub fn button(id: &'static str, panel: Panel, p: &Palette) -> gpui_kit::Stateful
         .justify_center()
         .text_color(p.text_3)
         .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(|s| s.opacity(0.8))
+        .tab_index(0)
+        .focus_visible(move |s| s.shadow(ring))
+        .hover(move |s| s.bg(hover).text_color(lit))
+        .active(move |s| s.bg(press))
         .child(theme::svg_icon_inherit("external-link", 14.))
         .tooltip(tip(match panel {
             Panel::Stats => L(
@@ -327,7 +335,8 @@ impl PopView {
         for tab in PaneTab::ALL {
             let on = tab == open;
             let (icon, name) = classic::tab_look(tab);
-            let (hover_bg, hover_fg) = (p.raise_2, p.text);
+            let (hover_bg, hover_fg, press_bg) = (p.raise_2, p.text, p.raise_3);
+            let ring = focus_ring(p);
             strip = strip.child(
                 div()
                     .id(SharedString::from(format!("pop-tab-{tab:?}")))
@@ -341,15 +350,17 @@ impl PopView {
                     .whitespace_nowrap()
                     .cursor_pointer()
                     .border_1()
+                    // One weight for every tab: the chosen one is told by its box and colour,
+                    // so picking a tab never reflows the strip.
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(if on { p.text } else { p.text_2 })
-                    .when(on, |d| {
-                        d.bg(p.raise_2)
-                            .border_color(p.line_2)
-                            .font_weight(FontWeight::MEDIUM)
-                    })
+                    .tab_index(0)
+                    .focus_visible(move |s| s.shadow(ring))
+                    .when(on, |d| d.bg(p.raise_2).border_color(p.line_2))
                     .when(!on, |d| {
                         d.border_color(gpui_kit::transparent_black())
                             .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                            .active(move |s| s.bg(press_bg))
                     })
                     .child(theme::svg_icon_inherit(icon, 14.))
                     .child(name)
@@ -376,7 +387,8 @@ impl Render for PopView {
                 .and_then(|h| m.torrent(h))
                 .map(|t| t.name.clone()),
         };
-        let back_hover = p.raise_2;
+        let (back_hover, back_press, back_lit) = (p.raise_2, p.raise_3, p.text);
+        let ring = focus_ring(&p);
         let back = div()
             .id("pop-back")
             .occlude()
@@ -391,8 +403,10 @@ impl Render for PopView {
             .text_size(theme::fs(12.))
             .text_color(p.text_2)
             .cursor_pointer()
-            .hover(move |s| s.bg(back_hover))
-            .active(|s| s.opacity(0.85))
+            .tab_index(0)
+            .focus_visible(move |s| s.shadow(ring))
+            .hover(move |s| s.bg(back_hover).text_color(back_lit))
+            .active(move |s| s.bg(back_press))
             .child(theme::svg_icon_inherit("app-window", 14.))
             .child(L("Back into the window", "Вернуть в окно"))
             .tooltip(tip(L(
