@@ -59,10 +59,7 @@ pub enum Error {
     #[error("network adapter {0:?} has no usable {1} address")]
     AdapterNoAddress(String, &'static str),
     #[error("refusing to bind to {addr}: it is not an address of adapter {adapter:?}")]
-    AddrNotOnAdapter {
-        addr: std::net::IpAddr,
-        adapter: String,
-    },
+    AddrNotOnAdapter { addr: std::net::IpAddr, adapter: String },
     #[error("error listing network adapters (Windows error {0})")]
     ListAdapters(u32),
     #[error("error listing IPv4 routes (Windows error {0})")]

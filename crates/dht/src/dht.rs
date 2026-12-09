@@ -1028,14 +1028,10 @@ impl DhtWorker {
                 std::io::Error::new(std::io::ErrorKind::InvalidInput, "expected host:port"),
             )
         })?;
-        let ips = resolver
-            .resolve(host.to_owned())
-            .await
-            .map_err(|err| Error::lookup(hostname, std::io::Error::other(format!("{err:#}"))))?;
-        Ok(ips
-            .into_iter()
-            .map(|ip| SocketAddr::new(ip, port))
-            .collect())
+        let ips = resolver.resolve(host.to_owned()).await.map_err(|err| {
+            Error::lookup(hostname, std::io::Error::other(format!("{err:#}")))
+        })?;
+        Ok(ips.into_iter().map(|ip| SocketAddr::new(ip, port)).collect())
     }
 
     async fn bootstrap_hostname(&self, hostname: &str) -> crate::Result<()> {

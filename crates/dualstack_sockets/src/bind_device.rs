@@ -305,9 +305,7 @@ mod windows_impl {
             let adapters = list_adapters()?;
             let a = adapters
                 .iter()
-                .find(|a| {
-                    a.name.eq_ignore_ascii_case(wanted) || a.guid.eq_ignore_ascii_case(wanted)
-                })
+                .find(|a| a.name.eq_ignore_ascii_case(wanted) || a.guid.eq_ignore_ascii_case(wanted))
                 .ok_or_else(|| Error::AdapterNotFound(name.to_owned()))?;
             if !a.up {
                 return Err(Error::AdapterDown(a.name.clone()));
@@ -317,8 +315,7 @@ mod windows_impl {
             if v4.is_none() && v6.is_none() {
                 return Err(Error::AdapterNoAddress(a.name.clone(), "IP"));
             }
-            let index =
-                NonZeroU32::new(a.index).ok_or_else(|| Error::AdapterNotFound(name.to_owned()))?;
+            let index = NonZeroU32::new(a.index).ok_or_else(|| Error::AdapterNotFound(name.to_owned()))?;
             Ok(Self {
                 index,
                 name: a.name.clone(),
@@ -413,25 +410,14 @@ mod windows_impl {
             } else {
                 (IPPROTO_IP, IP_UNICAST_IF)
             };
-            let ret = unsafe {
-                getsockopt(
-                    sock,
-                    level,
-                    opt,
-                    &mut value as *mut u32 as *mut u8,
-                    &mut len,
-                )
-            };
+            let ret =
+                unsafe { getsockopt(sock, level, opt, &mut value as *mut u32 as *mut u8, &mut len) };
             if ret != 0 {
                 return Err(std::io::Error::last_os_error());
             }
             // Windows returns the IPv4 value in whichever order it was stored; real interface
             // indexes are small, so a huge number means a byte-swapped one.
-            Ok(if value > 0xFFFF {
-                value.swap_bytes()
-            } else {
-                value
-            })
+            Ok(if value > 0xFFFF { value.swap_bytes() } else { value })
         }
     }
 }

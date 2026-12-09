@@ -34,10 +34,7 @@ async fn test_bind_to_device() {
         ),
     )
     .await;
-    assert!(
-        !matches!(res, Ok(Ok(_))),
-        "expected an error through loopback"
-    );
+    assert!(!matches!(res, Ok(Ok(_))), "expected an error through loopback");
 }
 
 #[cfg(windows)]
@@ -71,10 +68,7 @@ mod windows_tests {
         let bd = loopback();
         let s = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).unwrap();
         bd.bind_sref(&s, false).unwrap();
-        assert_eq!(
-            BindDevice::pinned_index(&s, false).unwrap(),
-            bd.index().get()
-        );
+        assert_eq!(BindDevice::pinned_index(&s, false).unwrap(), bd.index().get());
     }
 
     #[tokio::test]
@@ -144,10 +138,7 @@ mod windows_tests {
         .await
         .expect("timeout")
         .expect("connect");
-        assert_eq!(
-            c.local_addr().unwrap().ip(),
-            std::net::IpAddr::V4(bd.ipv4().unwrap())
-        );
+        assert_eq!(c.local_addr().unwrap().ip(), std::net::IpAddr::V4(bd.ipv4().unwrap()));
         let (_s, peer) = accept.await.unwrap().unwrap();
         assert_eq!(peer.ip(), std::net::IpAddr::V4(bd.ipv4().unwrap()));
     }
