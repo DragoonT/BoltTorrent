@@ -49,7 +49,7 @@ fn th(text: &str, w: Option<f32>, right: bool, p: &Palette) -> Div {
         .py(px(6.))
         .flex()
         .when(right, |s| s.justify_end())
-        .text_size(px(12.))
+        .text_size(theme::fs(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text_3)
         .child(text.to_owned())
@@ -77,8 +77,8 @@ impl DetailsView {
         let mut table = div()
             .flex()
             .flex_col()
-            .text_size(px(13.))
-            .line_height(px(18.6))
+            .text_size(theme::fs(13.))
+            .line_height(theme::fs(18.6))
             .child(
                 div()
                     .flex()
@@ -104,8 +104,8 @@ impl DetailsView {
             let mut subline = div()
                 .id(SharedString::from(format!("dt-tr-sub-{i}")))
                 .mt(px(1.))
-                .text_size(px(12.))
-                .line_height(px(17.))
+                .text_size(theme::fs(12.))
+                .line_height(theme::fs(17.))
                 .text_color(p.text_3)
                 .child(tracker_sub(x));
             if let Some(e) = &x.error {
@@ -211,7 +211,7 @@ impl DetailsView {
                                     .min_w_0()
                                     .truncate()
                                     .font_family(theme::font_mono())
-                                    .text_size(px(12.))
+                                    .text_size(theme::fs(12.))
                                     .child(r.url.clone())
                                     .tooltip(ui::tip(r.url.clone())),
                             )

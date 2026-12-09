@@ -281,12 +281,12 @@ fn type_icon(t: &Torrent, p: &Palette) -> Div {
     let sq = div()
         .flex_shrink_0()
         .size(px(16.))
-        .rounded(px(4.))
+        .rounded(theme::r(4.))
         .flex()
         .items_center()
         .justify_center()
         .text_color(gpui_kit::white())
-        .text_size(px(9.))
+        .text_size(theme::fs(9.))
         .font_weight(FontWeight::BOLD);
     if t.state == StateName::Error {
         return sq.bg(p.red).child("!");
@@ -314,10 +314,10 @@ fn air_chip(p: &Palette) -> Div {
         .h(px(18.))
         .flex()
         .items_center()
-        .rounded(px(5.))
+        .rounded(theme::r(5.))
         .border_1()
         .border_color(p.green.opacity(0.4))
-        .text_size(px(10.5))
+        .text_size(theme::fs(10.5))
         .text_color(p.green)
         .child(L("Air", "Эфир"))
 }
@@ -671,7 +671,7 @@ impl ClassicView {
             .px(px(PAD))
             .border_b_1()
             .border_color(p.line)
-            .text_size(px(11.5))
+            .text_size(theme::fs(11.5))
             .text_color(p.text_3)
             // A header dragged out of the row lands nowhere.
             .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<ColumnMove>, _, cx| {
@@ -1031,7 +1031,7 @@ impl ClassicView {
             .child(
                 div()
                     .size(px(44.))
-                    .rounded(px(12.))
+                    .rounded(theme::r(12.))
                     .bg(tok(p).card)
                     .border_1()
                     .border_color(p.line_2)
@@ -1043,7 +1043,7 @@ impl ClassicView {
             .child(
                 div()
                     .font_family(theme::font_display())
-                    .text_size(px(16.))
+                    .text_size(theme::fs(16.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(title),
@@ -1052,8 +1052,8 @@ impl ClassicView {
                 div()
                     .max_w(px(420.))
                     .text_center()
-                    .text_size(px(12.5))
-                    .line_height(px(18.))
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(18.))
                     .text_color(p.text_2)
                     .child(text),
             )

@@ -79,8 +79,8 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
             .child(
                 div()
                     .max_w_full()
-                    .text_size(px(12.))
-                    .line_height(px(15.))
+                    .text_size(crate::theme::fs(12.))
+                    .line_height(crate::theme::fs(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(if s.earned() { p.text } else { p.text_2 })
                     .whitespace_nowrap()
@@ -106,8 +106,8 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
             .gap(px(4.))
             .child(
                 div()
-                    .text_size(px(11.))
-                    .line_height(px(13.))
+                    .text_size(crate::theme::fs(11.))
+                    .line_height(crate::theme::fs(13.))
                     .text_color(p.text_3)
                     .child(label),
             )
@@ -136,7 +136,7 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
         .gap(px(8.))
         .child(
             div()
-                .text_size(px(12.5))
+                .text_size(crate::theme::fs(12.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .whitespace_nowrap()
@@ -146,7 +146,7 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
         .child(
             div()
                 .id("stats-ach-all")
-                .text_size(px(11.5))
+                .text_size(crate::theme::fs(11.5))
                 .text_color(link)
                 .whitespace_nowrap()
                 .cursor_pointer()

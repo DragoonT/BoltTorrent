@@ -109,13 +109,13 @@ impl DetailsView {
             .gap(px(10.))
             .px(px(16.))
             .mb(px(4.))
-            .text_size(px(12.))
+            .text_size(crate::theme::fs(12.))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(12.))
-                    .line_height(px(17.))
+                    .text_size(crate::theme::fs(12.))
+                    .line_height(crate::theme::fs(17.))
                     .text_color(p.text_3)
                     .child(if editable {
                         L(
@@ -165,7 +165,7 @@ impl DetailsView {
             hash: t.info_hash.clone(),
             p,
         };
-        let mut tree = div().flex().flex_col().text_size(px(13.));
+        let mut tree = div().flex().flex_col().text_size(crate::theme::fs(13.));
         if q.is_empty() {
             for d in &top.dirs {
                 for row in self.folder_rows(d, 0, &tc, window, cx) {
@@ -248,7 +248,7 @@ impl DetailsView {
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(px(12.))
+                .text_size(crate::theme::fs(12.))
                 .text_color(p.text_3)
                 .child(shown),
         );
@@ -346,7 +346,7 @@ impl DetailsView {
                 .bg(p.surface)
                 .border_t_1()
                 .border_color(p.line)
-                .text_size(px(13.))
+                .text_size(crate::theme::fs(13.))
                 .child(div().flex_1().text_color(p.text_2).child(l2(
                     format!("{n} selected, {s}"),
                     format!("Выбрано {n}, {s}"),
@@ -465,7 +465,7 @@ impl DetailsView {
                     .size(px(24.))
                     .ml(px(-4.))
                     .flex_shrink_0()
-                    .rounded(px(4.))
+                    .rounded(crate::theme::r(4.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -707,7 +707,7 @@ fn size_cell(text: String, p: &Palette) -> Div {
         .flex()
         .justify_end()
         .whitespace_nowrap()
-        .text_size(px(12.))
+        .text_size(crate::theme::fs(12.))
         .font_weight(FontWeight::NORMAL)
         .text_color(p.text_3)
         .child(text)

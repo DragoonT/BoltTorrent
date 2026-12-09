@@ -159,8 +159,8 @@ impl Render for RemoveView {
                 div()
                     .mt(px(-6.))
                     .mb(px(6.))
-                    .text_size(px(13.))
-                    .line_height(px(18.))
+                    .text_size(theme::fs(13.))
+                    .line_height(theme::fs(18.))
                     .text_color(p.text_2)
                     .child(t.name.clone()),
             );
@@ -214,7 +214,7 @@ impl Render for RemoveView {
                     .when(with_files, |d| {
                         d.px(px(10.))
                             .py(px(8.))
-                            .rounded(px(8.))
+                            .rounded(theme::r(8.))
                             .bg(p.red.opacity(0.08))
                             .border_1()
                             .border_color(p.red.opacity(0.28))

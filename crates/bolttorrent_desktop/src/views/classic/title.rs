@@ -48,13 +48,13 @@ pub fn mark(p: &Palette, size: f32) -> Div {
     div()
         .flex_shrink_0()
         .size(px(size))
-        .rounded(px(size * 0.27))
+        .rounded(theme::r(size * 0.27))
         .bg(p.text)
         .text_color(p.bg)
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(size * 0.45))
+        .text_size(theme::fs(size * 0.45))
         .font_weight(FontWeight::BOLD)
         .child("Sb")
 }
@@ -560,10 +560,10 @@ impl ClassicView {
                     .custom(style)
                     .small()
                     .compact()
-                    .rounded(px(6.))
+                    .rounded(theme::r(6.))
                     .px(px(9.))
                     .h(px(26.))
-                    .text_size(px(12.5))
+                    .text_size(theme::fs(12.5))
                     .dropdown_menu(move |menu, window, cx| {
                         let n = now(&model, cx);
                         let menu = menu
@@ -592,7 +592,7 @@ impl ClassicView {
             .child(mark(&p, 22.))
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(theme::fs(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child("BoltTorrent"),
@@ -606,10 +606,10 @@ impl ClassicView {
                 .h(px(18.))
                 .flex()
                 .items_center()
-                .rounded(px(5.))
+                .rounded(theme::r(5.))
                 .border_1()
                 .border_color(p.amber.opacity(0.45))
-                .text_size(px(10.))
+                .text_size(theme::fs(10.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.amber)
                 .child(L("DEMO", "ДЕМО"))

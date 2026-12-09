@@ -917,7 +917,7 @@ impl gpui_kit::Render for PaletteView {
                         .bordered(false)
                         .h(px(28.))
                         .px_0()
-                        .text_size(px(15.)),
+                        .text_size(theme::fs(15.)),
                 ),
             )
             .child(
@@ -925,12 +925,12 @@ impl gpui_kit::Render for PaletteView {
                     .flex_shrink_0()
                     .px(px(6.))
                     .py(px(2.))
-                    .rounded(px(5.))
+                    .rounded(theme::r(5.))
                     .bg(p.raise_2)
                     .border_1()
                     .border_color(p.line)
                     .font_family(theme::font_mono())
-                    .text_size(px(10.))
+                    .text_size(theme::fs(10.))
                     .text_color(p.text_3)
                     .child("Esc"),
             );
@@ -957,7 +957,7 @@ impl gpui_kit::Render for PaletteView {
                     .child(theme::svg_icon("search", 20., p.text_3))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(theme::fs(13.))
                             .child(L("Nothing matches that search", "Ничего не найдено")),
                     ),
             );
@@ -973,7 +973,7 @@ impl gpui_kit::Render for PaletteView {
                             .mb(px(3.))
                             .px(px(10.))
                             .font_family(theme::font_mono())
-                            .text_size(px(10.))
+                            .text_size(theme::fs(10.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(p.text_3)
                             .child(item.group.label().to_uppercase()),
@@ -1004,7 +1004,7 @@ impl gpui_kit::Render for PaletteView {
                         .id(SharedString::from(format!("pal-item-{idx}")))
                         .px(px(10.))
                         .py(px(8.))
-                        .rounded(px(8.))
+                        .rounded(theme::r(8.))
                         .flex()
                         .items_center()
                         .gap(px(10.))
@@ -1031,7 +1031,7 @@ impl gpui_kit::Render for PaletteView {
                             div()
                                 .flex_shrink_0()
                                 .size(px(28.))
-                                .rounded(px(7.))
+                                .rounded(theme::r(7.))
                                 .bg(if active { p.k.opacity(0.16) } else { p.raise_2 })
                                 .flex()
                                 .items_center()
@@ -1047,7 +1047,7 @@ impl gpui_kit::Render for PaletteView {
                                 .child(
                                     div()
                                         .truncate()
-                                        .text_size(px(13.))
+                                        .text_size(theme::fs(13.))
                                         .font_weight(if active {
                                             FontWeight::SEMIBOLD
                                         } else {
@@ -1060,7 +1060,7 @@ impl gpui_kit::Render for PaletteView {
                                     this.child(
                                         div()
                                             .truncate()
-                                            .text_size(px(11.5))
+                                            .text_size(theme::fs(11.5))
                                             .text_color(p.text_3)
                                             .child(sub),
                                     )
@@ -1072,12 +1072,12 @@ impl gpui_kit::Render for PaletteView {
                                     .flex_shrink_0()
                                     .px(px(6.))
                                     .py(px(2.))
-                                    .rounded(px(5.))
+                                    .rounded(theme::r(5.))
                                     .bg(p.raise_2)
                                     .border_1()
                                     .border_color(p.line)
                                     .font_family(theme::font_mono())
-                                    .text_size(px(10.5))
+                                    .text_size(theme::fs(10.5))
                                     .text_color(p.text_2)
                                     .child(sc),
                             )
@@ -1101,7 +1101,7 @@ impl gpui_kit::Render for PaletteView {
             .flex()
             .items_center()
             .justify_between()
-            .text_size(px(11.5))
+            .text_size(theme::fs(11.5))
             .text_color(p.text_3)
             .child(L(
                 "↑↓ Navigate · ↵ Run · Esc Close",
@@ -1110,7 +1110,7 @@ impl gpui_kit::Render for PaletteView {
             .child(
                 div()
                     .font_family(theme::font_mono())
-                    .text_size(px(10.5))
+                    .text_size(theme::fs(10.5))
                     .child(format!("{count}")),
             );
 
@@ -1123,7 +1123,7 @@ impl gpui_kit::Render for PaletteView {
             .bg(p.surface)
             .border_1()
             .border_color(p.line_2)
-            .rounded(px(14.))
+            .rounded(theme::r(14.))
             .shadow(p.shadow())
             .overflow_hidden()
             .flex()

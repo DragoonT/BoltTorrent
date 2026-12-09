@@ -26,8 +26,8 @@ pub fn sub(text: &str, first: bool, p: &Palette) -> Div {
         .child(
             div()
                 .font_family(theme::font_mono())
-                .text_size(px(11.))
-                .line_height(px(12.))
+                .text_size(theme::fs(11.))
+                .line_height(theme::fs(12.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(p.text_3)
                 .child(text.to_uppercase()),
@@ -44,7 +44,7 @@ pub fn row(p: &Palette) -> Div {
         .px(px(16.))
         .py(px(13.))
         .mb(px(8.))
-        .rounded(px(10.))
+        .rounded(theme::r(10.))
         .bg(p.raise)
         .border_1()
         .border_color(p.line)
@@ -53,8 +53,8 @@ pub fn row(p: &Palette) -> Div {
 /// `<b>` of a settings row.
 pub fn title(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
-        .text_size(px(14.))
-        .line_height(px(20.))
+        .text_size(theme::fs(14.))
+        .line_height(theme::fs(20.))
         .font_weight(FontWeight::BOLD)
         .text_color(p.text)
         .child(text.into())
@@ -64,8 +64,8 @@ pub fn title(text: impl Into<SharedString>, p: &Palette) -> Div {
 pub fn small(text: impl Into<SharedString>, color: Hsla) -> Div {
     div()
         .mt(px(2.))
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(16.))
         .text_color(color)
         .child(text.into())
 }
@@ -165,7 +165,7 @@ pub fn check_label(
         .gap(px(16.))
         .px(px(16.))
         .py(px(13.))
-        .rounded(px(10.))
+        .rounded(theme::r(10.))
         .bg(p.raise)
         .border_1()
         .border_color(p.line)
@@ -183,8 +183,8 @@ pub fn check_label(
                     this.child(
                         div()
                             .mt(px(2.))
-                            .text_size(px(12.))
-                            .line_height(px(16.8))
+                            .text_size(theme::fs(12.))
+                            .line_height(theme::fs(16.8))
                             .text_color(p.text_3)
                             .child(t),
                     )
@@ -206,7 +206,7 @@ pub fn seg(p: &Palette) -> Div {
         .flex()
         .gap(px(2.))
         .p(px(3.))
-        .rounded(px(8.))
+        .rounded(theme::r(8.))
         .bg(p.raise_2)
 }
 
@@ -249,10 +249,10 @@ fn seg_item_inner(
         .gap(px(6.))
         .py(px(5.))
         .px(px(8.))
-        .rounded(px(6.))
+        .rounded(theme::r(6.))
         .whitespace_nowrap()
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .text_size(theme::fs(13.))
+        .line_height(theme::fs(18.))
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .map(|this| {
@@ -295,7 +295,7 @@ pub fn input_box(
         .bordered(false)
         .h(px(height - 2.))
         .px_0()
-        .text_size(px(size));
+        .text_size(theme::fs(size));
     if mono {
         input = input.font_family(theme::font_mono());
     }
@@ -305,7 +305,7 @@ pub fn input_box(
             None => this.flex_1().min_w_0(),
         })
         .h(px(height))
-        .rounded(px(6.))
+        .rounded(theme::r(6.))
         .bg(p.raise_2)
         .border_1()
         .border_color(if bad {
@@ -318,7 +318,7 @@ pub fn input_box(
         .px(px(10.))
         .flex()
         .items_center()
-        .text_size(px(size))
+        .text_size(theme::fs(size))
         .text_color(p.text)
         .when(mono, |this| this.font_family(theme::font_mono()))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -337,7 +337,7 @@ pub fn icon_btn(
         .id(id.into())
         .flex_shrink_0()
         .size(px(30.))
-        .rounded(px(6.))
+        .rounded(theme::r(6.))
         .flex()
         .items_center()
         .justify_center()
@@ -370,13 +370,13 @@ pub fn tint_btn(
         .flex_shrink_0()
         .h(px(28.))
         .px(px(10.))
-        .rounded(px(6.))
+        .rounded(theme::r(6.))
         .flex()
         .items_center()
         .gap(px(8.))
         .whitespace_nowrap()
-        .text_size(px(12.))
-        .line_height(px(12.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .bg(bg)
         .text_color(fg)
@@ -400,13 +400,13 @@ pub fn chip(
         .h(px(26.))
         .min_w(px(42.))
         .px(px(10.))
-        .rounded(px(13.))
+        .rounded(theme::r(13.))
         .flex()
         .items_center()
         .justify_center()
         .border_1()
-        .text_size(px(12.))
-        .line_height(px(12.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(12.))
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .map(|this| {
@@ -428,8 +428,8 @@ pub fn cs(text: impl Into<SharedString>, lead: bool, p: &Palette) -> Div {
     div()
         .mt(px(if lead { 4. } else { 8. }))
         .when(lead, |this| this.mb(px(4.)))
-        .text_size(px(12.))
-        .line_height(px(17.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(17.))
         .text_color(p.text_3)
         .child(text.into())
 }
@@ -448,8 +448,8 @@ pub fn block(p: &Palette) -> Div {
 /// `.set-block small`.
 pub fn block_small(text: impl Into<SharedString>, color: Hsla) -> Div {
     div()
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(16.))
         .text_color(color)
         .child(text.into())
 }
@@ -473,7 +473,7 @@ pub fn list(indent: bool, p: &Palette) -> Div {
         .flex_col()
         .border_1()
         .border_color(p.line)
-        .rounded(px(8.))
+        .rounded(theme::r(8.))
         .overflow_hidden()
 }
 
@@ -506,8 +506,8 @@ pub fn item_text(
         .child(
             div()
                 .truncate()
-                .text_size(px(13.))
-                .line_height(px(18.))
+                .text_size(theme::fs(13.))
+                .line_height(theme::fs(18.))
                 .map(|this| {
                     if mono {
                         this.font_family(theme::font_mono())
@@ -522,8 +522,8 @@ pub fn item_text(
             this.child(
                 div()
                     .truncate()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(16.))
                     .text_color(p.text_3)
                     .child(s),
             )
@@ -535,8 +535,8 @@ pub fn none(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .px(px(12.))
         .py(px(10.))
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(16.))
         .text_color(p.text_3)
         .child(text.into())
 }
@@ -552,9 +552,9 @@ pub fn empty(g: char, text: impl Into<SharedString>, p: &Palette) -> Div {
         .border_1()
         .border_dashed()
         .border_color(p.line_2)
-        .rounded(px(10.))
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .rounded(theme::r(10.))
+        .text_size(theme::fs(13.))
+        .line_height(theme::fs(18.))
         .text_color(p.text_2)
         .child(theme::icon(g, 13., p.k))
         .child(div().flex_1().min_w_0().child(text.into()))
@@ -575,23 +575,38 @@ pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
     let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
     for (gi, group) in keys.split(',').enumerate() {
         if gi > 0 {
-            row = row.child(div().text_size(px(11.)).text_color(p.text_3).child(","));
+            row = row.child(
+                div()
+                    .text_size(theme::fs(11.))
+                    .text_color(p.text_3)
+                    .child(","),
+            );
         }
         let mut g_div = div().flex().items_center().gap(px(4.));
         for (ai, alt) in group.split('/').enumerate() {
             if ai > 0 {
-                g_div = g_div.child(div().text_size(px(11.)).text_color(p.text_3).child("/"));
+                g_div = g_div.child(
+                    div()
+                        .text_size(theme::fs(11.))
+                        .text_color(p.text_3)
+                        .child("/"),
+                );
             }
             let mut chord = div().flex().items_center().gap(px(3.));
             for (ki, key) in alt.trim().split('+').enumerate() {
                 if ki > 0 {
-                    chord = chord.child(div().text_size(px(10.)).text_color(p.text_3).child("+"));
+                    chord = chord.child(
+                        div()
+                            .text_size(theme::fs(10.))
+                            .text_color(p.text_3)
+                            .child("+"),
+                    );
                 }
                 chord = chord.child(
                     div()
                         .px(px(7.))
                         .py(px(3.))
-                        .rounded(px(6.))
+                        .rounded(theme::r(6.))
                         .bg(p.raise_2)
                         .border_1()
                         .border_color(p.line_2)
@@ -603,8 +618,8 @@ pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
                             inset: false,
                         }])
                         .font_family(theme::font_mono())
-                        .text_size(px(11.))
-                        .line_height(px(13.))
+                        .text_size(theme::fs(11.))
+                        .line_height(theme::fs(13.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .child(key.trim().to_owned()),
@@ -633,7 +648,7 @@ pub fn key_line(keys: impl Into<SharedString>, what: impl Into<SharedString>, p:
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(px(13.))
+                .text_size(theme::fs(13.))
                 .text_color(p.text_2)
                 .child(what.into()),
         )

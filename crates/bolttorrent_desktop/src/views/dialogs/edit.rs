@@ -325,7 +325,7 @@ impl EditView {
                 .bordered(false)
                 .h(px(32.))
                 .px(px(10.))
-                .text_size(px(13.)),
+                .text_size(theme::fs(13.)),
         )
     }
 }

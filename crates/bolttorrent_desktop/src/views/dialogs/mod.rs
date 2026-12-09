@@ -155,8 +155,8 @@ pub fn dialog<V: 'static>(
                 .child(
                     div()
                         .font_family(theme::font_display())
-                        .text_size(px(22.))
-                        .line_height(px(28.))
+                        .text_size(theme::fs(22.))
+                        .line_height(theme::fs(28.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .child(f.title),
@@ -174,8 +174,8 @@ pub fn dialog<V: 'static>(
                                     this.max_w(px(520.)).truncate()
                                 }
                             })
-                            .text_size(px(13.))
-                            .line_height(px(18.))
+                            .text_size(theme::fs(13.))
+                            .line_height(theme::fs(18.))
                             .text_color(p.text_2)
                             .child(sub),
                     )
@@ -186,7 +186,7 @@ pub fn dialog<V: 'static>(
                 .id(SharedString::from(format!("{id}-close")))
                 .flex_shrink_0()
                 .size(px(30.))
-                .rounded(px(6.))
+                .rounded(theme::r(6.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -211,11 +211,11 @@ pub fn dialog<V: 'static>(
         .bg(p.surface)
         .border_1()
         .border_color(p.line_2)
-        .rounded(px(14.))
+        .rounded(theme::r(14.))
         .overflow_hidden()
         .shadow(p.shadow())
-        .text_size(px(14.))
-        .line_height(px(20.))
+        .text_size(theme::fs(14.))
+        .line_height(theme::fs(20.))
         .text_color(p.text)
         .child(header)
         .child(
@@ -348,13 +348,13 @@ pub fn btn(
         .flex_shrink_0()
         .h(px(h))
         .px(px(pad))
-        .rounded(px(6.))
+        .rounded(theme::r(6.))
         .flex()
         .items_center()
         .gap(px(8.))
         .whitespace_nowrap()
-        .text_size(px(font))
-        .line_height(px(font))
+        .text_size(theme::fs(font))
+        .line_height(theme::fs(font))
         .font_weight(FontWeight::SEMIBOLD)
         .bg(bg)
         .text_color(fg)
@@ -417,7 +417,7 @@ pub fn check(
 /// drawn without its own look.
 pub fn input_frame(focused: bool, bad: bool, p: &Palette) -> Div {
     div()
-        .rounded(px(10.))
+        .rounded(theme::r(10.))
         .bg(p.bg)
         .border_1()
         .border_color(if bad {
@@ -427,7 +427,7 @@ pub fn input_frame(focused: bool, bad: bool, p: &Palette) -> Div {
         } else {
             p.line_2
         })
-        .text_size(px(13.))
+        .text_size(theme::fs(13.))
         .text_color(p.text)
 }
 
@@ -435,8 +435,8 @@ pub fn input_frame(focused: bool, bad: bool, p: &Palette) -> Div {
 pub fn hint(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .mt(px(8.))
-        .text_size(px(12.))
-        .line_height(px(17.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(17.))
         .text_color(p.text_3)
         .child(text.into())
 }
@@ -445,8 +445,8 @@ pub fn hint(text: impl Into<SharedString>, p: &Palette) -> Div {
 pub fn field_err(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .mt(px(6.))
-        .text_size(px(12.))
-        .line_height(px(17.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(17.))
         .text_color(p.red)
         .child(text.into())
 }
@@ -458,8 +458,8 @@ pub fn field(label: impl Into<SharedString>, control: impl IntoElement, p: &Pale
         .flex()
         .flex_col()
         .gap(px(6.))
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .text_size(theme::fs(13.))
+        .line_height(theme::fs(18.))
         .text_color(p.text_2)
         .child(div().child(label.into()))
         .child(control)
@@ -475,10 +475,10 @@ pub fn note(info: bool, text: impl Into<SharedString>, p: &Palette) -> Div {
         .px(px(12.))
         .py(px(10.))
         .mb(px(8.))
-        .rounded(px(8.))
+        .rounded(theme::r(8.))
         .bg(c.opacity(0.12))
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .text_size(theme::fs(13.))
+        .line_height(theme::fs(18.))
         .text_color(c)
         .child(glyph_el(if info { glyph::INFO } else { glyph::ERROR }, 14.))
         .child(
@@ -511,7 +511,7 @@ pub fn folder_box(
         .px(px(12.))
         .py(px(10.))
         .mb(px(8.))
-        .rounded(px(8.))
+        .rounded(theme::r(8.))
         .border_1()
         .border_color(border)
         .child(theme::icon(glyph::FOLDER, 18., icon_c))
@@ -531,8 +531,8 @@ pub fn folder_box(
                 .when_some(small, |this, s| {
                     this.child(
                         div()
-                            .text_size(px(12.))
-                            .line_height(px(16.))
+                            .text_size(theme::fs(12.))
+                            .line_height(theme::fs(16.))
                             .text_color(small_c)
                             .child(s),
                     )
@@ -604,7 +604,7 @@ pub fn select<V: 'static>(
         .h(px(height))
         .pl(px(8.))
         .pr(px(6.))
-        .rounded(px(6.))
+        .rounded(theme::r(6.))
         .border_1()
         .border_color(if is_open { p.k } else { p.line })
         .bg(p.raise_2)
@@ -612,7 +612,7 @@ pub fn select<V: 'static>(
         .items_center()
         .justify_between()
         .gap(px(6.))
-        .text_size(px(13.))
+        .text_size(theme::fs(13.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
         .cursor_pointer()
@@ -653,9 +653,9 @@ pub fn select<V: 'static>(
             .bg(p.menu)
             .border_1()
             .border_color(p.line_2)
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .shadow(p.shadow_sm())
-            .text_size(px(13.))
+            .text_size(theme::fs(13.))
             .font_weight(FontWeight::NORMAL);
         for (i, c) in choices.iter().enumerate() {
             let on = i == chosen;
@@ -665,7 +665,7 @@ pub fn select<V: 'static>(
                     .id(SharedString::from(format!("{id}-opt-{i}")))
                     .h(px(28.))
                     .px(px(8.))
-                    .rounded(px(5.))
+                    .rounded(theme::r(5.))
                     .flex()
                     .items_center()
                     .gap(px(8.))

@@ -871,7 +871,7 @@ impl Render for ClassicView {
             .size_full()
             .flex()
             .flex_col()
-            .text_size(px(12.5))
+            .text_size(theme::fs(12.5))
             .on_action(cx.listener(|this, _: &AddMagnet, _, cx| this.add_magnet(cx)))
             .on_action(cx.listener(|this, _: &StartSelected, _, cx| this.start_selected(cx)))
             .on_action(cx.listener(|this, _: &PauseSelected, _, cx| this.pause_selected(cx)))

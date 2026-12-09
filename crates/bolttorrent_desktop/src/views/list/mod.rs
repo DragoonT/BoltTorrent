@@ -685,9 +685,9 @@ impl ListView {
             .bg(p.menu)
             .border_1()
             .border_color(p.line_2)
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .shadow(p.shadow_sm())
-            .text_size(px(13.))
+            .text_size(theme::fs(13.))
             .font_weight(FontWeight::NORMAL);
         for (i, e) in entries.into_iter().enumerate() {
             match e {
@@ -708,7 +708,7 @@ impl ListView {
                             .gap(px(10.))
                             .px(px(10.))
                             .py(px(6.))
-                            .rounded(px(5.))
+                            .rounded(theme::r(5.))
                             .text_color(fg)
                             .when(disabled, |s| s.opacity(0.4))
                             .when(!disabled && hi == Some(i), |s| s.bg(hover))
@@ -725,7 +725,12 @@ impl ListView {
                             )
                             .child(div().flex_1().whitespace_nowrap().child(it.label))
                             .when_some(it.hint, |s, h| {
-                                s.child(div().text_size(px(11.)).text_color(p.text_3).child(h))
+                                s.child(
+                                    div()
+                                        .text_size(theme::fs(11.))
+                                        .text_color(p.text_3)
+                                        .child(h),
+                                )
                             })
                             .when(!disabled, |s| {
                                 s.on_click(cx.listener(move |this, _, window, cx| {
@@ -758,8 +763,8 @@ impl ListView {
                 div()
                     .flex_shrink_0()
                     .font_family(theme::font_display())
-                    .text_size(px(18.))
-                    .line_height(px(18.))
+                    .text_size(theme::fs(18.))
+                    .line_height(theme::fs(18.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(match f.mode {
@@ -771,7 +776,7 @@ impl ListView {
                 div()
                     .flex_shrink_0()
                     .ml(px(-6.))
-                    .text_size(px(13.))
+                    .text_size(theme::fs(13.))
                     .text_color(p.text_3)
                     .child(if n_all > 0 {
                         n_all.to_string()
@@ -819,7 +824,7 @@ impl ListView {
                     .flex_shrink_0()
                     .w(px(196.))
                     .h(px(30.))
-                    .rounded(px(6.))
+                    .rounded(theme::r(6.))
                     .bg(p.raise_2)
                     .border_1()
                     .border_color(if focused {
@@ -838,7 +843,7 @@ impl ListView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(13.))
+                            .text_size(theme::fs(13.))
                             .text_color(p.text)
                             .child(
                                 Input::new(&state)
@@ -846,7 +851,7 @@ impl ListView {
                                     .bordered(false)
                                     .h(px(26.))
                                     .px_0()
-                                    .text_size(px(13.)),
+                                    .text_size(theme::fs(13.)),
                             ),
                     )
                     .when(!focused && empty, |this| {
@@ -855,10 +860,10 @@ impl ListView {
                                 .flex_shrink_0()
                                 .px(px(5.))
                                 .py(px(1.))
-                                .rounded(px(4.))
+                                .rounded(theme::r(4.))
                                 .bg(p.raise_3)
-                                .text_size(px(10.5))
-                                .line_height(px(12.))
+                                .text_size(theme::fs(10.5))
+                                .line_height(theme::fs(12.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(p.text_3)
                                 .child("Ctrl+F"),
@@ -1051,7 +1056,7 @@ impl ListView {
                 .flex()
                 .gap(px(2.))
                 .p(px(3.))
-                .rounded(px(8.))
+                .rounded(theme::r(8.))
                 .bg(p.raise_2)
                 .child(seg(
                     "list-rows",
@@ -1133,14 +1138,14 @@ impl ListView {
             .pl(px(12.))
             .pr(px(4.))
             .py(px(2.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .bg(ui::mix_over(p.k, p.raise, 0.12))
             .border_1()
             .border_color(p.k.opacity(0.35))
             .child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(13.))
+                    .text_size(theme::fs(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(match lang() {
@@ -1151,7 +1156,7 @@ impl ListView {
             .child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(12.))
+                    .text_size(theme::fs(12.))
                     .text_color(p.text_3)
                     .child(bytes(size)),
             )
@@ -1316,11 +1321,11 @@ impl ListView {
             .border_1()
             .border_dashed()
             .border_color(p.line_2)
-            .rounded(px(12.))
+            .rounded(theme::r(12.))
             .child(
                 div()
                     .size(px(60.))
-                    .rounded(px(16.))
+                    .rounded(theme::r(16.))
                     .bg(p.k.opacity(0.08))
                     .border_1()
                     .border_color(p.k.opacity(0.22))
@@ -1330,7 +1335,7 @@ impl ListView {
                     .child(
                         div()
                             .size(px(44.))
-                            .rounded(px(11.))
+                            .rounded(theme::r(11.))
                             .bg(p.k.opacity(0.16))
                             .text_color(p.k)
                             .flex()
@@ -1349,7 +1354,7 @@ impl ListView {
             .child(
                 div()
                     .font_family(theme::font_display())
-                    .text_size(px(18.))
+                    .text_size(theme::fs(18.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(title),
@@ -1359,8 +1364,8 @@ impl ListView {
                     .max_w(px(440.))
                     .mb(px(6.))
                     .text_center()
-                    .text_size(px(13.))
-                    .line_height(px(18.5))
+                    .text_size(theme::fs(13.))
+                    .line_height(theme::fs(18.5))
                     .text_color(p.text_2)
                     .child(text),
             )

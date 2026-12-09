@@ -87,7 +87,7 @@ fn line(w: f32, h: f32, c: Hsla) -> Div {
         .flex_shrink_0()
         .w(px(w))
         .h(px(h))
-        .rounded(px(h / 2.))
+        .rounded(theme::r(h / 2.))
         .bg(c)
 }
 
@@ -97,9 +97,15 @@ fn meter(w: f32, frac: f32, h: f32, on: Hsla, off: Hsla) -> Div {
         .flex_shrink_0()
         .w(px(w))
         .h(px(h))
-        .rounded(px(h / 2.))
+        .rounded(theme::r(h / 2.))
         .bg(off)
-        .child(div().w(px(w * frac)).h_full().rounded(px(h / 2.)).bg(on))
+        .child(
+            div()
+                .w(px(w * frac))
+                .h_full()
+                .rounded(theme::r(h / 2.))
+                .bg(on),
+        )
 }
 
 /// Solid columns of a speed graph, heights in tenths of `h`.
@@ -111,7 +117,7 @@ fn columns(heights: &[u8], h: f32, c: Hsla) -> Div {
                 .flex_shrink_0()
                 .w(px(2.5))
                 .h(px(h * f32::from(t) / 10.))
-                .rounded_t(px(1.))
+                .rounded_t(theme::r(1.))
                 .bg(c),
         );
     }
@@ -125,7 +131,7 @@ fn mini_tablo(dark: bool) -> Div {
         div()
             .w(px(w))
             .h(px(46.))
-            .rounded(px(6.))
+            .rounded(theme::r(6.))
             .bg(p.bg_2)
             .border_1()
             .border_color(p.line)
@@ -148,7 +154,7 @@ fn mini_tablo(dark: bool) -> Div {
             .flex()
             .items_center()
             .gap(px(6.))
-            .when(first, |d| d.bg(p.raise_2).rounded(px(4.)))
+            .when(first, |d| d.bg(p.raise_2).rounded(theme::r(4.)))
             .child(
                 div()
                     .flex_shrink_0()
@@ -178,7 +184,7 @@ fn mini_tablo(dark: bool) -> Div {
                     div()
                         .flex_shrink_0()
                         .size(px(7.))
-                        .rounded(px(2.))
+                        .rounded(theme::r(2.))
                         .bg(p.text),
                 )
                 .child(line(30., 3., p.text))
@@ -187,12 +193,12 @@ fn mini_tablo(dark: bool) -> Div {
                         .ml(px(6.))
                         .w(px(70.))
                         .h(px(11.))
-                        .rounded(px(4.))
+                        .rounded(theme::r(4.))
                         .bg(p.bg_2)
                         .border_1()
                         .border_color(p.line)
                         .p(px(1.5))
-                        .child(div().w(px(24.)).h_full().rounded(px(3.)).bg(p.menu)),
+                        .child(div().w(px(24.)).h_full().rounded(theme::r(3.)).bg(p.menu)),
                 ),
         )
         .child(
@@ -219,7 +225,7 @@ fn mini_tablo(dark: bool) -> Div {
                         .child(
                             div()
                                 .flex_1()
-                                .rounded(px(6.))
+                                .rounded(theme::r(6.))
                                 .bg(p.bg_2)
                                 .border_1()
                                 .border_color(p.line)
@@ -237,7 +243,7 @@ fn mini_tablo(dark: bool) -> Div {
                 .child(
                     div()
                         .w(px(78.))
-                        .rounded(px(6.))
+                        .rounded(theme::r(6.))
                         .bg(p.bg_2)
                         .border_1()
                         .border_color(p.line)
@@ -259,7 +265,13 @@ fn mini_tablo(dark: bool) -> Div {
                         .child(line(40., 2.5, p.text_3))
                         .child(line(56., 2.5, p.text_3))
                         .child(div().flex_1())
-                        .child(div().h(px(12.)).rounded(px(6.)).bg(p.green).mx(px(6.))),
+                        .child(
+                            div()
+                                .h(px(12.))
+                                .rounded(theme::r(6.))
+                                .bg(p.green)
+                                .mx(px(6.)),
+                        ),
                 ),
         )
 }
@@ -275,7 +287,7 @@ fn mini_classic(dark: bool) -> Div {
             .flex()
             .items_center()
             .gap(px(4.))
-            .rounded(px(3.))
+            .rounded(theme::r(3.))
             .when(on, |d| d.bg(tk.card2).border_1().border_color(p.line_2))
             .child(div().size(px(4.)).rounded_full().bg(c))
             .child(line(w, 2.5, p.text_2.opacity(0.8)))
@@ -302,7 +314,7 @@ fn mini_classic(dark: bool) -> Div {
                         .bg(p.blue),
                 )
             })
-            .child(div().size(px(6.)).rounded(px(1.5)).bg(c.opacity(0.8)))
+            .child(div().size(px(6.)).rounded(theme::r(1.5)).bg(c.opacity(0.8)))
             .child(line(name, 2.5, p.text.opacity(0.8)))
             .child(div().flex_1())
             .child(line(14., 2.5, p.text_3))
@@ -310,9 +322,9 @@ fn mini_classic(dark: bool) -> Div {
                 div()
                     .w(px(40.))
                     .h(px(6.))
-                    .rounded(px(2.))
+                    .rounded(theme::r(2.))
                     .bg(tk.track)
-                    .child(div().h_full().w(relative(frac)).rounded(px(2.)).bg(c)),
+                    .child(div().h_full().w(relative(frac)).rounded(theme::r(2.)).bg(c)),
             )
             .child(line(18., 2.5, p.text_3))
             .child(line(14., 2.5, p.text_3))
@@ -330,7 +342,7 @@ fn mini_classic(dark: bool) -> Div {
                 .items_center()
                 .gap(px(5.))
                 .bg(p.bg_2)
-                .child(div().size(px(7.)).rounded(px(2.)).bg(p.text))
+                .child(div().size(px(7.)).rounded(theme::r(2.)).bg(p.text))
                 .child(line(12., 2.5, p.text_2))
                 .child(line(14., 2.5, p.text_2))
                 .child(line(9., 2.5, p.text_2))
@@ -346,12 +358,12 @@ fn mini_classic(dark: bool) -> Div {
                 .bg(p.bg_2)
                 .border_b_1()
                 .border_color(p.line)
-                .child(div().w(px(34.)).h(px(10.)).rounded(px(3.)).bg(tk.btn))
+                .child(div().w(px(34.)).h(px(10.)).rounded(theme::r(3.)).bg(tk.btn))
                 .child(
                     div()
                         .w(px(22.))
                         .h(px(10.))
-                        .rounded(px(3.))
+                        .rounded(theme::r(3.))
                         .bg(tk.card)
                         .border_1()
                         .border_color(p.line_2),
@@ -365,7 +377,7 @@ fn mini_classic(dark: bool) -> Div {
                     div()
                         .w(px(60.))
                         .h(px(10.))
-                        .rounded(px(3.))
+                        .rounded(theme::r(3.))
                         .bg(tk.card)
                         .border_1()
                         .border_color(p.line),
@@ -438,7 +450,7 @@ fn mini_classic(dark: bool) -> Div {
                                             div()
                                                 .w(px(20.))
                                                 .h(px(7.))
-                                                .rounded(px(2.))
+                                                .rounded(theme::r(2.))
                                                 .bg(tk.card2)
                                                 .border_1()
                                                 .border_color(p.line_2),
@@ -447,10 +459,21 @@ fn mini_classic(dark: bool) -> Div {
                                         .child(line(12., 2.5, p.text_3).mt(px(2.)))
                                         .child(line(16., 2.5, p.text_3).mt(px(2.))),
                                 )
-                                .child(div().h(px(5.)).rounded(px(1.5)).bg(tk.track).child(
-                                    div().h_full().w(relative(0.35)).rounded(px(1.5)).bg(p.blue),
-                                ))
-                                .child(div().h(px(5.)).rounded(px(1.5)).bg(p.green.opacity(0.6)))
+                                .child(
+                                    div().h(px(5.)).rounded(theme::r(1.5)).bg(tk.track).child(
+                                        div()
+                                            .h_full()
+                                            .w(relative(0.35))
+                                            .rounded(theme::r(1.5))
+                                            .bg(p.blue),
+                                    ),
+                                )
+                                .child(
+                                    div()
+                                        .h(px(5.))
+                                        .rounded(theme::r(1.5))
+                                        .bg(p.green.opacity(0.6)),
+                                )
                                 .child(
                                     div()
                                         .flex()
@@ -555,7 +578,7 @@ impl Render for LookPicker {
                     .mt(px(-6. * lift))
                     .mb(px(6. * lift))
                     .p(px(12.))
-                    .rounded(px(16.))
+                    .rounded(theme::r(16.))
                     .bg(tk.card)
                     .border_2()
                     .border_color(theme::mix(p.k, p.line_2, ring))
@@ -577,7 +600,7 @@ impl Render for LookPicker {
                     .child(
                         div()
                             .h(px(236.))
-                            .rounded(px(10.))
+                            .rounded(theme::r(10.))
                             .overflow_hidden()
                             .border_1()
                             .border_color(p.line)
@@ -598,7 +621,7 @@ impl Render for LookPicker {
                                     .child(
                                         div()
                                             .font_family(theme::font_display())
-                                            .text_size(px(18.))
+                                            .text_size(theme::fs(18.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.text)
                                             .child(name),
@@ -623,8 +646,8 @@ impl Render for LookPicker {
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.))
-                                    .line_height(px(19.))
+                                    .text_size(theme::fs(13.))
+                                    .line_height(theme::fs(19.))
                                     .text_color(p.text_2)
                                     .child(text),
                             ),
@@ -676,7 +699,7 @@ impl Render for LookPicker {
                             .child(title::mark(&p, 22.))
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(theme::fs(13.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
                                     .child("BoltTorrent"),
@@ -703,7 +726,7 @@ impl Render for LookPicker {
                             .child(
                                 div()
                                     .font_family(theme::font_display())
-                                    .text_size(px(28.))
+                                    .text_size(theme::fs(28.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
                                     .child(L(
@@ -713,7 +736,7 @@ impl Render for LookPicker {
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.5))
+                                    .text_size(theme::fs(13.5))
                                     .text_color(p.text_2)
                                     .child(L(
                                         "Pick the layout you like. You can change it later in Settings → General.",
@@ -727,7 +750,7 @@ impl Render for LookPicker {
                             .flex()
                             .items_center()
                             .gap(px(14.))
-                            .text_size(px(12.))
+                            .text_size(theme::fs(12.))
                             .text_color(p.text_3)
                             .child(L("← → to choose", "← → — выбрать"))
                             .child(div().size(px(3.)).rounded_full().bg(p.text_3))

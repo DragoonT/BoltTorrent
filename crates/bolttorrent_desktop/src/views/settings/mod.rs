@@ -807,7 +807,7 @@ impl SettingsView {
                     .mb(px(2.))
                     .px(px(10.))
                     .font_family(theme::font_mono())
-                    .text_size(px(10.))
+                    .text_size(theme::fs(10.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(p.text_3)
                     .child(g_title.to_uppercase()),
@@ -820,13 +820,13 @@ impl SettingsView {
                         .id(SharedString::from(format!("set-nav-{}", s.key())))
                         .py(px(5.5))
                         .px(px(10.))
-                        .rounded(px(8.))
+                        .rounded(theme::r(8.))
                         .border_1()
                         .flex()
                         .items_center()
                         .gap(px(9.))
-                        .text_size(px(13.))
-                        .line_height(px(18.))
+                        .text_size(theme::fs(13.))
+                        .line_height(theme::fs(18.))
                         .cursor_pointer()
                         .map(|this| {
                             if on {
@@ -856,7 +856,7 @@ impl SettingsView {
                 div()
                     .px(px(10.))
                     .py(px(16.))
-                    .text_size(px(12.))
+                    .text_size(theme::fs(12.))
                     .text_color(p.text_3)
                     .child(L("No matching sections", "Разделы не найдены")),
             );
@@ -865,7 +865,7 @@ impl SettingsView {
         let search_box = div()
             .h(px(32.))
             .px(px(9.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .bg(p.raise_2)
             .border_1()
             .border_color(p.line)
@@ -881,7 +881,7 @@ impl SettingsView {
                         .bordered(false)
                         .h(px(26.))
                         .px_0()
-                        .text_size(px(12.5)),
+                        .text_size(theme::fs(12.5)),
                 ),
             )
             .when(!q.is_empty(), |this| {
@@ -889,7 +889,7 @@ impl SettingsView {
                     div()
                         .id("set-search-clear")
                         .size(px(20.))
-                        .rounded(px(5.))
+                        .rounded(theme::r(5.))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -927,8 +927,8 @@ impl SettingsView {
                     .child(
                         div()
                             .font_family(theme::font_display())
-                            .text_size(px(19.))
-                            .line_height(px(24.))
+                            .text_size(theme::fs(19.))
+                            .line_height(theme::fs(24.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(L("Settings", "Настройки")),
@@ -991,8 +991,8 @@ impl SettingsView {
                             .child(
                                 div()
                                     .font_family(theme::font_display())
-                                    .text_size(px(18.))
-                                    .line_height(px(22.))
+                                    .text_size(theme::fs(18.))
+                                    .line_height(theme::fs(22.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
                                     .child(section.label()),
@@ -1001,7 +1001,7 @@ impl SettingsView {
                                 div()
                                     .truncate()
                                     .mt(px(2.))
-                                    .text_size(px(12.))
+                                    .text_size(theme::fs(12.))
                                     .text_color(p.text_2)
                                     .child(section_desc(section)),
                             ),
@@ -1012,7 +1012,7 @@ impl SettingsView {
                     .id("settings-close")
                     .flex_shrink_0()
                     .size(px(30.))
-                    .rounded(px(7.))
+                    .rounded(theme::r(7.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1089,11 +1089,11 @@ impl SettingsView {
             .bg(p.surface)
             .border_1()
             .border_color(p.line_2)
-            .rounded(px(14.))
+            .rounded(theme::r(14.))
             .overflow_hidden()
             .shadow(p.shadow())
-            .text_size(px(14.))
-            .line_height(px(20.))
+            .text_size(theme::fs(14.))
+            .line_height(theme::fs(20.))
             .text_color(p.text)
             .child(nav)
             .child(right_pane);
@@ -1194,7 +1194,7 @@ impl SettingsView {
                     .child(
                         div()
                             .min_w(px(34.))
-                            .text_size(px(13.))
+                            .text_size(theme::fs(13.))
                             .text_color(p.text_3)
                             .child(unit.to_owned()),
                     ),

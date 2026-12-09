@@ -58,7 +58,7 @@ fn fact(label: &str, value: String, mono: bool, p: &Palette) -> Div {
         .border_b_1()
         .border_dashed()
         .border_color(p.line_2)
-        .text_size(px(12.))
+        .text_size(theme::fs(12.))
         .text_color(p.text_2)
         .child(div().flex_shrink_0().child(label.to_owned()))
         .child(
@@ -66,7 +66,7 @@ fn fact(label: &str, value: String, mono: bool, p: &Palette) -> Div {
                 .min_w_0()
                 .truncate()
                 .when(mono, |d| {
-                    d.font_family(theme::font_mono()).text_size(px(11.5))
+                    d.font_family(theme::font_mono()).text_size(theme::fs(11.5))
                 })
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text)
@@ -324,7 +324,7 @@ impl SideView {
             .gap(px(14.))
             .border_b_1()
             .border_color(p.line)
-            .text_size(px(12.))
+            .text_size(theme::fs(12.))
             .font_weight(FontWeight::MEDIUM);
         for (i, (tab, label)) in tabs.into_iter().enumerate() {
             let on = i == 0;
@@ -422,7 +422,7 @@ impl SideView {
                     .items_center()
                     .justify_center()
                     .gap(px(7.))
-                    .text_size(px(13.))
+                    .text_size(theme::fs(13.))
                     .font_weight(FontWeight::BOLD)
                     .cursor_pointer()
                     .hover(|s| s.opacity(0.9))
@@ -472,7 +472,7 @@ impl SideView {
             .gap(px(11.))
             .px(px(16.))
             .py(px(15.))
-            .rounded(px(18.))
+            .rounded(theme::r(18.))
             .bg(p.bg_2)
             .border_1()
             .border_color(p.line)
@@ -486,7 +486,7 @@ impl SideView {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(10.5))
+                            .text_size(theme::fs(10.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text_3)
                             .child(eyebrow),
@@ -510,8 +510,8 @@ impl SideView {
             )
             .child(
                 div()
-                    .text_size(px(17.))
-                    .line_height(px(21.))
+                    .text_size(theme::fs(17.))
+                    .line_height(theme::fs(21.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .line_clamp(2)
@@ -520,8 +520,8 @@ impl SideView {
             .child(digits_el)
             .child(
                 div()
-                    .text_size(px(11.5))
-                    .line_height(px(15.))
+                    .text_size(theme::fs(11.5))
+                    .line_height(theme::fs(15.))
                     .text_color(if t.error.is_some() { p.red } else { p.text_2 })
                     .child(t.error.clone().unwrap_or(story)),
             )
@@ -539,7 +539,7 @@ impl SideView {
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
-                                .text_size(px(12.))
+                                .text_size(theme::fs(12.))
                                 .text_color(p.text_2)
                                 .child(
                                     div()
@@ -547,7 +547,8 @@ impl SideView {
                                         .min_w_0()
                                         .truncate()
                                         .when(addr, |d| {
-                                            d.font_family(theme::font_mono()).text_size(px(11.5))
+                                            d.font_family(theme::font_mono())
+                                                .text_size(theme::fs(11.5))
                                         })
                                         .text_color(p.text)
                                         .child(client),

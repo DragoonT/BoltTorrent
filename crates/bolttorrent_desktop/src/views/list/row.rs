@@ -103,7 +103,7 @@ impl ListView {
             .min_h_0()
             .flex()
             .flex_col()
-            .rounded(px(16.))
+            .rounded(crate::theme::r(16.))
             .border_1()
             .border_color(p.line)
             .bg(p.bg_2)
@@ -184,7 +184,7 @@ impl ListView {
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(13.5))
+                .text_size(crate::theme::fs(13.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .child(t.name.clone()),
@@ -200,9 +200,9 @@ impl ListView {
                     .flex_shrink_0()
                     .whitespace_nowrap()
                     .px(px(7.))
-                    .rounded(px(5.))
-                    .text_size(px(10.5))
-                    .line_height(px(17.))
+                    .rounded(crate::theme::r(5.))
+                    .text_size(crate::theme::fs(10.5))
+                    .line_height(crate::theme::fs(17.))
                     .text_color(p.k_ink)
                     .bg(p.k)
                     .child(format!("{what} {}", bytes(amount))),
@@ -230,8 +230,8 @@ impl ListView {
                     .id(SharedString::from(format!("row-l-{h}")))
                     .min_w_0()
                     .truncate()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
+                    .text_size(crate::theme::fs(12.))
+                    .line_height(crate::theme::fs(16.))
                     .text_color(if tn == Tone::Red { p.red } else { p.text_3 })
                     .child(story.clone())
                     .tooltip(tip(story)),
@@ -290,7 +290,7 @@ impl ListView {
             .flex()
             .justify_end()
             .whitespace_nowrap()
-            .text_size(px(12.5))
+            .text_size(crate::theme::fs(12.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text_2)
             .child(pct);
@@ -311,7 +311,7 @@ impl ListView {
             .flex()
             .items_center()
             .whitespace_nowrap()
-            .text_size(px(12.5))
+            .text_size(crate::theme::fs(12.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(if sp > 0 { p.text } else { p.text_3 })
             .map(|s| {
@@ -401,51 +401,59 @@ impl ListView {
         // The height follows the density (theme::row_h); the selection mark stays centred.
         let row_h = crate::theme::row_h(52.);
         let top = (row_h - 28.) / 2.;
-        let el =
-            div()
-                .id(SharedString::from(format!("row-{h}")))
-                .group("row")
-                .relative()
-                .flex_shrink_0()
-                .h(px(row_h))
-                .flex()
-                .items_center()
-                .gap(px(13.))
-                .pl(px(14.))
-                .pr(px(12.))
-                .bg(bg)
-                .when(!last, |s| s.border_b_1().border_color(p.line))
-                .when(first, |s| s.rounded_t(px(15.)))
-                .when(last, |s| s.rounded_b(px(15.)))
-                .when(marks.dim, |s| s.opacity(0.45))
-                .when(plain, move |s| s.hover(move |s| s.bg(hover_bg)))
-                .when(marks.selected || marks.picked, |s| {
-                    s.child(div().absolute().left_0().top(px(top)).h(px(28.)).child(
-                        motion::grow_y(
-                            div().w(px(3.)).h(px(28.)).rounded_r(px(3.)).bg(p.k),
+        let el = div()
+            .id(SharedString::from(format!("row-{h}")))
+            .group("row")
+            .relative()
+            .flex_shrink_0()
+            .h(px(row_h))
+            .flex()
+            .items_center()
+            .gap(px(13.))
+            .pl(px(14.))
+            .pr(px(12.))
+            .bg(bg)
+            .when(!last, |s| s.border_b_1().border_color(p.line))
+            .when(first, |s| s.rounded_t(crate::theme::r(15.)))
+            .when(last, |s| s.rounded_b(crate::theme::r(15.)))
+            .when(marks.dim, |s| s.opacity(0.45))
+            .when(plain, move |s| s.hover(move |s| s.bg(hover_bg)))
+            .when(marks.selected || marks.picked, |s| {
+                s.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(top))
+                        .h(px(28.))
+                        .child(motion::grow_y(
+                            div()
+                                .w(px(3.))
+                                .h(px(28.))
+                                .rounded_r(crate::theme::r(3.))
+                                .bg(p.k),
                             SharedString::from(format!("row-mark-{h}")),
                             28.,
-                        ),
-                    ))
-                })
-                .when(marks.ring, |s| {
-                    s.child(
-                        div()
-                            .absolute()
-                            .top(px(2.))
-                            .bottom(px(2.))
-                            .left(px(2.))
-                            .right(px(2.))
-                            .rounded(px(10.))
-                            .border_1()
-                            .border_color(p.k),
-                    )
-                })
-                .child(state_mark)
-                .child(text)
-                .child(meter)
-                .child(pct_el)
-                .child(slot);
+                        )),
+                )
+            })
+            .when(marks.ring, |s| {
+                s.child(
+                    div()
+                        .absolute()
+                        .top(px(2.))
+                        .bottom(px(2.))
+                        .left(px(2.))
+                        .right(px(2.))
+                        .rounded(crate::theme::r(10.))
+                        .border_1()
+                        .border_color(p.k),
+                )
+            })
+            .child(state_mark)
+            .child(text)
+            .child(meter)
+            .child(pct_el)
+            .child(slot);
         self.row_events(el, &h, cx).into_any_element()
     }
 }

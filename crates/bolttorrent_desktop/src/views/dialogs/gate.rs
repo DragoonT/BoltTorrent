@@ -554,7 +554,7 @@ impl GateView {
             .items_center()
             .gap(px(14.))
             .p(px(18.))
-            .rounded(px(10.))
+            .rounded(theme::r(10.))
             .border_1()
             .border_dashed()
             .border_color(p.line_2)
@@ -602,7 +602,7 @@ impl GateView {
             .pl(px(12.))
             .pr(px(6.))
             .py(px(6.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .bg(p.raise_2)
             .border_1()
             .border_color(if self.src_error.is_some() {
@@ -622,7 +622,7 @@ impl GateView {
                         .h(px(30.))
                         .px_0()
                         .font_family(theme::font_mono())
-                        .text_size(px(13.)),
+                        .text_size(theme::fs(13.)),
                 ),
             )
             .child(
@@ -664,7 +664,7 @@ impl GateView {
                 div()
                     .my(px(10.))
                     .text_center()
-                    .text_size(px(12.))
+                    .text_size(theme::fs(12.))
                     .text_color(p.text_3)
                     .child(L("or", "или")),
             )
@@ -697,7 +697,7 @@ impl GateView {
                         .items_center()
                         .justify_center()
                         .font_family(theme::font_mono())
-                        .text_size(px(10.5))
+                        .text_size(theme::fs(10.5))
                         .text_color(p.text_2)
                         .child(n.to_owned()),
                 )
@@ -705,8 +705,8 @@ impl GateView {
             .child(
                 div()
                     .font_family(theme::font_mono())
-                    .text_size(px(11.))
-                    .line_height(px(11.))
+                    .text_size(theme::fs(11.))
+                    .line_height(theme::fs(11.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(p.text_2)
                     .child(title.to_uppercase()),
@@ -714,8 +714,8 @@ impl GateView {
             .when_some(aside, |this, a| {
                 this.child(
                     div()
-                        .text_size(px(12.))
-                        .line_height(px(12.))
+                        .text_size(theme::fs(12.))
+                        .line_height(theme::fs(12.))
                         .text_color(p.text_3)
                         .child(a),
                 )
@@ -757,7 +757,7 @@ impl GateView {
             .items_start()
             .gap(px(4.))
             .p(px(14.))
-            .rounded(px(16.))
+            .rounded(theme::r(16.))
             .border_1()
             // Opaque, so the ring below stays a ring and does not tint the card.
             .bg(p.surface)
@@ -808,7 +808,12 @@ impl GateView {
                     .text_color(p.text)
                     .child(title),
             )
-            .child(div().text_size(px(12.)).line_height(px(16.)).child(text))
+            .child(
+                div()
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(16.))
+                    .child(text),
+            )
             .active(|s| s.opacity(0.88))
             .on_click(cx.listener(move |this, _, _, cx| this.set_kind(kind, cx)))
     }
@@ -886,13 +891,19 @@ impl GateView {
             .gap(px(10.))
             .px(px(12.))
             .py(px(10.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .bg(bg)
-            .text_size(px(13.))
-            .line_height(px(18.))
+            .text_size(theme::fs(13.))
+            .line_height(theme::fs(18.))
             .text_color(c)
             .child(glyph_el(g, 13.))
-            .child(div().flex_1().min_w_0().text_size(px(13.)).child(text))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(theme::fs(13.))
+                    .child(text),
+            )
     }
 
     /// The rows of the file tree (FileTree.tsx), flattened.
@@ -957,7 +968,7 @@ impl GateView {
                 .py(px(3.))
                 .min_h(px(30.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(13.))
+                .text_size(theme::fs(13.))
                 .hover(move |s| s.bg(hover))
                 .child(
                     div()
@@ -965,7 +976,7 @@ impl GateView {
                         .flex_shrink_0()
                         .size(px(24.))
                         .ml(px(-4.))
-                        .rounded(px(4.))
+                        .rounded(theme::r(4.))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1035,7 +1046,7 @@ impl GateView {
                 .pr(px(12.))
                 .py(px(3.))
                 .min_h(px(30.))
-                .text_size(px(13.))
+                .text_size(theme::fs(13.))
                 .hover(move |s| s.bg(hover))
                 .map(|this| {
                     if editable {
@@ -1069,7 +1080,7 @@ impl GateView {
                         this.child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(11.))
+                                .text_size(theme::fs(11.))
                                 .whitespace_nowrap()
                                 .text_color(p.red)
                                 .child(if s == Status::Missing {
@@ -1095,7 +1106,7 @@ fn size_cell(text: String, p: &Palette) -> Div {
         .flex()
         .justify_end()
         .whitespace_nowrap()
-        .text_size(px(12.))
+        .text_size(theme::fs(12.))
         .font_weight(FontWeight::NORMAL)
         .text_color(p.text_3)
         .child(text)
@@ -1456,7 +1467,7 @@ impl Render for GateView {
                                                         .bordered(false)
                                                         .h(px(26.))
                                                         .px_0()
-                                                        .text_size(px(12.)),
+                                                        .text_size(theme::fs(12.)),
                                                 ),
                                         ),
                                 )
@@ -1526,7 +1537,7 @@ impl Render for GateView {
                         .max_h(px(190.))
                         .overflow_y_scroll()
                         .py(px(4.))
-                        .rounded(px(8.))
+                        .rounded(theme::r(8.))
                         .border_1()
                         .border_color(p.line)
                         .children(rows),
@@ -1542,7 +1553,7 @@ impl Render for GateView {
             let mut f = vec![
                 div()
                     .flex_1()
-                    .text_size(px(13.))
+                    .text_size(theme::fs(13.))
                     .text_color(p.text_2)
                     .child(summary.clone())
                     .into_any_element(),
@@ -1638,7 +1649,7 @@ impl GateView {
             .gap(px(12.))
             .gap_y(px(8.))
             .mt(px(12.))
-            .text_size(px(13.))
+            .text_size(theme::fs(13.))
             .child(
                 check(
                     "g-start-now",

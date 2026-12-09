@@ -205,12 +205,12 @@ impl LogsView {
             .overflow_y_scroll()
             .h(window.viewport_size().height * 0.52)
             .py(px(6.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .border_1()
             .border_color(p.line)
             .bg(p.bg)
-            .text_size(px(12.5))
-            .line_height(px(18.));
+            .text_size(theme::fs(12.5))
+            .line_height(theme::fs(18.));
         if shown.is_empty() {
             rows = rows.child(
                 div()
@@ -252,7 +252,7 @@ impl LogsView {
                             .flex_shrink_0()
                             .whitespace_nowrap()
                             .font_family(theme::font_mono())
-                            .text_size(px(12.))
+                            .text_size(theme::fs(12.))
                             .text_color(p.text_3)
                             .child(event_time(e.at_unix)),
                     )
@@ -319,9 +319,9 @@ fn seg(
         .justify_center()
         .px(px(10.))
         .py(px(3.))
-        .rounded(px(6.))
-        .text_size(px(12.))
-        .line_height(px(18.))
+        .rounded(theme::r(6.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(18.))
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
@@ -399,21 +399,21 @@ impl Render for LogsView {
             .overflow_y_scroll()
             .h(window.viewport_size().height * 0.52)
             .py(px(6.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .border_1()
             .border_color(p.line)
             .bg(p.bg)
             .font_family(theme::font_mono())
-            .text_size(px(12.))
-            .line_height(px(18.));
+            .text_size(theme::fs(12.))
+            .line_height(theme::fs(18.));
         if shown.is_empty() {
             rows = rows.child(
                 div()
                     .px(px(12.))
                     .pt(px(8.))
                     .font_family(theme::font_text())
-                    .text_size(px(12.))
-                    .line_height(px(17.))
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(17.))
                     .text_color(p.text_3)
                     .child(L(
                         "No messages match this filter.",
@@ -482,7 +482,7 @@ impl Render for LogsView {
             .flex_shrink_0()
             .gap(px(2.))
             .p(px(3.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .bg(p.raise_2);
         for (i, (id, label)) in segs.into_iter().enumerate() {
             seg_box = seg_box.child(seg(id, label, self.min == i, &p).on_click(cx.listener(
@@ -498,7 +498,7 @@ impl Render for LogsView {
             .flex_shrink_0()
             .gap(px(2.))
             .p(px(3.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .bg(p.raise_2);
         for (id, label, on) in [
             ("pg-log", L("Log", "Журнал"), !events),
@@ -525,7 +525,7 @@ impl Render for LogsView {
                     .flex_shrink_0()
                     .w(px(170.))
                     .h(px(30.))
-                    .rounded(px(6.))
+                    .rounded(theme::r(6.))
                     .bg(p.raise_2)
                     .border_1()
                     .border_color(if focused {
@@ -544,7 +544,7 @@ impl Render for LogsView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(13.))
+                            .text_size(theme::fs(13.))
                             .text_color(p.text)
                             .child(
                                 Input::new(&query)
@@ -552,7 +552,7 @@ impl Render for LogsView {
                                     .bordered(false)
                                     .h(px(26.))
                                     .px_0()
-                                    .text_size(px(13.)),
+                                    .text_size(theme::fs(13.)),
                             ),
                     ),
             )
@@ -595,7 +595,7 @@ impl Render for LogsView {
         let footer = vec![
             div()
                 .flex_1()
-                .text_size(px(13.))
+                .text_size(theme::fs(13.))
                 .text_color(p.text_2)
                 .child(sum)
                 .into_any_element(),

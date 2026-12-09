@@ -200,7 +200,7 @@ fn figure_tile(f: Figure, skin: &Skin, window: &mut Window, cx: &mut Context<Sta
         .child(
             div()
                 .mt_auto()
-                .text_size(px(11.))
+                .text_size(theme::fs(11.))
                 .text_color(p.text_2)
                 .child(foot),
         )
@@ -245,7 +245,7 @@ fn year_tile(year: Year, streak: u32, skin: &Skin) -> Div {
                 None,
                 Some(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(theme::fs(11.5))
                         .text_color(p.text_3)
                         .whitespace_nowrap()
                         .child(caption),
@@ -297,7 +297,7 @@ fn year_tile(year: Year, streak: u32, skin: &Skin) -> Div {
             div()
                 .flex()
                 .justify_between()
-                .text_size(px(11.))
+                .text_size(theme::fs(11.))
                 .text_color(p.text_3)
                 .children(months.map(|month| div().child(month))),
         )
@@ -473,10 +473,10 @@ impl StatsView {
             .flex()
             .items_center()
             .gap(px(7.))
-            .rounded(px(radius + 2.))
+            .rounded(theme::r(radius + 2.))
             .border_1()
             .border_color(p.line_2)
-            .text_size(px(12.5))
+            .text_size(theme::fs(12.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(if moved { p.text } else { p.text_3 })
             .whitespace_nowrap()
@@ -501,7 +501,7 @@ impl StatsView {
             .child(switch)
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::fs(12.))
                     .text_color(p.text_3)
                     .whitespace_nowrap()
                     .child(span_text(span)),
@@ -819,7 +819,7 @@ fn intro(skin: &Skin) -> Div {
         .gap(px(4.))
         .child(
             div()
-                .text_size(px(14.))
+                .text_size(theme::fs(14.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .child(L(
@@ -829,8 +829,8 @@ fn intro(skin: &Skin) -> Div {
         )
         .child(
             div()
-                .text_size(px(12.))
-                .line_height(px(18.))
+                .text_size(theme::fs(12.))
+                .line_height(theme::fs(18.))
                 .text_color(p.text_2)
                 .child(L(
                     "BoltTorrent counts what is sent and received every day and every hour, apart for Air and Intake. Seed a file in Air or add a download in Intake: the first numbers come within a minute, the records and the hours of the week fill in over the days.",

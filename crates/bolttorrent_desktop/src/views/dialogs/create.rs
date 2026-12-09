@@ -396,7 +396,7 @@ impl CreateView {
                             .child(
                                 div()
                                     .font_family(theme::font_mono())
-                                    .text_size(px(12.))
+                                    .text_size(theme::fs(12.))
                                     .child(done.info_hash.clone()),
                             ),
                     )
@@ -486,7 +486,7 @@ impl Render for CreateView {
                         .bordered(false)
                         .h(px(30.))
                         .px_0()
-                        .text_size(px(13.)),
+                        .text_size(theme::fs(13.)),
                 );
             // The text box keeps its own padding (8 px 10 px at the medium size, as `.field
             // textarea`), so the frame has none.
@@ -495,8 +495,8 @@ impl Render for CreateView {
                     .appearance(false)
                     .bordered(false)
                     .font_family(theme::font_mono())
-                    .text_size(px(13.))
-                    .line_height(px(19.))
+                    .text_size(theme::fs(13.))
+                    .line_height(theme::fs(19.))
                     .h(px(3. * 19. + 16.)),
             );
             let comment_box = input_frame(cm_focused, false, &p)
@@ -508,7 +508,7 @@ impl Render for CreateView {
                         .bordered(false)
                         .h(px(30.))
                         .px_0()
-                        .text_size(px(13.)),
+                        .text_size(theme::fs(13.)),
                 );
             let pieces = select(
                 "cr-piece",
@@ -625,7 +625,7 @@ impl Render for CreateView {
             vec![
                 div()
                     .flex_1()
-                    .text_size(px(13.))
+                    .text_size(theme::fs(13.))
                     .text_color(p.text_2)
                     .child(sum)
                     .into_any_element(),

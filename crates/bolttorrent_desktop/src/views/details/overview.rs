@@ -100,9 +100,9 @@ fn bar(text: AnyElement, action: AnyElement, p: &Palette) -> gpui_kit::Div {
         .py(px(6.))
         .pl(px(12.))
         .pr(px(4.))
-        .rounded(px(8.))
+        .rounded(crate::theme::r(8.))
         .bg(p.raise_2)
-        .text_size(px(12.))
+        .text_size(crate::theme::fs(12.))
         .child(div().flex_1().min_w_0().truncate().child(text))
         .child(action)
 }
@@ -122,18 +122,18 @@ impl DetailsView {
                     .mb(px(10.))
                     .py(px(10.))
                     .px(px(12.))
-                    .rounded(px(8.))
+                    .rounded(crate::theme::r(8.))
                     .bg(ui::mix_over(p.red, gpui_kit::transparent_black(), 0.12))
                     .text_color(p.red)
-                    .text_size(px(13.))
+                    .text_size(crate::theme::fs(13.))
                     .child(e.clone()),
             );
         }
         body = body
             .child(
                 div()
-                    .text_size(px(13.))
-                    .line_height(px(18.6))
+                    .text_size(crate::theme::fs(13.))
+                    .line_height(crate::theme::fs(18.6))
                     .text_color(p.text_2)
                     .child(line(t, None)),
             )
@@ -173,7 +173,7 @@ impl DetailsView {
                 .min_w_0()
                 .px(px(14.))
                 .py(px(10.))
-                .rounded(px(14.))
+                .rounded(crate::theme::r(14.))
                 .bg(p.bg)
                 .border_1()
                 .border_color(p.line)
@@ -182,7 +182,7 @@ impl DetailsView {
                 .gap(px(3.))
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(crate::theme::fs(11.))
                         .text_color(p.text_3)
                         .child(label.to_owned()),
                 )
@@ -198,8 +198,8 @@ impl DetailsView {
                             div()
                                 .truncate()
                                 .font_family(crate::theme::font_display())
-                                .text_size(px(16.))
-                                .line_height(px(20.))
+                                .text_size(crate::theme::fs(16.))
+                                .line_height(crate::theme::fs(20.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(val),
@@ -251,7 +251,7 @@ impl DetailsView {
         body = body.child(
             div()
                 .mt(px(10.))
-                .rounded(px(10.))
+                .rounded(crate::theme::r(10.))
                 .bg(p.raise)
                 .border_1()
                 .border_color(p.line)
@@ -293,7 +293,7 @@ impl DetailsView {
         body = body.child(bar(
             div()
                 .font_family(crate::theme::font_mono())
-                .text_size(px(12.))
+                .text_size(crate::theme::fs(12.))
                 .text_color(p.text_2)
                 .child(t.info_hash.clone())
                 .into_any_element(),
@@ -381,7 +381,7 @@ impl DetailsView {
             .items_center()
             .justify_between()
             .gap(px(12.))
-            .text_size(px(13.))
+            .text_size(crate::theme::fs(13.))
             .text_color(p.text_2)
             .child(L(
                 "After download, seed up to",
@@ -456,7 +456,7 @@ impl DetailsView {
                 .child(
                     div()
                         .mt(px(10.))
-                        .rounded(px(10.))
+                        .rounded(crate::theme::r(10.))
                         .bg(p.raise)
                         .border_1()
                         .border_color(p.line)

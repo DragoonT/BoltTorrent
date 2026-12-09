@@ -81,7 +81,7 @@ impl ClassicView {
                     .flex_shrink_0()
                     .h(px(28.))
                     .px(px(if icon_only { 7. } else { 11. }))
-                    .rounded(px(7.))
+                    .rounded(theme::r(7.))
                     .flex()
                     .items_center()
                     .gap(px(6.))
@@ -108,7 +108,7 @@ impl ClassicView {
                     .when_some(count.filter(|n| *n > 0 && !icon_only), |d, n| {
                         d.child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(theme::fs(11.))
                                 .text_color(p.text_3)
                                 .child(n.to_string()),
                         )
@@ -129,7 +129,7 @@ impl ClassicView {
                 .id(id)
                 .flex_shrink_0()
                 .size(px(26.))
-                .rounded(px(6.))
+                .rounded(theme::r(6.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -172,7 +172,7 @@ impl ClassicView {
                     .ml(px(12.))
                     .flex()
                     .justify_end()
-                    .text_size(px(11.5))
+                    .text_size(theme::fs(11.5))
                     .text_color(p.text_3)
                     .when(!right, |d| {
                         d.child(

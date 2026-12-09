@@ -352,7 +352,7 @@ impl Render for SearchView {
         let mut footer = vec![
             div()
                 .flex_1()
-                .text_size(px(13.))
+                .text_size(theme::fs(13.))
                 .text_color(p.text_2)
                 .when(self.res.is_some() && !rows.is_empty(), |d| {
                     let n = count(
@@ -469,7 +469,7 @@ impl SearchView {
                     .flex_1()
                     .min_w_0()
                     .h(px(36.))
-                    .rounded(px(6.))
+                    .rounded(theme::r(6.))
                     .bg(p.raise_2)
                     .border_1()
                     .border_color(if focused {
@@ -490,7 +490,7 @@ impl SearchView {
                                 .bordered(false)
                                 .h(px(32.))
                                 .px_0()
-                                .text_size(px(14.)),
+                                .text_size(theme::fs(14.)),
                         ),
                     ),
             )
@@ -610,10 +610,10 @@ impl SearchView {
             .px(px(12.))
             .py(px(10.))
             .mb(px(8.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .bg(p.red.opacity(0.12))
-            .text_size(px(12.))
-            .line_height(px(17.))
+            .text_size(theme::fs(12.))
+            .line_height(theme::fs(17.))
             .text_color(p.red)
             .child(glyph_el(glyph::WARNING, 14.))
             .child(div().flex_1().min_w_0().child(
@@ -734,7 +734,7 @@ impl SearchView {
                                 .bg(bg)
                                 .border_1()
                                 .border_color(fg.opacity(0.25))
-                                .text_size(px(12.))
+                                .text_size(theme::fs(12.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(fg)
                                 .child(n.to_string())

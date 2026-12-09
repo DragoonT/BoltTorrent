@@ -97,8 +97,8 @@ pub fn figure(
         .flex_shrink_0()
         .font_family(theme::font_display())
         .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(size))
-        .line_height(px(size))
+        .text_size(theme::fs(size))
+        .line_height(theme::fs(size))
         .text_color(color)
         .whitespace_nowrap();
     for (c, was) in places(&prev, text) {
@@ -162,8 +162,8 @@ pub fn with_unit(
                 div()
                     .ml(px(gap))
                     .mb(px((BASE * (size - us)).round()))
-                    .text_size(px(us))
-                    .line_height(px(us))
+                    .text_size(theme::fs(us))
+                    .line_height(theme::fs(us))
                     .font_weight(if sign {
                         FontWeight::SEMIBOLD
                     } else {

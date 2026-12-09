@@ -246,7 +246,7 @@ impl ClassicView {
             .flex_shrink_0()
             .w(px(if small { 180. } else { 250. }))
             .h(px(32.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .bg(tk.card)
             .border_1()
             .border_color(if focused { p.k.opacity(0.7) } else { p.line })
@@ -264,7 +264,7 @@ impl ClassicView {
                         .bordered(false)
                         .h(px(28.))
                         .px_0()
-                        .text_size(px(12.5)),
+                        .text_size(theme::fs(12.5)),
                 ),
             )
             .when(!focused && empty, |d| d.child(kbd("Ctrl F", &p)));
@@ -289,7 +289,7 @@ impl ClassicView {
             .id("cl-limits")
             .flex_shrink_0()
             .h(px(32.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .border_1()
             .border_color(if quiet {
                 p.amber.opacity(0.45)

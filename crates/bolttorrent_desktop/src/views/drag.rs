@@ -39,7 +39,7 @@ impl Render for Ghost {
             .gap(px(6.))
             .h(px(26.))
             .px(px(10.))
-            .rounded(px(7.))
+            .rounded(theme::r(7.))
             .bg(p.menu)
             .border_1()
             .border_color(p.line_2)
@@ -50,7 +50,7 @@ impl Render for Ghost {
                 spread_radius: px(0.),
                 inset: false,
             }])
-            .text_size(px(12.))
+            .text_size(theme::fs(12.))
             .font_family(theme::font_text())
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text)
@@ -68,7 +68,7 @@ impl Render for Ghost {
 /// A 2 px line where a dragged item would land, `vertical` between columns or tiles,
 /// horizontal between sections. Place it absolutely.
 pub fn marker(vertical: bool, color: Hsla) -> Div {
-    let line = div().absolute().rounded(px(1.)).bg(color);
+    let line = div().absolute().rounded(theme::r(1.)).bg(color);
     if vertical {
         line.w(px(2.)).top(px(3.)).bottom(px(3.))
     } else {

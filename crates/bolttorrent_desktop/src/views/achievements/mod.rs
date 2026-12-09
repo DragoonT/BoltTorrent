@@ -220,8 +220,8 @@ pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
     if let Some(at) = s.earned_unix {
         d = d.child(
             div()
-                .text_size(px(11.))
-                .line_height(px(14.))
+                .text_size(theme::fs(11.))
+                .line_height(theme::fs(14.))
                 .text_color(p.text_2)
                 .whitespace_nowrap()
                 .child(copy::earned_on(at)),
@@ -232,8 +232,8 @@ pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
             .child(
                 div()
                     .max_w_full()
-                    .text_size(px(11.))
-                    .line_height(px(14.))
+                    .text_size(theme::fs(11.))
+                    .line_height(theme::fs(14.))
                     .text_color(p.text_2)
                     .whitespace_nowrap()
                     .overflow_hidden()
@@ -243,8 +243,8 @@ pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
     } else {
         d = d.child(
             div()
-                .text_size(px(11.))
-                .line_height(px(14.))
+                .text_size(theme::fs(11.))
+                .line_height(theme::fs(14.))
                 .text_color(p.text_3)
                 .child(if copy::hidden(s) {
                     L("Secret", "Секрет")
@@ -300,22 +300,22 @@ pub fn toast_line(t: &Toast, p: &Palette, action: Option<AnyElement>) -> Div {
             .gap(px(1.))
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(theme::fs(11.))
                     .text_color(done_color(p))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(t.text.clone()),
             )
             .child(
                 div()
-                    .text_size(px(13.5))
+                    .text_size(theme::fs(13.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(name),
             )
             .child(
                 div()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(16.))
                     .text_color(p.text_2)
                     .child(rule),
             )
@@ -338,15 +338,15 @@ pub fn toast_line(t: &Toast, p: &Palette, action: Option<AnyElement>) -> Div {
             .gap(px(2.))
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(theme::fs(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(t.text.clone()),
             )
             .child(
                 div()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(16.))
                     .text_color(p.text_2)
                     .child(list),
             )
@@ -422,9 +422,9 @@ fn seg(id: &'static str, label: String, on: bool, p: &Palette) -> gpui_kit::Stat
         .items_center()
         .px(px(10.))
         .py(px(3.))
-        .rounded(px(if p.look == Look::Classic { 4. } else { 6. }))
-        .text_size(px(12.))
-        .line_height(px(18.))
+        .rounded(theme::r(if p.look == Look::Classic { 4. } else { 6. }))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(18.))
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
@@ -499,7 +499,7 @@ impl Render for AchievementsView {
             .flex_shrink_0()
             .gap(px(2.))
             .p(px(3.))
-            .rounded(px(if classic { 6. } else { 8. }))
+            .rounded(theme::r(if classic { 6. } else { 8. }))
             .bg(p.raise_2);
         for (f, id, label, n) in counts {
             segs = segs.child(
@@ -523,7 +523,7 @@ impl Render for AchievementsView {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.))
+                    .text_size(theme::fs(12.))
                     .text_color(p.text_2)
                     .child(div().size(px(9.)).rounded_full().bg(tier_color(t, &p)))
                     .child(format!("{} {got}/{all}", copy::tier_name(t))),
@@ -590,7 +590,7 @@ impl Render for AchievementsView {
                         .gap(px(4.))
                         .px(px(8.))
                         .pt(px(10.))
-                        .rounded(px(radius))
+                        .rounded(theme::r(radius))
                         .bg(card_bg)
                         .border_1()
                         .border_color(if picked { accent } else { p.line })
@@ -605,8 +605,8 @@ impl Render for AchievementsView {
                                 .items_center()
                                 .justify_center()
                                 .text_center()
-                                .text_size(px(12.))
-                                .line_height(px(15.))
+                                .text_size(theme::fs(12.))
+                                .line_height(theme::fs(15.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(if dim { p.text_2 } else { p.text })
                                 .child(copy::name(s)),
@@ -630,12 +630,12 @@ impl Render for AchievementsView {
                             .gap(px(8.))
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(theme::fs(13.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
                                     .child(copy::group_name(g)),
                             )
-                            .child(div().text_size(px(12.)).text_color(p.text_3).child(
+                            .child(div().text_size(theme::fs(12.)).text_color(p.text_3).child(
                                 match lang() {
                                     Lang::En => format!("{got} of {}", in_group.len()),
                                     Lang::Ru => format!("{got} из {}", in_group.len()),
@@ -715,7 +715,7 @@ fn detail(
             .flex()
             .items_center()
             .gap(px(8.))
-            .text_size(px(12.5))
+            .text_size(theme::fs(12.5))
             .text_color(p.text)
             .child(theme::svg_icon("circle-check", 15., done_color(p)))
             .child(text)
@@ -730,14 +730,14 @@ fn detail(
                 div()
                     .flex()
                     .justify_between()
-                    .text_size(px(12.))
+                    .text_size(theme::fs(12.))
                     .text_color(p.text_2)
                     .child(progress)
                     .child(crate::format::percent(f64::from(s.fraction()))),
             )
     } else {
         div()
-            .text_size(px(12.5))
+            .text_size(theme::fs(12.5))
             .text_color(p.text_2)
             .child(if hidden {
                 L("Not found yet", "Ещё не найдена")
@@ -762,7 +762,7 @@ fn detail(
                     .items_center()
                     .gap(px(2.))
                     .p(px(3.))
-                    .rounded(px(if classic { 4. } else { 8. }))
+                    .rounded(theme::r(if classic { 4. } else { 8. }))
                     .when(on, |d| d.bg(p.raise_3))
                     .hover(|d| d.opacity(0.85))
                     .cursor_pointer()
@@ -779,7 +779,7 @@ fn detail(
             .gap(px(6.))
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(theme::fs(11.5))
                     .text_color(p.text_3)
                     .child(match lang() {
                         Lang::En => {
@@ -802,7 +802,7 @@ fn detail(
         .items_center()
         .gap(px(12.))
         .p(px(18.))
-        .rounded(px(if classic { 6. } else { 14. }))
+        .rounded(theme::r(if classic { 6. } else { 14. }))
         .bg(panel)
         .border_1()
         .border_color(p.line)
@@ -822,7 +822,7 @@ fn detail(
                 .text_center()
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(theme::fs(11.5))
                         .text_color(match s.tier {
                             Some(t) if !hidden => tier_color(t, p),
                             _ => p.text_3,
@@ -833,16 +833,16 @@ fn detail(
                 .child(
                     div()
                         .font_family(theme::font_display())
-                        .text_size(px(19.))
-                        .line_height(px(24.))
+                        .text_size(theme::fs(19.))
+                        .line_height(theme::fs(24.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .child(copy::name(s)),
                 )
                 .child(
                     div()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
+                        .text_size(theme::fs(13.))
+                        .line_height(theme::fs(18.))
                         .text_color(p.text_2)
                         .child(copy::rule_text(s)),
                 ),

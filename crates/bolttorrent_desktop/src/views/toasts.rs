@@ -60,7 +60,7 @@ impl Render for ToastsView {
                     .border_color(p.line_2)
                     .hover(move |s| s.bg(raise_3))
                     .active(|s| s.opacity(0.84))
-                    .text_size(px(12.))
+                    .text_size(theme::fs(12.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .cursor_pointer()
                     .child(a.label.clone())
@@ -115,12 +115,12 @@ impl Render for ToastsView {
                 .pl(px(14.))
                 .pr(px(8.))
                 .py(px(10.))
-                .rounded(px(14.))
+                .rounded(theme::r(14.))
                 .border_1()
                 .border_color(p.line_2)
                 .bg(p.menu)
                 .shadow(p.shadow())
-                .text_size(px(12.5))
+                .text_size(theme::fs(12.5))
                 .child(line)
                 .when_some(left, |d, l| {
                     d.child(

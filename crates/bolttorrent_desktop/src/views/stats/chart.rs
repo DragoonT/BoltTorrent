@@ -284,7 +284,7 @@ pub fn chart(a: ChartArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
             .left_0()
             .w(px(GUTTER - 8.))
             .text_right()
-            .text_size(px(10.5))
+            .text_size(crate::theme::fs(10.5))
             .text_color(p.text_3)
             .whitespace_nowrap()
             .child(text)
@@ -328,7 +328,7 @@ pub fn chart(a: ChartArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                         .left(px(-40.))
                         .right(px(-40.))
                         .text_center()
-                        .text_size(px(10.5))
+                        .text_size(crate::theme::fs(10.5))
                         .whitespace_nowrap()
                         .text_color(if hover == Some(i) { p.text } else { p.text_3 })
                         .child(tick(b, i, a.monthly, n)),
@@ -364,7 +364,7 @@ pub fn chart(a: ChartArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
         })
         .child(
             div()
-                .text_size(px(11.5))
+                .text_size(crate::theme::fs(11.5))
                 .text_color(p.text_3)
                 .whitespace_nowrap()
                 .child(L(
@@ -489,7 +489,7 @@ fn tooltip(b: &Bucket, monthly: bool, skin: &Skin) -> Div {
         card = card.child(
             div()
                 .mt(px(2.))
-                .text_size(px(10.5))
+                .text_size(crate::theme::fs(10.5))
                 .text_color(p.text_3)
                 .child(format!(
                     "{} {} {}",

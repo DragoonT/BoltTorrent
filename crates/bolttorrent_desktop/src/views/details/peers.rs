@@ -98,7 +98,7 @@ fn cell(w: f32, right: bool) -> Div {
 fn sub(text: String, p: &Palette) -> Div {
     div()
         .mt(px(1.))
-        .text_size(px(12.))
+        .text_size(theme::fs(12.))
         .text_color(p.text_3)
         .child(text)
 }
@@ -125,7 +125,7 @@ impl DetailsView {
             .items_center()
             .gap(px(10.))
             .mb(px(10.))
-            .text_size(px(12.))
+            .text_size(theme::fs(12.))
             .child(div().text_color(p.text_3).child(l2(
                 format!("{live} connected, {known} known"),
                 format!("на связи {live}, всего известно {known}"),
@@ -202,7 +202,7 @@ impl DetailsView {
             .py(px(6.))
             .border_b_1()
             .border_color(p.line)
-            .text_size(px(12.))
+            .text_size(theme::fs(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .child(th(PeerSort::Addr, L("Address", "Адрес"), W_ADDR, false, cx))
             .child(th(
@@ -233,8 +233,8 @@ impl DetailsView {
             .w(px(W_ADDR + W_CLIENT + W_HAS + W_SPEED + W_TOTAL + W_ACT))
             .flex()
             .flex_col()
-            .text_size(px(12.))
-            .line_height(px(17.))
+            .text_size(theme::fs(12.))
+            .line_height(theme::fs(17.))
             .child(header);
         for (i, x) in shown.into_iter().enumerate() {
             table = table.child(self.peer_row(i, x, p, cx));
@@ -282,7 +282,7 @@ impl DetailsView {
         first = first.child(
             div()
                 .font_family(theme::font_mono())
-                .text_size(px(12.))
+                .text_size(theme::fs(12.))
                 .child(x.addr.clone()),
         );
         let client = match &x.client {

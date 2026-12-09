@@ -205,7 +205,7 @@ pub fn button(id: &'static str, panel: Panel, p: &Palette) -> gpui_kit::Stateful
         .id(id)
         .flex_shrink_0()
         .size(px(26.))
-        .rounded(px(6.))
+        .rounded(theme::r(6.))
         .flex()
         .items_center()
         .justify_center()
@@ -334,7 +334,7 @@ impl PopView {
                     .flex_shrink_0()
                     .h(px(28.))
                     .px(px(11.))
-                    .rounded(px(7.))
+                    .rounded(theme::r(7.))
                     .flex()
                     .items_center()
                     .gap(px(6.))
@@ -384,11 +384,11 @@ impl Render for PopView {
             .h(px(28.))
             .px(px(10.))
             .mr(px(6.))
-            .rounded(px(7.))
+            .rounded(theme::r(7.))
             .flex()
             .items_center()
             .gap(px(6.))
-            .text_size(px(12.))
+            .text_size(theme::fs(12.))
             .text_color(p.text_2)
             .cursor_pointer()
             .hover(move |s| s.bg(back_hover))
@@ -424,7 +424,7 @@ impl Render for PopView {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(13.))
+                            .text_size(theme::fs(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(match panel {
                                 Panel::Stats => L("Statistics", "Статистика"),
@@ -435,7 +435,7 @@ impl Render for PopView {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(theme::fs(12.))
                             .text_color(p.text_3)
                             .child(s)
                     })),
@@ -454,7 +454,7 @@ impl Render for PopView {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .text_size(px(12.5))
+                .text_size(theme::fs(12.5))
                 .child(self.tabs(&p, cx))
                 .child(
                     div()
@@ -474,7 +474,7 @@ impl Render for PopView {
             .text_color(p.text)
             .font_family(theme::font_text())
             .font_features(theme::tnum())
-            .text_size(px(14.))
+            .text_size(theme::fs(14.))
             .child(bar)
             .child(body)
     }

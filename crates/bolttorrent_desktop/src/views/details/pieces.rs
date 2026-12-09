@@ -61,7 +61,7 @@ pub fn piece_map(haves: Option<&Haves>, failed: bool, _k: Hsla, p: &Palette) -> 
         col = col.child(
             div()
                 .mt(px(10.))
-                .text_size(px(12.))
+                .text_size(crate::theme::fs(12.))
                 .text_color(p.text_3)
                 .child(match lang() {
                     Lang::En => format!("{pct:.1}% · {n} of {all} pieces present"),

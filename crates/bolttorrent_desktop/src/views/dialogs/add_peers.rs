@@ -181,8 +181,8 @@ impl Render for AddPeersView {
                     .appearance(false)
                     .bordered(false)
                     .font_family(theme::font_mono())
-                    .text_size(px(13.))
-                    .line_height(px(19.))
+                    .text_size(theme::fs(13.))
+                    .line_height(theme::fs(19.))
                     .h(px(6. * 19. + 16.)),
             );
         let mut body = div().flex().flex_col().child(field(

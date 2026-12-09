@@ -421,7 +421,7 @@ impl Render for AppView {
                 .child(
                     div()
                         .size(px(44.))
-                        .rounded(px(12.))
+                        .rounded(theme::r(12.))
                         .bg(p.k.opacity(0.14))
                         .border_1()
                         .border_color(p.k.opacity(0.28))
@@ -479,7 +479,7 @@ impl Render for AppView {
             .text_color(p.text)
             .font_family(theme::font_text())
             .font_features(theme::tnum())
-            .text_size(px(14.))
+            .text_size(theme::fs(14.))
             .drag_over::<ExternalPaths>(move |s, _, _, _| {
                 s.border_2().border_color(drop_border).bg(drop_bg)
             })

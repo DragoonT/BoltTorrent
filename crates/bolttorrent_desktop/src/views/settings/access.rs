@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
 use super::{Key, SettingsView, tr, ui};
@@ -265,7 +265,7 @@ pub(super) fn keys(p: &Palette) -> Div {
     for (gi, (title, lines)) in groups.into_iter().enumerate() {
         out = out.child(ui::sub(title, gi == 0, p));
         let mut box_ = div()
-            .rounded(px(10.))
+            .rounded(crate::theme::r(10.))
             .bg(p.raise)
             .border_1()
             .border_color(p.line)

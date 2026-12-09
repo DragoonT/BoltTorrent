@@ -294,7 +294,7 @@ impl Render for MiniView {
             .flex()
             .items_center()
             .gap(px(8.))
-            .text_size(px(11.))
+            .text_size(theme::fs(11.))
             .text_color(p.text_2)
             .child(logo(&p))
             .child(div().flex_1().child("BoltTorrent"))
@@ -302,7 +302,7 @@ impl Render for MiniView {
                 div()
                     .id("mini-tab")
                     .cursor_pointer()
-                    .text_size(px(10.5))
+                    .text_size(theme::fs(10.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .hover(|s| s.text_color(p.text))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -333,13 +333,16 @@ impl Render for MiniView {
                     .flex_1()
                     .min_w_0()
                     .text_right()
-                    .text_size(px(11.))
+                    .text_size(theme::fs(11.))
                     .text_color(p.text_2)
                     .child(div().truncate().child(eta))
                     .child(div().truncate().child(active)),
             );
         let list = if rows.is_empty() {
-            div().text_size(px(11.5)).text_color(p.text_3).child(empty)
+            div()
+                .text_size(theme::fs(11.5))
+                .text_color(p.text_3)
+                .child(empty)
         } else {
             div()
                 .flex()
@@ -352,7 +355,7 @@ impl Render for MiniView {
             .id("mini-window")
             .track_focus(&self.focus)
             .size_full()
-            .rounded(px(16.))
+            .rounded(theme::r(16.))
             .border_1()
             .border_color(p.line)
             .bg(p.bg)
@@ -421,7 +424,7 @@ fn readout(
                 .flex()
                 .items_center()
                 .gap(px(3.))
-                .text_size(px(10.))
+                .text_size(theme::fs(10.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text_3)
                 .child(theme::svg_icon(
@@ -479,7 +482,7 @@ fn torrent_row(t: &Torrent, p: &Palette, window: &mut Window, cx: &mut App) -> D
         .flex()
         .items_center()
         .gap(px(10.))
-        .text_size(px(11.5))
+        .text_size(theme::fs(11.5))
         .child(
             div()
                 .flex_1()

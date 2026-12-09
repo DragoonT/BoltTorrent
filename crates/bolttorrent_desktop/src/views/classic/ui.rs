@@ -86,7 +86,7 @@ pub fn tool_button(
         .id(id)
         .flex_shrink_0()
         .h(px(32.))
-        .rounded(px(8.))
+        .rounded(theme::r(8.))
         .flex()
         .items_center()
         .justify_center()
@@ -96,7 +96,7 @@ pub fn tool_button(
             None => d.w(px(32.)),
         })
         .whitespace_nowrap()
-        .text_size(px(12.5))
+        .text_size(theme::fs(12.5))
         .font_weight(if kind == Btn::Primary {
             FontWeight::SEMIBOLD
         } else {
@@ -134,11 +134,11 @@ pub fn kbd(text: &str, p: &Palette) -> Div {
     div()
         .flex_shrink_0()
         .px(px(5.))
-        .rounded(px(5.))
+        .rounded(theme::r(5.))
         .border_1()
         .border_color(p.line_2)
-        .text_size(px(10.5))
-        .line_height(px(15.))
+        .text_size(theme::fs(10.5))
+        .line_height(theme::fs(15.))
         .text_color(p.text_3)
         .child(text.to_owned())
 }
@@ -220,7 +220,7 @@ pub fn progress(frac: f32, text: String, color: Hsla, width: f32, p: &Palette) -
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(10.5))
+            .text_size(theme::fs(10.5))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(c)
             .child(text.clone())
@@ -229,7 +229,7 @@ pub fn progress(frac: f32, text: String, color: Hsla, width: f32, p: &Palette) -
         .relative()
         .w(px(width))
         .h(px(16.))
-        .rounded(px(5.))
+        .rounded(theme::r(5.))
         .bg(t.track)
         .overflow_hidden()
         .child(label(p.text))
@@ -240,7 +240,7 @@ pub fn progress(frac: f32, text: String, color: Hsla, width: f32, p: &Palette) -
                 .left_0()
                 .h_full()
                 .w(relative(frac))
-                .rounded(px(5.))
+                .rounded(theme::r(5.))
                 .bg(color)
                 .overflow_hidden()
                 .child(label(ink_on(color))),

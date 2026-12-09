@@ -53,15 +53,15 @@ fn field(label: &str, control: impl IntoElement, hint: Option<&str>, p: &Palette
         .min_w_0()
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(crate::theme::fs(12.))
                 .text_color(p.text_2)
                 .child(label.to_owned()),
         )
         .child(control)
         .children(hint.map(|h| {
             div()
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_size(crate::theme::fs(12.))
+                .line_height(crate::theme::fs(16.))
                 .text_color(p.text_3)
                 .child(h.to_owned())
         }))
@@ -96,14 +96,14 @@ fn check_row(
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(14.))
+                        .text_size(crate::theme::fs(14.))
                         .child(title.to_owned()),
                 )
                 .child(
                     div()
                         .mt(px(2.))
-                        .text_size(px(12.))
-                        .line_height(px(16.8))
+                        .text_size(crate::theme::fs(12.))
+                        .line_height(crate::theme::fs(16.8))
                         .text_color(p.text_3)
                         .child(text.to_owned()),
                 ),
@@ -338,7 +338,7 @@ impl DetailsView {
                 body = body.child(
                     div()
                         .mt(px(4.))
-                        .text_size(px(12.))
+                        .text_size(crate::theme::fs(12.))
                         .text_color(p.red)
                         .child(L(
                             "Enter a positive number, or leave empty for no limit.",
@@ -400,7 +400,7 @@ impl DetailsView {
                 body = body.child(
                     div()
                         .mt(px(4.))
-                        .text_size(px(12.))
+                        .text_size(crate::theme::fs(12.))
                         .text_color(p.red)
                         .child(L(
                             "Enter a positive number, or leave empty for no limit.",
@@ -493,9 +493,9 @@ impl DetailsView {
                         .py(px(6.))
                         .pl(px(12.))
                         .pr(px(4.))
-                        .rounded(px(8.))
+                        .rounded(crate::theme::r(8.))
                         .bg(p.raise_2)
-                        .text_size(px(12.))
+                        .text_size(crate::theme::fs(12.))
                         .child(
                             div()
                                 .id("to-folder")

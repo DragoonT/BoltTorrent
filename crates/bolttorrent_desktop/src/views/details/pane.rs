@@ -52,6 +52,11 @@ fn poll_tab(t: PaneTab) -> DetailsTab {
 }
 
 /// Two decimals with the reader's mark.
+/// Columns of facts for a pane `w` px wide: each wants about 230 px with its 26 px gap.
+fn fact_cols_for(w: f32) -> usize {
+    (((w - 32. + 26.) / (230. + 26.)).floor() as usize).clamp(1, 3)
+}
+
 fn two(v: f64) -> String {
     let s = format!("{v:.2}");
     match lang() {
@@ -223,7 +228,7 @@ impl DetailsView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(12.5))
+                .text_size(theme::fs(12.5))
                 .text_color(p.text_3)
                 .child(L(
                     "Select a torrent to see its details",
@@ -269,7 +274,7 @@ impl DetailsView {
             .size_full()
             .flex()
             .flex_col()
-            .text_size(px(12.5))
+            .text_size(theme::fs(12.5))
             .child(
                 div()
                     .id("pane-c")
@@ -281,6 +286,23 @@ impl DetailsView {
             )
             .children(footer)
             .into_any_element()
+    }
+
+    /// How many columns of facts fit: three in the bottom dock, fewer in a narrow right dock
+    /// or a small window of their own.
+    fn fact_cols(&self, window: &Window, cx: &Context<Self>) -> usize {
+        use crate::layout::PaneDock;
+        let vw = window.viewport_size().width.as_f32();
+        let w = if self.always_docked {
+            vw
+        } else {
+            let l = &self.model.read(cx).prefs.layout.classic;
+            match l.pane {
+                PaneDock::Right => l.pane_w,
+                _ => vw - if l.side { l.side_w } else { 0. },
+            }
+        };
+        fact_cols_for(w)
     }
 
     // ---- General ------------------------------------------------------------------------------
@@ -386,7 +408,7 @@ impl DetailsView {
                     div()
                         .flex_1()
                         .h(px(14.))
-                        .rounded(px(4.))
+                        .rounded(theme::r(4.))
                         .overflow_hidden()
                         .child(bar),
                 )
@@ -515,11 +537,12 @@ impl DetailsView {
             (L("Tracker", "Трекер"), tracker_text),
             (L("Next announce", "Повтор анонса"), next),
         ];
+        let ncols = self.fact_cols(window, cx);
         let mut grid = div().flex().gap(px(26.));
-        for col in 0..3 {
+        for col in 0..ncols {
             let mut c = div().flex_1().min_w_0().flex().flex_col();
-            for row in 0..5 {
-                let (k, v) = &facts[row * 3 + col];
+            for (i, (k, v)) in facts.iter().enumerate().skip(col).step_by(ncols) {
+                let (row, col) = (i / 3, i % 3);
                 let is_hash = row == 4 && col == 0;
                 let is_folder = row == 3 && col == 1;
                 let full = if is_hash {
@@ -555,7 +578,7 @@ impl DetailsView {
                     let hover = p.raise_2;
                     cell = cell
                         .cursor_pointer()
-                        .rounded(px(4.))
+                        .rounded(theme::r(4.))
                         .hover(move |s| s.bg(hover))
                         .tooltip(ui::tip(l2(
                             format!("{full} — click to copy"),
@@ -570,7 +593,7 @@ impl DetailsView {
                     let hover = p.raise_2;
                     cell = cell
                         .cursor_pointer()
-                        .rounded(px(4.))
+                        .rounded(theme::r(4.))
                         .hover(move |s| s.bg(hover))
                         .tooltip(ui::tip(l2(
                             format!("{full} — click to open"),
@@ -607,7 +630,7 @@ impl DetailsView {
                     .gap(px(8.))
                     .px(px(10.))
                     .py(px(7.))
-                    .rounded(px(7.))
+                    .rounded(theme::r(7.))
                     .bg(p.red.opacity(0.1))
                     .border_1()
                     .border_color(p.red.opacity(0.3))
@@ -619,7 +642,7 @@ impl DetailsView {
         if self.hash_copied {
             body = body.child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(theme::fs(11.5))
                     .text_color(p.green)
                     .child(L("The hash is copied.", "Хеш скопирован.")),
             );
@@ -637,13 +660,19 @@ impl DetailsView {
                 )),
         )
         .child(grid)
-        .child(self.render_about(t, p, cx))
+        .child(self.render_about(t, p, window, cx))
         .into_any_element()
     }
 
     /// Below the numbers: what the .torrent file says, the torrent's own labels, and the
     /// controls Tablo has on its Overview (the ratio limit, the magnet link, the edit dialog).
-    fn render_about(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_about(
+        &self,
+        t: &Torrent,
+        p: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut about: Vec<(&str, String)> = Vec::new();
         let mut comment = None;
         if let Some(i) = &self.info {
@@ -710,14 +739,12 @@ impl DetailsView {
                 )
                 .when(tip.chars().count() > 18, |d| d.tooltip(ui::tip(tip)))
         };
-        let rows = about.len().div_ceil(3);
+        let ncols = self.fact_cols(window, cx);
         let mut grid = div().flex().gap(px(26.));
-        for col in 0..3 {
+        for col in 0..ncols {
             let mut c = div().flex_1().min_w_0().flex().flex_col();
-            for row in 0..rows {
-                if let Some((k, v)) = about.get(row * 3 + col) {
-                    c = c.child(fact(row * 3 + col, k, v.clone()));
-                }
+            for (i, (k, v)) in about.iter().enumerate().skip(col).step_by(ncols) {
+                c = c.child(fact(i, k, v.clone()));
             }
             grid = grid.child(c);
         }
@@ -806,7 +833,7 @@ impl DetailsView {
             .flex()
             .items_center()
             .gap(px(14.))
-            .text_size(px(11.5))
+            .text_size(theme::fs(11.5))
             .text_color(p.text_3)
             .child(l2(
                 format!("{live} connected, {} known", rows.len()),
@@ -911,7 +938,7 @@ impl DetailsView {
         };
         let sort = self.peer_sort;
         let mut header = line(div())
-            .text_size(px(11.5))
+            .text_size(theme::fs(11.5))
             .text_color(p.text_3)
             .child(cell(16., false));
         for (key, label, w, right) in &cols {
@@ -1000,7 +1027,7 @@ impl DetailsView {
                                 .w(px(34.))
                                 .flex()
                                 .justify_end()
-                                .text_size(px(11.5))
+                                .text_size(theme::fs(11.5))
                                 .text_color(p.text_2)
                                 .child(match x.progress {
                                     Some(v) => format!("{:.0}%", v * 100.),
@@ -1034,7 +1061,7 @@ impl DetailsView {
                 div()
                     .id(SharedString::from(format!("pane-ban-{i}")))
                     .size(px(22.))
-                    .rounded(px(5.))
+                    .rounded(theme::r(5.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1096,7 +1123,7 @@ impl DetailsView {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(div().size(px(8.)).rounded(px(2.)).bg(c))
+                .child(div().size(px(8.)).rounded(theme::r(2.)).bg(c))
                 .child(div().text_color(p.text_3).child(label.to_owned()))
                 .child(
                     div()
@@ -1200,6 +1227,15 @@ mod tests {
         api::{Haves, Peer},
         views::list::sort::tests::torrent,
     };
+
+    #[test]
+    fn facts_take_as_many_columns_as_fit() {
+        assert_eq!(fact_cols_for(1200. - 214.), 3);
+        assert_eq!(fact_cols_for(480.), 1);
+        assert_eq!(fact_cols_for(560.), 2);
+        assert_eq!(fact_cols_for(760.), 2);
+        assert_eq!(fact_cols_for(200.), 1);
+    }
 
     #[test]
     fn availability_counts_our_copy_and_the_peers() {

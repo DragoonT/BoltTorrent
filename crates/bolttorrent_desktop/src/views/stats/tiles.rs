@@ -243,8 +243,8 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
         div()
             .font_family(crate::theme::font_display())
             .font_weight(FontWeight::SEMIBOLD)
-            .text_size(px(if skin.classic { 24. } else { 30. }))
-            .line_height(px(if skin.classic { 26. } else { 32. }))
+            .text_size(crate::theme::fs(if skin.classic { 24. } else { 30. }))
+            .line_height(crate::theme::fs(if skin.classic { 26. } else { 32. }))
             .text_color(p.text)
             .child(text)
     };
@@ -308,7 +308,7 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
         div()
             .absolute()
             .left(px(8.))
-            .text_size(px(10.5))
+            .text_size(crate::theme::fs(10.5))
             .text_color(p.text_3)
             .whitespace_nowrap()
             .child(text)
@@ -325,7 +325,7 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
                 .child(
                     div()
                         .mb(px(3.))
-                        .text_size(px(11.5))
+                        .text_size(crate::theme::fs(11.5))
                         .text_color(match change {
                             Some(c) if c >= 0.05 => skin.accent,
                             _ => p.text_2,
@@ -349,7 +349,7 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
                 .mr(px(44.))
                 .flex()
                 .justify_between()
-                .text_size(px(10.5))
+                .text_size(crate::theme::fs(10.5))
                 .text_color(p.text_3)
                 .child(short_date(span.start))
                 .child(L("today", "сегодня")),
@@ -484,7 +484,7 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                 .flex_1()
                 .flex()
                 .items_center()
-                .text_size(px(10.5))
+                .text_size(crate::theme::fs(10.5))
                 .text_color(if hover.is_some_and(|(hw, _)| hw == wd) {
                     p.text
                 } else {
@@ -503,7 +503,7 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
                         .absolute()
                         .top_0()
                         .left_0()
-                        .text_size(px(10.5))
+                        .text_size(crate::theme::fs(10.5))
                         .whitespace_nowrap()
                         .text_color(if hover.is_some_and(|(_, hh)| hh == hr) {
                             p.text
@@ -575,7 +575,7 @@ pub fn hours(a: HoursArgs, skin: &Skin, cx: &mut Context<StatsView>) -> Div {
         .children(busiest.map(|b| {
             div()
                 .mt(px(2.))
-                .text_size(px(11.5))
+                .text_size(crate::theme::fs(11.5))
                 .text_color(p.text_2)
                 .child(b)
         }))
@@ -648,8 +648,8 @@ pub fn split(sum: &Sum, span: Span, unsplit_until: Option<NaiveDate>, skin: &Ski
             .items_center()
             .gap(px(8.))
             .min_h(px(24.))
-            .text_size(px(12.))
-            .child(div().size(px(8.)).rounded(px(2.)).bg(color))
+            .text_size(crate::theme::fs(12.))
+            .child(div().size(px(8.)).rounded(crate::theme::r(2.)).bg(color))
             .child(
                 div()
                     .flex_1()
@@ -668,7 +668,7 @@ pub fn split(sum: &Sum, span: Span, unsplit_until: Option<NaiveDate>, skin: &Ski
                 skin.tnum()
                     .w(px(44.))
                     .text_right()
-                    .text_size(px(11.5))
+                    .text_size(crate::theme::fs(11.5))
                     .text_color(p.text_3)
                     .child(note),
             )
@@ -681,7 +681,7 @@ pub fn split(sum: &Sum, span: Span, unsplit_until: Option<NaiveDate>, skin: &Ski
             .items_center()
             .gap(px(8.))
             .min_h(px(22.))
-            .text_size(px(12.))
+            .text_size(crate::theme::fs(12.))
             .child(
                 div()
                     .flex_1()
@@ -733,7 +733,7 @@ pub fn split(sum: &Sum, span: Span, unsplit_until: Option<NaiveDate>, skin: &Ski
                 .mt(px(4.))
                 .flex()
                 .justify_between()
-                .text_size(px(11.))
+                .text_size(crate::theme::fs(11.))
                 .text_color(p.text_3)
                 .child(L("of everything sent", "доля в отданном"))
                 .child(format!(
@@ -784,7 +784,7 @@ pub fn split(sum: &Sum, span: Span, unsplit_until: Option<NaiveDate>, skin: &Ski
                 .map(|date| {
                     div()
                         .mt(px(2.))
-                        .text_size(px(11.))
+                        .text_size(crate::theme::fs(11.))
                         .text_color(p.text_3)
                         .child(format!(
                             "{} {} {}",
@@ -844,7 +844,7 @@ pub fn top(torrents: &[Torrent], rank: Rank, skin: &Skin, cx: &mut Context<Stats
                 .items_center()
                 .gap(px(8.))
                 .min_h(px(22.))
-                .text_size(px(12.))
+                .text_size(crate::theme::fs(12.))
                 .child(div().size(px(7.)).rounded_full().flex_shrink_0().bg(dot))
                 .child(
                     div()
@@ -905,7 +905,7 @@ pub fn groups(torrents: &[Torrent], by: Group, skin: &Skin, cx: &mut Context<Sta
                 .items_center()
                 .gap(px(8.))
                 .min_h(px(22.))
-                .text_size(px(12.))
+                .text_size(crate::theme::fs(12.))
                 .child(
                     div()
                         .flex_1()
@@ -947,7 +947,7 @@ pub fn groups(torrents: &[Torrent], by: Group, skin: &Skin, cx: &mut Context<Sta
             d.child(
                 div()
                     .mt(px(4.))
-                    .text_size(px(11.5))
+                    .text_size(crate::theme::fs(11.5))
                     .text_color(p.text_3)
                     .child(format!(
                         "{} {} · {}",

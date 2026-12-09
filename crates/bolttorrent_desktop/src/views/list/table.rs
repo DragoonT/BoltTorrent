@@ -185,8 +185,8 @@ impl ListView {
             .px(px(8.))
             .py(px(6.))
             .when(right, |s| s.justify_end())
-            .text_size(px(12.))
-            .line_height(px(15.6))
+            .text_size(theme::fs(12.))
+            .line_height(theme::fs(15.6))
             .font_weight(FontWeight::SEMIBOLD)
             .whitespace_nowrap()
             .text_color(if on { p.text } else { p.text_3 })
@@ -276,7 +276,7 @@ impl ListView {
                 .flex()
                 .flex_shrink_0()
                 .h(px(34.))
-                .text_size(px(13.))
+                .text_size(theme::fs(13.))
                 .border_b_1()
                 .border_color(p.line)
                 .when_some(bg, |s, bg| s.bg(bg))
@@ -312,7 +312,7 @@ impl ListView {
                                 .top(px(7.))
                                 .bottom(px(7.))
                                 .w(px(3.))
-                                .rounded(px(2.))
+                                .rounded(theme::r(2.))
                                 .bg(tone_bar(p, tn)),
                         )
                         .when(pk, |s| {
@@ -338,8 +338,8 @@ impl ListView {
                         .bg(st_c.opacity(0.13))
                         .border_1()
                         .border_color(st_c.opacity(0.24))
-                        .text_size(px(11.5))
-                        .line_height(px(13.))
+                        .text_size(theme::fs(11.5))
+                        .line_height(theme::fs(13.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(st_c)
                         .child(txt)
@@ -359,7 +359,12 @@ impl ListView {
                                 .overflow_hidden()
                                 .child(div().h_full().rounded_full().bg(p.k).w(relative(frac))),
                         )
-                        .child(div().text_size(px(12.)).text_color(p.text).child(txt))
+                        .child(
+                            div()
+                                .text_size(theme::fs(12.))
+                                .text_color(p.text)
+                                .child(txt),
+                        )
                         .into_any_element()
                 } else {
                     div().min_w_0().truncate().child(txt).into_any_element()
@@ -385,7 +390,7 @@ impl ListView {
         div()
             .flex_1()
             .min_h_0()
-            .rounded(px(16.))
+            .rounded(theme::r(16.))
             .bg(p.bg_2)
             .border_1()
             .border_color(p.line)

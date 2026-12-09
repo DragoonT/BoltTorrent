@@ -332,8 +332,8 @@ impl Render for LinksView {
                     .appearance(false)
                     .bordered(false)
                     .font_family(theme::font_mono())
-                    .text_size(px(12.5))
-                    .line_height(px(19.))
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(19.))
                     .h(px(7. * 19. + 16.)),
             );
         let mut body = div().flex().flex_col().child(field(
@@ -411,7 +411,7 @@ impl Render for LinksView {
             .gap(px(12.))
             .gap_y(px(8.))
             .mt(px(4.))
-            .text_size(px(13.))
+            .text_size(theme::fs(13.))
             .child(
                 check(
                     "ln-start-now",

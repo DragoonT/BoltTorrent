@@ -117,13 +117,13 @@ pub(crate) fn tint_btn(
         .flex_shrink_0()
         .h(px(h))
         .px(px(pad))
-        .rounded(px(6.))
+        .rounded(theme::r(6.))
         .flex()
         .items_center()
         .gap(px(8.))
         .whitespace_nowrap()
-        .text_size(px(font))
-        .line_height(px(font))
+        .text_size(theme::fs(font))
+        .line_height(theme::fs(font))
         .font_weight(FontWeight::SEMIBOLD)
         .bg(bg)
         .text_color(fg)
@@ -153,7 +153,7 @@ pub(crate) fn ibtn(
         .id(id)
         .flex_shrink_0()
         .size(px(size))
-        .rounded(px(6.))
+        .rounded(theme::r(6.))
         .flex()
         .items_center()
         .justify_center()
@@ -190,11 +190,11 @@ pub(crate) fn empty_state(
         .border_1()
         .border_dashed()
         .border_color(p.line_2)
-        .rounded(px(12.))
+        .rounded(theme::r(12.))
         .child(crate::motion::enter_fade_slide_y(
             div()
                 .size(px(60.))
-                .rounded(px(16.))
+                .rounded(theme::r(16.))
                 .bg(p.k.opacity(0.08))
                 .border_1()
                 .border_color(p.k.opacity(0.18))
@@ -204,7 +204,7 @@ pub(crate) fn empty_state(
                 .child(
                     div()
                         .size(px(44.))
-                        .rounded(px(11.))
+                        .rounded(theme::r(11.))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -219,8 +219,8 @@ pub(crate) fn empty_state(
         .child(
             div()
                 .font_family(theme::font_text())
-                .text_size(px(18.))
-                .line_height(px(24.))
+                .text_size(theme::fs(18.))
+                .line_height(theme::fs(24.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .text_center()
@@ -230,8 +230,8 @@ pub(crate) fn empty_state(
             div()
                 .max_w(px(440.))
                 .mb(px(6.))
-                .text_size(px(13.))
-                .line_height(px(19.))
+                .text_size(theme::fs(13.))
+                .line_height(theme::fs(19.))
                 .text_color(p.text_2)
                 .text_center()
                 .child(text.into()),
@@ -263,8 +263,8 @@ pub(crate) fn thead(p: &Palette) -> Div {
         .items_center()
         .border_b_1()
         .border_color(p.line)
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(16.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text_3)
         .whitespace_nowrap()
@@ -293,8 +293,8 @@ pub(crate) fn trow(id: impl Into<gpui_kit::ElementId>, p: &Palette) -> Stateful<
         .items_center()
         .border_b_1()
         .border_color(p.line)
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .text_size(theme::fs(13.))
+        .line_height(theme::fs(18.))
         .hover(move |s| s.bg(hover))
 }
 
@@ -302,7 +302,7 @@ pub(crate) fn trow(id: impl Into<gpui_kit::ElementId>, p: &Palette) -> Stateful<
 pub(crate) fn fx_title(text: impl Into<SharedString>, dim: bool, p: &Palette) -> Div {
     div()
         .font_weight(FontWeight::SEMIBOLD)
-        .line_height(px(18.))
+        .line_height(theme::fs(18.))
         .text_color(if dim { p.text_2 } else { p.text })
         .child(text.into())
 }
@@ -325,8 +325,8 @@ fn fx_tab(id: &'static str, label: &str, n: usize, on: bool, p: &Palette) -> Sta
         } else {
             gpui_kit::transparent_black()
         })
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .text_size(theme::fs(13.))
+        .line_height(theme::fs(18.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(if on { p.text } else { p.text_3 })
         .cursor_pointer()
@@ -334,7 +334,7 @@ fn fx_tab(id: &'static str, label: &str, n: usize, on: bool, p: &Palette) -> Sta
         .child(label.to_owned())
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(theme::fs(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text_3)
                 .child(n.to_string()),
@@ -362,7 +362,7 @@ pub(crate) fn text_box(
                 .bordered(false)
                 .h(px(30.))
                 .px_0()
-                .text_size(px(if mono { 12. } else { 13. })),
+                .text_size(theme::fs(if mono { 12. } else { 13. })),
         )
 }
 
@@ -1151,7 +1151,7 @@ impl RssView {
             .gap(px(6.))
             .child(
                 div()
-                    .text_size(px(14.))
+                    .text_size(theme::fs(14.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(L("Feeds", "Ленты")),
@@ -1347,10 +1347,10 @@ impl RssView {
                         .mb(px(8.))
                         .ml(px(10.))
                         .p(px(10.))
-                        .rounded(px(8.))
+                        .rounded(theme::r(8.))
                         .bg(p.red.opacity(0.10))
-                        .text_size(px(12.))
-                        .line_height(px(17.))
+                        .text_size(theme::fs(12.))
+                        .line_height(theme::fs(17.))
                         .text_color(p.text)
                         .child(L(
                             "Remove this feed and its items? Downloads stay.",
@@ -1414,7 +1414,7 @@ impl RssView {
                     .flex_col()
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(theme::fs(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(L("Add a feed", "Добавить ленту")),
@@ -1523,7 +1523,7 @@ impl RssView {
                             .max_w(px(320.))
                             .truncate()
                             .pr(px(4.))
-                            .text_size(px(12.))
+                            .text_size(theme::fs(12.))
                             .text_color(p.text_3)
                             .child(name),
                     )
@@ -1705,8 +1705,8 @@ impl RssView {
                     c.child(
                         div()
                             .mt(px(1.))
-                            .text_size(px(12.))
-                            .line_height(px(16.))
+                            .text_size(theme::fs(12.))
+                            .line_height(theme::fs(16.))
                             .text_color(p.text_3)
                             .child(names.get(&it.feed_id).cloned().unwrap_or_default()),
                     )
@@ -1769,7 +1769,7 @@ impl RssView {
                                             .items_center()
                                             .gap(px(5.))
                                             .whitespace_nowrap()
-                                            .text_size(px(12.))
+                                            .text_size(theme::fs(12.))
                                             .text_color(p.green)
                                             .child(glyph_el(glyph::CHECK, 11.))
                                             .child(L("Downloaded", "Скачано")),
@@ -1863,7 +1863,7 @@ impl RssView {
                     .py(px(7.))
                     .pr(px(26.))
                     .pl(px(8.))
-                    .rounded(px(8.))
+                    .rounded(theme::r(8.))
                     .border_l_2()
                     .border_color(if on {
                         p.k
@@ -1883,8 +1883,8 @@ impl RssView {
                         div()
                             .truncate()
                             .font_family(theme::font_mono())
-                            .text_size(px(12.))
-                            .line_height(px(16.))
+                            .text_size(theme::fs(12.))
+                            .line_height(theme::fs(16.))
                             .text_color(p.text_3)
                             .child(small),
                     )
@@ -1932,8 +1932,8 @@ impl RssView {
             Some(r) => self.render_editor(r.clone(), window, p, cx),
             None => div()
                 .mt(px(8.))
-                .text_size(px(12.))
-                .line_height(px(17.))
+                .text_size(theme::fs(12.))
+                .line_height(theme::fs(17.))
                 .text_color(p.text_3)
                 .child(L("Choose a rule on the left.", "Выберите правило слева."))
                 .into_any_element(),
@@ -2031,7 +2031,7 @@ impl RssView {
                     ),
                     p,
                 )
-                .text_size(px(13.))
+                .text_size(theme::fs(13.))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.edit_rule(cx, |r| {
                         r.enabled = !enabled;
@@ -2047,7 +2047,7 @@ impl RssView {
             .flex()
             .gap(px(2.))
             .p(px(3.))
-            .rounded(px(8.))
+            .rounded(theme::r(8.))
             .bg(p.raise_2)
             .child(
                 seg_btn("rr-seg-all", L("All feeds", "Все ленты"), !some, p).on_click(cx.listener(
@@ -2083,7 +2083,7 @@ impl RssView {
                 .gap_y(px(8.))
                 .pt(px(4.))
                 .px(px(2.))
-                .text_size(px(13.))
+                .text_size(theme::fs(13.))
                 .text_color(p.text);
             for (n, f) in feeds.iter().enumerate() {
                 let on = rule.feeds.contains(&f.id);
@@ -2214,7 +2214,7 @@ impl RssView {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(13.))
+                    .text_size(theme::fs(13.))
                     .text_color(p.text)
                     .child(folder_text)
                     .when_some(rule.folder.clone(), |d, f| d.tooltip(tip(f))),
@@ -2282,7 +2282,7 @@ impl RssView {
                     ),
                     p,
                 )
-                .text_size(px(13.))
+                .text_size(theme::fs(13.))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.edit_rule(cx, |r| {
                         r.paused = !paused;
@@ -2343,10 +2343,10 @@ impl RssView {
                 .mt(px(12.))
                 .px(px(12.))
                 .py(px(10.))
-                .rounded(px(8.))
+                .rounded(theme::r(8.))
                 .bg(p.k.opacity(0.10))
-                .text_size(px(13.))
-                .line_height(px(19.))
+                .text_size(theme::fs(13.))
+                .line_height(theme::fs(19.))
                 .text_color(p.text);
             if matched.is_empty() {
                 box_ = box_.child(L(
@@ -2425,7 +2425,7 @@ impl RssView {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .text_size(px(13.))
+                .text_size(theme::fs(13.))
                 .text_color(p.text_2)
                 .child(L("Check feeds every", "Проверять ленты раз в"))
                 .child(sel)
@@ -2435,7 +2435,7 @@ impl RssView {
         if dirty {
             out.push(
                 div()
-                    .text_size(px(12.))
+                    .text_size(theme::fs(12.))
                     .text_color(p.amber)
                     .child(L(
                         "Rule changes aren't saved yet",
@@ -2489,7 +2489,7 @@ fn feed_shell(id: impl Into<gpui_kit::ElementId>, on: bool, p: &Palette) -> Stat
         .flex_shrink_0()
         .flex()
         .flex_col()
-        .rounded(px(8.))
+        .rounded(theme::r(8.))
         .border_l_2()
         .border_color(if on {
             p.k
@@ -2517,15 +2517,15 @@ fn feed_button(id: impl Into<gpui_kit::ElementId>, _p: &Palette) -> Stateful<Div
         .pb(px(7.))
         .pr(px(4.))
         .pl(px(8.))
-        .rounded(px(8.))
+        .rounded(theme::r(8.))
         .cursor_pointer()
 }
 
 fn feed_name(text: &str, off: bool, p: &Palette) -> Div {
     div()
         .truncate()
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .text_size(theme::fs(13.))
+        .line_height(theme::fs(18.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(if off { p.text_3 } else { p.text })
         .child(text.to_owned())
@@ -2533,8 +2533,8 @@ fn feed_name(text: &str, off: bool, p: &Palette) -> Div {
 
 fn feed_small(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(16.))
         .text_color(p.text_3)
         .child(text.into())
 }
@@ -2546,8 +2546,8 @@ fn small_field(label: &str, control: impl IntoElement, p: &Palette) -> Div {
         .flex()
         .flex_col()
         .gap(px(4.))
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(16.))
         .text_color(p.text_2)
         .child(label.to_owned())
         .child(control)
@@ -2560,10 +2560,10 @@ fn ed_field(label: &str, control: impl IntoElement, p: &Palette) -> Div {
         .flex()
         .flex_col()
         .gap(px(6.))
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .text_size(theme::fs(13.))
+        .line_height(theme::fs(18.))
         .text_color(p.text_2)
-        .child(div().text_size(px(12.)).child(label.to_owned()))
+        .child(div().text_size(theme::fs(12.)).child(label.to_owned()))
         .child(control)
 }
 
@@ -2571,8 +2571,8 @@ fn ed_field(label: &str, control: impl IntoElement, p: &Palette) -> Div {
 fn small_hint(text: &str, p: &Palette) -> Div {
     div()
         .mt(px(4.))
-        .text_size(px(12.))
-        .line_height(px(17.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(17.))
         .text_color(p.text_3)
         .child(text.to_owned())
 }
@@ -2584,9 +2584,9 @@ fn seg_btn(id: &'static str, label: &str, on: bool, p: &Palette) -> Stateful<Div
         .id(id)
         .px(px(10.))
         .py(px(3.))
-        .rounded(px(6.))
-        .text_size(px(12.))
-        .line_height(px(18.))
+        .rounded(theme::r(6.))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(18.))
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()

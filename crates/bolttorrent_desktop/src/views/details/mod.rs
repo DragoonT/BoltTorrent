@@ -603,7 +603,7 @@ impl DetailsView {
                 let pick = on_pick.clone();
                 card = card.child(
                     ui::popup_item(SharedString::from(format!("{id}-pop-{i}")), &label, on, p)
-                        .text_size(px(if small { 12. } else { 13. }))
+                        .text_size(theme::fs(if small { 12. } else { 13. }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.popup = None;
                             pick(this, i, cx);
@@ -675,8 +675,8 @@ impl DetailsView {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(10.5))
-                            .line_height(px(12.))
+                            .text_size(theme::fs(10.5))
+                            .line_height(theme::fs(12.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if red { p.red } else { p.text_3 })
                             .child(format!("{kind_label} · {}", state_word(t).to_uppercase())),
@@ -686,8 +686,8 @@ impl DetailsView {
                             .id("dr-title")
                             .mt(px(4.))
                             .font_family(theme::font_display())
-                            .text_size(px(19.))
-                            .line_height(px(24.))
+                            .text_size(theme::fs(19.))
+                            .line_height(theme::fs(24.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .line_clamp(2)
@@ -854,8 +854,8 @@ impl DetailsView {
                     .flex()
                     .items_center()
                     .whitespace_nowrap()
-                    .text_size(px(12.5))
-                    .line_height(px(15.))
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(15.))
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
                     .map(|this| {
@@ -951,7 +951,7 @@ impl Render for DetailsView {
             .border_l_1()
             .border_color(p.line_2)
             .shadow(vec![shadow])
-            .text_size(px(14.))
+            .text_size(theme::fs(14.))
             .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
                 // Esc closes an open select first; the window closes the drawer.
                 if this.popup.take().is_some() {

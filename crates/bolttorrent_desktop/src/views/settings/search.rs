@@ -345,7 +345,7 @@ impl SettingsView {
                 .when(dirty, |this| {
                     this.child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(crate::theme::fs(12.))
                             .text_color(p.amber)
                             .child(L("Unsaved changes", "Изменения не сохранены")),
                     )
@@ -403,8 +403,8 @@ impl SettingsView {
         };
         let label = |t: &str| {
             div()
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_size(crate::theme::fs(12.))
+                .line_height(crate::theme::fs(16.))
                 .text_color(p.text_2)
                 .child(t.to_owned())
         };
@@ -435,7 +435,7 @@ impl SettingsView {
             .pb(px(14.))
             .border_1()
             .border_color(p.line_2)
-            .rounded(px(10.))
+            .rounded(crate::theme::r(10.))
             .bg(p.raise)
             .flex()
             .flex_col()
@@ -454,7 +454,7 @@ impl SettingsView {
                             .child(ui::check_box(x.enabled, p))
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(crate::theme::fs(13.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(L(
                                         "Search in this indexer",

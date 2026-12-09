@@ -255,7 +255,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(px(6.))
-            .text_size(px(12.))
+            .text_size(crate::theme::fs(12.))
             .text_color(p.text_3)
             .child(label.to_owned())
             .child(boxed)
