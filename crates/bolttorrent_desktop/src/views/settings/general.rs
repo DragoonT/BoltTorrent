@@ -98,8 +98,8 @@ impl SettingsView {
                         L("Window look", "Вид окна"),
                         Some((
                             L(
-                                "Tablo: dot tiles over the list. Classic: a table of torrents with filters and details below.",
-                                "Табло: плитки из точек над списком. Классика: таблица раздач, фильтры слева, подробности снизу.",
+                                "Tablo: big figures and tiles over the list. Classic: a table of torrents with filters and details below.",
+                                "Табло: крупные цифры и плитки над списком. Классика: таблица раздач, фильтры слева, подробности снизу.",
                             )
                             .into(),
                             p.text_3,

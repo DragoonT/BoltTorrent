@@ -14,7 +14,7 @@ use std::{
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, BoxShadow, FontFeatures, Global, Hsla, Rgba, point, px, rgba};
 
-use crate::{api::Kind, prefs::Look};
+use crate::{api::Kind, appearance::Appearance, prefs::Look};
 
 // ---- tokens, as in app.css (0xRRGGBBAA) ---------------------------------------------------
 
@@ -608,7 +608,15 @@ pub fn caption_icon(g: char, size: f32) -> gpui_kit::Div {
 
 /// Puts the tokens of `dark`/`kind` into gpui-component's theme and the `Palette` global, and
 /// refreshes the windows. Called at start, when the tab changes and when light/dark changes.
-pub fn apply(cx: &mut App, dark: bool, kind: Kind, mica: bool, look: Look) {
+/// `_appearance`: the user's presets, accent, fonts and sizes (`crate::appearance`).
+pub fn apply(
+    cx: &mut App,
+    dark: bool,
+    kind: Kind,
+    mica: bool,
+    look: Look,
+    _appearance: &Appearance,
+) {
     let p = Palette::new(dark, kind, mica, look);
     cx.set_global(p);
     Theme::change(

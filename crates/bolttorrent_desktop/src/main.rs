@@ -3,9 +3,11 @@
 
 mod api;
 mod app;
+mod appearance;
 mod cli;
 mod format;
 mod i18n;
+mod layout;
 mod model;
 mod motion;
 mod prefs;

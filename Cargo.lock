@@ -7451,6 +7451,7 @@ dependencies = [
  "regex",
  "bolttorrent-core",
  "bolttorrent-services",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",

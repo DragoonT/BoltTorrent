@@ -10,14 +10,18 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 
-use crate::{api::ThemePref, i18n::Lang};
+use crate::{api::ThemePref, appearance::Appearance, i18n::Lang, layout::Layout};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Prefs {
     pub lang: Lang,
     pub theme: ThemePref,
     /// The window's look; `None` until the user picks one on the first start.
     pub look: Option<Look>,
+    /// Theme presets, accent, fonts, sizes (ppearance.rs).
+    pub appearance: Appearance,
+    /// Panels, docks, columns, tiles (layout.rs).
+    pub layout: Layout,
     pub mini: MiniPrefs,
 }
 
@@ -68,6 +72,13 @@ pub fn path() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("bolttorrent").join("window.json"))
 }
 
+/// A structured key; missing or unreadable reads as the default.
+fn object_key<T: serde::de::DeserializeOwned + Default>(m: &Map<String, Value>, k: &str) -> T {
+    m.get(k)
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default()
+}
+
 /// The keys of a JSON object; anything else reads as none.
 fn object(text: Option<&str>) -> Map<String, Value> {
     match text.and_then(|t| serde_json::from_str::<Value>(t).ok()) {
@@ -84,6 +95,8 @@ impl Prefs {
             lang: key("lang").and_then(Lang::parse).unwrap_or_default(),
             theme: key("theme").and_then(ThemePref::parse).unwrap_or_default(),
             look: key("look").and_then(Look::parse),
+            appearance: object_key(&m, "appearance"),
+            layout: object_key(&m, "layout"),
             mini: MiniPrefs {
                 open: m
                     .get("mini_open")
@@ -118,7 +131,7 @@ impl Prefs {
         }
     }
 
-    pub fn save_to(self, path: Option<&std::path::Path>) -> anyhow::Result<()> {
+    pub fn save_to(&self, path: Option<&std::path::Path>) -> anyhow::Result<()> {
         let owned = path
             .map(PathBuf::from)
             .or_else(self::path)
@@ -127,16 +140,24 @@ impl Prefs {
     }
 
     /// The window's own keys; the look only once it was picked.
-    fn write_keys(self, m: &mut Map<String, Value>) {
+    fn write_keys(&self, m: &mut Map<String, Value>) {
         m.insert("lang".into(), self.lang.as_str().into());
         m.insert("theme".into(), self.theme.as_str().into());
         if let Some(look) = self.look {
             m.insert("look".into(), look.as_str().into());
         }
+        for (k, v) in [
+            ("appearance", serde_json::to_value(&self.appearance)),
+            ("layout", serde_json::to_value(&self.layout)),
+        ] {
+            if let Ok(v) = v {
+                m.insert(k.into(), v);
+            }
+        }
     }
 
     #[cfg(test)]
-    fn merged_into(self, existing: Option<&str>) -> String {
+    fn merged_into(&self, existing: Option<&str>) -> String {
         let mut m = object(existing);
         self.write_keys(&mut m);
         serde_json::to_string_pretty(&Value::Object(m)).unwrap_or_default()

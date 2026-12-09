@@ -26,6 +26,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Backend, Kind, Source, ThemePref},
+    appearance::Appearance,
     i18n::L,
     model::{AppModel, Gate, StartOptions, ViewMode, source_of},
     motion,
@@ -133,8 +134,8 @@ pub struct AppView {
     focus: FocusHandle,
     /// The window is on the Mica backdrop.
     mica: bool,
-    /// The (dark, tab, look) the theme was last built for.
-    applied: Option<(bool, Kind, Look)>,
+    /// The (dark, tab, look, appearance) the theme was last built for.
+    applied: Option<(bool, Kind, Look, Appearance)>,
     title_bar: Entity<TitleBarView>,
     hero: Entity<HeroView>,
     list: Entity<ListView>,
@@ -223,10 +224,12 @@ impl AppView {
                 WindowAppearance::Dark | WindowAppearance::VibrantDark
             ),
         };
-        let want = (dark, m.mode, m.look());
-        if self.applied != Some(want) {
+        let want = (dark, m.mode, m.look(), m.prefs.appearance.clone());
+        if self.applied.as_ref() != Some(&want) {
+            theme::apply(cx, dark, want.1, self.mica, want.2, &want.3);
             self.applied = Some(want);
-            theme::apply(cx, dark, want.1, self.mica, want.2);
+            // Fonts and sizes reach every view, not only those that watch the model.
+            cx.refresh_windows();
         }
     }
 

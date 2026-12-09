@@ -85,6 +85,8 @@ fn section_svg(s: SettingsSection) -> &'static str {
         SettingsSection::Access => "terminal",
         SettingsSection::Logs => "scroll-text",
         SettingsSection::Keys => "keyboard",
+        SettingsSection::Appearance => "palette",
+        SettingsSection::Layout => "layout-dashboard",
     }
 }
 
@@ -102,6 +104,10 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Access => "webui api remote доступ порт",
         SettingsSection::Logs => "diagnostics debug trace журнал отладка",
         SettingsSection::Keys => "hotkeys keyboard shortcuts клавиши",
+        SettingsSection::Appearance => {
+            "theme colors accent font size density тема цвет шрифт размер оформление"
+        }
+        SettingsSection::Layout => "panels columns dock tiles move панели колонки плитки раскладка",
     }
 }
 

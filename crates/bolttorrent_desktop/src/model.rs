@@ -13,8 +13,10 @@ use crate::{
         EngineOptions, EngineSettings, History, Kind, LogLine, Snapshot, Source, SpeedMode,
         StateName, ThemePref, Torrent, WindowShare,
     },
+    appearance::Appearance,
     format::{duration, speed},
     i18n::{L, Lang, lang},
+    layout::Layout,
     prefs::{Look, Prefs},
 };
 
@@ -148,11 +150,17 @@ pub enum SettingsSection {
     Access,
     Logs,
     Keys,
+    /// Theme presets, accent, fonts, sizes (`appearance.rs`).
+    Appearance,
+    /// Panels, docks, columns, tiles (`layout.rs`).
+    Layout,
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 12] = [
+    pub const ALL: [SettingsSection; 14] = [
         SettingsSection::General,
+        SettingsSection::Appearance,
+        SettingsSection::Layout,
         SettingsSection::Windows,
         SettingsSection::Speed,
         SettingsSection::Schedule,
@@ -180,6 +188,8 @@ impl SettingsSection {
             SettingsSection::Access => "access",
             SettingsSection::Logs => "logs",
             SettingsSection::Keys => "keys",
+            SettingsSection::Appearance => "appearance",
+            SettingsSection::Layout => "layout",
         }
     }
 
@@ -201,6 +211,8 @@ impl SettingsSection {
             SettingsSection::Access => L("Access", "Доступ"),
             SettingsSection::Logs => L("Log", "Журнал"),
             SettingsSection::Keys => L("Shortcuts", "Клавиши"),
+            SettingsSection::Appearance => L("Appearance", "Оформление"),
+            SettingsSection::Layout => L("Layout", "Раскладка"),
         }
     }
 }
@@ -1047,6 +1059,27 @@ impl AppModel {
             self.open_details(Some(h), tab, cx);
         }
         cx.notify();
+    }
+
+    /// Theme preset, accent, fonts and sizes; the root view applies them. Saved unless this is
+    /// the demo.
+    #[allow(dead_code)] // until Settings → «Оформление» / «Раскладка» call it
+    pub fn set_appearance(&mut self, a: Appearance, cx: &mut Context<Self>) {
+        if self.prefs.appearance != a {
+            self.prefs.appearance = a;
+            self.save_prefs();
+            cx.notify();
+        }
+    }
+
+    /// The arrangement of panels, columns and tiles. Saved unless this is the demo.
+    #[allow(dead_code)] // until Settings → «Оформление» / «Раскладка» call it
+    pub fn set_layout(&mut self, l: Layout, cx: &mut Context<Self>) {
+        if self.prefs.layout != l {
+            self.prefs.layout = l;
+            self.save_prefs();
+            cx.notify();
+        }
     }
 
     /// Toggles `Full` <-> `Quiet` upload speed cap and shows a confirmation toast.

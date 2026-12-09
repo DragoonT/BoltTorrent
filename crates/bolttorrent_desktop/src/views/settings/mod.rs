@@ -10,7 +10,9 @@
 //! `access` (Access, Log, Shortcuts); the pieces they share are in `ui`.
 
 mod access;
+mod appearance;
 mod general;
+mod layout;
 mod network;
 mod privacy;
 mod search;
@@ -99,6 +101,8 @@ fn section_svg(s: SettingsSection) -> &'static str {
         SettingsSection::Access => "terminal",
         SettingsSection::Logs => "scroll-text",
         SettingsSection::Keys => "keyboard",
+        SettingsSection::Appearance => "palette",
+        SettingsSection::Layout => "layout-dashboard",
     }
 }
 
@@ -148,6 +152,14 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Diagnostic log verbosity and live engine stream",
             "Детальность журнала и переход к живому потоку событий",
         ),
+        SettingsSection::Appearance => L(
+            "Theme presets, accent colour, fonts, text size and density",
+            "Темы оформления, акцентный цвет, шрифты, размер текста и плотность",
+        ),
+        SettingsSection::Layout => L(
+            "Panels and where they dock, table columns and tiles",
+            "Панели и где они стоят, колонки таблицы и плитки",
+        ),
         SettingsSection::Keys => L(
             "Keyboard shortcuts across navigation, queue, and speed chart",
             "Горячие клавиши для навигации, очереди и графика скорости",
@@ -173,6 +185,10 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Access => "http api localhost loopback port доступ порт",
         SettingsSection::Logs => "log debug trace level журнал отладка",
         SettingsSection::Keys => "shortcuts hotkeys keyboard клавиши команды",
+        SettingsSection::Appearance => {
+            "theme colors accent font size density тема цвет шрифт размер оформление"
+        }
+        SettingsSection::Layout => "panels columns dock tiles move панели колонки плитки раскладка",
     }
 }
 
@@ -711,6 +727,8 @@ impl SettingsView {
                 L("App", "Приложение"),
                 &[
                     SettingsSection::General,
+                    SettingsSection::Appearance,
+                    SettingsSection::Layout,
                     SettingsSection::Windows,
                     SettingsSection::Folders,
                 ],
@@ -1285,6 +1303,8 @@ impl Render for SettingsView {
             SettingsSection::Access => self.access(&app, &p, window, cx),
             SettingsSection::Logs => self.logs(&app, &p, cx),
             SettingsSection::Keys => access::keys(&p),
+            SettingsSection::Appearance => self.appearance(&app, &p, window, cx),
+            SettingsSection::Layout => self.layout(&app, &p, window, cx),
         };
         let nav = self.nav(section, &p, window, cx);
         self.frame(section, nav, body, &p, window, cx)
