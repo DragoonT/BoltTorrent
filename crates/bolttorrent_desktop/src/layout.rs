@@ -636,8 +636,9 @@ pub const INSPECTOR_W: f32 = crate::theme::size::SIDE;
 pub const INSPECTOR_NARROW: f32 = 264.;
 pub const INSPECTOR_MIN: f32 = 240.;
 pub const INSPECTOR_MAX: f32 = 520.;
-/// The list keeps at least this much of the window beside the inspector.
-pub const LIST_MIN: f32 = 560.;
+/// The window keeps at least this much for the list beside the inspector (with the paddings):
+/// below it the list's header no longer fits on its lines.
+pub const LIST_MIN: f32 = 690.;
 
 /// «Табло».
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
