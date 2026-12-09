@@ -367,8 +367,8 @@ pub fn summary(n: usize, past: bool) -> String {
         ["награда", "награды", "наград"],
     );
     match (lang(), past) {
-        (Lang::En, true) => format!("Your history already earns {n} {what}"),
-        (Lang::Ru, true) => format!("За прошлое уже получено: {n} {what}"),
+        (Lang::En, true) => format!("From your history: {n} {what}"),
+        (Lang::Ru, true) => format!("За прошлое: {n} {what}"),
         (Lang::En, false) => format!("{n} new {what}"),
         (Lang::Ru, false) => {
             let new = plural(n as u64, ["", ""], ["новая", "новые", "новых"]);
@@ -430,9 +430,10 @@ mod tests {
             progress(&state(Award::Downloads10, 12)).as_deref(),
             Some("10 of 10")
         );
-        assert_eq!(summary(9, true), "Your history already earns 9 awards");
+        assert_eq!(summary(9, true), "From your history: 9 awards");
         set_lang(Lang::Ru);
         assert_eq!(summary(2, false), "2 новые награды");
-        assert_eq!(summary(5, true), "За прошлое уже получено: 5 наград");
+        assert_eq!(summary(5, true), "За прошлое: 5 наград");
+        assert_eq!(summary(21, true), "За прошлое: 21 награда");
     }
 }

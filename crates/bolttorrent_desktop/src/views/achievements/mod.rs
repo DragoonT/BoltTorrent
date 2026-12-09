@@ -139,10 +139,20 @@ impl AppModel {
         }
     }
 
-    /// `--toast achievement`: a fresh unlock and the summary of the first run, for pictures.
+    /// `--toast achievement`: a fresh unlock and the summary of the first run, for pictures. The
+    /// list is asked for first: at start it may not be here yet.
     pub fn demo_achievement_toasts(&mut self, cx: &mut Context<Self>) {
-        let mut earned: Vec<&AwardState> =
-            self.achievements.iter().filter(|s| s.earned()).collect();
+        let call = self.backend().achievements();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Ok(list) = call.await {
+                let _ = this.update(cx, |m, cx| m.demo_greet(&list, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn demo_greet(&mut self, list: &[AwardState], cx: &mut Context<Self>) {
+        let mut earned: Vec<&AwardState> = list.iter().filter(|s| s.earned()).collect();
         earned.sort_by_key(|s| std::cmp::Reverse(s.earned_unix));
         let summary = earned.iter().map(|s| s.award).collect::<Vec<_>>();
         let single = earned
@@ -247,8 +257,9 @@ pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
 
 // ---- the toast ----------------------------------------------------------------------------------
 
-/// The inside of an achievement toast: its badges, what happened and what it was.
-pub fn toast_line(t: &Toast, p: &Palette) -> Div {
+/// The inside of an achievement toast: its badges, what happened and what it was, and the
+/// toast's button under the words.
+pub fn toast_line(t: &Toast, p: &Palette, action: Option<AnyElement>) -> Div {
     let panel = p.menu;
     let single = t.awards.len() == 1;
     let mut stack = div().relative().flex_shrink_0();
@@ -259,15 +270,15 @@ pub fn toast_line(t: &Toast, p: &Palette) -> Div {
             .child(badge(t.awards[0], Shown::Earned, 40., panel));
     } else {
         let n = t.awards.len().min(3);
-        stack = stack.w(px(34. + 15. * (n as f32 - 1.))).h(px(40.));
+        stack = stack.w(px(36. + 17. * (n as f32 - 1.))).h(px(42.));
         // The first award on top: drawn last.
         for (i, a) in t.awards.iter().take(n).enumerate().rev() {
             stack = stack.child(
                 div()
                     .absolute()
                     .top_0()
-                    .left(px(15. * i as f32))
-                    .child(badge(*a, Shown::Earned, 34., panel)),
+                    .left(px(17. * i as f32))
+                    .child(badge(*a, Shown::Earned, 36., panel)),
             );
         }
     }
@@ -307,6 +318,7 @@ pub fn toast_line(t: &Toast, p: &Palette) -> Div {
                     .text_color(p.text_2)
                     .child(rule),
             )
+            .children(action.map(|a| div().mt(px(7.)).flex().child(a)))
     } else {
         let names: Vec<&str> = t.awards.iter().take(3).map(|a| copy::text(*a).0).collect();
         let more = t.awards.len().saturating_sub(3);
@@ -337,18 +349,22 @@ pub fn toast_line(t: &Toast, p: &Palette) -> Div {
                     .text_color(p.text_2)
                     .child(list),
             )
+            .children(action.map(|a| div().mt(px(6.)).flex().child(a)))
     };
     div()
         .flex_1()
         .min_w_0()
         .flex()
-        .items_center()
+        .items_start()
         .gap(px(12.))
         .child(stack)
         .child(text)
 }
 
 // ---- the gallery --------------------------------------------------------------------------------
+
+/// The width of the panel with the picked award.
+const DETAIL_W: f32 = 276.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 enum Filter {
@@ -438,8 +454,15 @@ impl Render for AchievementsView {
         }
         let list = self.model.read(cx).achievements.clone();
         if opened {
-            self.picked = asked.or_else(|| first_pick(&list));
+            self.picked = asked;
             self.filter = Filter::All;
+        }
+        // The list may come after the gallery opened (--open achievements at start).
+        if self
+            .picked
+            .is_none_or(|a| !list.iter().any(|s| s.award == a))
+        {
+            self.picked = first_pick(&list);
         }
         let classic = p.look == Look::Classic;
         let radius = if classic { 6. } else { 12. };
@@ -507,14 +530,21 @@ impl Render for AchievementsView {
             .child(div().flex_1())
             .child(medals);
 
-        // The sections and their cards.
+        // The sections and their cards; the cards share the width of the grid evenly.
+        let vh = f32::from(window.viewport_size().height);
+        let vw = f32::from(window.viewport_size().width);
+        let width = (vw - 48.).min(1080.);
+        let (gap, detail_w) = (10., DETAIL_W);
+        let grid_w = width - 48. - detail_w - 16. - 8.;
+        let cols = ((grid_w + gap) / (118. + gap)).floor().max(2.);
+        let card_w = ((grid_w - gap * (cols - 1.)) / cols).floor();
         let mut grid = div()
             .id("ach-grid")
             .flex_1()
             .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
-            .pr(px(6.))
+            .pr(px(8.))
             .flex()
             .flex_col()
             .gap(px(16.));
@@ -535,7 +565,7 @@ impl Render for AchievementsView {
                 continue;
             }
             let got = in_group.iter().filter(|s| s.earned()).count();
-            let mut cards = div().flex().flex_wrap().gap(px(10.));
+            let mut cards = div().flex().flex_wrap().gap(px(gap));
             for s in shown {
                 let a = s.award;
                 let picked = self.picked == Some(a);
@@ -543,7 +573,7 @@ impl Render for AchievementsView {
                 cards = cards.child(
                     div()
                         .id(SharedString::from(format!("ach-{}", a.rule().key)))
-                        .w(px(124.))
+                        .w(px(card_w))
                         .h(px(156.))
                         .flex()
                         .flex_col()
@@ -572,7 +602,7 @@ impl Render for AchievementsView {
                                 .text_color(if dim { p.text_2 } else { p.text })
                                 .child(copy::name(s)),
                         )
-                        .child(status_line(s, 84., &p))
+                        .child(status_line(s, card_w - 44., &p))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.picked = Some(a);
                             cx.notify();
@@ -612,9 +642,8 @@ impl Render for AchievementsView {
             .and_then(|a| list.iter().find(|s| s.award == a))
             .map(|s| detail(s, &list, &p, cx));
 
-        let vh = f32::from(window.viewport_size().height);
-        let vw = f32::from(window.viewport_size().width);
-        let body_h = (vh - 48. - 70. - 16.).clamp(260., 660.);
+        // The dialog's frame takes about 140 px of the window's height: the grid scrolls, not it.
+        let body_h = (vh - 142.).clamp(240., 660.);
         let body = div().h(px(body_h)).flex().flex_col().child(bar).child(
             div()
                 .flex_1()
@@ -625,7 +654,6 @@ impl Render for AchievementsView {
                 .child(grid)
                 .children(detail),
         );
-        let width = (vw - 48.).min(1080.);
         dialog(
             Frame {
                 id: "achievements",
@@ -709,16 +737,11 @@ fn detail(
             })
     };
 
-    // The steps of one measure: the same metric in the same section.
-    let family: Vec<&AwardState> = list
-        .iter()
-        .filter(|o| {
-            let r = o.award.rule();
-            r.metric == rule.metric && r.group == rule.group
-        })
-        .collect();
-    let steps = (family.len() > 1 && !hidden).then(|| {
-        let mut row = div().flex().gap(px(6.)).flex_wrap();
+    // Its section, the picked one marked: the steps of a family side by side.
+    let family: Vec<&AwardState> = list.iter().filter(|o| o.group == s.group).collect();
+    let got = family.iter().filter(|o| o.earned()).count();
+    let steps = (family.len() > 1).then(|| {
+        let mut row = div().flex().gap(px(2.)).flex_wrap();
         for f in &family {
             let a = f.award;
             let on = a == s.award;
@@ -729,11 +752,12 @@ fn detail(
                     .flex_col()
                     .items_center()
                     .gap(px(2.))
-                    .p(px(4.))
+                    .p(px(3.))
                     .rounded(px(if classic { 4. } else { 8. }))
-                    .when(on, |d| d.bg(p.raise_2))
+                    .when(on, |d| d.bg(p.raise_3))
+                    .hover(|d| d.opacity(0.85))
                     .cursor_pointer()
-                    .child(badge(a, Shown::of(f), 30., panel))
+                    .child(badge(a, Shown::of(f), 32., panel))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.picked = Some(a);
                         cx.notify();
@@ -748,14 +772,21 @@ fn detail(
                 div()
                     .text_size(px(11.5))
                     .text_color(p.text_3)
-                    .child(L("Steps", "Ступени")),
+                    .child(match lang() {
+                        Lang::En => {
+                            format!("{}: {got} of {}", copy::group_name(s.group), family.len())
+                        }
+                        Lang::Ru => {
+                            format!("{}: {got} из {}", copy::group_name(s.group), family.len())
+                        }
+                    }),
             )
             .child(row)
     });
 
     div()
         .id("ach-detail")
-        .w(px(276.))
+        .w(px(DETAIL_W))
         .flex_shrink_0()
         .flex()
         .flex_col()

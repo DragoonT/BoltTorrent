@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Award, AwardState},
+    api::{AwardState, Tier},
     i18n::{L, Lang, lang},
     model::AppModel,
     theme::Palette,
@@ -18,7 +18,7 @@ use crate::{
         achievements::{
             accent,
             art::{Shown, badge},
-            copy, status_line,
+            copy, status_line, tier_color,
         },
         hero::{tile as panel, tile_head},
     },
@@ -30,7 +30,7 @@ const SHOWN: usize = 4;
 /// «Марафон»: 30 days of upload in a row (the statistics' tests check their streak by it).
 #[cfg(test)]
 pub(super) fn marathon_earned(longest_upload_streak: u32) -> bool {
-    u64::from(longest_upload_streak) >= Award::Streak30.rule().target
+    u64::from(longest_upload_streak) >= crate::api::Award::Streak30.rule().target
 }
 
 /// The badges of the tile: the newest earned (two, or more while little is ahead) and then the
@@ -60,42 +60,87 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
         Lang::Ru => format!("{earned} из {}", list.len()),
     };
     let under = p.bg_2;
-    let mut row = div().mt(px(6.)).flex().gap(px(12.));
-    for s in pick(list) {
+    let item = |s: &AwardState| {
         let a = s.award;
         let model = model.clone();
-        row = row.child(
-            div()
-                .id(SharedString::from(format!("stats-ach-{}", a.rule().key)))
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap(px(5.))
-                .text_center()
-                .cursor_pointer()
-                .child(badge(a, Shown::of(s), 62., under))
-                .child(
-                    div()
-                        .max_w_full()
-                        .text_size(px(12.))
-                        .line_height(px(15.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if s.earned() { p.text } else { p.text_2 })
-                        .whitespace_nowrap()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(copy::name(s)),
-                )
-                .child(status_line(s, 68., p))
-                .on_click(move |_, _, cx| {
-                    model.update(cx, |m, cx| m.open_achievements(true, Some(a), cx));
-                }),
-        );
+        div()
+            .id(SharedString::from(format!("stats-ach-{}", a.rule().key)))
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(5.))
+            .text_center()
+            .cursor_pointer()
+            .child(badge(a, Shown::of(s), 62., under))
+            .child(
+                div()
+                    .max_w_full()
+                    .text_size(px(12.))
+                    .line_height(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if s.earned() { p.text } else { p.text_2 })
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(copy::name(s)),
+            )
+            .child(status_line(s, 68., p))
+            .on_click(move |_, _, cx| {
+                model.update(cx, |m, cx| m.open_achievements(true, Some(a), cx));
+            })
+    };
+    // The newest on the left, what comes next on the right; each group as wide as its badges.
+    let (got, ahead): (Vec<&AwardState>, Vec<&AwardState>) =
+        pick(list).into_iter().partition(|s| s.earned());
+    let group = |label: &'static str, items: &[&AwardState]| {
+        div()
+            .flex_grow(items.len() as f32)
+            .flex_basis(px(0.))
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(div().text_size(px(11.)).text_color(p.text_3).child(label))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .children(items.iter().map(|s| item(s))),
+            )
+    };
+    let mut row = div().flex().items_start().gap(px(16.));
+    if !got.is_empty() {
+        row = row.child(group(L("Latest", "Последние"), &got));
+    }
+    if !got.is_empty() && !ahead.is_empty() {
+        row = row.child(div().w(px(1.)).h(px(112.)).mt(px(4.)).bg(p.line));
+    }
+    if !ahead.is_empty() {
+        row = row.child(group(L("Next", "Следующие"), &ahead));
     }
     let model = model.clone();
     let (link, hover) = (p.text_2, accent(p));
+    // The medals so far, by tier.
+    let mut medals = div().flex().items_center().gap(px(12.)).min_w_0();
+    for t in [Tier::Bronze, Tier::Silver, Tier::Gold, Tier::Platinum] {
+        let got = list
+            .iter()
+            .filter(|s| s.tier == Some(t) && s.earned())
+            .count();
+        medals = medals.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .text_size(px(11.5))
+                .text_color(p.text_2)
+                .whitespace_nowrap()
+                .child(div().size(px(8.)).rounded_full().bg(tier_color(t, p)))
+                .child(format!("{} {got}", copy::tier_name(t))),
+        );
+    }
     panel(p)
         .flex_1()
         .flex_grow(1.2)
@@ -106,27 +151,45 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
             true,
             p,
         ))
-        .child(row)
+        // The badges in the middle of the free height.
         .child(
-            div().mt_auto().pt(px(6.)).flex().justify_end().child(
-                div()
-                    .id("stats-ach-all")
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(link)
-                    .cursor_pointer()
-                    .hover(move |s| s.text_color(hover))
-                    .child(L("All awards →", "Все награды →"))
-                    .on_click(move |_, _, cx| {
-                        model.update(cx, |m, cx| m.open_achievements(true, None, cx));
-                    }),
-            ),
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .py(px(6.))
+                .child(row),
+        )
+        .child(
+            div()
+                .pt(px(6.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(medals)
+                .child(
+                    div()
+                        .id("stats-ach-all")
+                        .flex_shrink_0()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(link)
+                        .cursor_pointer()
+                        .hover(move |s| s.text_color(hover))
+                        .child(L("All awards →", "Все награды →"))
+                        .on_click(move |_, _, cx| {
+                            model.update(cx, |m, cx| m.open_achievements(true, None, cx));
+                        }),
+                ),
         )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::Award;
 
     fn state(award: Award, value: u64, earned: Option<u64>) -> AwardState {
         let r = award.rule();

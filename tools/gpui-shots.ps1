@@ -103,6 +103,13 @@ $views = [ordered]@{
     "classic-narrow" = "mode=intake&look=classic&theme=dark&pick=arch"
     "classic-stats"  = "look=classic&theme=dark&open=stats"
     "classic-settings" = "mode=intake&look=classic&theme=dark&open=settings"
+    # Awards: the gallery in both looks and both themes, the toasts of an unlock.
+    "achievements"         = "open=achievements&theme=dark"
+    "achievements-light"   = "open=achievements&theme=light"
+    "classic-achievements" = "look=classic&theme=dark&open=achievements"
+    "classic-achievements-light" = "look=classic&theme=light&open=achievements"
+    "toast-achievement"    = "toast=achievement&theme=dark"
+    "toast-achievement-light" = "look=classic&toast=achievement&theme=light"
     "look-picker"    = "open=look&theme=dark"
     "look-picker-light" = "open=look&theme=light"
     "settings-look"  = "open=settings&theme=dark"

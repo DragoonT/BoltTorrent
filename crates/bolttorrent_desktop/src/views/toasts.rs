@@ -47,6 +47,27 @@ impl Render for ToastsView {
                 (1. - spent).clamp(0., 1.)
             });
             ticking |= left.is_some_and(|l| l > 0.);
+            let action = t.action.as_ref().map(|a| {
+                div()
+                    .id(SharedString::from(format!("toast-{id}-action")))
+                    .flex_shrink_0()
+                    .h(px(28.))
+                    .px(px(12.))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .border_1()
+                    .border_color(p.line_2)
+                    .hover(move |s| s.bg(raise_3))
+                    .active(|s| s.opacity(0.84))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .cursor_pointer()
+                    .child(a.label.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.run_toast_action(id, cx));
+                    }))
+            });
             let mut line = div().flex().items_center().gap(px(10.));
             line = if t.awards.is_empty() {
                 line.child(div().flex_shrink_0().size(px(7.)).rounded_full().bg(color))
@@ -61,32 +82,12 @@ impl Render for ToastsView {
                             })
                             .child(t.text.clone()),
                     )
+                    .children(action)
             } else {
-                // An unlock: its badge, what it is and how it was earned.
-                line.child(crate::views::achievements::toast_line(&t, &p))
+                // An unlock: its badges, what it is, and its button under the words.
+                let action = action.map(IntoElement::into_any_element);
+                line.child(crate::views::achievements::toast_line(&t, &p, action))
             };
-            if let Some(a) = &t.action {
-                line = line.child(
-                    div()
-                        .id(SharedString::from(format!("toast-{id}-action")))
-                        .h(px(28.))
-                        .px(px(12.))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .border_1()
-                        .border_color(p.line_2)
-                        .hover(move |s| s.bg(raise_3))
-                        .active(|s| s.opacity(0.84))
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .cursor_pointer()
-                        .child(a.label.clone())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.model.update(cx, |m, cx| m.run_toast_action(id, cx));
-                        })),
-                );
-            }
             line = line.child(
                 div()
                     .id(SharedString::from(format!("toast-{id}-close")))
