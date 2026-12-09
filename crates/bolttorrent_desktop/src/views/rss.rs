@@ -27,7 +27,7 @@ use crate::{
     theme::{self, Palette, glyph},
     views::dialogs::{
         Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, field_err, glyph_el,
-        input_frame, select, spinner, tinted, tip, wait,
+        input_frame, press_shade, select, spinner, tinted, tip, wait,
     },
 };
 
@@ -131,7 +131,10 @@ pub(crate) fn tint_btn(
             if disabled {
                 b.opacity(0.45)
             } else {
-                b.cursor_pointer().hover(move |s| s.bg(hover))
+                let press = press_shade(bg, hover, p);
+                b.cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(press))
             }
         })
         .when_some(g, |b, g| b.child(glyph_el(g, 13.)))
@@ -147,7 +150,7 @@ pub(crate) fn ibtn(
     disabled: bool,
     p: &Palette,
 ) -> Stateful<Div> {
-    let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let (hover_bg, hover_fg, press_bg) = (p.raise_2, p.text, p.raise_3);
     let label: SharedString = label.into();
     div()
         .id(id)
@@ -166,6 +169,7 @@ pub(crate) fn ibtn(
             } else {
                 this.cursor_pointer()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                    .active(move |s| s.bg(press_bg).text_color(hover_fg))
             }
         })
 }
@@ -1877,7 +1881,8 @@ impl RssView {
                         if on {
                             d.bg(p.raise_3)
                         } else {
-                            d.hover(move |s| s.bg(hover))
+                            let press = p.raise_3;
+                            d.hover(move |s| s.bg(hover)).active(move |s| s.bg(press))
                         }
                     })
                     .child(feed_name(&name, !r.enabled, p))
@@ -2509,7 +2514,8 @@ fn feed_shell(id: impl Into<gpui_kit::ElementId>, on: bool, p: &Palette) -> Stat
             if on {
                 d.bg(p.raise_3)
             } else {
-                d.hover(move |s| s.bg(hover))
+                let press = p.raise_3;
+                d.hover(move |s| s.bg(hover)).active(move |s| s.bg(press))
             }
         })
 }

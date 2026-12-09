@@ -378,8 +378,10 @@ fn seg(
                     this.bg(gpui_kit::white())
                 }
             } else {
+                let press = p.raise_3.opacity(0.6);
                 this.text_color(p.text_2)
                     .hover(move |s| s.text_color(hover))
+                    .active(move |s| s.text_color(hover).bg(press))
             }
         })
         .child(label)

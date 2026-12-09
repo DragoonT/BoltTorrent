@@ -3,11 +3,11 @@
 //! thin bar running out. They live in the model (`AppModel::toast`), which also removes them
 //! when their time is up.
 //!
-//! How they move: a toast rises in from the bottom edge (`TOAST_IN`) while the ones above it
-//! make room on the same timing; one that goes fades out sinking a little toward the edge
-//! (`TOAST_OUT`), and the ones above it slide down into its place (`MOVE`, in and out). The
-//! stack is laid out by hand from each toast's measured height, so the moves are offsets and
-//! nothing jumps.
+//! How they move: a toast rises in from the bottom edge by its own height (`TOAST_IN`), in step
+//! with the ones above it making room, so it never slides under them; one that goes fades out
+//! sinking a little toward the edge (`TOAST_OUT`), and the ones above it slide down into its
+//! place (`MOVE`, in and out). The stack is laid out by hand from each toast's measured height,
+//! so the moves are offsets and nothing jumps.
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -26,8 +26,7 @@ use crate::{
 
 /// The room between two toasts.
 const GAP: f32 = 8.;
-/// How far a toast rises into place, and how far one sinks on its way out.
-const TRAVEL: f32 = 16.;
+/// How far a toast on its way out sinks toward the edge.
 const NUDGE: f32 = motion::RISE;
 
 /// A toast on screen: in the model still, or on its way out.
@@ -251,7 +250,9 @@ impl Render for ToastsView {
                 );
                 ticking |=
                     e.toast.ttl > 0 && e.toast.born.elapsed().as_secs() < u64::from(e.toast.ttl);
-                live.push((e.toast.clone(), e.bottom - TRAVEL * (1. - v), v, true));
+                // In from the edge by its own height: the room the others are making for it.
+                let travel = heights.get(&id).copied().unwrap_or(0.) + GAP;
+                live.push((e.toast.clone(), e.bottom - travel * (1. - v), v, true));
             } else {
                 leaving.push((e.toast.clone(), e.bottom - NUDGE * (1. - v), v, false));
             }

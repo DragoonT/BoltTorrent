@@ -331,7 +331,8 @@ impl SettingsView {
         }
         let (look, dark, key) = (pr.look, pr.dark, pr.key);
         let shown_dark = p.dark;
-        let hover = p.line_2;
+        // Hover and press darken the border a step each, as on the other cards.
+        let (hover, press) = (p.line_2, p.text_3);
         div()
             .id(SharedString::from(format!("set-preset-{key}")))
             .relative()
@@ -343,8 +344,10 @@ impl SettingsView {
             .border_color(if on { p.k } else { p.line })
             .bg(p.raise)
             .cursor_pointer()
-            .when(!on, |d| d.hover(move |s| s.border_color(hover)))
-            .active(|s| s.opacity(0.9))
+            .when(!on, |d| {
+                d.hover(move |s| s.border_color(hover))
+                    .active(move |s| s.border_color(press))
+            })
             .child(sample)
             .child(strip)
             .child(
@@ -361,11 +364,8 @@ impl SettingsView {
                             .truncate()
                             .text_size(theme::fs(12.5))
                             .line_height(theme::fs(16.))
-                            .font_weight(if on {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::MEDIUM
-                            })
+                            // One weight: the picked card is told by its colour and check.
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(if on { p.text } else { p.text_2 })
                             .child(pr.name()),
                     )

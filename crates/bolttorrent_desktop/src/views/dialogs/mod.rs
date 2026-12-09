@@ -775,8 +775,10 @@ pub fn select<V: 'static>(
     pick: OnPick<V>,
     is_open: bool,
 ) -> AnyElement {
+    // Wide enough for the longest choice at the text size in use (about 0.57 em a letter), so
+    // picking a longer one does not push its neighbours aside.
     let longest = choices.iter().map(|c| c.chars().count()).max().unwrap_or(4) as f32;
-    let width = (longest * 6.6 + 32.).round();
+    let width = (longest * theme::fs(13.).as_f32() * 0.57 + 32.).round();
     let label = choices.get(chosen).cloned().unwrap_or_default();
     // Where the box was last drawn: whether the list fits under it.
     let seen = window

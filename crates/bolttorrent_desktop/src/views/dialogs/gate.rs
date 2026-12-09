@@ -728,7 +728,7 @@ impl GateView {
     fn choice(&self, kind: Kind, p: &Palette, cx: &mut Context<Self>) -> gpui_kit::Stateful<Div> {
         let on = self.kind == kind;
         let (c, _) = p.accent(kind);
-        let hover = p.raise_2;
+        let (hover, press) = (p.raise_2, p.raise_3);
         let (g, title, text) = match kind {
             Kind::Intake => (
                 glyph::DOWNLOAD,
@@ -779,6 +779,7 @@ impl GateView {
                     this.border_color(p.line_2)
                         .text_color(p.text_2)
                         .hover(move |s| s.bg(hover))
+                        .active(move |s| s.bg(press))
                 }
             })
             .child(
@@ -816,7 +817,6 @@ impl GateView {
                     .line_height(theme::fs(16.))
                     .child(text),
             )
-            .active(|s| s.opacity(0.88))
             .on_click(cx.listener(move |this, _, _, cx| this.set_kind(kind, cx)))
     }
 

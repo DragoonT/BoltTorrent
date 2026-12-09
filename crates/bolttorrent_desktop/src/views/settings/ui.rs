@@ -154,7 +154,8 @@ pub fn check_label(
     text: Option<SharedString>,
     p: &Palette,
 ) -> Stateful<Div> {
-    let hover = p.line_2;
+    // Hover and press darken the border a step each.
+    let (hover, press) = (p.line_2, p.text_3);
     div()
         .id(id.into())
         .min_w_0()
@@ -171,7 +172,7 @@ pub fn check_label(
         .border_color(p.line)
         .cursor_pointer()
         .hover(move |s| s.border_color(hover))
-        .active(|s| s.opacity(0.9))
+        .active(move |s| s.border_color(press))
         .child(
             div()
                 .flex_1()
@@ -240,6 +241,8 @@ fn seg_item_inner(
 ) -> Stateful<Div> {
     let on_bg = if p.dark { p.raise_3 } else { gpui_kit::white() };
     let hover = p.text;
+    // A press shows a hint of the picked segment's panel.
+    let press = on_bg.opacity(0.5);
     div()
         .id(id.into())
         .flex_1()
@@ -269,7 +272,7 @@ fn seg_item_inner(
             } else {
                 this.text_color(p.text_2)
                     .hover(move |s| s.text_color(hover))
-                    .active(|s| s.opacity(0.84))
+                    .active(move |s| s.text_color(hover).bg(press))
             }
         })
         .when_some(svg, |this, icon| {
