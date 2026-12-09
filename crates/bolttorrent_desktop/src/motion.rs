@@ -162,6 +162,11 @@ pub fn ease_in_out(t: f32) -> f32 {
     cubic_bezier(0.645, 0.045, 0.355, 1., t)
 }
 
+/// Things leaving: `cubic-bezier(0.4, 0, 0.6, 1)`, an even fade that neither cuts nor lingers.
+pub fn ease_exit(t: f32) -> f32 {
+    cubic_bezier(0.4, 0., 0.6, 1., t)
+}
+
 pub fn ease_out_cubic(t: f32) -> f32 {
     let u = 1. - t.clamp(0., 1.);
     1. - u * u * u
@@ -329,8 +334,14 @@ impl Presence {
         let target = if open { 1. } else { 0. };
         let still = cx.reduce_motion();
         if (self.tween.to - target).abs() > f32::EPSILON {
-            let dur = if open { enter } else { exit };
-            self.tween.retarget(target, dur, ease_out, still);
+            // In: a quick start that settles. Out: a gentler curve, so a short exit reads as a
+            // fade rather than a cut (`ease_out` lost three quarters in its first 40 ms of 150).
+            let (dur, curve) = if open {
+                (enter, ease_out as fn(f32) -> f32)
+            } else {
+                (exit, ease_exit as fn(f32) -> f32)
+            };
+            self.tween.retarget(target, dur, curve, still);
         }
         let (v, moving) = self.tween.now();
         if moving && !still {
@@ -536,7 +547,7 @@ mod tests {
 
     #[test]
     fn curves_start_at_zero_end_at_one_and_never_turn_back() {
-        for f in [ease_out, ease_in_out] {
+        for f in [ease_out, ease_in_out, ease_exit] {
             assert_eq!(f(0.), 0.);
             assert_eq!(f(1.), 1.);
             let mut last = 0.;
