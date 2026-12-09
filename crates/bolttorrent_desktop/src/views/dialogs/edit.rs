@@ -19,8 +19,8 @@ use crate::{
     theme::{self, glyph},
     views::{
         dialogs::{
-            Btn, DialogFocus, Frame, Menus, Size, btn, dialog, field, field_err, hint, input_frame,
-            select,
+            Btn, DialogFocus, Frame, Menus, Shown, Size, btn, dialog, field, field_err, hint,
+            input_frame, select,
         },
         list::actions::report,
     },
@@ -156,6 +156,7 @@ struct Boxes {
 pub struct EditView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    shown: Shown<(Vec<Torrent>, Vec<String>)>,
     boxes: Option<Boxes>,
     subs: Vec<Subscription>,
     /// The hashes the dialog was opened for: a new set starts afresh.
@@ -175,6 +176,7 @@ impl EditView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            shown: Shown::default(),
             boxes: None,
             subs: Vec::new(),
             for_hashes: None,
@@ -371,7 +373,7 @@ impl Render for EditView {
         let open = hashes.is_some() && !targets.is_empty();
         self.focus.sync(open, window, cx);
         self.ensure_boxes(window, cx);
-        if hashes != self.for_hashes {
+        if open && hashes != self.for_hashes {
             self.for_hashes = hashes;
             self.category = CatChoice::Keep;
             self.ratio = 0;
@@ -391,8 +393,16 @@ impl Render for EditView {
             }
         }
         if !open {
-            return div().into_any_element();
+            self.menus.close();
         }
+        // On its way out it shows the torrents and the values it was editing.
+        let Some(((targets, categories), at)) =
+            self.shown
+                .tick(open.then_some((targets, categories)), window, cx)
+        else {
+            self.for_hashes = None;
+            return div().into_any_element();
+        };
         let kind = targets[0].kind;
         let mut p = p;
         (p.k, p.k_ink) = p.accent(kind);
@@ -446,6 +456,7 @@ impl Render for EditView {
             chosen,
             32.,
             &p,
+            window,
             cx,
             |this: &mut Self| &mut this.menus,
             Rc::new(move |this: &mut Self, i, _, cx| {
@@ -583,6 +594,7 @@ impl Render for EditView {
                 self.ratio,
                 32.,
                 &p,
+                window,
                 cx,
                 |this: &mut Self| &mut this.menus,
                 Rc::new(|this: &mut Self, i, _, cx| {
@@ -682,6 +694,7 @@ impl Render for EditView {
                 sub: Some(sub.into()),
                 body: body.into_any_element(),
                 footer: Some(footer),
+                at,
             },
             &self.focus.handle,
             &p,

@@ -2,29 +2,194 @@
 //! optional button and a close button. A note that goes away by itself shows its time left as a
 //! thin bar running out. They live in the model (`AppModel::toast`), which also removes them
 //! when their time is up.
+//!
+//! How they move: a toast rises in from the bottom edge (`TOAST_IN`) while the ones above it
+//! make room on the same timing; one that goes fades out sinking a little toward the edge
+//! (`TOAST_OUT`), and the ones above it slide down into its place (`MOVE`, in and out). The
+//! stack is laid out by hand from each toast's measured height, so the moves are offsets and
+//! nothing jumps.
+
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use gpui_kit::{
     Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
     prelude::FluentBuilder as _, px,
 };
 
 use crate::{
-    model::{AppModel, ToastTone},
-    motion,
-    theme::{self, glyph, size},
-    views::tablo::meters,
+    model::{AppModel, Toast, ToastTone},
+    motion::{self, Presence},
+    theme::{self, Palette, glyph, size},
+    views::{dialogs::icon_button, tablo::meters},
 };
+
+/// The room between two toasts.
+const GAP: f32 = 8.;
+/// How far a toast rises into place, and how far one sinks on its way out.
+const TRAVEL: f32 = 16.;
+const NUDGE: f32 = motion::RISE;
+
+/// A toast on screen: in the model still, or on its way out.
+struct Entry {
+    toast: Toast,
+    presence: Presence,
+    live: bool,
+    /// Where its bottom edge goes in the stack (above the stack's foot), and where it was
+    /// last drawn.
+    target: f32,
+    bottom: f32,
+}
 
 pub struct ToastsView {
     model: Entity<AppModel>,
+    /// The toasts on screen in the model's order, the leaving ones where they were.
+    shown: Vec<Entry>,
+    /// Each toast's height as last laid out.
+    heights: Rc<RefCell<HashMap<u64, f32>>>,
 }
 
 impl ToastsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
-        Self { model }
+        Self {
+            model,
+            shown: Vec::new(),
+            heights: Rc::new(RefCell::new(HashMap::new())),
+        }
     }
+
+    /// Takes in the model's list: new toasts join at the end, gone ones start leaving.
+    fn merge(&mut self, toasts: &[Toast]) {
+        for e in &mut self.shown {
+            e.live = false;
+        }
+        for t in toasts {
+            match self.shown.iter_mut().find(|e| e.toast.id == t.id) {
+                Some(e) => {
+                    e.toast = t.clone();
+                    e.live = true;
+                }
+                None => self.shown.push(Entry {
+                    toast: t.clone(),
+                    presence: Presence::default(),
+                    live: true,
+                    target: 0.,
+                    bottom: 0.,
+                }),
+            }
+        }
+    }
+}
+
+/// One toast: its line, its button and close, and the bar of its time left. A leaving one
+/// takes no pointer at all.
+fn card(
+    t: &Toast,
+    live: bool,
+    p: &Palette,
+    cx: &mut Context<ToastsView>,
+) -> Stateful<gpui_kit::Div> {
+    let color = match t.tone {
+        ToastTone::Error => p.red,
+        ToastTone::Ok => p.k,
+        ToastTone::Info => p.text_2,
+    };
+    let id = t.id;
+    let (raise_3, press) = (
+        p.raise_3,
+        crate::views::dialogs::press_shade(p.raise_2, p.raise_3, p),
+    );
+    let left = (t.ttl > 0).then(|| {
+        let spent = t.born.elapsed().as_secs_f32() / t.ttl as f32;
+        (1. - spent).clamp(0., 1.)
+    });
+    let action = t.action.as_ref().map(|a| {
+        div()
+            .id(SharedString::from(format!("toast-{id}-action")))
+            .flex_shrink_0()
+            .h(px(28.))
+            .px(px(12.))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .border_1()
+            .border_color(p.line_2)
+            .text_size(theme::fs(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(a.label.clone())
+            .when(live, |d| {
+                d.cursor_pointer()
+                    .hover(move |s| s.bg(raise_3))
+                    .active(move |s| s.bg(press))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.run_toast_action(id, cx));
+                    }))
+            })
+    });
+    let mut line = div().flex().items_center().gap(px(10.));
+    line = if t.awards.is_empty() {
+        line.child(div().flex_shrink_0().size(px(7.)).rounded_full().bg(color))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(if t.tone == ToastTone::Error {
+                        p.red
+                    } else {
+                        p.text
+                    })
+                    .child(t.text.clone()),
+            )
+            .children(action)
+    } else {
+        // An unlock: its badges, what it is, and its button under the words.
+        let action = action.map(IntoElement::into_any_element);
+        line.child(crate::views::achievements::toast_line(t, p, action))
+    };
+    // 26 px to the eye; the target takes the toast's right padding and the room above and
+    // below it (32 px).
+    let close = icon_button(
+        SharedString::from(format!("toast-{id}-close")),
+        theme::icon_inherit(glyph::CANCEL, 12.),
+        26.,
+        32.,
+        13.,
+        p.text_3,
+        p.text,
+        p,
+    );
+    line = line.child(if live {
+        close.on_click(cx.listener(move |this, _, _, cx| {
+            this.model.update(cx, |m, cx| m.dismiss(id, cx));
+        }))
+    } else {
+        close
+    });
+    div()
+        .id(SharedString::from(format!("toast-{id}")))
+        .w(px(380.))
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .pl(px(14.))
+        .pr(px(8.))
+        .py(px(10.))
+        .rounded(theme::r(14.))
+        .border_1()
+        .border_color(p.line_2)
+        .bg(p.menu)
+        .shadow(p.shadow())
+        .text_size(theme::fs(12.5))
+        .child(line)
+        .when_some(left, |d, l| {
+            d.child(
+                div()
+                    .pl(px(17.))
+                    .pr(px(34.))
+                    .child(meters::meter(l, 3., p.text_3, p.piece_miss).w_full()),
+            )
+        })
 }
 
 impl Render for ToastsView {
@@ -32,118 +197,105 @@ impl Render for ToastsView {
         let p = theme::colors(cx);
         let toasts = self.model.read(cx).toasts.clone();
         let still = cx.reduce_motion();
-        let mut ticking = false;
-        let mut column = div().flex().flex_col().items_end().gap(px(8.));
-        for t in toasts {
-            let color = match t.tone {
-                ToastTone::Error => p.red,
-                ToastTone::Ok => p.k,
-                ToastTone::Info => p.text_2,
-            };
-            let id = t.id;
-            let (hover, hover_fg, raise_3) = (p.raise_2, p.text, p.raise_3);
-            let left = (t.ttl > 0).then(|| {
-                let spent = t.born.elapsed().as_secs_f32() / t.ttl as f32;
-                (1. - spent).clamp(0., 1.)
-            });
-            ticking |= left.is_some_and(|l| l > 0.);
-            let action = t.action.as_ref().map(|a| {
-                div()
-                    .id(SharedString::from(format!("toast-{id}-action")))
-                    .flex_shrink_0()
-                    .h(px(28.))
-                    .px(px(12.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .border_1()
-                    .border_color(p.line_2)
-                    .hover(move |s| s.bg(raise_3))
-                    .active(|s| s.opacity(0.84))
-                    .text_size(theme::fs(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .cursor_pointer()
-                    .child(a.label.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.model.update(cx, |m, cx| m.run_toast_action(id, cx));
-                    }))
-            });
-            let mut line = div().flex().items_center().gap(px(10.));
-            line = if t.awards.is_empty() {
-                line.child(div().flex_shrink_0().size(px(7.)).rounded_full().bg(color))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_color(if t.tone == ToastTone::Error {
-                                p.red
-                            } else {
-                                p.text
-                            })
-                            .child(t.text.clone()),
-                    )
-                    .children(action)
-            } else {
-                // An unlock: its badges, what it is, and its button under the words.
-                let action = action.map(IntoElement::into_any_element);
-                line.child(crate::views::achievements::toast_line(&t, &p, action))
-            };
-            line = line.child(
-                div()
-                    .id(SharedString::from(format!("toast-{id}-close")))
-                    .size(px(26.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(p.text_3)
-                    .hover(move |s| s.bg(hover).text_color(hover_fg))
-                    .active(|s| s.opacity(0.82))
-                    .cursor_pointer()
-                    .child(theme::icon_inherit(glyph::CANCEL, 12.))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.model.update(cx, |m, cx| m.dismiss(id, cx));
-                    })),
-            );
-            let toast = div()
-                .id(SharedString::from(format!("toast-{id}")))
-                .occlude()
-                .w(px(380.))
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .pl(px(14.))
-                .pr(px(8.))
-                .py(px(10.))
-                .rounded(theme::r(14.))
-                .border_1()
-                .border_color(p.line_2)
-                .bg(p.menu)
-                .shadow(p.shadow())
-                .text_size(theme::fs(12.5))
-                .child(line)
-                .when_some(left, |d, l| {
-                    d.child(
-                        div()
-                            .pl(px(17.))
-                            .pr(px(34.))
-                            .child(meters::meter(l, 3., p.text_3, p.piece_miss).w_full()),
-                    )
-                });
-            column = column.child(motion::enter_drawer(
-                toast,
-                SharedString::from(format!("toast-anim-{id}")),
-                28.,
-            ));
+        self.merge(&toasts);
+
+        // Where each live toast goes: stacked up from the foot in the model's order, the
+        // newest lowest. One not measured yet takes no room (it is drawn unseen for a frame).
+        let heights = self.heights.borrow().clone();
+        let mut acc = 0.;
+        let mut targets: HashMap<u64, f32> = HashMap::new();
+        for t in toasts.iter().rev() {
+            targets.insert(t.id, acc);
+            if let Some(h) = heights.get(&t.id) {
+                acc += h + GAP;
+            }
         }
+
+        let mut ticking = false;
+        let mut leaving = Vec::new();
+        let mut live = Vec::new();
+        let mut keep = Vec::with_capacity(self.shown.len());
+        for mut e in std::mem::take(&mut self.shown) {
+            let id = e.toast.id;
+            let measured = heights.contains_key(&id);
+            if e.live && !measured {
+                // First frame: laid out unseen, so the next one knows its height.
+                live.push((e.toast.clone(), 0., 0., false));
+                keep.push(e);
+                continue;
+            }
+            let Some(v) = e
+                .presence
+                .tick(e.live, motion::TOAST_IN, motion::TOAST_OUT, window, cx)
+            else {
+                self.heights.borrow_mut().remove(&id);
+                continue;
+            };
+            if e.live {
+                let target = targets.get(&id).copied().unwrap_or(0.);
+                // Making room for a newcomer goes with its entrance; closing a gap is a move
+                // on screen.
+                let (dur, curve): (_, fn(f32) -> f32) = if target > e.target {
+                    (motion::TOAST_IN, motion::ease_out)
+                } else {
+                    (motion::MOVE, motion::ease_in_out)
+                };
+                e.target = target;
+                e.bottom = motion::tween_with(
+                    window,
+                    cx,
+                    SharedString::from(format!("toast-y-{id}")),
+                    target,
+                    dur,
+                    curve,
+                );
+                ticking |=
+                    e.toast.ttl > 0 && e.toast.born.elapsed().as_secs() < u64::from(e.toast.ttl);
+                live.push((e.toast.clone(), e.bottom - TRAVEL * (1. - v), v, true));
+            } else {
+                leaving.push((e.toast.clone(), e.bottom - NUDGE * (1. - v), v, false));
+            }
+            keep.push(e);
+        }
+        self.shown = keep;
         if ticking && !still {
             window.request_animation_frame();
         }
-        // Bottom right, just over the status bar, above everything.
-        div()
+
+        // Bottom right, just over the status bar, above everything. The leaving ones are drawn
+        // first, so the others slide over them.
+        let mut stack = div()
             .absolute()
             .right(px(16.))
-            .bottom(px(size::STATUS_BAR + 12.))
-            .child(column)
+            .bottom(px(size::STATUS_BAR + 12.));
+        for (t, bottom, v, on) in leaving.into_iter().chain(live) {
+            let id = t.id;
+            let heights = self.heights.clone();
+            let measure = canvas(
+                move |b, window, _| {
+                    let h = b.size.height.as_f32();
+                    let mut m = heights.borrow_mut();
+                    if m.get(&id).is_none_or(|old| (old - h).abs() > 0.5) {
+                        m.insert(id, h);
+                        window.request_animation_frame();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full();
+            stack = stack.child(
+                card(&t, on && v > 0., &p, cx)
+                    .when(on && v > 0., |d| d.occlude())
+                    .absolute()
+                    .right_0()
+                    .bottom(px(bottom))
+                    .opacity(v)
+                    .child(measure),
+            );
+        }
+        stack
     }
 }

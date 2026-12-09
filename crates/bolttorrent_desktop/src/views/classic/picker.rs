@@ -16,14 +16,15 @@ use crate::{
     api::Kind,
     i18n::L,
     model::AppModel,
-    motion::ease_out_cubic,
+    motion,
     prefs::Look,
     theme::{self, Palette},
 };
 
 use super::{anim, title, ui::tok};
 
-const OUT: Duration = Duration::from_millis(280);
+/// The choice leaves like a page: it fades over the chosen layout, sinking a few px.
+const OUT: Duration = motion::PAGE;
 
 pub struct LookPicker {
     model: Entity<AppModel>,
@@ -63,7 +64,7 @@ impl LookPicker {
         let wait = if cx.reduce_motion() {
             Duration::ZERO
         } else {
-            OUT
+            motion::d(OUT)
         };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             cx.background_executor().timer(wait).await;
@@ -521,7 +522,7 @@ impl Render for LookPicker {
         let gone = match self.closing {
             Some(at) if !cx.reduce_motion() => {
                 window.request_animation_frame();
-                ease_out_cubic(at.elapsed().as_secs_f32() / OUT.as_secs_f32())
+                motion::ease_out(at.elapsed().as_secs_f32() / motion::d(OUT).as_secs_f32())
             }
             Some(_) => 1.,
             None => 0.,
@@ -536,14 +537,8 @@ impl Render for LookPicker {
                 self.hovered == Some(i) && self.closing.is_none(),
                 anim::SLIDE,
             );
-            let hi = self.hi == i;
-            let ring = anim::fade(
-                window,
-                cx,
-                SharedString::from(format!("pick-ring-{i}")),
-                hi,
-                anim::FADE,
-            );
+            // The arrows move the choice: the ring moves at once, as keyboard moves do.
+            let ring = if self.hi == i { 1. } else { 0. };
             let (name, text) = match look {
                 Look::Tablo => (
                     L("Tablo", "Табло"),
@@ -658,7 +653,8 @@ impl Render for LookPicker {
         div()
             .id("look-picker")
             .track_focus(&self.focus)
-            .occlude()
+            // Once picked it fades over the chosen layout, which answers the pointer at once.
+            .when(self.closing.is_none(), |d| d.occlude())
             .absolute()
             .top_0()
             .left_0()
@@ -716,7 +712,7 @@ impl Render for LookPicker {
                     .justify_center()
                     .gap(px(28.))
                     .pb(px(40.))
-                    .mt(px(14. * gone))
+                    .mt(px(motion::RISE * gone))
                     .child(
                         div()
                             .flex()

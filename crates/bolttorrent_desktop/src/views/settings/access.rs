@@ -78,7 +78,13 @@ impl SettingsView {
             )
     }
 
-    pub(super) fn logs(&mut self, app: &AppSettings, p: &Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn logs(
+        &mut self,
+        app: &AppSettings,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let labels = [
             L("errors only", "только ошибки"),
             L("errors and warnings", "ошибки и предупреждения"),
@@ -99,6 +105,7 @@ impl SettingsView {
             chosen,
             30.,
             p,
+            window,
             cx,
             |this: &mut Self| &mut this.menus,
             pick,

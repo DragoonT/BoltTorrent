@@ -18,10 +18,11 @@ use std::{collections::HashSet, path::PathBuf, rc::Rc};
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyElement, AnyView, App, AsyncApp, Context, Div, Entity, FocusHandle, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
-    PathPromptOptions, Pixels, Point, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, anchored, deferred, div, prelude::FluentBuilder as _, px,
+    Anchor, AnyElement, AnyView, App, AsyncApp, Bounds, Context, Div, Entity, FocusHandle,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement as _, PathPromptOptions, Pixels, Point, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, WeakEntity, Window, anchored, canvas, deferred, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -29,6 +30,7 @@ use crate::{
     app::CloseTop,
     i18n::{L, Lang, lang},
     model::{AppModel, ToastTone},
+    motion::{self, Presence},
     theme::{self, Palette, glyph, size as sz},
     views::smoke,
 };
@@ -70,6 +72,60 @@ pub fn rich(parts: &[(&str, Option<(Hsla, FontWeight)>)], base: Hsla) -> gpui_ki
 /// What a dialog does when it closes: the close button, a click on the smoke and Esc.
 pub type OnClose<V> = Rc<dyn Fn(&mut V, &mut Window, &mut Context<V>)>;
 
+/// Where a dialog is in its coming and going: `v` from 0 (gone) to 1 (in place), and whether it
+/// is on its way out. A dialog on its way out is drawn from what it last showed and takes no
+/// clicks or keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct At {
+    pub v: f32,
+    pub leaving: bool,
+}
+
+/// A dialog's coming and going, held by its view: a `motion::Presence` on the dialog's tokens,
+/// and what the dialog was drawn from while it was open, so that it leaves looking the way it
+/// was. Opening it again in the middle of the exit turns back from where it is.
+pub struct Shown<T> {
+    presence: Presence,
+    last: Option<T>,
+}
+
+impl<T> Default for Shown<T> {
+    fn default() -> Self {
+        Self {
+            presence: Presence::default(),
+            last: None,
+        }
+    }
+}
+
+impl<T: Clone> Shown<T> {
+    /// `now`: what the dialog shows while it is open, `None` once it is closed. Gives what to
+    /// draw this frame and where the dialog is, `None` once it is gone.
+    pub fn tick(&mut self, now: Option<T>, window: &mut Window, cx: &App) -> Option<(T, At)> {
+        let open = now.is_some();
+        if now.is_some() {
+            self.last = now;
+        }
+        match self
+            .presence
+            .tick(open, motion::DIALOG_IN, motion::DIALOG_OUT, window, cx)
+        {
+            Some(v) => self.last.clone().map(|t| (t, At { v, leaving: !open })),
+            None => {
+                self.last = None;
+                None
+            }
+        }
+    }
+}
+
+impl Shown<()> {
+    /// For a dialog whose view keeps all it draws: only whether it is open.
+    pub fn tick_open(&mut self, open: bool, window: &mut Window, cx: &App) -> Option<At> {
+        self.tick(open.then_some(()), window, cx).map(|(_, at)| at)
+    }
+}
+
 /// The focus a dialog keeps while it is open (`@restart/ui` moves the focus into the modal and
 /// gives it back when it closes). Call `sync` at the top of `render`.
 pub struct DialogFocus {
@@ -107,6 +163,15 @@ impl DialogFocus {
             window.defer(cx, move |window, cx| window.focus(&h, cx));
         } else if let Some(back) = self.restore.take() {
             window.defer(cx, move |window, cx| window.focus(&back, cx));
+        } else if self.handle.contains_focused(window, cx) {
+            // Nothing to give the focus back to: let it go, so that a box of the dialog on its
+            // way out takes no keys. Unless something else took it in the meantime.
+            let was = window.focused(cx);
+            window.defer(cx, move |window, cx| {
+                if window.focused(cx) == was {
+                    window.blur(cx);
+                }
+            });
         }
         open
     }
@@ -121,10 +186,92 @@ pub struct Frame {
     pub body: AnyElement,
     /// The items of `.dlg-f`, in order (a `.g-sum` first takes the free space).
     pub footer: Option<Vec<AnyElement>>,
+    /// Where it is in its coming and going (`Shown::tick`).
+    pub at: At,
+}
+
+/// An icon button `visual` px to the eye on a `hit` px target: the target grows into the free
+/// space around it (negative margins keep the layout), the shades show on the visible square.
+#[allow(clippy::too_many_arguments)]
+pub fn icon_button(
+    id: impl Into<SharedString>,
+    icon: Div,
+    visual: f32,
+    hit: f32,
+    radius: f32,
+    fg: Hsla,
+    hover_fg: Hsla,
+    p: &Palette,
+) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let group = SharedString::from(format!("{id}-g"));
+    let face = SharedString::from(format!("{id}-face"));
+    let (hover, press) = (p.raise_2, p.raise_3);
+    let (g_hover, g_press) = (group.clone(), group.clone());
+    div()
+        .id(id)
+        .group(group)
+        .flex_shrink_0()
+        .size(px(hit))
+        .m(px(-(hit - visual) / 2.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .child(
+            div()
+                .id(face)
+                .size(px(visual))
+                .rounded(theme::r(radius))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(fg)
+                .group_hover(g_hover, move |s| s.bg(hover).text_color(hover_fg))
+                .group_active(g_press, move |s| s.bg(press).text_color(hover_fg))
+                .child(icon),
+        )
+}
+
+/// The close button of a dialog's header: 30 px to the eye, a 40 px target (the free corner
+/// around it allows it), the same shades as the quiet buttons.
+pub fn close_button(id: SharedString, p: &Palette) -> Stateful<Div> {
+    icon_button(
+        id,
+        theme::icon_inherit(glyph::CLOSE, 13.),
+        30.,
+        40.,
+        6.,
+        p.text_2,
+        p.text,
+        p,
+    )
+    .tooltip(tip(L("Close (Esc)", "Закрыть (Esc)")))
+}
+
+/// `.smoke` that only dims: no clicks, nothing behind it held back. A dialog on its way out
+/// leaves it so the window answers at once.
+pub fn smoke_still(p: &Palette) -> Div {
+    div().absolute().top_0().left_0().size_full().bg(p.smoke)
+}
+
+/// A cover over a card on its way out: the card's buttons take no clicks, no hover, no wheel.
+pub fn inert_cover(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(format!("{id}-inert")))
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .occlude()
 }
 
 /// `.smoke` + `.dlg-wrap` + `.dlg`: the dimmed window, the card in its middle. A click on the
 /// smoke, the close button and Esc (which an input lets through) close it.
+///
+/// It comes and goes with `f.at`: the card fades in rising `RISE` px and leaves fading, sinking
+/// half as far; the smoke fades on the same timing. On its way out it takes no clicks or keys,
+/// and the smoke lets the window be clicked at once.
 pub fn dialog<V: 'static>(
     f: Frame,
     focus: &FocusHandle,
@@ -134,10 +281,10 @@ pub fn dialog<V: 'static>(
     close: OnClose<V>,
 ) -> AnyElement {
     let id = f.id;
+    let At { v, leaving } = f.at;
     let (c1, c2, c3, c4) = (close.clone(), close.clone(), close.clone(), close);
     let caps = 3. * sz::CAPTION_BUTTON;
     let max_h = (window.viewport_size().height - px(48.)).max(px(200.));
-    let hover = p.raise_2;
     let header = div()
         .flex()
         .items_start()
@@ -182,25 +329,16 @@ pub fn dialog<V: 'static>(
                 }),
         )
         .child(
-            div()
-                .id(SharedString::from(format!("{id}-close")))
-                .flex_shrink_0()
-                .size(px(30.))
-                .rounded(theme::r(6.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(p.text_2)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .child(theme::icon(glyph::CLOSE, 13., p.text_2))
-                .tooltip(tip(L("Close (Esc)", "Закрыть (Esc)")))
+            close_button(SharedString::from(format!("{id}-close")), p)
                 .on_click(cx.listener(move |this, _, window, cx| c1(this, window, cx))),
         );
     let card = div()
         .id(SharedString::from(format!("{id}-dlg")))
-        .track_focus(focus)
-        .on_action(cx.listener(move |this, _: &CloseTop, window, cx| c2(this, window, cx)))
+        .when(!leaving, |this| {
+            this.track_focus(focus)
+                .on_action(cx.listener(move |this, _: &CloseTop, window, cx| c2(this, window, cx)))
+        })
+        .relative()
         .occlude()
         .w(px(f.width))
         .min_w_0()
@@ -244,37 +382,40 @@ pub fn dialog<V: 'static>(
                     .pb(px(16.))
                     .children(footer),
             )
-        });
+        })
+        .when(leaving, |this| this.child(inert_cover(id)));
+    let smoke = if leaving {
+        smoke_still(p)
+    } else {
+        smoke(id, p)
+            // Clicks on the smoke close the dialog; the window buttons keep working.
+            .child(
+                div()
+                    .id(SharedString::from(format!("{id}-out-bar")))
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right(px(caps))
+                    .h(px(sz::TITLE_BAR))
+                    .on_click(cx.listener(move |this, _, window, cx| c3(this, window, cx))),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("{id}-out")))
+                    .absolute()
+                    .top(px(sz::TITLE_BAR))
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .on_click(cx.listener(move |this, _, window, cx| c4(this, window, cx))),
+            )
+    };
     div()
         .absolute()
         .top_0()
         .left_0()
         .size_full()
-        .child(crate::motion::enter_smoke(
-            smoke(id, p)
-                // Clicks on the smoke close the dialog; the window buttons keep working.
-                .child(
-                    div()
-                        .id(SharedString::from(format!("{id}-out-bar")))
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right(px(caps))
-                        .h(px(sz::TITLE_BAR))
-                        .on_click(cx.listener(move |this, _, window, cx| c3(this, window, cx))),
-                )
-                .child(
-                    div()
-                        .id(SharedString::from(format!("{id}-out")))
-                        .absolute()
-                        .top(px(sz::TITLE_BAR))
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .on_click(cx.listener(move |this, _, window, cx| c4(this, window, cx))),
-                ),
-            SharedString::from(format!("{id}-smoke-anim")),
-        ))
+        .child(smoke.opacity(v))
         .child(
             div()
                 .absolute()
@@ -285,14 +426,20 @@ pub fn dialog<V: 'static>(
                 .items_center()
                 .justify_center()
                 .p(px(24.))
-                .child(crate::motion::enter_fade_slide_y(
-                    card,
-                    SharedString::from(format!("{id}-card-anim")),
-                    10.,
-                    crate::motion::MEDIUM,
-                )),
+                .child(card_at(card, f.at)),
         )
         .into_any_element()
+}
+
+/// A dialog's card where it is in its coming and going: fading in while it rises `RISE` px,
+/// fading out while it sinks half as far (an exit is quieter than an entrance).
+pub fn card_at<E: Styled>(card: E, at: At) -> E {
+    let by = if at.leaving {
+        motion::RISE / 2.
+    } else {
+        motion::RISE
+    };
+    motion::rise_by(card, at.v, by)
 }
 
 // ---- controls -----------------------------------------------------------------------------
@@ -319,8 +466,27 @@ pub enum Size {
     Lg,
 }
 
+/// The pressed shade of a control: one step past its hover shade, away from its resting colour
+/// (a press reads as more of what the hover started). For a control whose hover only adds a
+/// tint over nothing, a step toward the text colour.
+pub fn press_shade(rest: Hsla, hover: Hsla, p: &Palette) -> Hsla {
+    if rest.a < 0.01 {
+        return theme::mix(hover, p.text, 0.9);
+    }
+    let (r, h) = (rest.to_rgb(), hover.to_rgb());
+    let step = |a: f32, b: f32| (b + (b - a)).clamp(0., 1.);
+    gpui_kit::Rgba {
+        r: step(r.r, h.r),
+        g: step(r.g, h.g),
+        b: step(r.b, h.b),
+        a: h.a,
+    }
+    .into()
+}
+
 /// `.btn` with its variant and size; a disabled one is dimmed and takes no hover (attach the
-/// click only when it is enabled).
+/// click only when it is enabled). Hover and press change only the colours: the label keeps its
+/// weight and place.
 pub fn btn(
     id: impl Into<SharedString>,
     v: Btn,
@@ -338,6 +504,7 @@ pub fn btn(
         Btn::Quiet => (gpui_kit::transparent_black(), p.text_2, p.raise_2, p.text),
         Btn::Danger => (p.red, white, theme::mix(p.red, black, 0.85), white),
     };
+    let press_bg = press_shade(bg, hover_bg, p);
     let (h, pad, font) = match size {
         Size::Sm => (28., 10., 12.),
         Size::Md => (32., 14., 13.),
@@ -364,7 +531,7 @@ pub fn btn(
             } else {
                 this.cursor_pointer()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                    .active(|s| s.opacity(0.84))
+                    .active(move |s| s.bg(press_bg).text_color(hover_fg))
             }
         })
         .when_some(g, |this, g| this.child(glyph_el(g, 13.)))
@@ -580,8 +747,21 @@ impl Menus {
 /// What picking a choice does.
 pub type OnPick<V> = Rc<dyn Fn(&mut V, usize, &mut Window, &mut Context<V>)>;
 
+/// The height of a select's list of `n` choices (rows of 28, padding 4, border 1).
+fn list_height(n: usize) -> f32 {
+    n as f32 * 28. + 10.
+}
+
+/// Whether a list `list_h` tall under a box at `b` would leave the window, while above it there
+/// is room: then it opens upward.
+fn opens_up(b: Bounds<Pixels>, list_h: f32, window_h: f32) -> bool {
+    let (top, bottom) = (b.top().as_f32(), b.bottom().as_f32());
+    bottom + 2. + list_h + 4. > window_h && top - 2. - list_h - 4. >= 0.
+}
+
 /// `.select`: the chosen label and a chevron, as wide as the longest choice (like a native
-/// select); a click opens the list of choices under it.
+/// select); a click opens the list of choices under it, or over it when there is no room
+/// below. The list pops in and out (`POP_IN`/`POP_OUT`) dropping a few px from the box.
 #[allow(clippy::too_many_arguments)]
 pub fn select<V: 'static>(
     id: &'static str,
@@ -589,6 +769,7 @@ pub fn select<V: 'static>(
     chosen: usize,
     height: f32,
     p: &Palette,
+    window: &mut Window,
     cx: &mut Context<V>,
     menus: impl Fn(&mut V) -> &mut Menus + Copy + 'static,
     pick: OnPick<V>,
@@ -597,6 +778,29 @@ pub fn select<V: 'static>(
     let longest = choices.iter().map(|c| c.chars().count()).max().unwrap_or(4) as f32;
     let width = (longest * 6.6 + 32.).round();
     let label = choices.get(chosen).cloned().unwrap_or_default();
+    // Where the box was last drawn: whether the list fits under it.
+    let seen = window
+        .use_keyed_state(SharedString::from(format!("{id}-box-at")), cx, |_, _| {
+            Rc::new(std::cell::Cell::new(None::<Bounds<Pixels>>))
+        })
+        .read(cx)
+        .clone();
+    let up = seen.get().is_some_and(|b| {
+        opens_up(
+            b,
+            list_height(choices.len()),
+            window.viewport_size().height.as_f32(),
+        )
+    });
+    let shown = motion::presence(
+        window,
+        cx,
+        SharedString::from(format!("{id}-pop")),
+        is_open,
+        motion::POP_IN,
+        motion::POP_OUT,
+    );
+    let (hover_bg, press_bg) = (p.raise_3, press_shade(p.raise_2, p.raise_3, p));
     let boxed = div()
         .id(SharedString::from(format!("{id}-sel")))
         .flex_shrink_0()
@@ -616,6 +820,15 @@ pub fn select<V: 'static>(
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
         .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg))
+        .active(move |s| s.bg(press_bg))
+        .child(
+            canvas(move |b, _, _| seen.set(Some(b)), |_, _, _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+        )
         .child(div().min_w_0().whitespace_nowrap().child(label))
         .child(glyph_el(glyph::CHEVRON_DOWN, 9.).text_color(p.text_2))
         .on_mouse_down(
@@ -633,19 +846,23 @@ pub fn select<V: 'static>(
             }),
         );
     let mut out = div().relative().flex_shrink_0().child(boxed);
-    if is_open {
+    if let Some(v) = shown {
+        let leaving = !is_open;
         let hover = p.raise_2;
         let mut card = div()
             .id(SharedString::from(format!("{id}-list")))
-            .occlude()
-            .on_mouse_down_out(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                let m = menus(this);
-                if m.open == Some(id) {
-                    m.open = None;
-                    m.closed_at = Some((id, e.position));
-                    cx.notify();
-                }
-            }))
+            .when(!leaving, |this| {
+                this.occlude().on_mouse_down_out(cx.listener(
+                    move |this, e: &MouseDownEvent, _, cx| {
+                        let m = menus(this);
+                        if m.open == Some(id) {
+                            m.open = None;
+                            m.closed_at = Some((id, e.position));
+                            cx.notify();
+                        }
+                    },
+                ))
+            })
             .min_w(px(width))
             .flex()
             .flex_col()
@@ -670,25 +887,40 @@ pub fn select<V: 'static>(
                     .items_center()
                     .gap(px(8.))
                     .whitespace_nowrap()
-                    .cursor_pointer()
                     .text_color(if on { p.k } else { p.text })
-                    .hover(move |s| s.bg(hover))
                     .child(
                         div()
                             .w(px(12.))
                             .when(on, |this| this.child(glyph_el(glyph::CHECK, 10.))),
                     )
                     .child(c.clone())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        menus(this).open = None;
-                        pick(this, i, window, cx);
-                        cx.notify();
-                    })),
+                    .when(!leaving, |this| {
+                        this.cursor_pointer()
+                            .hover(move |s| s.bg(hover))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                menus(this).open = None;
+                                pick(this, i, window, cx);
+                                cx.notify();
+                            }))
+                    }),
             );
         }
-        out = out.child(div().absolute().top(px(height + 2.)).left_0().child(
-            deferred(anchored().snap_to_window_with_margin(px(4.)).child(card)).with_priority(3),
-        ));
+        // The list's own margins would upset `anchored`'s measuring: the drop moves a child.
+        let list = anchored()
+            .anchor(if up {
+                Anchor::BottomLeft
+            } else {
+                Anchor::TopLeft
+            })
+            .snap_to_window_with_margin(px(4.))
+            .child(div().child(motion::drop(card, v, up)));
+        let spot = div().absolute().left_0();
+        let spot = if up {
+            spot.top(px(-2.))
+        } else {
+            spot.top(px(height + 2.))
+        };
+        out = out.child(spot.child(deferred(list).with_priority(3)));
     }
     out.into_any_element()
 }
@@ -1013,6 +1245,32 @@ pub fn to_folder_dialog<V: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_opens_up_only_when_it_has_no_room_below_and_room_above() {
+        let at = |top: f32| Bounds {
+            origin: gpui_kit::point(px(100.), px(top)),
+            size: gpui_kit::size(px(120.), px(30.)),
+        };
+        let h = list_height(6);
+        assert_eq!(h, 178.);
+        assert!(!opens_up(at(200.), h, 820.));
+        assert!(opens_up(at(700.), h, 820.));
+        // No room either way: it stays under the box (and the window keeps it inside).
+        assert!(!opens_up(at(100.), h, 300.));
+    }
+
+    #[test]
+    fn a_press_goes_one_step_past_the_hover() {
+        let p = Palette::new(true, Kind::Intake, false, crate::prefs::Look::Tablo);
+        let rest = gpui_kit::rgb(0x202020).into();
+        let hover = gpui_kit::rgb(0x303030).into();
+        let press = press_shade(rest, hover, &p).to_rgb();
+        assert!((press.r - 0x40 as f32 / 255.).abs() < 0.01, "{press:?}");
+        // Over nothing: toward the text colour, still a tint of the hover.
+        let quiet = press_shade(gpui_kit::transparent_black(), hover, &p);
+        assert!(quiet != hover);
+    }
 
     #[test]
     fn leaf_and_safe_names() {

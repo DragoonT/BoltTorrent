@@ -8,10 +8,10 @@
 pub mod art;
 pub mod copy;
 
-use std::rc::Rc;
+use std::{rc::Rc, time::Instant};
 
 use gpui_kit::{
-    AnyElement, AsyncApp, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
+    AnyElement, App, AsyncApp, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
@@ -21,10 +21,11 @@ use crate::{
     api::{Award, AwardGroup, AwardState, Tier},
     i18n::{L, Lang, lang},
     model::{AppModel, Toast, ToastAction, ToastTone},
+    motion,
     prefs::Look,
     theme::{self, Palette},
     views::{
-        dialogs::{DialogFocus, Frame, dialog},
+        dialogs::{self, DialogFocus, Frame, dialog},
         tablo::meters,
     },
 };
@@ -283,12 +284,13 @@ pub fn toast_line(t: &Toast, p: &Palette, action: Option<AnyElement>) -> Div {
             );
         }
     }
-    let stack = crate::motion::enter_staggered(
+    // A rare moment: the badges rise once the toast is half in, all done within 300 ms.
+    let stack = motion::enter_staggered(
         stack,
         SharedString::from(format!("toast-badge-{}", t.id)),
         6.,
-        crate::motion::PANEL,
-        std::time::Duration::from_millis(140),
+        motion::POP_IN,
+        motion::TOAST_IN / 2,
     );
     let text = if single {
         let (name, rule) = copy::text(t.awards[0]);
@@ -378,7 +380,10 @@ enum Filter {
 pub struct AchievementsView {
     model: Entity<AppModel>,
     focus: DialogFocus,
+    presence: dialogs::Shown<()>,
     picked: Option<Award>,
+    /// When the reader last picked another award: its panel fades in from then.
+    picked_at: Option<Instant>,
     filter: Filter,
     scroll: ScrollHandle,
 }
@@ -389,7 +394,9 @@ impl AchievementsView {
         Self {
             model,
             focus: DialogFocus::new(cx),
+            presence: dialogs::Shown::default(),
             picked: None,
+            picked_at: None,
             filter: Filter::All,
             scroll: ScrollHandle::new(),
         }
@@ -398,6 +405,30 @@ impl AchievementsView {
     fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.model
             .update(cx, |m, cx| m.open_achievements(false, None, cx));
+    }
+
+    /// The reader picks an award (a card or a step of its family).
+    fn pick(&mut self, a: Award, cx: &mut Context<Self>) {
+        if self.picked != Some(a) {
+            self.picked = Some(a);
+            self.picked_at = Some(Instant::now());
+            cx.notify();
+        }
+    }
+
+    /// How far the panel of the picked award has faded in: a short fade after a pick, none
+    /// when the gallery opens (the dialog comes in as a whole).
+    fn detail_fade(&mut self, window: &mut Window, cx: &App) -> f32 {
+        let Some(at) = self.picked_at else {
+            return 1.;
+        };
+        let k = at.elapsed().as_secs_f32() / motion::d(motion::HOVER).as_secs_f32();
+        if k >= 1. || cx.reduce_motion() {
+            self.picked_at = None;
+            return 1.;
+        }
+        window.request_animation_frame();
+        motion::ease_out(k)
     }
 }
 
@@ -416,6 +447,7 @@ fn first_pick(list: &[AwardState]) -> Option<Award> {
 
 fn seg(id: &'static str, label: String, on: bool, p: &Palette) -> gpui_kit::Stateful<Div> {
     let hover = p.text;
+    let press = p.raise_3.opacity(0.6);
     div()
         .id(id)
         .flex()
@@ -439,6 +471,7 @@ fn seg(id: &'static str, label: String, on: bool, p: &Palette) -> gpui_kit::Stat
             } else {
                 this.text_color(p.text_2)
                     .hover(move |s| s.text_color(hover))
+                    .active(move |s| s.text_color(hover).bg(press))
             }
         })
         .child(label)
@@ -452,12 +485,13 @@ impl Render for AchievementsView {
             (m.achievements_open, m.achievements_focus)
         };
         let opened = self.focus.sync(open, window, cx);
-        if !open {
+        let Some(at) = self.presence.tick_open(open, window, cx) else {
             return div().into_any_element();
-        }
+        };
         let list = self.model.read(cx).achievements.clone();
         if opened {
             self.picked = asked;
+            self.picked_at = None;
             self.filter = Filter::All;
             // Opened at a badge (a toast, the Statistics tile): its section comes into view.
             let section = asked
@@ -559,6 +593,7 @@ impl Render for AchievementsView {
             .gap(px(16.));
         let accent = accent(&p);
         let hover = flat(p.raise_2, p.surface);
+        let press = dialogs::press_shade(card_bg, hover, &p);
         for g in AwardGroup::ALL {
             let in_group: Vec<&AwardState> = list.iter().filter(|s| s.group == g).collect();
             let shown: Vec<&AwardState> = in_group
@@ -596,6 +631,7 @@ impl Render for AchievementsView {
                         .border_color(if picked { accent } else { p.line })
                         .cursor_pointer()
                         .hover(move |st| st.bg(hover))
+                        .active(move |st| st.bg(press))
                         .child(badge(a, Shown::of(s), 52., card_bg))
                         .child(
                             div()
@@ -612,10 +648,7 @@ impl Render for AchievementsView {
                                 .child(copy::name(s)),
                         )
                         .child(status_line(s, card_w - 44., &p))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.picked = Some(a);
-                            cx.notify();
-                        })),
+                        .on_click(cx.listener(move |this, _, _, cx| this.pick(a, cx))),
                 );
             }
             grid = grid.child(
@@ -646,10 +679,11 @@ impl Render for AchievementsView {
             );
         }
 
+        let fade = self.detail_fade(window, cx);
         let detail = self
             .picked
             .and_then(|a| list.iter().find(|s| s.award == a))
-            .map(|s| detail(s, &list, &p, cx));
+            .map(|s| detail(s, &list, fade, &p, cx));
 
         // The dialog's frame takes about 140 px of the window's height: the grid scrolls, not it.
         let body_h = (vh - 142.).max(240.);
@@ -671,6 +705,7 @@ impl Render for AchievementsView {
                 sub: Some(copy::counter(earned, total).into()),
                 body: body.into_any_element(),
                 footer: None,
+                at,
             },
             &self.focus.handle,
             &p,
@@ -685,12 +720,12 @@ impl Render for AchievementsView {
 fn detail(
     s: &AwardState,
     list: &[AwardState],
+    fade: f32,
     p: &Palette,
     cx: &mut Context<AchievementsView>,
 ) -> AnyElement {
     let classic = p.look == Look::Classic;
     let panel = p.bg_2;
-    let rule = s.award.rule();
     let hidden = copy::hidden(s);
     let mut kicker = vec![copy::group_name(s.group).to_owned()];
     if let Some(t) = s.tier
@@ -749,6 +784,7 @@ fn detail(
     // Its section, the picked one marked: the steps of a family side by side.
     let family: Vec<&AwardState> = list.iter().filter(|o| o.group == s.group).collect();
     let got = family.iter().filter(|o| o.earned()).count();
+    let (step_hover, step_press) = (p.raise_2, p.raise_3);
     let steps = (family.len() > 1).then(|| {
         let mut row = div().flex().gap(px(2.)).flex_wrap();
         for f in &family {
@@ -763,14 +799,17 @@ fn detail(
                     .gap(px(2.))
                     .p(px(3.))
                     .rounded(theme::r(if classic { 4. } else { 8. }))
-                    .when(on, |d| d.bg(p.raise_3))
-                    .hover(|d| d.opacity(0.85))
+                    .map(|d| {
+                        if on {
+                            d.bg(p.raise_3)
+                        } else {
+                            d.hover(move |d| d.bg(step_hover))
+                                .active(move |d| d.bg(step_press))
+                        }
+                    })
                     .cursor_pointer()
                     .child(badge(a, Shown::of(f), 32., panel))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.picked = Some(a);
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick(a, cx))),
             );
         }
         div()
@@ -807,14 +846,15 @@ fn detail(
         .border_1()
         .border_color(p.line)
         .overflow_y_scroll()
-        .child(crate::motion::enter_fade_slide_y(
-            badge(s.award, Shown::of(s), 104., panel),
-            SharedString::from(format!("ach-detail-{}", rule.key)),
-            6.,
-            crate::motion::MEDIUM,
-        ))
+        // Picking another award is quick and frequent: the panel's content only fades in.
         .child(
             div()
+                .opacity(fade)
+                .child(badge(s.award, Shown::of(s), 104., panel)),
+        )
+        .child(
+            div()
+                .opacity(fade)
                 .flex()
                 .flex_col()
                 .items_center()
@@ -847,8 +887,8 @@ fn detail(
                         .child(copy::rule_text(s)),
                 ),
         )
-        .child(div().w_full().pt(px(4.)).child(state_line))
-        .children(steps.map(|s| div().w_full().pt(px(4.)).child(s)))
+        .child(div().w_full().pt(px(4.)).opacity(fade).child(state_line))
+        .children(steps.map(|s| div().w_full().pt(px(4.)).opacity(fade).child(s)))
         .into_any_element()
 }
 
