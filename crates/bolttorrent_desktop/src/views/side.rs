@@ -249,10 +249,13 @@ fn segmented<T: Copy + PartialEq + 'static>(
                         .shadow(shadow(0x1a170f1f, 1., 2.))
                 }
             })
-            .when(!on, |this| {
-                // The chosen one's surface, faintly, while the pointer presses.
-                this.hover(move |s| s.text_color(hover))
-                    .active(move |s| s.text_color(hover).bg(press))
+            // On the chosen one hover and press change nothing, but they keep GPUI tracking the
+            // pointer over it, so it does not come back lit when another one is chosen. On the
+            // others a press shows the chosen one's surface, faintly.
+            .hover(move |s| s.text_color(hover))
+            .active(move |s| {
+                let s = s.text_color(hover);
+                if on { s } else { s.bg(press) }
             })
             .when_some(o.glyph, |this, g| this.child(theme::icon_inherit(g, 12.)))
             .child(o.label)

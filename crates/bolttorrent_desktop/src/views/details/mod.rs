@@ -927,13 +927,15 @@ impl DetailsView {
                     // Every tab has the underline's room, so the labels share one baseline and
                     // a press can show it without moving anything.
                     .border_b_2()
+                    // The open tab keeps a hover that changes nothing: GPUI then keeps track of
+                    // the pointer over it, and it does not come back lit once another opens.
+                    .hover(move |s| s.text_color(hover))
                     .map(|this| {
                         if on {
                             this.text_color(p.text).border_color(p.k)
                         } else {
                             this.text_color(p.text_3)
                                 .border_color(gpui_kit::transparent_black())
-                                .hover(move |s| s.text_color(hover))
                                 .active(move |s| s.text_color(hover).border_color(line))
                         }
                     })
