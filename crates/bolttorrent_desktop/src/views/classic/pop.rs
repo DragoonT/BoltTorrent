@@ -68,7 +68,13 @@ impl Shown {
     }
 
     /// Another menu in its place, without a new entrance: the menu bar's neighbours.
-    pub fn swap(&mut self, menu: Entity<PopupMenu>, at: Point<Pixels>, tag: usize, sub: Subscription) {
+    pub fn swap(
+        &mut self,
+        menu: Entity<PopupMenu>,
+        at: Point<Pixels>,
+        tag: usize,
+        sub: Subscription,
+    ) {
         self.menu = menu;
         self.at = at;
         self.tag = tag;

@@ -231,13 +231,7 @@ impl ClassicView {
         // The highlight moves on screen from item to item (in and out); it fades in where it
         // is wanted and out where it was.
         let shown = anim::fade(window, cx, key("a"), on.is_some(), anim::FADE);
-        let y = anim::place(
-            window,
-            cx,
-            key("y"),
-            on.map(|i| i as f32 * PITCH),
-            shown,
-        );
+        let y = anim::place(window, cx, key("y"), on.map(|i| i as f32 * PITCH), shown);
         let mut list = div().relative().flex().flex_col().gap(px(1.)).child(
             div()
                 .absolute()

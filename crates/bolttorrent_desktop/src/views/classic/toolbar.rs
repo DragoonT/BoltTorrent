@@ -147,14 +147,7 @@ impl ClassicView {
             },
         ));
         let at = point(b.right(), b.bottom() + px(4.));
-        self.popup_at(
-            at,
-            Some(Anchor::TopRight),
-            pop::LIMITS,
-            items,
-            window,
-            cx,
-        );
+        self.popup_at(at, Some(Anchor::TopRight), pop::LIMITS, items, window, cx);
     }
 }
 
@@ -459,7 +452,9 @@ impl ClassicView {
             .when(!open, |d| {
                 d.tooltip(tip(match (quiet, lang()) {
                     (true, Lang::En) => "Quiet upload is on. Click to change the speed limits",
-                    (true, Lang::Ru) => "Включена тихая отдача. Нажмите, чтобы сменить пределы скорости",
+                    (true, Lang::Ru) => {
+                        "Включена тихая отдача. Нажмите, чтобы сменить пределы скорости"
+                    }
                     (false, Lang::En) => "Speed limits: click to change them",
                     (false, Lang::Ru) => "Пределы скорости: нажмите, чтобы сменить",
                 }))

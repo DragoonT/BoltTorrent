@@ -61,11 +61,9 @@ pub fn place(
     shown: f32,
 ) -> f32 {
     let id: SharedString = id.into();
-    let last = window.use_keyed_state(
-        ElementId::Name(format!("{id}-last").into()),
-        cx,
-        |_, _| None::<f32>,
-    );
+    let last = window.use_keyed_state(ElementId::Name(format!("{id}-last").into()), cx, |_, _| {
+        None::<f32>
+    });
     let target = match at {
         Some(y) => {
             last.update(cx, |l, _| *l = Some(y));

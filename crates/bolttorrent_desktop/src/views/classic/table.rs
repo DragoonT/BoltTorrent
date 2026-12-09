@@ -774,9 +774,16 @@ impl ClassicView {
             head = head.child(cell);
         }
 
-        // The edges that resize. The room the name gives up is in the layout's units.
+        // The edges that resize. The room the name gives up is in the layout's units. While a
+        // header is moved they step aside: a header is dropped between columns, right where
+        // they are, and they would catch the drop.
         let name_w = cols.iter().find(|x| x.0 == Col::Name).map_or(0., |x| x.1) / s;
-        for (i, d) in ClassicLayout::dividers(cols).into_iter().enumerate() {
+        let edges = if self.col_moving.is_some() {
+            Vec::new()
+        } else {
+            ClassicLayout::dividers(cols)
+        };
+        for (i, d) in edges.into_iter().enumerate() {
             let start_w = self.layout_width(d.col, cx);
             let grip = drag::grip(
                 SharedString::from(format!("cl-th-edge-{i}")),
@@ -1147,11 +1154,7 @@ impl ClassicView {
             )
             .to_owned()
         } else {
-            format!(
-                "{} {}.",
-                L("Filters:", "Фильтры:"),
-                on.join(" · ")
-            )
+            format!("{} {}.", L("Filters:", "Фильтры:"), on.join(" · "))
         };
         let all = f.all.len();
         let content = div()

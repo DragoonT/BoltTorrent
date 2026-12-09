@@ -781,14 +781,9 @@ impl ClassicView {
         let content = if self.pane_turn == 0 {
             content.into_any_element()
         } else {
-            anim::fade_in(content, ("cl-pane-in", self.pane_turn), motion::MOVE)
-                .into_any_element()
+            anim::fade_in(content, ("cl-pane-in", self.pane_turn), motion::MOVE).into_any_element()
         };
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .child(content);
+        let body = div().flex_1().min_h_0().overflow_hidden().child(content);
         if right {
             let max = ClassicLayout::pane_w_max(main_w, TABLE_MIN);
             let w = if folded { 0. } else { l.pane_w.min(max) };

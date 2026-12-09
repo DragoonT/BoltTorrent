@@ -567,7 +567,13 @@ impl ClassicView {
 
     /// Opens `which` under its button; with another menu of the bar open it takes that one's
     /// place at once.
-    fn open_bar(&mut self, which: Menu, by_keys: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_bar(
+        &mut self,
+        which: Menu,
+        by_keys: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(b) = self.probes.borrow().get(which.probe()).copied() else {
             return;
         };
@@ -575,17 +581,16 @@ impl ClassicView {
         let n = now(&self.model, cx);
         let ctx = self.focus.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
-            let menu = menu
-                .action_context(ctx)
-                .min_w(px(if which == Menu::Help { 230. } else { 260. }));
+            let menu =
+                menu.action_context(ctx)
+                    .min_w(px(if which == Menu::Help { 230. } else { 260. }));
             build(menu, lines(which, &n), window, cx)
         });
         let sub = cx.subscribe_in(
             &menu,
             window,
             |this, menu, _: &gpui_kit::DismissEvent, _, cx| {
-                let Some(b) = this.bar.as_mut().filter(|b| b.is_open() && b.menu == *menu)
-                else {
+                let Some(b) = this.bar.as_mut().filter(|b| b.is_open() && b.menu == *menu) else {
                     return;
                 };
                 if b.close() {
