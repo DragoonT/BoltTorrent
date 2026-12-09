@@ -15,9 +15,6 @@
 //! `--slow <x>` stretches every duration here by `x`, for frame-by-frame pictures
 //! (`tools/gpui-film.ps1`).
 
-// Some tokens wait for the views that move to them.
-#![allow(dead_code)]
-
 use std::{
     sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
@@ -36,8 +33,6 @@ const fn ms(n: u64) -> Duration {
 
 /// Hover and colour changes.
 pub const HOVER: Duration = ms(120);
-/// A press settling back.
-pub const PRESS: Duration = ms(90);
 /// Menus, popovers and tooltips coming in, and going.
 pub const POP_IN: Duration = ms(160);
 pub const POP_OUT: Duration = ms(110);
@@ -58,12 +53,6 @@ pub const PAGE: Duration = ms(260);
 pub const GLIDE: Duration = ms(420);
 pub const PULSE: Duration = ms(2200);
 pub const SPIN: Duration = ms(900);
-
-/// Older names, kept while views move to the tokens above.
-pub const FAST: Duration = ms(150);
-pub const MEDIUM: Duration = DIALOG_IN;
-pub const PANEL: Duration = DRAWER_IN;
-pub const SMOKE: Duration = DIALOG_IN;
 
 /// How far things travel: a dialog rises, a menu drops from its trigger, an exit nudges.
 pub const RISE: f32 = 8.;
@@ -165,11 +154,6 @@ pub fn ease_in_out(t: f32) -> f32 {
 /// Things leaving: `cubic-bezier(0.4, 0, 0.6, 1)`, an even fade that neither cuts nor lingers.
 pub fn ease_exit(t: f32) -> f32 {
     cubic_bezier(0.4, 0., 0.6, 1., t)
-}
-
-pub fn ease_out_cubic(t: f32) -> f32 {
-    let u = 1. - t.clamp(0., 1.);
-    1. - u * u * u
 }
 
 // ---- tweens ---------------------------------------------------------------------------------------
@@ -299,7 +283,7 @@ pub fn fade(
 /// let Some(v) = self.shown.tick(open, motion::DIALOG_IN, motion::DIALOG_OUT, window, cx) else {
 ///     return div().into_any_element();
 /// };
-/// // draw from the state last seen open while it leaves, with `motion::rise(card, v)`
+/// // draw from the state last seen open while it leaves, with `motion::rise_by(card, v, motion::RISE)`
 /// ```
 #[derive(Clone, Copy)]
 pub struct Presence {
@@ -376,11 +360,7 @@ pub fn presence(
 
 // ---- styles at a progress `v` (0 hidden … 1 in place) --------------------------------------------
 
-/// Fades in while rising `RISE` px into place: a dialog card, a section.
-pub fn rise<E: Styled>(el: E, v: f32) -> E {
-    rise_by(el, v, RISE)
-}
-
+/// Fades in while rising `by` px into place (`RISE` for a dialog card or a section).
 pub fn rise_by<E: Styled>(el: E, v: f32, by: f32) -> E {
     let shift = by * (1. - v);
     el.opacity(v).mt(px(shift)).mb(px(-shift))
@@ -434,47 +414,6 @@ pub fn enter_staggered<E: Styled + IntoElement + 'static>(
         let shift = offset_px * (1. - e);
         this.opacity(e).mt(px(shift)).mb(px(-shift))
     })
-}
-
-/// Grows a bar from nothing to its full height (the mark of the selected row).
-pub fn grow_y<E: Styled + IntoElement + 'static>(
-    el: E,
-    id: impl Into<ElementId>,
-    full: f32,
-) -> impl IntoElement {
-    el.with_animation(
-        id,
-        Animation::new(d(ms(160))).with_easing(ease_out),
-        move |this, delta| {
-            let h = full * delta;
-            this.h(px(h)).mt(px((full - h) / 2.))
-        },
-    )
-}
-
-/// Slides a right-docked drawer in from the right edge.
-pub fn enter_drawer<E: Styled + IntoElement + 'static>(
-    el: E,
-    id: impl Into<ElementId>,
-    offset_px: f32,
-) -> impl IntoElement {
-    el.with_animation(
-        id,
-        Animation::new(d(DRAWER_IN)).with_easing(ease_out),
-        move |this, delta| this.opacity(delta).mr(px(-offset_px * (1. - delta))),
-    )
-}
-
-/// Fades a dimmed backdrop in, on the same duration and curve as the dialog card above it.
-pub fn enter_smoke<E: Styled + IntoElement + 'static>(
-    el: E,
-    id: impl Into<ElementId>,
-) -> impl IntoElement {
-    el.with_animation(
-        id,
-        Animation::new(d(DIALOG_IN)).with_easing(ease_out),
-        |this, delta| this.opacity(delta),
-    )
 }
 
 // ---- loops ---------------------------------------------------------------------------------------
