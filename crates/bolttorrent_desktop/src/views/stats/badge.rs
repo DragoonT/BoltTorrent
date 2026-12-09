@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{AwardState, Tier},
+    api::AwardState,
     i18n::{L, Lang, lang},
     model::AppModel,
     theme::Palette,
@@ -18,9 +18,9 @@ use crate::{
         achievements::{
             accent,
             art::{Shown, badge},
-            copy, status_line, tier_color,
+            copy, status_line,
         },
-        hero::{tile as panel, tile_head},
+        hero::tile as panel,
     },
 };
 
@@ -53,11 +53,13 @@ fn pick(list: &[AwardState]) -> Vec<&AwardState> {
         .collect()
 }
 
+/// The tile fits the 180 px the Statistics screen gives its lower row at the smallest window:
+/// a line of four badges, the head's caption is the way to the gallery.
 pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -> Div {
     let earned = list.iter().filter(|s| s.earned()).count();
     let caption = match lang() {
-        Lang::En => format!("{earned} of {}", list.len()),
-        Lang::Ru => format!("{earned} из {}", list.len()),
+        Lang::En => format!("{earned} of {} →", list.len()),
+        Lang::Ru => format!("{earned} из {} →", list.len()),
     };
     let under = p.bg_2;
     let item = |s: &AwardState| {
@@ -70,10 +72,10 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
             .flex_1()
             .min_w_0()
             .items_center()
-            .gap(px(5.))
+            .gap(px(4.))
             .text_center()
             .cursor_pointer()
-            .child(badge(a, Shown::of(s), 62., under))
+            .child(badge(a, Shown::of(s), 56., under))
             .child(
                 div()
                     .max_w_full()
@@ -101,8 +103,14 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .child(div().text_size(px(11.)).text_color(p.text_3).child(label))
+            .gap(px(4.))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .line_height(px(13.))
+                    .text_color(p.text_3)
+                    .child(label),
+            )
             .child(
                 div()
                     .flex()
@@ -115,75 +123,47 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
         row = row.child(group(L("Latest", "Последние"), &got));
     }
     if !got.is_empty() && !ahead.is_empty() {
-        row = row.child(div().w(px(1.)).h(px(112.)).mt(px(4.)).bg(p.line));
+        row = row.child(div().w(px(1.)).h(px(100.)).mt(px(6.)).bg(p.line));
     }
     if !ahead.is_empty() {
         row = row.child(group(L("Next", "Следующие"), &ahead));
     }
     let model = model.clone();
-    let (link, hover) = (p.text_2, accent(p));
-    // The medals so far, by tier.
-    let mut medals = div().flex().items_center().gap(px(12.)).min_w_0();
-    for t in [Tier::Bronze, Tier::Silver, Tier::Gold, Tier::Platinum] {
-        let got = list
-            .iter()
-            .filter(|s| s.tier == Some(t) && s.earned())
-            .count();
-        medals = medals.child(
+    let (link, hover) = (p.text_3, accent(p));
+    let head = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .text_size(px(11.5))
-                .text_color(p.text_2)
+                .text_size(px(12.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
                 .whitespace_nowrap()
-                .child(div().size(px(8.)).rounded_full().bg(tier_color(t, p)))
-                .child(format!("{} {got}", copy::tier_name(t))),
+                .child(L("Badges", "Награды")),
+        )
+        .child(div().flex_1())
+        .child(
+            div()
+                .id("stats-ach-all")
+                .text_size(px(11.5))
+                .text_color(link)
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .hover(move |s| s.text_color(hover))
+                .child(caption)
+                .tooltip(crate::views::dialogs::tip(L("All awards", "Все награды")))
+                .on_click(move |_, _, cx| {
+                    model.update(cx, |m, cx| m.open_achievements(true, None, cx));
+                }),
         );
-    }
     panel(p)
         .flex_1()
         .flex_grow(1.2)
         .min_w_0()
-        .child(tile_head(
-            L("Badges", "Награды"),
-            Some((caption, false)),
-            true,
-            p,
-        ))
+        .child(head)
         // The badges in the middle of the free height.
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .justify_center()
-                .py(px(6.))
-                .child(row),
-        )
-        .child(
-            div()
-                .pt(px(6.))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(12.))
-                .child(medals)
-                .child(
-                    div()
-                        .id("stats-ach-all")
-                        .flex_shrink_0()
-                        .text_size(px(11.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(link)
-                        .cursor_pointer()
-                        .hover(move |s| s.text_color(hover))
-                        .child(L("All awards →", "Все награды →"))
-                        .on_click(move |_, _, cx| {
-                            model.update(cx, |m, cx| m.open_achievements(true, None, cx));
-                        }),
-                ),
-        )
+        .child(div().flex_1().flex().flex_col().justify_center().child(row))
 }
 
 #[cfg(test)]

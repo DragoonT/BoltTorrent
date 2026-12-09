@@ -702,7 +702,7 @@ fn detail(
         let when = copy::earned_on(at);
         let text = if s.past {
             match lang() {
-                Lang::En => format!("Earned by the history, {when}"),
+                Lang::En => format!("Earned from history, {when}"),
                 Lang::Ru => format!("Получено по истории, {when}"),
             }
         } else {
