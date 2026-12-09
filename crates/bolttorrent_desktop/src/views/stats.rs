@@ -394,7 +394,7 @@ mod tests {
             date: date.into(),
             up,
             down,
-            peak: None,
+            ..DayTotal::default()
         }
     }
 

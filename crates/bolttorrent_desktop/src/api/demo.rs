@@ -3,7 +3,8 @@
 //! adapter can drop. The torrents and live graphs use the seeded generator from mock.ts, and
 //! the Statistics page has its own year of daily traffic.
 //!
-//! Scenario (`--scenario`): normal | lost | empty | starting. `--reach none`: nobody reached Air.
+//! Scenario (`--scenario`): normal | lost | empty | starting | firstday. `--reach none`: nobody
+//! reached Air.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -34,6 +35,8 @@ pub enum Scenario {
     Empty,
     /// The engine is still looking for the adapter.
     Starting,
+    /// The torrents of Normal, but the daily history is today's alone (the first day).
+    FirstDay,
 }
 
 impl Scenario {
@@ -43,6 +46,7 @@ impl Scenario {
             "lost" => Some(Scenario::Lost),
             "empty" => Some(Scenario::Empty),
             "starting" => Some(Scenario::Starting),
+            "firstday" => Some(Scenario::FirstDay),
             _ => None,
         }
     }
@@ -698,6 +702,56 @@ const LOGS: [(LogLevel, &str, &str); 5] = [
     ),
 ];
 
+/// A made-up day's traffic by hour over its first `hours` hours: seeding all day with the
+/// evening busiest (weekends from noon), downloads mostly at night and in the evening. The
+/// hours add up to `up` and `down` exactly.
+fn demo_hours(r: &mut Rng, up: u64, down: u64, weekend: bool, hours: usize) -> bolttorrent_core::DayHours {
+    let up_weight = |h: usize| match h {
+        0..=1 => 0.9,
+        2..=6 => 0.45,
+        7..=11 => {
+            if weekend {
+                0.9
+            } else {
+                0.6
+            }
+        }
+        12..=17 => {
+            if weekend {
+                1.5
+            } else {
+                0.85
+            }
+        }
+        18..=19 => 1.5,
+        20..=22 => 2.3,
+        _ => 1.6,
+    };
+    let down_weight = |h: usize| match h {
+        1..=5 => 2.4,
+        19..=23 => 1.1,
+        _ => 0.25,
+    };
+    let mut spread = |total: u64, weight: &dyn Fn(usize) -> f64| {
+        let shares: Vec<f64> = (0..hours.clamp(1, 24))
+            .map(|h| weight(h) * (0.7 + r.next() * 0.6))
+            .collect();
+        let sum: f64 = shares.iter().sum();
+        let mut row = [0u64; 24];
+        let mut given = 0;
+        for (h, share) in shares.iter().enumerate() {
+            row[h] = (total as f64 * share / sum) as u64;
+            given += row[h];
+        }
+        row[shares.len() - 1] += total - given;
+        row
+    };
+    bolttorrent_core::DayHours {
+        up: spread(up, &up_weight),
+        down: spread(down, &down_weight),
+    }
+}
+
 // ---- the engine's state ---------------------------------------------------------------------
 
 struct HistF {
@@ -1081,10 +1135,20 @@ impl State {
             st.log.sort_by_key(|e| std::cmp::Reverse(e.at_unix));
         }
 
-        // The last 365 days, with exactly 23 consecutive upload days in the demo.
-        let today = chrono::Local::now().date_naive();
+        // The last 365 days, with exactly 23 consecutive upload days in the demo. The details
+        // (Air's part, the hours, the peers) have a generator of their own, so the totals stay
+        // what they were before the details came.
+        let local_now = chrono::Local::now();
+        let today = local_now.date_naive();
         let mut daily_rng = Rng::new(17);
-        for d in (0..365).rev() {
+        let mut detail_rng = Rng::new(29);
+        let first = match scenario {
+            Scenario::FirstDay => 0,
+            // No history: the engine has noted today, and nothing moved yet.
+            Scenario::Empty => 0,
+            _ => 364,
+        };
+        for d in (0..=first).rev() {
             let date = today - chrono::Days::new(d);
             let wd = date.weekday().num_days_from_sunday();
             let weekend = wd == 0 || wd == 6;
@@ -1118,11 +1182,32 @@ impl State {
                         Kind::Intake
                     },
                 });
+            let (up, down) = ((up * GB) as u64, (down * GB) as u64);
+            let hours_so_far = if d == 0 {
+                chrono::Timelike::hour(&local_now) as usize + 1
+            } else {
+                24
+            };
+            let moved = up > 0 || down > 0;
             st.days.push(DayTotal {
                 date: date.format("%Y-%m-%d").to_string(),
-                up: (up * GB) as u64,
-                down: (down * GB) as u64,
+                up,
+                down,
                 peak,
+                air: moved.then(|| bolttorrent_core::UpDown {
+                    up: (up as f64 * (0.52 + detail_rng.next() * 0.3)) as u64,
+                    down: 0,
+                }),
+                hours: moved
+                    .then(|| demo_hours(&mut detail_rng, up, down, weekend, hours_so_far)),
+                peers_max: if !moved {
+                    0
+                } else if d == 5 {
+                    187
+                } else {
+                    (24. + varied * 70. + detail_rng.next() * 30. + if weekend { 25. } else { 0. })
+                        as u32
+                },
             });
         }
 
@@ -3131,6 +3216,26 @@ mod tests {
             (peak.kind, peak.bytes_per_sec),
             (Kind::Air, (18.3 * MB) as u64)
         );
+        // Every day that moved has Air's part, its hours adding up and its peers.
+        for day in days.iter().filter(|day| day.up + day.down > 0) {
+            let air = day.air.unwrap();
+            assert!(air.up > day.up / 2 && air.up < day.up, "{day:?}");
+            let hours = day.hours.unwrap();
+            assert_eq!(hours.up.iter().sum::<u64>(), day.up);
+            assert_eq!(hours.down.iter().sum::<u64>(), day.down);
+            assert!(day.peers_max > 0);
+        }
+        assert_eq!(days.iter().map(|day| day.peers_max).max(), Some(187));
+    }
+
+    #[test]
+    fn the_first_day_and_the_empty_demo_have_only_today() {
+        for (scenario, moved) in [(Scenario::FirstDay, true), (Scenario::Empty, false)] {
+            let d = demo(scenario);
+            let state = d.state.lock();
+            assert_eq!(state.days.len(), 1);
+            assert_eq!(state.days[0].up > 0, moved);
+        }
     }
 
     #[test]

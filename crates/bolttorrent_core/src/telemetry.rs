@@ -8,7 +8,7 @@ use anyhow::Context;
 
 use crate::{
     status::{Event, EventKind, History, Sample, WindowShare, sanitize},
-    store::{Kind, Seed, save_json},
+    store::{Kind, Seed, UpDown, save_json},
 };
 
 #[derive(Default)]
@@ -43,10 +43,20 @@ impl Observation {
 #[derive(Default)]
 pub(crate) struct PendingTraffic {
     name: String,
+    /// An Air torrent's: the daily history keeps Air's part apart.
+    air: bool,
     up: u64,
     down: u64,
     disk: u64,
     peers_max: u32,
+}
+
+/// What a tick adds to the day besides its sample: Air's part of the traffic and how many peers
+/// exchanged data in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TickDetail {
+    pub air: UpDown,
+    pub peers: u32,
 }
 
 struct Frame {
@@ -167,6 +177,7 @@ impl Telemetry {
                 .entry(seed.info_hash.clone())
                 .or_insert_with(|| PendingTraffic {
                     name: seed.shown_name().to_owned(),
+                    air: seed.kind == Kind::Air,
                     ..Default::default()
                 });
             pending.up = pending.up.saturating_add(up);
@@ -176,18 +187,24 @@ impl Telemetry {
         }
     }
 
-    pub fn tick(&mut self, at_unix: u64) -> Sample {
+    pub fn tick(&mut self, at_unix: u64) -> (Sample, TickDetail) {
         let mut sample = Sample {
             at_unix,
             up: 0,
             down: 0,
             disk: 0,
         };
+        let mut detail = TickDetail::default();
         let shares = std::mem::take(&mut self.pending);
         for traffic in shares.values() {
             sample.up = sample.up.saturating_add(traffic.up);
             sample.down = sample.down.saturating_add(traffic.down);
             sample.disk = sample.disk.saturating_add(traffic.disk);
+            if traffic.air {
+                detail.air.up = detail.air.up.saturating_add(traffic.up);
+                detail.air.down = detail.air.down.saturating_add(traffic.down);
+            }
+            detail.peers = detail.peers.saturating_add(traffic.peers_max);
         }
         if let Some(last) = self.history.back_mut()
             && sample.at_unix <= last.sample.at_unix
@@ -199,6 +216,7 @@ impl Telemetry {
             for (hash, share) in shares {
                 let prev = last.shares.entry(hash).or_insert_with(|| PendingTraffic {
                     name: share.name.clone(),
+                    air: share.air,
                     ..Default::default()
                 });
                 prev.up = prev.up.saturating_add(share.up);
@@ -222,7 +240,7 @@ impl Telemetry {
             }
             self.push_frame(Frame { sample, shares });
         }
-        sample
+        (sample, detail)
     }
 
     fn push_frame(&mut self, frame: Frame) {
@@ -286,4 +304,35 @@ pub(crate) fn unix_now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tick_tells_airs_part_and_the_peers_that_exchanged_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut telemetry = Telemetry::load(dir.path()).unwrap();
+        let seed = |hash: &str, kind| Seed {
+            info_hash: hash.into(),
+            kind,
+            ..Seed::default()
+        };
+        let (mut air, mut intake, mut idle) = (
+            seed("a", Kind::Air),
+            seed("b", Kind::Intake),
+            seed("c", Kind::Intake),
+        );
+        telemetry.add_traffic(&mut air, (100, 0, 0), 7);
+        telemetry.add_traffic(&mut intake, (30, 500, 500), 20);
+        telemetry.add_traffic(&mut idle, (0, 0, 0), 50);
+        let (sample, detail) = telemetry.tick(1000);
+        assert_eq!((sample.up, sample.down), (130, 500));
+        assert_eq!(detail.air, UpDown { up: 100, down: 0 });
+        // The idle torrent moved nothing: its peers did not exchange data.
+        assert_eq!(detail.peers, 27);
+        let (sample, detail) = telemetry.tick(1001);
+        assert_eq!((sample.up, detail), (0, TickDetail::default()));
+    }
 }
