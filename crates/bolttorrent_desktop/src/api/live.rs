@@ -122,16 +122,25 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.events().into_iter().map(Into::into).collect()))
     }
 
-    fn daily(&self) -> Call<Vec<DayTotal>> {
+    fn daily(&self) -> Call<DailyHistory> {
         self.call(async move |s| {
-            Ok(s.daily()
-                .into_iter()
-                .map(|(date, d)| DayTotal {
-                    date,
-                    up: d.up,
-                    down: d.down,
-                })
-                .collect())
+            let (days, archive) = s.daily();
+            Ok(DailyHistory {
+                days: days
+                    .into_iter()
+                    .map(|(date, d)| DayTotal {
+                        date,
+                        up: d.up,
+                        down: d.down,
+                        peak: d.peak.map(|peak| DayPeak {
+                            bytes_per_sec: peak.bytes_per_sec,
+                            at_unix: peak.at_unix,
+                            kind: peak.kind.into(),
+                        }),
+                    })
+                    .collect(),
+                archive,
+            })
         })
     }
 

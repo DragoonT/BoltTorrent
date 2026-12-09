@@ -1,7 +1,7 @@
 //! A pretend engine for working on the window and for screenshots: ui/src/app/api/mock.ts in
 //! Rust. It moves like the real one: speeds drift, downloads finish, the queue advances, the
-//! adapter can drop. It draws its numbers from the same seeded generator in the same order as
-//! mock.ts, so the made-up torrents, hashes and graphs are the same from run to run.
+//! adapter can drop. The torrents and live graphs use the seeded generator from mock.ts, and
+//! the Statistics page has its own year of daily traffic.
 //!
 //! Scenario (`--scenario`): normal | lost | empty | starting. `--reach none`: nobody reached Air.
 
@@ -12,7 +12,7 @@ use std::{
 };
 
 use anyhow::{anyhow, bail};
-use chrono::Datelike as _;
+use chrono::{Datelike as _, TimeZone as _};
 use futures_timer::Delay;
 use parking_lot::Mutex;
 
@@ -302,6 +302,7 @@ struct Seed {
     pause: Option<PauseReason>,
     error: Option<&'static str>,
     peers: Option<u32>,
+    seeders: Option<u32>,
     folder: String,
     ago_days: u64,
     finished_ago: Option<u64>,
@@ -324,6 +325,7 @@ impl Seed {
             pause: None,
             error: None,
             peers: None,
+            seeders: None,
             folder: DL.to_owned(),
             ago_days: 0,
             finished_ago: None,
@@ -362,6 +364,7 @@ fn seeds() -> Vec<Seed> {
             private: true,
             up: Some(0.9 * MB),
             peers: Some(3),
+            seeders: Some(1),
             ..air(
                 "MIT 18.01 Calculus lectures, 2024",
                 23.4 * GB,
@@ -573,7 +576,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
             0
         },
         eta_secs: None,
-        seeders: Some(seeders as u32),
+        seeders: Some(s.seeders.unwrap_or(seeders as u32)),
         leechers: Some(leechers as u32),
         peers_connected: peers_n,
         peers,
@@ -1078,29 +1081,49 @@ impl State {
             st.log.sort_by_key(|e| std::cmp::Reverse(e.at_unix));
         }
 
-        // 17 weeks of daily totals.
+        // The last 365 days, with exactly 23 consecutive upload days in the demo.
         let today = chrono::Local::now().date_naive();
-        for d in (0..=7 * 17).rev() {
+        let mut daily_rng = Rng::new(17);
+        for d in (0..365).rev() {
             let date = today - chrono::Days::new(d);
             let wd = date.weekday().num_days_from_sunday();
             let weekend = wd == 0 || wd == 6;
-            let off = scenario == Scenario::Empty || st.r.next() < 0.06;
-            let base = if off {
-                0.0
+            let varied = daily_rng.next();
+            let off = scenario == Scenario::Empty
+                || (d >= 23 && d != 25 && ((d - 23).is_multiple_of(28) || varied < 0.15));
+            let up = if off {
+                0.
+            } else if d == 0 {
+                18.4
+            } else if d == 25 {
+                36.
             } else {
-                (if weekend { 34.0 } else { 18.0 }) * GB * (0.25 + st.r.next() * 1.1)
+                (if weekend { 8. } else { 5. }) * (0.25 + varied * 1.5)
             };
-            let down = (base * (0.3 + st.r.next() * 0.8)).floor();
+            let down = if d == 0 && !off {
+                18.7
+            } else {
+                up * (0.08 + daily_rng.next() * 0.30)
+            };
+            let peak = (!off)
+                .then_some(date.and_hms_opt(if d == 0 { 0 } else { 21 }, 40, 0))
+                .flatten()
+                .and_then(|time| chrono::Local.from_local_datetime(&time).earliest())
+                .map(|time| DayPeak {
+                    bytes_per_sec: (if d == 7 { 18.3 } else { 3. + varied * 12. } * MB) as u64,
+                    at_unix: (time.timestamp() as u64).min(st.now),
+                    kind: if d == 7 || !d.is_multiple_of(3) {
+                        Kind::Air
+                    } else {
+                        Kind::Intake
+                    },
+                });
             st.days.push(DayTotal {
                 date: date.format("%Y-%m-%d").to_string(),
-                up: base.floor() as u64,
-                down: down as u64,
+                up: (up * GB) as u64,
+                down: (down * GB) as u64,
+                peak,
             });
-        }
-        if scenario != Scenario::Empty
-            && let Some(last) = st.days.last_mut()
-        {
-            last.up = (18.4 * GB) as u64;
         }
 
         let t0 = unix_ms().saturating_sub(60_000);
@@ -2306,8 +2329,13 @@ impl Backend for DemoBackend {
         self.now(|s| Ok(s.log.clone()))
     }
 
-    fn daily(&self) -> Call<Vec<DayTotal>> {
-        self.now(|s| Ok(s.days.clone()))
+    fn daily(&self) -> Call<DailyHistory> {
+        self.now(|s| {
+            Ok(DailyHistory {
+                days: s.days.clone(),
+                archive: Default::default(),
+            })
+        })
     }
 
     fn files(&self, hash: &str) -> Call<Vec<FileRow>> {
@@ -3083,7 +3111,26 @@ mod tests {
         assert_eq!(h.up[..3], [11438145, 10730535, 12123153]);
         assert_eq!(h.up.last(), Some(&5011115));
         assert_eq!(h.disk[3..6], [1438548, 1371400, 1185829]);
-        assert_eq!(d.state.lock().days.len(), 120);
+    }
+
+    #[test]
+    fn statistics_demo_has_a_year_of_traffic_and_a_23_day_streak() {
+        let d = demo(Scenario::Normal);
+        let state = d.state.lock();
+        let days = &state.days;
+        assert_eq!(days.len(), 365);
+        let parse = |day: &DayTotal| crate::format::parse_ymd(&day.date).unwrap();
+        assert_eq!((parse(&days[364]) - parse(&days[0])).num_days(), 364);
+        assert_eq!(days.iter().rev().take_while(|day| day.up > 0).count(), 23);
+        let peak = days
+            .iter()
+            .filter_map(|day| day.peak)
+            .max_by_key(|peak| peak.bytes_per_sec)
+            .unwrap();
+        assert_eq!(
+            (peak.kind, peak.bytes_per_sec),
+            (Kind::Air, (18.3 * MB) as u64)
+        );
     }
 
     #[test]

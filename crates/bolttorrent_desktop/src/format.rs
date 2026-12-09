@@ -181,8 +181,12 @@ pub fn day(date: NaiveDate) -> String {
         "{}, {} {}",
         weekdays()[date.weekday().num_days_from_sunday() as usize],
         date.day(),
-        months()[date.month0() as usize]
+        month_short(date)
     )
+}
+
+pub fn month_short(date: NaiveDate) -> &'static str {
+    months()[date.month0() as usize]
 }
 
 /// The short name of a weekday, 0 = Sunday.

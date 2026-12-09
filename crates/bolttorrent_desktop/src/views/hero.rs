@@ -168,7 +168,7 @@ fn weekday() -> &'static str {
 }
 
 /// "18.7 GB" as ("18.7", "GB").
-fn split_unit(s: String) -> (String, String) {
+pub(super) fn split_unit(s: String) -> (String, String) {
     match s.rsplit_once(' ') {
         Some((n, u)) => (n.to_owned(), u.to_owned()),
         None => (s, String::new()),
@@ -387,7 +387,7 @@ impl HeroView {
 }
 
 /// A tile: the panel all of them share.
-fn tile(p: &Palette) -> Div {
+pub(super) fn tile(p: &Palette) -> Div {
     div()
         .relative()
         .flex()
@@ -402,7 +402,12 @@ fn tile(p: &Palette) -> Div {
 }
 
 /// The title of a tile, and its caption on the right or under it.
-fn tile_head(title: &str, caption: Option<(String, bool)>, right: bool, p: &Palette) -> Div {
+pub(super) fn tile_head(
+    title: &str,
+    caption: Option<(String, bool)>,
+    right: bool,
+    p: &Palette,
+) -> Div {
     let cap = caption.map(|(text, mono)| {
         div()
             .when(mono, |d| d.font_family(theme::font_mono()))
@@ -433,7 +438,7 @@ fn tile_head(title: &str, caption: Option<(String, bool)>, right: bool, p: &Pale
 }
 
 /// Digits and their unit, side by side on the digits' baseline.
-fn readout(digits: gpui_kit::Canvas<()>, unit: String, p: &Palette) -> Div {
+pub(super) fn readout(digits: gpui_kit::Canvas<()>, unit: String, p: &Palette) -> Div {
     div()
         .flex()
         .items_end()
@@ -452,7 +457,7 @@ fn readout(digits: gpui_kit::Canvas<()>, unit: String, p: &Palette) -> Div {
 }
 
 /// The line at the bottom of a small tile: a label and a bold value.
-fn tile_foot(label: &str, value: String, mono: bool, p: &Palette) -> Div {
+pub(super) fn tile_foot(label: &str, value: String, mono: bool, p: &Palette) -> Div {
     div()
         .mt_auto()
         .flex()

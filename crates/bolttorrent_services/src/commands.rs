@@ -7,9 +7,9 @@ use std::{
 
 use anyhow::{Context, Result, anyhow};
 use bolttorrent_core::{
-    AdapterRow, AddRequest, Category, CreateRequest, Created, DayTotals, EncryptionMode,
-    EngineOptions, Event, FilePriority, FileRow, History, Kind, PeerDetail, Preview, SessionStats,
-    Snapshot, Source, SpeedMode, TorrentInfo, TrackerListRow, WindowShare,
+    AdapterRow, AddRequest, Category, CreateRequest, Created, DailyArchive, DayTotals,
+    EncryptionMode, EngineOptions, Event, FilePriority, FileRow, History, Kind, PeerDetail,
+    Preview, SessionStats, Snapshot, Source, SpeedMode, TorrentInfo, TrackerListRow, WindowShare,
 };
 
 use crate::{AppSettings, LogLine, Services, automation, sys};
@@ -49,7 +49,7 @@ impl Services {
         self.state.engine.events()
     }
 
-    pub fn daily(&self) -> Vec<(String, DayTotals)> {
+    pub fn daily(&self) -> (Vec<(String, DayTotals)>, DailyArchive) {
         self.state.engine.daily()
     }
 

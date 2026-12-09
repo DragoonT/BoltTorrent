@@ -45,6 +45,7 @@ use crate::{
         search::SearchView,
         settings::SettingsView,
         side::SideView,
+        stats::StatsView,
         status_bar::StatusBarView,
         title_bar::TitleBarView,
         toasts::ToastsView,
@@ -58,6 +59,8 @@ actions!(
         ShowAir,
         /// Ctrl+2
         ShowIntake,
+        /// Ctrl+3
+        ShowStats,
         /// Ctrl+O, Ctrl+N
         AddTorrent,
         /// Ctrl+F
@@ -95,6 +98,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-1", ShowAir, None),
         KeyBinding::new("ctrl-2", ShowIntake, None),
+        KeyBinding::new("ctrl-3", ShowStats, None),
         KeyBinding::new("ctrl-o", AddTorrent, None),
         KeyBinding::new("ctrl-n", AddTorrent, None),
         KeyBinding::new("ctrl-f", FindTorrent, None),
@@ -126,6 +130,7 @@ pub struct AppView {
     hero: Entity<HeroView>,
     list: Entity<ListView>,
     side: Entity<SideView>,
+    stats: Entity<StatsView>,
     status_bar: Entity<StatusBarView>,
     details: Entity<DetailsView>,
     gate: Entity<GateView>,
@@ -163,6 +168,7 @@ impl AppView {
             hero: cx.new(|cx| HeroView::new(m.clone(), cx)),
             list: cx.new(|cx| ListView::new(m.clone(), cx)),
             side: cx.new(|cx| SideView::new(m.clone(), cx)),
+            stats: cx.new(|cx| StatsView::new(m.clone(), cx)),
             status_bar: cx.new(|cx| StatusBarView::new(m.clone(), cx)),
             details: cx.new(|cx| DetailsView::new(m.clone(), cx)),
             gate: cx.new(|cx| GateView::new(m.clone(), cx)),
@@ -253,26 +259,29 @@ impl Render for AppView {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .gap(px(12.))
-                        .p(px(12.))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .min_h_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(10.))
-                                .child(self.hero.clone())
-                                .child(self.list.clone()),
-                        )
-                        .when(show_side, |this| this.child(self.side.clone())),
-                )
+                .when(m.stats_open, |this| this.child(self.stats.clone()))
+                .when(!m.stats_open, |this| {
+                    this.child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .gap(px(12.))
+                            .p(px(12.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .min_h_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(10.))
+                                    .child(self.hero.clone())
+                                    .child(self.list.clone()),
+                            )
+                            .when(show_side, |this| this.child(self.side.clone())),
+                    )
+                })
                 .child(self.status_bar.clone())
         } else {
             div()
@@ -331,6 +340,11 @@ impl Render for AppView {
             .on_action(cx.listener(|this, _: &ShowIntake, _, cx| {
                 if this.free(cx) {
                     this.model.update(cx, |m, cx| m.set_mode(Kind::Intake, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ShowStats, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.open_stats(cx));
                 }
             }))
             .on_action(cx.listener(|this, _: &AddTorrent, _, cx| {

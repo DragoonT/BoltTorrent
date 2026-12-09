@@ -38,6 +38,7 @@ pub mod rss;
 pub mod search;
 pub mod settings;
 pub mod side;
+pub mod stats;
 pub mod status_bar;
 pub mod title_bar;
 pub mod toasts;

@@ -9,9 +9,9 @@ use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use crate::{
     api::{
-        AfterDone, AppSettings, Backend, BackendEvent, Call, DayTotal, EngineEvent, EngineOptions,
-        EngineSettings, History, Kind, LogLine, Snapshot, Source, SpeedMode, StateName, ThemePref,
-        Torrent, WindowShare,
+        AfterDone, AppSettings, Backend, BackendEvent, Call, DailyHistory, DayTotal, EngineEvent,
+        EngineOptions, EngineSettings, History, Kind, LogLine, Snapshot, Source, SpeedMode,
+        StateName, ThemePref, Torrent, WindowShare,
     },
     format::{duration, speed},
     i18n::{L, Lang, lang},
@@ -214,7 +214,7 @@ pub struct Toast {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StartOptions {
     pub mode: Option<Kind>,
-    /// details | gate | settings | logs | rss | search | create | player | addpeers | remove
+    /// details | gate | settings | logs | rss | search | create | player | addpeers | remove | stats
     pub open: Option<String>,
     /// A part of a torrent's name; else the first one that is not in error.
     pub pick: Option<String>,
@@ -253,6 +253,7 @@ pub struct AppModel {
     pub events: Vec<EngineEvent>,
     events_rev: Option<u64>,
     pub daily: Vec<DayTotal>,
+    pub daily_archive: bolttorrent_core::DailyArchive,
     pub app: Option<AppSettings>,
     confirmed_app: Option<AppSettings>,
     app_in_flight: bool,
@@ -272,6 +273,7 @@ pub struct AppModel {
     pub rss_start: Option<String>,
 
     pub mode: Kind,
+    pub stats_open: bool,
     pub selected: PerKind<Option<String>>,
     /// The torrent whose details drawer is open.
     pub details: Option<String>,
@@ -330,6 +332,7 @@ impl AppModel {
             events: Vec::new(),
             events_rev: None,
             daily: Vec::new(),
+            daily_archive: Default::default(),
             app: None,
             confirmed_app: None,
             app_in_flight: false,
@@ -345,6 +348,7 @@ impl AppModel {
             rss_rev: 0,
             rss_start: None,
             mode: start.mode.unwrap_or_default(),
+            stats_open: false,
             selected: PerKind::default(),
             details: None,
             details_tab: None,
@@ -510,13 +514,7 @@ impl AppModel {
                     .timer(Duration::from_secs(60))
                     .await;
                 let Ok(daily) = b.daily().await else { continue };
-                if this
-                    .update(cx, |m, cx| {
-                        m.daily = daily;
-                        cx.notify();
-                    })
-                    .is_err()
-                {
+                if this.update(cx, |m, cx| m.set_daily(daily, cx)).is_err() {
                     break;
                 }
             }
@@ -548,10 +546,7 @@ impl AppModel {
         let task = self.act(what, daily, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Some(daily) = task.await {
-                let _ = this.update(cx, |m, cx| {
-                    m.daily = daily;
-                    cx.notify();
-                });
+                let _ = this.update(cx, |m, cx| m.set_daily(daily, cx));
             }
         })
         .detach();
@@ -717,11 +712,24 @@ impl AppModel {
 
     // ---- UI state (store.ts setters) -----------------------------------------------------
 
+    fn set_daily(&mut self, daily: DailyHistory, cx: &mut Context<Self>) {
+        self.daily = daily.days;
+        self.daily_archive = daily.archive;
+        cx.notify();
+    }
+
     pub fn set_mode(&mut self, m: Kind, cx: &mut Context<Self>) {
         self.mode = m;
+        self.stats_open = false;
         self.details = None;
         self.search.clear();
         self.picked.clear();
+        cx.notify();
+    }
+
+    pub fn open_stats(&mut self, cx: &mut Context<Self>) {
+        self.stats_open = true;
+        self.details = None;
         cx.notify();
     }
 
@@ -1220,6 +1228,7 @@ impl AppModel {
             .tab
             .and_then(|n| DetailsTab::ALL.get(n.saturating_sub(1)).copied());
         match o.open.as_deref() {
+            Some("stats") => self.open_stats(cx),
             Some("details") if pick.is_some() => self.open_details(pick.clone(), tab, cx),
             Some("gate") => {
                 self.gate = Some(Gate {

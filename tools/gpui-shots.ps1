@@ -39,6 +39,8 @@ $views = [ordered]@{
     "intake-remove"  = "mode=intake&open=remove&pick=sintel"
     "intake-light"   = "mode=intake&theme=light"
     "intake-empty"   = "mode=intake&scenario=empty"
+    "stats"          = "open=stats"
+    "stats-light"    = "open=stats&theme=light"
     "settings"       = "open=settings"
     "settings-speed" = "open=settings&section=speed"
     "settings-net"   = "open=settings&section=network"

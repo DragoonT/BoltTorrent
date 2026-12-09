@@ -144,6 +144,52 @@ impl Default for EngineSettings {
 pub struct DayTotals {
     pub up: u64,
     pub down: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peak: Option<DayPeak>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DayPeak {
+    pub bytes_per_sec: u64,
+    pub at_unix: u64,
+    pub kind: Kind,
+}
+
+/// A summary of the days that have rolled out of the daily history.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DailyArchive {
+    pub up: u64,
+    pub down: u64,
+    pub first_day: Option<String>,
+    pub best_day: Option<(String, u64)>,
+    pub last_day: Option<String>,
+    pub upload_streak: u32,
+    pub longest_upload_streak: u32,
+}
+
+impl DailyArchive {
+    /// Extend the summary with one day in chronological order.
+    pub fn add_day(&mut self, date: &str, up: u64, down: u64) {
+        self.up = self.up.saturating_add(up);
+        self.down = self.down.saturating_add(down);
+        self.first_day.get_or_insert_with(|| date.to_owned());
+        let total = up.saturating_add(down);
+        if total > 0 && self.best_day.as_ref().is_none_or(|(_, best)| total > *best) {
+            self.best_day = Some((date.to_owned(), total));
+        }
+        let parse = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+        let yesterday = parse(date).and_then(|d| d.pred_opt());
+        self.upload_streak = if up == 0 {
+            0
+        } else if yesterday.is_some() && self.last_day.as_deref().and_then(parse) == yesterday {
+            self.upload_streak.saturating_add(1)
+        } else {
+            1
+        };
+        self.longest_upload_streak = self.longest_upload_streak.max(self.upload_streak);
+        self.last_day = Some(date.to_owned());
+    }
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -233,6 +279,8 @@ pub struct Store {
     pub settings: EngineSettings,
     #[serde(default)]
     pub daily: BTreeMap<String, DayTotals>,
+    #[serde(default)]
+    pub daily_archive: DailyArchive,
     /// The file had no `settings.upload_limit_kib` yet (new or older file): the engine takes
     /// the limit from config.toml once.
     #[serde(skip)]
@@ -287,8 +335,12 @@ impl Store {
     }
 
     pub(crate) fn trim_daily(&mut self) {
-        while self.daily.len() > 400 {
-            self.daily.pop_first();
+        for _ in 0..self.daily.len().saturating_sub(400) {
+            let (date, day) = self
+                .daily
+                .pop_first()
+                .expect("daily history is over capacity");
+            self.daily_archive.add_day(&date, day.up, day.down);
         }
     }
 }
@@ -303,6 +355,44 @@ pub(crate) fn save_json(path: &std::path::Path, value: &impl Serialize) -> anyho
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_daily_history_rolls_into_the_archive_and_peaks_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seeds.json");
+        std::fs::write(
+            &path,
+            r#"{"seeds":[],"daily":{"2025-01-01":{"up":7,"down":11}}}"#,
+        )
+        .unwrap();
+        let mut store = Store::load(path.clone()).unwrap();
+        assert_eq!(store.daily["2025-01-01"].peak, None);
+        let first = chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+        let peak = DayPeak {
+            bytes_per_sec: 100,
+            at_unix: 1,
+            kind: Kind::Air,
+        };
+        for offset in 1..=400 {
+            let date = first + chrono::Days::new(offset);
+            store.daily.insert(
+                date.to_string(),
+                DayTotals {
+                    up: 1,
+                    down: 0,
+                    peak: Some(peak),
+                },
+            );
+        }
+        store.trim_daily();
+        store.save().unwrap();
+        let store = Store::load(path).unwrap();
+        assert_eq!(store.daily.len(), 400);
+        assert_eq!(store.daily["2025-01-02"].peak, Some(peak));
+        assert_eq!((store.daily_archive.up, store.daily_archive.down), (7, 11));
+        assert_eq!(store.daily_archive.first_day.as_deref(), Some("2025-01-01"));
+        assert_eq!(store.daily_archive.upload_streak, 1);
+    }
 
     #[test]
     fn roundtrip() {
