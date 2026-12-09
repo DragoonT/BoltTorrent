@@ -114,6 +114,8 @@ pub struct DetailsView {
     subs: Vec<Subscription>,
     /// Drawn as Classic's bottom pane last (`pane.rs`): the drawer starts afresh after it.
     docked: bool,
+    /// Always drawn as the pane, whatever the look: the details' own window (`views::popout`).
+    pub always_docked: bool,
 }
 
 fn unix_now() -> u64 {
@@ -197,6 +199,7 @@ impl DetailsView {
             popup: None,
             subs: Vec::new(),
             docked: false,
+            always_docked: false,
         }
     }
 
@@ -867,7 +870,7 @@ impl DetailsView {
 
 impl Render for DetailsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.model.read(cx).look() == crate::prefs::Look::Classic {
+        if self.always_docked || self.model.read(cx).look() == crate::prefs::Look::Classic {
             return self.render_docked(window, cx);
         }
         if std::mem::take(&mut self.docked) {

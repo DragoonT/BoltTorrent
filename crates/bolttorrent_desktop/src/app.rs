@@ -18,10 +18,10 @@ use std::{
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, AsyncApp, Bounds, Context, Entity, ExternalPaths, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Styled as _,
-    TitlebarOptions, Window, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowOptions, actions, div, px, size,
+    App, AppContext as _, AsyncApp, Bounds, Context, Div, Entity, ExternalPaths, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, TitlebarOptions, Window, WindowAppearance,
+    WindowBackgroundAppearance, WindowBounds, WindowOptions, actions, div, px, size,
 };
 
 use crate::{
@@ -268,47 +268,129 @@ impl AppView {
     }
 }
 
-impl Render for AppView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+/// Tablo's inspector edge being dragged.
+#[derive(Clone, Copy)]
+struct InspectorDrag;
+
+impl AppView {
+    /// Tablo's main area: the tiles over the list, and the inspector beside them, on the left
+    /// or the right as the layout has it, its inner edge dragged to resize it.
+    fn tablo_main(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Stateful<Div> {
+        use crate::layout::{INSPECTOR_MAX, INSPECTOR_MIN, InspectorDock, LIST_MIN};
         let p = theme::colors(cx);
         let m = self.model.read(cx);
-        let ready = m.snap.is_some();
-        let show_side = m.view == ViewMode::Rows || m.side_open;
-        let look = m.look();
+        let tl = &m.prefs.layout.tablo;
+        // In the table view the inspector opens on demand, wherever it is docked.
+        let show_side = match m.view {
+            ViewMode::Rows => tl.inspector != InspectorDock::Hidden,
+            ViewMode::Table => m.side_open,
+        };
+        let left = tl.inspector == InspectorDock::Left;
+        let hero = tl.hero && !tl.tiles_of(m.mode).is_empty();
+        let vw = window.viewport_size().width.as_f32();
+        let side_w = tl.inspector_width(vw, LIST_MIN);
+        let list = div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .when(hero, |d| d.child(self.hero.clone()))
+            .child(self.list.clone());
+        // The grip sits in the 12 px gap between the list and the inspector.
+        let edge = 12. + side_w + 6. - 3.5;
+        let grip = show_side.then(|| {
+            let model = self.model.clone();
+            crate::views::drag::grip("tablo-side-grip", true, p.k.opacity(0.7))
+                .map(|g| {
+                    if left {
+                        g.left(px(edge))
+                    } else {
+                        g.right(px(edge))
+                    }
+                })
+                .on_drag(InspectorDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
+                .on_click(move |ev: &gpui_kit::ClickEvent, _, cx| {
+                    if ev.click_count() == 2 {
+                        model.update(cx, |m, cx| {
+                            m.edit_layout(|l| l.tablo.inspector_w = None, cx)
+                        });
+                    }
+                })
+        });
+        let model = self.model.clone();
+        div()
+            .id("tablo-main")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .gap(px(12.))
+            .p(px(12.))
+            .on_drag_move(
+                move |ev: &gpui_kit::DragMoveEvent<InspectorDrag>, window, cx| {
+                    let b = ev.bounds;
+                    let x = ev.event.position.x;
+                    let want = if left {
+                        (x - b.left()).as_f32() - 12. - 6.
+                    } else {
+                        (b.right() - x).as_f32() - 12. - 6.
+                    };
+                    let room = window.viewport_size().width.as_f32() - LIST_MIN;
+                    let w = want.clamp(INSPECTOR_MIN, INSPECTOR_MAX.min(room).max(INSPECTOR_MIN));
+                    model.update(cx, |m, cx| {
+                        if m.prefs.layout.tablo.inspector_w != Some(w) {
+                            m.edit_layout(|l| l.tablo.inspector_w = Some(w), cx);
+                        }
+                    });
+                },
+            )
+            .when(show_side && left, |d| d.child(self.side.clone()))
+            .child(list)
+            .when(show_side && !left, |d| d.child(self.side.clone()))
+            .children(grip)
+    }
+}
+
+impl Render for AppView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::colors(cx);
+        let (ready, look, stats_open) = {
+            let m = self.model.read(cx);
+            (m.snap.is_some(), m.look(), m.stats_open)
+        };
 
         let body = if look == Look::Classic {
             div()
         } else if ready {
-            // Tablo: the tiles over the list on the left, the inspector the full height on the
-            // right, the status bar under both.
+            // Tablo: the tiles over the list, the inspector the full height beside them (on the
+            // side the layout says), the status bar under both.
+            let main = (!stats_open).then(|| self.tablo_main(window, cx));
+            // Statistics have a button that takes them into a window of their own.
+            let stats = stats_open.then(|| {
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(self.stats.clone())
+                    .child(div().absolute().top(px(10.)).right(px(14.)).child(
+                        crate::views::popout::button(
+                            "tablo-stats-out",
+                            crate::layout::Panel::Stats,
+                            &p,
+                        ),
+                    ))
+            });
             div()
                 .flex_1()
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .when(m.stats_open, |this| this.child(self.stats.clone()))
-                .when(!m.stats_open, |this| {
-                    this.child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .gap(px(12.))
-                            .p(px(12.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .min_h_0()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(10.))
-                                    .child(self.hero.clone())
-                                    .child(self.list.clone()),
-                            )
-                            .when(show_side, |this| this.child(self.side.clone())),
-                    )
-                })
+                .children(stats)
+                .children(main)
                 .child(self.status_bar.clone())
         } else {
             div()
@@ -545,6 +627,12 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             let show = !o.offscreen && !starts_minimized;
             let open_mini = o.start.open.as_deref() == Some("mini");
             let restore_mini = !o.offscreen && o.prefs.mini.open;
+            // `--open stats-window|details-window`: a panel in its own window, for pictures.
+            let open_pop = match o.start.open.as_deref() {
+                Some("stats-window") => Some(crate::layout::Panel::Stats),
+                Some("details-window") => Some(crate::layout::Panel::Details),
+                _ => None,
+            };
 
             // Size and display are chosen together: with several monitors of different scale
             // GPUI throws a size away that does not belong to the display the window opens on.
@@ -605,6 +693,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             };
 
             mini::init(cx, opened.into(), model.clone(), o.offscreen);
+            crate::views::popout::init(cx, opened.into(), model.clone(), o.offscreen);
             let main_target = opened
                 .update(cx, |_, window, cx| {
                     if !o.offscreen {
@@ -640,6 +729,24 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 }
             } else {
                 None
+            };
+            // The panels that were in windows of their own open there again.
+            let pop_target = match open_pop {
+                Some(panel) => match crate::views::popout::open(cx, panel) {
+                    Ok(target) => target,
+                    Err(e) => {
+                        eprintln!("Could not open the panel's window: {e:#}");
+                        EXIT_CODE.store(1, Ordering::SeqCst);
+                        cx.quit();
+                        return;
+                    }
+                },
+                None => {
+                    if !o.offscreen {
+                        crate::views::popout::restore(cx);
+                    }
+                    None
+                }
             };
 
             if let Some(live) = o.live {
@@ -697,7 +804,13 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             }
 
             cx.spawn(async move |cx: &mut AsyncApp| {
-                let target = if open_mini { mini_target } else { main_target };
+                let target = if open_mini {
+                    mini_target
+                } else if open_pop.is_some() {
+                    pop_target
+                } else {
+                    main_target
+                };
                 if o.offscreen {
                     if let Some(target) = target {
                         let size = if open_mini {

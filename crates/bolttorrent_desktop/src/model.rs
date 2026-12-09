@@ -16,7 +16,7 @@ use crate::{
     appearance::Appearance,
     format::{duration, speed},
     i18n::{L, Lang, lang},
-    layout::Layout,
+    layout::{Layout, Panel},
     prefs::{Look, Prefs},
 };
 
@@ -100,8 +100,10 @@ impl DetailsTab {
 }
 
 /// The tabs of Classic's bottom pane, in their order. HTTP sources are left out: the engine
-/// tells how many web seeds a torrent has, not their addresses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+/// tells how many web seeds a torrent has, not their addresses. The last one is kept in the
+/// layout (`layout.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum PaneTab {
     #[default]
     General,
@@ -300,6 +302,11 @@ pub enum UiEvent {
     FocusSearch,
 }
 
+/// A panel that lives in a window of its own was asked for: its window comes forward
+/// (`views::popout`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RaisePanel(pub Panel);
+
 pub struct AppModel {
     backend: Arc<dyn Backend>,
     pub snap: Option<Arc<Snapshot>>,
@@ -377,9 +384,12 @@ pub struct AppModel {
     pub prefs: Prefs,
     prefs_path: Option<PathBuf>,
     start: Option<StartOptions>,
+    /// The layout's save, waiting for a drag to rest (`set_layout`).
+    layout_save: Option<Task<()>>,
 }
 
 impl EventEmitter<UiEvent> for AppModel {}
+impl EventEmitter<RaisePanel> for AppModel {}
 
 impl AppModel {
     pub fn new_with_prefs(
@@ -443,12 +453,21 @@ impl AppModel {
             next_toast: 0,
             countdown: None,
             picking_look: false,
-            pane_tab: PaneTab::default(),
+            pane_tab: prefs.layout.classic.pane_tab,
             pane_folded: false,
             prefs,
             prefs_path,
             start: Some(start),
+            layout_save: None,
         };
+        // A layout change still waiting for its save is written before the app goes.
+        cx.on_app_quit(|m: &mut AppModel, _| {
+            if m.layout_save.take().is_some() {
+                m.save_prefs();
+            }
+            std::future::ready(())
+        })
+        .detach();
         m.connect(cx);
         m
     }
@@ -797,6 +816,11 @@ impl AppModel {
     }
 
     pub fn open_stats(&mut self, cx: &mut Context<Self>) {
+        // Statistics in a window of their own come forward instead.
+        if self.prefs.layout.windows.stats.open {
+            cx.emit(RaisePanel(Panel::Stats));
+            return;
+        }
         self.stats_open = true;
         self.details = None;
         cx.notify();
@@ -810,10 +834,11 @@ impl AppModel {
         }
     }
 
-    /// Classic's bottom pane: shows a tab and unfolds.
+    /// Classic's bottom pane: shows a tab and unfolds. The tab is remembered in the layout.
     pub fn set_pane_tab(&mut self, tab: PaneTab, cx: &mut Context<Self>) {
         self.pane_tab = tab;
         self.pane_folded = false;
+        self.edit_layout(|l| l.classic.pane_tab = tab, cx);
         cx.notify();
     }
 
@@ -836,14 +861,20 @@ impl AppModel {
         if let Some(h) = &hash {
             *self.selected.get_mut(self.mode) = Some(h.clone());
         }
-        if self.look() == Look::Classic {
+        let detached = self.prefs.layout.windows.details.open;
+        if self.look() == Look::Classic || detached {
             // Classic has no drawer: its bottom pane always shows the selected torrent, so
-            // "open the details" picks the row, unfolds the pane and turns to the tab.
+            // "open the details" picks the row, unfolds the pane and turns to the tab. The
+            // details in a window of their own do the same, in either look.
             if hash.is_some() {
                 if let Some(t) = tab {
                     self.pane_tab = PaneTab::of(t);
+                    self.edit_layout(|l| l.classic.pane_tab = PaneTab::of(t), cx);
                 }
                 self.pane_folded = false;
+                if detached {
+                    cx.emit(RaisePanel(Panel::Details));
+                }
             }
             self.details = None;
             self.details_tab = None;
@@ -1082,14 +1113,34 @@ impl AppModel {
         }
     }
 
-    /// The arrangement of panels, columns and tiles. Saved unless this is the demo.
-    #[allow(dead_code)] // until Settings → «Оформление» / «Раскладка» call it
+    /// The arrangement of panels, columns and tiles. Saved unless this is the demo, once the
+    /// changes rest for a moment: a drag sends one every frame.
     pub fn set_layout(&mut self, l: Layout, cx: &mut Context<Self>) {
-        if self.prefs.layout != l {
-            self.prefs.layout = l;
-            self.save_prefs();
-            cx.notify();
+        if self.prefs.layout == l {
+            return;
         }
+        self.prefs.layout = l;
+        if !self.is_demo() {
+            self.layout_save = Some(cx.spawn(
+                async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(400))
+                        .await;
+                    let _ = this.update(cx, |m, _| {
+                        m.layout_save = None;
+                        m.save_prefs();
+                    });
+                },
+            ));
+        }
+        cx.notify();
+    }
+
+    /// `set_layout` with a change made to a copy of the current one.
+    pub fn edit_layout(&mut self, edit: impl FnOnce(&mut Layout), cx: &mut Context<Self>) {
+        let mut l = self.prefs.layout.clone();
+        edit(&mut l);
+        self.set_layout(l, cx);
     }
 
     /// Toggles `Full` <-> `Quiet` upload speed cap and shows a confirmation toast.

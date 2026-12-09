@@ -1,6 +1,8 @@
 //! The tab strip of the details pane (`.t-tabs`, 38 px): General, Trackers, Peers, Files,
-//! Speed and Options, with their counts; the selected torrent's name on the right and the
-//! button that folds the pane to this strip. The pane's body is the docked details view.
+//! Speed and Options, with their counts; the selected torrent's name on the right, the button
+//! that docks the pane under the table or beside it, and the one that folds it. Beside the
+//! table the strip is narrow: the tabs other than the open one keep only their icons. The
+//! pane's body is the docked details view.
 
 use gpui_kit::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -8,14 +10,15 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
-use crate::{i18n::L, model::PaneTab, theme};
+use crate::{i18n::L, layout::PaneDock, model::PaneTab, theme};
 
 use super::{
     ClassicView, Frame, STRIP_H,
     ui::{tip, tok},
 };
 
-fn tab_look(t: PaneTab) -> (&'static str, &'static str) {
+/// A pane tab's Lucide icon and name (also the tabs of the details' own window).
+pub fn tab_look(t: PaneTab) -> (&'static str, &'static str) {
     match t {
         PaneTab::General => ("info", L("General", "Общее")),
         PaneTab::Trackers => ("globe", L("Trackers", "Трекеры")),
@@ -30,6 +33,7 @@ impl ClassicView {
     pub(super) fn render_strip(
         &self,
         f: &Frame,
+        right: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -69,12 +73,14 @@ impl ClassicView {
             });
             let hover_bg = p.raise_2;
             let hover_fg = p.text;
+            // Beside the table only the open tab says its name.
+            let icon_only = right && !on;
             strip = strip.child(
                 div()
                     .id(SharedString::from(format!("cl-tab-{tab:?}")))
                     .flex_shrink_0()
                     .h(px(28.))
-                    .px(px(11.))
+                    .px(px(if icon_only { 7. } else { 11. }))
                     .rounded(px(7.))
                     .flex()
                     .items_center()
@@ -94,11 +100,12 @@ impl ClassicView {
                             .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     })
                     .active(|s| s.opacity(0.82))
-                    .when(!narrow || on, |d| {
+                    .when(!narrow || on || icon_only, |d| {
                         d.child(theme::svg_icon_inherit(icon, 14.))
                     })
-                    .child(name)
-                    .when_some(count.filter(|n| *n > 0), |d, n| {
+                    .when(!icon_only, |d| d.child(name))
+                    .when(icon_only, |d| d.tooltip(tip(name)))
+                    .when_some(count.filter(|n| *n > 0 && !icon_only), |d, n| {
                         d.child(
                             div()
                                 .text_size(px(11.))
@@ -116,7 +123,47 @@ impl ClassicView {
                     })),
             );
         }
-        let fold_hover = p.raise_2;
+        let small = |id: &'static str, icon: &'static str, hint: &'static str| {
+            let hover = p.raise_2;
+            div()
+                .id(id)
+                .flex_shrink_0()
+                .size(px(26.))
+                .rounded(px(6.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(p.text_3)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(|s| s.opacity(0.8))
+                .child(theme::svg_icon_inherit(icon, 14.))
+                .tooltip(tip(hint))
+        };
+        let (dock_icon, dock_hint, dock_to) = if right {
+            (
+                "panel-bottom",
+                L(
+                    "Dock under the table (Ctrl+Shift+J)",
+                    "Поставить под таблицу (Ctrl+Shift+J)",
+                ),
+                PaneDock::Bottom,
+            )
+        } else {
+            (
+                "panel-right",
+                L(
+                    "Dock beside the table (Ctrl+Shift+J)",
+                    "Поставить справа от таблицы (Ctrl+Shift+J)",
+                ),
+                PaneDock::Right,
+            )
+        };
+        let fold_icon = match (right, folded) {
+            (true, _) => "panel-right-close",
+            (false, true) => "chevron-up",
+            (false, false) => "chevron-down",
+        };
         strip
             .child(
                 div()
@@ -127,39 +174,38 @@ impl ClassicView {
                     .justify_end()
                     .text_size(px(11.5))
                     .text_color(p.text_3)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(t.map(|t| t.name.clone()).unwrap_or_default()),
-                    ),
+                    .when(!right, |d| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .child(t.map(|t| t.name.clone()).unwrap_or_default()),
+                        )
+                    }),
             )
             .child(
-                div()
-                    .id("cl-fold")
-                    .flex_shrink_0()
+                small("cl-dock", dock_icon, dock_hint)
                     .ml(px(6.))
-                    .size(px(26.))
-                    .rounded(px(6.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(p.text_3)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(fold_hover))
-                    .active(|s| s.opacity(0.8))
-                    .child(theme::svg_icon_inherit(
-                        if folded { "chevron-up" } else { "chevron-down" },
-                        14.,
-                    ))
-                    .tooltip(tip(if folded {
+                    .on_click(cx.listener(move |this, _, _, cx| this.dock_pane(dock_to, cx))),
+            )
+            .child(crate::views::popout::button(
+                "cl-pane-out",
+                crate::layout::Panel::Details,
+                &p,
+            ))
+            .child(
+                small(
+                    "cl-fold",
+                    fold_icon,
+                    if folded {
                         L("Show the details (Ctrl+J)", "Показать подробности (Ctrl+J)")
                     } else {
                         L("Hide the details (Ctrl+J)", "Скрыть подробности (Ctrl+J)")
-                    }))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.model.update(cx, |m, cx| m.fold_pane(!folded, cx));
-                    })),
+                    },
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.model.update(cx, |m, cx| m.fold_pane(!folded, cx));
+                })),
             )
             .into_any_element()
     }

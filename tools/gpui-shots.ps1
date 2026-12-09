@@ -119,6 +119,21 @@ $views = [ordered]@{
     "look-picker"    = "open=look&theme=dark"
     "look-picker-light" = "open=look&theme=light"
     "settings-look"  = "open=settings&theme=dark"
+    # Arrangements of the user's (layout=<name>: tools\layouts\<name>.json).
+    "classic-pane-right" = "mode=intake&look=classic&theme=dark&pick=arch&layout=classic-right"
+    "classic-pane-right-peers" = "mode=intake&look=classic&theme=light&open=details&pick=arch&tab=3&layout=classic-right"
+    "classic-columns"    = "mode=intake&look=classic&theme=light&pick=arch&layout=classic-columns"
+    "classic-folded"     = "mode=intake&look=classic&theme=dark&pick=arch&layout=classic-folded"
+    "classic-bare"       = "mode=intake&look=classic&theme=light&pick=arch&layout=classic-bare"
+    "tablo-left"         = "mode=intake&pick=arch&theme=dark&layout=tablo-left"
+    "tablo-left-light"   = "mode=intake&pick=arch&theme=light&layout=tablo-left"
+    "tablo-tiles"        = "mode=intake&theme=dark&layout=tablo-tiles"
+    "settings-layout"    = "open=settings&section=layout&theme=dark"
+    "settings-layout-classic" = "look=classic&open=settings&section=layout&theme=light"
+    # Panels in windows of their own; meant for a run with -Width 760 -Height 560.
+    "stats-window"       = "open=stats-window&theme=dark"
+    "details-window"     = "mode=intake&pick=arch&open=details-window&theme=dark"
+    "details-window-classic" = "mode=intake&look=classic&pick=arch&open=details-window&theme=light"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }
@@ -131,10 +146,13 @@ foreach ($name in $views.Keys) {
     if (Test-Path $png) { Remove-Item $png }
     $flags = @("--demo", "--offscreen", "--shot", $png, "--shot-delay-ms", "$DelayMs",
         "--size", "${Width}x${Height}", "--lang", $Lang)
-    # Views without a look show Tablo, whatever look the owner saved.
+    # Views without a look show Tablo, whatever look the owner saved; views without a layout
+    # show the arrangement out of the box, whatever the owner arranged.
     if ($views[$name] -notmatch "(^|&)look=") { $flags += @("--look", "tablo") }
+    if ($views[$name] -notmatch "(^|&)layout=") { $flags += @("--layout", "default") }
     foreach ($pair in $views[$name].Split("&")) {
         $k, $v = $pair.Split("=", 2)
+        if ($k -eq "layout") { $v = Join-Path $PSScriptRoot "layouts\$v.json" }
         $flags += @("--$k", $v)
     }
     # Start-Process joins the arguments with spaces: quote the ones that have them.

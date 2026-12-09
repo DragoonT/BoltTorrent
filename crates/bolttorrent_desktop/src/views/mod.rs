@@ -30,11 +30,13 @@
 pub mod classic;
 pub mod details;
 pub mod dialogs;
+pub mod drag;
 pub mod heatmap;
 pub mod hero;
 pub mod list;
 pub mod mini;
 pub mod palette;
+pub mod popout;
 pub mod rss;
 pub mod search;
 pub mod settings;

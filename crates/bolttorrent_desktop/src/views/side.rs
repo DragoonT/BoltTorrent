@@ -1,5 +1,6 @@
 //! The side column (components/Side.tsx, `.rcol` of app.css), 300 px wide (264 in a narrow
-//! window); in the table view it opens on demand.
+//! window) unless the user drags its edge; on the right or the left as the layout has it; in
+//! the table view it opens on demand.
 //!
 //! Air: the upload heatmap (its own view), the Full / Quiet upload speed and the journal of the
 //! tab's events. Intake: what to do when everything is downloaded, the queue (downloads at once,
@@ -26,12 +27,10 @@ use crate::{
     i18n::{L, Lang, lang},
     model::AppModel,
     present::{EventTone, content_glyph, event_for, event_text, event_tone},
-    theme::{self, Palette, glyph, size},
+    theme::{self, Palette, glyph},
     views::heatmap::HeatmapView,
 };
 
-/// Below this window width the column narrows to 264 px (`@media (max-width: 1120px)`).
-const NARROW: f32 = 1120.;
 /// The journal shows the latest this many events.
 const JOURNAL_MAX: usize = 30;
 /// The ratios "Seed up to" offers; None: no limit.
@@ -940,11 +939,11 @@ struct Tile {
 impl Render for SideView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
-        let width = if window.viewport_size().width < px(NARROW) {
-            264.
-        } else {
-            size::SIDE
-        };
+        // 300 px (264 under 1120 px), or the width the user dragged it to (layout.rs).
+        let width = self.model.read(cx).prefs.layout.tablo.inspector_width(
+            window.viewport_size().width.as_f32(),
+            crate::layout::LIST_MIN,
+        );
         let mode = self.model.read(cx).mode;
         if mode != Kind::Intake && self.ratio_open {
             self.ratio_open = false;

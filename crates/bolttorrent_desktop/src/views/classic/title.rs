@@ -362,8 +362,11 @@ impl ClassicView {
         let p = theme::colors(cx);
         let demo = self.model.read(cx).is_demo();
         let mut menus = div().flex().items_center().gap(px(2.)).ml(px(10.));
-        for which in Menu::ALL {
-            menus = menus.child(self.menu_button(which, &p, cx));
+        // The layout may hide the menu bar; Alt shows it (`ClassicView::menus_shown`).
+        if self.menus_shown(cx) {
+            for which in Menu::ALL {
+                menus = menus.child(self.menu_button(which, &p, cx));
+            }
         }
         let brand = div()
             .flex()

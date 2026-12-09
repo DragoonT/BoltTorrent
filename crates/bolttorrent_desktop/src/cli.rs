@@ -29,6 +29,8 @@ pub struct Args {
     pub lang: Option<Lang>,
     /// This run only; the first-start picker and Settings save the choice.
     pub look: Option<Look>,
+    /// `--layout <file.json>` or `default`: the arrangement for this run (pictures).
+    pub layout: Option<String>,
     pub scenario: Scenario,
     /// `--reach none`: nobody has reached Air.
     pub reach_none: bool,
@@ -54,11 +56,14 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --theme system|dark|light  the theme for this run
   --lang en|ru               the language for this run
   --look tablo|classic       the window's look for this run
+  --layout <file.json>|default   the panels, columns and tiles for this run (the layout
+                             object of window.json); default: the arrangement out of the box
 
   What to show at start (the demo address options of the React window):
   --mode air|intake          the tab
   --open <what>              details | gate | settings | logs | rss | search | create |
-                             addpeers | remove | palette | mini | stats | look
+                             addpeers | remove | palette | mini | stats | look |
+                             stats-window | details-window
   --pick <text>              the torrent whose name contains this text
   --tab <1-5>                the details tab: overview, files, peers, trackers, options
   --view rows|table          the list view
@@ -133,6 +138,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                         .ok_or_else(|| bad(&key, "tablo or classic"))?,
                 )
             }
+            "--layout" => out.layout = Some(value("a .json file or default")?),
             "--scenario" => {
                 out.scenario = Scenario::parse(&value("a scenario")?)
                     .ok_or_else(|| bad(&key, "normal, lost, empty, starting, or firstday"))?
@@ -152,9 +158,23 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 14] = [
-                    "details", "gate", "settings", "logs", "rss", "search", "create", "player",
-                    "addpeers", "remove", "palette", "mini", "stats", "look",
+                const OPEN: [&str; 16] = [
+                    "details",
+                    "gate",
+                    "settings",
+                    "logs",
+                    "rss",
+                    "search",
+                    "create",
+                    "player",
+                    "addpeers",
+                    "remove",
+                    "palette",
+                    "mini",
+                    "stats",
+                    "look",
+                    "stats-window",
+                    "details-window",
                 ];
                 let v = value("what to open")?;
                 if !OPEN.contains(&v.as_str()) {
@@ -353,6 +373,19 @@ mod tests {
         assert!(p(&["--indexers", "none"]).unwrap().start.indexers_none);
         assert_eq!(p(&["--look", "classic"]).unwrap().look, Some(Look::Classic));
         assert!(p(&["--look", "grid"]).is_err());
+        assert_eq!(
+            p(&["--layout", "default"]).unwrap().layout.as_deref(),
+            Some("default")
+        );
+        assert!(p(&["--layout"]).is_err());
+        assert_eq!(
+            p(&["--open", "details-window"])
+                .unwrap()
+                .start
+                .open
+                .as_deref(),
+            Some("details-window")
+        );
         assert!(p(&["--indexers", "all"]).is_err());
         assert_eq!(
             p(&["--stats-period", "12m"])

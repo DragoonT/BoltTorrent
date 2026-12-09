@@ -1,27 +1,40 @@
-//! The sidebar (`.t-side`, 214 px): the status groups, the two networks (the tab switch),
-//! categories and trackers, each with its count. The chosen item of a section sits in a framed
-//! highlight that slides from item to item.
+//! The sidebar (`.t-side`, 214 px unless the user drags its edge): the status groups, the two
+//! networks (the tab switch), categories and trackers, each with its count. The chosen item of
+//! a section sits in a framed highlight that slides from item to item.
+//!
+//! The sections are the user's to arrange: a click on a section's name folds it, a drag moves
+//! it among the others, a right click offers the same and hiding it (Settings → «Раскладка»
+//! brings hidden ones back).
 
 use std::{collections::BTreeMap, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, Context, Div, DragMoveEvent, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::{Kind, Link},
     i18n::L,
+    layout::Section,
     model::SettingsSection,
     theme::{self, Palette},
-    views::list::sort,
+    views::{drag, list::sort},
 };
 
 use super::{
-    ClassicView, Frame, SIDE_W, Status, anim, site,
+    ClassicView, Frame, Pop, Status, anim, site,
     ui::{self, cat_color, tok},
 };
+
+/// A section of the sidebar being dragged to another place.
+#[derive(Clone, Copy)]
+pub(super) struct SectionMove(Section);
+
+fn section_name(s: Section) -> &'static str {
+    s.name()
+}
 
 /// Height of an item and the step between items (`.t-f` and the 1 px gap of `.t-side`).
 const ITEM_H: f32 = 29.;
@@ -57,24 +70,151 @@ fn status_mark(s: Status, p: &Palette) -> Mark {
     }
 }
 
-/// `.t-lab`: a section's small upper-case name, with something on its right.
-fn label(text: &str, right: Option<AnyElement>, p: &Palette) -> Div {
-    div()
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_between()
-        .pt(px(12.))
-        .pb(px(5.))
-        .px(px(10.))
-        .text_size(px(10.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(p.text_3)
-        .child(text.to_uppercase())
-        .children(right)
-}
-
 impl ClassicView {
+    /// `.t-lab`: a section's small upper-case name, with something on its right. A click
+    /// folds the section, a drag moves it, a right click opens its menu.
+    fn label(
+        &self,
+        s: Section,
+        right: Option<AnyElement>,
+        folded: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let hover = p.text_2;
+        div()
+            .id(SharedString::from(format!("cl-lab-{s:?}")))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .pt(px(12.))
+            .pb(px(5.))
+            .px(px(10.))
+            .text_size(px(10.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(p.text_3)
+            .cursor_pointer()
+            .hover(move |st| st.text_color(hover))
+            .child(theme::svg_icon_inherit(
+                if folded {
+                    "chevron-right"
+                } else {
+                    "chevron-down"
+                },
+                11.,
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(section_name(s).to_uppercase()),
+            )
+            .children(right)
+            .tooltip(ui::tip(if folded {
+                L(
+                    "Unfold · drag to move · right click for more",
+                    "Развернуть · перетащите, чтобы переставить · правый щелчок — ещё",
+                )
+            } else {
+                L(
+                    "Fold · drag to move · right click for more",
+                    "Свернуть · перетащите, чтобы переставить · правый щелчок — ещё",
+                )
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.edit_layout(cx, |l| l.toggle_fold(s));
+            }))
+            .on_drag(SectionMove(s), move |_, at, _, cx| {
+                drag::Ghost::new(section_name(s), Some("grip-vertical"), at, cx)
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                    this.section_menu(s, ev.position, window, cx);
+                }),
+            )
+            .into_any_element()
+    }
+
+    fn section_menu(
+        &mut self,
+        s: Section,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l = self.layout(cx);
+        let i = l.sections.iter().position(|x| *x == s).unwrap_or(0);
+        let last = l.sections.len().saturating_sub(1);
+        let folded = l.folded(s);
+        let items = vec![
+            Pop::item(
+                if folded {
+                    L("Unfold", "Развернуть")
+                } else {
+                    L("Fold", "Свернуть")
+                },
+                Some(if folded {
+                    "chevron-down"
+                } else {
+                    "chevron-right"
+                }),
+                move |this, _, cx| this.edit_layout(cx, |l| l.toggle_fold(s)),
+            ),
+            Pop::Item {
+                label: L("Move up", "Выше").into(),
+                icon: Some("arrow-up"),
+                checked: false,
+                disabled: i == 0,
+                run: Rc::new(move |this, _, cx| this.edit_layout(cx, |l| l.step_section(s, true))),
+            },
+            Pop::Item {
+                label: L("Move down", "Ниже").into(),
+                icon: Some("arrow-down"),
+                checked: false,
+                disabled: i >= last,
+                run: Rc::new(move |this, _, cx| this.edit_layout(cx, |l| l.step_section(s, false))),
+            },
+            Pop::item(
+                L("Hide the section", "Скрыть раздел"),
+                Some("eye-off"),
+                move |this, _, cx| this.edit_layout(cx, |l| l.toggle_section(s)),
+            ),
+            Pop::Sep,
+            Pop::item(
+                L("Layout settings…", "Настроить раскладку…"),
+                Some("layout-dashboard"),
+                |this, _, cx| {
+                    this.model.update(cx, |m, cx| {
+                        m.open_settings(true, Some(SettingsSection::Layout), cx)
+                    });
+                },
+            ),
+        ];
+        self.popup(at, items, window, cx);
+    }
+
+    /// While a section is dragged, the one under the pointer takes it before or after itself.
+    fn section_drag_over(
+        &mut self,
+        s: Section,
+        ev: &DragMoveEvent<SectionMove>,
+        cx: &mut Context<Self>,
+    ) {
+        let b = ev.bounds;
+        let at = ev.event.position;
+        if !b.contains(&at) {
+            return;
+        }
+        let after = at.y > b.center().y;
+        if self.section_drop != Some((s, after)) {
+            self.section_drop = Some((s, after));
+            cx.notify();
+        }
+    }
+
     /// One section: its items over the highlight, which eases to the chosen one.
     fn section(
         &self,
@@ -169,6 +309,7 @@ impl ClassicView {
     pub(super) fn render_side(
         &self,
         f: &Frame,
+        width: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -327,18 +468,25 @@ impl ClassicView {
                 "Категории — в настройках, раздел «Папки»",
             )))
             .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
                 this.model.update(cx, |m, cx| {
                     m.open_settings(true, Some(SettingsSection::Folders), cx)
                 });
             }))
             .into_any_element();
 
-        let has_cats = !cat_items.is_empty();
-        let has_trackers = !tracker_items.is_empty();
+        let l = self.layout(cx);
+        let (mut statuses, mut nets, mut cat_items, mut tracker_items) = (
+            Some(statuses),
+            Some(nets),
+            Some(cat_items),
+            Some(tracker_items),
+        );
+        let mut add_cat = Some(add_cat);
         let mut side = div()
             .id("cl-side")
             .flex_shrink_0()
-            .w(px(SIDE_W))
+            .w(px(width))
             .h_full()
             .overflow_y_scroll()
             .track_scroll(&self.side_scroll)
@@ -350,27 +498,74 @@ impl ClassicView {
             .pb(px(12.))
             .flex()
             .flex_col()
-            .child(label(L("Status", "Статус"), None, &p))
-            .child(self.section("status", statuses, &p, window, cx))
-            .child(label(L("Network", "Сеть"), None, &p))
-            .child(self.section("net", nets, &p, window, cx))
-            .child(label(L("Categories", "Категории"), Some(add_cat), &p));
-        if has_cats {
-            side = side.child(self.section("cat", cat_items, &p, window, cx));
-        } else {
+            .on_drop(cx.listener(|this, m: &SectionMove, _, cx| {
+                if let Some((target, after)) = this.section_drop.take() {
+                    let s = m.0;
+                    this.edit_layout(cx, |l| l.move_section(s, Some(target), after));
+                }
+                cx.notify();
+            }));
+        for s in l.shown_sections() {
+            let folded = l.folded(s);
+            let body: Option<AnyElement> = match s {
+                Section::Status => statuses.take().map(|it| {
+                    self.section("status", it, &p, window, cx)
+                        .into_any_element()
+                }),
+                Section::Network => nets
+                    .take()
+                    .map(|it| self.section("net", it, &p, window, cx).into_any_element()),
+                Section::Categories => cat_items.take().map(|it| {
+                    if it.is_empty() {
+                        div()
+                            .px(px(10.))
+                            .py(px(4.))
+                            .text_size(px(11.5))
+                            .text_color(p.text_3)
+                            .child(L("None yet", "Пока нет"))
+                            .into_any_element()
+                    } else {
+                        self.section("cat", it, &p, window, cx).into_any_element()
+                    }
+                }),
+                Section::Trackers => tracker_items
+                    .take()
+                    .filter(|it| !it.is_empty())
+                    .map(|it| self.section("trk", it, &p, window, cx).into_any_element()),
+            };
+            // Trackers show only once a torrent has one.
+            let Some(body) = body else { continue };
+            let right = if s == Section::Categories {
+                add_cat.take()
+            } else {
+                None
+            };
+            let marker = match self.section_drop {
+                Some((t, after)) if t == s => Some(drag::marker(false, p.blue).map(|m| {
+                    if after {
+                        m.bottom(px(-1.))
+                    } else {
+                        m.top(px(3.))
+                    }
+                })),
+                _ => None,
+            };
             side = side.child(
                 div()
-                    .px(px(10.))
-                    .py(px(4.))
-                    .text_size(px(11.5))
-                    .text_color(p.text_3)
-                    .child(L("None yet", "Пока нет")),
+                    .id(SharedString::from(format!("cl-sec-{s:?}")))
+                    .relative()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_col()
+                    .on_drag_move(cx.listener(
+                        move |this, ev: &DragMoveEvent<SectionMove>, _, cx| {
+                            this.section_drag_over(s, ev, cx)
+                        },
+                    ))
+                    .child(self.label(s, right, folded, &p, cx))
+                    .when(!folded, |d| d.child(body))
+                    .children(marker),
             );
-        }
-        if has_trackers {
-            side = side
-                .child(label(L("Trackers", "Трекеры"), None, &p))
-                .child(self.section("trk", tracker_items, &p, window, cx));
         }
         side.into_any_element()
     }
