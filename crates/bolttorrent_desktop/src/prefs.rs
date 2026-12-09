@@ -16,7 +16,36 @@ use crate::{api::ThemePref, i18n::Lang};
 pub struct Prefs {
     pub lang: Lang,
     pub theme: ThemePref,
+    /// The window's look; `None` until the user picks one on the first start.
+    pub look: Option<Look>,
     pub mini: MiniPrefs,
+}
+
+/// The two looks of the main window, picked on the first start and in Settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
+pub enum Look {
+    /// «Табло»: the tiles over the list and the inspector on the right.
+    #[default]
+    Tablo,
+    /// «Классика»: a standard torrent client (toolbar, filters, table, details pane below).
+    Classic,
+}
+
+impl Look {
+    pub fn parse(s: &str) -> Option<Look> {
+        match s {
+            "tablo" => Some(Look::Tablo),
+            "classic" => Some(Look::Classic),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Look::Tablo => "tablo",
+            Look::Classic => "classic",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -54,6 +83,7 @@ impl Prefs {
         Prefs {
             lang: key("lang").and_then(Lang::parse).unwrap_or_default(),
             theme: key("theme").and_then(ThemePref::parse).unwrap_or_default(),
+            look: key("look").and_then(Look::parse),
             mini: MiniPrefs {
                 open: m
                     .get("mini_open")
@@ -93,17 +123,22 @@ impl Prefs {
             .map(PathBuf::from)
             .or_else(self::path)
             .ok_or_else(|| anyhow::anyhow!("APPDATA is not set"))?;
-        bolttorrent_services::update_window_json(&owned, |m| {
-            m.insert("lang".into(), self.lang.as_str().into());
-            m.insert("theme".into(), self.theme.as_str().into());
-        })
+        bolttorrent_services::update_window_json(&owned, |m| self.write_keys(m))
+    }
+
+    /// The window's own keys; the look only once it was picked.
+    fn write_keys(self, m: &mut Map<String, Value>) {
+        m.insert("lang".into(), self.lang.as_str().into());
+        m.insert("theme".into(), self.theme.as_str().into());
+        if let Some(look) = self.look {
+            m.insert("look".into(), look.as_str().into());
+        }
     }
 
     #[cfg(test)]
     fn merged_into(self, existing: Option<&str>) -> String {
         let mut m = object(existing);
-        m.insert("lang".into(), self.lang.as_str().into());
-        m.insert("theme".into(), self.theme.as_str().into());
+        self.write_keys(&mut m);
         serde_json::to_string_pretty(&Value::Object(m)).unwrap_or_default()
     }
 }
@@ -144,6 +179,22 @@ mod tests {
         assert_eq!(v["tray"], true);
         assert_eq!(v["theme"], "dark");
         assert_eq!(v["lang"], "ru");
+    }
+
+    #[test]
+    fn the_look_is_unset_until_picked() {
+        assert_eq!(Prefs::from_json(r#"{"theme":"dark"}"#).look, None);
+        assert_eq!(Prefs::from_json(r#"{"look":"wide"}"#).look, None);
+        let p = Prefs {
+            look: Some(Look::Classic),
+            ..Prefs::default()
+        };
+        assert_eq!(
+            Prefs::from_json(&p.merged_into(None)).look,
+            Some(Look::Classic)
+        );
+        let unset: Value = serde_json::from_str(&Prefs::default().merged_into(None)).unwrap();
+        assert!(unset.get("look").is_none());
     }
 
     #[test]

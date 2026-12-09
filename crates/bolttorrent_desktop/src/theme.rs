@@ -5,12 +5,16 @@
 //! dialogs and scrollbars match), and into `Palette`, a GPUI global the views read for their
 //! own drawing: `theme::colors(cx)`.
 
-use std::{path::PathBuf, sync::OnceLock};
+use std::{
+    borrow::Cow,
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+};
 
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, BoxShadow, Global, Hsla, Rgba, point, px, rgba};
+use gpui_kit::{App, BoxShadow, FontFeatures, Global, Hsla, Rgba, point, px, rgba};
 
-use crate::api::Kind;
+use crate::{api::Kind, prefs::Look};
 
 // ---- tokens, as in app.css (0xRRGGBBAA) ---------------------------------------------------
 
@@ -101,6 +105,61 @@ pub const LIGHT: Tokens = Tokens {
     shadow_sm: (0x1a170f1a, 6.0, 16.0),
 };
 
+/// «Классика» (docs/internal/ui-research/bolttorrent4/torrent.html, variant A), dark: neutral
+/// near-black, blue for downloading (Intake), green for seeding (Air).
+pub const CLASSIC_DARK: Tokens = Tokens {
+    bg: 0x111113ff,
+    bg_2: 0x161618ff,
+    raise: 0xffffff07,
+    raise_2: 0xffffff0e,
+    raise_3: 0xffffff1a,
+    line: 0xffffff10,
+    line_2: 0xffffff1c,
+    text: 0xf2f2f3ff,
+    text_2: 0xa1a1aaff,
+    text_3: 0x6b6b74ff,
+    green: 0x3ecf8eff,
+    green_ink: 0x04140cff,
+    blue: 0x4d8dffff,
+    blue_ink: 0xffffffff,
+    red: 0xf87171ff,
+    amber: 0xfbbf24ff,
+    gray: 0x8b8b94ff,
+    surface: 0x1b1b1eff,
+    menu: 0x1c1c1fff,
+    piece_miss: 0x26262bff,
+    smoke: 0x0000008c,
+    shadow: (0x000000a6, 30.0, 80.0),
+    shadow_sm: (0x00000073, 8.0, 20.0),
+};
+
+/// «Классика», light: white, light grey side panels.
+pub const CLASSIC_LIGHT: Tokens = Tokens {
+    bg: 0xffffffff,
+    bg_2: 0xf6f6f7ff,
+    raise: 0xf7f7f8ff,
+    raise_2: 0x18181b0d,
+    raise_3: 0x18181b17,
+    line: 0x18181b14,
+    line_2: 0x18181b24,
+    text: 0x18181bff,
+    text_2: 0x52525bff,
+    text_3: 0x8e8e97ff,
+    green: 0x16a34aff,
+    green_ink: 0xffffffff,
+    blue: 0x2563ebff,
+    blue_ink: 0xffffffff,
+    red: 0xdc2626ff,
+    amber: 0xd97706ff,
+    gray: 0xa1a1aaff,
+    surface: 0xffffffff,
+    menu: 0xffffffff,
+    piece_miss: 0xe7e7eaff,
+    smoke: 0x18181b38,
+    shadow: (0x18181b24, 24.0, 64.0),
+    shadow_sm: (0x18181b14, 6.0, 16.0),
+};
+
 /// Layout measures of the Tablo window, in px.
 pub mod size {
     pub const TITLE_BAR: f32 = 44.;
@@ -143,6 +202,8 @@ pub fn mix(a: Hsla, b: Hsla, p: f32) -> Hsla {
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub dark: bool,
+    /// The window's look: Tablo and Classic have their own tokens and tab colours.
+    pub look: Look,
     /// The window is on the Mica backdrop: its background is painted translucent.
     pub mica: bool,
     pub bg: Hsla,
@@ -176,10 +237,16 @@ pub struct Palette {
 impl Global for Palette {}
 
 impl Palette {
-    pub fn new(dark: bool, kind: Kind, mica: bool) -> Self {
-        let t = if dark { DARK } else { LIGHT };
+    pub fn new(dark: bool, kind: Kind, mica: bool, look: Look) -> Self {
+        let t = match (look, dark) {
+            (Look::Tablo, true) => DARK,
+            (Look::Tablo, false) => LIGHT,
+            (Look::Classic, true) => CLASSIC_DARK,
+            (Look::Classic, false) => CLASSIC_LIGHT,
+        };
         let mut p = Palette {
             dark,
+            look,
             mica,
             bg: hsla(t.bg),
             bg_2: hsla(t.bg_2),
@@ -211,10 +278,13 @@ impl Palette {
         p
     }
 
-    /// A tab's colour and its ink. Tablo gives both tabs the one lime (black on paper); the
-    /// kind stays in the signature so a tab can get its own colour again in one place.
-    pub fn accent(&self, _kind: Kind) -> (Hsla, Hsla) {
-        (self.green, self.green_ink)
+    /// A tab's colour and its ink. Tablo gives both tabs the one lime (black on paper);
+    /// Classic paints Air green and Intake blue, like the state of a torrent.
+    pub fn accent(&self, kind: Kind) -> (Hsla, Hsla) {
+        match (self.look, kind) {
+            (Look::Classic, Kind::Intake) => (self.blue, self.blue_ink),
+            _ => (self.green, self.green_ink),
+        }
     }
 
     /// The window background: `--bg`, see-through on Mica.
@@ -272,26 +342,40 @@ fn first_installed(choices: &[(&'static str, &str)]) -> &'static str {
         .unwrap_or("Segoe UI")
 }
 
-/// `--font`: Segoe UI Variable Text (Windows 11), else Segoe UI.
-pub fn font_text() -> &'static str {
-    static F: OnceLock<&str> = OnceLock::new();
-    F.get_or_init(|| {
-        first_installed(&[
-            ("Segoe UI Variable Text", "SegUIVar.ttf"),
-            ("Segoe UI", "segoeui.ttf"),
-        ])
-    })
+/// Inter (SIL OFL 1.1, assets/fonts/OFL.txt), cut into static weights from Inter 4.001's
+/// variable font: the text cut (opsz 14) and the display cut (opsz 32) for big numbers.
+/// Bundled, so the window looks the same on every PC.
+const FONTS: [&[u8]; 7] = [
+    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+    include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/Inter-Bold.ttf"),
+    include_bytes!("../assets/fonts/InterDisplay-Medium.ttf"),
+    include_bytes!("../assets/fonts/InterDisplay-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/InterDisplay-Bold.ttf"),
+];
+
+/// Registers the bundled fonts; call once before the first window.
+pub fn load_fonts(cx: &App) {
+    let fonts = FONTS.iter().map(|f| Cow::Borrowed(*f)).collect();
+    if let Err(e) = cx.text_system().add_fonts(fonts) {
+        eprintln!("Could not load the bundled fonts: {e:#}");
+    }
 }
 
-/// `--font-d`: big numbers and headings.
+/// `--font`: Inter, the text cut.
+pub fn font_text() -> &'static str {
+    "Inter"
+}
+
+/// `--font-d`: big numbers and headings, Inter's display cut (Medium, SemiBold, Bold).
 pub fn font_display() -> &'static str {
-    static F: OnceLock<&str> = OnceLock::new();
-    F.get_or_init(|| {
-        first_installed(&[
-            ("Segoe UI Variable Display", "SegUIVar.ttf"),
-            ("Segoe UI", "segoeui.ttf"),
-        ])
-    })
+    "Inter Display"
+}
+
+/// Tabular figures: live numbers keep their width while they change.
+pub fn tnum() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }
 
 /// `--mono`: hashes, addresses, the log.
@@ -524,8 +608,8 @@ pub fn caption_icon(g: char, size: f32) -> gpui_kit::Div {
 
 /// Puts the tokens of `dark`/`kind` into gpui-component's theme and the `Palette` global, and
 /// refreshes the windows. Called at start, when the tab changes and when light/dark changes.
-pub fn apply(cx: &mut App, dark: bool, kind: Kind, mica: bool) {
-    let p = Palette::new(dark, kind, mica);
+pub fn apply(cx: &mut App, dark: bool, kind: Kind, mica: bool, look: Look) {
+    let p = Palette::new(dark, kind, mica, look);
     cx.set_global(p);
     Theme::change(
         if dark {
@@ -715,15 +799,36 @@ mod tests {
 
     #[test]
     fn the_tab_colour_follows_the_tab() {
-        let air = Palette::new(true, Kind::Air, false);
-        let intake = Palette::new(true, Kind::Intake, false);
+        let air = Palette::new(true, Kind::Air, false, Look::Tablo);
+        let intake = Palette::new(true, Kind::Intake, false, Look::Tablo);
         assert_eq!(air.k, air.green);
         assert_eq!(intake.k, air.k, "Tablo: one lime for both tabs");
         assert_eq!(air.accent(Kind::Intake), (intake.green, intake.green_ink));
-        let light = Palette::new(false, Kind::Air, false);
+        let light = Palette::new(false, Kind::Air, false, Look::Tablo);
         assert_ne!(light.bg, air.bg);
         assert_eq!(air.window_bg(), air.bg);
-        assert!(Palette::new(true, Kind::Air, true).window_bg().a < 1.0);
+        assert!(
+            Palette::new(true, Kind::Air, true, Look::Tablo)
+                .window_bg()
+                .a
+                < 1.0
+        );
+    }
+
+    #[test]
+    fn classic_paints_each_tab_like_its_torrents() {
+        let air = Palette::new(true, Kind::Air, false, Look::Classic);
+        let intake = Palette::new(true, Kind::Intake, false, Look::Classic);
+        assert_eq!(air.k, air.green);
+        assert_eq!(intake.k, intake.blue);
+        assert_ne!(air.bg, Palette::new(true, Kind::Air, false, Look::Tablo).bg);
+    }
+
+    #[test]
+    fn the_bundled_fonts_are_whole() {
+        for f in FONTS {
+            assert!(f.len() > 100_000 && f[..4] == [0, 1, 0, 0]);
+        }
     }
 
     #[test]

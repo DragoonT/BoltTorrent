@@ -8,6 +8,7 @@ use crate::{
     api::{Kind, ThemePref, demo::Scenario},
     i18n::Lang,
     model::{SettingsSection, StartOptions, ViewMode},
+    prefs::Look,
     shell::Task,
 };
 
@@ -26,6 +27,8 @@ pub struct Args {
     /// This run only; Settings saves the choice.
     pub theme: Option<ThemePref>,
     pub lang: Option<Lang>,
+    /// This run only; the first-start picker and Settings save the choice.
+    pub look: Option<Look>,
     pub scenario: Scenario,
     /// `--reach none`: nobody has reached Air.
     pub reach_none: bool,
@@ -50,6 +53,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --size <W>x<H>             window size in logical pixels (default 1200x820)
   --theme system|dark|light  the theme for this run
   --lang en|ru               the language for this run
+  --look tablo|classic       the window's look for this run
 
   What to show at start (the demo address options of the React window):
   --mode air|intake          the tab
@@ -119,6 +123,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             "--lang" => {
                 out.lang =
                     Some(Lang::parse(&value("en or ru")?).ok_or_else(|| bad(&key, "en or ru"))?)
+            }
+            "--look" => {
+                out.look = Some(
+                    Look::parse(&value("tablo or classic")?)
+                        .ok_or_else(|| bad(&key, "tablo or classic"))?,
+                )
             }
             "--scenario" => {
                 out.scenario = Scenario::parse(&value("a scenario")?)
@@ -312,6 +322,8 @@ mod tests {
         );
         assert!(p(&["--rss", "feeds"]).is_err());
         assert!(p(&["--indexers", "none"]).unwrap().start.indexers_none);
+        assert_eq!(p(&["--look", "classic"]).unwrap().look, Some(Look::Classic));
+        assert!(p(&["--look", "grid"]).is_err());
         assert!(p(&["--indexers", "all"]).is_err());
     }
 }

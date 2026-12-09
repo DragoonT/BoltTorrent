@@ -15,7 +15,7 @@ use crate::{
     },
     format::{duration, speed},
     i18n::{L, Lang, lang},
-    prefs::Prefs,
+    prefs::{Look, Prefs},
 };
 
 /// Seconds of history the hero shows: half an hour.
@@ -946,6 +946,20 @@ impl AppModel {
     /// The theme choice; the root view applies it. Saved unless this is the demo.
     pub fn set_theme(&mut self, t: ThemePref, cx: &mut Context<Self>) {
         self.prefs.theme = t;
+        self.save_prefs();
+        cx.notify();
+    }
+
+    /// The window's look; Tablo until one is picked.
+    pub fn look(&self) -> Look {
+        self.prefs.look.unwrap_or_default()
+    }
+
+    /// The look picked on the first start or in Settings; the root view applies it. Saved
+    /// unless this is the demo.
+    #[allow(dead_code)] // until the look picker and Settings call it
+    pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
+        self.prefs.look = Some(look);
         self.save_prefs();
         cx.notify();
     }

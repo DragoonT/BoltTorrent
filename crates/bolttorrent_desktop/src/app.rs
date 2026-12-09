@@ -27,7 +27,7 @@ use crate::{
     i18n::L,
     model::{AppModel, Gate, StartOptions, ViewMode, source_of},
     motion,
-    prefs::Prefs,
+    prefs::{Look, Prefs},
     shell::{self, Task},
     sys,
     theme::{self, size as sz},
@@ -129,8 +129,8 @@ pub struct AppView {
     focus: FocusHandle,
     /// The window is on the Mica backdrop.
     mica: bool,
-    /// The (dark, tab) the theme was last built for.
-    applied: Option<(bool, Kind)>,
+    /// The (dark, tab, look) the theme was last built for.
+    applied: Option<(bool, Kind, Look)>,
     title_bar: Entity<TitleBarView>,
     hero: Entity<HeroView>,
     list: Entity<ListView>,
@@ -207,10 +207,10 @@ impl AppView {
                 WindowAppearance::Dark | WindowAppearance::VibrantDark
             ),
         };
-        let want = (dark, m.mode);
+        let want = (dark, m.mode, m.look());
         if self.applied != Some(want) {
             self.applied = Some(want);
-            theme::apply(cx, dark, want.1, self.mica);
+            theme::apply(cx, dark, want.1, self.mica, want.2);
         }
     }
 
@@ -333,6 +333,7 @@ impl Render for AppView {
             .bg(p.window_bg())
             .text_color(p.text)
             .font_family(theme::font_text())
+            .font_features(theme::tnum())
             .text_size(px(14.))
             .drag_over::<ExternalPaths>(move |s, _, _, _| {
                 s.border_2().border_color(drop_border).bg(drop_bg)
@@ -482,6 +483,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
+            theme::load_fonts(cx);
             bind_keys(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
