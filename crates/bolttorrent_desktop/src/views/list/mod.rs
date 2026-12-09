@@ -165,7 +165,7 @@ pub struct ListView {
     kbd: bool,
     /// The selection the list last scrolled to.
     scrolled_to: Option<String>,
-    /// Piece maps of the rows still downloading, for their dot strips.
+    /// Piece maps of the rows still downloading, for their piece bars.
     haves: HashMap<String, Haves>,
     _haves_poll: Task<()>,
 }

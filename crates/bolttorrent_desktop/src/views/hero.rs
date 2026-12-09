@@ -1169,10 +1169,13 @@ impl Render for HeroView {
                     None => p.text_3,
                 };
                 let warn = adapter.warn;
+                // Tighter than the other tiles: a lost adapter needs two lines of status and three
+                // of note.
                 let adapter_tile =
                     tile(&p)
                         .w(px(TILE_W))
                         .flex_shrink_0()
+                        .gap(px(4.))
                         .child(tile_head(
                             L("Adapter", "Адаптер"),
                             Some((adapter.sub, true)),
@@ -1212,7 +1215,7 @@ impl Render for HeroView {
                             div()
                                 .id("hero-adapter-note")
                                 .text_size(px(11.))
-                                .line_height(px(14.))
+                                .line_height(px(13.5))
                                 .text_color(if warn { p.amber } else { p.text_2 })
                                 .when(warn, |d| {
                                     d.underline().cursor_pointer().on_click(cx.listener(
