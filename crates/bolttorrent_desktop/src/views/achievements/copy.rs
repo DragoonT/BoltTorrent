@@ -325,8 +325,8 @@ pub fn progress(s: &AwardState) -> Option<String> {
     let of = L("of", "из");
     // Round targets read without a decimal: "1 TB", "2×".
     let t = amount(s.unit, s.target)
-        .replacen(".0 ", " ", 1)
-        .replacen(",0 ", " ", 1)
+        .replacen(".0\u{a0}", "\u{a0}", 1)
+        .replacen(",0\u{a0}", "\u{a0}", 1)
         .replacen(".0×", "×", 1)
         .replacen(",0×", "×", 1);
     let v = amount(s.unit, value);
@@ -409,7 +409,7 @@ mod tests {
         );
         assert_eq!(
             progress(&state(Award::Up1T, 412 << 30)).as_deref(),
-            Some("412 ГБ из 1 ТБ")
+            Some("412\u{a0}ГБ из 1\u{a0}ТБ")
         );
         assert_eq!(
             progress(&state(Award::Copies10, 420)).as_deref(),

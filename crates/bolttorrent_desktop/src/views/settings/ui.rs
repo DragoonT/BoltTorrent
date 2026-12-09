@@ -87,19 +87,7 @@ pub fn label(
 
 /// `.chk-box`: the 18 px tick box.
 pub fn check_box(on: bool, p: &Palette) -> Div {
-    // Tablo's round box: a ring, lime when on, with a lime dot.
-    div()
-        .flex_shrink_0()
-        .size(px(16.))
-        .rounded_full()
-        .border(px(1.5))
-        .border_color(if on { p.k } else { p.text_3 })
-        .flex()
-        .items_center()
-        .justify_center()
-        .when(on, |this| {
-            this.child(div().size(px(7.)).rounded_full().bg(p.k))
-        })
+    theme::check_box(on, false, p)
 }
 
 /// Modern 38×22 pill toggle switch (`Fluent 2` / `Linear` style).

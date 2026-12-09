@@ -323,7 +323,7 @@ mod tests {
         x.last_ok_secs = Some(30);
         assert_eq!(tracker_sub(&x), "replied just now");
         x.last_ok_secs = Some(600);
-        assert_eq!(tracker_sub(&x), "replied 10 min ago");
+        assert_eq!(tracker_sub(&x), "replied 10\u{a0}min ago");
         x.error = Some("retracker.local · failed to lookup address".into());
         assert_eq!(
             tracker_sub(&x),

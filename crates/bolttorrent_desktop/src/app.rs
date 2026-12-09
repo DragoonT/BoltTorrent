@@ -492,7 +492,8 @@ impl Render for AppView {
             .bg(p.window_bg())
             .text_color(p.text)
             .font_family(theme::font_text())
-            .font_features(theme::tnum())
+            // No tabular figures here: they widen Inter's hyphen. Elements that show live numbers
+            // set `theme::tnum()` themselves.
             .text_size(theme::fs(14.))
             .drag_over::<ExternalPaths>(move |s, _, _, _| {
                 s.border_2().border_color(drop_border).bg(drop_bg)

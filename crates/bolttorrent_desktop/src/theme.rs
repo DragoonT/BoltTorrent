@@ -1069,9 +1069,57 @@ pub fn font_display() -> &'static str {
     live().display.unwrap_or(INTER_DISPLAY)
 }
 
-/// Tabular figures: live numbers keep their width while they change.
+/// Tabular figures: live numbers keep their width while they change. Set it on the element that
+/// holds numbers (a figure, a table, a status bar), never on the whole window: Inter's tabular set
+/// also widens the hyphen, so "Moby-Dick" and "bt.t-example.org" would read "Moby - Dick".
 pub fn tnum() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
+}
+
+/// Proportional figures again: a name, a host or a sentence inside an element set to `tnum()`.
+#[allow(dead_code)] // FIXME(round 7): the area branches use it; drop the allow after they merge.
+pub fn plain() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".into(), 0)]))
+}
+
+/// A small heading in capitals (a settings group, a dialog step, a palette section): the text
+/// font in SemiBold. Never mono: mono is for hashes, addresses, paths and the log.
+pub fn caps(text: &str, p: &Palette) -> gpui_kit::Div {
+    use gpui_kit::{ParentElement as _, Styled as _};
+    gpui_kit::div()
+        .text_size(fs(10.5))
+        .line_height(fs(14.))
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .text_color(p.text_3)
+        .child(text.to_uppercase())
+}
+
+/// The tick box of every list, form and dialog. Tablo's is round and Classic's square, as the
+/// rest of each look; ticked, it fills with the accent and shows a check, or a dash when only
+/// some of what it stands for is ticked. A ring with a dot read as a radio button.
+pub fn check_box(on: bool, mixed: bool, p: &Palette) -> gpui_kit::Div {
+    use gpui_kit::{ParentElement as _, Styled as _, prelude::FluentBuilder as _};
+    let filled = on || mixed;
+    let round = p.look != Look::Classic;
+    gpui_kit::div()
+        .flex_shrink_0()
+        .size(px(16.))
+        .map(|d| {
+            if round {
+                d.rounded_full()
+            } else {
+                d.rounded(px(4.))
+            }
+        })
+        .border(px(1.5))
+        .border_color(if filled { p.k } else { p.text_3 })
+        .when(filled, |d| d.bg(p.k))
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(filled, |d| {
+            d.child(svg_icon(if on { "check" } else { "minus" }, 12., p.k_ink))
+        })
 }
 
 /// `--mono`: hashes, addresses, the log; or the user's mono font.

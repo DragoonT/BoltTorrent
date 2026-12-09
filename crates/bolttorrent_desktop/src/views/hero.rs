@@ -186,7 +186,7 @@ fn weekday() -> &'static str {
 
 /// "18.7 GB" as ("18.7", "GB").
 pub(super) fn split_unit(s: String) -> (String, String) {
-    match s.rsplit_once(' ') {
+    match s.rsplit_once([' ', crate::format::NB]) {
         Some((n, u)) => (n.to_owned(), u.to_owned()),
         None => (s, String::new()),
     }

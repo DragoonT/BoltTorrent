@@ -601,7 +601,10 @@ mod tests {
         finished.finished = true;
         let torrents = [downloading, queued, paused, finished];
         assert_eq!(queue_eta(&torrents), Some(18));
-        assert_eq!(eta_line(&torrents, Kind::Intake), L("≈ 18 s", "≈ 18 с"));
+        assert_eq!(
+            eta_line(&torrents, Kind::Intake),
+            L("≈ 18\u{a0}s", "≈ 18\u{a0}с")
+        );
         assert_eq!(eta_line(&torrents, Kind::Air), "—");
         assert_eq!(eta_line(&torrents[1..], Kind::Intake), "—");
         assert_eq!(eta_line(&[], Kind::Intake), "—");

@@ -6,6 +6,9 @@ use chrono::{DateTime, Datelike as _, Local, NaiveDate, TimeZone as _, Timelike 
 pub use crate::i18n::count;
 use crate::i18n::{L, Lang, lang};
 
+/// A no-break space: a number keeps its unit on its line ("4,4 ГБ" never splits in two).
+pub const NB: char = '\u{a0}';
+
 const UNITS_EN: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
 const UNITS_RU: [&str; 6] = ["Б", "КБ", "МБ", "ГБ", "ТБ", "ПБ"];
 
@@ -60,7 +63,7 @@ pub fn bytes(n: u64) -> String {
         Lang::Ru => &UNITS_RU,
     };
     if n == 0 {
-        return format!("0 {}", units[0]);
+        return format!("0{NB}{}", units[0]);
     }
     let mut i = 0;
     let mut v = n as f64;
@@ -69,14 +72,14 @@ pub fn bytes(n: u64) -> String {
         i += 1;
     }
     if i == 0 {
-        return format!("{} {}", v.round(), units[0]);
+        return format!("{}{NB}{}", v.round(), units[0]);
     }
     // 999.6 MB would print as "1000 MB": move up a unit instead.
     if v >= 999.5 && i < units.len() - 1 {
         v /= 1024.0;
         i += 1;
     }
-    format!("{} {}", num(v, if v < 100.0 { 1 } else { 0 }), units[i])
+    format!("{}{NB}{}", num(v, if v < 100.0 { 1 } else { 0 }), units[i])
 }
 
 fn per_second() -> &'static str {
@@ -86,7 +89,7 @@ fn per_second() -> &'static str {
 /// Splits "4.2 MB/s" into the number and the unit, for big displays.
 pub fn speed_parts(bps: u64) -> (String, String) {
     let s = bytes(bps);
-    match s.rsplit_once(' ') {
+    match s.rsplit_once(NB) {
         Some((n, unit)) => (n.to_owned(), format!("{unit}{}", per_second())),
         None => (s, per_second().to_owned()),
     }
@@ -112,12 +115,12 @@ pub fn ratio(r: f64) -> String {
     format!("{}×", num(r, if r < 10.0 { 1 } else { 0 }))
 }
 
-/// "65%" / "65 %": English writes the sign close, Russian puts a space before it.
+/// "65%" / "65 %": English writes the sign close, Russian puts a no-break space before it.
 pub fn percent(f: f64) -> String {
     let p = f.clamp(0.0, 1.0) * 100.0;
     let sign = match lang() {
         Lang::En => "%",
-        Lang::Ru => " %",
+        Lang::Ru => "\u{a0}%",
     };
     if p > 0.0 && p < 1.0 {
         return format!("<1{sign}");
@@ -137,23 +140,23 @@ pub fn duration(secs: u64) -> String {
     };
     let s = secs;
     if s < 60 {
-        return format!("{s} {s_}");
+        return format!("{s}{NB}{s_}");
     }
     let m = s / 60;
     if m < 60 {
-        return format!("{m} {m_}");
+        return format!("{m}{NB}{m_}");
     }
     let h = m / 60;
     if h < 24 {
         return match m % 60 {
-            0 => format!("{h} {h_}"),
-            rest => format!("{h} {h_} {rest} {m_}"),
+            0 => format!("{h}{NB}{h_}"),
+            rest => format!("{h}{NB}{h_} {rest}{NB}{m_}"),
         };
     }
     let d = h / 24;
     match h % 24 {
-        0 => format!("{d} {d_}"),
-        rest => format!("{d} {d_} {rest} {h_}"),
+        0 => format!("{d}{NB}{d_}"),
+        rest => format!("{d}{NB}{d_} {rest}{NB}{h_}"),
     }
 }
 
@@ -269,16 +272,16 @@ mod tests {
     fn sizes_use_binary_units() {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::En);
-        assert_eq!(bytes(0), "0 B");
-        assert_eq!(bytes(512), "512 B");
-        assert_eq!(bytes(1536), "1.5 KB");
-        assert_eq!(bytes(64 * GB), "64.0 GB");
-        assert_eq!(bytes(182 * GB), "182 GB");
+        assert_eq!(bytes(0), "0\u{a0}B");
+        assert_eq!(bytes(512), "512\u{a0}B");
+        assert_eq!(bytes(1536), "1.5\u{a0}KB");
+        assert_eq!(bytes(64 * GB), "64.0\u{a0}GB");
+        assert_eq!(bytes(182 * GB), "182\u{a0}GB");
         // 1023.5 KB would read "1024 KB": it moves up a unit.
-        assert_eq!(bytes(1023 * KB + 512), "1.0 MB");
+        assert_eq!(bytes(1023 * KB + 512), "1.0\u{a0}MB");
         set_lang(Lang::Ru);
-        assert_eq!(bytes(1536), "1,5 КБ");
-        assert_eq!(speed(1536), "1,5 КБ/с");
+        assert_eq!(bytes(1536), "1,5\u{a0}КБ");
+        assert_eq!(speed(1536), "1,5\u{a0}КБ/с");
         set_lang(Lang::En);
     }
 
@@ -287,7 +290,7 @@ mod tests {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::En);
         assert_eq!(speed(0), "—");
-        assert_eq!(speed(2 * MB), "2.0 MB/s");
+        assert_eq!(speed(2 * MB), "2.0\u{a0}MB/s");
         assert_eq!(speed_parts(2 * MB), ("2.0".to_owned(), "MB/s".to_owned()));
         assert_eq!(ratio(0.05), "0.05×");
         assert_eq!(ratio(1.4), "1.4×");
@@ -308,7 +311,7 @@ mod tests {
         assert_eq!(percent(1.0), "100%");
         assert_eq!(percent(1.7), "100%");
         set_lang(Lang::Ru);
-        assert_eq!(percent(0.42), "42 %");
+        assert_eq!(percent(0.42), "42\u{a0}%");
         set_lang(Lang::En);
     }
 
@@ -316,14 +319,14 @@ mod tests {
     fn durations_take_two_units_at_most() {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::En);
-        assert_eq!(duration(59), "59 s");
-        assert_eq!(duration(360), "6 min");
-        assert_eq!(duration(4800), "1 h 20 min");
-        assert_eq!(duration(7200), "2 h");
-        assert_eq!(duration(2 * 86400 + 3 * 3600 + 59), "2 d 3 h");
-        assert_eq!(duration(86400), "1 d");
+        assert_eq!(duration(59), "59\u{a0}s");
+        assert_eq!(duration(360), "6\u{a0}min");
+        assert_eq!(duration(4800), "1\u{a0}h 20\u{a0}min");
+        assert_eq!(duration(7200), "2\u{a0}h");
+        assert_eq!(duration(2 * 86400 + 3 * 3600 + 59), "2\u{a0}d 3\u{a0}h");
+        assert_eq!(duration(86400), "1\u{a0}d");
         set_lang(Lang::Ru);
-        assert_eq!(duration(4800), "1 ч 20 мин");
+        assert_eq!(duration(4800), "1\u{a0}ч 20\u{a0}мин");
         set_lang(Lang::En);
     }
 

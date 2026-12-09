@@ -551,7 +551,6 @@ pub fn check(
     label: impl IntoElement,
     p: &Palette,
 ) -> Stateful<Div> {
-    let on = checked || mixed;
     div()
         .id(id.into())
         .min_w_0()
@@ -559,24 +558,7 @@ pub fn check(
         .items_center()
         .gap(px(10.))
         .cursor_pointer()
-        .child(
-            div()
-                .flex_shrink_0()
-                .size(px(16.))
-                .rounded_full()
-                .border(px(1.5))
-                .border_color(if on { p.k } else { p.text_3 })
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(on, |this| {
-                    this.child(if mixed && !checked {
-                        div().w(px(7.)).h(px(2.)).rounded_full().bg(p.k)
-                    } else {
-                        div().size(px(7.)).rounded_full().bg(p.k)
-                    })
-                }),
-        )
+        .child(theme::check_box(checked, mixed, p))
         .child(div().min_w_0().child(label))
 }
 

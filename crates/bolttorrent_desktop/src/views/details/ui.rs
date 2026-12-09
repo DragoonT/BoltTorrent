@@ -128,24 +128,7 @@ pub fn icon_button_roomy(
 
 /// `.chk-box`: 18 px, the tab colour with a tick when on, a dash when partly on.
 pub fn check_box(on: bool, mixed: bool, p: &Palette) -> Div {
-    let filled = on || mixed;
-    // Tablo's round box: a ring, lime when on, with a lime dot (a dash when mixed).
-    div()
-        .flex_shrink_0()
-        .size(px(16.))
-        .rounded_full()
-        .border(px(1.5))
-        .border_color(if filled { p.k } else { p.text_3 })
-        .flex()
-        .items_center()
-        .justify_center()
-        .when(filled, |this| {
-            this.child(if mixed && !on {
-                div().w(px(7.)).h(px(2.)).rounded_full().bg(p.k)
-            } else {
-                div().size(px(7.)).rounded_full().bg(p.k)
-            })
-        })
+    theme::check_box(on, mixed, p)
 }
 
 /// `.dt-body h4` (and `.to h4`): a small heading.

@@ -807,15 +807,10 @@ impl SettingsView {
             }
             any = true;
             list = list.child(
-                div()
+                theme::caps(g_title, p)
                     .mt(px(if gi == 0 { 2. } else { 8. }))
                     .mb(px(2.))
-                    .px(px(10.))
-                    .font_family(theme::font_mono())
-                    .text_size(theme::fs(10.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(p.text_3)
-                    .child(g_title.to_uppercase()),
+                    .px(px(10.)),
             );
             for s in matching {
                 let on = s == section;
