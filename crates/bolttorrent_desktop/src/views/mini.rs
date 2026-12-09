@@ -3,11 +3,11 @@
 use std::{cmp::Reverse, time::Duration};
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Context, Div, Entity, FontWeight, Global,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, px,
-    size,
+    Animation, AnimationExt as _, AnyWindowHandle, App, AppContext as _, Bounds, Context, Div,
+    Entity, FontWeight, Global, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Pixels, Point, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
+    WindowOptions, div, px, size,
 };
 
 use crate::{
@@ -15,7 +15,7 @@ use crate::{
     format::{duration, percent, ratio, speed_parts},
     i18n::L,
     model::AppModel,
-    present, sys,
+    motion, present, sys,
     theme::{self, Palette},
     tray,
     views::{
@@ -198,7 +198,7 @@ fn queue_eta(torrents: &[Torrent]) -> Option<u64> {
 
 fn eta_line(torrents: &[Torrent], mode: Kind) -> String {
     match (mode, queue_eta(torrents)) {
-        (Kind::Intake, Some(secs)) => format!("~{}", duration(secs)),
+        (Kind::Intake, Some(secs)) => format!("≈ {}", duration(secs)),
         _ => "—".into(),
     }
 }
@@ -290,6 +290,9 @@ impl Render for MiniView {
             Kind::Air => L("Nothing is seeding", "Ничего не раздаётся"),
         };
         let active = format!("{active} {}", L("active", "активно"));
+        // The two controls of the header answer the pointer with a shade over a box bigger than
+        // their glyphs; the box's margins give its padding back, so nothing moves.
+        let (hover, press, lit) = (p.raise_2, p.raise_3, p.text);
         let header = div()
             .flex()
             .items_center()
@@ -301,10 +304,16 @@ impl Render for MiniView {
             .child(
                 div()
                     .id("mini-tab")
+                    .px(px(6.))
+                    .py(px(3.))
+                    .mx(px(-6.))
+                    .my(px(-3.))
+                    .rounded(theme::r(6.))
                     .cursor_pointer()
                     .text_size(theme::fs(10.5))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .hover(|s| s.text_color(p.text))
+                    .hover(move |s| s.bg(hover).text_color(lit))
+                    .active(move |s| s.bg(press))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.mode = this.mode.other();
@@ -316,8 +325,12 @@ impl Render for MiniView {
             .child(
                 div()
                     .id("mini-close")
+                    .p(px(4.))
+                    .m(px(-4.))
+                    .rounded(theme::r(6.))
                     .cursor_pointer()
-                    .hover(|s| s.text_color(p.text))
+                    .hover(move |s| s.bg(hover).text_color(lit))
+                    .active(move |s| s.bg(press))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.defer(close))
                     .child(theme::svg_icon_inherit("x", 14.)),
@@ -397,6 +410,13 @@ impl Render for MiniView {
             .child(header)
             .child(speeds)
             .child(list)
+            // The window comes in with a quick fade of what it shows (its background is
+            // transparent, so the whole card fades); it is opened now and then, not all day.
+            .with_animation(
+                "mini-enter",
+                Animation::new(motion::d(motion::POP_IN)).with_easing(motion::ease_out),
+                |this, v| this.opacity(v),
+            )
     }
 }
 
@@ -581,7 +601,7 @@ mod tests {
         finished.finished = true;
         let torrents = [downloading, queued, paused, finished];
         assert_eq!(queue_eta(&torrents), Some(18));
-        assert_eq!(eta_line(&torrents, Kind::Intake), L("~18 s", "~18 с"));
+        assert_eq!(eta_line(&torrents, Kind::Intake), L("≈ 18 s", "≈ 18 с"));
         assert_eq!(eta_line(&torrents, Kind::Air), "—");
         assert_eq!(eta_line(&torrents[1..], Kind::Intake), "—");
         assert_eq!(eta_line(&[], Kind::Intake), "—");
