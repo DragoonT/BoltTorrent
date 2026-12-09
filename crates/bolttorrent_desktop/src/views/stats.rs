@@ -1,35 +1,53 @@
-//! The Statistics screen in Tablo.
+//! The Statistics screen (Ctrl+3), in Tablo and in Classic: a period switch, four figures with
+//! their change against the period before, the chart of every day (or month) split into Air
+//! and Intake, the records, the ratio over time, the hours of the week, Air's and Intake's
+//! parts, the top torrents, the categories and trackers, the year grid and the badges. The
+//! daily history exports as CSV.
+//!
+//! The numbers come from `stats/data.rs`; the chart from `stats/chart.rs`; the panels under it
+//! from `stats/tiles.rs`.
 
 mod badge;
+mod chart;
+mod data;
+mod tiles;
+mod ui;
+
+use std::{cell::Cell, rc::Rc, time::Instant};
 
 use chrono::{Datelike as _, Days, Local, Months, NaiveDate};
 use gpui_kit::{
-    Bounds, Context, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    Render, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
-    prelude::FluentBuilder as _, px,
+    AsyncApp, Bounds, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, div, prelude::FluentBuilder as _, px,
 };
 use bolttorrent_core::DailyArchive;
 
 use crate::{
-    api::{DayPeak, DayTotal, Kind, Torrent},
+    api::{DayPeak, DayTotal, Kind},
     format::{self, parse_ymd},
-    i18n::L,
-    model::AppModel,
-    theme::{self, Palette},
+    i18n::{L, Lang, lang},
+    model::{AppModel, ToastTone},
+    theme,
+    views::dialogs::downloads_dir,
 };
 
+use self::{
+    data::{Group, History, Period, Rank},
+    ui::{Skin, segmented},
+};
 use super::{
-    hero::{readout, split_unit, tile, tile_foot, tile_head},
+    hero::{readout, split_unit},
     tablo::{
-        figure::figure,
+        figure::{figure, split_sign},
         meters::{self, Snap},
     },
 };
 
 const WEEKS: usize = 53;
 const WEEK: usize = 7;
-/// The size of the tiles' figures.
-const FIG: f32 = 38.;
+/// How long a new period's columns take to grow in.
+const GROW_MS: f32 = 560.;
 
 struct Year {
     today: NaiveDate,
@@ -97,34 +115,100 @@ fn short_date(date: NaiveDate) -> String {
     format!("{} {}", date.day(), format::month_short(date))
 }
 
-fn readout_tile(
+/// "10 Nov – 9 Dec 2026": the days a period covers.
+fn span_text(span: data::Span) -> String {
+    let start = if span.start.year() == span.end.year() {
+        short_date(span.start)
+    } else {
+        format!("{} {}", short_date(span.start), span.start.year())
+    };
+    if span.start == span.end {
+        return format!("{} {}", short_date(span.end), span.end.year());
+    }
+    format!("{start} – {} {}", short_date(span.end), span.end.year())
+}
+
+/// What a figure tile says under its number.
+enum Foot {
+    /// A change against the period before: the share, whether growth is good news (None:
+    /// neither) and what it is measured against.
+    Change(f64, Option<bool>, &'static str),
+    Text(String),
+}
+
+struct Figure {
     id: &'static str,
-    title: &str,
-    (number, unit): (String, String),
-    foot: &str,
-    p: &Palette,
-    window: &mut Window,
-    cx: &mut Context<StatsView>,
-) -> Div {
-    let blank = number == "—";
+    title: &'static str,
+    value: (String, String),
+    foot: Foot,
+}
+
+fn figure_tile(f: Figure, skin: &Skin, window: &mut Window, cx: &mut Context<StatsView>) -> Div {
+    let p = &skin.p;
+    let blank = f.value.0 == "—";
     let digits = figure(
-        id,
-        &number,
-        FIG,
+        f.id,
+        &f.value.0,
+        skin.fig,
         if blank { p.text_3 } else { p.text },
         window,
         cx,
     );
-    tile(p)
+    let foot = match f.foot {
+        Foot::Change(share, good, versus) => {
+            let color = match good {
+                Some(up_is_good) if share.abs() >= 0.005 && (share > 0.) == up_is_good => {
+                    skin.accent
+                }
+                _ => p.text_2,
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .min_w_0()
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color)
+                        .child(data::signed_percent(share)),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(versus),
+                )
+        }
+        Foot::Text(text) => div()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .child(text),
+    };
+    skin.panel()
         .flex_1()
-        .min_w_0()
-        .h(px(132.))
-        .child(tile_head(title, None, false, p))
-        .child(readout(digits, unit, FIG, p).mt(px(8.)))
-        .child(tile_foot(foot, String::new(), false, p))
+        .flex_basis(px(150.))
+        .min_w(px(150.))
+        .h(px(if skin.classic { 108. } else { 132. }))
+        .child(skin.head(f.title, None, None))
+        .child(readout(digits, f.value.1, skin.fig, p).mt(px(if skin.classic { 4. } else { 8. })))
+        .child(
+            div()
+                .mt_auto()
+                .text_size(px(11.))
+                .text_color(p.text_2)
+                .child(foot),
+        )
 }
 
-fn year_tile(year: Year, streak: u32, p: &Palette) -> Div {
+/// The year grid: a square a day, a week a column, the darker the busier.
+fn year_tile(year: Year, streak: u32, skin: &Skin) -> Div {
+    let p = &skin.p;
     let days = format::count(streak.into(), ["day", "days"], ["день", "дня", "дней"]);
     let caption = format!(
         "{} · {} {}",
@@ -143,21 +227,31 @@ fn year_tile(year: Year, streak: u32, p: &Palette) -> Div {
         month_with_year(end),
     ];
     let max = year.traffic.iter().copied().max().unwrap_or(0);
-    let accent = if p.dark {
-        p.k
+    let accent = skin.accent;
+    let (ink, off) = if skin.classic {
+        (skin.air, p.piece_miss)
     } else {
-        theme::mix(gpui_kit::rgba(theme::DARK.green).into(), p.k, 0.52)
+        (p.text, p.piece_miss)
     };
-    let (text, off) = (p.text, p.piece_miss);
-    tile(p)
+    skin.panel()
+        .flex_grow(1.6)
+        .flex_shrink(1.)
+        .flex_basis(px(560.))
+        .min_w(px(440.))
         .h(px(210.))
-        .flex_shrink_0()
-        .child(tile_head(
-            L("Every day of the year", "Каждый день за год"),
-            Some((caption, false)),
-            true,
-            p,
-        ))
+        .child(
+            skin.head(
+                L("Every day of the year", "Каждый день за год"),
+                None,
+                Some(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(p.text_3)
+                        .whitespace_nowrap()
+                        .child(caption),
+                ),
+            ),
+        )
         .child(
             canvas(
                 |_, _, _| {},
@@ -186,7 +280,7 @@ fn year_tile(year: Year, streak: u32, p: &Palette) -> Div {
                             } else {
                                 0.82
                             };
-                            let ink = if col == WEEKS - 1 { accent } else { text };
+                            let ink = if col == WEEKS - 1 { accent } else { ink };
                             ink.opacity(ink.a * opacity)
                         };
                         let gap = 4.;
@@ -209,121 +303,340 @@ fn year_tile(year: Year, streak: u32, p: &Palette) -> Div {
         )
 }
 
-fn most_shared(torrents: &[Torrent], p: &Palette) -> Div {
-    let mut ranked: Vec<_> = torrents
-        .iter()
-        .filter(|t| t.total_bytes > 0 && t.uploaded_bytes > 0)
-        .map(|t| (&t.name, t.uploaded_bytes as f64 / t.total_bytes as f64))
-        .collect();
-    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    let max = ranked.first().map_or(1., |(_, copies)| *copies);
-    tile(p)
-        .flex_1()
-        .min_w_0()
-        .child(tile_head(
-            L("Most shared", "Больше всего роздано"),
-            None,
-            false,
-            p,
-        ))
-        .when(ranked.is_empty(), |d| {
-            d.child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(p.text_2)
-                    .child(L("No uploads yet", "Пока ничего не отдано")),
-            )
-        })
-        .children(ranked.into_iter().take(4).map(|(name, copies)| {
-            div()
-                .mt(px(6.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .text_size(px(12.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(name.clone()),
-                )
-                .child(meters::meter((copies / max) as f32, 5., p.text, p.piece_miss).w(px(134.)))
-                .child(
-                    div()
-                        .min_w(px(40.))
-                        .text_right()
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .child(format::ratio(copies)),
-                )
-        }))
-}
-
 pub struct StatsView {
     model: Entity<AppModel>,
+    /// The period picked here; until then the start option's, else 30 days.
+    period: Option<Period>,
+    /// When the period changed, for the columns' growth.
+    switched: Instant,
+    chart_bounds: Rc<Cell<Bounds<Pixels>>>,
+    hover: Option<usize>,
+    hours_bounds: Rc<Cell<Bounds<Pixels>>>,
+    hours_hover: Option<(usize, usize)>,
+    hours_up: bool,
+    rank: Rank,
+    group: Group,
+    /// `--stats-hover` was applied: the pointer owns the hovers from then on.
+    start_hover_taken: bool,
+}
+
+/// `--stats-hover <column>[,<weekday 1-7>,<hour>]`.
+fn start_hover(s: &str) -> (Option<usize>, Option<(usize, usize)>) {
+    let n: Vec<usize> = s.split(',').filter_map(|n| n.parse().ok()).collect();
+    match n[..] {
+        [col, wd, h] => (Some(col), Some((wd.saturating_sub(1).min(6), h.min(23)))),
+        [col] => (Some(col), None),
+        _ => (None, None),
+    }
 }
 
 impl StatsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
-        Self { model }
+        Self {
+            model,
+            period: None,
+            switched: Instant::now(),
+            chart_bounds: Rc::default(),
+            hover: None,
+            hours_bounds: Rc::default(),
+            hours_hover: None,
+            hours_up: true,
+            rank: Rank::default(),
+            group: Group::default(),
+            start_hover_taken: false,
+        }
     }
+
+    fn period(&self, cx: &Context<Self>) -> Period {
+        self.period.unwrap_or_else(|| {
+            self.model
+                .read(cx)
+                .stats_start
+                .as_deref()
+                .and_then(Period::parse)
+                .unwrap_or_default()
+        })
+    }
+
+    fn set_period(&mut self, period: Period, cx: &mut Context<Self>) {
+        if self.period(cx) != period {
+            self.period = Some(period);
+            self.switched = Instant::now();
+            self.hover = None;
+            self.hours_hover = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn set_hover(&mut self, hover: Option<usize>, cx: &mut Context<Self>) {
+        if self.hover != hover {
+            self.hover = hover;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn set_hours_hover(
+        &mut self,
+        hover: Option<(usize, usize)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hours_hover != hover {
+            self.hours_hover = hover;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn set_hours_up(&mut self, up: bool, cx: &mut Context<Self>) {
+        self.hours_up = up;
+        cx.notify();
+    }
+
+    pub(super) fn set_rank(&mut self, rank: Rank, cx: &mut Context<Self>) {
+        self.rank = rank;
+        cx.notify();
+    }
+
+    pub(super) fn set_group(&mut self, group: Group, cx: &mut Context<Self>) {
+        self.group = group;
+        cx.notify();
+    }
+
+    /// Asks where to save the daily history as CSV and writes it there.
+    fn export(&mut self, cx: &mut Context<Self>) {
+        let csv = data::csv(&self.model.read(cx).daily);
+        let name = format!("bolttorrent-daily-{}.csv", Local::now().format("%Y-%m-%d"));
+        let rx = cx.prompt_for_new_path(&downloads_dir(), Some(&name));
+        let model = self.model.clone();
+        cx.spawn(async move |_, cx: &mut AsyncApp| {
+            let what = L(
+                "Couldn't save the statistics",
+                "Не удалось сохранить статистику",
+            );
+            let path = match rx.await {
+                Ok(Ok(Some(path))) => path,
+                Ok(Err(e)) => {
+                    model.update(cx, |m, cx| m.failed(what, &e, cx));
+                    return;
+                }
+                _ => return,
+            };
+            let shown = path.to_string_lossy().into_owned();
+            let written = cx
+                .background_executor()
+                .spawn(async move { std::fs::write(&path, csv) })
+                .await;
+            model.update(cx, |m, cx| match written {
+                Ok(()) => {
+                    let text = match lang() {
+                        Lang::En => format!("Saved: {shown}"),
+                        Lang::Ru => format!("Сохранено: {shown}"),
+                    };
+                    m.toast(text, ToastTone::Ok, None, None, cx);
+                }
+                Err(e) => m.failed(what, &e.into(), cx),
+            });
+        })
+        .detach();
+    }
+
+    fn toolbar(
+        &self,
+        period: Period,
+        span: data::Span,
+        moved: bool,
+        skin: &Skin,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let p = &skin.p;
+        let on = Period::ALL.iter().position(|x| *x == period).unwrap_or(0);
+        let switch = segmented(
+            "stats-period",
+            Period::ALL.iter().map(|x| x.label()).collect(),
+            on,
+            false,
+            skin,
+            cx,
+            |this, i, cx| this.set_period(Period::ALL[i], cx),
+        );
+        let radius = if skin.classic { 6. } else { 9. };
+        let hover = p.raise_2;
+        let export = div()
+            .id("stats-export")
+            .flex_shrink_0()
+            .h(px(32.))
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .rounded(px(radius + 2.))
+            .border_1()
+            .border_color(p.line_2)
+            .text_size(px(12.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if moved { p.text } else { p.text_3 })
+            .whitespace_nowrap()
+            .child(theme::svg_icon_inherit("download", 14.))
+            .child(L("Export CSV", "Экспорт в CSV"))
+            .when(moved, |d| {
+                d.cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .active(|s| s.opacity(0.84))
+                    .on_click(cx.listener(|this, _, _, cx| this.export(cx)))
+            })
+            .tooltip(crate::views::dialogs::tip(L(
+                "Every day of the history: sent, received, Air's and Intake's parts, the peak and the peers",
+                "Каждый день истории: отдано, скачано, доли Эфира и Приёмной, пик и пиры",
+            )));
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(12.))
+            .flex_shrink_0()
+            .child(switch)
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(p.text_3)
+                    .whitespace_nowrap()
+                    .child(span_text(span)),
+            )
+            .child(div().flex_1())
+            .child(export)
+    }
+}
+
+/// A row of panels that wraps when the window is narrow.
+fn row() -> Div {
+    div().flex().flex_wrap().gap(px(10.)).flex_shrink_0()
+}
+
+/// A panel's share of a row: it grows from `basis` and wraps below it.
+fn cell(basis: f32, grow: f32, child: Div) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_grow(grow)
+        .flex_shrink(1.)
+        .flex_basis(px(basis))
+        .min_w(px(basis.min(320.)))
+        .child(child.flex_1())
 }
 
 impl Render for StatsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
-        let m = self.model.read(cx);
+        let skin = Skin::new(&p);
+        let period = self.period(cx);
         let today = Local::now().date_naive();
-        let (totals, year, streak) = summarize(&m.daily, &m.daily_archive, today);
-        let torrents = m
-            .snap
-            .as_deref()
-            .map_or(&[][..], |snap| snap.torrents.as_slice());
-        let lower_row = div()
-            .flex()
-            .flex_1()
-            .min_h(px(180.))
-            .gap(px(10.))
-            .child(badge::tile(&totals, streak, torrents, &m.events, &p))
-            .child(most_shared(torrents, &p));
 
-        let since =
-            totals
-                .first_day
-                .as_deref()
-                .and_then(parse_ymd)
-                .map_or_else(String::new, |date| {
-                    let year = if date.year() == today.year() {
-                        String::new()
-                    } else {
-                        format!(" {}", date.year())
-                    };
-                    format!("{} {}{year}", L("since", "с"), short_date(date))
-                });
-        let ratio = if totals.down == 0 {
-            if totals.up > 0 {
-                "∞".into()
-            } else {
-                "—".into()
-            }
-        } else {
-            format::ratio(totals.up as f64 / totals.down as f64)
+        if !self.start_hover_taken
+            && let Some(hover) = self.model.read(cx).stats_hover.as_deref()
+        {
+            (self.hover, self.hours_hover) = start_hover(hover);
+            self.start_hover_taken = true;
+        }
+
+        // Everything is read out of the model first: the panels need `cx` for their listeners.
+        let (daily, archive, snap, events, modal) = {
+            let m = self.model.read(cx);
+            (
+                m.daily.clone(),
+                m.daily_archive.clone(),
+                m.snap.clone(),
+                m.events.clone(),
+                m.modal_open(),
+            )
         };
-        let ratio = format!("{} {ratio}", L("ratio", "рейтинг"));
+        let torrents = snap.as_deref().map_or(&[][..], |s| s.torrents.as_slice());
+        let (totals, year, streak) = summarize(&daily, &archive, today);
+        let history = History::new(&daily, &archive, today);
+        let moved = history.moved();
+        let span = history.span(period);
+        let sum = history.sum(span);
+        let before = span.before();
+        let compare = period != Period::All && history.covers(before);
+        let prev = compare.then(|| history.sum(before));
+        let first_day = history.first() == Some(today);
+
+        let t = if cx.reduce_motion() {
+            1.
+        } else {
+            (self.switched.elapsed().as_secs_f32() * 1000. / GROW_MS).min(1.)
+        };
+        if t < 1. {
+            window.request_animation_frame();
+        }
+
+        // ---- the figures ----
         let blank = || ("—".to_owned(), String::new());
-        let (best, best_date) = totals.best_day.as_ref().map_or_else(
-            || (blank(), String::new()),
-            |(date, bytes)| {
-                (
-                    split_unit(format::bytes(*bytes)),
-                    parse_ymd(date).map(format::day).unwrap_or_default(),
-                )
+        let all = period == Period::All;
+        let (up, down) = if all {
+            (totals.up, totals.down)
+        } else {
+            (sum.up, sum.down)
+        };
+        let average = |bytes: u64| {
+            format!(
+                "≈ {} {}",
+                format::bytes(bytes / span.days().max(1)),
+                L("a day", "в день")
+            )
+        };
+        let since = history.since().map_or_else(String::new, |date| {
+            format!(
+                "{} {}",
+                L("since", "с"),
+                span_text(data::Span {
+                    start: date,
+                    end: date
+                })
+            )
+        });
+        let foot = |now: u64, before: Option<u64>, good: Option<bool>| match before {
+            Some(b) => match data::change(now as f64, b as f64) {
+                Some(share) => Foot::Change(share, good, period.versus()),
+                None => Foot::Text(format!(
+                    "{} {}",
+                    L("nothing in the", "ничего в прошлые"),
+                    period.label().to_lowercase()
+                )),
             },
-        );
-        let (peak, peak_date) = year.peak.map_or_else(
+            None if all => Foot::Text(since.clone()),
+            None if !moved => Foot::Text(L("nothing yet", "пока ничего").into()),
+            None if first_day => Foot::Text(
+                L(
+                    "first day: comparisons come later",
+                    "первый день, сравнение позже",
+                )
+                .into(),
+            ),
+            None => Foot::Text(average(now)),
+        };
+        let ratio_now = data::ratio(up, down);
+        let ratio_value = match ratio_now {
+            Some(r) => split_sign(&format::ratio(r)),
+            None if up > 0 => ("∞".into(), String::new()),
+            None => blank(),
+        };
+        let ratio_foot = match (ratio_now, prev.and_then(|s| s.ratio())) {
+            (Some(now), Some(was)) => {
+                Foot::Text(format!("{} {}", L("before:", "было:"), format::ratio(was)))
+                    .or_change(now, was, period)
+            }
+            _ if all => Foot::Text(L("sent ÷ received", "отдано ÷ скачано").into()),
+            _ => Foot::Text(L("sent ÷ received", "отдано ÷ скачано").into()),
+        };
+        let peak = if all {
+            [sum.peak, history.records(&totals, streak).peak]
+                .into_iter()
+                .flatten()
+                .max_by_key(|p| p.bytes_per_sec)
+        } else {
+            sum.peak
+        };
+        let (peak_value, peak_foot) = peak.map_or_else(
             || (blank(), String::new()),
             |peak| {
                 let tab = match peak.kind {
@@ -337,28 +650,75 @@ impl Render for StatsView {
                 )
             },
         );
-        let tiles = [
-            (
-                "stats-upload",
-                L("Shared, all time", "Отдано за всё время"),
-                split_unit(format::bytes(totals.up)),
-                since,
-            ),
-            (
-                "stats-download",
-                L("Downloaded", "Скачано"),
-                split_unit(format::bytes(totals.down)),
-                ratio,
-            ),
-            ("stats-best", L("Best day", "Лучший день"), best, best_date),
-            (
-                "stats-peak",
-                L("Peak speed", "Пиковая скорость"),
-                peak,
-                peak_date,
-            ),
+        let bytes = |n: u64| {
+            if moved || n > 0 {
+                split_unit(format::bytes(n))
+            } else {
+                blank()
+            }
+        };
+        let figures = [
+            Figure {
+                id: "stats-upload",
+                title: if all {
+                    L("Shared, all time", "Отдано за всё время")
+                } else {
+                    L("Shared", "Отдано")
+                },
+                value: bytes(up),
+                foot: foot(up, prev.map(|s| s.up), Some(true)),
+            },
+            Figure {
+                id: "stats-download",
+                title: L("Downloaded", "Скачано"),
+                value: bytes(down),
+                foot: foot(down, prev.map(|s| s.down), None),
+            },
+            Figure {
+                id: "stats-ratio",
+                title: L("Ratio", "Рейтинг"),
+                value: ratio_value,
+                foot: ratio_foot,
+            },
+            Figure {
+                id: "stats-peak",
+                title: L("Peak speed", "Пиковая скорость"),
+                value: peak_value,
+                foot: Foot::Text(peak_foot),
+            },
         ];
-        div()
+        let figures = row().children(
+            figures
+                .into_iter()
+                .map(|f| figure_tile(f, &skin, window, cx)),
+        );
+
+        // ---- the chart ----
+        let buckets = history.buckets(period, span);
+        let chart = chart::chart(
+            chart::ChartArgs {
+                buckets: &buckets,
+                period,
+                monthly: period.monthly(span),
+                t,
+                hover: self.hover,
+                bounds: self.chart_bounds.clone(),
+                modal,
+            },
+            &skin,
+            cx,
+        );
+
+        let toolbar = self.toolbar(period, span, moved, &skin, cx);
+        let badges = div()
+            .flex()
+            .flex_grow(1.)
+            .flex_shrink(1.)
+            .flex_basis(px(380.))
+            .min_w(px(360.))
+            .child(badge::tile(&totals, streak, torrents, &events, &p));
+
+        let mut page = div()
             .id("stats")
             .flex_1()
             .min_h_0()
@@ -367,18 +727,105 @@ impl Render for StatsView {
             .flex_col()
             .gap(px(10.))
             .p(px(12.))
+            .child(toolbar);
+
+        if !moved {
+            // Nothing has ever moved: say what will be here, keep the figures and the chart
+            // as the frame they fill, and the badges as something to aim at.
+            page = page
+                .child(intro(&skin))
+                .child(figures)
+                .child(chart)
+                .child(row().child(badges));
+            return page;
+        }
+
+        let records = tiles::records(&history.records(&totals, streak), &skin);
+        let ratio = tiles::ratio(&history.ratio_line(span), span, &skin);
+        let hours = tiles::hours(
+            tiles::HoursArgs {
+                week: history.week_hours(span, self.hours_up),
+                up: self.hours_up,
+                hover: self.hours_hover,
+                bounds: self.hours_bounds.clone(),
+                modal,
+            },
+            &skin,
+            cx,
+        );
+        let unsplit_until = history
+            .days
+            .iter()
+            .rev()
+            .find(|(_, d)| d.air.is_none() && (d.up > 0 || d.down > 0))
+            .map(|(date, _)| *date + Days::new(1));
+        let split = tiles::split(&sum, span, unsplit_until, &skin);
+        let top = tiles::top(torrents, self.rank, &skin, cx);
+        let groups = tiles::groups(torrents, self.group, &skin, cx);
+
+        page.child(figures)
+            .child(chart)
             .child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .gap(px(10.))
-                    .children(tiles.into_iter().map(|(id, title, value, foot)| {
-                        readout_tile(id, title, value, &foot, &p, window, cx)
-                    })),
+                row()
+                    .child(cell(380., 1., records))
+                    .child(cell(380., 1., ratio)),
             )
-            .child(year_tile(year, streak, &p))
-            .child(lower_row)
+            .child(
+                row()
+                    .child(cell(440., 1.4, hours))
+                    .child(cell(300., 1., split)),
+            )
+            .child(
+                row()
+                    .child(cell(380., 1.2, top))
+                    .child(cell(340., 1., groups)),
+            )
+            .child(row().child(year_tile(year, streak, &skin)).child(badges))
     }
+}
+
+impl Foot {
+    /// A ratio's change against the period before, as a difference rather than a share.
+    fn or_change(self, now: f64, was: f64, period: Period) -> Foot {
+        let d = now - was;
+        if d.abs() < 0.05 {
+            return self;
+        }
+        Foot::Text(format!(
+            "{}{} {}",
+            if d > 0. { "+" } else { "−" },
+            format::ratio(d.abs()),
+            period.versus()
+        ))
+    }
+}
+
+/// What the screen will show, before anything has moved.
+fn intro(skin: &Skin) -> Div {
+    let p = &skin.p;
+    skin.panel()
+        .flex_shrink_0()
+        .gap(px(4.))
+        .child(
+            div()
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .child(L(
+                    "Statistics start with the first byte",
+                    "Статистика начнётся с первого байта",
+                )),
+        )
+        .child(
+            div()
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(p.text_2)
+                .child(L(
+                    "BoltTorrent counts what is sent and received every day and every hour, apart for Air and Intake. Seed a file in Air or add a download in Intake: the first numbers come within a minute, the records and the hours of the week fill in over the days.",
+                    "BoltTorrent считает отданное и скачанное по дням и часам, отдельно для Эфира и Приёмной. Раздайте файл в Эфире или добавьте загрузку в Приёмной: первые цифры появятся через минуту, рекорды и часы недели заполнятся за несколько дней.",
+                )),
+        )
 }
 
 #[cfg(test)]
@@ -394,7 +841,7 @@ mod tests {
             date: date.into(),
             up,
             down,
-            peak: None,
+            ..DayTotal::default()
         }
     }
 
@@ -459,5 +906,26 @@ mod tests {
         days[1].up = 1;
         assert_eq!(summarize(&days, &archive, today).2, 31);
         assert_eq!(summarize(&days[1..], &archive, today).2, 1);
+    }
+
+    #[test]
+    fn spans_read_as_dates() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(Lang::En);
+        let span = data::Span {
+            start: date("2025-12-20"),
+            end: date("2026-01-02"),
+        };
+        assert_eq!(span_text(span), "20 Dec 2025 – 2 Jan 2026");
+        let span = data::Span {
+            start: date("2026-11-10"),
+            end: date("2026-12-09"),
+        };
+        assert_eq!(span_text(span), "10 Nov – 9 Dec 2026");
+        let one = data::Span {
+            start: date("2026-12-09"),
+            end: date("2026-12-09"),
+        };
+        assert_eq!(span_text(one), "9 Dec 2026");
     }
 }

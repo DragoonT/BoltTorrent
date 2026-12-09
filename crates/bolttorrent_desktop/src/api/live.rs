@@ -137,6 +137,9 @@ impl Backend for LiveBackend {
                             at_unix: peak.at_unix,
                             kind: peak.kind.into(),
                         }),
+                        air: d.air,
+                        hours: d.hours,
+                        peers_max: d.peers_max,
                     })
                     .collect(),
                 archive,

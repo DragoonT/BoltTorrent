@@ -322,7 +322,7 @@ mod tests {
             date: date.to_owned(),
             up,
             down: up / 2,
-            peak: None,
+            ..DayTotal::default()
         }
     }
 

@@ -287,6 +287,10 @@ pub struct StartOptions {
     pub rss: Option<String>,
     /// `indexers=none`: the demo engine forgets its indexers (search's empty state).
     pub indexers_none: bool,
+    /// `stats-period=7d|30d|12m|all`: the period Statistics opens on.
+    pub stats_period: Option<String>,
+    /// `stats-hover=<column>[,<weekday>,<hour>]`: Statistics as if pointed at (for pictures).
+    pub stats_hover: Option<String>,
 }
 
 /// News for views that is not state: they subscribe with `cx.subscribe(&model, ...)`.
@@ -322,6 +326,10 @@ pub struct AppModel {
     pub rss_rev: u64,
     /// `--rss rules|test`: what the RSS window opens on, taken by it once.
     pub rss_start: Option<String>,
+    /// `--stats-period`: the period Statistics shows until one is picked there.
+    pub stats_start: Option<String>,
+    /// `--stats-hover`: where Statistics is pointed at when it first shows.
+    pub stats_hover: Option<String>,
 
     pub mode: Kind,
     pub stats_open: bool,
@@ -403,6 +411,8 @@ impl AppModel {
             log_lines: Vec::new(),
             rss_rev: 0,
             rss_start: None,
+            stats_start: None,
+            stats_hover: None,
             mode: start.mode.unwrap_or_default(),
             stats_open: false,
             selected: PerKind::default(),
@@ -1375,6 +1385,8 @@ impl AppModel {
         let tab = o
             .tab
             .and_then(|n| DetailsTab::ALL.get(n.saturating_sub(1)).copied());
+        self.stats_start = o.stats_period.clone();
+        self.stats_hover = o.stats_hover.clone();
         match o.open.as_deref() {
             Some("stats") => self.open_stats(cx),
             Some("details") if pick.is_some() => self.open_details(pick.clone(), tab, cx),

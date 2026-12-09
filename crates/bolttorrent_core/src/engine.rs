@@ -3795,14 +3795,19 @@ impl Shared {
 
     fn flush_sample(&self) {
         let local = chrono::Local::now();
-        let sample = self.telemetry.lock().tick(local.timestamp().max(0) as u64);
+        let (sample, detail) = self.telemetry.lock().tick(local.timestamp().max(0) as u64);
         let mut store = self.store.lock();
         let day = store
             .daily
             .entry(local.format("%Y-%m-%d").to_string())
             .or_default();
-        day.up = day.up.saturating_add(sample.up);
-        day.down = day.down.saturating_add(sample.down);
+        day.add_traffic(
+            sample.up,
+            sample.down,
+            detail.air,
+            chrono::Timelike::hour(&local),
+            detail.peers,
+        );
         store.trim_daily();
     }
 

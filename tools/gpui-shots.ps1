@@ -102,6 +102,19 @@ $views = [ordered]@{
     "classic-trackers" = "mode=intake&look=classic&theme=dark&open=details&pick=arch&tab=4"
     "classic-narrow" = "mode=intake&look=classic&theme=dark&pick=arch"
     "classic-stats"  = "look=classic&theme=dark&open=stats"
+    "classic-stats-light" = "look=classic&theme=light&open=stats"
+    "classic-stats-year"  = "look=classic&theme=dark&open=stats&stats-period=12m"
+    "classic-stats-empty" = "look=classic&theme=light&open=stats&scenario=empty"
+    # Statistics by period, empty and on its first day. A run with -Height 1900 shows the
+    # whole page.
+    "stats-week"     = "open=stats&stats-period=7d&theme=dark"
+    "stats-year"     = "open=stats&stats-period=12m&theme=dark"
+    "stats-all"      = "open=stats&stats-period=all&theme=light"
+    "stats-empty"    = "open=stats&scenario=empty&theme=dark"
+    "stats-firstday" = "open=stats&scenario=firstday&theme=light"
+    # The pointer on a column of the chart and on an hour of the week's map.
+    "stats-hover"    = "open=stats&theme=dark&stats-hover=26,6,21"
+    "classic-stats-hover" = "look=classic&theme=light&open=stats&stats-period=12m&stats-hover=9,3,9"
     "classic-settings" = "mode=intake&look=classic&theme=dark&open=settings"
     "look-picker"    = "open=look&theme=dark"
     "look-picker-light" = "open=look&theme=light"

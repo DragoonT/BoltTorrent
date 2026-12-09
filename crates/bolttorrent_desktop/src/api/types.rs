@@ -376,13 +376,20 @@ pub struct EngineEvent {
     pub scope: Option<Kind>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DayTotal {
     /// YYYY-MM-DD, local date.
     pub date: String,
     pub up: u64,
     pub down: u64,
     pub peak: Option<DayPeak>,
+    /// Air's part of `up` and `down`; Intake has the rest. None on days whose traffic came
+    /// before the split was kept, and on days without traffic.
+    pub air: Option<bolttorrent_core::UpDown>,
+    /// `up` and `down` by local hour; None like `air`.
+    pub hours: Option<bolttorrent_core::DayHours>,
+    /// The most peers exchanging data at once; 0 when unknown.
+    pub peers_max: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

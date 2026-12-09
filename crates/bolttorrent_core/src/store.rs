@@ -146,6 +146,107 @@ pub struct DayTotals {
     pub down: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub peak: Option<DayPeak>,
+    /// Air's part of `up` and `down`; Intake has the rest. None on a day whose traffic came
+    /// before the split was kept (older files) and on a day without traffic.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub air: Option<UpDown>,
+    /// `up` and `down` by the local hour they came in; None like `air`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hours: Option<DayHours>,
+    /// The most peers exchanging data in one second; 0 when unknown.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub peers_max: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+impl DayTotals {
+    /// Adds a second of traffic: `air` is Air's part of it, `hour` the local hour it came in
+    /// and `peers` how many peers exchanged data in it.
+    pub fn add_traffic(&mut self, up: u64, down: u64, air: UpDown, hour: u32, peers: u32) {
+        // A day that already had traffic without the split never gets one: half a day's split
+        // would put Air's morning on Intake.
+        let fresh = self.up == 0 && self.down == 0;
+        if up > 0 || down > 0 {
+            if fresh || self.air.is_some() {
+                let part = self.air.get_or_insert_default();
+                part.up = part.up.saturating_add(air.up);
+                part.down = part.down.saturating_add(air.down);
+            }
+            if fresh || self.hours.is_some() {
+                let hours = self.hours.get_or_insert_default();
+                let h = (hour as usize).min(23);
+                hours.up[h] = hours.up[h].saturating_add(up);
+                hours.down[h] = hours.down[h].saturating_add(down);
+            }
+        }
+        self.up = self.up.saturating_add(up);
+        self.down = self.down.saturating_add(down);
+        self.peers_max = self.peers_max.max(peers);
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpDown {
+    pub up: u64,
+    pub down: u64,
+}
+
+/// A day's traffic by local hour. Each row is saved as one string of 24 numbers, so 400 days
+/// of hours stay a few lines each in seeds.json.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DayHours {
+    #[serde(with = "hour_row")]
+    pub up: [u64; 24],
+    #[serde(with = "hour_row")]
+    pub down: [u64; 24],
+}
+
+/// `[u64; 24]` as "0 0 5120 …". Reading is lenient: a list of numbers works too, and a missing
+/// or unreadable hour is 0, since a damaged row must not keep the seeds from loading.
+mod hour_row {
+    use serde::{Deserializer, Serializer, de};
+
+    pub fn serialize<S: Serializer>(row: &[u64; 24], s: S) -> Result<S::Ok, S::Error> {
+        let text: Vec<String> = row.iter().map(u64::to_string).collect();
+        s.serialize_str(&text.join(" "))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[u64; 24], D::Error> {
+        struct Row;
+        impl<'de> de::Visitor<'de> for Row {
+            type Value = [u64; 24];
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("24 numbers")
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                let mut row = [0; 24];
+                for (slot, word) in row.iter_mut().zip(v.split_ascii_whitespace()) {
+                    *slot = word.parse().unwrap_or(0);
+                }
+                Ok(row)
+            }
+
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut row = [0; 24];
+                let mut i = 0;
+                while let Some(v) = seq.next_element::<serde_json::Value>()? {
+                    if let Some(slot) = row.get_mut(i) {
+                        *slot = v.as_u64().unwrap_or(0);
+                    }
+                    i += 1;
+                }
+                Ok(row)
+            }
+        }
+        d.deserialize_any(Row)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,9 +267,35 @@ pub struct DailyArchive {
     pub last_day: Option<String>,
     pub upload_streak: u32,
     pub longest_upload_streak: u32,
+    /// The fastest moment of the days rolled out since this was kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peak: Option<DayPeak>,
+    /// The day with the most peers at once among those rolled out, and how many.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub most_peers: Option<(String, u32)>,
 }
 
 impl DailyArchive {
+    /// [`Self::add_day`] with the rest a day keeps: its peak speed and its peers.
+    pub fn add_totals(&mut self, date: &str, day: &DayTotals) {
+        self.add_day(date, day.up, day.down);
+        if let Some(peak) = day.peak
+            && self
+                .peak
+                .is_none_or(|best| peak.bytes_per_sec > best.bytes_per_sec)
+        {
+            self.peak = Some(peak);
+        }
+        if day.peers_max > 0
+            && self
+                .most_peers
+                .as_ref()
+                .is_none_or(|(_, most)| day.peers_max > *most)
+        {
+            self.most_peers = Some((date.to_owned(), day.peers_max));
+        }
+    }
+
     /// Extend the summary with one day in chronological order.
     pub fn add_day(&mut self, date: &str, up: u64, down: u64) {
         self.up = self.up.saturating_add(up);
@@ -340,7 +467,7 @@ impl Store {
                 .daily
                 .pop_first()
                 .expect("daily history is over capacity");
-            self.daily_archive.add_day(&date, day.up, day.down);
+            self.daily_archive.add_totals(&date, &day);
         }
     }
 }
@@ -381,6 +508,7 @@ mod tests {
                     up: 1,
                     down: 0,
                     peak: Some(peak),
+                    ..DayTotals::default()
                 },
             );
         }
@@ -392,6 +520,76 @@ mod tests {
         assert_eq!((store.daily_archive.up, store.daily_archive.down), (7, 11));
         assert_eq!(store.daily_archive.first_day.as_deref(), Some("2025-01-01"));
         assert_eq!(store.daily_archive.upload_streak, 1);
+    }
+
+    #[test]
+    fn days_keep_the_air_split_hours_and_peers_and_old_days_read_without_them() {
+        let air = |up, down| UpDown { up, down };
+        let mut day = DayTotals::default();
+        day.add_traffic(0, 0, air(0, 0), 3, 0);
+        assert_eq!((day.air, day.hours), (None, None));
+        day.add_traffic(100, 40, air(70, 0), 21, 12);
+        day.add_traffic(10, 0, air(0, 0), 23, 30);
+        day.add_traffic(5, 5, air(5, 0), 99, 4);
+        assert_eq!((day.up, day.down, day.peers_max), (115, 45, 30));
+        assert_eq!(day.air, Some(air(75, 0)));
+        let hours = day.hours.unwrap();
+        assert_eq!((hours.up[21], hours.down[21]), (100, 40));
+        assert_eq!((hours.up[23], hours.down[23]), (15, 5));
+        assert_eq!(hours.up.iter().sum::<u64>(), day.up);
+
+        // Saved compactly and read back the same; a list of numbers reads too.
+        let text = serde_json::to_string(&day).unwrap();
+        assert!(text.contains(r#""up":"0 0 0"#), "{text}");
+        assert_eq!(serde_json::from_str::<DayTotals>(&text).unwrap(), day);
+        let listed: DayTotals = serde_json::from_str(
+            r#"{"up":3,"down":0,"hours":{"up":[0,1,2,"x"],"down":"7 bad 9"}}"#,
+        )
+        .unwrap();
+        let hours = listed.hours.unwrap();
+        assert_eq!(
+            (hours.up[..4].to_vec(), hours.up[23]),
+            (vec![0, 1, 2, 0], 0)
+        );
+        assert_eq!(hours.down[..3], [7, 0, 9]);
+
+        // A day of an older file had traffic before the split: it never gets half of one.
+        let mut old: DayTotals = serde_json::from_str(r#"{"up":7,"down":11}"#).unwrap();
+        assert_eq!((old.air, old.hours, old.peers_max), (None, None, 0));
+        old.add_traffic(10, 0, air(10, 0), 5, 2);
+        assert_eq!(
+            (old.up, old.air, old.hours, old.peers_max),
+            (17, None, None, 2)
+        );
+        assert_eq!(
+            serde_json::to_string(&old).unwrap(),
+            r#"{"up":17,"down":11,"peers_max":2}"#
+        );
+    }
+
+    #[test]
+    fn the_archive_keeps_the_peak_and_the_most_peers_of_rolled_out_days() {
+        let peak = |bytes_per_sec| DayPeak {
+            bytes_per_sec,
+            at_unix: bytes_per_sec,
+            kind: Kind::Intake,
+        };
+        let mut archive = DailyArchive::default();
+        let day = |up, fast, peers_max| DayTotals {
+            up,
+            peak: Some(peak(fast)),
+            peers_max,
+            ..DayTotals::default()
+        };
+        archive.add_totals("2025-01-01", &day(5, 200, 9));
+        archive.add_totals("2025-01-02", &day(6, 100, 40));
+        archive.add_totals("2025-01-03", &DayTotals::default());
+        assert_eq!(archive.peak, Some(peak(200)));
+        assert_eq!(archive.most_peers, Some(("2025-01-02".into(), 40)));
+        assert_eq!((archive.up, archive.longest_upload_streak), (11, 2));
+        // An archive of an older file reads without them.
+        let old: DailyArchive = serde_json::from_str(r#"{"up":1,"down":2}"#).unwrap();
+        assert_eq!((old.peak, old.most_peers), (None, None));
     }
 
     #[test]
