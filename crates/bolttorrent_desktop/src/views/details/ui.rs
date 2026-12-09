@@ -220,7 +220,12 @@ pub fn seg_button(
         .cursor_pointer()
         .map(|this| {
             if on {
-                let this = this.text_color(p.text);
+                // Hover and press change nothing on the chosen one; they keep GPUI tracking the
+                // pointer over it, so it does not come back lit when another one is chosen.
+                let this = this
+                    .text_color(p.text)
+                    .hover(move |s| s.text_color(hover_fg))
+                    .active(move |s| s.text_color(hover_fg));
                 if p.dark {
                     this.bg(p.raise_3).shadow(vec![small_shadow(0.2)])
                 } else {

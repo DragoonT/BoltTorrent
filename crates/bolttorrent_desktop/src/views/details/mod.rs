@@ -672,9 +672,14 @@ impl DetailsView {
             );
             for (i, (label, on)) in choices.into_iter().enumerate() {
                 let pick = on_pick.clone();
-                let item =
-                    ui::popup_item(SharedString::from(format!("{id}-pop-{i}")), &label, on, open, p)
-                        .text_size(theme::fs(if small { 12. } else { 13. }));
+                let item = ui::popup_item(
+                    SharedString::from(format!("{id}-pop-{i}")),
+                    &label,
+                    on,
+                    open,
+                    p,
+                )
+                .text_size(theme::fs(if small { 12. } else { 13. }));
                 card = card.child(if open {
                     item.on_click(cx.listener(move |this, _, _, cx| {
                         this.close_select();

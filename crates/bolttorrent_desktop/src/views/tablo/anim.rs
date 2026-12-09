@@ -41,12 +41,7 @@ pub fn glide(window: &mut Window, cx: &mut App, id: impl Into<ElementId>, target
 /// Where a menu or popover under `id` is this frame, 0 gone … 1 in place, or `None` once it
 /// has left: it comes in over `POP_IN` and goes over `POP_OUT`. Call it every frame, open or
 /// not; reopening in the middle of the exit turns back from where it is.
-pub fn pop(
-    window: &mut Window,
-    cx: &mut App,
-    id: impl Into<ElementId>,
-    open: bool,
-) -> Option<f32> {
+pub fn pop(window: &mut Window, cx: &mut App, id: impl Into<ElementId>, open: bool) -> Option<f32> {
     motion::presence(window, cx, id, open, motion::POP_IN, motion::POP_OUT)
 }
 

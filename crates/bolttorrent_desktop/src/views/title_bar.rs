@@ -8,8 +8,8 @@ use std::{cell::Cell, rc::Rc};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     App, Bounds, Context, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, WindowControlArea, canvas, div, prelude::FluentBuilder as _, px,
+    ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, WindowControlArea, canvas, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -386,99 +386,104 @@ impl Render for TitleBarView {
         let weak = cx.entity().downgrade();
         let (tabs_at, switch_cell) = (self.tabs_at.clone(), self.switch_at.clone());
 
-        let mode_button = |slot: usize, kind: Option<Kind>, count: usize, cx: &mut Context<Self>| {
-            let on = slot == active;
-            let (id, label, hint) = match kind {
-                Some(Kind::Air) => (
-                    "mode-air",
-                    L("Air", "Эфир"),
-                    L(
-                        "Seed your own files (Ctrl+1)",
-                        "Раздача своих файлов (Ctrl+1)",
+        let mode_button =
+            |slot: usize, kind: Option<Kind>, count: usize, cx: &mut Context<Self>| {
+                let on = slot == active;
+                let (id, label, hint) = match kind {
+                    Some(Kind::Air) => (
+                        "mode-air",
+                        L("Air", "Эфир"),
+                        L(
+                            "Seed your own files (Ctrl+1)",
+                            "Раздача своих файлов (Ctrl+1)",
+                        ),
                     ),
-                ),
-                Some(Kind::Intake) => (
-                    "mode-intake",
-                    L("Intake", "Приёмная"),
-                    L("Downloads (Ctrl+2)", "Загрузки (Ctrl+2)"),
-                ),
-                None => (
-                    "mode-stats",
-                    L("Stats", "Статистика"),
-                    L("Statistics (Ctrl+3)", "Статистика (Ctrl+3)"),
-                ),
-            };
-            // The label lights up as the highlight arrives under it (same weight, only colour).
-            let color = theme::mix(p.text, p.text_2, lit[slot]);
-            let (hover, press) = (p.text, p.raise_2);
-            let icon = if let Some(kind) = kind {
-                theme::svg_icon(
-                    if kind == Kind::Air {
-                        "arrow-up"
-                    } else {
-                        "arrow-down"
-                    },
-                    13.,
-                    if count > 0 {
-                        theme::mix(p.k, color, lit[slot])
-                    } else {
-                        color
-                    },
-                )
-                .into_any_element()
-            } else {
-                theme::svg_icon_inherit("chart-column", 13.).into_any_element()
-            };
-            div()
-                .id(id)
-                .occlude()
-                .relative()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .pl(px(10.))
-                .pr(px(12.))
-                .py(px(4.))
-                .rounded(theme::r(8.))
-                .text_size(theme::fs(13.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(color)
-                .cursor_pointer()
-                .child(measure(
-                    tabs_at.clone(),
-                    Some(slot),
-                    switch_cell.clone(),
-                    weak.clone(),
-                ))
-                // Before the tabs are measured the open one carries the highlight itself.
-                .when(on && !placed, |this| {
-                    this.bg(p.menu).shadow(pill_shadow.clone())
-                })
-                .when(!on, |this| {
-                    this.hover(move |s| s.text_color(hover))
-                        .active(move |s| s.text_color(hover).bg(press))
-                })
-                .child(icon)
-                .child(label)
-                .when(count > 0, |this| {
-                    this.child(
-                        div()
-                            .text_size(theme::fs(11.))
-                            .text_color(p.text_3)
-                            .child(count.to_string()),
+                    Some(Kind::Intake) => (
+                        "mode-intake",
+                        L("Intake", "Приёмная"),
+                        L("Downloads (Ctrl+2)", "Загрузки (Ctrl+2)"),
+                    ),
+                    None => (
+                        "mode-stats",
+                        L("Stats", "Статистика"),
+                        L("Statistics (Ctrl+3)", "Статистика (Ctrl+3)"),
+                    ),
+                };
+                // The label lights up as the highlight arrives under it (same weight, only colour).
+                let color = theme::mix(p.text, p.text_2, lit[slot]);
+                let (hover, press) = (p.text, p.raise_2);
+                let icon = if let Some(kind) = kind {
+                    theme::svg_icon(
+                        if kind == Kind::Air {
+                            "arrow-up"
+                        } else {
+                            "arrow-down"
+                        },
+                        13.,
+                        if count > 0 {
+                            theme::mix(p.k, color, lit[slot])
+                        } else {
+                            color
+                        },
                     )
-                })
-                .tooltip(tip(hint))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if slot != active {
-                        this.slide = true;
-                    }
-                    this.model.update(cx, |m, cx| match kind {
-                        Some(kind) => m.set_mode(kind, cx),
-                        None => m.open_stats(cx),
-                    });
-                }))
-        };
+                    .into_any_element()
+                } else {
+                    theme::svg_icon_inherit("chart-column", 13.).into_any_element()
+                };
+                div()
+                    .id(id)
+                    .occlude()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .pl(px(10.))
+                    .pr(px(12.))
+                    .py(px(4.))
+                    .rounded(theme::r(8.))
+                    .text_size(theme::fs(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(color)
+                    .cursor_pointer()
+                    .child(measure(
+                        tabs_at.clone(),
+                        Some(slot),
+                        switch_cell.clone(),
+                        weak.clone(),
+                    ))
+                    // Before the tabs are measured the open one carries the highlight itself.
+                    .when(on && !placed, |this| {
+                        this.bg(p.menu).shadow(pill_shadow.clone())
+                    })
+                    // The open tab keeps its hover and press styles too (they change nothing on
+                    // it): GPUI tracks the pointer only for an element that has them, so a tab
+                    // left while open would otherwise come back lit as if still under it.
+                    .hover(move |s| s.text_color(hover))
+                    .active(move |s| {
+                        let s = s.text_color(hover);
+                        if on { s } else { s.bg(press) }
+                    })
+                    .child(icon)
+                    .child(label)
+                    .when(count > 0, |this| {
+                        this.child(
+                            div()
+                                .text_size(theme::fs(11.))
+                                .text_color(p.text_3)
+                                .child(count.to_string()),
+                        )
+                    })
+                    .tooltip(tip(hint))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if slot != active {
+                            this.slide = true;
+                        }
+                        this.model.update(cx, |m, cx| match kind {
+                            Some(kind) => m.set_mode(kind, cx),
+                            None => m.open_stats(cx),
+                        });
+                    }))
+            };
 
         // The highlight is its own box under the labels, so it can travel between them.
         let highlight = placed.then(|| {
@@ -502,7 +507,12 @@ impl Render for TitleBarView {
             .bg(p.bg_2)
             .border_1()
             .border_color(p.line)
-            .child(measure(tabs_at.clone(), None, switch_cell.clone(), weak.clone()))
+            .child(measure(
+                tabs_at.clone(),
+                None,
+                switch_cell.clone(),
+                weak.clone(),
+            ))
             .children(highlight)
             .child(mode_button(0, Some(Kind::Air), busy[0], cx))
             .child(mode_button(1, Some(Kind::Intake), busy[1], cx))
@@ -571,14 +581,20 @@ impl Render for TitleBarView {
                     .text_color(p.text_2)
                     .child("Ctrl+P"),
             );
-        let palette_btn = tool("tb-palette", palette_face, p.raise_3, tool_hover_fg, Some(p.line_2))
-            .tooltip(tip(L(
-                "Command palette — search actions, torrents & settings (Ctrl+P)",
-                "Палитра команд — быстрый поиск действий, торрентов и настроек (Ctrl+P)",
-            )))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.model.update(cx, |m, cx| m.toggle_palette(cx));
-            }));
+        let palette_btn = tool(
+            "tb-palette",
+            palette_face,
+            p.raise_3,
+            tool_hover_fg,
+            Some(p.line_2),
+        )
+        .tooltip(tip(L(
+            "Command palette — search actions, torrents & settings (Ctrl+P)",
+            "Палитра команд — быстрый поиск действий, торрентов и настроек (Ctrl+P)",
+        )))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.model.update(cx, |m, cx| m.toggle_palette(cx));
+        }));
 
         let (quiet_bg, quiet_hover_bg, quiet_fg) = if quiet_on {
             (p.amber.opacity(0.16), p.amber.opacity(0.24), p.amber)
@@ -616,19 +632,19 @@ impl Render for TitleBarView {
             None,
         )
         .tooltip(tip(if quiet_on {
-                L(
-                    "Quiet upload mode is on (Ctrl+Shift+Q)",
-                    "Тихий режим отдачи включён (Ctrl+Shift+Q)",
-                )
-            } else {
-                L(
-                    "Full upload speed — click for Quiet mode (Ctrl+Shift+Q)",
-                    "Полная скорость отдачи — нажмите для «Тихо» (Ctrl+Shift+Q)",
-                )
-            }))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.model.update(cx, |m, cx| m.toggle_quiet(cx));
-            }));
+            L(
+                "Quiet upload mode is on (Ctrl+Shift+Q)",
+                "Тихий режим отдачи включён (Ctrl+Shift+Q)",
+            )
+        } else {
+            L(
+                "Full upload speed — click for Quiet mode (Ctrl+Shift+Q)",
+                "Полная скорость отдачи — нажмите для «Тихо» (Ctrl+Shift+Q)",
+            )
+        }))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.model.update(cx, |m, cx| m.toggle_quiet(cx));
+        }));
 
         let (theme_icon, theme_tip) = match theme_pref {
             ThemePref::Dark => (
@@ -688,10 +704,10 @@ impl Render for TitleBarView {
             None,
         )
         .tooltip(tip(L("Settings (Ctrl+,)", "Настройки (Ctrl+,)")))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.model
-                    .update(cx, |m, cx| m.open_settings(true, None, cx));
-            }));
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.model
+                .update(cx, |m, cx| m.open_settings(true, None, cx));
+        }));
 
         let cap = |id: &'static str, g: char, area: WindowControlArea, close: bool| {
             let (hover_bg, hover_fg): (Hsla, Hsla) = if close {

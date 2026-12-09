@@ -55,14 +55,14 @@ impl ListView {
             cx.notify();
         }))
         .on_click(cx.listener(move |this, ev, window, cx| this.click_row(&h1, ev, window, cx)))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                    this.kbd = false;
-                    this.select(Some(h2.clone()), cx);
-                    this.open_row_menu(h2.clone(), ev.position, window, cx);
-                }),
-            )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                this.kbd = false;
+                this.select(Some(h2.clone()), cx);
+                this.open_row_menu(h2.clone(), ev.position, window, cx);
+            }),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -160,7 +160,13 @@ impl ListView {
         // fade (hover, selection, picks), except that a keyboard move lands at once; the brush's
         // tint follows the brush as it is dragged.
         let still = self.kbd;
-        let hov = anim::fade(window, cx, key("hov"), self.hovered.as_ref() == Some(&h), false);
+        let hov = anim::fade(
+            window,
+            cx,
+            key("hov"),
+            self.hovered.as_ref() == Some(&h),
+            false,
+        );
         let sel = anim::fade(window, cx, key("sel"), marks.selected, still);
         let pk = anim::fade(window, cx, key("pk"), marks.picked, still);
         let under = sel.max(pk).max(if marks.hl { 1. } else { 0. });
@@ -237,9 +243,16 @@ impl ListView {
         let room = self.scroll.bounds().size.width.as_f32() - ROW_FIXED;
         let taken: f32 = pill_texts
             .iter()
-            .map(|s| 7. + PILL_PAD + text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL))
+            .map(|s| {
+                7. + PILL_PAD + text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL)
+            })
             .sum();
-        let name_w = text_width(window, &t.name, crate::theme::fs(13.5), FontWeight::SEMIBOLD);
+        let name_w = text_width(
+            window,
+            &t.name,
+            crate::theme::fs(13.5),
+            FontWeight::SEMIBOLD,
+        );
         let cut = room > 0. && name_w > room - taken;
         let name_line = div()
             .flex()

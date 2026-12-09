@@ -1500,7 +1500,10 @@ impl Render for HeroView {
             }
         }
         // The tiles' titles are at the top of the window: the menu always opens downward.
-        let live = self.menu.as_ref().map(|(menu, at, _)| (menu.clone(), *at, true));
+        let live = self
+            .menu
+            .as_ref()
+            .map(|(menu, at, _)| (menu.clone(), *at, true));
         let gone = self.menu_gone.clone().map(|(menu, at)| (menu, at, false));
         let menu = menu_v.zip(live.or(gone)).map(|(v, (menu, at, live))| {
             let card = div()

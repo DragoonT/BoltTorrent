@@ -618,7 +618,11 @@ impl ListView {
     fn open_popup(&mut self, kind: PopupKind, window: &mut Window, cx: &mut Context<Self>) {
         // Another popup open goes out as this one comes in; the same one coming back turns
         // its exit around.
-        if self.popup.as_ref().is_some_and(|p| p.kind.slot() != kind.slot()) {
+        if self
+            .popup
+            .as_ref()
+            .is_some_and(|p| p.kind.slot() != kind.slot())
+        {
             self.let_go(cx);
         }
         if self
@@ -846,12 +850,7 @@ impl ListView {
             return Some((anim::popped(card, v, up), kind, up));
         }
         let gone = self.popup_gone.as_ref().filter(|g| g.kind.slot() == slot)?;
-        let (kind, entries, hi, up) = (
-            gone.kind.clone(),
-            gone.entries.clone(),
-            gone.hi,
-            gone.up,
-        );
+        let (kind, entries, hi, up) = (gone.kind.clone(), gone.entries.clone(), gone.hi, gone.up);
         let card = self.render_popup(entries, hi, false, p, cx);
         Some((anim::popped(card, v, up), kind, up))
     }

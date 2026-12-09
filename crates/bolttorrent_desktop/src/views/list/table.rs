@@ -272,7 +272,13 @@ impl ListView {
             let tn = tone(t);
             let q = f.queue.get(&h).copied();
             // Shades fade as the rows' do; a keyboard move lands at once.
-            let hov = anim::fade(window, cx, key("hov"), self.hovered.as_ref() == Some(&h), false);
+            let hov = anim::fade(
+                window,
+                cx,
+                key("hov"),
+                self.hovered.as_ref() == Some(&h),
+                false,
+            );
             let sel = anim::fade(window, cx, key("sel"), selected, self.kbd);
             let pkv = anim::fade(window, cx, key("pk"), pk, self.kbd);
             let shades = [
@@ -292,14 +298,19 @@ impl ListView {
                 .text_size(theme::fs(13.))
                 .border_b_1()
                 .border_color(p.line)
-                .children(shades.into_iter().filter(|(_, v)| *v > 0.001).map(|(c, v)| {
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                        .bg(c.opacity(v))
-                }))
+                .children(
+                    shades
+                        .into_iter()
+                        .filter(|(_, v)| *v > 0.001)
+                        .map(|(c, v)| {
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full()
+                                .bg(c.opacity(v))
+                        }),
+                )
                 .when(ring && selected, |s| {
                     s.child(
                         div()

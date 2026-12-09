@@ -162,10 +162,13 @@ pub fn chip(
         .cursor_pointer()
         .map(|this| {
             if on {
-                let press = pressed(p.text, p.bg);
-                this.bg(p.text)
-                    .text_color(p.bg)
-                    .border_color(p.text)
+                // A hover style that changes nothing keeps GPUI tracking the pointer over the
+                // chosen chip, so it does not come back lit when another one is chosen.
+                let (press, ink, face) = (pressed(p.text, p.bg), p.bg, p.text);
+                this.bg(face)
+                    .text_color(ink)
+                    .border_color(face)
+                    .hover(move |s| s.bg(face).text_color(ink))
                     .active(move |s| s.bg(press).border_color(press))
             } else {
                 let press = pressed(hover_bg, hover_fg);
@@ -205,7 +208,12 @@ pub fn seg_button(
         .cursor_pointer()
         .map(|this| {
             if on {
-                let this = this.text_color(p.text);
+                // Hover and press change nothing on the chosen one; they keep GPUI tracking the
+                // pointer over it, so it does not come back lit when another one is chosen.
+                let this = this
+                    .text_color(p.text)
+                    .hover(move |s| s.text_color(hover_fg))
+                    .active(move |s| s.text_color(hover_fg));
                 if p.dark {
                     this.bg(p.raise_3).shadow(vec![small_shadow(0.2)])
                 } else {

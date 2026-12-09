@@ -765,7 +765,11 @@ impl SideView {
         // no clicks.
         let live = open;
         let mut menu = div()
-            .id(if live { "ratio-menu" } else { "ratio-menu-gone" })
+            .id(if live {
+                "ratio-menu"
+            } else {
+                "ratio-menu-gone"
+            })
             .when(live, |d| d.occlude())
             .min_w(px(104.))
             .flex()
