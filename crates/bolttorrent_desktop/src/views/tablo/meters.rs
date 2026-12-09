@@ -320,6 +320,16 @@ pub fn column_x(snap: Snap, left: f32, w: f32, i: usize, n: usize, gap: f32) -> 
     (x0 / s, (x0 + pitch - gap) / s)
 }
 
+/// Where cell `i` of `n` spans in a box from `left`, `len` long: each edge on the device pixel
+/// nearest to its share of the box (so a long row fills the box exactly, its cells differing
+/// by a pixel at most), `gap` device pixels cut off its far end.
+pub fn span(snap: Snap, left: f32, len: f32, i: usize, n: usize, gap: f32) -> (f32, f32) {
+    let n = n.max(1) as f32;
+    let x0 = snap.edge(left + i as f32 * len / n);
+    let x1 = snap.edge(left + (i as f32 + 1.) * len / n) - gap * snap.one();
+    (x0, x1.max(x0 + snap.one()))
+}
+
 /// Solid columns standing on the bottom, `heights` 0..1 each; any value above zero is at least
 /// two pixels high. `hot` is drawn at full strength, the rest a little softer, and every column
 /// has a faint ghost of its full height behind it. The size comes from the layout.
@@ -457,6 +467,22 @@ mod tests {
         // The last one still ends inside the box.
         let (_, end) = column_x(snap, 10.3, 141.6, 23, 24, 2.);
         assert!(end <= 10.3 + 141.6 + 1e-3);
+    }
+
+    #[test]
+    fn spans_fill_the_box_on_whole_pixels() {
+        let snap = Snap { s: 1.25 };
+        let (first, _) = span(snap, 27.2, 1116., 0, 53, 4.);
+        let (_, last) = span(snap, 27.2, 1116., 52, 53, 4.);
+        // The row starts and ends at the box's edges (less the gap at the far end).
+        assert!((first - snap.edge(27.2)).abs() < 1e-4);
+        assert!((last - (snap.edge(27.2 + 1116.) - 4. / 1.25)).abs() < 1e-4);
+        for i in 0..53 {
+            let (a, b) = span(snap, 27.2, 1116., i, 53, 4.);
+            assert!(((a * 1.25) - (a * 1.25).round()).abs() < 1e-3);
+            assert!(((b * 1.25) - (b * 1.25).round()).abs() < 1e-3);
+            assert!(b > a);
+        }
     }
 
     #[test]

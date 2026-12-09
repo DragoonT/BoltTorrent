@@ -363,7 +363,7 @@ impl Render for TitleBarView {
             .min_w_0()
             .overflow_hidden()
             .whitespace_nowrap()
-            .text_size(px(12.))
+            .text_size(px(11.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(net_fg)
             .cursor_pointer()

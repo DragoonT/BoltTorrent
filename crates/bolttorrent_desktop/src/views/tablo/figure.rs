@@ -133,7 +133,8 @@ pub fn figure(
 }
 
 /// A figure `size` px high with its unit beside it: `unit_size` px, medium, in `color`, on the
-/// figure's baseline. An empty unit leaves the figure alone.
+/// figure's baseline. A sign (× or %) is half the figure's size and closer, so it reads as part
+/// of the number. An empty unit leaves the figure alone.
 pub fn with_unit(
     figure: Div,
     size: f32,
@@ -142,6 +143,15 @@ pub fn with_unit(
     color: Hsla,
 ) -> Div {
     let unit: SharedString = unit.into();
+    let sign = matches!(unit.as_ref(), "×" | "%");
+    let (us, gap) = if sign {
+        (
+            (size * 0.5).round().max(unit_size),
+            (size * 0.05).round().max(2.),
+        )
+    } else {
+        (unit_size, (size * 0.13).round().max(3.))
+    };
     div()
         .flex()
         .items_end()
@@ -150,11 +160,15 @@ pub fn with_unit(
         .when(!unit.is_empty(), |d| {
             d.child(
                 div()
-                    .ml(px((size * 0.13).round().max(3.)))
-                    .mb(px((BASE * (size - unit_size)).round()))
-                    .text_size(px(unit_size))
-                    .line_height(px(unit_size))
-                    .font_weight(FontWeight::MEDIUM)
+                    .ml(px(gap))
+                    .mb(px((BASE * (size - us)).round()))
+                    .text_size(px(us))
+                    .line_height(px(us))
+                    .font_weight(if sign {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
                     .text_color(color)
                     .whitespace_nowrap()
                     .child(unit),
@@ -189,7 +203,12 @@ mod tests {
     fn places_match_from_the_right() {
         assert_eq!(
             places("9,8", "10,2"),
-            vec![('1', None), ('0', Some('9')), (',', Some(',')), ('2', Some('8'))]
+            vec![
+                ('1', None),
+                ('0', Some('9')),
+                (',', Some(',')),
+                ('2', Some('8'))
+            ]
         );
         assert_eq!(places("12", "7"), vec![('7', Some('2'))]);
         assert_eq!(places("", "5"), vec![('5', None)]);

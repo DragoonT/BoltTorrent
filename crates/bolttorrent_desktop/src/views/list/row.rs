@@ -246,9 +246,7 @@ impl ListView {
                 .w(px(STRIP_W))
                 .py(px(10.))
                 .flex_shrink_0()
-                .child(
-                    meters::copies(copies(t) as f32, 5, 4., STRIP_H, p.text, miss).w_full(),
-                )
+                .child(meters::copies(copies(t) as f32, 5, 4., STRIP_H, p.text, miss).w_full())
                 .tooltip(tip(copies_title(t)))
                 .into_any_element()
         } else {

@@ -1169,71 +1169,72 @@ impl Render for HeroView {
                     None => p.text_3,
                 };
                 let warn = adapter.warn;
-                let adapter_tile = tile(&p)
-                    .w(px(TILE_W))
-                    .flex_shrink_0()
-                    .child(tile_head(
-                        L("Adapter", "Адаптер"),
-                        Some((adapter.sub, true)),
-                        false,
-                        &p,
-                    ))
-                    .child(
-                        div()
-                            .mt(px(2.))
-                            .flex()
-                            .items_start()
-                            .gap(px(7.))
-                            .child(div().h(px(15.)).flex().items_center().child(
-                                motion::pulse_dot(
-                                    "hero-adapter-dot",
-                                    6.,
-                                    dot_c,
-                                    adapter.up == Some(true),
-                                ),
-                            ))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(12.))
-                                    .line_height(px(15.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(if adapter.up == Some(false) {
-                                        p.red
-                                    } else {
-                                        p.text
-                                    })
-                                    .child(adapter.status),
-                            ),
-                    )
-                    .children(adapter.note.map(|n| {
-                        div()
-                            .id("hero-adapter-note")
-                            .text_size(px(11.))
-                            .line_height(px(14.))
-                            .text_color(if warn { p.amber } else { p.text_2 })
-                            .when(warn, |d| {
-                                d.underline().cursor_pointer().on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        this.model.update(cx, |m, cx| {
-                                            m.open_settings(
-                                                true,
-                                                Some(SettingsSection::Network),
-                                                cx,
-                                            )
-                                        });
-                                    },
+                let adapter_tile =
+                    tile(&p)
+                        .w(px(TILE_W))
+                        .flex_shrink_0()
+                        .child(tile_head(
+                            L("Adapter", "Адаптер"),
+                            Some((adapter.sub, true)),
+                            false,
+                            &p,
+                        ))
+                        .child(
+                            div()
+                                .mt(px(2.))
+                                .flex()
+                                .items_start()
+                                .gap(px(7.))
+                                .child(div().h(px(15.)).flex().items_center().child(
+                                    motion::pulse_dot(
+                                        "hero-adapter-dot",
+                                        6.,
+                                        dot_c,
+                                        adapter.up == Some(true),
+                                    ),
                                 ))
-                            })
-                            .child(n)
-                    }))
-                    .child(tile_foot(
-                        L("reached by", "входящих"),
-                        adapter.incoming.to_string(),
-                        false,
-                        &p,
-                    ));
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_size(px(12.))
+                                        .line_height(px(15.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(if adapter.up == Some(false) {
+                                            p.red
+                                        } else {
+                                            p.text
+                                        })
+                                        .child(adapter.status),
+                                ),
+                        )
+                        .children(adapter.note.map(|n| {
+                            div()
+                                .id("hero-adapter-note")
+                                .text_size(px(11.))
+                                .line_height(px(14.))
+                                .text_color(if warn { p.amber } else { p.text_2 })
+                                .when(warn, |d| {
+                                    d.underline().cursor_pointer().on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.model.update(cx, |m, cx| {
+                                                m.open_settings(
+                                                    true,
+                                                    Some(SettingsSection::Network),
+                                                    cx,
+                                                )
+                                            });
+                                        },
+                                    ))
+                                })
+                                .child(n)
+                        }))
+                        .child(tile_foot(
+                            L("reached by", "входящих"),
+                            adapter.incoming.to_string(),
+                            false,
+                            &p,
+                        ));
                 let copies_tile = tile(&p)
                     .w(px(TILE_W))
                     .flex_shrink_0()

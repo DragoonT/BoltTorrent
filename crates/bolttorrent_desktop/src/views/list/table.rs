@@ -381,11 +381,12 @@ impl ListView {
             body = body.child(self.row_events(line, &h, cx));
         }
 
+        // Tablo: the same panel as the rows view.
         div()
             .flex_1()
             .min_h_0()
-            .rounded(px(10.))
-            .bg(p.raise)
+            .rounded(px(16.))
+            .bg(p.bg_2)
             .border_1()
             .border_color(p.line)
             .overflow_hidden()

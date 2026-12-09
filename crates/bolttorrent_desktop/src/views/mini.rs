@@ -497,7 +497,7 @@ fn torrent_row(t: &Torrent, p: &Palette, window: &mut Window, cx: &mut App) -> D
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text_2)
                 .child(num)
-                .child(div().ml(px(2.)).text_color(p.text_3).child(sign)),
+                .child(div().ml(px(1.)).text_color(p.text_3).child(sign)),
         )
 }
 

@@ -196,10 +196,9 @@ fn year_tile(year: Year, streak: u32, p: &Palette) -> Div {
                             let ink = if col == WEEKS - 1 { accent } else { text };
                             ink.opacity(ink.a * opacity)
                         };
-                        let gap = 3.;
-                        let (x0, x1) = meters::column_x(snap, left, w, col, WEEKS, gap);
-                        let (y0, y1) =
-                            meters::column_x(snap, top, q * WEEK as f32, row, WEEK, gap);
+                        let gap = 4.;
+                        let (x0, x1) = meters::span(snap, left, w, col, WEEKS, gap);
+                        let (y0, y1) = meters::span(snap, top, q * WEEK as f32, row, WEEK, gap);
                         snap.rect(window, [x0, y0, x1, y1], [3.; 4], color);
                     }
                 },
@@ -320,9 +319,7 @@ fn most_shared(torrents: &[Torrent], p: &Palette) -> Div {
                         .whitespace_nowrap()
                         .child(name.clone()),
                 )
-                .child(
-                    meters::meter((copies / max) as f32, 5., p.text, p.piece_miss).w(px(134.)),
-                )
+                .child(meters::meter((copies / max) as f32, 5., p.text, p.piece_miss).w(px(134.)))
                 .child(
                     div()
                         .min_w(px(40.))

@@ -27,8 +27,8 @@ use super::{SideView, tip};
 /// shows the copies given away the same way, one line a copy.
 const MAP_LINES: usize = 5;
 const MAP_CELLS: usize = 64;
-const MAP_LINE_H: f32 = 7.;
-const MAP_GAP: f32 = 5.;
+const MAP_LINE_H: f32 = 6.;
+const MAP_GAP: f32 = 6.;
 /// The figure and its unit.
 const BIG: f32 = 44.;
 const UNIT: f32 = 15.;
