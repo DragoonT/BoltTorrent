@@ -81,6 +81,11 @@ impl Shown {
         self._sub = sub;
     }
 
+    /// The keys close it (Esc): it goes at once.
+    pub fn keys_close(&mut self) {
+        self.kbd = true;
+    }
+
     /// Starts its exit; `true` when it should go at once instead (the keys closed it).
     pub fn close(&mut self) -> bool {
         self.open = false;

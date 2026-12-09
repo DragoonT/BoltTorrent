@@ -968,6 +968,23 @@ impl Render for ClassicView {
             .flex()
             .flex_col()
             .text_size(theme::fs(12.5))
+            // The app binds Esc to CloseTop with no context, so in an open menu Esc arrives as
+            // CloseTop rather than as the menu's own Cancel: close the menu the way Cancel would.
+            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
+                let open = [this.bar.as_mut(), this.row_menu.as_mut()]
+                    .into_iter()
+                    .flatten()
+                    .find(|m| m.is_open());
+                let Some(m) = open else {
+                    cx.propagate();
+                    return;
+                };
+                m.keys_close();
+                let menu = m.menu.clone();
+                menu.update(cx, |_, cx| cx.emit(gpui_kit::DismissEvent));
+                window.focus(&this.table_focus, cx);
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &AddMagnet, _, cx| this.add_magnet(cx)))
             .on_action(cx.listener(|this, _: &StartSelected, _, cx| this.start_selected(cx)))
             .on_action(cx.listener(|this, _: &PauseSelected, _, cx| this.pause_selected(cx)))
