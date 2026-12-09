@@ -3,7 +3,7 @@
 use std::{cmp::Reverse, time::Duration};
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Context, Div, Entity, Global,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, Div, Entity, FontWeight, Global,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render,
     SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, px,
@@ -16,10 +16,13 @@ use crate::{
     i18n::L,
     model::AppModel,
     present, sys,
-    theme::{self, Palette, font_mono},
+    theme::{self, Palette},
     tray,
     views::{
-        dots::{self, DotIcon, DotStyle, StripStyle},
+        tablo::{
+            figure::{figure, split_sign, with_unit},
+            meters,
+        },
         title_bar::logo,
     },
 };
@@ -299,7 +302,8 @@ impl Render for MiniView {
                 div()
                     .id("mini-tab")
                     .cursor_pointer()
-                    .font_family(font_mono())
+                    .text_size(px(10.5))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .hover(|s| s.text_color(p.text))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -322,15 +326,8 @@ impl Render for MiniView {
             .flex()
             .items_center()
             .gap(px(12.))
-            .child(readout(
-                DotIcon::Down,
-                L("DOWN", "ПРИЁМ"),
-                down,
-                &p,
-                window,
-                cx,
-            ))
-            .child(readout(DotIcon::Up, L("UP", "ОТДАЧА"), up, &p, window, cx))
+            .child(readout(true, L("DOWN", "ПРИЁМ"), down, &p, window, cx))
+            .child(readout(false, L("UP", "ОТДАЧА"), up, &p, window, cx))
             .child(
                 div()
                     .flex_1()
@@ -361,6 +358,7 @@ impl Render for MiniView {
             .bg(p.bg)
             .text_color(p.text)
             .font_family(theme::font_text())
+            .font_features(theme::tnum())
             .px(px(14.))
             .py(px(12.))
             .flex()
@@ -399,8 +397,12 @@ impl Render for MiniView {
     }
 }
 
+/// The size of a speed and of its unit.
+const FIG: f32 = 24.;
+const FIG_UNIT: f32 = 11.;
+
 fn readout(
-    icon: DotIcon,
+    down: bool,
     label: &'static str,
     bps: u64,
     p: &Palette,
@@ -408,41 +410,41 @@ fn readout(
     cx: &mut App,
 ) -> Div {
     let (number, unit) = speed_parts(bps);
-    let id = if matches!(icon, DotIcon::Down) {
-        "mini-down"
-    } else {
-        "mini-up"
-    };
+    let id = if down { "mini-down" } else { "mini-up" };
     div()
         .flex()
         .flex_col()
-        .gap(px(2.))
+        .gap(px(4.))
         .flex_shrink_0()
-        .font_family(font_mono())
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(3.))
-                .text_size(px(9.5))
+                .text_size(px(10.))
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text_3)
-                .child(dots::dot_icon(icon, 2., p.text_3))
+                .child(theme::svg_icon(
+                    if down { "arrow-down" } else { "arrow-up" },
+                    11.,
+                    p.text_3,
+                ))
                 .child(label),
         )
-        .child(
-            div()
-                .flex()
-                .items_end()
-                .gap(px(3.))
-                .child(dots::dot_text(
-                    id,
-                    &number,
-                    DotStyle::new(5., p.text),
-                    window,
-                    cx,
-                ))
-                .child(div().text_size(px(9.5)).text_color(p.text_2).child(unit)),
-        )
+        .child(with_unit(
+            figure(
+                id,
+                &number,
+                FIG,
+                if bps > 0 { p.text } else { p.text_3 },
+                window,
+                cx,
+            ),
+            FIG,
+            unit,
+            FIG_UNIT,
+            p.text_2,
+        ))
 }
 
 fn torrent_row(t: &Torrent, p: &Palette, window: &mut Window, cx: &mut App) -> Div {
@@ -451,16 +453,12 @@ fn torrent_row(t: &Torrent, p: &Palette, window: &mut Window, cx: &mut App) -> D
         Kind::Intake => {
             let fraction = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
             (
-                dots::piece_strip(
+                meters::piece_bar(
                     SharedString::from(format!("mini-strip-{}", t.info_hash)),
-                    dots::cells_from_left(fraction as f32, 30),
-                    StripStyle {
-                        cols: 30,
-                        rows: 1,
-                        pitch: 4.2,
-                        on: p.text,
-                        miss,
+                    meters::cells_from_left(fraction as f32, 60),
+                    meters::BarStyle {
                         flash: (t.state == StateName::Downloading).then_some(p.k),
+                        ..meters::BarStyle::line(4., p.text, miss)
                     },
                     window,
                     cx,
@@ -471,15 +469,16 @@ fn torrent_row(t: &Torrent, p: &Palette, window: &mut Window, cx: &mut App) -> D
         Kind::Air => {
             let copies = present::copies(t);
             (
-                dots::copies(copies as f32, 3, 10, 1, 4.2, p.text, miss),
+                meters::copies(copies as f32, 3, 3., 4., p.text, miss),
                 ratio(copies),
             )
         }
     };
+    let (num, sign) = split_sign(&value);
     div()
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(10.))
         .text_size(px(11.5))
         .child(
             div()
@@ -488,15 +487,17 @@ fn torrent_row(t: &Torrent, p: &Palette, window: &mut Window, cx: &mut App) -> D
                 .truncate()
                 .child(SharedString::from(t.name.clone())),
         )
-        .child(div().w(px(134.4)).flex_shrink_0().child(strip))
+        .child(div().w(px(128.)).flex_shrink_0().child(strip.w_full()))
         .child(
             div()
-                .min_w(px(30.))
+                .min_w(px(34.))
                 .flex_shrink_0()
-                .font_family(font_mono())
-                .text_right()
+                .flex()
+                .justify_end()
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text_2)
-                .child(value),
+                .child(num)
+                .child(div().ml(px(2.)).text_color(p.text_3).child(sign)),
         )
 }
 

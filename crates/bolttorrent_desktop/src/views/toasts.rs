@@ -1,6 +1,6 @@
 //! Toasts (Tablo): short notes that slide in at the bottom right, over the status bar, with an
 //! optional button and a close button. A note that goes away by itself shows its time left as a
-//! row of dots going dark. They live in the model (`AppModel::toast`), which also removes them
+//! thin bar running out. They live in the model (`AppModel::toast`), which also removes them
 //! when their time is up.
 
 use gpui_kit::{
@@ -13,11 +13,8 @@ use crate::{
     model::{AppModel, ToastTone},
     motion,
     theme::{self, glyph, size},
-    views::dots,
+    views::tablo::meters,
 };
-
-/// Dots in a countdown row.
-const COUNTDOWN: usize = 18;
 
 pub struct ToastsView {
     model: Entity<AppModel>,
@@ -123,15 +120,12 @@ impl Render for ToastsView {
                 .text_size(px(12.5))
                 .child(line)
                 .when_some(left, |d, l| {
-                    d.child(div().pl(px(17.)).child(dots::copies(
-                        l,
-                        1,
-                        COUNTDOWN,
-                        1,
-                        5.,
-                        p.text_3,
-                        p.piece_miss,
-                    )))
+                    d.child(
+                        div()
+                            .pl(px(17.))
+                            .pr(px(34.))
+                            .child(meters::meter(l, 3., p.text_3, p.piece_miss).w_full()),
+                    )
                 });
             column = column.child(motion::enter_drawer(
                 toast,

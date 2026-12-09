@@ -1,6 +1,6 @@
 //! The row of tiles at the top of a tab (Tablo; it took the hero's place), 158 px high.
 //!
-//! The first tile is the tab's speed in dot-matrix digits over half an hour of traffic in dot
+//! The first tile is the tab's speed in big figures over half an hour of traffic in solid
 //! columns, with the engine's events riding over them and the brush that picks a stretch (drag,
 //! or ← → with Shift). Then three small tiles: Intake shows upload, the queue and today; Air the
 //! adapter, the copies given away and today.
@@ -36,25 +36,30 @@ use crate::{
     theme::{self, Palette},
     views::{
         dialogs::tip,
-        dots::{self, DotStyle},
+        tablo::{
+            figure::{figure, split_sign, with_unit},
+            meters::{self, Snap},
+        },
     },
 };
 
 /// Half an hour, in seconds.
 const SPAN: u64 = model::SPAN as u64;
 const H: f32 = theme::size::HERO;
-/// The chart: dot pitch, rows, and the band for the event marks above it (in pitches).
+/// The chart: the pitch of its columns (a column and its gap), their height, and the band for
+/// the event marks above them.
 const PITCH: f32 = 6.3;
-const ROWS: usize = 6;
-const MARKS: f32 = 1.5;
-const CHART_H: f32 = (ROWS as f32 + MARKS) * PITCH;
+const BARS_H: f32 = 38.;
+const MARKS_H: f32 = 9.;
+const CHART_H: f32 = MARKS_H + BARS_H;
 /// The chart's width before its first paint.
 const FIRST_WIDTH: f32 = 320.;
 /// The three small tiles.
 const TILE_W: f32 = 174.;
-/// Pitch of the big digits and of the small tiles' digits.
-const BIG: f32 = 7.;
-const SMALL: f32 = 4.4;
+/// The size of the big figure and of the small tiles' figures, and of their units.
+const BIG: f32 = 48.;
+const SMALL: f32 = 30.;
+const UNIT: f32 = 13.;
 
 /// Averages the seconds of the half hour into `n` columns; a column before the history begins
 /// is `None`.
@@ -81,13 +86,12 @@ fn columns(vals: &[u64], n: usize) -> Vec<Option<f64>> {
         .collect()
 }
 
-/// How many of the `ROWS` dots a column lights: at least one for any traffic.
-fn lit_rows(v: Option<f64>, peak: f64) -> usize {
+/// How high a column stands, 0..1 of the chart; any traffic shows (the paint gives it at least
+/// two pixels).
+fn level(v: Option<f64>, peak: f64) -> f32 {
     match v {
-        Some(v) if v > 0. && peak > 0. => {
-            ((v / peak) * ROWS as f64).ceil().clamp(1., ROWS as f64) as usize
-        }
-        _ => 0,
+        Some(v) if v > 0. && peak > 0. => ((v / peak) as f32).clamp(0.001, 1.),
+        _ => 0.,
     }
 }
 
@@ -235,7 +239,7 @@ struct Scene {
     peak: f64,
     lost: Vec<bool>,
     hover: Option<usize>,
-    /// The pitch of the dots, already whole device pixels.
+    /// The pitch of the columns, already whole device pixels.
     pitch: f32,
     on: Hsla,
     off: Hsla,
@@ -243,35 +247,38 @@ struct Scene {
     red: Hsla,
 }
 
+/// The columns: one a pitch, two device pixels of air between them, a faint ghost of the full
+/// height behind each (the board's panel). A stretch without the adapter is a red floor.
 fn paint_columns(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
-    let g = dots::Grid::new(bounds.origin, s.pitch, window);
+    let snap = Snap::new(window);
     let n = s.cols.len();
+    let left = snap.edge(bounds.origin.x.as_f32());
+    let top = bounds.origin.y.as_f32() + MARKS_H;
+    let bottom = top + BARS_H;
+    let gap = 2. * snap.one();
     for (x, v) in s.cols.iter().enumerate() {
-        let cx = x as f32 + 0.5;
-        let lit = lit_rows(*v, s.peak);
-        let lost = s.lost.get(x).copied().unwrap_or(false);
-        for y in 0..ROWS {
-            let cy = y as f32 + MARKS + 0.5;
-            let c = if lost {
-                // No adapter: one red dot on the floor, the rest faint.
-                if y + 1 == ROWS {
-                    s.red.opacity(0.9)
-                } else {
-                    s.on.opacity(0.12)
-                }
-            } else if ROWS - y <= lit {
-                if s.hover == Some(x) {
-                    s.hot
-                } else if x + 1 == n {
-                    s.on
-                } else {
-                    s.on.opacity(s.on.a * 0.86)
-                }
-            } else {
-                s.off
-            };
-            g.dot(window, cx, cy, 0.3, c);
+        let x0 = left + x as f32 * s.pitch;
+        let x1 = x0 + s.pitch - gap;
+        let r = [1.5, 1.5, 0., 0.];
+        if s.lost.get(x).copied().unwrap_or(false) {
+            snap.rect(window, [x0, top, x1, bottom], r, s.red.opacity(0.1));
+            snap.rect(window, [x0, bottom - 2., x1, bottom], [0.; 4], s.red);
+            continue;
         }
+        snap.rect(window, [x0, top, x1, bottom], r, s.off);
+        let l = level(*v, s.peak);
+        if l <= 0. {
+            continue;
+        }
+        let c = if s.hover == Some(x) {
+            s.hot
+        } else if x + 1 == n {
+            s.on
+        } else {
+            s.on.opacity(s.on.a * 0.86)
+        };
+        let tall = (l * BARS_H).max(2.);
+        snap.rect(window, [x0, bottom - tall, x1, bottom], r, c);
     }
 }
 
@@ -290,7 +297,7 @@ pub struct HeroView {
     anchor: Option<u64>,
     /// The event mark under the pointer (its time), whose label shows.
     hover_mark: Option<(u64, usize)>,
-    /// The chart's dot pitch rounded to the screen's pixels (set at every render).
+    /// The chart's column pitch rounded to the screen's pixels (set at every render).
     pitch: f32,
 }
 
@@ -405,7 +412,8 @@ pub(super) fn tile(p: &Palette) -> Div {
         .border_color(p.line)
 }
 
-/// The title of a tile, and its caption on the right or under it.
+/// The title of a tile, and its caption on the right or under it; a `mono` caption is an
+/// address.
 pub(super) fn tile_head(
     title: &str,
     caption: Option<(String, bool)>,
@@ -415,7 +423,7 @@ pub(super) fn tile_head(
     let cap = caption.map(|(text, mono)| {
         div()
             .when(mono, |d| d.font_family(theme::font_mono()))
-            .text_size(px(10.5))
+            .text_size(px(if mono { 10.5 } else { 11.5 }))
             .text_color(p.text_3)
             .whitespace_nowrap()
             .overflow_hidden()
@@ -446,26 +454,13 @@ pub(super) fn tile_head(
     }
 }
 
-/// Digits and their unit, side by side on the digits' baseline.
-pub(super) fn readout(digits: dots::Dots, unit: String, p: &Palette) -> Div {
-    div()
-        .flex()
-        .items_end()
-        .child(digits)
-        .when(!unit.is_empty(), |d| {
-            d.child(
-                div()
-                    .ml(px(9.))
-                    .mb(px(-3.))
-                    .text_size(px(12.))
-                    .text_color(p.text_2)
-                    .whitespace_nowrap()
-                    .child(unit),
-            )
-        })
+/// A figure `size` px high and its unit, side by side on the figure's baseline.
+pub(super) fn readout(digits: Div, unit: String, size: f32, p: &Palette) -> Div {
+    with_unit(digits, size, unit, UNIT, p.text_2)
 }
 
-/// The line at the bottom of a small tile: a label and a bold value.
+/// The line at the bottom of a small tile: a label and a bold value; a `mono` value is an
+/// address.
 pub(super) fn tile_foot(label: &str, value: String, mono: bool, p: &Palette) -> Div {
     div()
         .mt_auto()
@@ -521,7 +516,7 @@ enum Smalls {
 impl Render for HeroView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
-        self.pitch = dots::snap(PITCH, window.scale_factor());
+        self.pitch = meters::whole_px(PITCH, window.scale_factor());
         let pitch = self.pitch;
         let focused = self.focus.is_focused(window);
         if !focused {
@@ -812,21 +807,16 @@ impl Render for HeroView {
 
         // ---- the elements ---------------------------------------------------------------
 
-        let panel_off = p.text.opacity(if p.dark { 0.055 } else { 0.08 });
-        let big = dots::dot_text(
+        let panel_off = p.text.opacity(if p.dark { 0.055 } else { 0.07 });
+        let big = figure(
             "hero-led",
             &num,
-            DotStyle::new(BIG, p.text).panel(panel_off),
+            BIG,
+            if value > 0 { p.text } else { p.text_3 },
             window,
             cx,
         );
-        let today_led = dots::dot_text(
-            "hero-today",
-            &today_num,
-            DotStyle::new(SMALL, p.text),
-            window,
-            cx,
-        );
+        let today_led = figure("hero-today", &today_num, SMALL, p.text, window, cx);
 
         let scene = Scene {
             cols,
@@ -903,7 +893,7 @@ impl Render for HeroView {
                 el.child(
                     div()
                         .absolute()
-                        .top(px(MARKS * pitch - 3.))
+                        .top(px(MARKS_H - 3.))
                         .bottom(px(-3.))
                         .left(px(a))
                         .w(px((b - a).max(1.)))
@@ -924,8 +914,8 @@ impl Render for HeroView {
                     .bg(p.menu)
                     .border_1()
                     .border_color(p.line_2)
-                    .font_family(theme::font_mono())
-                    .text_size(px(11.))
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text)
                     .whitespace_nowrap()
                     .child(text);
@@ -960,12 +950,12 @@ impl Render for HeroView {
         } else if has_data {
             format!(
                 "{} · {} {}",
-                L("30 MIN", "30 МИН"),
-                L("PEAK", "ПИК"),
+                L("30 min", "30 мин"),
+                L("peak", "пик"),
                 speed(top as u64)
             )
         } else {
-            L("30 MIN", "30 МИН").to_owned()
+            L("30 min", "30 мин").to_owned()
         };
         let main = tile(&p)
             .flex_1()
@@ -976,7 +966,7 @@ impl Render for HeroView {
                 } else {
                     L("Download", "Приём")
                 },
-                Some((caption, true)),
+                Some((caption, false)),
                 true,
                 &p,
             ))
@@ -985,7 +975,7 @@ impl Render for HeroView {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(readout(big, unit, &p))
+                    .child(readout(big, unit, BIG, &p))
                     .when(value > 0, |d| {
                         d.child(motion::pulse_dot("hero-live-dot", 6., p.k, true))
                     }),
@@ -1024,20 +1014,17 @@ impl Render for HeroView {
                 false,
                 &p,
             ))
-            .child(readout(today_led, today_unit, &p))
+            .child(readout(today_led, today_unit, SMALL, &p))
             .child(
                 div()
                     .mt_auto()
                     .id("hero-days")
                     .tooltip(tip(L("The last 24 days", "Последние 24 дня")))
-                    .child(dots::columns(
-                        last_days,
-                        4,
-                        5.9,
-                        Some(23),
-                        p.text,
-                        panel_off,
-                    )),
+                    .child(
+                        meters::columns(last_days, Some(23), p.text, panel_off)
+                            .w_full()
+                            .h(px(24.)),
+                    ),
             );
 
         let smalls: Vec<AnyElement> = match smalls {
@@ -1056,8 +1043,14 @@ impl Render for HeroView {
                 } else {
                     ("0".to_owned(), L("B/s", "Б/с").to_owned())
                 };
-                let up_led =
-                    dots::dot_text("hero-up", &up_num, DotStyle::new(SMALL, p.text), window, cx);
+                let up_led = figure(
+                    "hero-up",
+                    &up_num,
+                    SMALL,
+                    if up_bps > 0 { p.text } else { p.text_3 },
+                    window,
+                    cx,
+                );
                 let (eta_num, eta_unit) = match eta {
                     Some(s) if s < 3600 => (
                         s.div_ceil(60).max(1).to_string(),
@@ -1067,12 +1060,13 @@ impl Render for HeroView {
                         format!("{}:{:02}", s / 3600, (s % 3600) / 60),
                         L("h left", "ч осталось").to_owned(),
                     ),
-                    None => ("-".to_owned(), String::new()),
+                    None => ("—".to_owned(), String::new()),
                 };
-                let eta_led = dots::dot_text(
+                let eta_led = figure(
                     "hero-eta",
                     &eta_num,
-                    DotStyle::new(SMALL, p.text),
+                    SMALL,
+                    if eta.is_some() { p.text } else { p.text_3 },
                     window,
                     cx,
                 );
@@ -1101,8 +1095,8 @@ impl Render for HeroView {
                         false,
                         &p,
                     ))
-                    .child(readout(up_led, up_unit, &p))
-                    .child(tile_foot(L("peers", "пиры"), peers.to_string(), true, &p));
+                    .child(readout(up_led, up_unit, SMALL, &p))
+                    .child(tile_foot(L("peers", "пиры"), peers.to_string(), false, &p));
                 let (shown, on, hot) = blocks;
                 let queue_tile = tile(&p)
                     .w(px(TILE_W))
@@ -1119,9 +1113,9 @@ impl Render for HeroView {
                         false,
                         &p,
                     ))
-                    .child(readout(eta_led, eta_unit, &p))
+                    .child(readout(eta_led, eta_unit, SMALL, &p))
                     .when(shown > 0, |d| {
-                        d.child(dots::blocks(shown, on, hot, p.text, p.line_2))
+                        d.child(meters::blocks(shown, on, hot, p.text, p.line_2))
                     })
                     .child(
                         tile_foot(
@@ -1157,15 +1151,15 @@ impl Render for HeroView {
                 copies,
                 first_copy,
             } => {
-                let copies_text = match copies {
-                    Some(c) if c >= 10. => format!("{c:.0}×"),
-                    Some(c) => format!("{c:.1}×"),
-                    None => "-".to_owned(),
+                let (copies_num, copies_unit) = match copies {
+                    Some(c) => split_sign(&crate::format::ratio(c as f64)),
+                    None => ("—".to_owned(), String::new()),
                 };
-                let copies_led = dots::dot_text(
+                let copies_led = figure(
                     "hero-copies",
-                    &copies_text,
-                    DotStyle::new(SMALL, p.text),
+                    &copies_num,
+                    SMALL,
+                    if copies.is_some() { p.text } else { p.text_3 },
                     window,
                     cx,
                 );
@@ -1188,17 +1182,22 @@ impl Render for HeroView {
                         div()
                             .mt(px(2.))
                             .flex()
-                            .items_center()
+                            .items_start()
                             .gap(px(7.))
-                            .child(motion::pulse_dot(
-                                "hero-adapter-dot",
-                                6.,
-                                dot_c,
-                                adapter.up == Some(true),
+                            .child(div().h(px(15.)).flex().items_center().child(
+                                motion::pulse_dot(
+                                    "hero-adapter-dot",
+                                    6.,
+                                    dot_c,
+                                    adapter.up == Some(true),
+                                ),
                             ))
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
                                     .text_size(px(12.))
+                                    .line_height(px(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(if adapter.up == Some(false) {
                                         p.red
@@ -1232,7 +1231,7 @@ impl Render for HeroView {
                     .child(tile_foot(
                         L("reached by", "входящих"),
                         adapter.incoming.to_string(),
-                        true,
+                        false,
                         &p,
                     ));
                 let copies_tile = tile(&p)
@@ -1244,7 +1243,7 @@ impl Render for HeroView {
                         false,
                         &p,
                     ))
-                    .child(readout(copies_led, String::new(), &p))
+                    .child(readout(copies_led, copies_unit, SMALL, &p))
                     .child(tile_foot(
                         L("first full copy", "первая копия"),
                         first_copy.map_or_else(|| "—".to_owned(), when),
@@ -1306,7 +1305,8 @@ impl Render for HeroView {
     }
 }
 
-/// An event over the chart: a dot in the band above the columns; its label shows on hover.
+/// An event over the chart: a round mark in the band above the columns; its label shows on
+/// hover.
 fn event_mark(
     e: &EngineEvent,
     i: usize,
@@ -1352,7 +1352,7 @@ fn event_mark(
     div()
         .id(SharedString::from(format!("hero-ev-{i}")))
         .absolute()
-        .top(px(MARKS * PITCH * 0.4 - 7.))
+        .top(px(MARKS_H * 0.4 - 7.))
         .left(px(x - 7.))
         .size(px(14.))
         .flex()
@@ -1368,12 +1368,7 @@ fn event_mark(
             }
             cx.notify();
         }))
-        .child(
-            div()
-                .size(px(PITCH * 0.86))
-                .rounded_full()
-                .bg(tone_color(tone, p)),
-        )
+        .child(div().size(px(6.)).rounded_full().bg(tone_color(tone, p)))
         .when(show, |el| el.child(deferred(label_el).with_priority(1)))
         .into_any_element()
 }
@@ -1452,7 +1447,6 @@ fn render_compact_hero(
                         })
                         .child(
                             div()
-                                .font_family(theme::font_mono())
                                 .text_size(px(11.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(p.k)
@@ -1709,10 +1703,11 @@ mod tests {
         let busy: Vec<_> = c.iter().filter(|v| v.is_some_and(|v| v > 0.)).collect();
         assert_eq!(busy.len(), 1);
         let peak = c.iter().flatten().fold(0f64, |a, &b| a.max(b));
-        assert_eq!(lit_rows(Some(peak), peak), ROWS);
-        assert_eq!(lit_rows(Some(peak / 100.), peak), 1, "any traffic shows");
-        assert_eq!(lit_rows(Some(0.), peak), 0);
-        assert_eq!(lit_rows(None, peak), 0);
+        assert_eq!(level(Some(peak), peak), 1.);
+        assert!(level(Some(peak / 1e6), peak) > 0., "any traffic shows");
+        assert!((level(Some(peak / 4.), peak) - 0.25).abs() < 1e-6);
+        assert_eq!(level(Some(0.), peak), 0.);
+        assert_eq!(level(None, peak), 0.);
     }
 
     #[test]

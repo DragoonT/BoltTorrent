@@ -81,6 +81,17 @@ $views = [ordered]@{
     "intake-inspect" = "mode=intake&pick=arch"
     "air-inspect"    = "pick=blender"
     "intake-inspect-light" = "mode=intake&pick=arch&theme=light"
+    # Dark twins of the views above, whatever theme the owner saved.
+    "intake-dark"         = "mode=intake&theme=dark"
+    "air-dark"            = "mode=air&theme=dark"
+    "intake-inspect-dark" = "mode=intake&pick=arch&theme=dark"
+    "air-inspect-dark"    = "pick=blender&theme=dark"
+    "intake-details-dark" = "mode=intake&open=details&pick=arch&theme=dark"
+    "intake-table-dark"   = "mode=intake&view=table&theme=dark"
+    "stats-dark"          = "open=stats&theme=dark"
+    "mini-dark"           = "mode=intake&open=mini&theme=dark"
+    "mini-air-dark"       = "open=mini&theme=dark"
+    "toast-dark"          = "mode=intake&toast=all&theme=dark"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

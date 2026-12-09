@@ -1,6 +1,6 @@
-//! The inspector (Tablo): the selected torrent at a glance in the right column. Its share in
-//! dot-matrix digits, the piece map (or the copies given away in Air), a few facts, the busiest
-//! peers and the main actions. The tabs open the details drawer on that tab.
+//! The inspector (Tablo): the selected torrent at a glance in the right column. Its share in a
+//! big figure, the piece map (or the copies given away in Air), a few facts, the busiest peers
+//! and the main actions. The tabs open the details drawer on that tab.
 
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -14,15 +14,24 @@ use crate::{
     i18n::{L, Lang, lang},
     model::DetailsTab,
     present::copies,
-    theme::{self, Palette, glyph, size},
-    views::dots::{self, DotStyle},
+    theme::{self, Palette, glyph},
+    views::tablo::{
+        figure::{figure, split_sign, with_unit},
+        meters::{self, BarStyle},
+    },
 };
 
 use super::{SideView, tip};
 
-/// Columns and rows of the inspector's piece map.
-const MAP_COLS: usize = 28;
-const MAP_ROWS: usize = 6;
+/// The piece map: lines, cells a line, the height of a line and the air between lines. Air
+/// shows the copies given away the same way, one line a copy.
+const MAP_LINES: usize = 5;
+const MAP_CELLS: usize = 64;
+const MAP_LINE_H: f32 = 7.;
+const MAP_GAP: f32 = 5.;
+/// The figure and its unit.
+const BIG: f32 = 44.;
+const UNIT: f32 = 15.;
 
 fn content_word(c: ContentHint) -> &'static str {
     match c {
@@ -37,16 +46,8 @@ fn content_word(c: ContentHint) -> &'static str {
     }
 }
 
-/// "3.6×" in the digits' own alphabet.
-fn copies_digits(c: f64) -> String {
-    if c >= 10. {
-        format!("{c:.0}×")
-    } else {
-        format!("{c:.1}×")
-    }
-}
-
-/// A fact: label on the left, value on the right, a dashed rule under it.
+/// A fact: label on the left, value on the right, a dashed rule under it; a `mono` value is a
+/// path or a hash.
 fn fact(label: &str, value: String, mono: bool, p: &Palette) -> Div {
     div()
         .flex()
@@ -116,10 +117,10 @@ impl SideView {
         };
         let c = copies(&t);
         let show_share = checking || (!air && !t.finished);
-        let digits = if show_share {
-            format!("{:.0}%", (share * 100.).floor())
+        let (digits, digits_unit) = if show_share {
+            (format!("{:.0}", (share * 100.).floor()), "%".to_owned())
         } else {
-            copies_digits(c)
+            split_sign(&ratio(c))
         };
 
         let what = t
@@ -199,46 +200,37 @@ impl SideView {
             }
         };
 
-        // The map is as wide as the column lets it be.
-        let inner = size::SIDE - 34.;
-        let pitch = (inner / MAP_COLS as f32).floor().min(10.);
+        // The map is as wide as the column lets it be, and reads like a page.
         let miss = p.piece_miss;
         let map: AnyElement = if air && !checking {
-            // One row of dots per copy given away, five copies at most.
-            let mut rows = div().flex().flex_col();
-            for k in 0..5 {
+            // One line per copy given away, five copies at most.
+            let mut lines = div().flex().flex_col().gap(px(MAP_GAP));
+            for k in 0..MAP_LINES {
                 let f = (c - k as f64).clamp(0., 1.) as f32;
-                rows = rows.child(dots::copies(f, 1, MAP_COLS, 1, pitch, p.text, miss));
+                lines = lines.child(meters::meter(f, MAP_LINE_H, p.text, miss).w_full());
             }
-            rows.into_any_element()
+            lines.into_any_element()
         } else {
-            let n = MAP_COLS * MAP_ROWS;
+            let n = MAP_CELLS * MAP_LINES;
             let cells = if t.finished {
                 vec![1.; n]
             } else if checking {
-                dots::cells_from_left(share as f32, n)
+                meters::cells_from_left(share as f32, n)
             } else {
                 match &self.sel_haves {
                     Some((hash, haves)) if *hash == h && haves.pieces > 0 => {
-                        dots::cells_of(haves, n)
+                        meters::cells_of(haves, n)
                     }
-                    _ => dots::cells_from_left(share as f32, n),
+                    _ => meters::cells_from_left(share as f32, n),
                 }
             };
-            // Row by row here, so the map reads like a page.
-            let by_rows: Vec<f32> = (0..n)
-                .map(|i| {
-                    let (col, row) = (i / MAP_ROWS, i % MAP_ROWS);
-                    cells[row * MAP_COLS + col]
-                })
-                .collect();
-            dots::piece_strip(
+            meters::piece_bar(
                 SharedString::from(format!("insp-map-{h}")),
-                by_rows,
-                dots::StripStyle {
-                    cols: MAP_COLS,
-                    rows: MAP_ROWS,
-                    pitch,
+                cells,
+                BarStyle {
+                    lines: MAP_LINES,
+                    line_h: MAP_LINE_H,
+                    gap: MAP_GAP,
                     on: p.text,
                     miss,
                     flash: downloading.then_some(p.k),
@@ -246,13 +238,14 @@ impl SideView {
                 window,
                 cx,
             )
+            .w_full()
             .into_any_element()
         };
 
         let mut facts = div().flex().flex_col();
         if air {
             facts = facts
-                .child(fact(L("Upload", "Отдача"), speed(t.up_bps), true, p))
+                .child(fact(L("Upload", "Отдача"), speed(t.up_bps), false, p))
                 .child(fact(
                     L("First full copy", "Первая копия"),
                     t.first_copy_unix
@@ -283,32 +276,34 @@ impl SideView {
                 .child(fact(
                     L("Peers", "Пиры"),
                     format!("{}{swarm}", t.peers_connected),
-                    true,
+                    false,
                     p,
                 ))
                 .child(fact(
                     L("Ratio", "Отдано"),
                     format!("{} → {limit}", ratio(c)),
-                    true,
+                    false,
                     p,
                 ))
                 .child(fact(L("Folder", "Папка"), t.folder.clone(), true, p));
         }
 
-        let peers: Vec<(String, u64)> = match &self.sel_peers {
+        // A peer by its client's name, or by its address (in mono) when it gave none.
+        let peers: Vec<(String, bool, u64)> = match &self.sel_peers {
             Some((hash, list)) if *hash == h => {
-                let mut v: Vec<(String, u64)> = list
+                let mut v: Vec<(String, bool, u64)> = list
                     .iter()
                     .filter(|pd| pd.state == "live")
                     .map(|pd| {
                         (
                             pd.client.clone().unwrap_or_else(|| pd.addr.clone()),
+                            pd.client.is_none(),
                             if air { pd.up_bps } else { pd.down_bps },
                         )
                     })
-                    .filter(|(_, bps)| *bps > 0)
+                    .filter(|(_, _, bps)| *bps > 0)
                     .collect();
-                v.sort_by_key(|(_, bps)| std::cmp::Reverse(*bps));
+                v.sort_by_key(|(_, _, bps)| std::cmp::Reverse(*bps));
                 v.truncate(3);
                 v
             }
@@ -316,21 +311,21 @@ impl SideView {
         };
 
         let tabs = [
-            (DetailsTab::Overview, L("OVERVIEW", "ОБЗОР").to_owned()),
-            (DetailsTab::Files, L("FILES", "ФАЙЛЫ").to_owned()),
+            (DetailsTab::Overview, L("Overview", "Обзор").to_owned()),
+            (DetailsTab::Files, L("Files", "Файлы").to_owned()),
             (
                 DetailsTab::Peers,
-                format!("{} {}", L("PEERS", "ПИРЫ"), t.peers_connected),
+                format!("{} {}", L("Peers", "Пиры"), t.peers_connected),
             ),
-            (DetailsTab::Trackers, L("TRACKERS", "ТРЕКЕРЫ").to_owned()),
+            (DetailsTab::Trackers, L("Trackers", "Трекеры").to_owned()),
         ];
         let mut tab_row = div()
             .flex()
             .gap(px(14.))
             .border_b_1()
             .border_color(p.line)
-            .font_family(theme::font_mono())
-            .text_size(px(10.5));
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM);
         for (i, (tab, label)) in tabs.into_iter().enumerate() {
             let on = i == 0;
             let hash = h.clone();
@@ -352,12 +347,12 @@ impl SideView {
             );
         }
 
-        let digits_el = dots::dot_text(
-            "insp-led",
-            &digits,
-            DotStyle::new(8., p.text).panel(p.text.opacity(if p.dark { 0.055 } else { 0.08 })),
-            window,
-            cx,
+        let digits_el = with_unit(
+            figure("insp-led", &digits, BIG, p.text, window, cx),
+            BIG,
+            digits_unit,
+            UNIT,
+            p.text_2,
         );
 
         let (hf, hs, hp, hd) = (h.clone(), h.clone(), h.clone(), h.clone());
@@ -491,8 +486,8 @@ impl SideView {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .font_family(theme::font_mono())
-                            .text_size(px(10.))
+                            .text_size(px(10.5))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text_3)
                             .child(eyebrow),
                     )
@@ -539,26 +534,28 @@ impl SideView {
                         .flex()
                         .flex_col()
                         .gap(px(2.))
-                        .children(peers.into_iter().map(|(client, bps)| {
+                        .children(peers.into_iter().map(|(client, addr, bps)| {
                             div()
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .text_color(p.text_2)
                                 .child(
                                     div()
                                         .flex_1()
                                         .min_w_0()
                                         .truncate()
-                                        .font_family(theme::font_mono())
+                                        .when(addr, |d| {
+                                            d.font_family(theme::font_mono()).text_size(px(11.5))
+                                        })
                                         .text_color(p.text)
                                         .child(client),
                                 )
                                 .child(
                                     div()
                                         .flex_shrink_0()
-                                        .font_family(theme::font_mono())
+                                        .font_weight(FontWeight::MEDIUM)
                                         .child(speed(bps)),
                                 )
                         })),
