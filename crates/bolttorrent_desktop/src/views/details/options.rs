@@ -118,7 +118,7 @@ impl DetailsView {
     pub(super) fn render_options(
         &mut self,
         t: &Torrent,
-        window: &Window,
+        window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -157,32 +157,6 @@ impl DetailsView {
             "KiB/s; empty = only the overall limit",
             "КиБ/с; пусто — только общий предел",
         );
-        let boxed = |s: &Entity<InputState>, cx: &Context<Self>| {
-            let focused = s.read(cx).focus_handle(cx).is_focused(window);
-            ui::input(s, focused, p)
-        };
-
-        let mut body = div()
-            .pt(px(14.))
-            .px(px(16.))
-            .pb(px(20.))
-            .flex()
-            .flex_col()
-            .child(ui::h4(
-                L("Name and category", "Название и категория"),
-                4.,
-                p,
-            ))
-            .child(field(
-                L("Name in the list", "Название в списке"),
-                boxed(&name_s, cx),
-                Some(L(
-                    "Files on disk keep their names.",
-                    "Файлы на диске не переименовываются.",
-                )),
-                p,
-            ));
-
         // The category: the engine's list, and the torrent's own if it is not in it.
         let mut cats: Vec<String> = self
             .model
@@ -232,6 +206,32 @@ impl DetailsView {
             p,
             cx,
         );
+
+        let boxed = |s: &Entity<InputState>, cx: &Context<Self>| {
+            let focused = s.read(cx).focus_handle(cx).is_focused(window);
+            ui::input(s, focused, p)
+        };
+
+        let mut body = div()
+            .pt(px(14.))
+            .px(px(16.))
+            .pb(px(20.))
+            .flex()
+            .flex_col()
+            .child(ui::h4(
+                L("Name and category", "Название и категория"),
+                4.,
+                p,
+            ))
+            .child(field(
+                L("Name in the list", "Название в списке"),
+                boxed(&name_s, cx),
+                Some(L(
+                    "Files on disk keep their names.",
+                    "Файлы на диске не переименовываются.",
+                )),
+                p,
+            ));
         body = body.child(
             div()
                 .flex()

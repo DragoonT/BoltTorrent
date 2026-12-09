@@ -3,20 +3,41 @@
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyView, App, Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyView, App, Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, Pixels,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TextRun, Window, div,
+    font, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     present::Tone,
     theme::{self, Palette, glyph, mix},
+    views::tablo::anim::{hit_area, pressed},
 };
 
 /// A tooltip with one line of text (the `title` of the React buttons).
 pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     let text: SharedString = text.into();
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// How wide `text` is drawn in the text font at `size` and `weight`: to tell whether a name
+/// is cut short.
+pub fn text_width(window: &mut Window, text: &str, size: Pixels, weight: FontWeight) -> f32 {
+    let mut f = font(theme::font_text());
+    f.weight = weight;
+    let run = TextRun {
+        len: text.len(),
+        font: f,
+        color: gpui_kit::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line =
+        window
+            .text_system()
+            .shape_line(SharedString::from(text.to_owned()), size, &[run], None);
+    f32::from(line.width)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,7 +94,7 @@ pub fn button(
             this.border_1().border_color(p.line_2)
         })
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .active(|s| s.opacity(0.82))
+        .active(move |s| s.bg(pressed(hover_bg, hover_fg)).text_color(hover_fg))
         .when_some(g, |this, g| this.child(icon(g, 13.)))
         .child(label.into())
 }
@@ -83,13 +104,15 @@ pub fn icon(g: char, size: f32) -> Div {
     theme::icon_inherit(g, size)
 }
 
-/// `.ibtn`: a 30 px round button with a glyph and a hairline (Tablo's `.t-rb`).
+/// `.ibtn`: a 30 px round button with a glyph and a hairline (Tablo's `.t-rb`). It takes
+/// clicks a little past its circle (`hit_area`): 34 × 40, while it looks and lays out as 30.
 pub fn icon_button(id: impl Into<SharedString>, g: char, p: &Palette) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let press = pressed(hover_bg, hover_fg);
     let id: SharedString = id.into();
-    div()
-        .id(id)
-        .flex_shrink_0()
+    let group = SharedString::from(format!("{id}-hit"));
+    let face = div()
+        .id(SharedString::from(format!("{id}-face")))
         .size(px(30.))
         .rounded_full()
         .border_1()
@@ -99,10 +122,10 @@ pub fn icon_button(id: impl Into<SharedString>, g: char, p: &Palette) -> Statefu
         .items_center()
         .justify_center()
         .text_color(p.text_2)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .active(|s| s.opacity(0.82))
-        .child(icon(g, 13.))
+        .group_hover(group.clone(), move |s| s.bg(hover_bg).text_color(hover_fg))
+        .group_active(group.clone(), move |s| s.bg(press).text_color(hover_fg))
+        .child(icon(g, 13.));
+    hit_area(id, group, 2., 5.).child(face)
 }
 
 /// `.chip`: a filter with its count.
@@ -137,14 +160,19 @@ pub fn chip(
         .font_weight(FontWeight::MEDIUM)
         .border_1()
         .cursor_pointer()
-        .active(|s| s.opacity(0.84))
         .map(|this| {
             if on {
-                this.bg(p.text).text_color(p.bg).border_color(p.text)
+                let press = pressed(p.text, p.bg);
+                this.bg(p.text)
+                    .text_color(p.bg)
+                    .border_color(p.text)
+                    .active(move |s| s.bg(press).border_color(press))
             } else {
+                let press = pressed(hover_bg, hover_fg);
                 this.text_color(p.text_2)
                     .border_color(p.line_2)
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                    .active(move |s| s.bg(press).text_color(hover_fg))
             }
         })
         .child(label.to_owned())
@@ -175,7 +203,6 @@ pub fn seg_button(
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
-        .active(|s| s.opacity(0.84))
         .map(|this| {
             if on {
                 let this = this.text_color(p.text);
@@ -185,8 +212,11 @@ pub fn seg_button(
                     this.bg(gpui_kit::white()).shadow(vec![small_shadow(0.12)])
                 }
             } else {
+                // The chosen one's surface, faintly, while the pointer presses.
+                let press = p.raise_2;
                 this.text_color(p.text_2)
                     .hover(move |s| s.text_color(hover_fg))
+                    .active(move |s| s.bg(press).text_color(hover_fg))
             }
         })
         .child(icon(g, 12.))
@@ -214,6 +244,7 @@ pub fn select_box(
     p: &Palette,
 ) -> Stateful<Div> {
     let id: SharedString = id.into();
+    let (hover_line, press) = (p.line_2, pressed(p.bg_2, p.text));
     div()
         .id(id)
         .flex_shrink_0()
@@ -225,6 +256,8 @@ pub fn select_box(
         .border_1()
         .border_color(if open { p.k } else { p.line })
         .bg(p.bg_2)
+        .when(!open, |s| s.hover(move |s| s.border_color(hover_line)))
+        .active(move |s| s.bg(press))
         .flex()
         .items_center()
         .justify_between()

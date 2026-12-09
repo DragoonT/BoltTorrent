@@ -12,7 +12,8 @@ use gpui_kit::{
 
 use crate::{motion, theme};
 
-const TICK: Duration = Duration::from_millis(240);
+/// A digit's tick: a small thing on screen moving into a new place.
+const TICK: Duration = motion::MOVE;
 
 /// Where the baseline sits above the bottom of a line box as tall as the type: Inter's
 /// ascender and descender (0.969 and 0.241 of the size) centred in the box.
@@ -64,10 +65,12 @@ pub fn figure(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
+    let tick = motion::d(TICK);
+    // A figure that first shows is simply there: nothing ticks on the first frame.
     let state = window.use_keyed_state(id, cx, |_, _| Tick {
         text: text.to_owned(),
         prev: text.to_owned(),
-        at: Instant::now() - TICK,
+        at: Instant::now() - tick,
         rise: true,
     });
     if state.read(cx).text != text {
@@ -82,14 +85,15 @@ pub fn figure(
     }
     let (prev, rise, t) = {
         let s = state.read(cx);
-        let t = (s.at.elapsed().as_secs_f32() / TICK.as_secs_f32()).min(1.);
+        let t = (s.at.elapsed().as_secs_f32() / tick.as_secs_f32()).min(1.);
         (s.prev.clone(), s.rise, t)
     };
     let t = if cx.reduce_motion() { 1. } else { t };
     if t < 1. {
         window.request_animation_frame();
     }
-    let e = motion::ease_out_cubic(t);
+    // The new digit comes in and the old one goes: both ease out.
+    let e = motion::ease_out(t);
     let shift = (size * 0.32).round() * if rise { 1. } else { -1. };
 
     let mut row = div()

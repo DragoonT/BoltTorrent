@@ -394,7 +394,7 @@ impl DetailsView {
         node: &Node,
         depth: usize,
         tc: &TreeCtx,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let p = tc.p;
@@ -510,7 +510,7 @@ impl DetailsView {
         f: &TreeFile,
         depth: usize,
         tc: &TreeCtx,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = tc.p;
@@ -604,7 +604,7 @@ impl DetailsView {
         name: &str,
         on: bool,
         tc: &TreeCtx,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let p = tc.p;
@@ -684,7 +684,6 @@ impl DetailsView {
                     &tip,
                     p,
                 )
-                .pl(px(1.))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let h = h.clone();
                     this.fire(

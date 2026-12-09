@@ -14,10 +14,10 @@ use crate::{
     api::{Kind, StateName, Torrent},
     format::{bytes, percent, ratio, speed},
     i18n::{L, Lang, lang},
-    motion,
     present::{Tone, copies, line, tone},
     theme::{Palette, glyph},
     views::tablo::{
+        anim,
         meters::{self, BarStyle},
         state_icon,
     },
@@ -26,7 +26,7 @@ use crate::{
 use super::{
     Frame, ListView,
     sort::{paused_now, share_of},
-    ui::{icon_button, mix_over, state_pill, tag_pill, tip},
+    ui::{icon_button, mix_over, state_pill, tag_pill, text_width, tip},
 };
 /// The look of a row or table line from its marks, in the order app.css settles them.
 pub(super) struct Marks {
@@ -38,15 +38,23 @@ pub(super) struct Marks {
 }
 
 impl ListView {
-    /// Click, double click and the right-click menu of a row or a table line.
+    /// Hover, click, double click and the right-click menu of a row or a table line.
     pub(super) fn row_events(
         &self,
         el: Stateful<gpui_kit::Div>,
         hash: &str,
         cx: &mut Context<Self>,
     ) -> Stateful<gpui_kit::Div> {
-        let (h1, h2) = (hash.to_owned(), hash.to_owned());
-        el.on_click(cx.listener(move |this, ev, window, cx| this.click_row(&h1, ev, window, cx)))
+        let (h0, h1, h2) = (hash.to_owned(), hash.to_owned(), hash.to_owned());
+        el.on_hover(cx.listener(move |this, on: &bool, _, cx| {
+            if *on {
+                this.hovered = Some(h0.clone());
+            } else if this.hovered.as_deref() == Some(h0.as_str()) {
+                this.hovered = None;
+            }
+            cx.notify();
+        }))
+        .on_click(cx.listener(move |this, ev, window, cx| this.click_row(&h1, ev, window, cx)))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -111,24 +119,19 @@ impl ListView {
             .into_any_element()
     }
 
-    /// The piece cells of a row's strip: the real map while it downloads, full once done.
-    fn strip_cells(&self, t: &Torrent, n: usize) -> Vec<f32> {
+    /// The piece cells of a row's strip: the real map while it downloads, full once done;
+    /// without a map, `fill` (the share as it glides to the latest, see [`fill_of`]) lit from
+    /// the left.
+    fn strip_cells(&self, t: &Torrent, n: usize, fill: f32) -> Vec<f32> {
         if t.finished || (t.kind == Kind::Air && t.state != StateName::Checking) {
             return vec![1.; n];
         }
         if t.state == StateName::Checking {
-            return meters::cells_from_left(t.check_fraction.unwrap_or(0.), n);
+            return meters::cells_from_left(fill, n);
         }
         match self.haves.get(&t.info_hash) {
             Some(h) if h.pieces > 0 => meters::cells_of(h, n),
-            _ => {
-                let share = if t.selected_bytes > 0 {
-                    t.progress_bytes as f32 / t.selected_bytes as f32
-                } else {
-                    0.
-                };
-                meters::cells_from_left(share, n)
-            }
+            _ => meters::cells_from_left(fill, n),
         }
     }
 
@@ -151,20 +154,33 @@ impl ListView {
         let sp = if downloading { t.down_bps } else { t.up_bps };
         let story = line(t, queue_no);
         let h = t.info_hash.clone();
+        let key = |what: &str| SharedString::from(format!("row-{what}-{h}"));
 
-        // The selected row is a shade lighter with a lime mark on its left edge.
-        let mut bg = gpui_kit::transparent_black();
-        if marks.selected {
-            bg = p.menu;
-        }
-        if marks.hl {
-            bg = mix_over(p.k, p.bg_2, 0.08);
-        }
-        if marks.picked {
-            bg = mix_over(p.k, p.bg_2, 0.11);
-        }
-        let plain = !marks.selected && !marks.picked && !marks.hl;
-        let hover_bg = p.raise;
+        // The selected row is a shade lighter with a lime mark on its left edge. The shades
+        // fade (hover, selection, picks), except that a keyboard move lands at once; the brush's
+        // tint follows the brush as it is dragged.
+        let still = self.kbd;
+        let hov = anim::fade(window, cx, key("hov"), self.hovered.as_ref() == Some(&h), false);
+        let sel = anim::fade(window, cx, key("sel"), marks.selected, still);
+        let pk = anim::fade(window, cx, key("pk"), marks.picked, still);
+        let under = sel.max(pk).max(if marks.hl { 1. } else { 0. });
+        let radius = crate::theme::r(15.);
+        let layer = |c: gpui_kit::Hsla| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .when(first, |s| s.rounded_t(radius))
+                .when(last, |s| s.rounded_b(radius))
+                .bg(c)
+        };
+        let shades = [
+            (p.raise, hov * (1. - under)),
+            (p.menu, sel),
+            (mix_over(p.k, p.bg_2, 0.08), if marks.hl { 1. } else { 0. }),
+            (mix_over(p.k, p.bg_2, 0.11), pk),
+        ];
 
         let icon_c = if tn == Tone::Red {
             p.red
@@ -180,22 +196,19 @@ impl ListView {
             .flex_shrink_0()
             .child(state_icon(t.state, 15., icon_c));
 
-        let mut name_line = div().flex().items_center().gap(px(7.)).min_w_0().child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(crate::theme::fs(13.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
-                .child(t.name.clone()),
-        );
+        // The pills beside the name, and the room they leave it: a name cut short shows in
+        // full on hover.
+        let mut pills: Vec<gpui_kit::Div> = Vec::new();
+        let mut pill_texts: Vec<String> = Vec::new();
         if marks.hl && amount > 0 {
             let what = if mode == Kind::Air {
                 L("sent", "ушло")
             } else {
                 L("received", "пришло")
             };
-            name_line = name_line.child(
+            let text = format!("{what} {}", bytes(amount));
+            pill_texts.push(text.clone());
+            pills.push(
                 div()
                     .flex_shrink_0()
                     .whitespace_nowrap()
@@ -205,18 +218,46 @@ impl ListView {
                     .line_height(crate::theme::fs(17.))
                     .text_color(p.k_ink)
                     .bg(p.k)
-                    .child(format!("{what} {}", bytes(amount))),
+                    .child(text),
             );
         }
         if t.forced {
-            name_line = name_line.child(state_pill(L("forced", "вне очереди"), Tone::Blue, p));
+            let text = L("forced", "вне очереди");
+            pill_texts.push(text.to_owned());
+            pills.push(state_pill(text, Tone::Blue, p));
         }
         if let Some(cat) = &t.category {
-            name_line = name_line.child(tag_pill(cat, true, p));
+            pill_texts.push(cat.clone());
+            pills.push(tag_pill(cat, true, p));
         }
         for tag in &t.tags {
-            name_line = name_line.child(tag_pill(tag, false, p));
+            pill_texts.push(tag.clone());
+            pills.push(tag_pill(tag, false, p));
         }
+        let room = self.scroll.bounds().size.width.as_f32() - ROW_FIXED;
+        let taken: f32 = pill_texts
+            .iter()
+            .map(|s| 7. + PILL_PAD + text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL))
+            .sum();
+        let name_w = text_width(window, &t.name, crate::theme::fs(13.5), FontWeight::SEMIBOLD);
+        let cut = room > 0. && name_w > room - taken;
+        let name_line = div()
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .min_w_0()
+            .child(
+                div()
+                    .id(key("name"))
+                    .min_w_0()
+                    .truncate()
+                    .text_size(crate::theme::fs(13.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(t.name.clone())
+                    .when(cut, |d| d.tooltip(tip(t.name.clone()))),
+            )
+            .children(pills);
 
         let text = div()
             .flex_1()
@@ -240,17 +281,20 @@ impl ListView {
         // The strip: pieces while it downloads, copies given away in Air.
         let miss = p.piece_miss;
         // The strip sits in a box as high as the row's text, centred, so the tooltip has room.
+        // The bars glide to the latest numbers instead of jumping at every update.
         let meter: AnyElement = if t.kind == Kind::Air && t.state != StateName::Checking {
+            let shown = anim::glide(window, cx, key("copies-v"), copies(t) as f32);
             div()
                 .id(SharedString::from(format!("copies-{h}")))
                 .w(px(STRIP_W))
                 .py(px(10.))
                 .flex_shrink_0()
-                .child(meters::copies(copies(t) as f32, 5, 4., STRIP_H, p.text, miss).w_full())
+                .child(meters::copies(shown, 5, 4., STRIP_H, p.text, miss).w_full())
                 .tooltip(tip(copies_title(t)))
                 .into_any_element()
         } else {
-            let cells = self.strip_cells(t, STRIP_CELLS);
+            let fill = anim::glide(window, cx, key("fill-v"), fill_of(t));
+            let cells = self.strip_cells(t, STRIP_CELLS, fill);
             let strip = meters::piece_bar(
                 SharedString::from(format!("strip-{h}")),
                 cells,
@@ -302,7 +346,15 @@ impl ListView {
         } else {
             "—".to_owned()
         };
-        let selected = marks.selected;
+        // The speed gives way to the round buttons on hover and on the selected row; they
+        // cross-fade with the row's shade.
+        let tools = anim::fade(
+            window,
+            cx,
+            key("tools"),
+            marks.selected || self.hovered.as_ref() == Some(&h),
+            still,
+        );
         let speed_el = div()
             .absolute()
             .right_0()
@@ -314,13 +366,7 @@ impl ListView {
             .text_size(crate::theme::fs(12.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(if sp > 0 { p.text } else { p.text_3 })
-            .map(|s| {
-                if selected {
-                    s.opacity(0.)
-                } else {
-                    s.group_hover("row", |s| s.opacity(0.))
-                }
-            })
+            .opacity(1. - tools)
             .child(speed_text);
 
         let (hp, hf, hm) = (h.clone(), h.clone(), h.clone());
@@ -332,13 +378,7 @@ impl ListView {
             .flex()
             .items_center()
             .gap(px(4.))
-            .map(|s| {
-                if selected {
-                    s.opacity(1.)
-                } else {
-                    s.opacity(0.).group_hover("row", |s| s.opacity(1.))
-                }
-            })
+            .opacity(tools)
             .child(
                 icon_button(
                     SharedString::from(format!("row-pause-{h}")),
@@ -398,12 +438,14 @@ impl ListView {
             .child(speed_el)
             .child(actions);
 
-        // The height follows the density (theme::row_h); the selection mark stays centred.
+        // The height follows the density (theme::row_h); the selection mark stays centred. It
+        // comes with the row's shade: it fades in from two thirds of its height (never from
+        // nothing) and goes the same way.
         let row_h = crate::theme::row_h(52.);
-        let top = (row_h - 28.) / 2.;
+        let mark_v = sel.max(pk);
+        let mark_h = MARK_H * (0.66 + 0.34 * mark_v);
         let el = div()
             .id(SharedString::from(format!("row-{h}")))
-            .group("row")
             .relative()
             .flex_shrink_0()
             .h(px(row_h))
@@ -412,28 +454,26 @@ impl ListView {
             .gap(px(13.))
             .pl(px(14.))
             .pr(px(12.))
-            .bg(bg)
             .when(!last, |s| s.border_b_1().border_color(p.line))
-            .when(first, |s| s.rounded_t(crate::theme::r(15.)))
-            .when(last, |s| s.rounded_b(crate::theme::r(15.)))
+            .when(first, |s| s.rounded_t(radius))
+            .when(last, |s| s.rounded_b(radius))
             .when(marks.dim, |s| s.opacity(0.45))
-            .when(plain, move |s| s.hover(move |s| s.bg(hover_bg)))
-            .when(marks.selected || marks.picked, |s| {
+            .children(
+                shades
+                    .into_iter()
+                    .filter(|(_, v)| *v > 0.001)
+                    .map(|(c, v)| layer(c.opacity(v))),
+            )
+            .when(mark_v > 0.001, |s| {
                 s.child(
                     div()
                         .absolute()
                         .left_0()
-                        .top(px(top))
-                        .h(px(28.))
-                        .child(motion::grow_y(
-                            div()
-                                .w(px(3.))
-                                .h(px(28.))
-                                .rounded_r(crate::theme::r(3.))
-                                .bg(p.k),
-                            SharedString::from(format!("row-mark-{h}")),
-                            28.,
-                        )),
+                        .top(px((row_h - mark_h) / 2.))
+                        .w(px(3.))
+                        .h(px(mark_h))
+                        .rounded_r(crate::theme::r(3.))
+                        .bg(p.k.opacity(mark_v)),
                 )
             })
             .when(marks.ring, |s| {
@@ -462,6 +502,26 @@ impl ListView {
 const STRIP_W: f32 = 190.;
 const STRIP_H: f32 = 6.;
 const STRIP_CELLS: usize = 96;
+/// The mark on the selected row's left edge, at full height.
+const MARK_H: f32 = 28.;
+/// What a row gives everything but its text: the padding (14 + 12), the state icon (18), the
+/// strip, the number (48), the speed slot (104) and the four 13 px gaps between them.
+const ROW_FIXED: f32 = 14. + 18. + STRIP_W + 48. + 104. + 12. + 4. * 13.;
+/// A pill's padding and hairline, beyond its text.
+const PILL_PAD: f32 = 14.;
+
+/// How full a row's strip is without a piece map: the check's progress while it checks,
+/// else the share of the wanted bytes here.
+fn fill_of(t: &Torrent) -> f32 {
+    if t.state == StateName::Checking {
+        return t.check_fraction.unwrap_or(0.);
+    }
+    if t.selected_bytes > 0 {
+        t.progress_bytes as f32 / t.selected_bytes as f32
+    } else {
+        0.
+    }
+}
 
 fn copies_title(t: &Torrent) -> String {
     let c = copies(t);

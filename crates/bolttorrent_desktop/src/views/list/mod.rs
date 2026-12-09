@@ -35,6 +35,7 @@ use crate::{
     motion,
     prefs::Look,
     theme::{self, Palette, glyph},
+    views::tablo::anim,
 };
 
 use menu::{Cat, Entry, Pick, RowAct, cat_menu, row_menu, sort_menu};
@@ -118,10 +119,34 @@ enum PopupKind {
     Category,
 }
 
+impl PopupKind {
+    /// Which of the three popups this is: each comes and goes on its own (`POP_IDS`).
+    fn slot(&self) -> usize {
+        match self {
+            PopupKind::Row { .. } => 0,
+            PopupKind::Sort => 1,
+            PopupKind::Category => 2,
+        }
+    }
+}
+
+/// The keys of the popups' presence, by `PopupKind::slot`.
+const POP_IDS: [&str; 3] = ["list-pop-row", "list-pop-sort", "list-pop-cat"];
+
 struct Popup {
     kind: PopupKind,
     /// The entry the keyboard is on.
     hi: Option<usize>,
+    /// It hangs above its point: there was no room below.
+    up: bool,
+}
+
+/// A popup on its way out, drawn as it last was until its exit ends; it takes no clicks.
+struct Gone {
+    kind: PopupKind,
+    entries: Vec<Entry>,
+    hi: Option<usize>,
+    up: bool,
 }
 
 /// What one frame of the list reads from the model.
@@ -161,8 +186,14 @@ pub struct ListView {
     rows: Vec<String>,
     cat: Cat,
     popup: Option<Popup>,
-    /// The keyboard moved last: the selected row shows the focus ring (`:focus-visible`).
+    popup_gone: Option<Gone>,
+    /// Where each popup is this frame (`POP_IDS`): 0 gone … 1 in place, `None` once it left.
+    pops: [Option<f32>; 3],
+    /// The keyboard moved last: the selected row shows the focus ring (`:focus-visible`), and
+    /// the selection moves without a fade.
     kbd: bool,
+    /// The row under the pointer: its shade fades in and out.
+    hovered: Option<String>,
     /// The selection the list last scrolled to.
     scrolled_to: Option<String>,
     /// Piece maps of the rows still downloading, for their piece bars.
@@ -221,7 +252,10 @@ impl ListView {
             rows: Vec::new(),
             cat: Cat::All,
             popup: None,
+            popup_gone: None,
+            pops: [None; 3],
             kbd: false,
+            hovered: None,
             scrolled_to: None,
             haves: HashMap::new(),
             _haves_poll: poll,
@@ -582,21 +616,56 @@ impl ListView {
     }
 
     fn open_popup(&mut self, kind: PopupKind, window: &mut Window, cx: &mut Context<Self>) {
-        self.popup = Some(Popup { kind, hi: None });
+        // Another popup open goes out as this one comes in; the same one coming back turns
+        // its exit around.
+        if self.popup.as_ref().is_some_and(|p| p.kind.slot() != kind.slot()) {
+            self.let_go(cx);
+        }
+        if self
+            .popup_gone
+            .as_ref()
+            .is_some_and(|g| g.kind.slot() == kind.slot())
+        {
+            self.popup_gone = None;
+        }
+        self.popup = Some(Popup {
+            kind,
+            hi: None,
+            up: false,
+        });
         let entries = self.popup_entries(cx);
         let hi = entries
             .iter()
             .position(|e| matches!(e, Entry::Item(i) if i.on && !i.disabled))
             .or_else(|| entries.iter().position(|e| e.item().is_some()));
+        let vh = window.viewport_size().height;
         if let Some(p) = &mut self.popup {
             p.hi = hi;
+            // A row's menu near the bottom hangs above its point, as Windows' menus do.
+            if let PopupKind::Row { at, .. } = &p.kind {
+                p.up = anim::opens_up(at.y, menu_height(&entries), vh);
+            }
         }
         window.focus(&self.menu_focus, cx);
         cx.notify();
     }
 
+    /// The open popup goes: it leaves as it was drawn.
+    fn let_go(&mut self, cx: &App) {
+        let entries = self.popup_entries(cx);
+        if let Some(p) = self.popup.take() {
+            self.popup_gone = Some(Gone {
+                kind: p.kind,
+                entries,
+                hi: p.hi,
+                up: p.up,
+            });
+        }
+    }
+
     fn close_popup(&mut self, refocus: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.popup.take().is_some() {
+        if self.popup.is_some() {
+            self.let_go(cx);
             if refocus {
                 window.focus(&self.focus, cx);
             }
@@ -657,27 +726,41 @@ impl ListView {
         self.open_popup(PopupKind::Row { hash, at }, window, cx);
     }
 
-    fn render_popup(&self, entries: Vec<Entry>, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let hi = self.popup.as_ref().and_then(|x| x.hi);
+    /// The open popup (`live`), or the one on its way out, which takes no keys or clicks. The
+    /// keyboard's entry is lit at once: moves inside a menu never animate.
+    fn render_popup(
+        &self,
+        entries: Vec<Entry>,
+        hi: Option<usize>,
+        live: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<Div> {
         let mut card = div()
-            .id("list-popup")
-            .track_focus(&self.menu_focus)
-            .key_context(MENU)
-            .on_action(cx.listener(|this, _: &MenuPrev, _, cx| this.popup_move(false, cx)))
-            .on_action(cx.listener(|this, _: &MenuNext, _, cx| this.popup_move(true, cx)))
-            .on_action(cx.listener(|this, _: &MenuPick, window, cx| {
-                if let Some(i) = this.popup.as_ref().and_then(|p| p.hi) {
-                    this.popup_pick(i, window, cx);
-                }
-            }))
-            .on_action(
-                cx.listener(|this, _: &MenuClose, window, cx| this.close_popup(true, window, cx)),
-            )
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                let refocus = this.menu_focus.is_focused(window);
-                this.close_popup(refocus, window, cx);
-            }))
-            .occlude()
+            .id(if live {
+                "list-popup"
+            } else {
+                "list-popup-gone"
+            })
+            .when(live, |card| {
+                card.track_focus(&self.menu_focus)
+                    .key_context(MENU)
+                    .on_action(cx.listener(|this, _: &MenuPrev, _, cx| this.popup_move(false, cx)))
+                    .on_action(cx.listener(|this, _: &MenuNext, _, cx| this.popup_move(true, cx)))
+                    .on_action(cx.listener(|this, _: &MenuPick, window, cx| {
+                        if let Some(i) = this.popup.as_ref().and_then(|p| p.hi) {
+                            this.popup_pick(i, window, cx);
+                        }
+                    }))
+                    .on_action(cx.listener(|this, _: &MenuClose, window, cx| {
+                        this.close_popup(true, window, cx)
+                    }))
+                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                        let refocus = this.menu_focus.is_focused(window);
+                        this.close_popup(refocus, window, cx);
+                    }))
+                    .occlude()
+            })
             .min_w(px(230.))
             .flex()
             .flex_col()
@@ -698,7 +781,9 @@ impl ListView {
                     let fg = if it.danger { p.red } else { p.text };
                     let ic = if it.danger { p.red } else { p.text_2 };
                     let hover = p.raise_2;
+                    let press = anim::pressed(hover, fg);
                     let disabled = it.disabled;
+                    let usable = live && !disabled;
                     card = card.child(
                         div()
                             .id(SharedString::from(format!("list-popup-{i}")))
@@ -712,7 +797,9 @@ impl ListView {
                             .text_color(fg)
                             .when(disabled, |s| s.opacity(0.4))
                             .when(!disabled && hi == Some(i), |s| s.bg(hover))
-                            .when(!disabled, |s| s.hover(move |s| s.bg(hover)))
+                            .when(usable, |s| {
+                                s.hover(move |s| s.bg(hover)).active(move |s| s.bg(press))
+                            })
                             .child(
                                 div()
                                     .w(px(16.))
@@ -732,7 +819,7 @@ impl ListView {
                                         .child(h),
                                 )
                             })
-                            .when(!disabled, |s| {
+                            .when(usable, |s| {
                                 s.on_click(cx.listener(move |this, _, window, cx| {
                                     this.popup_pick(i, window, cx)
                                 }))
@@ -741,7 +828,32 @@ impl ListView {
                 }
             }
         }
-        card.into_any_element()
+        card
+    }
+
+    /// The popup of `slot` at its place this frame, with drop applied: the open one, or the
+    /// one on its way out. `None` when it is not on screen.
+    fn popup_at(
+        &self,
+        slot: usize,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<(gpui_kit::Stateful<Div>, PopupKind, bool)> {
+        let v = self.pops[slot]?;
+        if let Some(open) = self.popup.as_ref().filter(|x| x.kind.slot() == slot) {
+            let (kind, hi, up) = (open.kind.clone(), open.hi, open.up);
+            let card = self.render_popup(self.popup_entries(cx), hi, true, p, cx);
+            return Some((anim::popped(card, v, up), kind, up));
+        }
+        let gone = self.popup_gone.as_ref().filter(|g| g.kind.slot() == slot)?;
+        let (kind, entries, hi, up) = (
+            gone.kind.clone(),
+            gone.entries.clone(),
+            gone.hi,
+            gone.up,
+        );
+        let card = self.render_popup(entries, hi, false, p, cx);
+        Some((anim::popped(card, v, up), kind, up))
     }
 
     // ---- drawing ------------------------------------------------------------------------------
@@ -936,14 +1048,20 @@ impl ListView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let bar = div().flex().items_center().gap(px(10.)).min_h(px(32.));
-        if !f.picked.is_empty() {
+        // The bar of the picked ones rises in where the controls were; picked from the
+        // keyboard, it is simply there.
+        let picked = !f.picked.is_empty();
+        let shown = motion::tween_unless(
+            window,
+            cx,
+            "bulk-bar",
+            if picked { 1. } else { 0. },
+            motion::POP_IN,
+            self.kbd,
+        );
+        if picked {
             return bar
-                .child(motion::enter_fade_slide_y(
-                    self.render_bulk(f, p, cx),
-                    "bulk-bar-anim",
-                    6.,
-                    motion::FAST,
-                ))
+                .child(motion::rise_by(self.render_bulk(f, p, cx), shown, 6.))
                 .into_any_element();
         }
         let sort_open = matches!(self.popup.as_ref().map(|x| &x.kind), Some(PopupKind::Sort));
@@ -1078,7 +1196,7 @@ impl ListView {
         .into_any_element()
     }
 
-    /// A select box and, while it is open, its choices under it.
+    /// A select box and, while it is open (or on its way out), its choices under it.
     #[allow(clippy::too_many_arguments)]
     fn select_with_popup(
         &self,
@@ -1090,11 +1208,7 @@ impl ListView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let entries = if open {
-            self.popup_entries(cx)
-        } else {
-            Vec::new()
-        };
+        let card = self.popup_at(kind.slot(), p, cx).map(|(card, ..)| card);
         div()
             .relative()
             .flex_shrink_0()
@@ -1107,15 +1221,11 @@ impl ListView {
                     }
                 },
             )))
-            .when(open, |this| {
+            .when_some(card, |this, card| {
                 this.child(
                     div().absolute().top(px(30.)).left_0().child(
-                        deferred(
-                            anchored()
-                                .snap_to_window_with_margin(px(4.))
-                                .child(self.render_popup(entries, p, cx)),
-                        )
-                        .with_priority(2),
+                        deferred(anchored().snap_to_window_with_margin(px(4.)).child(card))
+                            .with_priority(2),
                     ),
                 )
             })
@@ -1370,45 +1480,98 @@ impl ListView {
                     .child(text),
             )
             .child(buttons);
-        motion::enter_fade_slide_y(empty, "list-empty-anim", 8., motion::MEDIUM).into_any_element()
+        // A first-run screen: it rises in once, the one place the list has an entrance.
+        motion::enter_fade_slide_y(empty, "list-empty-anim", 8., motion::PAGE).into_any_element()
     }
 
-    /// No row passes the filters (`.none` of List.tsx).
-    fn render_none(&self, search: &str, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let q = !search.trim().is_empty();
-        let text = if q {
-            match lang() {
-                Lang::En => format!("Nothing found for “{search}”."),
-                Lang::Ru => format!("Ничего не нашлось по «{search}»."),
-            }
-        } else {
-            L("Nothing found.", "Ничего не нашлось.").to_owned()
+    /// No row passes the filters (`.none` of List.tsx): it says what hides the rows and offers
+    /// the way back.
+    fn render_none(&self, f: &Frame, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let q = f.search.trim();
+        let mut scope: Vec<String> = Vec::new();
+        if f.filter != Filter::All {
+            scope.push(filter_label(f.mode, f.filter).to_owned());
+        }
+        if self.cat != Cat::All {
+            scope.push(self.cat.label());
+        }
+        let scope = scope.join(" · ");
+        let text = match (q.is_empty(), scope.is_empty(), lang()) {
+            (false, false, Lang::En) => format!("Nothing in “{scope}” has “{q}” in its name."),
+            (false, false, Lang::Ru) => format!("В «{scope}» нет ничего с «{q}» в названии."),
+            (false, true, Lang::En) => format!("No name has “{q}” in it."),
+            (false, true, Lang::Ru) => format!("Ни в одном названии нет «{q}»."),
+            (true, false, Lang::En) => format!("Nothing is in “{scope}” right now."),
+            (true, false, Lang::Ru) => format!("Сейчас в «{scope}» ничего нет."),
+            (true, true, _) => L("Nothing found.", "Ничего не нашлось.").to_owned(),
         };
-        let k = p.k;
+        let hint = if q.is_empty() {
+            L(
+                "The filter hides the rest of the tab.",
+                "Остальное на вкладке скрыто фильтром.",
+            )
+        } else {
+            L(
+                "The search looks at names only.",
+                "Поиск смотрит только в названия.",
+            )
+        };
         div()
-            .p(px(24.))
+            .id("list-none")
             .flex()
-            .justify_center()
-            .gap(px(4.))
-            .text_color(p.text_3)
-            .child(text)
+            .flex_col()
+            .items_center()
+            .gap(px(6.))
+            .px(px(24.))
+            .py(px(28.))
             .child(
                 div()
-                    .id("list-show-all")
-                    .text_color(k)
-                    .underline()
-                    .text_decoration_color(k)
-                    .cursor_pointer()
-                    .child(L("Show all", "Показать все"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        // List.tsx clears the search and the filter; the category goes too, or
-                        // "Show all" could still show nothing.
-                        this.cat = Cat::All;
-                        this.model.update(cx, |m, cx| {
-                            m.set_search(String::new(), cx);
-                            m.set_filter(Filter::All, cx);
-                        });
-                    })),
+                    .size(px(36.))
+                    .mb(px(2.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(p.line_2)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(p.text_3)
+                    .child(icon(glyph::SEARCH, 14.)),
+            )
+            .child(
+                div()
+                    .max_w(px(460.))
+                    .text_center()
+                    .text_size(theme::fs(13.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(text),
+            )
+            .child(
+                div()
+                    .text_size(theme::fs(12.5))
+                    .text_color(p.text_3)
+                    .child(hint),
+            )
+            .child(
+                button(
+                    "list-show-all",
+                    Variant::Ghost,
+                    true,
+                    None,
+                    L("Show all", "Показать все"),
+                    p,
+                )
+                .mt(px(6.))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    // List.tsx clears the search and the filter; the category goes too, or
+                    // "Show all" could still show nothing.
+                    this.cat = Cat::All;
+                    cx.notify();
+                    this.model.update(cx, |m, cx| {
+                        m.set_search(String::new(), cx);
+                        m.set_filter(Filter::All, cx);
+                    });
+                })),
             )
             .into_any_element()
     }
@@ -1437,6 +1600,17 @@ fn categories(m: &AppModel) -> Vec<String> {
     cats
 }
 
+/// How tall a popup of `entries` is drawn (`render_popup`): its border and padding, a 13 px
+/// line between 6 px of air for each choice, 9 px for each rule.
+fn menu_height(entries: &[Entry]) -> f32 {
+    let line = theme::fs(13.).as_f32() * 1.618;
+    let (items, rules) = entries.iter().fold((0., 0.), |(i, r), e| match e {
+        Entry::Sep => (i, r + 1.),
+        Entry::Item(_) => (i + 1., r),
+    });
+    2. + 8. + items * (12. + line) + rules * 9.
+}
+
 /// The width of a select that fits its longest choice, as a native one does.
 fn fit_width(window: &mut Window, labels: &[&str]) -> f32 {
     let mut f = font(theme::font_text());
@@ -1454,15 +1628,16 @@ fn fit_width(window: &mut Window, labels: &[&str]) -> f32 {
             };
             let line = window.text_system().shape_line(
                 SharedString::from(s.to_string()),
-                px(12.),
+                theme::fs(12.),
                 &[run],
                 None,
             );
             f32::from(line.width)
         })
         .fold(0.0f32, f32::max);
-    // padding 8 + 6, the gap and the chevron, the border
-    (widest + 8. + 6. + 6. + 9. + 2.).ceil()
+    // `select_box`: padding 10 + 8, the gap, the chevron (an 11 px glyph at the least), the
+    // border, and a pixel of air for rounding, so the longest choice is never cut short.
+    (widest + 10. + 8. + 6. + 11. + 2. + 1.).ceil()
 }
 
 impl Render for ListView {
@@ -1478,6 +1653,17 @@ impl Render for ListView {
             && !f.all.iter().any(|t| &t.info_hash == hash)
         {
             self.popup = None;
+        }
+
+        // Every popup comes and goes on its own; one that has left is forgotten.
+        let open = self.popup.as_ref().map(|x| x.kind.slot());
+        for (slot, id) in POP_IDS.into_iter().enumerate() {
+            self.pops[slot] = anim::pop(window, cx, id, open == Some(slot));
+        }
+        if let Some(g) = &self.popup_gone
+            && self.pops[g.kind.slot()].is_none()
+        {
+            self.popup_gone = None;
         }
 
         // Keep the selected row in sight when the selection changes.
@@ -1499,13 +1685,10 @@ impl Render for ListView {
         } else {
             let ring = self.kbd && self.focus.is_focused(window);
             let picked: HashSet<&str> = f.picked.iter().map(String::as_str).collect();
-            let none = f
-                .rows
-                .is_empty()
-                .then(|| self.render_none(&f.search, &p, cx));
+            let none = f.rows.is_empty().then(|| self.render_none(&f, &p, cx));
             let content = match f.view {
                 ViewMode::Rows => self.render_rows(&f, &picked, ring, none, &p, window, cx),
-                ViewMode::Table => self.render_table(&f, &picked, ring, none, &p, cx),
+                ViewMode::Table => self.render_table(&f, &picked, ring, none, &p, window, cx),
             };
             div()
                 .id("list-rows")
@@ -1592,19 +1775,17 @@ impl Render for ListView {
                 .into_any_element()
         };
 
-        let popup = match self.popup.as_ref().map(|x| x.kind.clone()) {
-            Some(PopupKind::Row { at, .. }) => {
-                let entries = self.popup_entries(cx);
-                Some(
-                    deferred(
-                        anchored()
-                            .position(at)
-                            .snap_to_window_with_margin(px(4.))
-                            .child(self.render_popup(entries, &p, cx)),
-                    )
-                    .with_priority(2),
+        let popup = match self.popup_at(0, &p, cx) {
+            Some((card, PopupKind::Row { at, .. }, up)) => Some(
+                deferred(
+                    anchored()
+                        .position(at)
+                        .when(up, |a| a.anchor(gpui_kit::Anchor::BottomLeft))
+                        .snap_to_window_with_margin(px(4.))
+                        .child(card),
                 )
-            }
+                .with_priority(2),
+            ),
             _ => None,
         };
 

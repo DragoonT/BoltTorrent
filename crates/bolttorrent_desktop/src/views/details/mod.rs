@@ -16,6 +16,7 @@ mod trackers;
 mod ui;
 
 use std::{
+    cell::Cell,
     collections::{BTreeSet, HashMap},
     rc::Rc,
     sync::Arc,
@@ -39,14 +40,18 @@ use crate::{
     model::{AppModel, DetailsTab, ToastTone},
     present::{state_word, tone},
     theme::{self, Palette, glyph, size},
-    views::tablo::state_icon,
+    views::tablo::{anim, state_icon},
 };
 
 use peers::PeerSort;
-use ui::{Variant, button, icon_button};
+use ui::{Variant, button};
 
 /// What picking the n-th choice of a select does.
 type OnPick = Rc<dyn Fn(&mut DetailsView, usize, &mut Context<DetailsView>)>;
+
+/// How far the drawer travels from the window's right edge as it comes and goes: enough to
+/// say where it lives, short of a full slide.
+const DRAWER_TRAVEL: f32 = 36.;
 
 /// A select whose choices are open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,8 +84,14 @@ pub struct DetailsView {
     back: Option<FocusHandle>,
     /// The torrent shown, and the open tab.
     hash: Option<String>,
-    open_gen: u64,
     tab: DetailsTab,
+    /// The drawer coming in and going out (Tablo): it slides from the right edge and back.
+    shown: crate::motion::Presence,
+    /// The torrent as the drawer last showed it, to draw it while it leaves.
+    last: Option<Torrent>,
+    /// A select's choices on their way out, drawn as they last were; forgotten by the select
+    /// itself once they have left (hence the cell: it draws from `&self`).
+    popup_gone: Cell<Option<Popup>>,
     scroll: ScrollHandle,
     /// The loads of the open tab; dropping the task stops them.
     poll: Option<Task<()>>,
@@ -177,8 +188,10 @@ impl DetailsView {
             tabs_focus: cx.focus_handle().tab_stop(true),
             back: None,
             hash: None,
-            open_gen: 0,
             tab: DetailsTab::Overview,
+            shown: crate::motion::Presence::default(),
+            last: None,
+            popup_gone: Cell::new(None),
             scroll: ScrollHandle::new(),
             poll: None,
             info_task: None,
@@ -277,6 +290,14 @@ impl DetailsView {
         self.tracker_rows = None;
         self.moving = false;
         self.popup = None;
+        self.popup_gone.set(None);
+    }
+
+    /// The open select's choices go: they leave the way they came.
+    fn close_select(&mut self) {
+        if let Some(p) = self.popup.take() {
+            self.popup_gone.set(Some(p));
+        }
     }
 
     /// How often the piece map refreshes: often while pieces change.
@@ -443,6 +464,7 @@ impl DetailsView {
         }
         self.tab = tab;
         self.popup = None;
+        self.popup_gone.set(None);
         self.scroll.set_offset(point(px(0.), px(0.)));
         self.restart(cx);
         cx.notify();
@@ -458,21 +480,29 @@ impl DetailsView {
     ) {
         let was_open = self.hash.is_some();
         self.hash = want;
+        if self.hash.is_none() {
+            // Closing: the loads stop and the focus goes back to where it was; what the drawer
+            // showed stays, to draw it while it slides out (the next torrent starts afresh).
+            self.poll = None;
+            self.info_task = None;
+            // An open select goes with it at once: its choices float above the drawer and
+            // would not fade with it.
+            self.popup = None;
+            self.popup_gone.set(None);
+            if let Some(back) = self.back.take() {
+                window.focus(&back, cx);
+            }
+            return;
+        }
         self.reset_for_torrent();
         self.tab = tab.unwrap_or_default();
         self.scroll.set_offset(point(px(0.), px(0.)));
-        if self.hash.is_some() {
-            if !was_open {
-                self.open_gen += 1;
-                self.back = window.focused(cx);
-            }
-            window.focus(&self.focus, cx);
-            self.restart(cx);
-            self.load_info(cx);
-        } else if let Some(back) = self.back.take() {
-            // Closing gives the focus back to where it was.
-            window.focus(&back, cx);
+        if !was_open {
+            self.back = window.focused(cx);
         }
+        window.focus(&self.focus, cx);
+        self.restart(cx);
+        self.load_info(cx);
     }
 
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -578,65 +608,93 @@ impl DetailsView {
         which: Popup,
         choices: Vec<(String, bool)>,
         on_pick: OnPick,
-        window: &Window,
+        window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = self.popup == Some(which);
+        let gone = self.popup_gone.get() == Some(which);
+        // The choices drop in under the box and leave the same way; only the select that is
+        // open or on its way out keeps a presence (a file list has a select per row).
+        let v = if open || gone {
+            anim::pop(window, cx, SharedString::from(format!("{id}-pop-v")), open)
+        } else {
+            None
+        };
+        if gone && v.is_none() {
+            self.popup_gone.set(None);
+        }
         let h = if small { 24. } else { 30. };
         let mut wrap = div().relative().flex_shrink_0().w(px(width)).child(
             ui::select_box(SharedString::from(id.to_owned()), label, small, hi, open, p)
                 .w(px(width))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.popup = if this.popup == Some(which) {
-                        None
+                    if this.popup == Some(which) {
+                        this.close_select();
                     } else {
-                        Some(which)
-                    };
+                        this.close_select();
+                        if this.popup_gone.get() == Some(which) {
+                            this.popup_gone.set(None);
+                        }
+                        this.popup = Some(which);
+                    }
                     cx.notify();
                 })),
         );
         if open {
             let vp = window.viewport_size();
-            let mut card = ui::popup_card(SharedString::from(format!("{id}-pop")), width, p);
+            wrap = wrap.child(
+                deferred(
+                    anchored().position(point(px(0.), px(0.))).child(
+                        div()
+                            .id(SharedString::from(format!("{id}-smoke")))
+                            .occlude()
+                            .w(vp.width)
+                            .h(vp.height)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    this.close_select();
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
+                )
+                .with_priority(2),
+            );
+        }
+        if let Some(v) = v {
+            let mut card = ui::popup_card(
+                SharedString::from(format!("{id}-pop{}", if open { "" } else { "-gone" })),
+                width,
+                open,
+                p,
+            );
             for (i, (label, on)) in choices.into_iter().enumerate() {
                 let pick = on_pick.clone();
-                card = card.child(
-                    ui::popup_item(SharedString::from(format!("{id}-pop-{i}")), &label, on, p)
-                        .text_size(theme::fs(if small { 12. } else { 13. }))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.popup = None;
-                            pick(this, i, cx);
-                            cx.notify();
-                        })),
-                );
+                let item =
+                    ui::popup_item(SharedString::from(format!("{id}-pop-{i}")), &label, on, open, p)
+                        .text_size(theme::fs(if small { 12. } else { 13. }));
+                card = card.child(if open {
+                    item.on_click(cx.listener(move |this, _, _, cx| {
+                        this.close_select();
+                        pick(this, i, cx);
+                        cx.notify();
+                    }))
+                } else {
+                    item
+                });
             }
-            wrap = wrap
-                .child(
+            wrap = wrap.child(
+                div().absolute().top(px(h + 2.)).left_0().child(
                     deferred(
-                        anchored().position(point(px(0.), px(0.))).child(
-                            div()
-                                .id(SharedString::from(format!("{id}-smoke")))
-                                .occlude()
-                                .w(vp.width)
-                                .h(vp.height)
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _, _, cx| {
-                                        this.popup = None;
-                                        cx.notify();
-                                    }),
-                                ),
-                        ),
+                        anchored()
+                            .snap_to_window_with_margin(px(4.))
+                            .child(anim::popped(card, v, false)),
                     )
-                    .with_priority(2),
-                )
-                .child(
-                    div().absolute().top(px(h + 2.)).left_0().child(
-                        deferred(anchored().snap_to_window_with_margin(px(4.)).child(card))
-                            .with_priority(3),
-                    ),
-                );
+                    .with_priority(3),
+                ),
+            );
         }
         wrap.into_any_element()
     }
@@ -697,11 +755,12 @@ impl DetailsView {
                     ),
             )
             .child(
-                icon_button(
+                ui::icon_button_roomy(
                     "dr-close",
                     glyph::CLOSE,
                     false,
                     L("Close (Esc)", "Закрыть (Esc)"),
+                    5.,
                     p,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -773,11 +832,12 @@ impl DetailsView {
                 })),
             )
             .child(
-                icon_button(
+                ui::icon_button_roomy(
                     "dr-save",
                     glyph::SAVE,
                     false,
                     L("Save .torrent…", "Сохранить .torrent…"),
+                    5.,
                     p,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -846,7 +906,8 @@ impl DetailsView {
             .gap(px(16.));
         for (i, k) in DetailsTab::ALL.into_iter().enumerate() {
             let on = self.tab == k;
-            let hover = p.text;
+            // A press shows where the underline will go, in the hairline's colour.
+            let (hover, line) = (p.text, p.line_2);
             strip = strip.child(
                 div()
                     .id(SharedString::from(format!("dr-tab-{i}")))
@@ -858,13 +919,17 @@ impl DetailsView {
                     .line_height(theme::fs(15.))
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
+                    // Every tab has the underline's room, so the labels share one baseline and
+                    // a press can show it without moving anything.
+                    .border_b_2()
                     .map(|this| {
                         if on {
-                            this.text_color(p.text).border_b_2().border_color(p.k)
+                            this.text_color(p.text).border_color(p.k)
                         } else {
                             this.text_color(p.text_3)
+                                .border_color(gpui_kit::transparent_black())
                                 .hover(move |s| s.text_color(hover))
-                                .active(|s| s.opacity(0.84))
+                                .active(move |s| s.text_color(hover).border_color(line))
                         }
                     })
                     .when(on && focused, |this| this.underline())
@@ -891,11 +956,30 @@ impl Render for DetailsView {
         let m = self.model.read(cx);
         let want = m.details.clone();
         let want_tab = m.details_tab;
-        let t = m.details_torrent().cloned();
+        let live = m.details_torrent().cloned();
         if want != self.hash {
             self.follow(want, want_tab, window, cx);
         }
-        let Some(t) = t else {
+        // The drawer slides in from the right edge and back out to it, interruptibly: closing
+        // it while it comes in turns it around from where it is.
+        let open = self.hash.is_some() && live.is_some();
+        if open {
+            self.last = live.clone();
+        }
+        let Some(v) = self.shown.tick(
+            open,
+            crate::motion::DRAWER_IN,
+            crate::motion::DRAWER_OUT,
+            window,
+            cx,
+        ) else {
+            if self.last.take().is_some() && self.hash.is_none() {
+                self.reset_for_torrent();
+            }
+            return div().into_any_element();
+        };
+        let leaving = self.shown.leaving();
+        let Some(t) = live.filter(|_| open).or_else(|| self.last.clone()) else {
             return div().into_any_element();
         };
         // The drawer's own palette: `--k` is its torrent's tab colour, whatever tab is open.
@@ -954,7 +1038,8 @@ impl Render for DetailsView {
             .text_size(theme::fs(14.))
             .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
                 // Esc closes an open select first; the window closes the drawer.
-                if this.popup.take().is_some() {
+                if this.popup.is_some() {
+                    this.close_select();
                     cx.notify();
                 } else {
                     cx.propagate();
@@ -972,13 +1057,20 @@ impl Render for DetailsView {
                     .track_scroll(&self.scroll)
                     .child(body),
             )
-            .children(footer);
-        crate::motion::enter_drawer(
-            drawer,
-            SharedString::from(format!("drawer-anim-{}", self.open_gen)),
-            36.,
-        )
-        .into_any_element()
+            .children(footer)
+            // On its way out it is only a picture: a clear sheet over it takes the clicks.
+            .when(leaving, |d| {
+                d.child(
+                    div()
+                        .id("drawer-leaving")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .occlude(),
+                )
+            });
+        crate::motion::slide_in_right(drawer, v, DRAWER_TRAVEL).into_any_element()
     }
 }
 

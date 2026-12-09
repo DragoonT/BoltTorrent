@@ -123,7 +123,8 @@ struct Flashes {
     at: Vec<Option<Instant>>,
 }
 
-const FLASH: Duration = Duration::from_millis(600);
+/// How long a newly arrived run takes to cool from the flash to the ink: new data settling.
+const FLASH: Duration = motion::GLIDE;
 
 /// How a piece bar looks.
 #[derive(Clone, Copy, Debug)]
@@ -195,9 +196,10 @@ pub fn piece_bar(
             });
         }
         let mut busy = false;
+        let flash = motion::d(FLASH).as_secs_f32();
         for (i, at) in state.read(cx).at.iter().enumerate().take(n) {
             if let Some(at) = at {
-                let t = (at.elapsed().as_secs_f32() / FLASH.as_secs_f32()).min(1.);
+                let t = (at.elapsed().as_secs_f32() / flash).min(1.);
                 flash_t[i] = t;
                 busy |= t < 1.;
             }
@@ -231,7 +233,7 @@ fn bar(cells: &[f32], flash_t: &[f32], st: BarStyle) -> Canvas<()> {
                 Some(st.on.opacity(st.on.a * 0.42))
             } else {
                 Some(match st.flash {
-                    Some(hot) if t < 1. => crate::theme::mix(st.on, hot, motion::ease_out_cubic(t)),
+                    Some(hot) if t < 1. => crate::theme::mix(st.on, hot, motion::ease_out(t)),
                     _ => st.on,
                 })
             }

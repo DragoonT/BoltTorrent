@@ -314,10 +314,14 @@ pub struct HeroView {
     pitch: f32,
     /// Where a dragged tile would land: before (false) or after this one.
     tile_drop: Option<(Tile, bool)>,
-    /// The tile dropped last and how many drops there were: it rises into its new place.
-    settled: (Option<Tile>, u32),
+    /// The tile dropped last, in which tab, and how many drops there were: it rises into its
+    /// new place (once: another tab forgets it).
+    settled: Option<(Tile, Kind, u32)>,
+    drops: u32,
     /// A tile's menu (hide it, hide the row).
     menu: Option<(Entity<PopupMenu>, Point<Pixels>, Subscription)>,
+    /// The tile's menu on its way out, drawn as it was until its exit ends.
+    menu_gone: Option<(Entity<PopupMenu>, Point<Pixels>)>,
 }
 
 impl HeroView {
@@ -335,8 +339,10 @@ impl HeroView {
             hover_mark: None,
             pitch: PITCH,
             tile_drop: None,
-            settled: (None, 0),
+            settled: None,
+            drops: 0,
             menu: None,
+            menu_gone: None,
         }
     }
 
@@ -359,10 +365,12 @@ impl HeroView {
         if let Some((target, after)) = self.tile_drop.take()
             && target != moved
         {
+            let mode = self.model.read(cx).mode;
             self.model.update(cx, |m, cx| {
                 m.edit_layout(|l| l.tablo.move_tile(moved, Some(target), after), cx)
             });
-            self.settled = (Some(moved), self.settled.1 + 1);
+            self.drops += 1;
+            self.settled = Some((moved, mode, self.drops));
         }
         cx.notify();
     }
@@ -422,8 +430,6 @@ impl HeroView {
         t: Tile,
         el: AnyElement,
         stretch: bool,
-        tag: &str,
-        delay_ms: u64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = theme::colors(cx);
@@ -459,11 +465,6 @@ impl HeroView {
                 "Drag to move the tile · right click to hide it",
                 "Перетащите, чтобы переставить плитку · правый щелчок — скрыть",
             )));
-        // A tile that was just dropped rises into its new place.
-        let key = match self.settled {
-            (Some(s), n) if s == t => format!("tile-{t:?}-{tag}-{n}"),
-            _ => format!("tile-{t:?}-{tag}"),
-        };
         let wrap = div()
             .id(SharedString::from(format!("tile-slot-{t:?}")))
             .relative()
@@ -485,14 +486,18 @@ impl HeroView {
             .child(el)
             .child(handle)
             .children(marker);
-        motion::enter_staggered(
-            wrap,
-            SharedString::from(key),
-            8.,
-            motion::SMOKE,
-            std::time::Duration::from_millis(delay_ms),
-        )
-        .into_any_element()
+        // The tiles are simply there, at start and when the tab changes (that happens all day
+        // long); only a tile the user just dropped rises into its new place.
+        match self.settled {
+            Some((s, _, n)) if s == t => motion::enter_fade_slide_y(
+                wrap,
+                SharedString::from(format!("tile-{t:?}-dropped-{n}")),
+                motion::RISE,
+                motion::MOVE,
+            )
+            .into_any_element(),
+            _ => wrap.into_any_element(),
+        }
     }
 
     fn width(&self) -> f32 {
@@ -1454,17 +1459,15 @@ impl Render for HeroView {
             }
         };
 
-        let tag = if mode == Kind::Air { "air" } else { "intake" };
-        // The tiles in the user's order; they rise one after another when the tab changes
-        // (Tablo: 180 ms + 30 ms a step).
+        // The tiles in the user's order.
         let mut els: Vec<(Tile, AnyElement)> = smalls;
         els.push((Tile::Speed, main.into_any_element()));
         els.push((Tile::Today, today_tile.into_any_element()));
         let mut placed = Vec::new();
-        for (i, t) in order.iter().enumerate() {
+        for t in order.iter() {
             if let Some(pos) = els.iter().position(|(x, _)| x == t) {
                 let (_, el) = els.swap_remove(pos);
-                placed.push(self.place_tile(*t, el, stretch, tag, 30 * i as u64, cx));
+                placed.push(self.place_tile(*t, el, stretch, cx));
             }
         }
         let menu = self.menu.as_ref().map(|(menu, at, _)| {
