@@ -307,7 +307,7 @@ fn hours(secs: u64) -> String {
     let (hh, dd) = (L("h", "ч"), L("d", "дн"));
     if h < 48 {
         format!("{h} {hh}")
-    } else if h % 24 == 0 {
+    } else if h.is_multiple_of(24) {
         format!("{} {dd}", h / 24)
     } else {
         format!("{} {dd} {} {hh}", h / 24, h % 24)

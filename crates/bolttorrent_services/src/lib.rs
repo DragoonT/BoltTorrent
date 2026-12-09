@@ -168,13 +168,13 @@ async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
         loop {
             let snap = rx.borrow_and_update().clone();
             state::watch_after_done(&st, &snap);
-            achievements::watch(&st, &snap, false);
             let _ = st.events.send(ServiceEvent::Snapshot(snap));
             if rx.changed().await.is_err() {
                 break;
             }
         }
     });
+    achievements::start(state);
     Ok(())
 }
 

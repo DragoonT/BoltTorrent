@@ -32,6 +32,8 @@ const TIB: u64 = 1 << 40;
 const DAY: u64 = 24 * 60 * 60;
 /// The rules run at most this often.
 const EVERY: Duration = Duration::from_secs(15);
+/// The first run after start waits this long.
+const FIRST_RUN: Duration = Duration::from_secs(5);
 /// The time between two runs counts at most this much: a computer asleep is not seeding.
 const MAX_STEP: u64 = 60;
 /// What changes all the time (the bytes of each torrent) is written at most this often.
@@ -925,6 +927,24 @@ pub fn watch(state: &Arc<AppState>, snap: &Snapshot, force: bool) {
     }
 }
 
+/// Runs the rules on the engine's snapshots, on a task of their own. The first run waits a few
+/// seconds: the engine settles, and the window, which asks for the list when it connects, has
+/// usually had it by then.
+pub fn start(state: &Arc<AppState>) {
+    let st = state.clone();
+    state.rt.spawn(async move {
+        tokio::time::sleep(FIRST_RUN).await;
+        let mut rx = st.engine.subscribe();
+        loop {
+            let snap = rx.borrow_and_update().clone();
+            watch(&st, &snap, false);
+            if rx.changed().await.is_err() {
+                break;
+            }
+        }
+    });
+}
+
 /// A torrent was created here: counted and checked at once.
 pub fn note_created(state: &Arc<AppState>) {
     {
@@ -1228,6 +1248,52 @@ mod tests {
         assert_eq!(date_of(Award::Up1T, &snap, &inp), None);
         assert_eq!(date_of(Award::Veteran, &snap, &inp), noon("2026-01-01"));
         assert_eq!(date_of(Award::Hush, &snap, &inp), None);
+    }
+
+    fn services(data: &Path) -> crate::Services {
+        use bolttorrent_core::{Config, Engine, SystemProbe};
+        let config = Config {
+            data_dir: Some(data.into()),
+            ..Config::default()
+        };
+        let rt = tokio::runtime::Handle::current();
+        let probe = Arc::new(SystemProbe::new(config.interface.clone()));
+        let engine = Arc::new(Engine::start_offline(config, probe, rt.clone()).unwrap());
+        crate::Services::new(
+            engine,
+            rt,
+            &data.join("config.toml"),
+            crate::Logging::install("info"),
+            true,
+        )
+    }
+
+    #[tokio::test]
+    async fn the_first_run_counts_the_history_once() {
+        let data = tempfile::tempdir().unwrap();
+        let s = services(data.path());
+        s.set_indexers(vec![crate::Indexer {
+            name: "Jackett".into(),
+            url: "http://127.0.0.1:9117/api".into(),
+            api_key: String::new(),
+            enabled: true,
+        }])
+        .unwrap();
+        let list = s.achievements();
+        assert_eq!(list.len(), RULES.len());
+        let seeker = &list[Award::Seeker as usize];
+        assert!(seeker.earned() && seeker.past && !seeker.seen);
+        assert!(data.path().join("achievements.json").exists());
+        s.achievements_seen(&[Award::Seeker]).unwrap();
+        s.shutdown().await;
+
+        // The next start remembers it, greeted, and counts nothing as the past any more.
+        let again = services(data.path());
+        let list = again.achievements();
+        let seeker = &list[Award::Seeker as usize];
+        assert!(seeker.earned() && seeker.past && seeker.seen);
+        assert!(!again.state.achievements.inner.lock().fresh);
+        again.shutdown().await;
     }
 
     #[test]
