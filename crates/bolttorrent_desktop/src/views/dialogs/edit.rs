@@ -403,10 +403,18 @@ impl Render for EditView {
         };
 
         // Category and tags.
-        let mut cat_choices = vec![
-            L("Leave as is", "Не менять").to_owned(),
-            L("No category", "Без категории").to_owned(),
-        ];
+        // "Leave as is" says what that is when the torrents agree.
+        let first_cat = targets[0].category.clone();
+        let keep = if targets.iter().all(|t| t.category == first_cat) {
+            let now = first_cat.unwrap_or_else(|| L("no category", "без категории").to_owned());
+            match lang() {
+                Lang::En => format!("Leave as is ({now})"),
+                Lang::Ru => format!("Не менять ({now})"),
+            }
+        } else {
+            L("Leave as is", "Не менять").to_owned()
+        };
+        let mut cat_choices = vec![keep, L("No category", "Без категории").to_owned()];
         cat_choices.extend(categories.iter().cloned());
         let chosen = match &self.category {
             CatChoice::Keep => 0,

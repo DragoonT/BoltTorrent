@@ -246,8 +246,9 @@ impl LogsView {
                     .hover(move |s| s.bg(hover))
                     .child(
                         div()
-                            .w(px(104.))
+                            .w(px(128.))
                             .flex_shrink_0()
+                            .whitespace_nowrap()
                             .font_family(theme::font_mono())
                             .text_size(px(12.))
                             .text_color(p.text_3)
@@ -630,7 +631,12 @@ impl Render for LogsView {
             Frame {
                 id: "logs",
                 width: 980.,
-                title: L("App log", "Журнал программы").into(),
+                title: if events {
+                    L("Event journal", "Журнал событий")
+                } else {
+                    L("App log", "Журнал программы")
+                }
+                .into(),
                 sub: Some(
                     if events {
                         L(

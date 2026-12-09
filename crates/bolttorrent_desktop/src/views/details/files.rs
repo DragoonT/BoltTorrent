@@ -8,8 +8,9 @@
 use std::{collections::BTreeSet, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, Context, Div, Focusable as _, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 
 use crate::{
@@ -34,6 +35,18 @@ fn file_svg(name: &str) -> &'static str {
     }
 }
 
+/// The files whose path holds every word of the filter (any case, in any order).
+pub fn matching(rows: &[FileRow], q: &str) -> Vec<u32> {
+    let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
+    rows.iter()
+        .filter(|f| {
+            let path = f.path.join("/").to_lowercase();
+            words.iter().all(|w| path.contains(w.as_str()))
+        })
+        .map(|f| f.index)
+        .collect()
+}
+
 /// What one frame of the tree reads.
 struct TreeCtx<'a> {
     rows: &'a [FileRow],
@@ -47,10 +60,21 @@ impl DetailsView {
     pub(super) fn render_files(
         &mut self,
         t: &Torrent,
-        window: &Window,
+        window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.ensure_inputs(window, cx);
+        let q_box = self.inputs.as_ref().map(|i| i.files_q.clone());
+        if std::mem::take(&mut self.clear_files_q)
+            && let Some(q) = &q_box
+        {
+            q.update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        }
+        let q = q_box
+            .as_ref()
+            .map(|q| q.read(cx).value().trim().to_lowercase())
+            .unwrap_or_default();
         let (Some(rows), Some(sel)) = (self.files.clone(), self.sel.clone()) else {
             return div()
                 .pt(px(14.))
@@ -128,6 +152,12 @@ impl DetailsView {
             );
         }
 
+        // Many files: a filter, and ticks for what it shows. A filter shows the matches as a
+        // flat list of paths, so none hides in a closed folder.
+        let found = matching(&rows, &q);
+        let tools = (rows.len() > 1)
+            .then(|| self.files_tools(&rows, &found, &q, editable, q_box.as_ref(), window, p, cx));
+
         let tc = TreeCtx {
             rows: &rows,
             sel: &sel,
@@ -136,21 +166,110 @@ impl DetailsView {
             p,
         };
         let mut tree = div().flex().flex_col().text_size(px(13.));
-        for d in &top.dirs {
-            for row in self.folder_rows(d, 0, &tc, window, cx) {
-                tree = tree.child(row);
+        if q.is_empty() {
+            for d in &top.dirs {
+                for row in self.folder_rows(d, 0, &tc, window, cx) {
+                    tree = tree.child(row);
+                }
             }
-        }
-        for f in &top.files {
-            tree = tree.child(self.file_row(f, 0, &tc, window, cx));
+            for f in &top.files {
+                tree = tree.child(self.file_row(f, 0, &tc, window, cx));
+            }
+        } else if found.is_empty() {
+            tree = tree.child(div().px(px(16.)).pt(px(6.)).child(ui::note(
+                L("No file matches.", "Таких файлов нет."),
+                p,
+            )));
+        } else {
+            for f in rows.iter().filter(|f| found.contains(&f.index)) {
+                let flat = TreeFile {
+                    index: f.index,
+                    path: vec![f.path.join("/")],
+                    length: f.length,
+                    have: Some(f.have_bytes),
+                };
+                tree = tree.child(self.file_row(&flat, 0, &tc, window, cx));
+            }
         }
         div()
             .pt(px(4.))
             .flex()
             .flex_col()
             .child(head)
+            .children(tools)
             .child(tree)
             .into_any_element()
+    }
+
+    /// The filter box, the count it finds, and (Intake) ticks for every file it shows.
+    #[allow(clippy::too_many_arguments)]
+    fn files_tools(
+        &self,
+        rows: &[FileRow],
+        found: &[u32],
+        q: &str,
+        editable: bool,
+        q_box: Option<&gpui_kit::Entity<gpui_kit::component::input::InputState>>,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut bar = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(16.))
+            .pt(px(4.))
+            .pb(px(8.));
+        if let Some(b) = q_box {
+            let focused = b.focus_handle(cx).is_focused(window);
+            bar = bar.child(div().w(px(240.)).flex_shrink_0().child(ui::input(b, focused, p)));
+        }
+        let shown = if q.is_empty() {
+            count(
+                rows.len() as u64,
+                ["file", "files"],
+                ["файл", "файла", "файлов"],
+            )
+        } else {
+            l2(
+                format!("{} of {}", found.len(), rows.len()),
+                format!("{} из {}", found.len(), rows.len()),
+            )
+        };
+        bar = bar.child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(12.))
+                .text_color(p.text_3)
+                .child(shown),
+        );
+        if editable && !found.is_empty() {
+            let (on, off) = (found.to_vec(), found.to_vec());
+            let (tick, untick) = if q.is_empty() {
+                (L("Tick all", "Отметить все"), L("Untick all", "Снять все"))
+            } else {
+                (
+                    L("Tick these", "Отметить найденные"),
+                    L("Untick these", "Снять с найденных"),
+                )
+            };
+            bar = bar
+                .child(
+                    button("ft-all", Variant::Ghost, true, None, tick, false, p)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_ticks(on.clone(), true, cx)
+                        })),
+                )
+                .child(
+                    button("ft-none", Variant::Ghost, true, None, untick, false, p)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_ticks(off.clone(), false, cx)
+                        })),
+                );
+        }
+        bar.into_any_element()
     }
 
     /// `.dt-apply`: the bar under the tree while the ticks differ from the engine's.
@@ -591,6 +710,29 @@ fn size_cell(text: String, p: &Palette) -> Div {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn the_filter_wants_every_word_somewhere_in_the_path() {
+        let row = |i: u32, path: &[&str]| FileRow {
+            index: i,
+            path: path.iter().map(|s| s.to_string()).collect(),
+            length: 1,
+            have_bytes: 0,
+            included: true,
+            priority: Priority::Normal,
+        };
+        let rows = [
+            row(0, &["Season 1", "E01.mkv"]),
+            row(1, &["Season 1", "E01.srt"]),
+            row(2, &["Season 2", "E01.MKV"]),
+        ];
+        assert_eq!(matching(&rows, ""), vec![0, 1, 2]);
+        assert_eq!(matching(&rows, "mkv"), vec![0, 2]);
+        assert_eq!(matching(&rows, "mkv season 1"), vec![0]);
+        assert!(matching(&rows, "flac").is_empty());
+    }
+
     #[test]
     fn media_is_known_by_its_extension() {
         assert!(bolttorrent_services::is_media("01 — part 1.MKV"));

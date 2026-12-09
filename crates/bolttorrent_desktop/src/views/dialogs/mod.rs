@@ -1021,4 +1021,17 @@ mod tests {
         assert_eq!(file_safe("a:b?c"), "a_b_c");
         assert_eq!(file_safe("  "), "torrent");
     }
+
+    #[test]
+    fn a_taken_torrent_name_gets_a_number() {
+        let dir = std::env::temp_dir().join(format!("sb-free-name-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Sintel.torrent"), b"x").unwrap();
+        let mut taken = HashSet::new();
+        // On disk already, then taken by this batch (any case).
+        assert_eq!(free_name(&dir, "Sintel", &mut taken), dir.join("Sintel (2).torrent"));
+        assert_eq!(free_name(&dir, "sintel", &mut taken), dir.join("sintel (3).torrent"));
+        assert_eq!(free_name(&dir, "Arch", &mut taken), dir.join("Arch.torrent"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

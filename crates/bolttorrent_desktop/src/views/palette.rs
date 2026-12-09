@@ -680,7 +680,7 @@ impl PaletteView {
                 )
             };
             let cap = if q.is_empty() { 3 } else { usize::MAX };
-            for (svg, title, kw, sc, act) in selection_commands(first)
+            for (svg, title, _, sc, act) in selection_commands(first)
                 .into_iter()
                 .filter(|c| matches(&c.1) || matches(c.2))
                 .take(cap)
