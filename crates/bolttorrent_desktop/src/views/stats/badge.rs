@@ -3,10 +3,17 @@ use gpui_kit::{
     Window, canvas, div, linear_color_stop, linear_gradient, point, px, rgb,
 };
 
+use bolttorrent_core::DailyArchive;
+
 use crate::{
+    api::{EngineEvent, EventKind, Kind, Torrent},
     i18n::L,
     theme::{self, Palette},
+    views::hero::{tile as panel, tile_head},
 };
+
+const TIB: u64 = 1 << 40;
+const MARATHON_DAYS: u32 = 30;
 
 #[derive(Clone, Copy)]
 pub(super) enum Badge {
@@ -206,5 +213,106 @@ impl Badge {
                 paint(body, silver);
             }
         }
+    }
+}
+
+fn first_copy(kind: Kind, at: Option<u64>) -> bool {
+    kind == Kind::Air && at.is_some()
+}
+
+fn rescued(size: u64, uploaded: u64, seeders: Option<u32>) -> bool {
+    size > 0 && uploaded >= size && seeders.is_some_and(|count| count <= 1)
+}
+
+/// The «Награды» tile of the Statistics screen: which badges there are, how each is earned
+/// and how far along the user is.
+pub(super) fn tile(
+    totals: &DailyArchive,
+    streak: u32,
+    torrents: &[Torrent],
+    events: &[EngineEvent],
+    p: &Palette,
+) -> Div {
+    let first_seed = torrents
+        .iter()
+        .any(|t| first_copy(t.kind, t.first_copy_unix))
+        || events.iter().any(|e| e.kind == EventKind::FirstCopy);
+    let rescuer = torrents
+        .iter()
+        .any(|t| rescued(t.total_bytes, t.uploaded_bytes, t.seeders));
+    let badges = [
+        (Badge::FirstSeed, first_seed),
+        (Badge::Terabyte, terabyte_earned(totals.up)),
+        (Badge::Rescuer, rescuer),
+        (
+            Badge::Marathon,
+            marathon_earned(totals.longest_upload_streak),
+        ),
+    ];
+    panel(p)
+        .flex_1()
+        .flex_grow(1.2)
+        .min_w_0()
+        .child(tile_head(L("Badges", "Награды"), None, false, p))
+        .child(
+            div()
+                .mt(px(6.))
+                .flex()
+                .gap(px(14.))
+                .children(badges.map(|(badge, earned)| {
+                    let progress = match (badge, earned) {
+                        (Badge::FirstSeed, true) => {
+                            L("First copy given", "Отдана первая копия").into()
+                        }
+                        (Badge::FirstSeed, false) => L("0/1 copies", "0 из 1 копии").into(),
+                        (Badge::Terabyte, true) => L("1 TB shared", "Отдан 1 ТБ").into(),
+                        (Badge::Terabyte, false) => {
+                            format!("{} / 1024 {}", totals.up >> 30, L("GB", "ГБ"))
+                        }
+                        (Badge::Rescuer, true) => {
+                            L("Helped a rare torrent", "Поддержана редкая раздача").into()
+                        }
+                        (Badge::Rescuer, false) => {
+                            L("0/1 rare torrents", "0 из 1 редкой раздачи").into()
+                        }
+                        (Badge::Marathon, true) => {
+                            L("30 days seeding", "30 дней раздачи подряд").into()
+                        }
+                        (Badge::Marathon, false) => {
+                            format!("{streak}/{MARATHON_DAYS} {}", L("days", "дней"))
+                        }
+                    };
+                    badge.render(earned, progress, p)
+                })),
+        )
+}
+
+fn terabyte_earned(up: u64) -> bool {
+    up >= TIB
+}
+
+pub(super) fn marathon_earned(longest_upload_streak: u32) -> bool {
+    longest_upload_streak >= MARATHON_DAYS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn badge_thresholds_require_measured_copies_traffic_and_days() {
+        assert!(first_copy(Kind::Air, Some(1)));
+        assert!(!first_copy(Kind::Air, None));
+        assert!(!first_copy(Kind::Intake, Some(1)));
+        assert!(terabyte_earned(TIB));
+        assert!(!terabyte_earned(TIB - 1));
+        assert!(rescued(100, 100, Some(1)));
+        assert!(rescued(100, 100, Some(0)));
+        assert!(!rescued(100, 99, Some(1)));
+        assert!(!rescued(100, 100, Some(2)));
+        assert!(!rescued(100, 100, None));
+        assert!(!rescued(0, 100, Some(1)));
+        assert!(marathon_earned(30));
+        assert!(!marathon_earned(29));
     }
 }
