@@ -43,6 +43,7 @@ use crate::{
         dialogs::tip,
         drag,
         tablo::{
+            anim,
             figure::{figure, split_sign, with_unit},
             meters::{self, Snap},
         },
@@ -414,11 +415,13 @@ impl HeroView {
                 .min_w(px(220.))
         });
         let sub = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
-            this.menu = None;
+            // It leaves as it was drawn; the subscription goes with it.
+            this.menu_gone = this.menu.take().map(|(menu, at, _)| (menu, at));
             cx.notify();
         });
         let fh = menu.read(cx).focus_handle(cx);
         window.focus(&fh, cx);
+        self.menu_gone = None;
         self.menu = Some((menu, at, sub));
         cx.notify();
     }
@@ -714,6 +717,30 @@ impl Render for HeroView {
         if !cx.has_active_drag() {
             self.tile_drop = None;
         }
+        // A dropped tile rises once, in its own tab; coming back to it later it is just there.
+        let mode_now = self.model.read(cx).mode;
+        if self.settled.is_some_and(|(_, k, _)| k != mode_now) {
+            self.settled = None;
+        }
+        // The tile's menu drops in at the pointer and leaves the same way.
+        let menu_v = anim::pop(window, cx, "hero-tile-menu", self.menu.is_some());
+        if menu_v.is_none() {
+            self.menu_gone = None;
+        }
+        // The brush's bubble rises in when a stretch is picked with the pointer; picked from
+        // the keyboard it is simply there.
+        let bubbled = {
+            let m = self.model.read(cx);
+            m.brush.is_some() && m.history.is_some() && self.drag.is_none()
+        };
+        let bubble_v = motion::tween_unless(
+            window,
+            cx,
+            "hero-bubble",
+            if bubbled { 1. } else { 0. },
+            motion::POP_IN,
+            self.cursor.is_some(),
+        );
         let w = self.width();
         let (n, wc) = self.grid();
 
@@ -800,6 +827,7 @@ impl Render for HeroView {
                 mode,
                 m.shares.as_deref(),
                 kind_of,
+                bubble_v,
                 &p,
             )),
             _ => None,
@@ -1322,6 +1350,7 @@ impl Render for HeroView {
                         .id("hero-after")
                         .cursor_pointer()
                         .hover(|s| s.text_color(p.text))
+                        .active(|s| s.text_color(p.text).opacity(0.7))
                         .tooltip(tip(L(
                             "What the computer does when the queue is done. Click to change.",
                             "Что сделать с компьютером, когда очередь скачается. Нажмите, чтобы сменить.",
@@ -1470,12 +1499,30 @@ impl Render for HeroView {
                 placed.push(self.place_tile(*t, el, stretch, cx));
             }
         }
-        let menu = self.menu.as_ref().map(|(menu, at, _)| {
+        // The tiles' titles are at the top of the window: the menu always opens downward.
+        let live = self.menu.as_ref().map(|(menu, at, _)| (menu.clone(), *at, true));
+        let gone = self.menu_gone.clone().map(|(menu, at)| (menu, at, false));
+        let menu = menu_v.zip(live.or(gone)).map(|(v, (menu, at, live))| {
+            let card = div()
+                .relative()
+                .child(menu)
+                // On its way out it is only a picture: a clear sheet over it takes the clicks.
+                .when(!live, |d| {
+                    d.child(
+                        div()
+                            .id("hero-menu-gone")
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .occlude(),
+                    )
+                });
             deferred(
                 anchored()
-                    .position(*at)
+                    .position(at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(menu.clone()),
+                    .child(anim::popped(card, v, false)),
             )
             .with_priority(2)
         });
@@ -1715,7 +1762,7 @@ fn render_compact_hero(
                 .text_color(p.text_2)
                 .cursor_pointer()
                 .hover(|s| s.bg(p.raise_3).text_color(p.text))
-                .active(|s| s.opacity(0.84))
+                .active(|s| s.bg(anim::pressed(p.raise_3, p.text)).text_color(p.text))
                 .child(theme::svg_icon_inherit("chevrons-down", 12.))
                 .child(L("Chart", "График"))
                 .tooltip(tip(L(
@@ -1728,7 +1775,8 @@ fn render_compact_hero(
         )
 }
 
-/// `.bubble`: what moved in the brushed stretch and who moved the most.
+/// `.bubble`: what moved in the brushed stretch and who moved the most; `shown` 0..1 as it
+/// rises in.
 #[allow(clippy::too_many_arguments)]
 fn bubble(
     brush: Brush,
@@ -1740,6 +1788,7 @@ fn bubble(
     mode: Kind,
     shares: Option<&[WindowShare]>,
     kind_of: impl Fn(&str) -> Option<Kind>,
+    shown: f32,
     p: &Palette,
 ) -> AnyElement {
     let pad = SPAN as i64 - series.len() as i64;
@@ -1863,7 +1912,7 @@ fn bubble(
     } else {
         el.left(px(b + 10.))
     };
-    motion::enter_fade_slide_y(placed, "hero-bubble-anim", 6., motion::FAST).into_any_element()
+    motion::rise_by(placed, shown, 6.).into_any_element()
 }
 
 #[cfg(test)]

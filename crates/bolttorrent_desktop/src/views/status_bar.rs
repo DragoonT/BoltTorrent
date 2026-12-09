@@ -18,6 +18,7 @@ use crate::{
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection},
     theme::{self, glyph, size},
+    views::tablo::anim::pressed,
 };
 
 /// Below this window width the optional parts go (`.sb-opt` of app.css).
@@ -184,6 +185,7 @@ impl Render for StatusBarView {
                 );
                 let hover_bg = p.raise_2;
                 let hover_fg = p.text;
+                let press = pressed(hover_bg, hover_fg);
                 bar = bar
                     .child(sep(&p))
                     .child(
@@ -200,6 +202,7 @@ impl Render for StatusBarView {
                         .rounded(theme::r(4.))
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                        .active(move |s| s.bg(press).text_color(hover_fg))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.model.update(cx, |m, cx| {
                                 m.open_settings(true, Some(SettingsSection::Network), cx)
@@ -221,6 +224,7 @@ impl Render for StatusBarView {
                         .rounded(theme::r(4.))
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                        .active(move |s| s.bg(press).text_color(hover_fg))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.model.update(cx, |m, cx| {
                                 m.open_settings(true, Some(SettingsSection::Network), cx)
@@ -277,6 +281,7 @@ impl Render for StatusBarView {
                     .map_or_else(|| L("none", "нет").to_owned(), kib)
             };
             let amber_hover = p.amber.opacity(0.14);
+            let amber_press = pressed(amber_hover, p.amber);
             bar = bar.child(
                 part(
                     "sb-limits",
@@ -292,6 +297,7 @@ impl Render for StatusBarView {
                 .text_color(p.amber)
                 .cursor_pointer()
                 .hover(move |s| s.bg(amber_hover))
+                .active(move |s| s.bg(amber_press))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.model.update(cx, |m, cx| {
                         m.open_settings(true, Some(SettingsSection::Speed), cx)
@@ -303,6 +309,7 @@ impl Render for StatusBarView {
         }
 
         let (hover_bg, hover_fg) = (p.raise_2, p.text);
+        let press = pressed(hover_bg, hover_fg);
         bar.child(
             div()
                 .id("sb-log")
@@ -316,7 +323,7 @@ impl Render for StatusBarView {
                 .text_color(p.text_2)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                .active(|s| s.opacity(0.82))
+                .active(move |s| s.bg(press).text_color(hover_fg))
                 .child(theme::icon_inherit(glyph::LOGS, 11.))
                 .child(L("Log", "Журнал"))
                 .tooltip(tip(L("App log (Ctrl+L)", "Журнал программы (Ctrl+L)")))

@@ -16,6 +16,7 @@ use crate::{
     present::copies,
     theme::{self, Palette, glyph},
     views::tablo::{
+        anim,
         figure::{figure, split_sign, with_unit},
         meters::{self, BarStyle},
     },
@@ -47,8 +48,25 @@ fn content_word(c: ContentHint) -> &'static str {
 }
 
 /// A fact: label on the left, value on the right, a dashed rule under it; a `mono` value is a
-/// path or a hash.
+/// path or a hash, often cut short: it shows in full on hover.
 fn fact(label: &str, value: String, mono: bool, p: &Palette) -> Div {
+    let shown = div()
+        .min_w_0()
+        .truncate()
+        .when(mono, |d| {
+            d.font_family(theme::font_mono()).text_size(theme::fs(11.5))
+        })
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.text)
+        .child(value.clone());
+    let shown = if mono {
+        shown
+            .id(SharedString::from(format!("fact-{label}")))
+            .tooltip(tip(value))
+            .into_any_element()
+    } else {
+        shown.into_any_element()
+    };
     div()
         .flex()
         .items_center()
@@ -61,22 +79,14 @@ fn fact(label: &str, value: String, mono: bool, p: &Palette) -> Div {
         .text_size(theme::fs(12.))
         .text_color(p.text_2)
         .child(div().flex_shrink_0().child(label.to_owned()))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .when(mono, |d| {
-                    d.font_family(theme::font_mono()).text_size(theme::fs(11.5))
-                })
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(p.text)
-                .child(value),
-        )
+        .child(shown)
 }
 
-/// A round 40 px button with a hairline (`.t-rb.big`).
+/// A round 40 px button with a hairline (`.t-rb.big`); a play triangle sits a pixel toward its
+/// point, where it looks centred.
 fn round(id: String, g: char, p: &Palette) -> gpui_kit::Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let press = anim::pressed(hover_bg, hover_fg);
     div()
         .id(SharedString::from(id))
         .flex_shrink_0()
@@ -88,10 +98,11 @@ fn round(id: String, g: char, p: &Palette) -> gpui_kit::Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
+        .when(g == glyph::PLAY, |d| d.pl(px(1.)))
         .text_color(p.text_2)
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .active(|s| s.opacity(0.82))
+        .active(move |s| s.bg(press).text_color(hover_fg))
         .child(theme::icon_inherit(g, 14.))
 }
 
@@ -200,28 +211,42 @@ impl SideView {
             }
         };
 
-        // The map is as wide as the column lets it be, and reads like a page.
+        // The map is as wide as the column lets it be, and reads like a page. Without a piece
+        // map it glides to the latest share (and the copies to the latest count) instead of
+        // jumping at every update.
         let miss = p.piece_miss;
         let map: AnyElement = if air && !checking {
             // One line per copy given away, five copies at most.
+            let c = anim::glide(
+                window,
+                cx,
+                SharedString::from(format!("insp-copies-{h}")),
+                c as f32,
+            );
             let mut lines = div().flex().flex_col().gap(px(MAP_GAP));
             for k in 0..MAP_LINES {
-                let f = (c - k as f64).clamp(0., 1.) as f32;
+                let f = (c - k as f32).clamp(0., 1.);
                 lines = lines.child(meters::meter(f, MAP_LINE_H, p.text, miss).w_full());
             }
             lines.into_any_element()
         } else {
             let n = MAP_CELLS * MAP_LINES;
+            let fill = anim::glide(
+                window,
+                cx,
+                SharedString::from(format!("insp-fill-{h}")),
+                share as f32,
+            );
             let cells = if t.finished {
                 vec![1.; n]
             } else if checking {
-                meters::cells_from_left(share as f32, n)
+                meters::cells_from_left(fill, n)
             } else {
                 match &self.sel_haves {
                     Some((hash, haves)) if *hash == h && haves.pieces > 0 => {
                         meters::cells_of(haves, n)
                     }
-                    _ => meters::cells_from_left(share as f32, n),
+                    _ => meters::cells_from_left(fill, n),
                 }
             };
             meters::piece_bar(
@@ -329,15 +354,25 @@ impl SideView {
         for (i, (tab, label)) in tabs.into_iter().enumerate() {
             let on = i == 0;
             let hash = h.clone();
-            let hover = p.text;
+            let (hover, line) = (p.text, p.line_2);
             tab_row = tab_row.child(
                 div()
                     .id(SharedString::from(format!("insp-tab-{i}")))
                     .pb(px(7.))
                     .text_color(if on { p.text } else { p.text_3 })
-                    .when(on, |d| d.border_b_2().border_color(p.k))
+                    // Every tab has the underline's room: one baseline, and a press shows it
+                    // without moving anything.
+                    .border_b_2()
+                    .border_color(if on {
+                        p.k
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
                     .cursor_pointer()
                     .hover(move |s| s.text_color(hover))
+                    .when(!on, |d| {
+                        d.active(move |s| s.text_color(hover).border_color(line))
+                    })
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let hash = hash.clone();
@@ -357,6 +392,8 @@ impl SideView {
 
         let (hf, hs, hp, hd) = (h.clone(), h.clone(), h.clone(), h.clone());
         let folder = t.folder.clone();
+        let pause_hover = theme::mix(p.k, gpui_kit::white(), 0.88);
+        let pause_press = anim::pressed(pause_hover, p.k_ink);
         let actions = div()
             .mt_auto()
             .pt(px(4.))
@@ -425,8 +462,9 @@ impl SideView {
                     .text_size(theme::fs(13.))
                     .font_weight(FontWeight::BOLD)
                     .cursor_pointer()
-                    .hover(|s| s.opacity(0.9))
-                    .active(|s| s.opacity(0.8))
+                    // The list's primary button: a lighter lime on hover, a step deeper pressed.
+                    .hover(move |s| s.bg(pause_hover))
+                    .active(move |s| s.bg(pause_press))
                     .child(theme::icon_inherit(
                         if paused { glyph::PLAY } else { glyph::PAUSE },
                         13.,
@@ -463,7 +501,7 @@ impl SideView {
                     })),
             );
 
-        let close_hover = p.text;
+        let (close_hover, close_press) = (p.text, p.raise_2);
         div()
             .flex_1()
             .min_h_0()
@@ -492,13 +530,27 @@ impl SideView {
                             .child(eyebrow),
                     )
                     .child(
-                        div()
-                            .id("insp-close")
-                            .flex_shrink_0()
+                        // An 11 px cross that takes clicks on a 30 px circle around it, which
+                        // shows on press; it lays out as the cross alone.
+                        anim::hit_area("insp-close".into(), "insp-close-hit".into(), 5., 5.)
                             .text_color(p.text_3)
-                            .cursor_pointer()
-                            .hover(move |s| s.text_color(close_hover))
-                            .child(theme::icon_inherit(glyph::CLOSE, 11.))
+                            .child(
+                                div()
+                                    .id("insp-close-face")
+                                    .size(px(20.))
+                                    .m(px(-4.5))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .group_hover("insp-close-hit", move |s| {
+                                        s.text_color(close_hover)
+                                    })
+                                    .group_active("insp-close-hit", move |s| {
+                                        s.text_color(close_hover).bg(close_press)
+                                    })
+                                    .child(theme::icon_inherit(glyph::CLOSE, 11.)),
+                            )
                             .tooltip(tip(L(
                                 "Back to the tab's overview",
                                 "Вернуться к обзору вкладки",
@@ -510,12 +562,15 @@ impl SideView {
             )
             .child(
                 div()
+                    .id("insp-name")
                     .text_size(theme::fs(17.))
                     .line_height(theme::fs(21.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .line_clamp(2)
-                    .child(t.name.clone()),
+                    .child(t.name.clone())
+                    // Past two lines the name is cut: it shows whole on hover.
+                    .tooltip(tip(t.name.clone())),
             )
             .child(digits_el)
             .child(

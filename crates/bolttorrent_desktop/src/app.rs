@@ -443,7 +443,14 @@ impl Render for AppView {
                 )
         };
 
-        // The chosen look comes in with a short glide (on a switch, and once at start).
+        // The chosen look comes in with a short glide when the user switches looks; the one the
+        // window opens with is simply there (nothing plays on the first frame).
+        let seen = window.use_keyed_state("look-seen", cx, |_, _| (look, false));
+        let (last, was_switched) = *seen.read(cx);
+        let switched = was_switched || last != look;
+        if last != look {
+            seen.update(cx, |s, _| *s = (look, switched));
+        }
         let layout = match look {
             Look::Classic => div()
                 .flex_1()
@@ -459,12 +466,17 @@ impl Render for AppView {
                 .child(self.title_bar.clone())
                 .child(body),
         };
-        let layout = motion::enter_fade_slide_y(
-            layout,
-            gpui_kit::SharedString::from(format!("look-in-{}", look.as_str())),
-            8.,
-            motion::MEDIUM,
-        );
+        let layout = if switched {
+            motion::enter_fade_slide_y(
+                layout,
+                gpui_kit::SharedString::from(format!("look-in-{}", look.as_str())),
+                motion::RISE,
+                motion::PAGE,
+            )
+            .into_any_element()
+        } else {
+            layout.into_any_element()
+        };
 
         let drop_border = p.k;
         let drop_bg = theme::mix(p.k, p.window_bg(), 0.08);
