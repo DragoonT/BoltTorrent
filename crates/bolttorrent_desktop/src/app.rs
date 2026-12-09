@@ -39,8 +39,8 @@ use crate::{
         classic::{ClassicView, picker::LookPicker},
         details::DetailsView,
         dialogs::{
-            add_peers::AddPeersView, create::CreateView, gate::GateView, logs::LogsView,
-            remove::RemoveView,
+            add_peers::AddPeersView, create::CreateView, edit::EditView, gate::GateView,
+            links::LinksView, logs::LogsView, remove::RemoveView,
         },
         hero::HeroView,
         list::ListView,
@@ -127,6 +127,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.on_action(|_: &ToggleMini, cx| cx.defer(mini::toggle));
     crate::views::list::bind_keys(cx);
     crate::views::classic::bind_keys(cx);
+    crate::views::list::actions::bind_keys(cx);
 }
 
 pub struct AppView {
@@ -147,6 +148,8 @@ pub struct AppView {
     create: Entity<CreateView>,
     remove: Entity<RemoveView>,
     add_peers: Entity<AddPeersView>,
+    links: Entity<LinksView>,
+    edit: Entity<EditView>,
     logs: Entity<LogsView>,
     settings: Entity<SettingsView>,
     rss: Entity<RssView>,
@@ -195,6 +198,8 @@ impl AppView {
             create: cx.new(|cx| CreateView::new(m.clone(), cx)),
             remove: cx.new(|cx| RemoveView::new(m.clone(), cx)),
             add_peers: cx.new(|cx| AddPeersView::new(m.clone(), cx)),
+            links: cx.new(|cx| LinksView::new(m.clone(), cx)),
+            edit: cx.new(|cx| EditView::new(m.clone(), cx)),
             logs: cx.new(|cx| LogsView::new(m.clone(), cx)),
             settings: cx.new(|cx| SettingsView::new(m.clone(), cx)),
             rss: cx.new(|cx| RssView::new(m.clone(), cx)),
@@ -254,6 +259,14 @@ impl AppView {
         let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
             return;
         };
+        // Several links at once go to "Add links".
+        let (links, _) = crate::views::dialogs::links::parse_links(&text);
+        if links.len() > 1 {
+            let text: Vec<&str> = links.iter().map(|s| s.key()).collect();
+            let text = text.join("\n");
+            self.model.update(cx, |m, cx| m.open_links(Some(text), cx));
+            return;
+        }
         let Some(source) = source_of(&text) else {
             return;
         };
@@ -271,6 +284,7 @@ impl AppView {
 impl Render for AppView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
+        let model = self.model.clone();
         let m = self.model.read(cx);
         let ready = m.snap.is_some();
         let show_side = m.view == ViewMode::Rows || m.side_open;
@@ -468,10 +482,13 @@ impl Render for AppView {
                 this.model.read(cx).backend().toggle_adapter();
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.on_drop(paths, cx)))
+            .map(|this| crate::views::list::actions::wire(this, &model, cx))
             .child(layout)
             .when(look == Look::Tablo, |this| this.child(self.details.clone()))
             .child(self.remove.clone())
             .child(self.add_peers.clone())
+            .child(self.links.clone())
+            .child(self.edit.clone())
             .child(self.gate.clone())
             .child(self.settings.clone())
             .child(self.create.clone())

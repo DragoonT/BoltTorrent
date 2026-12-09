@@ -10,15 +10,21 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, SpeedMode, StateName, Torrent},
+    api::{AfterDone, Kind, SpeedMode, StateName, Torrent},
     format::{bytes, speed},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lang, count, lang},
     model::{AppModel, Gate, SettingsSection, ViewMode},
     motion,
     prefs::Look,
     present::{content_glyph, state_word},
     theme::{self, Palette, glyph, size as sz},
-    views::smoke,
+    views::{
+        list::{
+            actions as row_actions,
+            menu::{RowAct, can_super_seed, force_label, playable, super_seed_label},
+        },
+        smoke,
+    },
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -58,6 +64,11 @@ enum PaletteAction {
     ResumeAll(Kind),
     OpenTorrent(Kind, String),
     SetLook(Look),
+    /// A torrent command on the picked rows or the selected one.
+    Row(RowAct),
+    AddLinks,
+    Events,
+    AfterDone(AfterDone),
 }
 
 struct PaletteItem {
@@ -69,6 +80,197 @@ struct PaletteItem {
     subtitle: Option<String>,
     shortcut: Option<&'static str>,
     action: PaletteAction,
+}
+
+type Command<A> = (&'static str, String, &'static str, Option<&'static str>, A);
+
+/// Commands that are not about one torrent: several links, the journal, after-done.
+fn more_actions(after: AfterDone) -> Vec<Command<PaletteAction>> {
+    let mut out: Vec<Command<PaletteAction>> = vec![
+        (
+            "list-plus",
+            L("Add several links…", "Добавить несколько ссылок…").to_owned(),
+            "links magnets many bulk paste ссылки магнеты несколько",
+            Some("Ctrl+Shift+O"),
+            PaletteAction::AddLinks,
+        ),
+        (
+            "activity",
+            L("Open the event journal", "Открыть журнал событий").to_owned(),
+            "events journal history adapter tracker события журнал история",
+            Some("Ctrl+Shift+E"),
+            PaletteAction::Events,
+        ),
+    ];
+    for (v, title) in [
+        (
+            AfterDone::Nothing,
+            L(
+                "When downloads finish: do nothing",
+                "Когда всё скачается: ничего не делать",
+            ),
+        ),
+        (
+            AfterDone::Sleep,
+            L(
+                "When downloads finish: sleep",
+                "Когда всё скачается: перевести в сон",
+            ),
+        ),
+        (
+            AfterDone::Shutdown,
+            L(
+                "When downloads finish: shut down",
+                "Когда всё скачается: выключить компьютер",
+            ),
+        ),
+    ] {
+        if v != after {
+            out.push((
+                "power",
+                title.to_owned(),
+                "after done finish sleep shutdown power сон выключить после",
+                None,
+                PaletteAction::AfterDone(v),
+            ));
+        }
+    }
+    out
+}
+
+/// The torrent commands the palette offers for the selection; `t` is its first torrent.
+fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
+    let intake = t.kind == Kind::Intake;
+    let mut out: Vec<Command<RowAct>> = vec![
+        (
+            "sliders-horizontal",
+            L("Category, tags, limits…", "Категория, метки, пределы…").to_owned(),
+            "category tags limits edit speed категория метки пределы",
+            Some("Alt+Enter"),
+            RowAct::Edit,
+        ),
+        (
+            "refresh-cw",
+            L("Check files", "Проверить файлы").to_owned(),
+            "check recheck verify hash проверить",
+            Some("Ctrl+Shift+R"),
+            RowAct::Check,
+        ),
+        (
+            "radio-tower",
+            L("Announce now", "Обновить трекеры").to_owned(),
+            "announce reannounce trackers peers трекеры анонс",
+            Some("Ctrl+Shift+U"),
+            RowAct::Announce,
+        ),
+        (
+            "zap",
+            force_label(t).to_owned(),
+            "force start queue вне очереди принудительно",
+            Some("Ctrl+Shift+F"),
+            RowAct::Force,
+        ),
+        (
+            "folder-open",
+            L("Open folder", "Открыть папку").to_owned(),
+            "open folder explorer reveal папка",
+            Some("Ctrl+E"),
+            RowAct::OpenFolder,
+        ),
+        (
+            "copy",
+            L("Copy name", "Скопировать название").to_owned(),
+            "copy name скопировать название",
+            Some("Ctrl+C"),
+            RowAct::CopyName,
+        ),
+        (
+            "link",
+            L("Copy magnet link", "Скопировать magnet-ссылку").to_owned(),
+            "copy magnet link скопировать ссылку",
+            Some("Ctrl+Shift+C"),
+            RowAct::CopyMagnet,
+        ),
+        (
+            "hash",
+            L("Copy info hash", "Скопировать хеш").to_owned(),
+            "copy info hash скопировать хеш",
+            None,
+            RowAct::CopyHash,
+        ),
+        (
+            "save",
+            L("Save .torrent…", "Сохранить .torrent…").to_owned(),
+            "save export torrent file сохранить экспорт",
+            Some("Ctrl+S"),
+            RowAct::SaveTorrent,
+        ),
+        (
+            "folder-input",
+            if intake {
+                L("Move files…", "Перенести файлы…")
+            } else {
+                L("Set location…", "Указать новое место…")
+            }
+            .to_owned(),
+            "move location folder relocate перенести место папка",
+            Some("Ctrl+Alt+R"),
+            if intake {
+                RowAct::MoveFiles
+            } else {
+                RowAct::Relocate
+            },
+        ),
+        (
+            "user-plus",
+            L("Add peers…", "Добавить пиров…").to_owned(),
+            "add peers ip connect пиры добавить",
+            None,
+            RowAct::AddPeers,
+        ),
+        (
+            "settings-2",
+            L("Torrent options", "Параметры раздачи").to_owned(),
+            "options settings torrent параметры раздачи",
+            None,
+            RowAct::Options,
+        ),
+    ];
+    if can_super_seed(t) {
+        out.push((
+            "upload",
+            super_seed_label(t).to_owned(),
+            "super seeding superseed суперсид",
+            None,
+            RowAct::SuperSeed,
+        ));
+    }
+    if playable(t) {
+        out.push((
+            "circle-play",
+            L("Play in your player", "Смотреть в плеере").to_owned(),
+            "play watch player video смотреть плеер",
+            Some("Ctrl+Alt+P"),
+            RowAct::Play,
+        ));
+    }
+    if intake && t.queue_pos.is_some() && !t.finished {
+        out.push((
+            "arrow-up-to-line",
+            L("Top of the queue", "Первой в очереди").to_owned(),
+            "queue top first очередь первой",
+            Some("Alt+Home"),
+            RowAct::QueueTop,
+        ));
+        out.push((
+            "arrow-down-to-line",
+            L("Bottom of the queue", "Последней в очереди").to_owned(),
+            "queue bottom last очередь последней",
+            Some("Alt+End"),
+            RowAct::QueueBottom,
+        ));
+    }
+    out
 }
 
 fn section_svg(s: SettingsSection) -> &'static str {
@@ -170,7 +372,15 @@ impl PaletteView {
 
     fn execute(&mut self, action: PaletteAction, window: &mut Window, cx: &mut Context<Self>) {
         self.close(window, cx);
+        match action {
+            PaletteAction::Row(act) => return row_actions::run(&self.model, act, None, cx),
+            PaletteAction::AfterDone(v) => return row_actions::set_after_done(&self.model, v, cx),
+            _ => {}
+        }
         self.model.update(cx, |m, cx| match action {
+            PaletteAction::Row(_) | PaletteAction::AfterDone(_) => {}
+            PaletteAction::AddLinks => m.open_links(Some(String::new()), cx),
+            PaletteAction::Events => m.open_events(cx),
             PaletteAction::Mode(k) => m.set_mode(k, cx),
             PaletteAction::Stats => m.open_stats(cx),
             PaletteAction::AddTorrent => m.open_gate(
@@ -437,6 +647,53 @@ impl PaletteView {
                     subtitle: None,
                     shortcut: sc,
                     action,
+                });
+            }
+        }
+        let after = m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done);
+        for (svg, title, kw, sc, action) in more_actions(after) {
+            if matches(&title) || matches(kw) {
+                items.push(PaletteItem {
+                    group: Group::Actions,
+                    svg: Some(svg),
+                    glyph: None,
+                    accent: None,
+                    title,
+                    subtitle: None,
+                    shortcut: sc,
+                    action,
+                });
+            }
+        }
+
+        // Commands on the selection, named after it. Without a query only the first few show,
+        // so the list stays short; a word finds the rest.
+        let targets = row_actions::targets(m, None);
+        if let Some(first) = targets.first() {
+            let subtitle = if targets.len() == 1 {
+                first.name.clone()
+            } else {
+                count(
+                    targets.len() as u64,
+                    ["torrent", "torrents"],
+                    ["раздача", "раздачи", "раздач"],
+                )
+            };
+            let cap = if q.is_empty() { 3 } else { usize::MAX };
+            for (svg, title, kw, sc, act) in selection_commands(first)
+                .into_iter()
+                .filter(|c| matches(&c.1) || matches(c.2))
+                .take(cap)
+            {
+                items.push(PaletteItem {
+                    group: Group::Actions,
+                    svg: Some(svg),
+                    glyph: None,
+                    accent: None,
+                    title,
+                    subtitle: Some(subtitle.clone()),
+                    shortcut: sc,
+                    action: PaletteAction::Row(act),
                 });
             }
         }

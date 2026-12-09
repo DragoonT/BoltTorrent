@@ -8,11 +8,13 @@
 
 pub mod add_peers;
 pub mod create;
+pub mod edit;
 pub mod gate;
+pub mod links;
 pub mod logs;
 pub mod remove;
 
-use std::{path::PathBuf, rc::Rc};
+use std::{collections::HashSet, path::PathBuf, rc::Rc};
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
@@ -23,7 +25,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::Kind,
+    api::{Kind, Torrent},
     app::CloseTop,
     i18n::{L, Lang, lang},
     model::{AppModel, ToastTone},
@@ -841,6 +843,169 @@ pub fn move_storage_dialog<V: 'static>(
                 m.toast(text, ToastTone::Ok, None, None, cx);
             });
         }
+    })
+    .detach();
+}
+
+/// What a folder picker answered: the folder, or None when it was cancelled or failed (the
+/// failure is said in a toast).
+async fn picked_folder(
+    rx: futures::channel::oneshot::Receiver<anyhow::Result<Option<Vec<PathBuf>>>>,
+    model: &Entity<AppModel>,
+    cx: &mut AsyncApp,
+) -> Option<String> {
+    match rx.await {
+        Ok(Ok(Some(paths))) => paths
+            .into_iter()
+            .next()
+            .map(|p| p.to_string_lossy().into_owned()),
+        Ok(Err(e)) => {
+            model.update(cx, |m, cx| {
+                m.failed(
+                    L(
+                        "Couldn't open the folder picker",
+                        "Не удалось открыть выбор папки",
+                    ),
+                    &e,
+                    cx,
+                )
+            });
+            None
+        }
+        _ => None,
+    }
+}
+
+fn folder_prompt(button: Option<&str>) -> PathPromptOptions {
+    PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: button.map(|b| SharedString::from(b.to_owned())),
+    }
+}
+
+/// A file name in `dir` not taken yet: "name.torrent", else "name (2).torrent", …
+fn free_name(dir: &std::path::Path, name: &str, taken: &mut HashSet<String>) -> PathBuf {
+    let mut n = 1;
+    loop {
+        let file = if n == 1 {
+            format!("{name}.torrent")
+        } else {
+            format!("{name} ({n}).torrent")
+        };
+        let path = dir.join(&file);
+        if !path.exists() && taken.insert(file.to_lowercase()) {
+            return path;
+        }
+        n += 1;
+    }
+}
+
+/// Asks for a folder and saves the .torrent of each torrent there, under its name; a name that
+/// is taken gets a number.
+pub fn save_torrents_dialog<V: 'static>(
+    model: Entity<AppModel>,
+    torrents: Vec<Torrent>,
+    cx: &mut Context<V>,
+) {
+    if torrents.is_empty() {
+        return;
+    }
+    let rx = cx.prompt_for_paths(folder_prompt(None));
+    let b = model.read(cx).backend();
+    cx.spawn(async move |_: WeakEntity<V>, cx: &mut AsyncApp| {
+        let Some(dir) = picked_folder(rx, &model, cx).await else {
+            return;
+        };
+        let mut taken = HashSet::new();
+        let mut errors = Vec::new();
+        for t in &torrents {
+            let to = free_name(std::path::Path::new(&dir), &file_safe(&t.name), &mut taken);
+            if let Err(e) = b
+                .save_torrent(&t.info_hash, to.to_string_lossy().into_owned())
+                .await
+            {
+                errors.push(e);
+            }
+        }
+        let n = torrents.len() - errors.len();
+        let ok = match lang() {
+            Lang::En => format!("Saved {n} .torrent files to {dir}"),
+            Lang::Ru => format!("Сохранено .torrent-файлов: {n}, в {dir}"),
+        };
+        model.update(cx, |m, cx| {
+            crate::views::list::actions::report(
+                m,
+                L(
+                    "Couldn't save the .torrent",
+                    "Не удалось сохранить .torrent",
+                ),
+                torrents.len(),
+                &errors,
+                Some(ok),
+                cx,
+            )
+        });
+    })
+    .detach();
+}
+
+/// Asks for a folder, then, one torrent after another, moves the downloads' files there
+/// (`air == false`) or has Air seed from it the files the owner already put there.
+pub fn to_folder_dialog<V: 'static>(
+    model: Entity<AppModel>,
+    hashes: Vec<String>,
+    air: bool,
+    cx: &mut Context<V>,
+) {
+    if hashes.is_empty() {
+        return;
+    }
+    let button = air.then(|| L("Seed from this folder", "Раздавать из этой папки"));
+    let rx = cx.prompt_for_paths(folder_prompt(button));
+    let b = model.read(cx).backend();
+    cx.spawn(async move |_: WeakEntity<V>, cx: &mut AsyncApp| {
+        let Some(dir) = picked_folder(rx, &model, cx).await else {
+            return;
+        };
+        let mut errors = Vec::new();
+        for h in &hashes {
+            let call = if air {
+                b.relocate(h, dir.clone())
+            } else {
+                b.move_storage(h, dir.clone())
+            };
+            if let Err(e) = call.await {
+                errors.push(e);
+            }
+        }
+        let n = hashes.len() - errors.len();
+        let (what, ok) = if air {
+            (
+                L(
+                    "Couldn't seed from the new folder",
+                    "Не удалось раздавать из новой папки",
+                ),
+                match lang() {
+                    Lang::En if n == 1 => format!("Air seeds it from {dir} once the check is done"),
+                    Lang::En => format!("Air seeds {n} from {dir} once they are checked"),
+                    Lang::Ru if n == 1 => format!("Эфир раздаёт из {dir} после проверки"),
+                    Lang::Ru => format!("Эфир раздаёт из {dir} после проверки: {n}"),
+                },
+            )
+        } else {
+            (
+                L("Couldn't move the files", "Не удалось перенести файлы"),
+                match lang() {
+                    Lang::En => format!("Moved {n} to {dir}"),
+                    Lang::Ru => format!("Перенесено в {dir}: {n}"),
+                },
+            )
+        };
+        model.update(cx, |m, cx| {
+            crate::views::list::actions::report(m, what, hashes.len(), &errors, Some(ok), cx)
+        });
     })
     .detach();
 }

@@ -1,6 +1,8 @@
 //! The title bar (`.t-title`, 40 px): the mark, the name, the menu bar and Windows' caption
 //! buttons. The menus are gpui-component dropdowns over the app's own actions, so every item
-//! shows its shortcut; they dispatch from the layout's root, where the actions are handled.
+//! shows its shortcut; they dispatch from the layout's root, where the actions are handled
+//! (the torrent commands by `views::list::actions`, the same ones the row menu and the keys
+//! run). The menus are data first (`lines`), so tests can read them.
 //! Empty parts of the bar move the window, as in Tablo's title bar.
 
 use gpui_kit::component::{
@@ -9,13 +11,13 @@ use gpui_kit::component::{
     menu::{DropdownMenu as _, PopupMenu},
 };
 use gpui_kit::{
-    AnyElement, Context, Div, FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    Action, AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea,
     div, px,
 };
 
 use crate::{
-    api::{Kind, SpeedMode},
+    api::{AfterDone, Kind, SpeedMode, Torrent},
     app::{
         AddTorrent, CycleTheme, FindTorrent, OpenCreate, OpenLog, OpenPalette, OpenRss, OpenSearch,
         OpenSettings, ShowAir, ShowIntake, ShowStats, ToggleMini, ToggleQuiet,
@@ -24,10 +26,20 @@ use crate::{
     model::AppModel,
     prefs::Look,
     theme::{self, Palette, glyph},
+    views::list::{
+        actions::{
+            self as row_actions, AddFromClipboard, AddLinks, AddPeersTo, AfterDoneNothing, AfterDoneShutdown,
+            AfterDoneSleep, CopyHash, CopyMagnet, CopyName, EditTorrents, ForceStart,
+            OpenFolder, OpenQueueSettings, OpenSpeedSettings, PauseAll, PlayTorrent, QueueBottom,
+            QueueTop, Reannounce, Recheck, ResumeAll, SaveTorrentFile, SetLocation, ShowEvents,
+            SuperSeed,
+        },
+        menu::{can_super_seed, force_label, playable, super_seed_label},
+    },
 };
 
 use super::{
-    About, AddMagnet, ClassicView, LookClassic, LookTablo, PauseSelected, QueueDownSelected,
+    About, ClassicView, LookClassic, LookTablo, PauseSelected, QueueDownSelected,
     QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowKeys, StartSelected, TITLE_H, TogglePane,
 };
 
@@ -101,19 +113,29 @@ fn icon(name: &str) -> Icon {
 }
 
 /// What the menus need to know when they open.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Now {
     mode: Kind,
     look: Look,
     quiet: bool,
     folded: bool,
+    /// Something to act on: the picked rows or the selected one.
     has_target: bool,
     intake: bool,
+    /// The torrent the toggles read: the selected one, else the first picked.
+    cursor: Option<Torrent>,
+    after: AfterDone,
 }
 
 fn now(model: &gpui_kit::Entity<AppModel>, cx: &gpui_kit::App) -> Now {
     let m = model.read(cx);
-    let sel = m.selected.get(m.mode).is_some();
+    let targets = row_actions::targets(m, None);
+    let sel = m.selected.get(m.mode).clone();
+    let cursor = targets
+        .iter()
+        .find(|t| Some(&t.info_hash) == sel.as_ref())
+        .or(targets.first())
+        .cloned();
     Now {
         mode: m.mode,
         look: m.look(),
@@ -122,198 +144,396 @@ fn now(model: &gpui_kit::Entity<AppModel>, cx: &gpui_kit::App) -> Now {
             .as_deref()
             .is_some_and(|s| s.settings.speed_mode == SpeedMode::Quiet),
         folded: m.pane_folded,
-        has_target: sel || !m.picked.is_empty(),
+        has_target: !targets.is_empty(),
         intake: m.mode == Kind::Intake,
+        cursor,
+        after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
     }
 }
 
-fn file_menu(menu: PopupMenu, ctx: FocusHandle) -> PopupMenu {
-    menu.action_context(ctx)
-        .min_w(px(250.))
-        .menu_with_icon(
-            L("Add torrent…", "Добавить торрент…"),
-            icon("plus"),
-            Box::new(AddTorrent),
-        )
-        .menu_with_icon(
-            L("Add magnet link…", "Добавить магнет-ссылку…"),
-            icon("link"),
-            Box::new(AddMagnet),
-        )
-        .menu_with_icon(
-            L("Create torrent…", "Создать торрент…"),
-            icon("file-plus"),
-            Box::new(OpenCreate),
-        )
-        .separator()
-        .menu_with_icon(
-            L("RSS feeds…", "RSS-ленты…"),
-            icon("rss"),
-            Box::new(OpenRss),
-        )
-        .menu_with_icon(
-            L("Search torrents…", "Поиск торрентов…"),
-            icon("search"),
-            Box::new(OpenSearch),
-        )
-        .separator()
-        .menu_with_icon(L("Quit", "Выход"), icon("power"), Box::new(Quit))
+/// One line of a menu, as data: the tests read it, `build` draws it. Every item is an action,
+/// so the menu shows the key bound to it.
+enum Line {
+    Sep,
+    Item {
+        label: String,
+        icon: Option<&'static str>,
+        action: Box<dyn Action>,
+        disabled: bool,
+        /// A check mark instead of an icon.
+        check: Option<bool>,
+    },
+    Sub {
+        label: String,
+        icon: &'static str,
+        lines: Vec<Line>,
+    },
 }
 
-fn edit_menu(menu: PopupMenu, ctx: FocusHandle, n: Now) -> PopupMenu {
-    let none = !n.has_target;
-    menu.action_context(ctx)
-        .min_w(px(250.))
-        .menu_with_icon_and_disabled(
-            L("Start", "Старт"),
-            icon("play"),
-            Box::new(StartSelected),
-            none,
-        )
-        .menu_with_icon_and_disabled(
-            L("Pause", "Пауза"),
-            icon("pause"),
-            Box::new(PauseSelected),
-            none,
-        )
-        .menu_with_icon_and_disabled(
-            L("Remove…", "Удалить…"),
-            icon("trash"),
-            Box::new(RemoveSelected),
-            none,
-        )
-        .separator()
-        .menu_with_icon_and_disabled(
-            L("Up in the queue", "Выше в очереди"),
-            icon("arrow-up"),
-            Box::new(QueueUpSelected),
-            none || !n.intake,
-        )
-        .menu_with_icon_and_disabled(
-            L("Down in the queue", "Ниже в очереди"),
-            icon("arrow-down"),
-            Box::new(QueueDownSelected),
-            none || !n.intake,
-        )
-        .separator()
-        .menu_with_icon(
-            L("Select all", "Выделить все"),
-            icon("list-checks"),
-            Box::new(SelectAll),
-        )
-        .menu_with_icon(L("Find…", "Найти…"), icon("search"), Box::new(FindTorrent))
+impl Clone for Line {
+    fn clone(&self) -> Self {
+        match self {
+            Line::Sep => Line::Sep,
+            Line::Item {
+                label,
+                icon,
+                action,
+                disabled,
+                check,
+            } => Line::Item {
+                label: label.clone(),
+                icon: *icon,
+                action: action.boxed_clone(),
+                disabled: *disabled,
+                check: *check,
+            },
+            Line::Sub { label, icon, lines } => Line::Sub {
+                label: label.clone(),
+                icon,
+                lines: lines.clone(),
+            },
+        }
+    }
 }
 
-fn view_menu(menu: PopupMenu, ctx: FocusHandle, n: Now) -> PopupMenu {
-    menu.action_context(ctx)
-        .min_w(px(250.))
-        .menu_with_check(
-            L("Intake (downloads)", "Приёмная (загрузки)"),
-            n.mode == Kind::Intake,
-            Box::new(ShowIntake),
-        )
-        .menu_with_check(
-            L("Air (seeding)", "Эфир (раздача)"),
-            n.mode == Kind::Air,
-            Box::new(ShowAir),
-        )
-        .separator()
-        .menu_with_check(
-            L("Details pane", "Панель подробностей"),
-            !n.folded,
-            Box::new(TogglePane),
-        )
-        .menu_with_icon(
-            L("Statistics", "Статистика"),
-            icon("chart-column"),
-            Box::new(ShowStats),
-        )
-        .menu_with_icon(
-            L("App log", "Журнал"),
-            icon("scroll-text"),
-            Box::new(OpenLog),
-        )
-        .separator()
-        .menu_with_icon(
-            L("Switch theme", "Сменить тему"),
-            icon("sun-moon"),
-            Box::new(CycleTheme),
-        )
-        .menu_with_check(
-            L("Look: Tablo", "Вид: Табло"),
-            n.look == Look::Tablo,
-            Box::new(LookTablo),
-        )
-        .menu_with_check(
-            L("Look: Classic", "Вид: Классика"),
-            n.look == Look::Classic,
-            Box::new(LookClassic),
-        )
+fn item(label: &str, icon: &'static str, action: impl Action) -> Line {
+    item_if(label, icon, action, true)
 }
 
-fn tools_menu(menu: PopupMenu, ctx: FocusHandle, n: Now) -> PopupMenu {
-    menu.action_context(ctx)
-        .min_w(px(250.))
-        .menu_with_icon(
-            L("Command palette", "Палитра команд"),
-            icon("command"),
-            Box::new(OpenPalette),
-        )
-        .menu_with_icon(
-            L("Mini window", "Мини-окно"),
-            icon("picture-in-picture-2"),
-            Box::new(ToggleMini),
-        )
-        .menu_with_check(
-            L("Quiet upload", "Тихая отдача"),
-            n.quiet,
-            Box::new(ToggleQuiet),
-        )
-        .separator()
-        .menu_with_icon(
-            L("Settings…", "Настройки…"),
-            icon("settings"),
-            Box::new(OpenSettings),
-        )
+fn item_if(label: &str, icon: &'static str, action: impl Action, on: bool) -> Line {
+    Line::Item {
+        label: label.to_owned(),
+        icon: Some(icon),
+        action: Box::new(action),
+        disabled: !on,
+        check: None,
+    }
 }
 
-fn help_menu(menu: PopupMenu, ctx: FocusHandle) -> PopupMenu {
-    menu.action_context(ctx)
-        .min_w(px(230.))
-        .menu_with_icon(
-            L("Keyboard shortcuts", "Горячие клавиши"),
-            icon("keyboard"),
-            Box::new(ShowKeys),
-        )
-        .menu_with_icon(
-            L("App log", "Журнал программы"),
-            icon("scroll-text"),
-            Box::new(OpenLog),
-        )
-        .separator()
-        .menu_with_icon(
-            L("About BoltTorrent", "О BoltTorrent"),
-            icon("info"),
-            Box::new(About),
-        )
+fn check(label: &str, on: bool, action: impl Action) -> Line {
+    Line::Item {
+        label: label.to_owned(),
+        icon: None,
+        action: Box::new(action),
+        disabled: false,
+        check: Some(on),
+    }
 }
 
-#[derive(Clone, Copy)]
+fn lines(which: Menu, n: &Now) -> Vec<Line> {
+    let any = n.has_target;
+    let t = n.cursor.as_ref();
+    match which {
+        Menu::File => vec![
+            item(L("Add torrent…", "Добавить торрент…"), "plus", AddTorrent),
+            item(
+                L("Add magnet link…", "Добавить магнет-ссылку…"),
+                "link",
+                AddFromClipboard,
+            ),
+            item(
+                L("Add links…", "Добавить ссылки…"),
+                "list-plus",
+                AddLinks,
+            ),
+            item(
+                L("Create torrent…", "Создать торрент…"),
+                "file-plus",
+                OpenCreate,
+            ),
+            Line::Sep,
+            item_if(
+                L("Save .torrent…", "Сохранить .torrent…"),
+                "save",
+                SaveTorrentFile,
+                any,
+            ),
+            Line::Sep,
+            item(L("RSS feeds…", "RSS-ленты…"), "rss", OpenRss),
+            item(
+                L("Search torrents…", "Поиск торрентов…"),
+                "search",
+                OpenSearch,
+            ),
+            Line::Sep,
+            item(L("Quit", "Выход"), "power", Quit),
+        ],
+        Menu::Edit => vec![
+            item_if(L("Start", "Старт"), "play", StartSelected, any),
+            item_if(L("Pause", "Пауза"), "pause", PauseSelected, any),
+            item_if(
+                t.map_or(L("Force start", "Запустить вне очереди"), force_label),
+                "zap",
+                ForceStart,
+                any,
+            ),
+            item_if(L("Remove…", "Удалить…"), "trash", RemoveSelected, any),
+            Line::Sep,
+            item(L("Start all", "Запустить все"), "circle-play", ResumeAll),
+            item(L("Pause all", "Пауза для всех"), "circle-pause", PauseAll),
+            Line::Sep,
+            item_if(
+                L("Up in the queue", "Выше в очереди"),
+                "arrow-up",
+                QueueUpSelected,
+                any && n.intake,
+            ),
+            item_if(
+                L("Down in the queue", "Ниже в очереди"),
+                "arrow-down",
+                QueueDownSelected,
+                any && n.intake,
+            ),
+            item_if(
+                L("Top of the queue", "Первой в очереди"),
+                "arrow-up-to-line",
+                QueueTop,
+                any && n.intake,
+            ),
+            item_if(
+                L("Bottom of the queue", "Последней в очереди"),
+                "arrow-down-to-line",
+                QueueBottom,
+                any && n.intake,
+            ),
+            Line::Sep,
+            item(L("Select all", "Выделить все"), "list-checks", SelectAll),
+            item(L("Find…", "Найти…"), "search", FindTorrent),
+        ],
+        Menu::Torrent => vec![
+            item_if(
+                L("Check files", "Проверить файлы"),
+                "refresh-cw",
+                Recheck,
+                any,
+            ),
+            item_if(
+                L("Announce now", "Обновить трекеры"),
+                "radio-tower",
+                Reannounce,
+                any,
+            ),
+            Line::Sep,
+            item_if(
+                L("Category, tags, limits…", "Категория, метки, пределы…"),
+                "sliders-horizontal",
+                EditTorrents,
+                any,
+            ),
+            item_if(
+                if n.intake {
+                    L("Move files…", "Перенести файлы…")
+                } else {
+                    L("Set location…", "Указать новое место…")
+                },
+                "folder-input",
+                SetLocation,
+                any,
+            ),
+            item_if(
+                t.map_or(L("Start super seeding", "Включить суперсид"), super_seed_label),
+                "upload",
+                SuperSeed,
+                t.is_some_and(can_super_seed),
+            ),
+            item_if(
+                L("Add peers…", "Добавить пиров…"),
+                "user-plus",
+                AddPeersTo,
+                any,
+            ),
+            Line::Sep,
+            item_if(
+                L("Open folder", "Открыть папку"),
+                "folder-open",
+                OpenFolder,
+                any,
+            ),
+            item_if(
+                L("Play in your player", "Смотреть в плеере"),
+                "circle-play",
+                PlayTorrent,
+                t.is_some_and(playable),
+            ),
+            Line::Sep,
+            item_if(L("Copy name", "Скопировать название"), "copy", CopyName, any),
+            item_if(
+                L("Copy magnet link", "Скопировать magnet-ссылку"),
+                "link",
+                CopyMagnet,
+                any,
+            ),
+            item_if(
+                L("Copy info hash", "Скопировать хеш"),
+                "hash",
+                CopyHash,
+                any,
+            ),
+        ],
+        Menu::View => vec![
+            check(
+                L("Intake (downloads)", "Приёмная (загрузки)"),
+                n.mode == Kind::Intake,
+                ShowIntake,
+            ),
+            check(
+                L("Air (seeding)", "Эфир (раздача)"),
+                n.mode == Kind::Air,
+                ShowAir,
+            ),
+            Line::Sep,
+            check(
+                L("Details pane", "Панель подробностей"),
+                !n.folded,
+                TogglePane,
+            ),
+            item(L("Statistics", "Статистика"), "chart-column", ShowStats),
+            item(
+                L("Event journal", "Журнал событий"),
+                "activity",
+                ShowEvents,
+            ),
+            item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
+            Line::Sep,
+            item(L("Switch theme", "Сменить тему"), "sun-moon", CycleTheme),
+            check(
+                L("Look: Tablo", "Вид: Табло"),
+                n.look == Look::Tablo,
+                LookTablo,
+            ),
+            check(
+                L("Look: Classic", "Вид: Классика"),
+                n.look == Look::Classic,
+                LookClassic,
+            ),
+        ],
+        Menu::Tools => vec![
+            item(
+                L("Command palette", "Палитра команд"),
+                "command",
+                OpenPalette,
+            ),
+            item(
+                L("Mini window", "Мини-окно"),
+                "picture-in-picture-2",
+                ToggleMini,
+            ),
+            check(L("Quiet upload", "Тихая отдача"), n.quiet, ToggleQuiet),
+            Line::Sep,
+            Line::Sub {
+                label: L("When downloads finish", "Когда всё скачается").to_owned(),
+                icon: "power",
+                lines: vec![
+                    check(
+                        L("Do nothing", "Ничего не делать"),
+                        n.after == AfterDone::Nothing,
+                        AfterDoneNothing,
+                    ),
+                    check(
+                        L("Sleep", "Перевести в сон"),
+                        n.after == AfterDone::Sleep,
+                        AfterDoneSleep,
+                    ),
+                    check(
+                        L("Shut down", "Выключить компьютер"),
+                        n.after == AfterDone::Shutdown,
+                        AfterDoneShutdown,
+                    ),
+                ],
+            },
+            item(
+                L("Speed limits…", "Пределы скорости…"),
+                "gauge",
+                OpenSpeedSettings,
+            ),
+            item(
+                L("Queue and seeding…", "Очередь и раздача…"),
+                "layers",
+                OpenQueueSettings,
+            ),
+            Line::Sep,
+            item(L("Settings…", "Настройки…"), "settings", OpenSettings),
+        ],
+        Menu::Help => vec![
+            item(
+                L("Keyboard shortcuts", "Горячие клавиши"),
+                "keyboard",
+                ShowKeys,
+            ),
+            item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
+            Line::Sep,
+            item(L("About BoltTorrent", "О BoltTorrent"), "info", About),
+        ],
+    }
+}
+
+/// Draws the lines into a gpui-component menu.
+fn build(
+    mut menu: PopupMenu,
+    lines: Vec<Line>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    for l in lines {
+        menu = match l {
+            Line::Sep => menu.separator(),
+            Line::Item {
+                label,
+                action,
+                disabled,
+                check: Some(on),
+                ..
+            } => menu.menu_with_check_and_disabled(label, on, action, disabled),
+            Line::Item {
+                label,
+                icon: Some(i),
+                action,
+                disabled,
+                check: None,
+            } => menu.menu_with_icon_and_disabled(label, icon(i), action, disabled),
+            Line::Item {
+                label,
+                action,
+                disabled,
+                ..
+            } => menu.menu_with_disabled(label, action, disabled),
+            Line::Sub {
+                label,
+                icon: i,
+                lines,
+            } => menu.submenu_with_icon(Some(icon(i)), label, window, cx, move |m, w, cx| {
+                build(m.min_w(px(220.)), lines.clone(), w, cx)
+            }),
+        };
+    }
+    menu
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Menu {
     File,
     Edit,
+    Torrent,
     View,
     Tools,
     Help,
 }
 
 impl Menu {
-    const ALL: [Menu; 5] = [Menu::File, Menu::Edit, Menu::View, Menu::Tools, Menu::Help];
+    const ALL: [Menu; 6] = [
+        Menu::File,
+        Menu::Edit,
+        Menu::Torrent,
+        Menu::View,
+        Menu::Tools,
+        Menu::Help,
+    ];
 
     fn label(self) -> &'static str {
         match self {
             Menu::File => L("File", "Файл"),
             Menu::Edit => L("Edit", "Правка"),
+            Menu::Torrent => L("Torrent", "Раздача"),
             Menu::View => L("View", "Вид"),
             Menu::Tools => L("Tools", "Инструменты"),
             Menu::Help => L("Help", "Справка"),
@@ -344,15 +564,14 @@ impl ClassicView {
                     .px(px(9.))
                     .h(px(26.))
                     .text_size(px(12.5))
-                    .dropdown_menu(move |menu, _, cx| {
+                    .dropdown_menu(move |menu, window, cx| {
                         let n = now(&model, cx);
-                        match which {
-                            Menu::File => file_menu(menu, ctx.clone()),
-                            Menu::Edit => edit_menu(menu, ctx.clone(), n),
-                            Menu::View => view_menu(menu, ctx.clone(), n),
-                            Menu::Tools => tools_menu(menu, ctx.clone(), n),
-                            Menu::Help => help_menu(menu, ctx.clone()),
-                        }
+                        let menu = menu.action_context(ctx.clone()).min_w(px(if which == Menu::Help {
+                            230.
+                        } else {
+                            260.
+                        }));
+                        build(menu, lines(which, &n), window, cx)
                     }),
             )
             .into_any_element()
@@ -421,5 +640,145 @@ impl ClassicView {
             )
             .child(caption_buttons(&p, window.is_maximized()))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        api::StateName,
+        i18n::{Lang, TEST_LOCK, set_lang},
+        views::list::sort::tests::torrent,
+    };
+
+    fn now_with(cursor: Option<Torrent>, mode: Kind) -> Now {
+        Now {
+            mode,
+            look: Look::Classic,
+            quiet: false,
+            folded: false,
+            has_target: cursor.is_some(),
+            intake: mode == Kind::Intake,
+            cursor,
+            after: AfterDone::Sleep,
+        }
+    }
+
+    /// (label, action, disabled, checked) of every item, submenus included.
+    fn items(lines: &[Line]) -> Vec<(String, &'static str, bool, Option<bool>)> {
+        let mut out = Vec::new();
+        for l in lines {
+            match l {
+                Line::Sep => {}
+                Line::Item {
+                    label,
+                    action,
+                    disabled,
+                    check,
+                    ..
+                } => out.push((label.clone(), action.name(), *disabled, *check)),
+                Line::Sub { lines, .. } => out.extend(items(lines)),
+            }
+        }
+        out
+    }
+
+    fn all(n: &Now) -> Vec<(String, &'static str, bool, Option<bool>)> {
+        Menu::ALL.iter().flat_map(|m| items(&lines(*m, n))).collect()
+    }
+
+    #[test]
+    fn every_torrent_command_is_in_the_menu_bar() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut t = torrent("x", Kind::Intake, StateName::Downloading);
+        t.progress_bytes = 10;
+        t.content = crate::api::ContentHint::Video;
+        let n = now_with(Some(t), Kind::Intake);
+        let names: Vec<&str> = all(&n).iter().map(|i| i.1).collect();
+        for a in [
+            StartSelected.name(),
+            PauseSelected.name(),
+            ForceStart.name(),
+            RemoveSelected.name(),
+            ResumeAll.name(),
+            PauseAll.name(),
+            QueueUpSelected.name(),
+            QueueDownSelected.name(),
+            QueueTop.name(),
+            QueueBottom.name(),
+            Recheck.name(),
+            Reannounce.name(),
+            EditTorrents.name(),
+            SetLocation.name(),
+            SuperSeed.name(),
+            AddPeersTo.name(),
+            OpenFolder.name(),
+            PlayTorrent.name(),
+            CopyName.name(),
+            CopyMagnet.name(),
+            CopyHash.name(),
+            SaveTorrentFile.name(),
+            AddTorrent.name(),
+            AddFromClipboard.name(),
+            AddLinks.name(),
+            OpenCreate.name(),
+            OpenRss.name(),
+            OpenSearch.name(),
+            ShowEvents.name(),
+            OpenLog.name(),
+            ShowStats.name(),
+            AfterDoneNothing.name(),
+            AfterDoneSleep.name(),
+            AfterDoneShutdown.name(),
+            OpenSpeedSettings.name(),
+            OpenQueueSettings.name(),
+            OpenSettings.name(),
+        ] {
+            assert!(names.contains(&a), "{a} is not in the menu bar");
+        }
+    }
+
+    #[test]
+    fn torrent_items_wait_for_a_torrent_and_follow_it() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let none = now_with(None, Kind::Air);
+        for (label, _, disabled, _) in items(&lines(Menu::Torrent, &none)) {
+            assert!(disabled, "{label} works without a torrent");
+        }
+        let mut air = torrent("a", Kind::Air, StateName::Seeding);
+        air.super_seeding = true;
+        let n = now_with(Some(air), Kind::Air);
+        let got = items(&lines(Menu::Torrent, &n));
+        assert!(got.iter().any(|i| i.0 == "Set location…" && !i.2));
+        assert!(got.iter().any(|i| i.0 == "Stop super seeding" && !i.2));
+        assert!(
+            got.iter().any(|i| i.0 == "Play in your player" && i.2),
+            "nothing to play in a torrent of other files"
+        );
+        // Air has no queue.
+        for i in items(&lines(Menu::Edit, &n)) {
+            if i.1 == QueueTop.name() || i.1 == QueueUpSelected.name() {
+                assert!(i.2);
+            }
+        }
+    }
+
+    #[test]
+    fn the_after_done_choice_is_checked() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::Ru);
+        let n = now_with(None, Kind::Intake);
+        let tools = items(&lines(Menu::Tools, &n));
+        let checked: Vec<&str> = tools
+            .iter()
+            .filter(|i| i.3 == Some(true))
+            .map(|i| i.1)
+            .collect();
+        assert!(checked.contains(&AfterDoneSleep.name()));
+        assert!(!checked.contains(&AfterDoneShutdown.name()));
+        set_lang(Lang::En);
     }
 }

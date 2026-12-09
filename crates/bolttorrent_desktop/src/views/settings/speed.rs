@@ -261,6 +261,57 @@ impl SettingsView {
             .child(boxed)
     }
 
+    /// "Seed up to": the ratio new downloads seed to (Tablo's side panel sets the same).
+    fn default_ratio_row(&mut self, limit: Option<f32>, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let choices: [(Option<f32>, &str); 5] = [
+            (Some(1.0), L("1.0×", "1,0×")),
+            (Some(1.5), L("1.5×", "1,5×")),
+            (Some(2.0), L("2.0×", "2,0×")),
+            (Some(3.0), L("3.0×", "3,0×")),
+            (None, "∞"),
+        ];
+        let same = |a: Option<f32>, b: Option<f32>| match (a, b) {
+            (Some(a), Some(b)) => (a - b).abs() < 0.01,
+            (None, None) => true,
+            _ => false,
+        };
+        let mut seg = ui::seg(p);
+        for (i, (r, label)) in choices.into_iter().enumerate() {
+            let on = same(r, limit);
+            seg = seg.child(
+                ui::seg_item(SharedString::from(format!("set-ratio-{i}")), label, on, p).when(
+                    !on,
+                    |b| {
+                        b.on_click(cx.listener(move |this, _, _, cx| {
+                            this.call(
+                                L(
+                                    "Couldn't change the ratio limit",
+                                    "Не удалось сменить предел раздачи",
+                                ),
+                                cx,
+                                move |b| b.set_default_ratio(r),
+                            );
+                        }))
+                    },
+                ),
+            );
+        }
+        ui::row(p)
+            .child(ui::label(
+                L("Seed up to", "Раздавать до"),
+                Some((
+                    L(
+                        "How much a new download sends before it stops; ∞ never stops. A torrent's own limit is in its details.",
+                        "Сколько новая загрузка отдаст, прежде чем остановиться; ∞ — без остановки. Свой предел — в подробностях раздачи.",
+                    )
+                    .into(),
+                    p.text_3,
+                )),
+                p,
+            ))
+            .child(seg)
+    }
+
     pub(super) fn connections(
         &mut self,
         s: &EngineSettings,
@@ -303,6 +354,26 @@ impl SettingsView {
                 cx,
             ))
             .child(ui::sub(
+                L("Intake · download queue", "Приёмная · очередь загрузок"),
+                false,
+                p,
+            ))
+            .child(self.number_row(
+                Key::Downloads,
+                L("Downloads at once", "Качать одновременно"),
+                L(
+                    "The rest wait in the queue. A forced torrent does not count.",
+                    "Остальные ждут в очереди. Запущенные вне очереди не считаются.",
+                )
+                .into(),
+                Some(s.max_active_downloads),
+                "",
+                "3",
+                p,
+                window,
+                cx,
+            ))
+            .child(ui::sub(
                 L(
                     "Intake · seeding after download",
                     "Приёмная · раздача после загрузки",
@@ -310,6 +381,7 @@ impl SettingsView {
                 false,
                 p,
             ))
+            .child(self.default_ratio_row(s.default_ratio_limit, p, cx))
             .child(self.number_row(
                 Key::Seeds,
                 L("Seeding at once", "Раздаются одновременно"),

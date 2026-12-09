@@ -54,6 +54,8 @@ enum Key {
     PeersDefault,
     Seeds,
     SeedTime,
+    /// Intake's downloads at once (1–10).
+    Downloads,
     AirPort,
     Blocklist,
     Proxy,
@@ -432,6 +434,11 @@ impl SettingsView {
         let (min, max, bad) = number_spec(key);
         let t = self.text_of(key, cx);
         let t = t.trim();
+        if t.is_empty() && key == Key::Downloads {
+            // The queue always has a size.
+            self.set_error(key, Some(bad), cx);
+            return;
+        }
         if t.is_empty() {
             self.set_error(key, None, cx);
             if value.is_some() {
@@ -516,6 +523,15 @@ impl SettingsView {
                 cx,
                 |o| o.default_seed_time_mins = v,
             ),
+            Key::Downloads => {
+                if let Some(n) = v {
+                    self.call(
+                        L("Couldn't change the queue", "Не удалось изменить очередь"),
+                        cx,
+                        move |b| b.set_max_active(n),
+                    );
+                }
+            }
             _ => {}
         }
     }
@@ -1325,6 +1341,7 @@ fn number_value(key: Key, s: &EngineSettings, app: &AppSettings) -> Option<u32> 
         Key::PeersDefault => s.peer_limit_default,
         Key::Seeds => s.max_active_seeds,
         Key::SeedTime => s.default_seed_time_mins,
+        Key::Downloads => Some(s.max_active_downloads),
         _ => None,
     }
 }
@@ -1352,6 +1369,15 @@ fn number_spec(key: Key) -> (u32, u32, String) {
             .to_owned(),
         ),
         Key::PeersGlobal | Key::PeersDefault => (1, 100_000, whole(100_000)),
+        Key::Downloads => (
+            1,
+            10,
+            L(
+                "Enter a whole number from 1 to 10.",
+                "Целое число от 1 до 10.",
+            )
+            .to_owned(),
+        ),
         Key::Seeds => (1, 10_000, whole(10_000)),
         Key::SeedTime => (
             1,

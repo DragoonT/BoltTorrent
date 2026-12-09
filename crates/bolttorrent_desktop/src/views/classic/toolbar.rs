@@ -159,10 +159,12 @@ impl ClassicView {
             &p,
         )
         .tooltip(tip(L(
-            "Add the magnet link from the clipboard",
-            "Добавить magnet-ссылку из буфера обмена",
+            "Add the links from the clipboard; several open \"Add links\" (Ctrl+Shift+O)",
+            "Добавить ссылки из буфера обмена; несколько — в «Добавить ссылки» (Ctrl+Shift+O)",
         )))
-        .on_click(cx.listener(|this, _, _, cx| this.add_magnet(cx)));
+        .on_click(cx.listener(|this, _, _, cx| {
+            crate::views::list::actions::add_from_clipboard(&this.model, cx)
+        }));
 
         let act = |id: &'static str,
                    icon: &'static str,
