@@ -318,6 +318,9 @@ pub struct StatsView {
     group: Group,
     /// `--stats-hover` was applied: the pointer owns the hovers from then on.
     start_hover_taken: bool,
+    /// Shown in the main window: the toolbar offers a window of its own. False in that
+    /// window (`views::popout`).
+    pub docked: bool,
 }
 
 /// `--stats-hover <column>[,<weekday 1-7>,<hour>]`.
@@ -345,6 +348,7 @@ impl StatsView {
             rank: Rank::default(),
             group: Group::default(),
             start_hover_taken: false,
+            docked: true,
         }
     }
 
@@ -504,6 +508,13 @@ impl StatsView {
             )
             .child(div().flex_1())
             .child(export)
+            .when(self.docked, |d| {
+                d.child(crate::views::popout::button(
+                    "stats-out",
+                    crate::layout::Panel::Stats,
+                    p,
+                ))
+            })
     }
 }
 

@@ -390,22 +390,14 @@ impl Render for AppView {
             // Tablo: the tiles over the list, the inspector the full height beside them (on the
             // side the layout says), the status bar under both.
             let main = (!stats_open).then(|| self.tablo_main(window, cx));
-            // Statistics have a button that takes them into a window of their own.
+            // Statistics carry their own button into a window of their own.
             let stats = stats_open.then(|| {
                 div()
-                    .relative()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .flex_col()
                     .child(self.stats.clone())
-                    .child(div().absolute().top(px(10.)).right(px(14.)).child(
-                        crate::views::popout::button(
-                            "tablo-stats-out",
-                            crate::layout::Panel::Stats,
-                            &p,
-                        ),
-                    ))
             });
             div()
                 .flex_1()

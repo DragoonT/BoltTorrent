@@ -288,7 +288,13 @@ impl PopView {
             }));
         }
         let body: AnyView = match panel {
-            Panel::Stats => cx.new(|cx| StatsView::new(model.clone(), cx)).into(),
+            Panel::Stats => cx
+                .new(|cx| {
+                    let mut s = StatsView::new(model.clone(), cx);
+                    s.docked = false;
+                    s
+                })
+                .into(),
             Panel::Details => cx
                 .new(|cx| {
                     let mut d = DetailsView::new(model.clone(), cx);

@@ -812,13 +812,6 @@ impl Render for ClassicView {
                 .flex()
                 .flex_col()
                 .child(self.stats.clone())
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(10.))
-                        .right(px(12.))
-                        .child(popout::button("cl-stats-out", Panel::Stats, &p)),
-                )
                 .into_any_element()
         } else {
             let table = self.render_table(&f, window, cx);

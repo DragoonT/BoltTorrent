@@ -1603,9 +1603,12 @@ impl Render for ListView {
             _ => None,
         };
 
+        // `min_h_0`: under the tiles in a short window the column shrinks and the rows scroll,
+        // instead of running under the status bar.
         div()
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .h_full()
             .flex()
             .flex_col()
