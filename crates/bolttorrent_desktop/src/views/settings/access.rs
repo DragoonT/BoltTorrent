@@ -170,6 +170,7 @@ pub(super) fn keys(p: &Palette) -> Div {
                 ("Ctrl+K", L("Search Torznab indexers", "Поиск по трекерам")),
                 ("Ctrl+R", L("RSS feeds & rules", "RSS-ленты и правила")),
                 ("Ctrl+L", L("App log", "Журнал программы")),
+                ("Ctrl+Shift+E", L("Event journal", "Журнал событий")),
                 ("Esc", L("Close panel or dialog", "Закрыть панель или окно")),
             ],
         ),
@@ -182,6 +183,10 @@ pub(super) fn keys(p: &Palette) -> Div {
                         "Add .torrent, paste magnet or http link",
                         "Добавить .torrent, вставить magnet/http",
                     ),
+                ),
+                (
+                    "Ctrl+Shift+O",
+                    L("Add several links", "Добавить несколько ссылок"),
                 ),
                 ("Ctrl+Shift+N", L("Create a .torrent", "Создать .torrent")),
                 ("↑ ↓, Enter", L("Select, open Details", "Выбор, подробнее")),
@@ -197,6 +202,38 @@ pub(super) fn keys(p: &Palette) -> Div {
                     L("Pause, remove", "Пауза, убрать"),
                 ),
                 ("Alt+↑ ↓", L("Queue order", "Порядок очереди")),
+                (
+                    "Alt+Home, Alt+End",
+                    L("Top, bottom of the queue", "В начало, в конец очереди"),
+                ),
+                (
+                    "Ctrl+Shift+F",
+                    L("Force start, out of the queue", "Запустить вне очереди"),
+                ),
+                (
+                    "Ctrl+Shift+R, Ctrl+Shift+U",
+                    L(
+                        "Check files, announce now",
+                        "Проверить файлы, обновить трекеры",
+                    ),
+                ),
+                (
+                    "Alt+Enter",
+                    L("Category, tags, limits", "Категория, метки, пределы"),
+                ),
+                (
+                    "Ctrl+Alt+R",
+                    L("Move files, set location", "Перенести файлы, новое место"),
+                ),
+                (
+                    "Ctrl+E, Ctrl+Alt+P",
+                    L("Open folder, play", "Открыть папку, смотреть"),
+                ),
+                (
+                    "Ctrl+C, Ctrl+Shift+C",
+                    L("Copy name, magnet link", "Скопировать название, magnet"),
+                ),
+                ("Ctrl+S", L("Save .torrent", "Сохранить .torrent")),
             ],
         ),
         (

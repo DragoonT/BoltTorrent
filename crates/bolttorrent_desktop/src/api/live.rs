@@ -371,6 +371,11 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.move_storage(&hash, folder.into()).await)
     }
 
+    fn relocate(&self, hash: &str, folder: String) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.relocate(&hash, folder.into()).await)
+    }
+
     fn set_seed_limits(
         &self,
         hash: &str,

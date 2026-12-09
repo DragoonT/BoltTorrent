@@ -370,6 +370,12 @@ pub struct AppModel {
     pub search_query: String,
     pub create_open: bool,
     pub add_peers_for: Option<String>,
+    /// "Add links": several magnet or http(s) links at once; the text it opens with.
+    pub links: Option<String>,
+    /// "Category, tags, limits" of these torrents.
+    pub editing: Option<Vec<String>>,
+    /// The log window opens on the engine's event journal (taken by it once).
+    pub logs_events: bool,
     pub toasts: Vec<Toast>,
     next_toast: u64,
     /// The toast of the after-done countdown, to replace when it is cancelled.
@@ -449,6 +455,9 @@ impl AppModel {
             search_query: String::new(),
             create_open: false,
             add_peers_for: None,
+            links: None,
+            editing: None,
+            logs_events: false,
             toasts: Vec::new(),
             next_toast: 0,
             countdown: None,
@@ -993,6 +1002,25 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Opens "Add links" with this text in it, or closes it (None).
+    pub fn open_links(&mut self, text: Option<String>, cx: &mut Context<Self>) {
+        self.links = text;
+        cx.notify();
+    }
+
+    /// Opens "Category, tags, limits" for these torrents, or closes it (None).
+    pub fn ask_edit(&mut self, hashes: Option<Vec<String>>, cx: &mut Context<Self>) {
+        self.editing = hashes.filter(|h| !h.is_empty());
+        cx.notify();
+    }
+
+    /// The log window on its Events page.
+    pub fn open_events(&mut self, cx: &mut Context<Self>) {
+        self.logs_events = true;
+        self.logs_open = true;
+        cx.notify();
+    }
+
     pub fn open_palette(&mut self, open: bool, cx: &mut Context<Self>) {
         if self.palette_open != open {
             self.palette_open = open;
@@ -1022,6 +1050,8 @@ impl AppModel {
             || self.search_open
             || self.create_open
             || self.add_peers_for.is_some()
+            || self.links.is_some()
+            || self.editing.is_some()
     }
 
     /// Closes the dialog on top, if one is open (in the order they are drawn, top first).
@@ -1030,6 +1060,8 @@ impl AppModel {
         if std::mem::take(&mut self.palette_open)
             || self.removing.take().is_some()
             || self.add_peers_for.take().is_some()
+            || self.editing.take().is_some()
+            || self.links.take().is_some()
             || std::mem::take(&mut self.search_open)
             || std::mem::take(&mut self.rss_open)
             || std::mem::take(&mut self.logs_open)
@@ -1464,6 +1496,23 @@ impl AppModel {
             Some("create") => self.create_open = true,
             Some("addpeers") => self.add_peers_for = pick.clone(),
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
+            Some("links") => self.links = Some(
+                "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=Big+Buck+Bunny\n\
+                     magnet:?xt=urn:btih:2c6b6858d61da9543d4231a71db4b1c9264b0685&dn=Sintel\n\
+                     https://releases.example.org/arch-2026.12.01.torrent"
+                    .to_owned(),
+            ),
+            Some("edit") => {
+                self.editing = if bulk.is_empty() {
+                    pick.clone().map(|h| vec![h])
+                } else {
+                    Some(bulk.clone())
+                }
+            }
+            Some("events") => {
+                self.logs_open = true;
+                self.logs_events = true;
+            }
             Some("palette") => self.palette_open = true,
             Some("look") => self.picking_look = true,
             // "player": the in-window player is gone; Play opens the owner's player.

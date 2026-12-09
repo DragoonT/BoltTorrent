@@ -63,7 +63,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --mode air|intake          the tab
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | mini | stats | look |
-                             stats-window | details-window
+                             stats-window | details-window | links | edit | events
   --pick <text>              the torrent whose name contains this text
   --tab <1-5>                the details tab: overview, files, peers, trackers, options
   --view rows|table          the list view
@@ -158,7 +158,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 16] = [
+                const OPEN: [&str; 19] = [
                     "details",
                     "gate",
                     "settings",
@@ -175,6 +175,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "look",
                     "stats-window",
                     "details-window",
+                    "links",
+                    "edit",
+                    "events",
                 ];
                 let v = value("what to open")?;
                 if !OPEN.contains(&v.as_str()) {
@@ -356,6 +359,12 @@ mod tests {
             Some("look")
         );
         assert!(p(&["--open", "picker"]).is_err());
+        for what in ["links", "edit", "events"] {
+            assert_eq!(
+                p(&["--open", what]).unwrap().start.open.as_deref(),
+                Some(what)
+            );
+        }
         assert_eq!(
             p(&["--section", "network"]).unwrap().start.section,
             Some(SettingsSection::Network)

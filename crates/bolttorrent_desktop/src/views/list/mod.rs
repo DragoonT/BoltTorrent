@@ -1196,6 +1196,17 @@ impl ListView {
                 })),
             )
             .child(
+                // An icon only: the bar has to fit a 960 px window.
+                icon_button("bulk-edit", glyph::SETTINGS, p)
+                    .tooltip(tip(L(
+                        "Category, tags, limits (Alt+Enter)",
+                        "Категория, метки, пределы (Alt+Enter)",
+                    )))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        actions::run(&this.model, RowAct::Edit, None, cx)
+                    })),
+            )
+            .child(
                 button(
                     "bulk-remove",
                     Variant::Quiet,

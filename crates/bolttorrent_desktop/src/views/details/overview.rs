@@ -333,7 +333,12 @@ impl DetailsView {
     }
 
     /// `.dt-ratio`: "After download, seed up to" and 1× 2× 3× ∞.
-    fn render_ratio(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_ratio(
+        &self,
+        t: &Torrent,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let choices: [(Option<f32>, &str); 4] = [
             (Some(1.), "1×"),
             (Some(2.), "2×"),
@@ -476,30 +481,34 @@ impl DetailsView {
                             p,
                         )
                         .when(copied, |this| this.text_color(p.green))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let h = h.clone();
-                            let task = this.call(
-                                L(
-                                    "Couldn't make the magnet link",
-                                    "Не удалось получить magnet-ссылку",
-                                ),
-                                move |b| b.magnet_link(&h),
-                                cx,
-                            );
-                            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                                if let Some(link) = task.await {
-                                    let _ = this.update(cx, |this, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(link));
-                                        this.flash(|this, v| this.magnet_copied = v, cx);
-                                    });
-                                }
-                            })
-                            .detach();
-                        })),
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.copy_magnet(h.clone(), cx)),
+                        ),
                     ),
                 )
                 .into_any_element(),
         )
+    }
+
+    /// Copies the torrent's magnet link; the button says "Copied" for a moment.
+    pub(super) fn copy_magnet(&mut self, h: String, cx: &mut Context<Self>) {
+        let task = self.call(
+            L(
+                "Couldn't make the magnet link",
+                "Не удалось получить magnet-ссылку",
+            ),
+            move |b| b.magnet_link(&h),
+            cx,
+        );
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Some(link) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(link));
+                    this.flash(|this, v| this.magnet_copied = v, cx);
+                });
+            }
+        })
+        .detach();
     }
 }
 

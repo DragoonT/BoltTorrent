@@ -9,6 +9,7 @@
 
 use std::time::{Duration, Instant};
 
+use chrono::Datelike as _;
 use gpui_kit::{
     AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, PathBuilder, Pixels, SharedString,
@@ -18,11 +19,11 @@ use gpui_kit::{
 
 use crate::{
     api::{Kind, PeerDetail, StateName, Torrent},
-    format::{ago, bytes, duration, speed},
+    format::{ago, bytes, day, duration, local, speed},
     i18n::{L, Lang, lang},
     model::{DetailsTab, PaneTab},
     present::copies,
-    theme::{self, Palette},
+    theme::{self, Palette, glyph},
     views::tablo::meters,
 };
 
@@ -636,7 +637,145 @@ impl DetailsView {
                 )),
         )
         .child(grid)
+        .child(self.render_about(t, p, cx))
         .into_any_element()
+    }
+
+    /// Below the numbers: what the .torrent file says, the torrent's own labels, and the
+    /// controls Tablo has on its Overview (the ratio limit, the magnet link, the edit dialog).
+    fn render_about(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let mut about: Vec<(&str, String)> = Vec::new();
+        let mut comment = None;
+        if let Some(i) = &self.info {
+            if let Some(at) = i.creation_unix {
+                let d = local(at);
+                about.push((
+                    L("Created", "Создан"),
+                    format!("{} {}", day(d.date_naive()), d.year()),
+                ));
+            }
+            if let Some(by) = i.created_by.clone().filter(|b| !b.is_empty()) {
+                about.push((L("Created with", "Чем создан"), by));
+            }
+            about.push((
+                L("Private", "Закрытый"),
+                if i.private {
+                    L("yes: no DHT, no PEX", "да: без DHT и PEX")
+                } else {
+                    L("no", "нет")
+                }
+                .to_owned(),
+            ));
+            comment = i.comment.clone().filter(|c| !c.trim().is_empty());
+        }
+        if t.web_seeds > 0 {
+            about.push((L("Web seeds", "Веб-сиды"), t.web_seeds.to_string()));
+        }
+        about.push((
+            L("Category", "Категория"),
+            t.category.clone().unwrap_or_else(|| "—".to_owned()),
+        ));
+        about.push((
+            L("Tags", "Метки"),
+            if t.tags.is_empty() {
+                "—".to_owned()
+            } else {
+                t.tags.join(", ")
+            },
+        ));
+        let fact = |i: usize, k: &str, v: String| {
+            let tip = v.clone();
+            div()
+                .id(SharedString::from(format!("pane-about-{i}")))
+                .flex()
+                .justify_between()
+                .gap(px(10.))
+                .py(px(4.))
+                .border_b_1()
+                .border_color(p.line)
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .text_color(p.text_3)
+                        .child(k.to_owned()),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.text)
+                        .child(v),
+                )
+                .when(tip.chars().count() > 18, |d| d.tooltip(ui::tip(tip)))
+        };
+        let rows = about.len().div_ceil(3);
+        let mut grid = div().flex().gap(px(26.));
+        for col in 0..3 {
+            let mut c = div().flex_1().min_w_0().flex().flex_col();
+            for row in 0..rows {
+                if let Some((k, v)) = about.get(row * 3 + col) {
+                    c = c.child(fact(row * 3 + col, k, v.clone()));
+                }
+            }
+            grid = grid.child(c);
+        }
+        let mut out = div().flex().flex_col().gap(px(8.)).child(grid);
+        if let Some(c) = comment {
+            out = out.child(fact(99, L("Comment", "Комментарий"), c));
+        }
+
+        let h = t.info_hash.clone();
+        let copied = self.magnet_copied;
+        let edit_hash = t.info_hash.clone();
+        let buttons = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                ui::button(
+                    "pane-magnet",
+                    ui::Variant::Ghost,
+                    true,
+                    Some(if copied { glyph::CHECK } else { glyph::LINK }),
+                    if copied {
+                        L("Copied", "Скопировано")
+                    } else {
+                        L("Copy magnet link", "Скопировать magnet-ссылку")
+                    },
+                    false,
+                    p,
+                )
+                .when(copied, |b| b.text_color(p.green))
+                .on_click(cx.listener(move |this, _, _, cx| this.copy_magnet(h.clone(), cx))),
+            )
+            .child(
+                ui::button(
+                    "pane-edit",
+                    ui::Variant::Ghost,
+                    true,
+                    Some(glyph::SETTINGS),
+                    L("Category, tags, limits…", "Категория, метки, пределы…"),
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = edit_hash.clone();
+                    this.model.update(cx, |m, cx| m.ask_edit(Some(vec![h]), cx));
+                })),
+            );
+        let mut bar = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .child(buttons);
+        if t.kind == Kind::Intake {
+            bar = bar.child(div().child(self.render_ratio(t, p, cx)).mt(px(-14.)));
+        }
+        out.child(bar).into_any_element()
     }
 
     // ---- Peers --------------------------------------------------------------------------------

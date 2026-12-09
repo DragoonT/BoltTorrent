@@ -1,6 +1,10 @@
 //! The app log (components/Logs.tsx): the engine's log lines as they come, with a level filter,
 //! a search, a pause of the stream and a copy of what is shown. The lines are in
 //! `AppModel::log_lines`; the list sticks to the bottom unless the reader scrolled up.
+//!
+//! Its second page is the engine's event journal (`AppModel::events`: adapter drops, finished
+//! downloads, tracker errors, copies sent), the one Tablo shows in its side panel, so Classic
+//! has it too.
 
 use std::rc::Rc;
 
@@ -13,13 +17,44 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{LogLevel, LogLine},
-    format::clock,
+    api::{EngineEvent, Kind, LogLevel, LogLine},
+    format::{clock, day},
     i18n::{L, Lang, lang},
     model::{AppModel, ToastTone},
+    present::{EventTone, event_text, event_tone},
     theme::{self, Palette, glyph},
     views::dialogs::{Btn, DialogFocus, Frame, Size, btn, dialog, glyph_el},
 };
+
+/// The events that match the search (name or text), newest first as the engine keeps them.
+pub fn filter_events<'a>(events: &'a [EngineEvent], q: &str) -> Vec<&'a EngineEvent> {
+    let needle = q.trim().to_lowercase();
+    events
+        .iter()
+        .filter(|e| {
+            needle.is_empty()
+                || e.text.to_lowercase().contains(&needle)
+                || event_text(e).to_lowercase().contains(&needle)
+                || e.name
+                    .as_deref()
+                    .is_some_and(|n| n.to_lowercase().contains(&needle))
+        })
+        .collect()
+}
+
+/// "12 Dec 15:49" for an event: the day is part of it, the journal spans weeks.
+fn event_time(unix: u64) -> String {
+    let d = crate::format::local(unix);
+    format!("{} {}", day(d.date_naive()), clock(unix, false))
+}
+
+/// One line of the copied journal.
+fn event_line(e: &EngineEvent) -> String {
+    match &e.name {
+        Some(n) => format!("{} {n}: {}", event_time(e.at_unix), event_text(e)),
+        None => format!("{} {}", event_time(e.at_unix), event_text(e)),
+    }
+}
 
 const LEVELS: [LogLevel; 5] = [
     LogLevel::Error,
@@ -76,6 +111,9 @@ pub struct LogsView {
     /// How many lines the last frame showed, and whether it sat at the bottom.
     shown: usize,
     at_bottom: bool,
+    /// The event journal is on screen instead of the log.
+    events: bool,
+    events_scroll: ScrollHandle,
 }
 
 impl LogsView {
@@ -92,6 +130,8 @@ impl LogsView {
             scroll: ScrollHandle::new(),
             shown: 0,
             at_bottom: true,
+            events: false,
+            events_scroll: ScrollHandle::new(),
         }
     }
 
@@ -117,20 +157,28 @@ impl LogsView {
     fn copy(&mut self, cx: &mut Context<Self>) {
         let text = {
             let m = self.model.read(cx);
-            let lines = self.frozen.as_deref().unwrap_or(&m.log_lines);
-            filter(lines, self.min, &self.q)
-                .iter()
-                .map(|l| {
-                    format!(
-                        "{} {} {}: {}",
-                        time(l.at_ms),
-                        l.level.as_str(),
-                        l.target,
-                        l.text
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
+            if self.events {
+                filter_events(&m.events, &self.q)
+                    .iter()
+                    .map(|e| event_line(e))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                let lines = self.frozen.as_deref().unwrap_or(&m.log_lines);
+                filter(lines, self.min, &self.q)
+                    .iter()
+                    .map(|l| {
+                        format!(
+                            "{} {} {}: {}",
+                            time(l.at_ms),
+                            l.level.as_str(),
+                            l.target,
+                            l.text
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.model.update(cx, |m, cx| {
@@ -142,6 +190,117 @@ impl LogsView {
                 cx,
             );
         });
+    }
+
+    /// The event journal's rows, newest first.
+    fn render_events(
+        &self,
+        shown: &[EngineEvent],
+        window: &Window,
+        p: &Palette,
+    ) -> gpui_kit::AnyElement {
+        let mut rows = div()
+            .id("events-box")
+            .track_scroll(&self.events_scroll)
+            .overflow_y_scroll()
+            .h(window.viewport_size().height * 0.52)
+            .py(px(6.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.bg)
+            .text_size(px(12.5))
+            .line_height(px(18.));
+        if shown.is_empty() {
+            rows = rows.child(
+                div()
+                    .px(px(12.))
+                    .pt(px(8.))
+                    .text_color(p.text_3)
+                    .child(L(
+                        "Adapter drops, finished downloads, tracker errors and copies sent show up here.",
+                        "Здесь появятся пропажи адаптера, готовые загрузки, ошибки трекеров и отданные копии.",
+                    )),
+            );
+        }
+        let hover = p.raise;
+        for (i, e) in shown.iter().enumerate() {
+            let (c, svg) = match event_tone(e) {
+                EventTone::Red => (p.red, "triangle-alert"),
+                EventTone::Amber => (p.amber, "triangle-alert"),
+                EventTone::Green => (p.green, "circle-check"),
+                EventTone::Blue => (p.blue, "info"),
+                EventTone::Gray => (p.text_3, "info"),
+            };
+            let tab = match e.scope {
+                Some(Kind::Air) => L("Air", "Эфир"),
+                Some(Kind::Intake) => L("Intake", "Приёмная"),
+                None => "",
+            };
+            rows = rows.child(
+                div()
+                    .id(("ev", i))
+                    .flex()
+                    .items_start()
+                    .gap(px(10.))
+                    .px(px(12.))
+                    .py(px(3.))
+                    .hover(move |s| s.bg(hover))
+                    .child(
+                        div()
+                            .w(px(128.))
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .font_family(theme::font_mono())
+                            .text_size(px(12.))
+                            .text_color(p.text_3)
+                            .child(event_time(e.at_unix)),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .pt(px(2.))
+                            .child(theme::svg_icon(svg, 13., c)),
+                    )
+                    .child(
+                        div()
+                            .w(px(70.))
+                            .flex_shrink_0()
+                            .text_color(p.text_3)
+                            .child(tab),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .gap(px(6.))
+                            .when_some(e.name.clone(), |d, n| {
+                                d.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .max_w(px(280.))
+                                        .truncate()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child(n),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_color(if event_tone(e) == EventTone::Red {
+                                        p.red
+                                    } else {
+                                        p.text_2
+                                    })
+                                    .child(event_text(e)),
+                            ),
+                    ),
+            );
+        }
+        rows.into_any_element()
     }
 }
 
@@ -204,8 +363,19 @@ impl Render for LogsView {
         if opened {
             self.at_bottom = true;
             self.shown = 0;
+            self.events = false;
+        }
+        // "Events" from a menu, the palette or Ctrl+Shift+E: the journal page, once.
+        if self.model.read(cx).logs_events {
+            self.model.update(cx, |m, _| m.logs_events = false);
+            self.events = true;
         }
         let m = self.model.read(cx);
+        let events_shown: Vec<EngineEvent> = filter_events(&m.events, &self.q)
+            .into_iter()
+            .cloned()
+            .collect();
+        let events_total = m.events.len();
         let lines = self.frozen.as_deref().unwrap_or(&m.log_lines);
         let total = lines.len();
         let shown = filter(lines, self.min, &self.q);
@@ -322,12 +492,32 @@ impl Render for LogsView {
                 },
             )));
         }
+        let events = self.events;
+        let mut pages = div()
+            .flex()
+            .flex_shrink_0()
+            .gap(px(2.))
+            .p(px(3.))
+            .rounded(px(8.))
+            .bg(p.raise_2);
+        for (id, label, on) in [
+            ("pg-log", L("Log", "Журнал"), !events),
+            ("pg-events", L("Events", "События"), events),
+        ] {
+            pages = pages.child(seg(id, label, on, &p).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.events = id == "pg-events";
+                    cx.notify();
+                },
+            )));
+        }
         let bar = div()
             .flex()
             .items_center()
             .gap(px(10.))
             .mb(px(10.))
-            .child(seg_box)
+            .child(pages)
+            .when(!events, |d| d.child(seg_box))
             .child(
                 // `.search`
                 div()
@@ -367,29 +557,36 @@ impl Render for LogsView {
                     ),
             )
             .child(div().flex_1())
-            .child(
-                btn(
-                    "logs-pause",
-                    Btn::Ghost,
-                    Size::Sm,
-                    Some(if paused { glyph::PLAY } else { glyph::PAUSE }),
-                    if paused {
-                        L("Resume", "Продолжить")
-                    } else {
-                        L("Pause stream", "Остановить поток")
-                    },
-                    false,
-                    &p,
+            .when(!events, |d| {
+                d.child(
+                    btn(
+                        "logs-pause",
+                        Btn::Ghost,
+                        Size::Sm,
+                        Some(if paused { glyph::PLAY } else { glyph::PAUSE }),
+                        if paused {
+                            L("Resume", "Продолжить")
+                        } else {
+                            L("Pause stream", "Остановить поток")
+                        },
+                        false,
+                        &p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.frozen = match this.frozen.take() {
+                            Some(_) => None,
+                            None => Some(this.model.read(cx).log_lines.clone()),
+                        };
+                        cx.notify();
+                    })),
                 )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.frozen = match this.frozen.take() {
-                        Some(_) => None,
-                        None => Some(this.model.read(cx).log_lines.clone()),
-                    };
-                    cx.notify();
-                })),
-            );
+            });
 
+        let (n, total) = if events {
+            (events_shown.len(), events_total)
+        } else {
+            (n, total)
+        };
         let sum: SharedString = match lang() {
             Lang::En => format!("{n} of {total}"),
             Lang::Ru => format!("{n} из {total}"),
@@ -426,17 +623,34 @@ impl Render for LogsView {
             .into_any_element(),
         ];
 
-        let body = div().flex().flex_col().child(bar).child(rows);
+        let list = if events {
+            self.render_events(&events_shown, window, &p)
+        } else {
+            rows.into_any_element()
+        };
+        let body = div().flex().flex_col().child(bar).child(list);
         dialog(
             Frame {
                 id: "logs",
                 width: 980.,
-                title: L("App log", "Журнал программы").into(),
+                title: if events {
+                    L("Event journal", "Журнал событий")
+                } else {
+                    L("App log", "Журнал программы")
+                }
+                .into(),
                 sub: Some(
-                    L(
-                        "Engine messages, live. Set the detail level in Settings → Log.",
-                        "Сообщения движка вживую. Подробность меняется в настройках, раздел «Журнал».",
-                    )
+                    if events {
+                        L(
+                            "What happened to the adapter and the torrents, newest first.",
+                            "Что происходило с адаптером и раздачами, сначала новое.",
+                        )
+                    } else {
+                        L(
+                            "Engine messages, live. Set the detail level in Settings → Log.",
+                            "Сообщения движка вживую. Подробность меняется в настройках, раздел «Журнал».",
+                        )
+                    }
                     .into(),
                 ),
                 body: body.into_any_element(),

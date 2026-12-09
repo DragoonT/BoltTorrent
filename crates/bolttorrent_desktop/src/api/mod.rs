@@ -122,6 +122,9 @@ pub trait Backend: Send + Sync + 'static {
     fn reannounce(&self, hash: &str) -> Call<()>;
     /// Intake only: moves the files and carries on from the new folder.
     fn move_storage(&self, hash: &str, folder: String) -> Call<()>;
+    /// Air only: seeds from a folder the owner has already put the files in (nothing is moved;
+    /// the files are checked, then verified again).
+    fn relocate(&self, hash: &str, folder: String) -> Call<()>;
     fn set_seed_limits(
         &self,
         hash: &str,

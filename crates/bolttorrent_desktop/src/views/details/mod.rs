@@ -65,6 +65,8 @@ struct Inputs {
     peers: Entity<InputState>,
     seed_time: Entity<InputState>,
     trackers: Entity<TextareaState>,
+    /// The Files tab's filter.
+    files_q: Entity<InputState>,
 }
 
 pub struct DetailsView {
@@ -96,6 +98,8 @@ pub struct DetailsView {
     dirty: bool,
     /// Folders opened or closed by hand (by tree id); the rest follow their depth.
     open_dirs: HashMap<String, bool>,
+    /// Another torrent opened: empty the file filter on the next draw (it needs the window).
+    clear_files_q: bool,
 
     peers: Option<Vec<PeerDetail>>,
     peer_sort: PeerSort,
@@ -187,6 +191,7 @@ impl DetailsView {
             sel: None,
             dirty: false,
             open_dirs: HashMap::new(),
+            clear_files_q: false,
             peers: None,
             peer_sort: PeerSort::Up,
             peers_all: false,
@@ -265,6 +270,7 @@ impl DetailsView {
         self.sel = None;
         self.dirty = false;
         self.open_dirs.clear();
+        self.clear_files_q = true;
         self.peers = None;
         self.peer_sort = PeerSort::Up;
         self.peers_all = false;
@@ -489,6 +495,10 @@ impl DetailsView {
         let down = make(cx);
         let peers = make(cx);
         let seed_time = make(cx);
+        let files_q = make(cx);
+        files_q.update(cx, |s, cx| {
+            s.set_placeholder(L("Find a file", "Найти файл"), window, cx)
+        });
         let trackers = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder("udp://tracker.example.org:1337/announce")
         });
@@ -506,6 +516,7 @@ impl DetailsView {
             peers,
             seed_time,
             trackers,
+            files_q,
         });
     }
 

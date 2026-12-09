@@ -1026,6 +1026,18 @@ impl Engine {
         self.on_rt(async move { sh.move_storage(&hash, folder).await })
     }
 
+    /// Air only: seeds the torrent from another folder that already holds its files (the
+    /// owner moved them himself). Checked like an add, verified again, counters kept.
+    pub fn relocate(
+        &self,
+        hash: &str,
+        folder: PathBuf,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let hash = hash.to_owned();
+        self.on_rt(async move { sh.relocate(&hash, folder).await })
+    }
+
     /// Seeding stops at whichever comes first: the ratio or the seeding time.
     pub fn set_seed_limits(
         &self,
@@ -3505,6 +3517,74 @@ impl Shared {
         self.apply_filters_to_sessions();
         self.publish();
         Ok(())
+    }
+
+    /// Points an Air torrent at `target`, where the owner has put its files (another disk, a
+    /// renamed folder). The folder is checked as when the torrent was added, nothing on disk
+    /// changes, the counters stay, and the pieces are verified again from the new place.
+    async fn relocate(&self, hash: &str, target: PathBuf) -> anyhow::Result<()> {
+        ensure!(
+            !target.as_os_str().is_empty(),
+            "Choose the folder that holds the files"
+        );
+        let target = std::path::absolute(&target)
+            .with_context(|| format!("{} is not a valid folder path", target.display()))?;
+        let seed = self.seed(hash)?;
+        ensure!(
+            seed.kind == Kind::Air,
+            "A download's files are moved with \"Move files\", which carries them over"
+        );
+        let meta = match self.metainfo(hash) {
+            Ok(meta) => meta,
+            Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
+        };
+        // Reading the files' sizes may take a while on a slow disk: outside the lock.
+        let m = meta.clone();
+        let analysis = tokio::task::spawn_blocking(move || analyze_metainfo(&m, &target))
+            .await
+            .map_err(|e| anyhow!("Internal error: {e}"))??;
+        if let Some(problem) = analysis.problem() {
+            bail!(problem);
+        }
+        let folder = analysis.folder;
+
+        let _guard = self.op_lock.lock().await;
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        let seed = self.seed(hash)?;
+        ensure!(
+            path_key(&folder)? != path_key(&seed.folder)?,
+            "Air already seeds it from {}",
+            folder.display()
+        );
+        self.ensure_apart_from_intake(&folder, &meta)?;
+        let session = self.require_session(Kind::Air)?;
+        let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
+        self.collect(Kind::Air, &session);
+        if session.get(TorrentIdOrHash::Hash(id)).is_some() {
+            session.delete(TorrentIdOrHash::Hash(id), false).await?;
+        } else if let Err(e) = session.clear_fastresume(id).await
+            && !e
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            return Err(e.context("Could not clear the saved piece verification data"));
+        }
+        self.seed_errors.lock().remove(hash);
+        self.telemetry.lock().observed.remove(hash);
+        let moved = match self.edit_seed(hash, |s| {
+            s.folder = folder.clone();
+            Ok(())
+        }) {
+            Ok(moved) => moved,
+            Err(e) => {
+                // The list still names the old folder: seed from there again.
+                self.attach(&session, &seed, Vec::new(), true).await;
+                self.finish_action(Kind::Air, Some(&session)).await?;
+                return Err(e);
+            }
+        };
+        self.attach(&session, &moved, Vec::new(), true).await;
+        self.finish_action(Kind::Air, Some(&session)).await
     }
 
     /// Moves a download's files to `target` (multi-file torrents keep their own folder
