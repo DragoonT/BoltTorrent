@@ -550,13 +550,13 @@ impl Render for StatsView {
         }
 
         // Everything is read out of the model first: the panels need `cx` for their listeners.
-        let (daily, archive, snap, events, modal) = {
+        let (daily, archive, snap, achievements, modal) = {
             let m = self.model.read(cx);
             (
                 m.daily.clone(),
                 m.daily_archive.clone(),
                 m.snap.clone(),
-                m.events.clone(),
+                m.achievements.clone(),
                 m.modal_open(),
             )
         };
@@ -727,7 +727,7 @@ impl Render for StatsView {
             .flex_shrink(1.)
             .flex_basis(px(380.))
             .min_w(px(360.))
-            .child(badge::tile(&totals, streak, torrents, &events, &p));
+            .child(badge::tile(&achievements, &self.model, &p));
 
         let mut page = div()
             .id("stats")

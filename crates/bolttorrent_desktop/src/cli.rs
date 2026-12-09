@@ -74,7 +74,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --mode air|intake          the tab
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | mini | stats | look |
-                             stats-window | details-window | links | edit | events
+                             stats-window | details-window | links | edit | events |
+                             achievements
   --pick <text>              the torrent whose name contains this text
   --tab <1-5>                the details tab: overview, files, peers, trackers, options
   --view rows|table          the list view
@@ -85,7 +86,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --rss rules|test           the RSS window opens on its rules (test: and tests the first)
   --src none                 the add dialog starts without a file
   --bulk <n>                 pick n rows
-  --toast countdown|error|info|all   show these toasts at start (for pictures)
+  --toast countdown|error|info|achievement|all   show these toasts at start (for pictures)
   --stats-period 7d|30d|12m|all      the period Statistics opens on
   --stats-hover <col>[,<wd>,<h>]     Statistics as if the pointer were on a column of the chart
                                      (and on a weekday 1-7 and hour of the week's map)
@@ -180,7 +181,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 19] = [
+                const OPEN: [&str; 20] = [
                     "details",
                     "gate",
                     "settings",
@@ -200,6 +201,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "links",
                     "edit",
                     "events",
+                    "achievements",
                 ];
                 let v = value("what to open")?;
                 if !OPEN.contains(&v.as_str()) {
@@ -264,9 +266,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.start.indexers_none = true;
             }
             "--toast" => {
-                let v = value("countdown, error, info, or all")?;
-                if !["countdown", "error", "info", "all"].contains(&v.as_str()) {
-                    return Err(bad(&key, "countdown, error, info, or all"));
+                const TOASTS: [&str; 5] = ["countdown", "error", "info", "achievement", "all"];
+                let v = value("countdown, error, info, achievement, or all")?;
+                if !TOASTS.contains(&v.as_str()) {
+                    return Err(bad(&key, "countdown, error, info, achievement, or all"));
                 }
                 out.start.toast = Some(v);
             }
@@ -380,6 +383,15 @@ mod tests {
             p(&["--open", "look"]).unwrap().start.open.as_deref(),
             Some("look")
         );
+        assert_eq!(
+            p(&["--open", "achievements"])
+                .unwrap()
+                .start
+                .open
+                .as_deref(),
+            Some("achievements")
+        );
+        assert!(p(&["--open", "awards"]).is_err());
         assert!(p(&["--open", "picker"]).is_err());
         for what in ["links", "edit", "events"] {
             assert_eq!(
@@ -394,6 +406,14 @@ mod tests {
         assert_eq!(
             p(&["--toast", "all"]).unwrap().start.toast.as_deref(),
             Some("all")
+        );
+        assert_eq!(
+            p(&["--toast", "achievement"])
+                .unwrap()
+                .start
+                .toast
+                .as_deref(),
+            Some("achievement")
         );
         assert!(p(&["--toast", "loud"]).is_err());
         assert_eq!(

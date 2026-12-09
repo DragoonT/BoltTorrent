@@ -3,15 +3,15 @@
 //! (tab, selection, filters, open dialogs, toasts). Views read it and change it through its
 //! methods; engine calls go through `act`, which turns a failure into a toast.
 
-use std::{path::PathBuf, rc::Rc, sync::Arc, time::Duration};
+use std::{collections::HashSet, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use crate::{
     api::{
-        AfterDone, AppSettings, Backend, BackendEvent, Call, DailyHistory, DayTotal, EngineEvent,
-        EngineOptions, EngineSettings, History, Kind, LogLine, Snapshot, Source, SpeedMode,
-        StateName, ThemePref, Torrent, WindowShare,
+        AfterDone, AppSettings, Award, AwardState, Backend, BackendEvent, Call, DailyHistory,
+        DayTotal, EngineEvent, EngineOptions, EngineSettings, History, Kind, LogLine, Snapshot,
+        Source, SpeedMode, StateName, ThemePref, Torrent, WindowShare,
     },
     appearance::Appearance,
     format::{duration, speed},
@@ -259,6 +259,8 @@ pub struct Toast {
     /// When it came and how many seconds it stays (0: until closed), for its countdown dots.
     pub born: std::time::Instant,
     pub ttl: u32,
+    /// Achievements it announces, with their badges (`views::achievements`); empty for a note.
+    pub awards: Vec<Award>,
 }
 
 /// What the window can be asked to show at start: the demo address options of the React window
@@ -267,7 +269,7 @@ pub struct Toast {
 pub struct StartOptions {
     pub mode: Option<Kind>,
     /// details | gate | settings | logs | rss | search | create | player | addpeers | remove |
-    /// stats | look
+    /// stats | look | achievements
     pub open: Option<String>,
     /// A part of a torrent's name; else the first one that is not in error.
     pub pick: Option<String>,
@@ -283,7 +285,7 @@ pub struct StartOptions {
     pub src_none: bool,
     /// Pick this many rows.
     pub bulk: usize,
-    /// Toasts to show at start, for pictures: countdown | error | info | all.
+    /// Toasts to show at start, for pictures: countdown | error | info | achievement | all.
     pub toast: Option<String>,
     /// `rss=rules`: the RSS window opens on its rules; `rss=test` also tests the first rule.
     pub rss: Option<String>,
@@ -385,6 +387,13 @@ pub struct AppModel {
     /// Classic's bottom pane: its open tab and whether it is folded to its tab strip.
     pub pane_tab: PaneTab,
     pub pane_folded: bool,
+    /// Every achievement and its progress (`views::achievements`).
+    pub achievements: Vec<AwardState>,
+    /// The gallery of achievements is open; `achievements_focus` is the badge it opens at.
+    pub achievements_open: bool,
+    pub achievements_focus: Option<Award>,
+    /// Unlocks whose toast was shown in this run.
+    pub achievements_shown: HashSet<Award>,
 
     /// Language and theme; saved in window.json unless this is the demo.
     pub prefs: Prefs,
@@ -464,6 +473,10 @@ impl AppModel {
             picking_look: false,
             pane_tab: prefs.layout.classic.pane_tab,
             pane_folded: false,
+            achievements: Vec::new(),
+            achievements_open: false,
+            achievements_focus: None,
+            achievements_shown: HashSet::new(),
             prefs,
             prefs_path,
             start: Some(start),
@@ -647,6 +660,7 @@ impl AppModel {
             }
         })
         .detach();
+        self.load_achievements(cx);
         if let Some(start) = self.start.take() {
             self.apply_start(start, cx);
         }
@@ -710,6 +724,7 @@ impl AppModel {
                     cx,
                 );
             }
+            BackendEvent::Achievements(list) => self.set_achievements(list, cx),
         }
         cx.notify();
     }
@@ -1052,6 +1067,7 @@ impl AppModel {
             || self.add_peers_for.is_some()
             || self.links.is_some()
             || self.editing.is_some()
+            || self.achievements_open
     }
 
     /// Closes the dialog on top, if one is open (in the order they are drawn, top first).
@@ -1067,6 +1083,7 @@ impl AppModel {
             || std::mem::take(&mut self.logs_open)
             || std::mem::take(&mut self.create_open)
             || std::mem::take(&mut self.settings_open)
+            || std::mem::take(&mut self.achievements_open)
         {
             cx.notify();
             return true;
@@ -1394,6 +1411,7 @@ impl AppModel {
             action,
             born: std::time::Instant::now(),
             ttl,
+            awards: Vec::new(),
         });
         // Keep four; drop the oldest plain ones first, so a countdown with its Cancel stays.
         while self.toasts.len() > 4 {
@@ -1514,6 +1532,7 @@ impl AppModel {
             }
             Some("palette") => self.palette_open = true,
             Some("look") => self.picking_look = true,
+            Some("achievements") => self.achievements_open = true,
             // "player": the in-window player is gone; Play opens the owner's player.
             _ => {}
         }
@@ -1566,6 +1585,10 @@ impl AppModel {
         }
         if all || which == "countdown" {
             self.countdown(AfterDone::Sleep, 60, cx);
+        }
+        // Not in "all": the toasts' own picture keeps its note, error and countdown.
+        if which == "achievement" {
+            self.demo_achievement_toasts(cx);
         }
     }
 }

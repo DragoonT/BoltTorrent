@@ -42,6 +42,8 @@ pub enum BackendEvent {
     },
     /// The countdown was cancelled: a new download started (`onAfterDone` with seconds 0).
     AfterDoneCancelled,
+    /// Every achievement, after an unlock or a change of progress.
+    Achievements(Vec<AwardState>),
 }
 
 /// api.ts method by method, in its order. Names are snake_case; two differ: `events()` of api.ts
@@ -171,6 +173,12 @@ pub trait Backend: Send + Sync + 'static {
     fn search(&self, query: String, category: Option<String>) -> Call<SearchResponse>;
     fn associations(&self) -> Call<Associations>;
     fn set_associations(&self, a: Associations) -> Call<()>;
+
+    // ---- achievements ------------------------------------------------------------------------
+    /// Every achievement with its progress and unlock date, in the catalogue's order.
+    fn achievements(&self) -> Call<Vec<AwardState>>;
+    /// The window has shown the toasts of these unlocks.
+    fn achievements_seen(&self, awards: Vec<Award>) -> Call<()>;
 
     /// Demo only: drop or bring back the adapter (Ctrl+Shift+L). The live engine ignores it.
     fn toggle_adapter(&self) {}

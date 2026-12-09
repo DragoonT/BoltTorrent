@@ -48,6 +48,7 @@ impl Group {
 enum PaletteAction {
     Mode(Kind),
     Stats,
+    Achievements,
     AddTorrent,
     CreateTorrent,
     ToggleQuiet,
@@ -387,6 +388,7 @@ impl PaletteView {
             PaletteAction::Events => m.open_events(cx),
             PaletteAction::Mode(k) => m.set_mode(k, cx),
             PaletteAction::Stats => m.open_stats(cx),
+            PaletteAction::Achievements => m.open_achievements(true, None, cx),
             PaletteAction::AddTorrent => m.open_gate(
                 Some(Gate {
                     kind: m.mode,
@@ -486,6 +488,13 @@ impl PaletteView {
                 "stats statistics traffic статистика трафик",
                 Some("Ctrl+3"),
                 PaletteAction::Stats,
+            ),
+            (
+                "award",
+                L("Open awards", "Открыть награды"),
+                "awards achievements badges trophies награды достижения значки",
+                None,
+                PaletteAction::Achievements,
             ),
             (
                 "plus",
