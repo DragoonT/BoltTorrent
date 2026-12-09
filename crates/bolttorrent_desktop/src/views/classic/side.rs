@@ -18,7 +18,10 @@ use crate::{
     views::list::sort,
 };
 
-use super::{ClassicView, Frame, SIDE_W, Status, anim, site, ui::{self, cat_color, tok}};
+use super::{
+    ClassicView, Frame, SIDE_W, Status, anim, site,
+    ui::{self, cat_color, tok},
+};
 
 /// Height of an item and the step between items (`.t-f` and the 1 px gap of `.t-side`).
 const ITEM_H: f32 = 29.;
@@ -92,32 +95,27 @@ impl ClassicView {
             anim::SLIDE,
         );
         let shown = anim::fade(window, cx, key("a"), on.is_some(), anim::FADE);
-        let mut list = div()
-            .relative()
-            .flex()
-            .flex_col()
-            .gap(px(1.))
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .top(px(y))
-                    .h(px(ITEM_H))
-                    .rounded(px(7.))
-                    .bg(tk.card2.opacity(shown))
-                    .border_1()
-                    .border_color(p.line_2.opacity(shown))
-                    .when(!p.dark, |d| {
-                        d.shadow(vec![gpui_kit::BoxShadow {
-                            color: gpui_kit::black().opacity(0.04 * shown),
-                            offset: gpui_kit::point(px(0.), px(1.)),
-                            blur_radius: px(2.),
-                            spread_radius: px(0.),
-                            inset: false,
-                        }])
-                    }),
-            );
+        let mut list = div().relative().flex().flex_col().gap(px(1.)).child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(y))
+                .h(px(ITEM_H))
+                .rounded(px(7.))
+                .bg(tk.card2.opacity(shown))
+                .border_1()
+                .border_color(p.line_2.opacity(shown))
+                .when(!p.dark, |d| {
+                    d.shadow(vec![gpui_kit::BoxShadow {
+                        color: gpui_kit::black().opacity(0.04 * shown),
+                        offset: gpui_kit::point(px(0.), px(1.)),
+                        blur_radius: px(2.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                }),
+        );
         for (i, it) in items.into_iter().enumerate() {
             let hover_bg = p.raise_2;
             let fg = if it.on { p.text } else { p.text_2 };
@@ -186,14 +184,16 @@ impl ClassicView {
                 label: s.label().to_owned(),
                 count: f.all.iter().filter(|t| s.passes(t)).count(),
                 on: !stats && self.status == s,
-                click: Rc::new(move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
-                    this.status = s;
-                    this.model.update(cx, |m, cx| {
-                        m.close_stats(cx);
-                        m.set_picked(Vec::new(), cx);
-                    });
-                    cx.notify();
-                }),
+                click: Rc::new(
+                    move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
+                        this.status = s;
+                        this.model.update(cx, |m, cx| {
+                            m.close_stats(cx);
+                            m.set_picked(Vec::new(), cx);
+                        });
+                        cx.notify();
+                    },
+                ),
             })
             .collect();
 
@@ -217,10 +217,12 @@ impl ClassicView {
                 },
                 count: m.torrents_of(k).len(),
                 on: !stats && f.mode == k,
-                click: Rc::new(move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
-                    this.model.update(cx, |m, cx| m.set_mode(k, cx));
-                    cx.notify();
-                }),
+                click: Rc::new(
+                    move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
+                        this.model.update(cx, |m, cx| m.set_mode(k, cx));
+                        cx.notify();
+                    },
+                ),
             })
             .collect();
 
@@ -257,15 +259,17 @@ impl ClassicView {
                     on: self.category.as_deref() == Some(c.as_str()),
                     label: c,
                     count,
-                    click: Rc::new(move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
-                        this.category = if this.category.as_deref() == Some(name.as_str()) {
-                            None
-                        } else {
-                            Some(name.clone())
-                        };
-                        this.model.update(cx, |m, cx| m.close_stats(cx));
-                        cx.notify();
-                    }),
+                    click: Rc::new(
+                        move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
+                            this.category = if this.category.as_deref() == Some(name.as_str()) {
+                                None
+                            } else {
+                                Some(name.clone())
+                            };
+                            this.model.update(cx, |m, cx| m.close_stats(cx));
+                            cx.notify();
+                        },
+                    ),
                 }
             })
             .collect();
@@ -281,7 +285,10 @@ impl ClassicView {
             }
         }
         let mut sites: Vec<(String, usize)> = sites.into_iter().collect();
-        sites.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| sort::cmp_names(&a.0, &b.0, false)));
+        sites.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then_with(|| sort::cmp_names(&a.0, &b.0, false))
+        });
         let tracker_items: Vec<Item> = sites
             .into_iter()
             .take(8)
@@ -292,15 +299,17 @@ impl ClassicView {
                     on: self.tracker.as_deref() == Some(s.as_str()),
                     label: s,
                     count,
-                    click: Rc::new(move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
-                        this.tracker = if this.tracker.as_deref() == Some(name.as_str()) {
-                            None
-                        } else {
-                            Some(name.clone())
-                        };
-                        this.model.update(cx, |m, cx| m.close_stats(cx));
-                        cx.notify();
-                    }),
+                    click: Rc::new(
+                        move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
+                            this.tracker = if this.tracker.as_deref() == Some(name.as_str()) {
+                                None
+                            } else {
+                                Some(name.clone())
+                            };
+                            this.model.update(cx, |m, cx| m.close_stats(cx));
+                            cx.notify();
+                        },
+                    ),
                 }
             })
             .collect();

@@ -15,11 +15,11 @@ use gpui_kit::{
 };
 
 use crate::{
-    app::{
-        AddTorrent, CycleTheme, FindTorrent, OpenCreate, OpenLog, OpenPalette, OpenRss,
-        OpenSearch, OpenSettings, ShowAir, ShowIntake, ShowStats, ToggleMini, ToggleQuiet,
-    },
     api::{Kind, SpeedMode},
+    app::{
+        AddTorrent, CycleTheme, FindTorrent, OpenCreate, OpenLog, OpenPalette, OpenRss, OpenSearch,
+        OpenSettings, ShowAir, ShowIntake, ShowStats, ToggleMini, ToggleQuiet,
+    },
     i18n::L,
     model::AppModel,
     prefs::Look,
@@ -28,8 +28,7 @@ use crate::{
 
 use super::{
     About, AddMagnet, ClassicView, LookClassic, LookTablo, PauseSelected, QueueDownSelected,
-    QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowKeys, StartSelected, TITLE_H,
-    TogglePane,
+    QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowKeys, StartSelected, TITLE_H, TogglePane,
 };
 
 /// The mark (`.t-logo`): "Sb" on a rounded square in the text colour.
@@ -202,11 +201,7 @@ fn edit_menu(menu: PopupMenu, ctx: FocusHandle, n: Now) -> PopupMenu {
             icon("list-checks"),
             Box::new(SelectAll),
         )
-        .menu_with_icon(
-            L("Find…", "Найти…"),
-            icon("search"),
-            Box::new(FindTorrent),
-        )
+        .menu_with_icon(L("Find…", "Найти…"), icon("search"), Box::new(FindTorrent))
 }
 
 fn view_menu(menu: PopupMenu, ctx: FocusHandle, n: Now) -> PopupMenu {

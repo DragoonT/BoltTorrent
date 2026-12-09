@@ -176,7 +176,10 @@ impl ClassicView {
             "cl-start",
             "play",
             L("Start", "Старт"),
-            L("Resume the selected torrents", "Запустить выбранные раздачи"),
+            L(
+                "Resume the selected torrents",
+                "Запустить выбранные раздачи",
+            ),
             can_start,
         )
         .when(can_start, |b| {
@@ -186,7 +189,10 @@ impl ClassicView {
             "cl-pause",
             "pause",
             L("Pause", "Пауза"),
-            L("Pause the selected torrents", "Поставить выбранные на паузу"),
+            L(
+                "Pause the selected torrents",
+                "Поставить выбранные на паузу",
+            ),
             can_pause,
         )
         .when(can_pause, |b| {
@@ -196,7 +202,10 @@ impl ClassicView {
             "cl-remove",
             "trash",
             L("Remove", "Удалить"),
-            L("Remove the selected torrents (Del)", "Удалить выбранные раздачи (Del)"),
+            L(
+                "Remove the selected torrents (Del)",
+                "Удалить выбранные раздачи (Del)",
+            ),
             can_remove,
         )
         .when(can_remove, |b| {
@@ -208,7 +217,10 @@ impl ClassicView {
                 b.on_click(cx.listener(|this, _, _, cx| this.queue_selected(true, cx)))
             });
         let down = tool_button("cl-q-down", Btn::Icon, "arrow-down", None, can_down, &p)
-            .tooltip(tip(L("Down in the queue (Alt+↓)", "Ниже в очереди (Alt+↓)")))
+            .tooltip(tip(L(
+                "Down in the queue (Alt+↓)",
+                "Ниже в очереди (Alt+↓)",
+            )))
             .when(can_down, |b| {
                 b.on_click(cx.listener(|this, _, _, cx| this.queue_selected(false, cx)))
             });
@@ -255,11 +267,9 @@ impl ClassicView {
         // The speed limits; a click opens them in Settings.
         let kib = |k: Option<u32>| k.map_or_else(|| "∞".to_owned(), |k| speed(k as u64 * 1024));
         let (down_l, up_l, quiet) = match &settings {
-            Some(s) if s.speed_mode == SpeedMode::Quiet => (
-                kib(s.download_limit_kib),
-                speed(s.quiet_upload_bps),
-                true,
-            ),
+            Some(s) if s.speed_mode == SpeedMode::Quiet => {
+                (kib(s.download_limit_kib), speed(s.quiet_upload_bps), true)
+            }
             Some(s) => (kib(s.download_limit_kib), kib(s.upload_limit_kib), false),
             None => ("∞".to_owned(), "∞".to_owned(), false),
         };
@@ -276,7 +286,11 @@ impl ClassicView {
             .h(px(32.))
             .rounded(px(8.))
             .border_1()
-            .border_color(if quiet { p.amber.opacity(0.45) } else { p.line_2 })
+            .border_color(if quiet {
+                p.amber.opacity(0.45)
+            } else {
+                p.line_2
+            })
             .flex()
             .items_center()
             .gap(px(10.))

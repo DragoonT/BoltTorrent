@@ -20,9 +20,9 @@ use std::{
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, ClickEvent, Context, Div, Entity,
-    FocusHandle, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, KeyBinding,
-    MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    AnyElement, App, AppContext as _, AsyncApp, ClickEvent, Context, Div, Entity, FocusHandle,
+    Focusable as _, FontWeight, InteractiveElement as _, IntoElement, KeyBinding, MouseButton,
+    ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun, WeakEntity, Window,
     actions, anchored, deferred, div, font, point, prelude::FluentBuilder as _, px,
 };

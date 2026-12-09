@@ -83,7 +83,12 @@ impl LookPicker {
 
 /// A rounded bar standing for a line of text.
 fn line(w: f32, h: f32, c: Hsla) -> Div {
-    div().flex_shrink_0().w(px(w)).h(px(h)).rounded(px(h / 2.)).bg(c)
+    div()
+        .flex_shrink_0()
+        .w(px(w))
+        .h(px(h))
+        .rounded(px(h / 2.))
+        .bg(c)
 }
 
 /// A row of small dots, Tablo's way of drawing everything.
@@ -217,13 +222,7 @@ fn mini_tablo(dark: bool) -> Div {
                         .child(line(40., 2.5, p.text_3))
                         .child(line(56., 2.5, p.text_3))
                         .child(div().flex_1())
-                        .child(
-                            div()
-                                .h(px(12.))
-                                .rounded(px(6.))
-                                .bg(p.green)
-                                .mx(px(6.)),
-                        ),
+                        .child(div().h(px(12.)).rounded(px(6.)).bg(p.green).mx(px(6.))),
                 ),
         )
 }
@@ -256,7 +255,15 @@ fn mini_classic(dark: bool) -> Div {
             .border_color(p.line)
             .when(sel, |d| d.bg(tk.sel))
             .when(sel, |d| {
-                d.child(div().absolute().left_0().top_0().bottom_0().w(px(1.5)).bg(p.blue))
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(1.5))
+                        .bg(p.blue),
+                )
             })
             .child(div().size(px(6.)).rounded(px(1.5)).bg(c.opacity(0.8)))
             .child(line(name, 2.5, p.text.opacity(0.8)))
@@ -403,25 +410,10 @@ fn mini_classic(dark: bool) -> Div {
                                         .child(line(12., 2.5, p.text_3).mt(px(2.)))
                                         .child(line(16., 2.5, p.text_3).mt(px(2.))),
                                 )
-                                .child(
-                                    div()
-                                        .h(px(5.))
-                                        .rounded(px(1.5))
-                                        .bg(tk.track)
-                                        .child(
-                                            div()
-                                                .h_full()
-                                                .w(relative(0.35))
-                                                .rounded(px(1.5))
-                                                .bg(p.blue),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .h(px(5.))
-                                        .rounded(px(1.5))
-                                        .bg(p.green.opacity(0.6)),
-                                )
+                                .child(div().h(px(5.)).rounded(px(1.5)).bg(tk.track).child(
+                                    div().h_full().w(relative(0.35)).rounded(px(1.5)).bg(p.blue),
+                                ))
+                                .child(div().h(px(5.)).rounded(px(1.5)).bg(p.green.opacity(0.6)))
                                 .child(
                                     div()
                                         .flex()

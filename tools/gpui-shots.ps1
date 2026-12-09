@@ -81,6 +81,20 @@ $views = [ordered]@{
     "intake-inspect" = "mode=intake&pick=arch"
     "air-inspect"    = "pick=blender"
     "intake-inspect-light" = "mode=intake&pick=arch&theme=light"
+    # «Классика»: the second look (table, sidebar, details pane below). classic-narrow is
+    # meant for a run with -Width 960 -Height 640.
+    "classic"        = "mode=intake&look=classic&theme=dark&pick=arch"
+    "classic-air"    = "mode=air&look=classic&theme=dark&pick=blender"
+    "classic-light"  = "mode=intake&look=classic&theme=light&pick=arch"
+    "classic-peers"  = "mode=intake&look=classic&theme=light&open=details&pick=arch&tab=3"
+    "classic-files"  = "mode=intake&look=classic&theme=dark&open=details&pick=kdenlive&tab=2"
+    "classic-trackers" = "mode=intake&look=classic&theme=dark&open=details&pick=arch&tab=4"
+    "classic-narrow" = "mode=intake&look=classic&theme=dark&pick=arch"
+    "classic-stats"  = "look=classic&theme=dark&open=stats"
+    "classic-settings" = "mode=intake&look=classic&theme=dark&open=settings"
+    "look-picker"    = "open=look&theme=dark"
+    "look-picker-light" = "open=look&theme=light"
+    "settings-look"  = "open=settings&theme=dark"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

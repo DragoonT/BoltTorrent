@@ -6,7 +6,10 @@
 
 use std::cmp::Ordering;
 
-use gpui_kit::component::{Icon, menu::{PopupMenu, PopupMenuItem}};
+use gpui_kit::component::{
+    Icon,
+    menu::{PopupMenu, PopupMenuItem},
+};
 use gpui_kit::{
     AnyElement, ClickEvent, Context, DismissEvent, Div, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
@@ -38,7 +41,7 @@ pub const ROW_H: f32 = 34.;
 const GAP: f32 = 8.;
 const PAD: f32 = 12.;
 /// The name keeps at least this much before other columns go.
-const NAME_MIN: f32 = 180.;
+const NAME_MIN: f32 = 150.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Col {
@@ -274,7 +277,8 @@ fn pair((n, swarm): (u32, Option<u32>)) -> String {
 
 /// The colour of a content type's square, when the torrent has no category.
 fn content_color(c: ContentHint, p: &Palette) -> (gpui_kit::Hsla, &'static str) {
-    let rgb = |d: u32, l: u32| -> gpui_kit::Hsla { gpui_kit::rgb(if p.dark { d } else { l }).into() };
+    let rgb =
+        |d: u32, l: u32| -> gpui_kit::Hsla { gpui_kit::rgb(if p.dark { d } else { l }).into() };
     match c {
         ContentHint::Video => (rgb(0xf472b6, 0xec4899), "film"),
         ContentHint::Audio => (rgb(0xf59e0b, 0xf59e0b), "music"),
@@ -311,7 +315,8 @@ fn type_icon(t: &Torrent, p: &Palette) -> Div {
         ),
         None => {
             let (bg, icon) = content_color(t.content, p);
-            sq.bg(bg).child(theme::svg_icon(icon, 11., gpui_kit::white()))
+            sq.bg(bg)
+                .child(theme::svg_icon(icon, 11., gpui_kit::white()))
         }
     }
 }
@@ -381,7 +386,13 @@ impl ClassicView {
 
     /// A click on a row: Ctrl adds or drops it, Shift picks the stretch from the selected one,
     /// a double click opens the details pane on it.
-    fn click_row(&mut self, hash: &str, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn click_row(
+        &mut self,
+        hash: &str,
+        ev: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.kbd = false;
         window.focus(&self.table_focus, cx);
         let mods = ev.modifiers();
@@ -485,11 +496,11 @@ impl ClassicView {
                     Entry::Item(it) => {
                         let Pick::Row(act) = it.pick else { continue };
                         let (h, view) = (hash.clone(), view.clone());
-                        let mut item = PopupMenuItem::new(it.label)
-                            .disabled(it.disabled)
-                            .on_click(move |_, _, cx| {
+                        let mut item = PopupMenuItem::new(it.label).disabled(it.disabled).on_click(
+                            move |_, _, cx| {
                                 let _ = view.update(cx, |this, cx| this.run_row(act, &h, cx));
-                            });
+                            },
+                        );
                         if let Some(path) = it.glyph.and_then(theme::svg_for_glyph) {
                             item = item.icon(Icon::empty().path(path));
                         }
@@ -594,11 +605,7 @@ impl ClassicView {
         let err = t.state == StateName::Error;
         let muted = |s: String| div().text_color(p.text_3).child(s);
         let num = |s: String, zero: bool| {
-            if zero {
-                muted(s)
-            } else {
-                div().child(s)
-            }
+            if zero { muted(s) } else { div().child(s) }
         };
         let running = matches!(t.state, StateName::Downloading | StateName::Seeding);
 
@@ -614,7 +621,14 @@ impl ClassicView {
             .border_b_1()
             .border_color(p.line)
             .bg(tk.hov.opacity(hov * (1. - sel)))
-            .child(div().absolute().top_0().left_0().size_full().bg(tk.sel.opacity(sel)))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .bg(tk.sel.opacity(sel)),
+            )
             .child(
                 div()
                     .absolute()
@@ -685,7 +699,11 @@ impl ClassicView {
                     .child(div().min_w_0().truncate().child(lk.word))
                     .into_any_element(),
                 Col::Seeds | Col::Peers => {
-                    let v = if c == Col::Seeds { seeds(t) } else { leeches(t) };
+                    let v = if c == Col::Seeds {
+                        seeds(t)
+                    } else {
+                        leeches(t)
+                    };
                     if running || v.0 > 0 {
                         div().child(pair(v)).into_any_element()
                     } else {
@@ -693,12 +711,20 @@ impl ClassicView {
                     }
                 }
                 Col::Down => num(
-                    if running { speed(t.down_bps) } else { "—".into() },
+                    if running {
+                        speed(t.down_bps)
+                    } else {
+                        "—".into()
+                    },
                     t.down_bps == 0,
                 )
                 .into_any_element(),
                 Col::Up => num(
-                    if running { speed(t.up_bps) } else { "—".into() },
+                    if running {
+                        speed(t.up_bps)
+                    } else {
+                        "—".into()
+                    },
                     t.up_bps == 0,
                 )
                 .into_any_element(),
@@ -745,7 +771,10 @@ impl ClassicView {
         let (icon, title, text) = match mode {
             Kind::Air => (
                 "upload",
-                L("Nothing is seeded on Air yet", "В Эфире пока ничего не раздаётся"),
+                L(
+                    "Nothing is seeded on Air yet",
+                    "В Эфире пока ничего не раздаётся",
+                ),
                 L(
                     "Drop a .torrent on the window and pick the folder with its files. BoltTorrent seeds them only through TorrentVPN and never writes to them.",
                     "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent раздаёт их только через TorrentVPN и ничего в них не пишет.",
@@ -831,7 +860,10 @@ impl ClassicView {
             .justify_center()
             .gap(px(6.))
             .text_color(p.text_3)
-            .child(L("Nothing passes the filters.", "Под фильтры ничего не подходит."))
+            .child(L(
+                "Nothing passes the filters.",
+                "Под фильтры ничего не подходит.",
+            ))
             .child(
                 div()
                     .id("cl-reset-filters")
@@ -921,7 +953,9 @@ impl ClassicView {
                     window.focus(&this.table_focus, cx);
                 }),
             )
-            .on_action(cx.listener(|this, _: &tablo::SelectPrev, _, cx| this.step(false, false, cx)))
+            .on_action(
+                cx.listener(|this, _: &tablo::SelectPrev, _, cx| this.step(false, false, cx)),
+            )
             .on_action(cx.listener(|this, _: &tablo::SelectNext, _, cx| this.step(true, false, cx)))
             .on_action(cx.listener(|this, _: &tablo::ExtendPrev, _, cx| this.step(false, true, cx)))
             .on_action(cx.listener(|this, _: &tablo::ExtendNext, _, cx| this.step(true, true, cx)))
@@ -982,6 +1016,8 @@ mod tests {
     #[test]
     fn narrow_tables_let_the_minor_columns_go() {
         assert_eq!(columns(1200. - 215.).len(), 11);
+        // A 1200 px window's client area is a little narrower than 1200.
+        assert_eq!(columns(1184. - 215.).len(), 11);
         let at_min = columns(960. - 215.);
         assert!(at_min.contains(&Col::Name) && at_min.contains(&Col::Progress));
         for gone in [Col::Ratio, Col::Peers, Col::Seeds, Col::Eta] {
@@ -993,9 +1029,27 @@ mod tests {
     #[test]
     fn a_second_click_turns_the_order_round() {
         let s = Sort::default().click(Col::Down);
-        assert_eq!(s, Sort { col: Col::Down, desc: true });
-        assert_eq!(s.click(Col::Down), Sort { col: Col::Down, desc: false });
-        assert_eq!(s.click(Col::Name), Sort { col: Col::Name, desc: false });
+        assert_eq!(
+            s,
+            Sort {
+                col: Col::Down,
+                desc: true
+            }
+        );
+        assert_eq!(
+            s.click(Col::Down),
+            Sort {
+                col: Col::Down,
+                desc: false
+            }
+        );
+        assert_eq!(
+            s.click(Col::Name),
+            Sort {
+                col: Col::Name,
+                desc: false
+            }
+        );
     }
 
     #[test]
@@ -1007,10 +1061,16 @@ mod tests {
         let c = torrent("c", Kind::Intake, StateName::Paused);
         let base = [&a, &b, &c];
         let names = |v: Vec<&Torrent>| v.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
-        let down = Sort { col: Col::Down, desc: true };
+        let down = Sort {
+            col: Col::Down,
+            desc: true,
+        };
         assert_eq!(names(order(&base, down)), ["b", "a", "c"]);
         assert_eq!(names(order(&base, Sort::default())), ["a", "b", "c"]);
-        let status = Sort { col: Col::Status, desc: false };
+        let status = Sort {
+            col: Col::Status,
+            desc: false,
+        };
         assert_eq!(names(order(&base, status)), ["a", "b", "c"]);
     }
 

@@ -8,11 +8,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
-use crate::{
-    i18n::L,
-    model::PaneTab,
-    theme,
-};
+use crate::{i18n::L, model::PaneTab, theme};
 
 use super::{
     ClassicView, Frame, STRIP_H,
@@ -98,7 +94,9 @@ impl ClassicView {
                             .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     })
                     .active(|s| s.opacity(0.82))
-                    .when(!narrow || on, |d| d.child(theme::svg_icon_inherit(icon, 14.)))
+                    .when(!narrow || on, |d| {
+                        d.child(theme::svg_icon_inherit(icon, 14.))
+                    })
                     .child(name)
                     .when_some(count.filter(|n| *n > 0), |d, n| {
                         d.child(

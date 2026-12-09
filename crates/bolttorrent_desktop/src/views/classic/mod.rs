@@ -255,7 +255,10 @@ impl ClassicView {
     ) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         let mode = model.read(cx).mode;
-        let polls = vec![status::poll_session(&model, cx), status::poll_free(&model, cx)];
+        let polls = vec![
+            status::poll_session(&model, cx),
+            status::poll_free(&model, cx),
+        ];
         Self {
             model,
             details,
@@ -367,8 +370,10 @@ impl ClassicView {
     // ---- what the toolbar and the menus do ---------------------------------------------------
 
     fn start_selected(&mut self, cx: &mut Context<Self>) {
-        for t in self.targets(cx).into_iter().filter(|t| paused_now(t)) {
-            row_actions::set_paused(&self.model, &t.info_hash, false, cx);
+        for t in self.targets(cx) {
+            if paused_now(&t) {
+                row_actions::set_paused(&self.model, &t.info_hash, false, cx);
+            }
         }
     }
 
@@ -383,11 +388,7 @@ impl ClassicView {
     }
 
     fn remove_selected(&mut self, cx: &mut Context<Self>) {
-        let hashes: Vec<String> = self
-            .targets(cx)
-            .into_iter()
-            .map(|t| t.info_hash)
-            .collect();
+        let hashes: Vec<String> = self.targets(cx).into_iter().map(|t| t.info_hash).collect();
         if !hashes.is_empty() {
             self.model
                 .update(cx, |m, cx| m.ask_remove(Some(hashes), cx));
@@ -396,7 +397,10 @@ impl ClassicView {
 
     fn queue_selected(&mut self, up: bool, cx: &mut Context<Self>) {
         let Some(t) = self.cursor(cx) else { return };
-        let Some(q) = t.queue_pos.filter(|_| t.kind == Kind::Intake && !t.finished) else {
+        let Some(q) = t
+            .queue_pos
+            .filter(|_| t.kind == Kind::Intake && !t.finished)
+        else {
             return;
         };
         if up && q == 0 {
@@ -567,7 +571,9 @@ impl Render for ClassicView {
                 let all = this.rows.clone();
                 this.model.update(cx, |m, cx| m.set_picked(all, cx));
             }))
-            .on_action(cx.listener(|this, _: &QueueUpSelected, _, cx| this.queue_selected(true, cx)))
+            .on_action(
+                cx.listener(|this, _: &QueueUpSelected, _, cx| this.queue_selected(true, cx)),
+            )
             .on_action(
                 cx.listener(|this, _: &QueueDownSelected, _, cx| this.queue_selected(false, cx)),
             )
@@ -590,9 +596,11 @@ impl Render for ClassicView {
                     m.open_settings(true, Some(crate::model::SettingsSection::Keys), cx)
                 });
             }))
-            .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<PaneDrag>, window, cx| {
-                this.drag_pane(ev, window, cx)
-            }))
+            .on_drag_move(
+                cx.listener(|this, ev: &DragMoveEvent<PaneDrag>, window, cx| {
+                    this.drag_pane(ev, window, cx)
+                }),
+            )
             .child(self.render_title(window, cx))
             .child(self.render_toolbar(&f, window, cx))
             .child(

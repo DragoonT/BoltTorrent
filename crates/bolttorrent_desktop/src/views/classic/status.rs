@@ -21,7 +21,10 @@ use crate::{
     theme::{self, Palette},
 };
 
-use super::{ClassicView, Frame, STATUS_H, ui::{grouped, tip}};
+use super::{
+    ClassicView, Frame, STATUS_H,
+    ui::{grouped, tip},
+};
 
 /// Below these window widths the session totals, then TorrentVPN, step aside.
 const NO_TOTALS: f32 = 1140.;
@@ -35,60 +38,64 @@ fn classic(model: &Entity<AppModel>, cx: &gpui_kit::App) -> bool {
 pub(super) fn poll_session(model: &Entity<AppModel>, cx: &mut Context<ClassicView>) -> Task<()> {
     let backend = model.read(cx).backend();
     let model = model.clone();
-    cx.spawn(async move |this: WeakEntity<ClassicView>, cx: &mut AsyncApp| {
-        loop {
-            if cx.update(|cx| classic(&model, cx))
-                && let Ok(s) = backend.session_stats().await
-            {
-                let alive = this.update(cx, |v, cx| {
-                    if v.session.as_ref() != Some(&s) {
-                        v.session = Some(s);
-                        cx.notify();
+    cx.spawn(
+        async move |this: WeakEntity<ClassicView>, cx: &mut AsyncApp| {
+            loop {
+                if cx.update(|cx| classic(&model, cx))
+                    && let Ok(s) = backend.session_stats().await
+                {
+                    let alive = this.update(cx, |v, cx| {
+                        if v.session.as_ref() != Some(&s) {
+                            v.session = Some(s);
+                            cx.notify();
+                        }
+                    });
+                    if alive.is_err() {
+                        break;
                     }
-                });
-                if alive.is_err() {
-                    break;
                 }
+                cx.background_executor().timer(Duration::from_secs(2)).await;
             }
-            cx.background_executor().timer(Duration::from_secs(2)).await;
-        }
-    })
+        },
+    )
 }
 
 /// The free space of the download folder's drive every 30 s.
 pub(super) fn poll_free(model: &Entity<AppModel>, cx: &mut Context<ClassicView>) -> Task<()> {
     let backend = model.read(cx).backend();
     let model = model.clone();
-    cx.spawn(async move |this: WeakEntity<ClassicView>, cx: &mut AsyncApp| {
-        loop {
-            let dir = cx.update(|cx| {
-                let m = model.read(cx);
-                (m.look() == Look::Classic)
-                    .then(|| m.app.as_ref().map(|a| a.download_dir.clone()))
-                    .flatten()
-            });
-            let mut wait = Duration::from_secs(30);
-            match dir {
-                Some(dir) => {
-                    if let Ok(Some(free)) = backend.free_space(&dir).await {
-                        let drive = drive_of(&dir);
-                        let alive = this.update(cx, |v, cx| {
-                            if v.free.as_ref() != Some(&(drive.clone(), free)) {
-                                v.free = Some((drive, free));
-                                cx.notify();
+    cx.spawn(
+        async move |this: WeakEntity<ClassicView>, cx: &mut AsyncApp| {
+            loop {
+                let dir = cx.update(|cx| {
+                    let m = model.read(cx);
+                    (m.look() == Look::Classic)
+                        .then(|| m.app.as_ref().map(|a| a.download_dir.clone()))
+                        .flatten()
+                });
+                let mut wait = Duration::from_secs(30);
+                match dir {
+                    Some(dir) => {
+                        if let Ok(Some(free)) = backend.free_space(&dir).await {
+                            let drive = drive_of(&dir);
+                            let alive = this.update(cx, |v, cx| {
+                                if v.free.as_ref() != Some(&(drive.clone(), free)) {
+                                    v.free = Some((drive, free));
+                                    cx.notify();
+                                }
+                            });
+                            if alive.is_err() {
+                                break;
                             }
-                        });
-                        if alive.is_err() {
-                            break;
                         }
                     }
+                    // Not on screen, or the settings are not here yet: look again soon.
+                    None => wait = Duration::from_secs(2),
                 }
-                // Not on screen, or the settings are not here yet: look again soon.
-                None => wait = Duration::from_secs(2),
+                cx.background_executor().timer(wait).await;
             }
-            cx.background_executor().timer(wait).await;
-        }
-    })
+        },
+    )
 }
 
 /// "E:" of "E:\_films"; empty for other paths.
@@ -138,9 +145,12 @@ impl ClassicView {
         let (ok, wait, text, port) = match (f.mode, snap) {
             (_, None) => (false, true, L("Starting…", "Запуск…").to_owned(), None),
             (Kind::Intake, Some(s)) => match &s.intake_link {
-                IntakeLink::Up { listen_port } => {
-                    (true, false, L("Connected", "Подключено").to_owned(), *listen_port)
-                }
+                IntakeLink::Up { listen_port } => (
+                    true,
+                    false,
+                    L("Connected", "Подключено").to_owned(),
+                    *listen_port,
+                ),
                 IntakeLink::Starting { .. } => {
                     (false, true, L("Starting…", "Запуск…").to_owned(), None)
                 }
@@ -152,9 +162,12 @@ impl ClassicView {
                 ),
             },
             (Kind::Air, Some(s)) => match &s.link {
-                Link::Up { listen_port, .. } => {
-                    (true, false, L("Connected", "Подключено").to_owned(), *listen_port)
-                }
+                Link::Up { listen_port, .. } => (
+                    true,
+                    false,
+                    L("Connected", "Подключено").to_owned(),
+                    *listen_port,
+                ),
                 Link::Starting { .. } => (
                     false,
                     true,
@@ -237,12 +250,11 @@ impl ClassicView {
                     .into_any_element(),
                 None => div().child(L("DHT off", "DHT выкл.")).into_any_element(),
             };
-            bar = bar
-                .child(sep(&p))
-                .child(part("cl-sb-dht").child(dht).tooltip(tip(L(
-                    "Nodes in the DHT table",
-                    "Узлы в таблице DHT",
-                ))));
+            bar = bar.child(sep(&p)).child(
+                part("cl-sb-dht")
+                    .child(dht)
+                    .tooltip(tip(L("Nodes in the DHT table", "Узлы в таблице DHT"))),
+            );
         }
 
         let (down, up) = snap.map_or((0, 0), |s| (s.down_bps, s.up_bps));
@@ -255,8 +267,15 @@ impl ClassicView {
                 s.upload_limit_kib.map(|k| speed(k as u64 * 1024))
             }
         });
-        let down_limit = settings.and_then(|s| s.download_limit_kib.map(|k| speed(k as u64 * 1024)));
-        let sp = |v: u64| if v > 0 { speed(v) } else { L("0 B/s", "0 Б/с").to_owned() };
+        let down_limit =
+            settings.and_then(|s| s.download_limit_kib.map(|k| speed(k as u64 * 1024)));
+        let sp = |v: u64| {
+            if v > 0 {
+                speed(v)
+            } else {
+                L("0 B/s", "0 Б/с").to_owned()
+            }
+        };
         bar = bar
             .child(sep(&p))
             .child(
@@ -316,10 +335,12 @@ impl ClassicView {
                     .child(L("TorrentVPN: no adapter", "TorrentVPN: нет адаптера"))
                     .into_any_element(),
             };
-            bar = bar.child(sep(&p)).child(part("cl-sb-vpn").child(vpn).tooltip(tip(L(
-                "Air's adapter and the connections that came in through it",
-                "Адаптер Эфира и соединения, пришедшие через него",
-            ))));
+            bar = bar
+                .child(sep(&p))
+                .child(part("cl-sb-vpn").child(vpn).tooltip(tip(L(
+                    "Air's adapter and the connections that came in through it",
+                    "Адаптер Эфира и соединения, пришедшие через него",
+                ))));
         }
 
         bar = bar.child(div().flex_1());

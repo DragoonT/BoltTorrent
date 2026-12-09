@@ -25,7 +25,10 @@ struct Tween {
 impl Tween {
     fn now(&self) -> (f32, bool) {
         let t = (self.at.elapsed().as_secs_f32() / self.dur.as_secs_f32().max(0.001)).min(1.);
-        (self.from + (self.to - self.from) * ease_out_cubic(t), t < 1.)
+        (
+            self.from + (self.to - self.from) * ease_out_cubic(t),
+            t < 1.,
+        )
     }
 }
 

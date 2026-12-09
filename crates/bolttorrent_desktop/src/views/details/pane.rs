@@ -131,24 +131,36 @@ fn cell_bar(
             window.paint_quad(fill(b, track));
             let n = cells.len().max(1);
             let w = b.size.width.as_f32() / n as f32;
-            for (i, &c) in cells.iter().enumerate() {
+            // Cells that look the same are painted as one run, on whole pixels that do not
+            // overlap, so a half-lit stretch reads as one even band and not as stripes.
+            let look = |i: usize| {
+                let c = cells[i];
                 let a = if c >= 0.5 { 1. } else { c.max(floor) };
-                if a <= 0.01 {
-                    continue;
-                }
                 let f = flash.get(i).copied().unwrap_or(1.);
-                let col = if f < 1. {
-                    theme::mix(color, lit, f)
-                } else {
-                    color
-                };
-                let x0 = (i as f32 * w).floor();
-                let x1 = ((i + 1) as f32 * w).ceil();
-                let r = Bounds::new(
-                    point(b.origin.x + px(x0), b.origin.y),
-                    size(px(x1 - x0), b.size.height),
-                );
-                window.paint_quad(fill(r, col.opacity(col.a * a)));
+                ((a * 64.).round() as u8, (f * 32.).round() as u8, a, f)
+            };
+            let mut i = 0;
+            while i < cells.len() {
+                let (ka, kf, a, f) = look(i);
+                let mut j = i + 1;
+                while j < cells.len() && look(j).0 == ka && look(j).1 == kf {
+                    j += 1;
+                }
+                if a > 0.01 {
+                    let col = if f < 1. {
+                        theme::mix(color, lit, f)
+                    } else {
+                        color
+                    };
+                    let x0 = (i as f32 * w).round();
+                    let x1 = (j as f32 * w).round();
+                    let r = Bounds::new(
+                        point(b.origin.x + px(x0), b.origin.y),
+                        size(px(x1 - x0), b.size.height),
+                    );
+                    window.paint_quad(fill(r, col.opacity(col.a * a)));
+                }
+                i = j;
             }
         },
     )
@@ -182,7 +194,11 @@ impl DetailsView {
         }
     }
 
-    pub(super) fn render_docked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_docked(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         self.docked = true;
         let m = self.model.read(cx);
         let tab = m.pane_tab;
@@ -269,11 +285,18 @@ impl DetailsView {
     // ---- General ------------------------------------------------------------------------------
 
     /// The cells of the pieces bar, and how far each newly arrived one is in its flash.
-    fn piece_cells(&self, t: &Torrent, window: &mut Window, cx: &mut Context<Self>) -> (Vec<f32>, Vec<f32>) {
+    fn piece_cells(
+        &self,
+        t: &Torrent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Vec<f32>, Vec<f32>) {
         let cells = match (&self.haves, t.kind) {
             (Some(h), _) => dots::cells_of(h, CELLS),
             (None, Kind::Air) if t.state != StateName::Error => vec![1.; CELLS],
-            (None, _) => dots::cells_from_left(crate::views::list::sort::share_of(t).0 as f32, CELLS),
+            (None, _) => {
+                dots::cells_from_left(crate::views::list::sort::share_of(t).0 as f32, CELLS)
+            }
         };
         let mut flash = vec![1.; CELLS];
         if cx.reduce_motion() || self.haves.is_none() {
@@ -378,7 +401,8 @@ impl DetailsView {
                 )
         };
         let pieces_bar = cell_bar(cells, flash, fill_c, lit, track, 0.).into_any_element();
-        let avail_bar = cell_bar(have, Vec::new(), green, green, track, reach * 0.9).into_any_element();
+        let avail_bar =
+            cell_bar(have, Vec::new(), green, green, track, reach * 0.9).into_any_element();
 
         // The facts, three columns of five (`.t-info`).
         let of = |a: String, b: String| l2(format!("{a} of {b}"), format!("{a} из {b}"));
@@ -417,7 +441,7 @@ impl DetailsView {
         };
         let pieces = match &self.info {
             Some(i) => {
-                let have = self.haves.as_ref().map(|h| super::pieces::present(h));
+                let have = self.haves.as_ref().map(super::pieces::present);
                 let mut s = format!(
                     "{} × {}",
                     crate::views::classic::grouped(i.pieces as u64),
@@ -603,11 +627,7 @@ impl DetailsView {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(bar_row(
-                    L("Downloaded", "Скачано"),
-                    pieces_bar,
-                    pct(share),
-                ))
+                .child(bar_row(L("Downloaded", "Скачано"), pieces_bar, pct(share)))
                 .child(bar_row(
                     L("Availability", "Доступность"),
                     avail_bar,
@@ -693,7 +713,13 @@ impl DetailsView {
             };
             return body
                 .child(head)
-                .child(div().px(px(16.)).py(px(8.)).text_color(p.text_3).child(text))
+                .child(
+                    div()
+                        .px(px(16.))
+                        .py(px(8.))
+                        .text_color(p.text_3)
+                        .child(text),
+                )
                 .into_any_element();
         }
 
@@ -702,7 +728,12 @@ impl DetailsView {
             let mut v = vec![
                 (Some(PeerSort::Addr), L("Address", "Адрес"), 168., false),
                 (Some(PeerSort::Client), L("Client", "Клиент"), 0., false),
-                (Some(PeerSort::Progress), L("Progress", "Прогресс"), 120., false),
+                (
+                    Some(PeerSort::Progress),
+                    L("Progress", "Прогресс"),
+                    120.,
+                    false,
+                ),
                 (Some(PeerSort::Down), L("Down", "Приём"), 78., true),
                 (Some(PeerSort::Up), L("Up", "Отдача"), 78., true),
             ];
@@ -739,7 +770,10 @@ impl DetailsView {
                 .border_color(p.line)
         };
         let sort = self.peer_sort;
-        let mut header = line(div()).text_size(px(11.5)).text_color(p.text_3).child(cell(16., false));
+        let mut header = line(div())
+            .text_size(px(11.5))
+            .text_color(p.text_3)
+            .child(cell(16., false));
         for (key, label, w, right) in &cols {
             let mut c = cell(*w, *right).child(label.to_string());
             if let Some(key) = *key {
@@ -789,11 +823,13 @@ impl DetailsView {
                 div().text_color(p.text_3).child("—")
             }
         };
-        let mut row = line(div()).text_color(fg).child(cell(16., false).child(if x.encrypted {
-            theme::svg_icon("lock", 12., p.green).into_any_element()
-        } else {
-            div().into_any_element()
-        }));
+        let mut row = line(div())
+            .text_color(fg)
+            .child(cell(16., false).child(if x.encrypted {
+                theme::svg_icon("lock", 12., p.green).into_any_element()
+            } else {
+                div().into_any_element()
+            }));
         for (key, _, w, right) in cols {
             let c = cell(*w, *right);
             let content: AnyElement = match key {
@@ -866,12 +902,17 @@ impl DetailsView {
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
                     .child(theme::svg_icon_inherit("ban", 12.))
-                    .tooltip(ui::tip(l2(format!("Ban {addr}"), format!("Заблокировать {addr}"))))
+                    .tooltip(ui::tip(l2(
+                        format!("Ban {addr}"),
+                        format!("Заблокировать {addr}"),
+                    )))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let a = addr.clone();
                         let ok = l2(
                             format!("Banned {a}. Unban it in Settings → Privacy."),
-                            format!("{a} заблокирован. Снять блокировку — в настройках, «Приватность»."),
+                            format!(
+                                "{a} заблокирован. Снять блокировку — в настройках, «Приватность»."
+                            ),
                         );
                         this.fire_then_toast(
                             L("Couldn't ban the peer", "Не удалось заблокировать пира"),
@@ -937,7 +978,12 @@ impl DetailsView {
                     ));
                 }
                 let at = |i: usize, n: usize, v: u64| {
-                    let x = x0 + if n > 1 { i as f32 / (n - 1) as f32 * w } else { w };
+                    let x = x0
+                        + if n > 1 {
+                            i as f32 / (n - 1) as f32 * w
+                        } else {
+                            w
+                        };
                     let y = y0 + h - (v as f32 / top).min(1.) * (h - 2.);
                     point(px(x), px(y))
                 };
