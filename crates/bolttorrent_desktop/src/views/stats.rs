@@ -185,13 +185,17 @@ fn year_tile(year: Year, streak: u32, p: &Palette) -> Div {
                         let color = if total == 0 {
                             off
                         } else {
+                            // Four calm steps by share of the best day: only the busiest
+                            // days come near full ink, so the year reads as a texture.
                             let frac = total as f64 / max as f64;
-                            let opacity = if frac <= 0.12 {
+                            let opacity = if frac <= 0.25 {
+                                0.16
+                            } else if frac <= 0.5 {
                                 0.3
-                            } else if frac <= 0.25 {
-                                0.6
+                            } else if frac <= 0.75 {
+                                0.52
                             } else {
-                                1.
+                                0.82
                             };
                             let ink = if col == WEEKS - 1 { accent } else { text };
                             ink.opacity(ink.a * opacity)
