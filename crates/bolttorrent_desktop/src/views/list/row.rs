@@ -61,6 +61,9 @@ impl ListView {
                 this.kbd = false;
                 this.select(Some(h2.clone()), cx);
                 this.open_row_menu(h2.clone(), ev.position, window, cx);
+                // The list around the row takes the focus on any mouse down unless told not
+                // to: the menu keeps it, so ↑ ↓ Enter Esc work in the menu.
+                window.prevent_default();
             }),
         )
     }
@@ -155,6 +158,8 @@ impl ListView {
         let story = line(t, queue_no);
         let h = t.info_hash.clone();
         let key = |what: &str| SharedString::from(format!("row-{what}-{h}"));
+        // A menu opens under the pointer, right on the row: a row's hint would cover it.
+        let tips = self.popup.is_none();
 
         // The selected row is a shade lighter with a lime mark on its left edge. The shades
         // fade (hover, selection, picks), except that a keyboard move lands at once; the brush's
@@ -268,7 +273,7 @@ impl ListView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
                     .child(t.name.clone())
-                    .when(cut, |d| d.tooltip(tip(t.name.clone()))),
+                    .when(cut && tips, |d| d.tooltip(tip(t.name.clone()))),
             )
             .children(pills);
 
@@ -288,7 +293,7 @@ impl ListView {
                     .line_height(crate::theme::fs(16.))
                     .text_color(if tn == Tone::Red { p.red } else { p.text_3 })
                     .child(story.clone())
-                    .tooltip(tip(story)),
+                    .when(tips, |d| d.tooltip(tip(story))),
             );
 
         // The strip: pieces while it downloads, copies given away in Air.
@@ -303,7 +308,7 @@ impl ListView {
                 .py(px(10.))
                 .flex_shrink_0()
                 .child(meters::copies(shown, 5, 4., STRIP_H, p.text, miss).w_full())
-                .tooltip(tip(copies_title(t)))
+                .when(tips, |d| d.tooltip(tip(copies_title(t))))
                 .into_any_element()
         } else {
             let fill = anim::glide(window, cx, key("fill-v"), fill_of(t));
@@ -329,7 +334,7 @@ impl ListView {
                     |d| d.opacity(0.55),
                 )
                 .child(strip)
-                .tooltip(tip(progress_title(t)))
+                .when(tips, |d| d.tooltip(tip(progress_title(t))))
                 .into_any_element()
         };
 
@@ -398,11 +403,13 @@ impl ListView {
                     if paused { glyph::PLAY } else { glyph::PAUSE },
                     p,
                 )
-                .tooltip(tip(if paused {
-                    L("Resume", "Продолжить")
-                } else {
-                    L("Pause", "Пауза")
-                }))
+                .when(tips, |d| {
+                    d.tooltip(tip(if paused {
+                        L("Resume", "Продолжить")
+                    } else {
+                        L("Pause", "Пауза")
+                    }))
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.select(Some(hp.clone()), cx);
@@ -417,7 +424,7 @@ impl ListView {
                     glyph::FOLDER,
                     p,
                 )
-                .tooltip(tip(L("Open folder", "Открыть папку")))
+                .when(tips, |d| d.tooltip(tip(L("Open folder", "Открыть папку"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.select(Some(hf.clone()), cx);
@@ -428,7 +435,7 @@ impl ListView {
             )
             .child(
                 icon_button(SharedString::from(format!("row-more-{h}")), glyph::MORE, p)
-                    .tooltip(tip(L("More", "Ещё")))
+                    .when(tips, |d| d.tooltip(tip(L("More", "Ещё"))))
                     .on_click(
                         cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                             cx.stop_propagation();

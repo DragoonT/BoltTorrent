@@ -18,7 +18,7 @@ use crate::{
     model::{AppModel, SettingsSection},
     motion,
     theme::{self, Palette, glyph, size},
-    views::tablo::anim::{hit_area, pressed},
+    views::tablo::anim::{self, hit_area, pressed},
 };
 
 /// The mark: a 3×3 grid of dots, the middle one lime (Tablo's `.t-logo`).
@@ -339,22 +339,14 @@ impl Render for TitleBarView {
         let placed = switch_at.size.width > px(0.) && tab_at.size.width > px(0.);
         let hold = still || !placed || !self.placed;
         self.placed |= placed;
-        let pill_x = motion::tween_unless(
+        let pill_x = anim::travel(
             window,
             cx,
             "tb-pill-x",
             (tab_at.left() - switch_at.left()).as_f32(),
-            motion::MOVE,
             hold,
         );
-        let pill_w = motion::tween_unless(
-            window,
-            cx,
-            "tb-pill-w",
-            tab_at.size.width.as_f32(),
-            motion::MOVE,
-            hold,
-        );
+        let pill_w = anim::travel(window, cx, "tb-pill-w", tab_at.size.width.as_f32(), hold);
         let lit: Vec<f32> = (0..3)
             .map(|i| {
                 motion::tween_unless(

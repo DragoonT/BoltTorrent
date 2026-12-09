@@ -38,6 +38,22 @@ pub fn glide(window: &mut Window, cx: &mut App, id: impl Into<ElementId>, target
     motion::tween(window, cx, id, target, GLIDE)
 }
 
+/// Something that moves across the screen (the title's tab highlight): over `MOVE`, easing in
+/// and out; while `still` it stands at `target` at once (a keyboard switch, the first frame).
+pub fn travel(
+    window: &mut Window,
+    cx: &mut App,
+    id: impl Into<ElementId>,
+    target: f32,
+    still: bool,
+) -> f32 {
+    if still {
+        motion::tween_unless(window, cx, id, target, motion::MOVE, true)
+    } else {
+        motion::tween_with(window, cx, id, target, motion::MOVE, motion::ease_in_out)
+    }
+}
+
 /// Where a menu or popover under `id` is this frame, 0 gone … 1 in place, or `None` once it
 /// has left: it comes in over `POP_IN` and goes over `POP_OUT`. Call it every frame, open or
 /// not; reopening in the middle of the exit turns back from where it is.

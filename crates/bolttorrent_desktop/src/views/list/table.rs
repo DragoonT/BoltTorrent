@@ -287,7 +287,9 @@ impl ListView {
                 (mix_over(p.k, p.raise, 0.12), pkv),
             ];
             let room = name_room - if pk { 17. } else { 0. };
+            // No hint while a menu is open: it opens on the line, under the pointer.
             let cut = table_w > 0.
+                && self.popup.is_none()
                 && text_width(window, &t.name, theme::fs(13.), FontWeight::SEMIBOLD) > room;
             let mut line = div()
                 .id(SharedString::from(format!("tt-{h}")))

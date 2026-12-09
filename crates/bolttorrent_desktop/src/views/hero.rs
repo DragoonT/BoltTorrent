@@ -323,6 +323,8 @@ pub struct HeroView {
     menu: Option<(Entity<PopupMenu>, Point<Pixels>, Subscription)>,
     /// The tile's menu on its way out, drawn as it was until its exit ends.
     menu_gone: Option<(Entity<PopupMenu>, Point<Pixels>)>,
+    /// Where the focus was before the tile's menu took it; Esc gives it back.
+    menu_back: Option<FocusHandle>,
 }
 
 impl HeroView {
@@ -344,6 +346,7 @@ impl HeroView {
             drops: 0,
             menu: None,
             menu_gone: None,
+            menu_back: None,
         }
     }
 
@@ -420,6 +423,9 @@ impl HeroView {
             cx.notify();
         });
         let fh = menu.read(cx).focus_handle(cx);
+        if self.menu.is_none() {
+            self.menu_back = window.focused(cx);
+        }
         window.focus(&fh, cx);
         self.menu_gone = None;
         self.menu = Some((menu, at, sub));
@@ -461,13 +467,19 @@ impl HeroView {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                    this.tile_menu(t, ev.position, window, cx)
+                    this.tile_menu(t, ev.position, window, cx);
+                    // The row of tiles takes the focus on a mouse down unless told not to:
+                    // the menu keeps it.
+                    window.prevent_default();
                 }),
             )
-            .tooltip(tip(L(
-                "Drag to move the tile · right click to hide it",
-                "Перетащите, чтобы переставить плитку · правый щелчок — скрыть",
-            )));
+            // The hint would cover the menu it explains.
+            .when(self.menu.is_none(), |d| {
+                d.tooltip(tip(L(
+                    "Drag to move the tile · right click to hide it",
+                    "Перетащите, чтобы переставить плитку · правый щелчок — скрыть",
+                )))
+            });
         let wrap = div()
             .id(SharedString::from(format!("tile-slot-{t:?}")))
             .relative()
@@ -1538,7 +1550,16 @@ impl Render for HeroView {
             .w_full()
             .flex_shrink_0()
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
-            .on_action(cx.listener(|this, _: &CloseTop, _, cx| {
+            .on_action(cx.listener(|this, _: &CloseTop, window, cx| {
+                // The app binds Esc after the kit does, so in a tile's menu Esc comes here as
+                // CloseTop, not as the menu's own Cancel: close it the way Cancel would.
+                if let Some((menu, _, _)) = &this.menu {
+                    let menu = menu.clone();
+                    menu.update(cx, |_, cx| cx.emit(DismissEvent));
+                    let back = this.menu_back.take().unwrap_or_else(|| this.focus.clone());
+                    window.focus(&back, cx);
+                    return;
+                }
                 let brushed = this.model.read(cx).brush.is_some();
                 if brushed || this.anchor.is_some() {
                     this.anchor = None;
