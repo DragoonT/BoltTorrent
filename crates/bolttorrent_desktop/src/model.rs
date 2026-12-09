@@ -1569,6 +1569,21 @@ impl AppModel {
         cx.notify();
     }
 
+    /// `--film`'s «open <what>»: what `--open` would show, in the middle of a run.
+    pub fn film_open(&mut self, what: &str, cx: &mut Context<Self>) {
+        let o = StartOptions {
+            open: Some(what.to_owned()),
+            mode: Some(self.mode),
+            ..StartOptions::default()
+        };
+        self.apply_start(o, cx);
+    }
+
+    /// `--film`'s «toast <kind>».
+    pub fn film_toast(&mut self, which: &str, cx: &mut Context<Self>) {
+        self.demo_toasts(which, cx);
+    }
+
     /// `--toast`: the toasts the demo engine never sends by itself, to photograph them.
     fn demo_toasts(&mut self, which: &str, cx: &mut Context<Self>) {
         let all = which == "all";

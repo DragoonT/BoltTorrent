@@ -42,6 +42,12 @@ pub struct Args {
     /// Photograph the window into this PNG and exit.
     pub shot: Option<PathBuf>,
     pub shot_delay_ms: u64,
+    /// `--film <dir>`: frames while `--act` plays, from `film_span.0` to `.1` ms.
+    pub film: Option<PathBuf>,
+    pub film_span: (u64, u64),
+    pub acts: Vec<(u64, crate::film::Act)>,
+    /// `--slow <x>`: the window's animations take `x` times longer.
+    pub slow: Option<f32>,
     /// Logical size of the window, "1200x820".
     pub size: Option<(f32, f32)>,
     pub help: bool,
@@ -57,6 +63,11 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --do <task>                add, magnet, create, search, rss, pause-all, resume-all
   --shot <file.png>          photograph the window into a PNG and exit (use with --offscreen)
   --shot-delay-ms <n>        wait this long before the picture (default 1500)
+  --film <dir>               photograph the window frame after frame into <dir>, then exit
+  --film-span <from>-<to>    when the frames are taken, in ms (default 0-3000)
+  --act '<ms> <act>; ...'    what happens meanwhile: open <what>, close, air, intake,
+                             stats, toast <kind>, move|down|up|click|menu <x>,<y>, key <k>
+  --slow <x>                 the window's animations take x times longer
   --size <W>x<H>             window size in logical pixels (default 1200x820)
   --theme system|dark|light  the theme for this run
   --lang en|ru               the language for this run
@@ -98,6 +109,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
     let mut out = Args {
         shot_delay_ms: 1500,
+        film_span: (0, 3000),
         ..Args::default()
     };
     let mut it = args.into_iter().skip(1);
@@ -124,6 +136,24 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.shot_delay_ms = value("milliseconds")?
                     .parse()
                     .map_err(|_| bad(&key, "a whole number of milliseconds"))?
+            }
+            "--film" => out.film = Some(PathBuf::from(value("a folder")?)),
+            "--film-span" => {
+                out.film_span = crate::film::parse_span(&value("<from>-<to>")?)
+                    .map_err(|e| format!("{key}: {e}"))?
+            }
+            "--act" => {
+                out.acts =
+                    crate::film::parse_acts(&value("acts")?).map_err(|e| format!("{key}: {e}"))?
+            }
+            "--slow" => {
+                out.slow = Some(
+                    value("a factor")?
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|x| x.is_finite() && *x >= 0.1 && *x <= 50.)
+                        .ok_or_else(|| bad(&key, "a factor from 0.1 to 50"))?,
+                )
             }
             "--size" => {
                 let v = value("<width>x<height>")?;

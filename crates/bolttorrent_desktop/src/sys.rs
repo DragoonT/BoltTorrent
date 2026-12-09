@@ -211,6 +211,13 @@ mod imp {
     /// Photographs our window into a PNG with PrintWindow, which works for hidden, parked and
     /// GPU-drawn windows without touching the screen. Returns the picture's size in pixels.
     pub fn capture_window(target: Option<WindowTarget>, out: &Path) -> anyhow::Result<(u32, u32)> {
+        let (w, h, rgb) = grab_window(target)?;
+        write_png(out, w, h, &rgb)?;
+        Ok((w, h))
+    }
+
+    /// The window as it looks, RGB rows top to bottom, without its invisible borders.
+    pub fn grab_window(target: Option<WindowTarget>) -> anyhow::Result<(u32, u32, Vec<u8>)> {
         let hwnd = target.context("the window was not found")?.hwnd();
         let mut r: RECT = unsafe { std::mem::zeroed() };
         unsafe { GetWindowRect(hwnd, &mut r) };
@@ -296,6 +303,10 @@ mod imp {
             }
         }
         let (cw, ch) = ((x1 - x0) as u32, (y1 - y0) as u32);
+        Ok((cw, ch, rgb))
+    }
+
+    pub fn write_png(out: &Path, cw: u32, ch: u32, rgb: &[u8]) -> anyhow::Result<()> {
         if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir)?;
         }
@@ -305,9 +316,38 @@ mod imp {
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
         let mut writer = enc.write_header()?;
-        writer.write_image_data(&rgb)?;
+        writer.write_image_data(rgb)?;
         writer.finish()?;
-        Ok((cw, ch))
+        Ok(())
+    }
+
+    /// Windows' «Show animations in Windows» (Accessibility → Visual effects). Read at most
+    /// once a second: the window asks on every theme sync.
+    pub fn animations_enabled() -> bool {
+        use std::sync::Mutex;
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+        };
+        static LAST: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, on)) = *last
+            && at.elapsed() < Duration::from_secs(1)
+        {
+            return on;
+        }
+        let mut on: i32 = 1;
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                (&mut on as *mut i32).cast(),
+                0,
+            )
+        } != 0;
+        let on = !ok || on != 0;
+        *last = Some((Instant::now(), on));
+        on
     }
 
     /// Windows build number, e.g. 26100; 0 when it cannot be read.
@@ -389,8 +429,17 @@ mod imp {
     pub fn capture_window(_: Option<WindowTarget>, _out: &Path) -> anyhow::Result<(u32, u32)> {
         anyhow::bail!("screenshots need Windows")
     }
+    pub fn grab_window(_: Option<WindowTarget>) -> anyhow::Result<(u32, u32, Vec<u8>)> {
+        anyhow::bail!("screenshots need Windows")
+    }
+    pub fn write_png(_out: &Path, _w: u32, _h: u32, _rgb: &[u8]) -> anyhow::Result<()> {
+        anyhow::bail!("screenshots need Windows")
+    }
     pub fn windows_build() -> u32 {
         0
+    }
+    pub fn animations_enabled() -> bool {
+        true
     }
 }
 

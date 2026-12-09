@@ -223,6 +223,8 @@ impl AppView {
 
     /// Builds the theme again when light/dark (the choice or Windows') or the tab changed.
     fn sync_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pref = self.model.read(cx).prefs.appearance.motion;
+        motion::sync_reduce(cx, pref);
         let m = self.model.read(cx);
         let dark = match m.prefs.theme {
             ThemePref::Dark => true,
@@ -602,6 +604,8 @@ pub struct RunOptions {
     /// Photograph the window into this PNG after `shot_delay`, then quit.
     pub shot: Option<std::path::PathBuf>,
     pub shot_delay: Duration,
+    /// Frames while a script plays (`--film`), then quit.
+    pub film: Option<crate::film::Film>,
     pub live: Option<LiveRun>,
 }
 
@@ -699,6 +703,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                     }
                 })
             });
+            let film_model = model.clone();
             let opened = match opened {
                 Ok(window) => window,
                 Err(e) => {
@@ -845,6 +850,65 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                     }
                 } else if let Some(main) = main_target {
                     sys::round_window_corners(main);
+                }
+                if let Some(film) = o.film {
+                    let t0 = std::time::Instant::now();
+                    // The script plays on the main thread while the frames are taken
+                    // on another; both count from t0.
+                    let acts = film.acts.clone();
+                    let model = film_model.clone();
+                    cx.spawn(async move |cx: &mut AsyncApp| {
+                        for (at, act) in acts {
+                            let due = t0 + Duration::from_millis(at);
+                            let now = std::time::Instant::now();
+                            if due > now {
+                                cx.background_executor().timer(due - now).await;
+                            }
+                            let _ = opened.update(cx, |_, window, cx| {
+                                crate::film::perform(&act, &model, window, cx)
+                            });
+                        }
+                    })
+                    .detach();
+                    let (from, to) = (film.from, film.to);
+                    let frames = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let mut frames = Vec::new();
+                            let start = t0 + Duration::from_millis(from);
+                            let end = t0 + Duration::from_millis(to);
+                            let now = std::time::Instant::now();
+                            if start > now {
+                                std::thread::sleep(start - now);
+                            }
+                            while std::time::Instant::now() < end {
+                                let at = t0.elapsed().as_millis() as u64;
+                                match sys::grab_window(target) {
+                                    Ok(f) => frames.push((at, f)),
+                                    Err(e) => return Err(e),
+                                }
+                                std::thread::sleep(Duration::from_millis(4));
+                            }
+                            for (at, (w, h, rgb)) in &frames {
+                                sys::write_png(
+                                    &film.dir.join(format!("f{at:06}.png")),
+                                    *w,
+                                    *h,
+                                    rgb,
+                                )?;
+                            }
+                            Ok::<usize, anyhow::Error>(frames.len())
+                        })
+                        .await;
+                    match frames {
+                        Ok(n) => println!("saved {n} frames"),
+                        Err(e) => {
+                            eprintln!("Could not film the window: {e:#}");
+                            EXIT_CODE.store(1, Ordering::SeqCst);
+                        }
+                    }
+                    cx.update(|cx| cx.quit());
+                    return;
                 }
                 if let Some(out) = o.shot {
                     cx.background_executor().timer(o.shot_delay).await;

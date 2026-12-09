@@ -58,6 +58,21 @@ impl Corners {
     }
 }
 
+/// How much the window moves: as Windows' «Show animations» says, all of it, or the
+/// reduced set (fades stay, movement goes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MotionPref {
+    #[default]
+    System,
+    Full,
+    Reduced,
+}
+
+impl MotionPref {
+    pub const ALL: [MotionPref; 3] = [MotionPref::System, MotionPref::Full, MotionPref::Reduced];
+}
+
 /// The text sizes the page offers, in per cent.
 pub const TEXT_SIZES: [u32; 4] = [90, 100, 110, 125];
 const TEXT_MIN: u32 = 90;
@@ -83,6 +98,7 @@ pub struct Appearance {
     pub corners: Corners,
     /// The Mica backdrop of Windows 11 behind the window (where Windows has it).
     pub mica: bool,
+    pub motion: MotionPref,
 }
 
 impl Default for Appearance {
@@ -101,12 +117,13 @@ impl Default for Appearance {
             density: Density::Normal,
             corners: Corners::Rounded,
             mica: true,
+            motion: MotionPref::System,
         }
     }
 }
 
 /// The keys of the saved object.
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 14] = [
     "tablo_dark",
     "tablo_light",
     "classic_dark",
@@ -120,6 +137,7 @@ const KEYS: [&str; 13] = [
     "density",
     "corners",
     "mica",
+    "motion",
 ];
 
 /// Starts from the default and takes each key that reads: a missing or bad value leaves only
@@ -150,6 +168,7 @@ impl<'de> Deserialize<'de> for Appearance {
         take(&m, "density", &mut a.density);
         take(&m, "corners", &mut a.corners);
         take(&m, "mica", &mut a.mica);
+        take(&m, "motion", &mut a.motion);
         Ok(a)
     }
 }

@@ -21,7 +21,7 @@ use gpui_kit::{
 use super::{SettingsView, ui};
 use crate::{
     api::{AppSettings, Kind, ThemePref},
-    appearance::{self as ap, Appearance, Corners, Density, FontSlot, TEXT_SIZES},
+    appearance::{self as ap, Appearance, Corners, Density, FontSlot, MotionPref, TEXT_SIZES},
     i18n::{L, Lang, lang},
     model::ToastTone,
     prefs::Look,
@@ -964,6 +964,19 @@ impl SettingsView {
                 ),
             );
         }
+        let mut motion = ui::seg(p);
+        for m in MotionPref::ALL {
+            let label = match m {
+                MotionPref::System => L("As Windows", "Как в Windows"),
+                MotionPref::Full => L("All", "Вся"),
+                MotionPref::Reduced => L("Less", "Меньше"),
+            };
+            motion = motion.child(
+                ui::seg_item(format!("set-motion-{m:?}"), label, a.motion == m, p).on_click(
+                    cx.listener(move |this, _, _, cx| this.edit_appearance(cx, |a| a.motion = m)),
+                ),
+            );
+        }
         let has_mica = crate::sys::windows_build() >= crate::app::MICA_BUILD;
         let mica_text = if has_mica {
             L(
@@ -1026,6 +1039,22 @@ impl SettingsView {
                         p,
                     ))
                     .child(corners),
+            )
+            .child(
+                ui::row(p)
+                    .child(ui::label(
+                        L("Motion", "Анимация"),
+                        Some((
+                            L(
+                                "«As Windows» follows «Show animations». «Less» keeps the fades and drops the movement.",
+                                "«Как в Windows» — по настройке «Показывать анимацию». «Меньше» — без движения, только плавная смена.",
+                            )
+                            .into(),
+                            p.text_3,
+                        )),
+                        p,
+                    ))
+                    .child(motion),
             )
             .child(ui::toggle_row(
                 ui::check_label(

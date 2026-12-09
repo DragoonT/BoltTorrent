@@ -5,6 +5,7 @@ mod api;
 mod app;
 mod appearance;
 mod cli;
+mod film;
 mod format;
 mod i18n;
 mod layout;
@@ -43,7 +44,10 @@ fn main() {
         println!("{}", cli::HELP);
         return;
     }
-    if args.shot.is_some() || args.offscreen {
+    if let Some(x) = args.slow {
+        motion::set_slow(x);
+    }
+    if args.shot.is_some() || args.film.is_some() || args.offscreen {
         // Checks print what they did.
         sys::attach_console();
     }
@@ -113,6 +117,12 @@ fn run_options(args: cli::Args, prefs_path: Option<std::path::PathBuf>) -> app::
         offscreen: args.offscreen,
         size: args.size.unwrap_or(theme::size::WINDOW_DEFAULT),
         shot: args.shot,
+        film: args.film.map(|dir| crate::film::Film {
+            dir,
+            from: args.film_span.0,
+            to: args.film_span.1,
+            acts: args.acts,
+        }),
         shot_delay: Duration::from_millis(args.shot_delay_ms),
         live: None,
     }
