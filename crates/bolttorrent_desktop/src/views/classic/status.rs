@@ -1,0 +1,358 @@
+//! The status bar (`.t-sb`, 28 px): the open network's connection and port, DHT nodes, the
+//! speeds with the session's totals and the upload limit, TorrentVPN's address and how many
+//! came in through it, the free space where downloads go. The session numbers come from
+//! `session_stats()` every 2 s, as Tablo's status bar gets them; the free space every 30 s.
+
+use std::time::Duration;
+
+use gpui_kit::{
+    AnyElement, AsyncApp, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Task,
+    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+};
+
+use crate::{
+    api::{IntakeLink, Kind, Link, SpeedMode},
+    format::{bytes, speed},
+    i18n::{L, Lang, lang, plural},
+    model::{AppModel, SettingsSection},
+    motion,
+    prefs::Look,
+    theme::{self, Palette},
+};
+
+use super::{ClassicView, Frame, STATUS_H, ui::{grouped, tip}};
+
+/// Below these window widths the session totals, then TorrentVPN, step aside.
+const NO_TOTALS: f32 = 1140.;
+const NO_VPN: f32 = 1010.;
+
+fn classic(model: &Entity<AppModel>, cx: &gpui_kit::App) -> bool {
+    model.read(cx).look() == Look::Classic
+}
+
+/// Session numbers every 2 s while Classic is on screen.
+pub(super) fn poll_session(model: &Entity<AppModel>, cx: &mut Context<ClassicView>) -> Task<()> {
+    let backend = model.read(cx).backend();
+    let model = model.clone();
+    cx.spawn(async move |this: WeakEntity<ClassicView>, cx: &mut AsyncApp| {
+        loop {
+            if cx.update(|cx| classic(&model, cx))
+                && let Ok(s) = backend.session_stats().await
+            {
+                let alive = this.update(cx, |v, cx| {
+                    if v.session.as_ref() != Some(&s) {
+                        v.session = Some(s);
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+        }
+    })
+}
+
+/// The free space of the download folder's drive every 30 s.
+pub(super) fn poll_free(model: &Entity<AppModel>, cx: &mut Context<ClassicView>) -> Task<()> {
+    let backend = model.read(cx).backend();
+    let model = model.clone();
+    cx.spawn(async move |this: WeakEntity<ClassicView>, cx: &mut AsyncApp| {
+        loop {
+            let dir = cx.update(|cx| {
+                let m = model.read(cx);
+                (m.look() == Look::Classic)
+                    .then(|| m.app.as_ref().map(|a| a.download_dir.clone()))
+                    .flatten()
+            });
+            let mut wait = Duration::from_secs(30);
+            match dir {
+                Some(dir) => {
+                    if let Ok(Some(free)) = backend.free_space(&dir).await {
+                        let drive = drive_of(&dir);
+                        let alive = this.update(cx, |v, cx| {
+                            if v.free.as_ref() != Some(&(drive.clone(), free)) {
+                                v.free = Some((drive, free));
+                                cx.notify();
+                            }
+                        });
+                        if alive.is_err() {
+                            break;
+                        }
+                    }
+                }
+                // Not on screen, or the settings are not here yet: look again soon.
+                None => wait = Duration::from_secs(2),
+            }
+            cx.background_executor().timer(wait).await;
+        }
+    })
+}
+
+/// "E:" of "E:\_films"; empty for other paths.
+pub fn drive_of(path: &str) -> String {
+    let b = path.as_bytes();
+    if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
+        path[..2].to_uppercase()
+    } else {
+        String::new()
+    }
+}
+
+fn sep(p: &Palette) -> Div {
+    div().flex_shrink_0().w(px(1.)).h(px(14.)).bg(p.line_2)
+}
+
+fn strong(text: impl Into<gpui_kit::SharedString>, c: Hsla) -> Div {
+    div()
+        .text_color(c)
+        .font_weight(FontWeight::MEDIUM)
+        .child(text.into())
+}
+
+fn part(id: &'static str) -> gpui_kit::Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(4.))
+}
+
+impl ClassicView {
+    pub(super) fn render_status(
+        &self,
+        f: &Frame,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = theme::colors(cx);
+        let w = window.viewport_size().width.as_f32();
+        let m = self.model.read(cx);
+        let snap = m.snap.as_deref();
+        let ru = lang() == Lang::Ru;
+
+        // The open network's connection.
+        let (ok, wait, text, port) = match (f.mode, snap) {
+            (_, None) => (false, true, L("Starting…", "Запуск…").to_owned(), None),
+            (Kind::Intake, Some(s)) => match &s.intake_link {
+                IntakeLink::Up { listen_port } => {
+                    (true, false, L("Connected", "Подключено").to_owned(), *listen_port)
+                }
+                IntakeLink::Starting { .. } => {
+                    (false, true, L("Starting…", "Запуск…").to_owned(), None)
+                }
+                IntakeLink::Error { .. } => (
+                    false,
+                    false,
+                    L("Downloads stopped", "Загрузки остановлены").to_owned(),
+                    None,
+                ),
+            },
+            (Kind::Air, Some(s)) => match &s.link {
+                Link::Up { listen_port, .. } => {
+                    (true, false, L("Connected", "Подключено").to_owned(), *listen_port)
+                }
+                Link::Starting { .. } => (
+                    false,
+                    true,
+                    L("Looking for TorrentVPN…", "Ищем TorrentVPN…").to_owned(),
+                    None,
+                ),
+                Link::Waiting { .. } => (
+                    false,
+                    false,
+                    L("No adapter · Air stopped", "Нет адаптера · Эфир стоит").to_owned(),
+                    None,
+                ),
+            },
+        };
+        let dot: AnyElement = if wait {
+            motion::spinner("cl-sb-spin", 10., p.text_3).into_any_element()
+        } else {
+            div()
+                .flex_shrink_0()
+                .size(px(7.))
+                .rounded_full()
+                .bg(if ok { p.green } else { p.red })
+                .into_any_element()
+        };
+        let hover_bg = p.raise_2;
+        let conn = part("cl-sb-conn")
+            .px(px(6.))
+            .h(px(22.))
+            .ml(px(-6.))
+            .rounded(px(5.))
+            .gap(px(6.))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover_bg))
+            .when(!ok && !wait, |d| d.text_color(p.red))
+            .child(dot)
+            .child(text)
+            .when_some(port, |d, port| {
+                d.child(L("· port", "· порт"))
+                    .child(strong(port.to_string(), p.text))
+            })
+            .tooltip(tip(L(
+                "Network settings (click)",
+                "Настройки сети (нажмите)",
+            )))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.model.update(cx, |m, cx| {
+                    m.open_settings(true, Some(SettingsSection::Network), cx)
+                });
+            }));
+
+        let mut bar = div()
+            .h(px(STATUS_H))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .px(px(12.))
+            .bg(p.bg_2)
+            .border_t_1()
+            .border_color(p.line)
+            .text_size(px(11.5))
+            .text_color(p.text_2)
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .child(conn);
+
+        let st = self.session.as_ref();
+        if let Some(st) = st {
+            let dht: AnyElement = match &st.dht {
+                Some(d) => div()
+                    .flex()
+                    .gap(px(4.))
+                    .child("DHT:")
+                    .child(strong(grouped(d.nodes as u64), p.text))
+                    .child(plural(
+                        d.nodes as u64,
+                        ["node", "nodes"],
+                        ["узел", "узла", "узлов"],
+                    ))
+                    .into_any_element(),
+                None => div().child(L("DHT off", "DHT выкл.")).into_any_element(),
+            };
+            bar = bar
+                .child(sep(&p))
+                .child(part("cl-sb-dht").child(dht).tooltip(tip(L(
+                    "Nodes in the DHT table",
+                    "Узлы в таблице DHT",
+                ))));
+        }
+
+        let (down, up) = snap.map_or((0, 0), |s| (s.down_bps, s.up_bps));
+        let totals = w >= NO_TOTALS;
+        let settings = snap.map(|s| &s.settings);
+        let up_limit = settings.and_then(|s| {
+            if s.speed_mode == SpeedMode::Quiet {
+                Some(speed(s.quiet_upload_bps))
+            } else {
+                s.upload_limit_kib.map(|k| speed(k as u64 * 1024))
+            }
+        });
+        let down_limit = settings.and_then(|s| s.download_limit_kib.map(|k| speed(k as u64 * 1024)));
+        let sp = |v: u64| if v > 0 { speed(v) } else { L("0 B/s", "0 Б/с").to_owned() };
+        bar = bar
+            .child(sep(&p))
+            .child(
+                part("cl-sb-down")
+                    .child("↓")
+                    .child(strong(sp(down), p.text))
+                    .when_some(down_limit, |d, l| d.child(format!("/ {l}")))
+                    .when_some(st.filter(|_| totals), |d, st| {
+                        d.child(format!("({})", bytes(st.downloaded_bytes)))
+                    })
+                    .tooltip(tip(L(
+                        "Download now (this session)",
+                        "Приём сейчас (за сессию)",
+                    ))),
+            )
+            .child(
+                part("cl-sb-up")
+                    .child("↑")
+                    .child(strong(sp(up), p.text))
+                    .when_some(up_limit, |d, l| d.child(format!("/ {l}")))
+                    .when_some(st.filter(|_| totals), |d, st| {
+                        d.child(format!("({})", bytes(st.uploaded_bytes)))
+                    })
+                    .tooltip(tip(L(
+                        "Upload now / its limit (this session)",
+                        "Отдача сейчас / предел (за сессию)",
+                    ))),
+            );
+
+        // TorrentVPN: the adapter's address and who came in through it.
+        if w >= NO_VPN
+            && let Some(s) = snap
+        {
+            let vpn = match &s.link {
+                Link::Up {
+                    adapter, address, ..
+                } => {
+                    let n = s.air_reach.incoming;
+                    let came = if ru {
+                        format!(
+                            ", {} {}",
+                            grouped(n),
+                            plural(n, ["", ""], ["входящее", "входящих", "входящих"])
+                        )
+                    } else {
+                        format!(", {} incoming", grouped(n))
+                    };
+                    div()
+                        .flex()
+                        .child(format!("{adapter}: "))
+                        .child(strong(address.clone(), p.text))
+                        .child(came)
+                        .into_any_element()
+                }
+                _ => div()
+                    .text_color(p.red)
+                    .child(L("TorrentVPN: no adapter", "TorrentVPN: нет адаптера"))
+                    .into_any_element(),
+            };
+            bar = bar.child(sep(&p)).child(part("cl-sb-vpn").child(vpn).tooltip(tip(L(
+                "Air's adapter and the connections that came in through it",
+                "Адаптер Эфира и соединения, пришедшие через него",
+            ))));
+        }
+
+        bar = bar.child(div().flex_1());
+        if let Some((drive, free)) = &self.free {
+            let label = if drive.is_empty() {
+                L("Free:", "Свободно:").to_owned()
+            } else if ru {
+                format!("Свободно на {drive}")
+            } else {
+                format!("Free on {drive}")
+            };
+            bar = bar.child(
+                part("cl-sb-free")
+                    .child(label)
+                    .child(strong(bytes(*free), p.text))
+                    .tooltip(tip(L(
+                        "Free space where downloads go",
+                        "Свободное место в папке загрузок",
+                    ))),
+            );
+        }
+        bar.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drives_come_from_windows_paths() {
+        assert_eq!(drive_of("e:\\_films\\Dexter"), "E:");
+        assert_eq!(drive_of("\\\\nas\\share"), "");
+        assert_eq!(drive_of(""), "");
+    }
+}
