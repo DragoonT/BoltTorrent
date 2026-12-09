@@ -864,7 +864,9 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                             if due > now {
                                 cx.background_executor().timer(due - now).await;
                             }
-                            let _ = opened.update(cx, |_, window, cx| {
+                            // Through the window, not the root view: a key's action reaches
+                            // the root view, which must not be leased while it runs.
+                            let _ = cx.update_window(opened.into(), |_, window, cx| {
                                 crate::film::perform(&act, &model, window, cx)
                             });
                         }
