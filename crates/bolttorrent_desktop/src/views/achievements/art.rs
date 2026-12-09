@@ -511,7 +511,7 @@ fn draw_glyph(pen: &mut Pen, g: Glyph, silver: Background, ink: Hsla) {
             let mut p = PathBuilder::fill();
             p.move_to(pen.at(43., 29.5));
             pen.arc(&mut p, 13.2, true, false, (49.5, 47.));
-            pen.arc(&mut p, 10.5, false, true, (43., 29.5));
+            pen.arc(&mut p, 9.6, false, true, (43., 29.5));
             p.close();
             pen.paint(p, silver);
             let star = pen.disc(28., 31., 1.6);

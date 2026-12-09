@@ -54,12 +54,12 @@ fn pick(list: &[AwardState]) -> Vec<&AwardState> {
 }
 
 /// The tile fits the 180 px the Statistics screen gives its lower row at the smallest window:
-/// a line of four badges, the head's caption is the way to the gallery.
+/// a line of four badges; the head's caption («Все награды →») opens the gallery.
 pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -> Div {
     let earned = list.iter().filter(|s| s.earned()).count();
     let caption = match lang() {
-        Lang::En => format!("{earned} of {} →", list.len()),
-        Lang::Ru => format!("{earned} из {} →", list.len()),
+        Lang::En => format!("{earned} of {} · All awards →", list.len()),
+        Lang::Ru => format!("{earned} из {} · Все награды →", list.len()),
     };
     let under = p.bg_2;
     let item = |s: &AwardState| {
@@ -152,7 +152,6 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
                 .cursor_pointer()
                 .hover(move |s| s.text_color(hover))
                 .child(caption)
-                .tooltip(crate::views::dialogs::tip(L("All awards", "Все награды")))
                 .on_click(move |_, _, cx| {
                     model.update(cx, |m, cx| m.open_achievements(true, None, cx));
                 }),

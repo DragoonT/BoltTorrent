@@ -1475,7 +1475,8 @@ impl AppModel {
         if all || which == "countdown" {
             self.countdown(AfterDone::Sleep, 60, cx);
         }
-        if all || which == "achievement" {
+        // Not in "all": the toasts' own picture keeps its note, error and countdown.
+        if which == "achievement" {
             self.demo_achievement_toasts(cx);
         }
     }
