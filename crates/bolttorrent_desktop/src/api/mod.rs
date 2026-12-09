@@ -60,7 +60,7 @@ pub trait Backend: Send + Sync + 'static {
     fn window(&self, from_unix: u64, to_unix: u64) -> Call<Vec<WindowShare>>;
     /// `events()` of api.ts: the journal of engine events, newest first.
     fn engine_events(&self) -> Call<Vec<EngineEvent>>;
-    fn daily(&self) -> Call<Vec<DayTotal>>;
+    fn daily(&self) -> Call<DailyHistory>;
     fn files(&self, hash: &str) -> Call<Vec<FileRow>>;
     fn haves(&self, hash: &str) -> Call<Haves>;
 

@@ -40,6 +40,7 @@ impl Group {
 #[derive(Clone)]
 enum PaletteAction {
     Mode(Kind),
+    Stats,
     AddTorrent,
     CreateTorrent,
     ToggleQuiet,
@@ -163,6 +164,7 @@ impl PaletteView {
         self.close(window, cx);
         self.model.update(cx, |m, cx| match action {
             PaletteAction::Mode(k) => m.set_mode(k, cx),
+            PaletteAction::Stats => m.open_stats(cx),
             PaletteAction::AddTorrent => m.open_gate(
                 Some(Gate {
                     kind: m.mode,
@@ -251,6 +253,13 @@ impl PaletteView {
                 "intake download приёмная загрузки",
                 Some("Ctrl+2"),
                 PaletteAction::Mode(Kind::Intake),
+            ),
+            (
+                "chart-column",
+                L("Open statistics", "Открыть статистику"),
+                "stats statistics traffic статистика трафик",
+                Some("Ctrl+3"),
+                PaletteAction::Stats,
             ),
             (
                 "plus",

@@ -382,6 +382,20 @@ pub struct DayTotal {
     pub date: String,
     pub up: u64,
     pub down: u64,
+    pub peak: Option<DayPeak>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayPeak {
+    pub bytes_per_sec: u64,
+    pub at_unix: u64,
+    pub kind: Kind,
+}
+
+#[derive(Debug, Default)]
+pub struct DailyHistory {
+    pub days: Vec<DayTotal>,
+    pub archive: bolttorrent_core::DailyArchive,
 }
 
 #[derive(Clone, Debug, PartialEq)]

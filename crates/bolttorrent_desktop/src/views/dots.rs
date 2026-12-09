@@ -385,6 +385,29 @@ pub fn piece_strip(
 
 // ---- meters and small charts ---------------------------------------------------------------
 
+pub fn meter(n: usize, pitch: f32, frac: f64, on: Hsla, miss: Hsla) -> gpui_kit::Canvas<()> {
+    let lit = (frac.clamp(0., 1.) * n as f64).round() as usize;
+    canvas(
+        |_, _, _| {},
+        move |bounds: Bounds<Pixels>, (), window, _| {
+            for i in 0..n {
+                let color = if i < lit { on } else { miss };
+                paint_dot(
+                    window,
+                    bounds.origin,
+                    (i as f32 + 0.5) * pitch,
+                    pitch * 0.5,
+                    pitch * 0.3,
+                    color,
+                );
+            }
+        },
+    )
+    .w(px(n as f32 * pitch))
+    .h(px(pitch))
+    .flex_shrink_0()
+}
+
 /// Copies given away, as `groups` blocks of `cols × rows` dots: one block per full copy, the
 /// last one lit by its share (Air rows and the inspector).
 pub fn copies(

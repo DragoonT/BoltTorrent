@@ -1,5 +1,5 @@
 //! The title bar (components/TitleBar.tsx): the window has no OS frame, so this 48 px bar is its
-//! caption. The mark and name, the Air/Intake switch, the network pill, Settings and the window
+//! caption. The mark and name, the screen switch, the network pill, Settings and the window
 //! buttons. Empty parts of the bar drag the window; the window buttons are Windows' own caption
 //! buttons (snap layouts included) through GPUI's window control areas.
 
@@ -199,6 +199,7 @@ impl Render for TitleBarView {
         let p = theme::colors(cx);
         let m = self.model.read(cx);
         let mode = m.mode;
+        let stats_open = m.stats_open;
         let demo = m.is_demo();
         let busy = [m.busy_count(Kind::Air), m.busy_count(Kind::Intake)];
         let quiet_on = m
@@ -245,39 +246,46 @@ impl Render for TitleBarView {
                 )
             });
 
-        let mode_button = |kind: Kind, count: usize, cx: &mut Context<Self>| {
-            let on = mode == kind;
-            let (k, _) = p.accent(kind);
-            let (label, hint) = match kind {
-                Kind::Air => (
+        let mode_button = |kind: Option<Kind>, count: usize, cx: &mut Context<Self>| {
+            let on = kind.map_or(stats_open, |kind| !stats_open && mode == kind);
+            let (id, label, hint) = match kind {
+                Some(Kind::Air) => (
+                    "mode-air",
                     L("Air", "Эфир"),
                     L(
                         "Seed your own files (Ctrl+1)",
                         "Раздача своих файлов (Ctrl+1)",
                     ),
                 ),
-                Kind::Intake => (
+                Some(Kind::Intake) => (
+                    "mode-intake",
                     L("Intake", "Приёмная"),
                     L("Downloads (Ctrl+2)", "Загрузки (Ctrl+2)"),
                 ),
+                None => (
+                    "mode-stats",
+                    L("Stats", "Статистика"),
+                    L("Statistics (Ctrl+3)", "Статистика (Ctrl+3)"),
+                ),
             };
-            let _ = k;
             let color = if on { p.text } else { p.text_2 };
             let hover = p.text;
-            let icon = dots::dot_icon(
-                if kind == Kind::Air {
-                    DotIcon::Up
-                } else {
-                    DotIcon::Down
-                },
-                2.6,
-                if on && count > 0 { p.k } else { color },
-            );
+            let icon = if let Some(kind) = kind {
+                dots::dot_icon(
+                    if kind == Kind::Air {
+                        DotIcon::Up
+                    } else {
+                        DotIcon::Down
+                    },
+                    2.6,
+                    if on && count > 0 { p.k } else { color },
+                )
+                .into_any_element()
+            } else {
+                theme::svg_icon_inherit("chart-column", 13.).into_any_element()
+            };
             div()
-                .id(match kind {
-                    Kind::Air => "mode-air",
-                    Kind::Intake => "mode-intake",
-                })
+                .id(id)
                 .occlude()
                 .flex()
                 .items_center()
@@ -322,7 +330,10 @@ impl Render for TitleBarView {
                 })
                 .tooltip(tip(hint))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.model.update(cx, |m, cx| m.set_mode(kind, cx));
+                    this.model.update(cx, |m, cx| match kind {
+                        Some(kind) => m.set_mode(kind, cx),
+                        None => m.open_stats(cx),
+                    });
                 }))
         };
 
@@ -335,8 +346,9 @@ impl Render for TitleBarView {
             .bg(p.bg_2)
             .border_1()
             .border_color(p.line)
-            .child(mode_button(Kind::Air, busy[0], cx))
-            .child(mode_button(Kind::Intake, busy[1], cx));
+            .child(mode_button(Some(Kind::Air), busy[0], cx))
+            .child(mode_button(Some(Kind::Intake), busy[1], cx))
+            .child(mode_button(None, 0, cx));
 
         let _ = (pill.bg, pill.border, pill.glyph);
         let ok = pill.color != p.red && !pill.spin;

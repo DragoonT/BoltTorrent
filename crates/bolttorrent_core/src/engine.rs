@@ -56,8 +56,8 @@ use crate::{
         TrackerRow, WindowShare, host_of, sanitize,
     },
     store::{
-        Category, DayTotals, EncryptionMode, EngineSettings, FilePriority, Kind, PauseReason, Seed,
-        SpeedMode, Store, TrackerEntry,
+        Category, DailyArchive, DayPeak, DayTotals, EncryptionMode, EngineSettings, FilePriority,
+        Kind, PauseReason, Seed, SpeedMode, Store, TrackerEntry,
     },
     telemetry::{Telemetry, unix_now},
 };
@@ -877,14 +877,14 @@ impl Engine {
         self.shared.telemetry.lock().events_since(revision)
     }
 
-    pub fn daily(&self) -> Vec<(String, DayTotals)> {
-        self.shared
-            .store
-            .lock()
+    pub fn daily(&self) -> (Vec<(String, DayTotals)>, DailyArchive) {
+        let store = self.shared.store.lock();
+        let days = store
             .daily
             .iter()
             .map(|(date, totals)| (date.clone(), *totals))
-            .collect()
+            .collect();
+        (days, store.daily_archive.clone())
     }
 
     pub fn files(&self, hash: &str) -> anyhow::Result<Vec<FileRow>> {
@@ -4072,6 +4072,7 @@ impl Shared {
         let mut rows = Vec::with_capacity(seeds.len());
         let mut total_up_speed_bps = 0u64;
         let mut total_down_speed_bps = 0u64;
+        let mut tab_speeds = [(0u64, 0u64); 2];
         let now = SystemTime::now();
         for seed in &seeds {
             let session = sessions.get(seed.kind);
@@ -4196,7 +4197,35 @@ impl Shared {
             }
             total_up_speed_bps = total_up_speed_bps.saturating_add(row.up_speed_bps);
             total_down_speed_bps = total_down_speed_bps.saturating_add(row.down_speed_bps);
+            let (up, down) = &mut tab_speeds[usize::from(seed.kind == Kind::Intake)];
+            *up = up.saturating_add(row.up_speed_bps);
+            *down = down.saturating_add(row.down_speed_bps);
             rows.push(row);
+        }
+        let [air, intake] = tab_speeds.map(|(up, down)| up.max(down));
+        if air.max(intake) > 0 {
+            let local = chrono::DateTime::<chrono::Local>::from(now);
+            let mut store = self.store.lock();
+            let day = store
+                .daily
+                .entry(local.format("%Y-%m-%d").to_string())
+                .or_default();
+            let bytes_per_sec = air.max(intake);
+            if day
+                .peak
+                .is_none_or(|peak| bytes_per_sec > peak.bytes_per_sec)
+            {
+                day.peak = Some(DayPeak {
+                    bytes_per_sec,
+                    at_unix: local.timestamp().max(0) as u64,
+                    kind: if air >= intake {
+                        Kind::Air
+                    } else {
+                        Kind::Intake
+                    },
+                });
+            }
+            store.trim_daily();
         }
         let telemetry = self.telemetry.lock();
         Snapshot {
