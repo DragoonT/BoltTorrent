@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use chrono::Datelike as _;
 use gpui_kit::{
-    AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathBuilder, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, fill, point,
+    Animation, AnimationExt as _, AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, PathBuilder, Pixels,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, fill, point,
     prelude::FluentBuilder as _, px, relative, size,
 };
 
@@ -39,6 +39,12 @@ const CELLS: usize = 180;
 const FLASH: Duration = Duration::from_millis(650);
 /// The speed tab shows this many seconds.
 const SPAN: usize = 300;
+
+/// The user's text size against the design's: widths made for text (labels, the peers'
+/// columns) grow with it, so bigger text keeps its room.
+fn text_scale() -> f32 {
+    theme::fs(16.).as_f32() / 16.
+}
 
 /// The drawer tab whose loads a pane tab needs (Speed and General both want the piece map).
 fn poll_tab(t: PaneTab) -> DetailsTab {
@@ -263,12 +269,29 @@ impl DetailsView {
         let footer = (tab == PaneTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
             .flatten();
-        let body = crate::motion::enter_fade_slide_y(
-            div().child(body),
-            SharedString::from(format!("pane-in-{tab:?}")),
-            3.,
-            crate::motion::FAST,
-        );
+        // Tabs are switched often: the new one only fades in, quickly and in place; the tab
+        // shown when the pane first draws is simply there.
+        let turn = window.use_keyed_state("pane-tab-turn", cx, |_, _| (tab, 0usize));
+        let n = turn.update(cx, |(last, n), _| {
+            if *last != tab {
+                *last = tab;
+                *n += 1;
+            }
+            *n
+        });
+        let body = if n == 0 {
+            div().child(body).into_any_element()
+        } else {
+            div()
+                .child(body)
+                .with_animation(
+                    ("pane-tab-in", n),
+                    Animation::new(crate::motion::d(crate::motion::HOVER))
+                        .with_easing(crate::motion::ease_out),
+                    |this, v| this.opacity(v),
+                )
+                .into_any_element()
+        };
         div()
             .id("pane")
             .size_full()
@@ -299,7 +322,8 @@ impl DetailsView {
             let l = &self.model.read(cx).prefs.layout.classic;
             match l.pane {
                 PaneDock::Right => l.pane_w,
-                _ => vw - if l.side { l.side_w } else { 0. },
+                // The sidebar grows with the text (`ClassicView::side_w`).
+                _ => vw - if l.side { l.side_w * text_scale() } else { 0. },
             }
         };
         fact_cols_for(w)
@@ -392,6 +416,7 @@ impl DetailsView {
         let reach = reachable(t);
         let green = p.green.opacity(0.75);
 
+        let s = text_scale();
         let bar_row = |label: &str, bar: AnyElement, value: String| {
             div()
                 .flex()
@@ -399,8 +424,9 @@ impl DetailsView {
                 .gap(px(12.))
                 .child(
                     div()
-                        .w(px(96.))
+                        .w(px(96. * s))
                         .flex_shrink_0()
+                        .whitespace_nowrap()
                         .text_color(p.text_3)
                         .child(label.to_owned()),
                 )
@@ -414,7 +440,7 @@ impl DetailsView {
                 )
                 .child(
                     div()
-                        .w(px(60.))
+                        .w(px(60. * s))
                         .flex_shrink_0()
                         .flex()
                         .justify_end()
@@ -573,13 +599,14 @@ impl DetailsView {
                             .text_color(p.text)
                             .child(v.clone()),
                     );
+                let (hover, press) = (p.raise_2, p.raise_3);
                 if is_hash {
                     let h = t.info_hash.clone();
-                    let hover = p.raise_2;
                     cell = cell
                         .cursor_pointer()
                         .rounded(theme::r(4.))
                         .hover(move |s| s.bg(hover))
+                        .active(move |s| s.bg(press))
                         .tooltip(ui::tip(l2(
                             format!("{full} — click to copy"),
                             format!("{full} — нажмите, чтобы скопировать"),
@@ -590,11 +617,11 @@ impl DetailsView {
                         }));
                 } else if is_folder {
                     let f = t.folder.clone();
-                    let hover = p.raise_2;
                     cell = cell
                         .cursor_pointer()
                         .rounded(theme::r(4.))
                         .hover(move |s| s.bg(hover))
+                        .active(move |s| s.bg(press))
                         .tooltip(ui::tip(l2(
                             format!("{full} — click to open"),
                             format!("{full} — нажмите, чтобы открыть"),
@@ -890,25 +917,27 @@ impl DetailsView {
                 .into_any_element();
         }
 
-        // `.t-peers`: lock | address | client | progress | down | up | got | sent | link | ban
+        // `.t-peers`: lock | address | client | progress | down | up | got | sent | link | ban.
+        // The widths grow with the user's text size.
+        let s = text_scale();
         let cols: Vec<(Option<PeerSort>, &str, f32, bool)> = {
             let mut v = vec![
-                (Some(PeerSort::Addr), L("Address", "Адрес"), 168., false),
+                (Some(PeerSort::Addr), L("Address", "Адрес"), 168. * s, false),
                 (Some(PeerSort::Client), L("Client", "Клиент"), 0., false),
                 (
                     Some(PeerSort::Progress),
                     L("Progress", "Прогресс"),
-                    120.,
+                    120. * s,
                     false,
                 ),
-                (Some(PeerSort::Down), L("Down", "Приём"), 78., true),
-                (Some(PeerSort::Up), L("Up", "Отдача"), 78., true),
+                (Some(PeerSort::Down), L("Down", "Приём"), 78. * s, true),
+                (Some(PeerSort::Up), L("Up", "Отдача"), 78. * s, true),
             ];
             if wide {
-                v.push((Some(PeerSort::Got), L("Got", "Скачано"), 78., true));
-                v.push((Some(PeerSort::Sent), L("Sent", "Отдано"), 78., true));
+                v.push((Some(PeerSort::Got), L("Got", "Скачано"), 78. * s, true));
+                v.push((Some(PeerSort::Sent), L("Sent", "Отдано"), 78. * s, true));
             }
-            v.push((None, L("Link", "Связь"), 64., false));
+            v.push((None, L("Link", "Связь"), 64. * s, false));
             v
         };
         let cell = |w: f32, right: bool| {
@@ -944,14 +973,16 @@ impl DetailsView {
         for (key, label, w, right) in &cols {
             let mut c = cell(*w, *right).child(label.to_string());
             if let Some(key) = *key {
+                // The sorted column says so in colour, not weight: its name keeps its width.
                 let on = sort == key;
-                let hover = p.text_2;
+                let (hover, press) = (p.text_2, p.text);
                 c = c
-                    .when(on, |d| d.text_color(p.text).font_weight(FontWeight::MEDIUM))
+                    .when(on, |d| d.text_color(p.text))
                     .when(!on, |d| d.hover(move |s| s.text_color(hover)))
                     .cursor_pointer();
                 header = header.child(
                     c.id(SharedString::from(format!("pane-th-{key:?}")))
+                        .active(move |s| s.text_color(press))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.peer_sort = key;
                             cx.notify();
@@ -1055,7 +1086,7 @@ impl DetailsView {
             row = row.child(c.child(content));
         }
         let addr = x.addr.clone();
-        let hover = p.raise_2;
+        let (hover, press, ink) = (p.raise_2, p.raise_3, p.text);
         row.child(
             cell(24., false).child(
                 div()
@@ -1067,7 +1098,8 @@ impl DetailsView {
                     .justify_center()
                     .text_color(p.text_3)
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
+                    .hover(move |s| s.bg(hover).text_color(ink))
+                    .active(move |s| s.bg(press).text_color(ink))
                     .child(theme::svg_icon_inherit("ban", 12.))
                     .tooltip(ui::tip(l2(
                         format!("Ban {addr}"),

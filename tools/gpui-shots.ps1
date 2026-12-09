@@ -177,6 +177,10 @@ $views = [ordered]@{
     "appearance-large"          = "mode=intake&pick=arch&theme=light&appearance={'text_size':125,'density':'comfortable','corners':'soft'}"
     "appearance-large-classic"  = "look=classic&mode=intake&pick=arch&theme=dark&appearance={'text_size':125}"
     "appearance-large-settings" = "open=settings&section=appearance&theme=dark&appearance={'text_size':125,'corners':'square'}"
+    # Classic's first run and its biggest text beside the pane and in light.
+    "cl-empty"       = "mode=intake&look=classic&theme=dark&scenario=empty"
+    "cl-large-light" = "look=classic&mode=intake&pick=arch&theme=light&appearance={'text_size':125}"
+    "cl-large-right" = "look=classic&mode=intake&pick=arch&theme=dark&layout=classic-right&appearance={'text_size':125}"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

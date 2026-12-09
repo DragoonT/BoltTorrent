@@ -215,7 +215,7 @@ impl ClassicView {
                 .bg(if ok { p.green } else { p.red })
                 .into_any_element()
         };
-        let hover_bg = p.raise_2;
+        let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
         let conn = part("cl-sb-conn")
             .px(px(6.))
             .h(px(22.))
@@ -224,6 +224,7 @@ impl ClassicView {
             .gap(px(6.))
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg))
+            .active(move |s| s.bg(press_bg))
             .when(!ok && !wait, |d| d.text_color(p.red))
             .child(dot)
             .child(text)

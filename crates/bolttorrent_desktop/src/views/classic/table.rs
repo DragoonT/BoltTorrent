@@ -15,10 +15,10 @@ use gpui_kit::component::{
     menu::{PopupMenu, PopupMenuItem},
 };
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, DismissEvent, Div, DragMoveEvent,
-    Focusable as _, FontWeight, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement as _, Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TextRun, Window, div, point, prelude::FluentBuilder as _, px,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, FontWeight,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
+    Point, SharedString, StatefulInteractiveElement as _, Styled as _, TextRun, Transformation,
+    Window, div, point, prelude::FluentBuilder as _, px, radians,
 };
 
 use crate::{
@@ -40,7 +40,7 @@ use crate::{
 };
 
 use super::{
-    ClassicView, Frame, LIST, Pop, RowMenu, anim, row_actions,
+    ClassicView, Frame, LIST, Pop, anim, pop, row_actions,
     ui::{self, cat_color, look_of, short_eta, tok, two},
 };
 
@@ -306,6 +306,16 @@ fn type_icon(t: &Torrent, p: &Palette) -> Div {
     }
 }
 
+/// Whether `name` is cut short in a cell `room` px wide, in the table's text.
+fn name_cut(name: &str, room: f32, window: &mut Window) -> bool {
+    let size = theme::fs(12.5).as_f32();
+    // Most names are short: no shaping for those (no glyph is narrower than a quarter em).
+    if name.chars().count() as f32 * size * 0.25 < room {
+        return false;
+    }
+    ui::text_w(window, name, size) > room
+}
+
 /// `.t-chip.t-air`: a torrent going out through TorrentVPN right now.
 fn air_chip(p: &Palette) -> Div {
     div()
@@ -461,10 +471,12 @@ impl ClassicView {
         row_actions::run_row(&self.model, act, hash, cx);
     }
 
+    /// The row menu of `hash` at `at`; `by_keys` (the Menu key) shows it without its entrance.
     fn open_row_menu(
         &mut self,
         hash: String,
         at: Point<Pixels>,
+        by_keys: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -474,6 +486,8 @@ impl ClassicView {
         };
         let entries = row_menu(&t, m.mode);
         let detached = crate::views::popout::is_open(cx, Panel::Details);
+        let seps = entries.iter().filter(|e| matches!(e, Entry::Sep)).count() + 1;
+        let lines = (entries.len() + 1 - seps, seps);
         let view = cx.weak_entity();
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
             for e in entries {
@@ -516,17 +530,7 @@ impl ClassicView {
             }
             menu.min_w(px(232.))
         });
-        let sub = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, window, cx| {
-            this.close_row_menu(window, cx)
-        });
-        let fh = menu.read(cx).focus_handle(cx);
-        window.focus(&fh, cx);
-        self.row_menu = Some(RowMenu {
-            menu,
-            at,
-            _sub: sub,
-        });
-        cx.notify();
+        self.show_menu(menu, at, None, lines, pop::MENU, by_keys, window, cx);
     }
 
     // ---- the columns' arrangement ------------------------------------------------------------
@@ -565,9 +569,11 @@ impl ClassicView {
             let (text, extra) = cell_text_of(&self.numbers, c, t, look_of(t, &p).word);
             w = w.max(measure(&text, 12.5, window) + extra);
         }
+        // Measured at the design's text size: the layout's widths are, and grow with the
+        // user's text size when drawn.
         let w = (w + 4.).ceil();
         let l = self.layout(cx);
-        let cols = l.fit(self.table_w);
+        let cols = l.fit(self.table_w / ui::text_scale());
         let room = cols
             .iter()
             .find(|x| x.0 == Col::Name)
@@ -578,6 +584,11 @@ impl ClassicView {
 
     /// While a header is dragged, the one under the pointer takes it before or after itself.
     fn column_drag_over(&mut self, c: Col, ev: &DragMoveEvent<ColumnMove>, cx: &mut Context<Self>) {
+        let moving = ev.drag(cx).0;
+        if self.col_moving != Some(moving) {
+            self.col_moving = Some(moving);
+            cx.notify();
+        }
         let b = ev.bounds;
         let at = ev.event.position;
         if !b.contains(&at) {
@@ -592,7 +603,7 @@ impl ClassicView {
 
     fn resize_column(&mut self, ev: &DragMoveEvent<ColumnResize>, cx: &mut Context<Self>) {
         let Some(r) = self.resizing else { return };
-        let dx = ev.event.position.x.as_f32() - r.x0;
+        let dx = (ev.event.position.x.as_f32() - r.x0) / ui::text_scale();
         let w = layout::resized(r.col, r.w0, r.sign, dx, r.room);
         if (self.layout(cx).width_of(r.col) - w).abs() > 0.25 {
             self.edit_layout(cx, |l| l.set_width(r.col, w));
@@ -623,12 +634,12 @@ impl ClassicView {
         items.push(Pop::Sep);
         if let Some(c) = on.filter(|c| *c != Col::Name) {
             items.push(Pop::item(
-                format!("{} «{}»", L("Fit", "Подогнать"), c.label()),
+                format!("{} {}", L("Fit", "Подогнать"), ui::quoted(c.label())),
                 Some("move-horizontal"),
                 move |this, window, cx| this.fit_column(c, window, cx),
             ));
             items.push(Pop::item(
-                format!("{} «{}»", L("Hide", "Скрыть"), c.label()),
+                format!("{} {}", L("Hide", "Скрыть"), ui::quoted(c.label())),
                 Some("eye-off"),
                 move |this, _, cx| this.edit_layout(cx, |l| l.toggle_column(c)),
             ));
@@ -655,11 +666,12 @@ impl ClassicView {
     fn render_head(
         &self,
         cols: &[(Col, f32)],
-        targets: &[(Col, f32)],
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let sort = self.sort;
+        let s = ui::text_scale();
         let mut head = div()
             .id("cl-head")
             .relative()
@@ -699,12 +711,26 @@ impl ClassicView {
             );
         for &(c, w) in cols {
             let on = sort.col == c;
-            let hover = p.text_2;
-            let arrow = if sort.desc {
-                "chevron-down"
-            } else {
-                "chevron-up"
-            };
+            let (hover, press) = (p.text_2, p.text);
+            // The sorted column says so in colour, not weight (a bolder name would push its
+            // neighbours), and its arrow turns over when the order does.
+            let arrow = on.then(|| {
+                let turn = anim::slide(
+                    window,
+                    cx,
+                    SharedString::from(format!("cl-th-turn-{c:?}")),
+                    if sort.desc { 1. } else { 0. },
+                );
+                gpui_kit::svg()
+                    .path("icons/chevron-up.svg")
+                    .size(px(11.))
+                    .flex_shrink_0()
+                    .text_color(p.text)
+                    .with_transformation(Transformation::rotate(radians(
+                        turn * std::f32::consts::PI,
+                    )))
+            });
+            let moving = self.col_moving == Some(c);
             let cell = div()
                 .id(SharedString::from(format!("cl-th-{c:?}")))
                 .h_full()
@@ -715,14 +741,17 @@ impl ClassicView {
                 .whitespace_nowrap()
                 .overflow_hidden()
                 .cursor_pointer()
-                .when(on, |d| d.text_color(p.text).font_weight(FontWeight::MEDIUM))
+                .when(on, |d| d.text_color(p.text))
                 .when(!on, |d| d.hover(move |s| s.text_color(hover)))
+                .active(move |s| s.text_color(press))
+                // The header being dragged stays behind, faint, while its ghost travels.
+                .when(moving, |d| d.opacity(0.4))
                 .map(|d| match c {
                     Col::Name => d.flex_1().min_w_0(),
                     _ => d.w(px(w)).flex_shrink_0(),
                 })
                 .child(c.label())
-                .when(on, |d| d.child(theme::svg_icon_inherit(arrow, 11.)))
+                .children(arrow)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.sort = this.sort.click(c);
                     cx.notify();
@@ -745,12 +774,16 @@ impl ClassicView {
             head = head.child(cell);
         }
 
-        // The edges that resize, where the columns will be once they settle.
-        let name_w = targets
-            .iter()
-            .find(|x| x.0 == Col::Name)
-            .map_or(0., |x| x.1);
-        for (i, d) in ClassicLayout::dividers(targets).into_iter().enumerate() {
+        // The edges that resize. The room the name gives up is in the layout's units. While a
+        // header is moved they step aside: a header is dropped between columns, right where
+        // they are, and they would catch the drop.
+        let name_w = cols.iter().find(|x| x.0 == Col::Name).map_or(0., |x| x.1) / s;
+        let edges = if self.col_moving.is_some() {
+            Vec::new()
+        } else {
+            ClassicLayout::dividers(cols)
+        };
+        for (i, d) in edges.into_iter().enumerate() {
             let start_w = self.layout_width(d.col, cx);
             let grip = drag::grip(
                 SharedString::from(format!("cl-th-edge-{i}")),
@@ -786,7 +819,7 @@ impl ClassicView {
         // Where a dragged header would land.
         if let Some((target, after)) = self.col_drop {
             let mut x = PAD;
-            for &(c, w) in targets {
+            for &(c, w) in cols {
                 if c == target {
                     let at = if after {
                         x + w + GAP / 2.
@@ -806,6 +839,9 @@ impl ClassicView {
         self.model.read(cx).prefs.layout.classic.width_of(c)
     }
 
+    /// One row. The hover fades; the selection and the cursor's mark do not: rows are picked a
+    /// hundred times a day, often with the keys, and the answer has to be there at once. The
+    /// mark shows only while the table has the keyboard.
     #[allow(clippy::too_many_arguments)]
     fn render_row(
         &self,
@@ -827,8 +863,12 @@ impl ClassicView {
             self.hovered.as_deref() == Some(h.as_str()),
             anim::FADE,
         );
-        let sel = anim::fade(window, cx, id("sel"), highlighted, anim::FADE);
-        let bar = anim::fade(window, cx, id("bar"), cursor, anim::FADE);
+        let sel = if highlighted { 1. } else { 0. };
+        let bar = if cursor && self.table_focus.contains_focused(window, cx) {
+            1.
+        } else {
+            0.
+        };
         let lk = look_of(t, p);
         let share = share_of(t).0;
         let shown = anim::ease(window, cx, id("prog"), share as f32, anim::GLIDE);
@@ -893,6 +933,9 @@ impl ClassicView {
                     let live_air = t.kind == Kind::Air
                         && t.state == StateName::Seeding
                         && (t.up_bps > 0 || t.peers_connected > 0);
+                    // A name cut short shows in full under the pointer.
+                    let room = w - 24. - if live_air { 56. } else { 0. };
+                    let cut = name_cut(&t.name, room, window);
                     div()
                         .flex_1()
                         .min_w_0()
@@ -902,10 +945,12 @@ impl ClassicView {
                         .child(type_icon(t, p))
                         .child(
                             div()
+                                .id(id("name"))
                                 .min_w_0()
                                 .truncate()
                                 .text_color(if err { p.red } else { p.text })
-                                .child(t.name.clone()),
+                                .child(t.name.clone())
+                                .when(cut, |d| d.tooltip(ui::tip(t.name.clone()))),
                         )
                         .when(live_air, |d| d.child(air_chip(p)))
                         .into_any_element()
@@ -991,7 +1036,7 @@ impl ClassicView {
                     this.set_picked(Vec::new(), cx);
                 }
                 this.select(Some(h3.clone()), cx);
-                this.open_row_menu(h3.clone(), ev.position, window, cx);
+                this.open_row_menu(h3.clone(), ev.position, false, window, cx);
             }),
         )
         .into_any_element()
@@ -1066,7 +1111,9 @@ impl ClassicView {
                     true,
                     p,
                 )
-                .mt(px(4.))
+                // The button's hit area reaches 4 px above its face: this leaves the face
+                // where it was.
+                .mt(px(0.))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.model.update(cx, |m, cx| {
                         m.open_gate(
@@ -1079,39 +1126,100 @@ impl ClassicView {
                     })
                 })),
             );
-        motion::enter_fade_slide_y(content, "cl-empty-anim", 6., motion::MEDIUM).into_any_element()
+        motion::enter_fade_slide_y(content, "cl-empty-anim", motion::RISE, motion::PAGE)
+            .into_any_element()
     }
 
-    /// Nothing passes the filters.
-    fn render_none(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let k = p.k;
-        div()
-            .p(px(24.))
+    /// Nothing passes the filters: what hides the torrents, and the way back to all of them.
+    fn render_none(&self, f: &Frame, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        // The filters at work, in the sidebar's and the search box's words.
+        let mut on: Vec<String> = Vec::new();
+        if self.status != super::Status::All {
+            on.push(ui::quoted(self.status.label()));
+        }
+        if let Some(c) = &self.category {
+            on.push(ui::quoted(c));
+        }
+        if let Some(t) = &self.tracker {
+            on.push(ui::quoted(t));
+        }
+        let q = f.search.trim();
+        if !q.is_empty() {
+            on.push(format!("{} {}", L("search", "поиск"), ui::quoted(q)));
+        }
+        let how = if on.is_empty() {
+            L(
+                "The filters hide every torrent of this network.",
+                "Фильтры скрывают все раздачи этой сети.",
+            )
+            .to_owned()
+        } else {
+            format!("{} {}.", L("Filters:", "Фильтры:"), on.join(" · "))
+        };
+        let all = f.all.len();
+        let content = div()
+            .flex_1()
             .flex()
+            .flex_col()
+            .items_center()
             .justify_center()
-            .gap(px(6.))
-            .text_color(p.text_3)
-            .child(L(
-                "Nothing passes the filters.",
-                "Под фильтры ничего не подходит.",
-            ))
+            .gap(px(8.))
+            .p(px(24.))
             .child(
                 div()
-                    .id("cl-reset-filters")
-                    .text_color(k)
-                    .cursor_pointer()
-                    .hover(|s| s.underline())
-                    .child(L("Show all", "Показать все"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.status = super::Status::All;
-                        this.category = None;
-                        this.tracker = None;
-                        this.model
-                            .update(cx, |m, cx| m.set_search(String::new(), cx));
-                        cx.notify();
-                    })),
+                    .size(px(40.))
+                    .rounded(theme::r(11.))
+                    .bg(tok(p).card)
+                    .border_1()
+                    .border_color(p.line_2)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(theme::svg_icon("funnel-x", 18., p.text_2)),
             )
-            .into_any_element()
+            .child(
+                div()
+                    .font_family(theme::font_display())
+                    .text_size(theme::fs(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(L(
+                        "Nothing matches the filters",
+                        "Под фильтры ничего не подходит",
+                    )),
+            )
+            .child(
+                div()
+                    .max_w(px(440.))
+                    .text_center()
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(18.))
+                    .text_color(p.text_2)
+                    .child(how),
+            )
+            .child(
+                ui::tool_button(
+                    "cl-reset-filters",
+                    ui::Btn::Outline,
+                    "funnel-x",
+                    Some(&format!(
+                        "{} ({all})",
+                        L("Show all torrents", "Показать все раздачи")
+                    )),
+                    true,
+                    p,
+                )
+                .mt(px(0.))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.status = super::Status::All;
+                    this.category = None;
+                    this.tracker = None;
+                    this.model
+                        .update(cx, |m, cx| m.set_search(String::new(), cx));
+                    cx.notify();
+                })),
+            );
+        anim::fade_in(content, "cl-none-in", motion::POP_IN).into_any_element()
     }
 
     pub(super) fn render_table(
@@ -1121,18 +1229,24 @@ impl ClassicView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = theme::colors(cx);
-        // The user's columns that fit; their widths ease to a new value (a fit, a reset) but
-        // follow the pointer while a drag holds them.
-        let targets = self.layout(cx).fit(self.table_w);
-        let dragging = cx.has_active_drag();
-        let cols: Vec<(Col, f32)> = targets
+        // The user's columns that fit, at their widths at once (easing a width would lay every
+        // row out again each frame). The widths are the design's and grow with the user's
+        // text size, so bigger figures keep their room; the name takes what is left.
+        let s = ui::text_scale();
+        let fit = self.layout(cx).fit(self.table_w / s);
+        let others: f32 = fit
+            .iter()
+            .filter(|x| x.0 != Col::Name)
+            .map(|x| x.1 * s)
+            .sum();
+        let edges = GAP * fit.len().saturating_sub(1) as f32 + 2. * PAD;
+        let cols: Vec<(Col, f32)> = fit
             .iter()
             .map(|&(c, w)| {
-                let key = SharedString::from(format!("cl-cw-{c:?}"));
                 let w = if c == Col::Name {
-                    w
+                    (self.table_w - others - edges).max(0.)
                 } else {
-                    anim::ease_unless(window, cx, key, w, anim::SLIDE, dragging)
+                    w * s
                 };
                 (c, w)
             })
@@ -1161,6 +1275,8 @@ impl ClassicView {
                 .into_any_element()
         } else if f.all.is_empty() {
             self.render_empty(f.mode, &p, cx)
+        } else if f.rows.is_empty() {
+            self.render_none(f, &p, cx)
         } else {
             let mut list = div()
                 .id("cl-rows")
@@ -1176,9 +1292,6 @@ impl ClassicView {
                 let cursor = f.selected.as_deref() == Some(h);
                 let highlighted = picked || (f.picked.is_empty() && cursor);
                 list = list.child(self.render_row(t, &cols, highlighted, cursor, &p, window, cx));
-            }
-            if f.rows.is_empty() {
-                list = list.child(self.render_none(&p, cx));
             }
             list.into_any_element()
         };
@@ -1235,7 +1348,7 @@ impl ClassicView {
                     .bounds_for_item(i)
                     .map(|b| point(b.left() + px(40.), b.bottom()))
                     .unwrap_or_else(|| window.mouse_position());
-                this.open_row_menu(h, at, window, cx);
+                this.open_row_menu(h, at, true, window, cx);
             }))
             .on_action(cx.listener(|this, _: &tablo::PickAll, _, cx| {
                 let all = this.rows.clone();
@@ -1248,7 +1361,7 @@ impl ClassicView {
                     this.set_picked(Vec::new(), cx);
                 }
             }))
-            .child(self.render_head(&cols, &targets, &p, cx))
+            .child(self.render_head(&cols, &p, window, cx))
             .child(body)
             .into_any_element()
     }

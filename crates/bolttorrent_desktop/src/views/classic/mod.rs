@@ -12,6 +12,7 @@
 
 mod anim;
 pub mod picker;
+mod pop;
 mod side;
 mod status;
 mod strip;
@@ -21,18 +22,20 @@ mod toolbar;
 mod ui;
 
 use std::{
+    cell::RefCell,
     collections::HashMap,
+    rc::Rc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{
-    App, AppContext as _, Context, DragMoveEvent, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, ModifiersChangedEvent,
-    MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, anchored,
-    deferred, div, prelude::FluentBuilder as _, px,
+    Anchor, App, AppContext as _, Bounds, Context, DragMoveEvent, Entity, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent,
+    ModifiersChangedEvent, MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -40,6 +43,7 @@ use crate::{
     i18n::{L, Lang},
     layout::{self, ClassicLayout, Column, PaneDock, Panel, Section},
     model::{AppModel, Gate, ToastTone},
+    motion,
     prefs::Look,
     theme,
     views::{
@@ -186,12 +190,8 @@ pub fn site(host: &str) -> String {
     parts[parts.len() - 2..].join(".")
 }
 
-/// The open row menu: a gpui-component popup at the mouse or under the row.
-struct RowMenu {
-    menu: Entity<PopupMenu>,
-    at: Point<Pixels>,
-    _sub: Subscription,
-}
+/// Where the controls that open menus were drawn last frame, by name: the menus hang from them.
+pub(super) type Probes = Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>;
 
 /// What a menu of the layout runs on the view.
 pub(super) type Run = std::rc::Rc<dyn Fn(&mut ClassicView, &mut Window, &mut Context<ClassicView>)>;
@@ -292,13 +292,20 @@ pub struct ClassicView {
     /// The keyboard moved last.
     kbd: bool,
     scrolled_to: Option<String>,
-    row_menu: Option<RowMenu>,
+    /// The row menu, or a menu of the header, the sidebar, the status bar or the speed limits:
+    /// one at a time, at the pointer or under its button.
+    row_menu: Option<pop::Shown>,
+    /// The open menu of the menu bar (its `tag` says which).
+    bar: Option<pop::Shown>,
+    probes: Probes,
     session: Option<SessionStats>,
     /// The drive of the download folder and its free bytes.
     free: Option<(String, u64)>,
     focus_taken: bool,
     /// Where a dragged column or section would land: before (false) or after this one.
     col_drop: Option<(Column, bool)>,
+    /// The column whose header is being dragged.
+    col_moving: Option<Column>,
     section_drop: Option<(Section, bool)>,
     /// A column's edge being dragged.
     resizing: Option<table::Resize>,
@@ -308,6 +315,12 @@ pub struct ClassicView {
     menu_peek: bool,
     /// Alt is down and nothing was pressed with it yet.
     alt_alone: bool,
+    /// How the pane and the sidebar showed last frame, and how many times that changed: their
+    /// content fades in after a change (not when the window opens).
+    pane_as: Option<(PaneDock, bool)>,
+    pane_turn: usize,
+    side_as: Option<bool>,
+    side_turn: usize,
     _polls: Vec<Task<()>>,
 }
 
@@ -355,15 +368,22 @@ impl ClassicView {
             kbd: false,
             scrolled_to: None,
             row_menu: None,
+            bar: None,
+            probes: Probes::default(),
             session: None,
             free: None,
             focus_taken: false,
             col_drop: None,
+            col_moving: None,
             section_drop: None,
             resizing: None,
             table_w: 0.,
             menu_peek: false,
             alt_alone: false,
+            pane_as: None,
+            pane_turn: 0,
+            side_as: None,
+            side_turn: 0,
             _polls: polls,
         }
     }
@@ -404,13 +424,23 @@ impl ClassicView {
         }
     }
 
+    /// The sidebar's width as drawn: the user's, grown with the user's text size so its names
+    /// keep their room; 0 when it is hidden.
+    pub(super) fn side_w(l: &ClassicLayout) -> f32 {
+        if l.side {
+            (l.side_w * ui::text_scale()).round()
+        } else {
+            0.
+        }
+    }
+
     /// The width of the side bar as drawn (0 when it is hidden), with its border.
     fn side_room(l: &ClassicLayout) -> f32 {
-        if l.side { l.side_w + 1. } else { 0. }
+        if l.side { Self::side_w(l) + 1. } else { 0. }
     }
 
     fn drag_side(&mut self, ev: &DragMoveEvent<SideDrag>, cx: &mut Context<Self>) {
-        let w = (ev.event.position.x - ev.bounds.left()).as_f32();
+        let w = (ev.event.position.x - ev.bounds.left()).as_f32() / ui::text_scale();
         let w = w.clamp(layout::SIDE_MIN, layout::SIDE_MAX);
         if (self.layout(cx).side_w - w).abs() > 0.5 {
             self.edit_layout(cx, |l| l.side_w = w);
@@ -569,11 +599,51 @@ impl ClassicView {
 
     // ---- the row menu ------------------------------------------------------------------------
 
+    /// The row menu (or a menu in its place) goes: it fades out, or goes at once when the keys
+    /// closed it. A menu already on its way out is left alone.
     fn close_row_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.row_menu.take().is_some() {
-            window.focus(&self.table_focus, cx);
-            cx.notify();
+        let Some(m) = self.row_menu.as_mut().filter(|m| m.is_open()) else {
+            return;
+        };
+        if m.close() {
+            self.row_menu = None;
         }
+        window.focus(&self.table_focus, cx);
+        cx.notify();
+    }
+
+    /// Puts `menu` in the row menu's place, opening at `at` from `corner` (`None`: downward
+    /// from the pointer, or upward without room below).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn show_menu(
+        &mut self,
+        menu: Entity<PopupMenu>,
+        at: Point<Pixels>,
+        corner: Option<Anchor>,
+        lines: (usize, usize),
+        tag: usize,
+        by_keys: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let corner = corner.unwrap_or_else(|| {
+            let h = pop::height_of(lines.0, lines.1);
+            pop::corner_at(at, h, window.viewport_size().height.as_f32())
+        });
+        let sub = cx.subscribe_in(
+            &menu,
+            window,
+            |this, _, _: &gpui_kit::DismissEvent, window, cx| this.close_row_menu(window, cx),
+        );
+        let fh = menu.read(cx).focus_handle(cx);
+        window.focus(&fh, cx);
+        self.row_menu = Some(pop::Shown::new(menu, at, corner, tag, by_keys, sub));
+        cx.notify();
+    }
+
+    /// Whether the row menu's place holds the menu `tag`, open or leaving.
+    pub(super) fn menu_is(&self, tag: usize) -> bool {
+        self.row_menu.as_ref().is_some_and(|m| m.tag == tag)
     }
 
     /// A menu of the layout (the table's header, a sidebar section) at `at`, in the place of
@@ -585,6 +655,21 @@ impl ClassicView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.popup_at(at, None, pop::MENU, items, window, cx);
+    }
+
+    /// `popup` hanging from a corner of its own (a button's menu).
+    pub(super) fn popup_at(
+        &mut self,
+        at: Point<Pixels>,
+        corner: Option<Anchor>,
+        tag: usize,
+        items: Vec<Pop>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let seps = items.iter().filter(|i| matches!(i, Pop::Sep)).count();
+        let lines = (items.len() - seps, seps);
         let view = cx.weak_entity();
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
             for it in items {
@@ -616,19 +701,7 @@ impl ClassicView {
             }
             menu.min_w(px(220.))
         });
-        let sub = cx.subscribe_in(
-            &menu,
-            window,
-            |this, _, _: &gpui_kit::DismissEvent, window, cx| this.close_row_menu(window, cx),
-        );
-        let fh = menu.read(cx).focus_handle(cx);
-        window.focus(&fh, cx);
-        self.row_menu = Some(RowMenu {
-            menu,
-            at,
-            _sub: sub,
-        });
-        cx.notify();
+        self.show_menu(menu, at, corner, lines, tag, false, window, cx);
     }
 
     // ---- the pane ----------------------------------------------------------------------------
@@ -699,20 +772,21 @@ impl ClassicView {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let p = theme::colors(cx);
-        // A drag holds the size: it follows the pointer instead of easing.
-        let dragging = cx.has_active_drag();
         let folded = self.model.read(cx).pane_folded;
         let right = l.pane == PaneDock::Right;
         let strip = self.render_strip(f, right, window, cx);
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .child(self.details.clone());
+        // The pane takes its new size at once (easing it would lay the table out again every
+        // frame); its content fades in after a fold, an unfold or a move (`pane_turn`).
+        let content = div().size_full().child(self.details.clone());
+        let content = if self.pane_turn == 0 {
+            content.into_any_element()
+        } else {
+            anim::fade_in(content, ("cl-pane-in", self.pane_turn), motion::MOVE).into_any_element()
+        };
+        let body = div().flex_1().min_h_0().overflow_hidden().child(content);
         if right {
             let max = ClassicLayout::pane_w_max(main_w, TABLE_MIN);
             let w = if folded { 0. } else { l.pane_w.min(max) };
-            let w = anim::ease_unless(window, cx, "cl-pane-w", w, anim::SLIDE, dragging);
             let grip = drag::grip("cl-pane-grip-v", true, p.blue.opacity(0.6))
                 .left(px(-4.))
                 .on_drag(PaneDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
@@ -742,7 +816,6 @@ impl ClassicView {
         } else {
             l.pane_h.min(Self::pane_max(main_h))
         };
-        let h = anim::ease_unless(window, cx, "cl-pane-h", h, anim::SLIDE, dragging);
         let grip = drag::grip("cl-pane-grip", false, p.blue.opacity(0.6))
             .top(px(-4.))
             .on_drag(PaneDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
@@ -782,13 +855,17 @@ impl Render for ClassicView {
         }
 
         // Drops that ended outside their targets leave nothing behind.
-        let dragging = cx.has_active_drag();
-        if !dragging {
+        if !cx.has_active_drag() {
             self.col_drop = None;
+            self.col_moving = None;
             self.section_drop = None;
             self.resizing = None;
         }
         let l = self.layout(cx);
+        // A menu bar put away takes its open menu with it.
+        if self.bar.is_some() && !self.menus_shown(cx) {
+            self.bar = None;
+        }
         let vp = window.viewport_size();
         let main_h = vp.height.as_f32() - TITLE_H - TOOL_H - STATUS_H;
         let main_w = vp.width.as_f32() - Self::side_room(&l);
@@ -796,6 +873,21 @@ impl Render for ClassicView {
         // The details in a window of their own leave the table the whole main area.
         let detached = popout::is_open(cx, Panel::Details);
         let pane_dock = if detached { PaneDock::Hidden } else { l.pane };
+        // The pane's and the sidebar's content fade in after they change, not when the window
+        // opens.
+        let pane_as = (pane_dock, folded);
+        if self.pane_as != Some(pane_as) {
+            if self.pane_as.is_some() {
+                self.pane_turn += 1;
+            }
+            self.pane_as = Some(pane_as);
+        }
+        if self.side_as != Some(l.side) {
+            if self.side_as.is_some() {
+                self.side_turn += 1;
+            }
+            self.side_as = Some(l.side);
+        }
         self.table_w = match pane_dock {
             PaneDock::Right if !folded => {
                 main_w - 1. - l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN))
@@ -832,16 +924,27 @@ impl Render for ClassicView {
                 .into_any_element()
         };
 
-        // The sidebar, eased in and out; its right edge resizes it.
-        let side_w = if l.side { l.side_w } else { 0. };
-        let side_w = anim::ease_unless(window, cx, "cl-side-w", side_w, anim::SLIDE, dragging);
+        // The sidebar, at its size at once; its content fades in when it comes back, and its
+        // right edge resizes it.
+        let side_w = Self::side_w(&l);
         let side = (side_w > 0.5).then(|| {
+            let content = self.render_side(&f, side_w, window, cx);
+            let content = if self.side_turn == 0 {
+                content
+            } else {
+                anim::fade_in(
+                    div().size_full().child(content),
+                    ("cl-side-in", self.side_turn),
+                    motion::MOVE,
+                )
+                .into_any_element()
+            };
             div()
                 .flex_shrink_0()
                 .w(px(side_w))
                 .h_full()
                 .overflow_hidden()
-                .child(self.render_side(&f, l.side_w, window, cx))
+                .child(content)
         });
         let side_grip = l.side.then(|| {
             drag::grip("cl-side-grip", true, p.blue.opacity(0.6))
@@ -854,15 +957,8 @@ impl Render for ClassicView {
                 }))
         });
 
-        let row_menu = self.row_menu.as_ref().map(|rm| {
-            deferred(
-                anchored()
-                    .position(rm.at)
-                    .snap_to_window_with_margin(px(8.))
-                    .child(rm.menu.clone()),
-            )
-            .with_priority(2)
-        });
+        let row_menu = pop::draw(self, |v| &mut v.row_menu, "cl-row-menu", false, window, cx);
+        let bar_menu = pop::draw(self, |v| &mut v.bar, "cl-bar-menu", true, window, cx);
 
         div()
             .id("classic")
@@ -940,6 +1036,7 @@ impl Render for ClassicView {
             )
             .child(self.render_status(&f, window, cx))
             .children(row_menu)
+            .children(bar_menu)
     }
 }
 
