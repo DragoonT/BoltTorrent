@@ -309,8 +309,8 @@ pub const SIDE_MIN: f32 = 168.;
 pub const SIDE_MAX: f32 = 360.;
 pub const PANE_H: f32 = 270.;
 pub const PANE_MIN: f32 = 140.;
-pub const PANE_W: f32 = 440.;
-pub const PANE_W_MIN: f32 = 380.;
+pub const PANE_W: f32 = 480.;
+pub const PANE_W_MIN: f32 = 400.;
 pub const PANE_W_MAX: f32 = 760.;
 
 /// «Классика».

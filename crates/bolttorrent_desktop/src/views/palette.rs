@@ -58,6 +58,8 @@ enum PaletteAction {
     ResumeAll(Kind),
     OpenTorrent(Kind, String),
     SetLook(Look),
+    /// A panel into a window of its own, or back (`views::popout`).
+    Detach(crate::layout::Panel),
 }
 
 struct PaletteItem {
@@ -227,6 +229,7 @@ impl PaletteView {
                 m.open_details(Some(hash), None, cx);
             }
             PaletteAction::SetLook(l) => m.set_look(l, cx),
+            PaletteAction::Detach(p) => cx.defer(move |cx| super::popout::toggle(cx, p)),
         });
     }
 
@@ -317,6 +320,40 @@ impl PaletteView {
                 "mini window мини-окно",
                 Some("Ctrl+Shift+M"),
                 PaletteAction::ToggleMini,
+            ),
+            (
+                "external-link",
+                if super::popout::is_open(cx, crate::layout::Panel::Stats) {
+                    L(
+                        "Statistics back into the main window",
+                        "Вернуть статистику в главное окно",
+                    )
+                } else {
+                    L(
+                        "Statistics in a separate window",
+                        "Статистика в отдельном окне",
+                    )
+                },
+                "window detach pop out separate stats окно отдельное открепить статистика",
+                None,
+                PaletteAction::Detach(crate::layout::Panel::Stats),
+            ),
+            (
+                "external-link",
+                if super::popout::is_open(cx, crate::layout::Panel::Details) {
+                    L(
+                        "Details back into the main window",
+                        "Вернуть подробности в главное окно",
+                    )
+                } else {
+                    L(
+                        "Details in a separate window",
+                        "Подробности в отдельном окне",
+                    )
+                },
+                "window detach pop out separate details окно отдельное открепить подробности",
+                None,
+                PaletteAction::Detach(crate::layout::Panel::Details),
             ),
             (
                 "layout-grid",

@@ -17,7 +17,8 @@ use super::{
     ui::{tip, tok},
 };
 
-fn tab_look(t: PaneTab) -> (&'static str, &'static str) {
+/// A pane tab's Lucide icon and name (also the tabs of the details' own window).
+pub fn tab_look(t: PaneTab) -> (&'static str, &'static str) {
     match t {
         PaneTab::General => ("info", L("General", "Общее")),
         PaneTab::Trackers => ("globe", L("Trackers", "Трекеры")),
@@ -181,6 +182,11 @@ impl ClassicView {
                     .ml(px(6.))
                     .on_click(cx.listener(move |this, _, _, cx| this.dock_pane(dock_to, cx))),
             )
+            .child(crate::views::popout::button(
+                "cl-pane-out",
+                crate::layout::Panel::Details,
+                &p,
+            ))
             .child(
                 small(
                     "cl-fold",

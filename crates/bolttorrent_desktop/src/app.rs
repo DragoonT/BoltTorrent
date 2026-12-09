@@ -359,12 +359,29 @@ impl Render for AppView {
             // Tablo: the tiles over the list, the inspector the full height beside them (on the
             // side the layout says), the status bar under both.
             let main = (!stats_open).then(|| self.tablo_main(window, cx));
+            // Statistics have a button that takes them into a window of their own.
+            let stats = stats_open.then(|| {
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(self.stats.clone())
+                    .child(div().absolute().top(px(10.)).right(px(14.)).child(
+                        crate::views::popout::button(
+                            "tablo-stats-out",
+                            crate::layout::Panel::Stats,
+                            &p,
+                        ),
+                    ))
+            });
             div()
                 .flex_1()
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .when(stats_open, |this| this.child(self.stats.clone()))
+                .children(stats)
                 .children(main)
                 .child(self.status_bar.clone())
         } else {
@@ -602,6 +619,12 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             let show = !o.offscreen && !starts_minimized;
             let open_mini = o.start.open.as_deref() == Some("mini");
             let restore_mini = !o.offscreen && o.prefs.mini.open;
+            // `--open stats-window|details-window`: a panel in its own window, for pictures.
+            let open_pop = match o.start.open.as_deref() {
+                Some("stats-window") => Some(crate::layout::Panel::Stats),
+                Some("details-window") => Some(crate::layout::Panel::Details),
+                _ => None,
+            };
 
             // Size and display are chosen together: with several monitors of different scale
             // GPUI throws a size away that does not belong to the display the window opens on.
@@ -662,6 +685,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             };
 
             mini::init(cx, opened.into(), model.clone(), o.offscreen);
+            crate::views::popout::init(cx, opened.into(), model.clone(), o.offscreen);
             let main_target = opened
                 .update(cx, |_, window, cx| {
                     if !o.offscreen {
@@ -697,6 +721,24 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                 }
             } else {
                 None
+            };
+            // The panels that were in windows of their own open there again.
+            let pop_target = match open_pop {
+                Some(panel) => match crate::views::popout::open(cx, panel) {
+                    Ok(target) => target,
+                    Err(e) => {
+                        eprintln!("Could not open the panel's window: {e:#}");
+                        EXIT_CODE.store(1, Ordering::SeqCst);
+                        cx.quit();
+                        return;
+                    }
+                },
+                None => {
+                    if !o.offscreen {
+                        crate::views::popout::restore(cx);
+                    }
+                    None
+                }
             };
 
             if let Some(live) = o.live {
@@ -754,7 +796,13 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
             }
 
             cx.spawn(async move |cx: &mut AsyncApp| {
-                let target = if open_mini { mini_target } else { main_target };
+                let target = if open_mini {
+                    mini_target
+                } else if open_pop.is_some() {
+                    pop_target
+                } else {
+                    main_target
+                };
                 if o.offscreen {
                     if let Some(target) = target {
                         let size = if open_mini {

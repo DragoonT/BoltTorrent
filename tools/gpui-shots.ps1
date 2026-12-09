@@ -117,6 +117,10 @@ $views = [ordered]@{
     "tablo-tiles"        = "mode=intake&theme=dark&layout=tablo-tiles"
     "settings-layout"    = "open=settings&section=layout&theme=dark"
     "settings-layout-classic" = "look=classic&open=settings&section=layout&theme=light"
+    # Panels in windows of their own; meant for a run with -Width 760 -Height 560.
+    "stats-window"       = "open=stats-window&theme=dark"
+    "details-window"     = "mode=intake&pick=arch&open=details-window&theme=dark"
+    "details-window-classic" = "mode=intake&look=classic&pick=arch&open=details-window&theme=light"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

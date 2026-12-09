@@ -1,0 +1,475 @@
+//! Panels in windows of their own («перемещать окна»): Statistics and the details of the
+//! selected torrent can leave the main window, as the mini window does. Each remembers its
+//! place and size and whether it was open (`layout::Windows`) and opens again at the next
+//! start; its × (or «Вернуть в окно») brings the panel back into the main window.
+//!
+//! Statistics hosts a `StatsView` of its own. The details host a `DetailsView` drawn as
+//! Classic's pane in either look: its tabs are `AppModel::pane_tab`, its torrent the one
+//! selected in the main window. While a panel is out, the main window asks it to come forward
+//! instead of showing the panel itself (`model::RaisePanel`).
+
+use std::collections::HashMap;
+
+use gpui_kit::component::TitleBar;
+use gpui_kit::{
+    AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
+    FontWeight, Global, InteractiveElement as _, IntoElement, ParentElement as _, Point, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TitlebarOptions,
+    Window, WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowOptions, div,
+    prelude::FluentBuilder as _, px, size,
+};
+
+use crate::{
+    i18n::L,
+    layout::Panel,
+    model::{AppModel, PaneTab, RaisePanel},
+    sys,
+    theme::{self, Palette},
+    views::{classic, details::DetailsView, dialogs::tip, stats::StatsView},
+};
+
+struct Popouts {
+    model: Entity<AppModel>,
+    offscreen: bool,
+    open: HashMap<Panel, AnyWindowHandle>,
+    _subs: Vec<Subscription>,
+}
+
+impl Global for Popouts {}
+
+/// The title of a panel's window. Not "BoltTorrent" alone: the tray finds the main window by it.
+fn title(panel: Panel) -> &'static str {
+    match panel {
+        Panel::Stats => L("Statistics · BoltTorrent", "Статистика · BoltTorrent"),
+        Panel::Details => L("Details · BoltTorrent", "Подробности · BoltTorrent"),
+    }
+}
+
+fn default_size(panel: Panel) -> (f32, f32) {
+    match panel {
+        Panel::Stats => (1000., 720.),
+        Panel::Details => (720., 560.),
+    }
+}
+
+fn min_size(panel: Panel) -> (f32, f32) {
+    match panel {
+        Panel::Stats => (720., 520.),
+        Panel::Details => (480., 360.),
+    }
+}
+
+/// Wires the panels' windows to the main one: they come forward when the main window asks,
+/// and close with it (keeping the note that they were open, so the next start opens them).
+pub fn init(cx: &mut App, main: AnyWindowHandle, model: Entity<AppModel>, offscreen: bool) {
+    let raise = cx.subscribe(&model, |_, ev: &RaisePanel, cx| raise(cx, ev.0));
+    let main_id = main.window_id();
+    let closed = cx.on_window_closed(move |cx, id| {
+        if id == main_id {
+            close_all_quietly(cx);
+        }
+    });
+    cx.set_global(Popouts {
+        model,
+        offscreen,
+        open: HashMap::new(),
+        _subs: vec![raise, closed],
+    });
+}
+
+pub fn is_open(cx: &App, panel: Panel) -> bool {
+    cx.try_global::<Popouts>()
+        .is_some_and(|s| s.open.contains_key(&panel))
+}
+
+/// The windows that were open when the app last closed open again.
+pub fn restore(cx: &mut App) {
+    let Some(s) = cx.try_global::<Popouts>() else {
+        return;
+    };
+    let model = s.model.clone();
+    let w = model.read(cx).prefs.layout.windows;
+    for panel in [Panel::Stats, Panel::Details] {
+        if w.get(panel).open
+            && let Err(e) = open(cx, panel)
+        {
+            tracing::warn!("Could not open a panel's window: {e:#}");
+            // Back in the main window, or it would never show.
+            model.update(cx, |m, cx| {
+                m.edit_layout(|l| l.windows.get_mut(panel).open = false, cx)
+            });
+        }
+    }
+}
+
+/// Opens a panel in its own window (or brings the open one forward).
+pub fn open(cx: &mut App, panel: Panel) -> anyhow::Result<Option<sys::WindowTarget>> {
+    let Some(state) = cx.try_global::<Popouts>() else {
+        return Ok(None);
+    };
+    if state.open.contains_key(&panel) {
+        raise(cx, panel);
+        return Ok(None);
+    }
+    let model = state.model.clone();
+    let offscreen = state.offscreen;
+    let saved = model.read(cx).prefs.layout.windows.get(panel).bounds;
+    let display_id = cx.primary_display().map(|d| d.id());
+    let (w, h) = default_size(panel);
+    let bounds = saved
+        .map(|[x, y, w, h]| Bounds::new(Point::new(px(x), px(y)), size(px(w), px(h))))
+        // A place on a screen that is no longer there opens in the middle of the main one.
+        .filter(|b| !offscreen && cx.displays().iter().any(|d| d.bounds().intersects(b)))
+        .unwrap_or_else(|| Bounds::centered(display_id, size(px(w), px(h)), cx));
+    let (min_w, min_h) = min_size(panel);
+    let options = WindowOptions {
+        display_id: if saved.is_some() { None } else { display_id },
+        show: !offscreen,
+        focus: !offscreen,
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_background: WindowBackgroundAppearance::Opaque,
+        titlebar: Some(TitlebarOptions {
+            title: Some(title(panel).into()),
+            ..TitleBar::title_bar_options()
+        }),
+        window_min_size: Some(size(px(min_w), px(min_h))),
+        ..TitleBar::window_options()
+    };
+    let handle = cx.open_window(options, |window, cx| {
+        window.on_window_should_close(cx, move |_, cx| {
+            cx.defer(move |cx| close(cx, panel));
+            false
+        });
+        let view = cx.new(|cx| PopView::new(model.clone(), panel, offscreen, window, cx));
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.new(|cx| gpui_kit::base::Root::new(view, window, cx))
+    })?;
+    let any: AnyWindowHandle = handle.into();
+    let target = any
+        .update(cx, |_, window, _| sys::window_target(window))
+        .ok()
+        .flatten();
+    cx.global_mut::<Popouts>().open.insert(panel, any);
+    // The panel leaves the main window.
+    model.update(cx, |m, cx| {
+        match panel {
+            Panel::Stats => m.close_stats(cx),
+            Panel::Details => {
+                if m.details.is_some() {
+                    m.open_details(None, None, cx);
+                }
+                m.fold_pane(false, cx);
+            }
+        }
+        if !offscreen {
+            m.edit_layout(|l| l.windows.get_mut(panel).open = true, cx);
+        }
+    });
+    if !offscreen && let Some(t) = target {
+        sys::round_window_corners(t);
+    }
+    Ok(target)
+}
+
+/// Closes a panel's window: the panel comes back into the main window.
+pub fn close(cx: &mut App, panel: Panel) {
+    if !cx.has_global::<Popouts>() {
+        return;
+    }
+    let state = cx.global_mut::<Popouts>();
+    let Some(handle) = state.open.remove(&panel) else {
+        return;
+    };
+    let (model, offscreen) = (state.model.clone(), state.offscreen);
+    let _ = handle.update(cx, |_, window, _| window.remove_window());
+    if !offscreen {
+        model.update(cx, |m, cx| {
+            m.edit_layout(|l| l.windows.get_mut(panel).open = false, cx)
+        });
+    }
+}
+
+pub fn toggle(cx: &mut App, panel: Panel) {
+    if is_open(cx, panel) {
+        close(cx, panel);
+    } else if let Err(e) = open(cx, panel) {
+        tracing::warn!("Could not open a panel's window: {e:#}");
+    }
+}
+
+/// The button in a panel's header that takes it out into a window of its own.
+pub fn button(id: &'static str, panel: Panel, p: &Palette) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let hover = p.raise_2;
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .size(px(26.))
+        .rounded(px(6.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(p.text_3)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(|s| s.opacity(0.8))
+        .child(theme::svg_icon_inherit("external-link", 14.))
+        .tooltip(tip(match panel {
+            Panel::Stats => L(
+                "Statistics in a window of their own",
+                "Статистика в отдельном окне",
+            ),
+            Panel::Details => L(
+                "Details in a window of their own",
+                "Подробности в отдельном окне",
+            ),
+        }))
+        .on_click(move |_, _, cx| cx.defer(move |cx| toggle(cx, panel)))
+}
+
+/// The main window went: its panels go with it, still marked open for the next start.
+fn close_all_quietly(cx: &mut App) {
+    if !cx.has_global::<Popouts>() {
+        return;
+    }
+    let state = cx.global_mut::<Popouts>();
+    let open: Vec<AnyWindowHandle> = state.open.drain().map(|(_, h)| h).collect();
+    for h in open {
+        let _ = h.update(cx, |_, window, _| window.remove_window());
+    }
+}
+
+/// Brings a panel's window forward (not in checks off screen: they never take the focus).
+fn raise(cx: &mut App, panel: Panel) {
+    let Some(state) = cx.try_global::<Popouts>() else {
+        return;
+    };
+    if state.offscreen {
+        return;
+    }
+    if let Some(h) = state.open.get(&panel).copied() {
+        let _ = h.update(cx, |_, window, _| window.activate_window());
+    }
+}
+
+/// The root of a panel's window: a title bar to move it by, and the panel.
+struct PopView {
+    model: Entity<AppModel>,
+    panel: Panel,
+    body: AnyView,
+    focus: FocusHandle,
+    _subs: Vec<Subscription>,
+}
+
+impl PopView {
+    fn new(
+        model: Entity<AppModel>,
+        panel: Panel,
+        offscreen: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut subs = vec![cx.observe(&model, |_, _, cx| cx.notify())];
+        if !offscreen {
+            subs.push(cx.observe_window_bounds(window, |this, window, cx| {
+                let b = window.window_bounds().get_bounds();
+                let saved = [
+                    b.origin.x.as_f32(),
+                    b.origin.y.as_f32(),
+                    b.size.width.as_f32(),
+                    b.size.height.as_f32(),
+                ];
+                let panel = this.panel;
+                this.model.update(cx, |m, cx| {
+                    if m.prefs.layout.windows.get(panel).bounds != Some(saved) {
+                        m.edit_layout(|l| l.windows.get_mut(panel).bounds = Some(saved), cx);
+                    }
+                });
+            }));
+        }
+        let body: AnyView = match panel {
+            Panel::Stats => cx.new(|cx| StatsView::new(model.clone(), cx)).into(),
+            Panel::Details => cx
+                .new(|cx| {
+                    let mut d = DetailsView::new(model.clone(), cx);
+                    d.always_docked = true;
+                    d
+                })
+                .into(),
+        };
+        Self {
+            model,
+            panel,
+            body,
+            focus: cx.focus_handle(),
+            _subs: subs,
+        }
+    }
+
+    /// Classic's pane tabs, for the details' window.
+    fn tabs(&self, p: &Palette, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let open = self.model.read(cx).pane_tab;
+        let mut strip = div()
+            .flex_shrink_0()
+            .h(px(classic::STRIP_H))
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .px(px(10.))
+            .border_b_1()
+            .border_color(p.line);
+        for tab in PaneTab::ALL {
+            let on = tab == open;
+            let (icon, name) = classic::tab_look(tab);
+            let (hover_bg, hover_fg) = (p.raise_2, p.text);
+            strip = strip.child(
+                div()
+                    .id(SharedString::from(format!("pop-tab-{tab:?}")))
+                    .flex_shrink_0()
+                    .h(px(28.))
+                    .px(px(11.))
+                    .rounded(px(7.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .whitespace_nowrap()
+                    .cursor_pointer()
+                    .border_1()
+                    .text_color(if on { p.text } else { p.text_2 })
+                    .when(on, |d| {
+                        d.bg(p.raise_2)
+                            .border_color(p.line_2)
+                            .font_weight(FontWeight::MEDIUM)
+                    })
+                    .when(!on, |d| {
+                        d.border_color(gpui_kit::transparent_black())
+                            .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                    })
+                    .child(theme::svg_icon_inherit(icon, 14.))
+                    .child(name)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.set_pane_tab(tab, cx));
+                    })),
+            );
+        }
+        strip.into_any_element()
+    }
+}
+
+impl Render for PopView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::colors(cx);
+        let panel = self.panel;
+        let m = self.model.read(cx);
+        let sub: Option<String> = match panel {
+            Panel::Stats => None,
+            Panel::Details => m
+                .selected
+                .get(m.mode)
+                .as_deref()
+                .and_then(|h| m.torrent(h))
+                .map(|t| t.name.clone()),
+        };
+        let back_hover = p.raise_2;
+        let back = div()
+            .id("pop-back")
+            .occlude()
+            .flex_shrink_0()
+            .h(px(28.))
+            .px(px(10.))
+            .mr(px(6.))
+            .rounded(px(7.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(12.))
+            .text_color(p.text_2)
+            .cursor_pointer()
+            .hover(move |s| s.bg(back_hover))
+            .active(|s| s.opacity(0.85))
+            .child(theme::svg_icon_inherit("app-window", 14.))
+            .child(L("Back into the window", "Вернуть в окно"))
+            .tooltip(tip(L(
+                "Close this window and show the panel in the main one",
+                "Закрыть это окно и показать панель в главном",
+            )))
+            .on_click(move |_, _, cx| cx.defer(move |cx| close(cx, panel)));
+        let bar = div()
+            .id("pop-title")
+            .h(px(classic::TITLE_H))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .bg(p.bg_2)
+            .border_b_1()
+            .border_color(p.line)
+            .child(
+                div()
+                    .id("pop-drag")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .pl(px(14.))
+                    .window_control_area(WindowControlArea::Drag)
+                    .child(classic::mark(&p, 20.))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(match panel {
+                                Panel::Stats => L("Statistics", "Статистика"),
+                                Panel::Details => L("Details", "Подробности"),
+                            }),
+                    )
+                    .children(sub.map(|s| {
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(p.text_3)
+                            .child(s)
+                    })),
+            )
+            .child(back)
+            .child(classic::caption_buttons(&p, window.is_maximized()));
+        let body = match panel {
+            Panel::Stats => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(self.body.clone()),
+            Panel::Details => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .text_size(px(12.5))
+                .child(self.tabs(&p, cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .child(self.body.clone()),
+                ),
+        };
+        div()
+            .id("popout")
+            .track_focus(&self.focus)
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(p.window_bg())
+            .text_color(p.text)
+            .font_family(theme::font_text())
+            .font_features(theme::tnum())
+            .text_size(px(14.))
+            .child(bar)
+            .child(body)
+    }
+}

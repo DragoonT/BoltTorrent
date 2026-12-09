@@ -26,7 +26,7 @@ use crate::{
     api::{ContentHint, Kind, StateName, Torrent},
     format::{bytes, speed},
     i18n::{L, Lang, lang},
-    layout::{self, COL_GAP as GAP, COL_PAD as PAD, ClassicLayout, NAME_MIN},
+    layout::{self, COL_GAP as GAP, COL_PAD as PAD, ClassicLayout, NAME_MIN, Panel},
     model::{Gate, SettingsSection, SortKey},
     motion,
     theme::{self, Palette},
@@ -474,6 +474,7 @@ impl ClassicView {
             return;
         };
         let entries = row_menu(&t, m.mode);
+        let detached = crate::views::popout::is_open(cx, Panel::Details);
         let view = cx.weak_entity();
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
             for e in entries {
@@ -496,6 +497,23 @@ impl ClassicView {
                         menu = menu.item(item);
                     }
                 }
+            }
+            // The details of this torrent in a window of their own.
+            if !detached {
+                menu = menu.separator().item(
+                    PopupMenuItem::new(L(
+                        "Details in a separate window",
+                        "Подробности в отдельном окне",
+                    ))
+                    .icon(Icon::empty().path("icons/external-link.svg"))
+                    .on_click(|_, _, cx| {
+                        cx.defer(|cx| {
+                            if let Err(e) = crate::views::popout::open(cx, Panel::Details) {
+                                tracing::warn!("Could not open the details' window: {e:#}");
+                            }
+                        })
+                    }),
+                );
             }
             menu.min_w(px(232.))
         });

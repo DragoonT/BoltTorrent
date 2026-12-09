@@ -16,7 +16,7 @@ use crate::{
     appearance::Appearance,
     format::{duration, speed},
     i18n::{L, Lang, lang},
-    layout::Layout,
+    layout::{Layout, Panel},
     prefs::{Look, Prefs},
 };
 
@@ -298,6 +298,11 @@ pub enum UiEvent {
     FocusSearch,
 }
 
+/// A panel that lives in a window of its own was asked for: its window comes forward
+/// (`views::popout`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RaisePanel(pub Panel);
+
 pub struct AppModel {
     backend: Arc<dyn Backend>,
     pub snap: Option<Arc<Snapshot>>,
@@ -376,6 +381,7 @@ pub struct AppModel {
 }
 
 impl EventEmitter<UiEvent> for AppModel {}
+impl EventEmitter<RaisePanel> for AppModel {}
 
 impl AppModel {
     pub fn new_with_prefs(
@@ -800,6 +806,11 @@ impl AppModel {
     }
 
     pub fn open_stats(&mut self, cx: &mut Context<Self>) {
+        // Statistics in a window of their own come forward instead.
+        if self.prefs.layout.windows.stats.open {
+            cx.emit(RaisePanel(Panel::Stats));
+            return;
+        }
         self.stats_open = true;
         self.details = None;
         cx.notify();
@@ -840,15 +851,20 @@ impl AppModel {
         if let Some(h) = &hash {
             *self.selected.get_mut(self.mode) = Some(h.clone());
         }
-        if self.look() == Look::Classic {
+        let detached = self.prefs.layout.windows.details.open;
+        if self.look() == Look::Classic || detached {
             // Classic has no drawer: its bottom pane always shows the selected torrent, so
-            // "open the details" picks the row, unfolds the pane and turns to the tab.
+            // "open the details" picks the row, unfolds the pane and turns to the tab. The
+            // details in a window of their own do the same, in either look.
             if hash.is_some() {
                 if let Some(t) = tab {
                     self.pane_tab = PaneTab::of(t);
                     self.edit_layout(|l| l.classic.pane_tab = PaneTab::of(t), cx);
                 }
                 self.pane_folded = false;
+                if detached {
+                    cx.emit(RaisePanel(Panel::Details));
+                }
             }
             self.details = None;
             self.details_tab = None;

@@ -36,6 +36,7 @@ pub mod hero;
 pub mod list;
 pub mod mini;
 pub mod palette;
+pub mod popout;
 pub mod rss;
 pub mod search;
 pub mod settings;

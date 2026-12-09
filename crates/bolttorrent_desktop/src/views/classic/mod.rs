@@ -38,7 +38,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, SessionStats, Source, StateName, Torrent},
     i18n::{L, Lang},
-    layout::{self, ClassicLayout, Column, PaneDock, Section},
+    layout::{self, ClassicLayout, Column, PaneDock, Panel, Section},
     model::{AppModel, Gate, ToastTone},
     prefs::Look,
     theme,
@@ -46,11 +46,14 @@ use crate::{
         details::DetailsView,
         drag,
         list::{actions as row_actions, sort::paused_now},
+        popout,
         stats::StatsView,
     },
 };
 
+pub use strip::tab_look;
 pub use table::{Sort, leeches, seeds};
+pub use title::{caption_buttons, mark};
 pub use ui::grouped;
 
 actions!(
@@ -787,7 +790,10 @@ impl Render for ClassicView {
         let main_h = vp.height.as_f32() - TITLE_H - TOOL_H - STATUS_H;
         let main_w = vp.width.as_f32() - Self::side_room(&l);
         let folded = self.model.read(cx).pane_folded;
-        self.table_w = match l.pane {
+        // The details in a window of their own leave the table the whole main area.
+        let detached = popout::is_open(cx, Panel::Details);
+        let pane_dock = if detached { PaneDock::Hidden } else { l.pane };
+        self.table_w = match pane_dock {
             PaneDock::Right if !folded => {
                 main_w - 1. - l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN))
             }
@@ -796,16 +802,24 @@ impl Render for ClassicView {
 
         let main = if f.stats_open {
             div()
+                .relative()
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
                 .flex()
                 .flex_col()
                 .child(self.stats.clone())
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(10.))
+                        .right(px(12.))
+                        .child(popout::button("cl-stats-out", Panel::Stats, &p)),
+                )
                 .into_any_element()
         } else {
             let table = self.render_table(&f, window, cx);
-            let pane = (l.pane != PaneDock::Hidden)
+            let pane = (pane_dock != PaneDock::Hidden)
                 .then(|| self.render_pane(&f, &l, main_h, main_w, dragging, window, cx));
             div()
                 .id("cl-main")
@@ -813,7 +827,7 @@ impl Render for ClassicView {
                 .min_w_0()
                 .min_h_0()
                 .flex()
-                .when(l.pane != PaneDock::Right, |d| d.flex_col())
+                .when(pane_dock != PaneDock::Right, |d| d.flex_col())
                 .on_drag_move(cx.listener(
                     |this, ev: &DragMoveEvent<PaneDrag>, _, cx| this.drag_pane(ev, cx),
                 ))
