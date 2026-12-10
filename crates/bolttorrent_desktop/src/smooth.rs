@@ -185,7 +185,8 @@ mod tests {
             // The run stops at exactly nothing left; the sum of its steps is d up to rounding.
             let (frames, went) = play(d);
             assert!((went - d).abs() < 1e-3, "{d}: went {went}");
-            assert!(frames <= 16, "{d}: {frames} frames");
+            // Three notches at once go further and take a little longer: a third of a second.
+            assert!(frames <= 20, "{d}: {frames} frames");
         }
         let (frames, _) = play(68.);
         assert!((9..=16).contains(&frames), "{frames}");
