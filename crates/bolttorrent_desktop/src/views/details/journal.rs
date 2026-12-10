@@ -65,7 +65,9 @@ pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
     });
     let mut done_seen = false;
     for e in events {
-        let ours = e.info_hash.as_deref() == Some(t.info_hash.as_str());
+        // Only this life of the torrent: one removed and added again starts a new journal.
+        let ours =
+            e.info_hash.as_deref() == Some(t.info_hash.as_str()) && e.at_unix >= t.added_unix;
         let adapter = e.info_hash.is_none()
             && e.kind.is_adapter()
             && t.kind == Kind::Air
@@ -284,6 +286,12 @@ mod tests {
             ev(5_000, EventKind::Copies, Some("aa"), "5"),
             ev(4_000, EventKind::AdapterLost, None, "gone"),
             ev(3_000, EventKind::TrackerError, Some("bb"), "other torrent"),
+            ev(
+                900,
+                EventKind::Upload,
+                Some("aa"),
+                "bytes=1048576;secs=60;peers=1",
+            ),
             ev(500, EventKind::AdapterBack, None, "before it was added"),
         ];
         let got: Vec<(u64, &str)> = entries(&t, &events)

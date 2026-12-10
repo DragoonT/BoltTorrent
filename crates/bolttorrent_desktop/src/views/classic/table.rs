@@ -484,7 +484,8 @@ impl ClassicView {
         let Some(t) = m.torrent(&hash).cloned() else {
             return;
         };
-        let entries = row_menu(&t, m.mode);
+        // The row's own network: in the merged list it may not be the open one.
+        let entries = row_menu(&t, t.kind);
         let detached = crate::views::popout::is_open(cx, Panel::Details);
         let seps = entries.iter().filter(|e| matches!(e, Entry::Sep)).count() + 1;
         let lines = (entries.len() + 1 - seps, seps);

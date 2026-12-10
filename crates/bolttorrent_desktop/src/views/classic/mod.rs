@@ -515,30 +515,32 @@ impl ClassicView {
     }
 
     /// The torrents an action of the toolbar or the menus works on: the picked rows, else the
-    /// selected one.
+    /// selected one; only rows the table shows (a filter of the sidebar, the network of the
+    /// merged list or the search may hide a picked or selected one).
     fn targets(&self, cx: &App) -> Vec<Torrent> {
         let m = self.model.read(cx);
-        let list = m.list_torrents();
+        let list = m
+            .list_torrents()
+            .into_iter()
+            .filter(|t| self.rows.contains(&t.info_hash));
         if !m.picked.is_empty() {
             return list
-                .into_iter()
                 .filter(|t| m.picked.contains(&t.info_hash))
                 .cloned()
                 .collect();
         }
         let sel = m.selected.get(m.mode).clone();
-        list.into_iter()
-            .filter(|t| Some(&t.info_hash) == sel.as_ref())
+        list.filter(|t| Some(&t.info_hash) == sel.as_ref())
             .cloned()
             .collect()
     }
 
-    /// The selected torrent, for the queue buttons.
+    /// The selected torrent, for the queue buttons (when the table shows it).
     fn cursor(&self, cx: &App) -> Option<Torrent> {
         let m = self.model.read(cx);
         let sel = m.selected.get(m.mode).clone()?;
         m.torrent(&sel)
-            .filter(|t| m.merged() || t.kind == m.mode)
+            .filter(|t| (m.merged() || t.kind == m.mode) && self.rows.contains(&t.info_hash))
             .cloned()
     }
 

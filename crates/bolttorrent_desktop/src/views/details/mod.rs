@@ -190,10 +190,13 @@ fn l2(en: String, ru: String) -> String {
 }
 
 /// Waits while the main window is off screen (in the tray, minimized, covered): the loads of
-/// the open tab do not run for nobody. False once the view is gone.
+/// the open tab do not run for nobody. The details in a window of their own go on whatever the
+/// main window does. False once the view is gone.
 async fn wait_shown(this: &WeakEntity<DetailsView>, cx: &mut AsyncApp) -> bool {
     loop {
-        match this.read_with(cx, |this, cx| this.model.read(cx).shown) {
+        match this.read_with(cx, |this, cx| {
+            this.always_docked || this.model.read(cx).shown
+        }) {
             Ok(true) => return true,
             Ok(false) => {
                 cx.background_executor()
@@ -207,7 +210,22 @@ async fn wait_shown(this: &WeakEntity<DetailsView>, cx: &mut AsyncApp) -> bool {
 
 impl DetailsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        cx.observe(&model, |this, model, cx| {
+            // Tablo's panel left the screen (the selection went, Statistics opened, the column
+            // closed): its loads stop now, not at its next draw, which may never come. It
+            // loads afresh when it shows again.
+            if this.panel && !this.always_docked && this.hash.is_some() {
+                let m = model.read(cx);
+                let shown = m.tablo_panel() && !m.stats_open && m.selected_torrent().is_some();
+                if !shown {
+                    this.poll = None;
+                    this.info_task = None;
+                    this.hash = None;
+                }
+            }
+            cx.notify();
+        })
+        .detach();
         Self {
             model,
             focus: cx.focus_handle(),
@@ -357,6 +375,9 @@ impl DetailsView {
                 async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                     let mut n: u32 = 0;
                     loop {
+                        if !wait_shown(&this, cx).await {
+                            break;
+                        }
                         let want_pieces = this
                             .update(cx, |this, cx| {
                                 this.hash

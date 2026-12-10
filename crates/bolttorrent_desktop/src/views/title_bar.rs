@@ -683,6 +683,11 @@ impl Render for TitleBarView {
                             this.start_rename(t, window, cx);
                             return;
                         }
+                        // The open tab stays as it is: opening it again would empty its search
+                        // and picks, and the first click of a double click (renaming) lands here.
+                        if on {
+                            return;
+                        }
                         this.model.update(cx, |m, cx| m.open_tab(t, cx));
                     }))
                     .into_any_element(),

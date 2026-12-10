@@ -187,6 +187,9 @@ pub struct ListView {
     /// The language of the search box's placeholder.
     search_lang: Option<Lang>,
     subs: Vec<Subscription>,
+    /// The model's requests (Ctrl+F, a row menu from the details panel), done on the next draw,
+    /// which has the window they need.
+    asked: Vec<UiEvent>,
     scroll: ScrollHandle,
     /// The steady order (hashes) and what it was worked out for.
     order: Vec<String>,
@@ -225,6 +228,12 @@ fn unix_now() -> u64 {
 impl ListView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        // Whatever the list shows (a search box or not): the requests wait for the next draw.
+        cx.subscribe(&model, |this: &mut Self, _, ev: &UiEvent, cx| {
+            this.asked.push(ev.clone());
+            cx.notify();
+        })
+        .detach();
         let poll = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             loop {
                 let Ok((backend, hashes)) = this.update(cx, |this, cx| this.haves_wanted(cx))
@@ -255,6 +264,7 @@ impl ListView {
             search: None,
             search_lang: None,
             subs: Vec::new(),
+            asked: Vec::new(),
             scroll: ScrollHandle::new(),
             order: Vec::new(),
             order_for: None,
@@ -342,36 +352,32 @@ impl ListView {
                 });
             }),
         );
-        // Ctrl+F.
-        self.subs.push(cx.subscribe_in(
-            &self.model,
-            window,
-            |this, _, ev: &UiEvent, window, cx| match ev {
-                // Classic has its own filter box; this list is not on screen then.
-                UiEvent::FocusSearch if this.model.read(cx).look() == Look::Classic => {}
-                UiEvent::FocusSearch => {
-                    let shown = this
-                        .model
-                        .read(cx)
-                        .torrents_of(this.model.read(cx).mode)
-                        .len()
-                        > 4;
-                    if shown && let Some(s) = this.search.clone() {
-                        s.update(cx, |s, cx| s.focus(window, cx));
-                    } else {
-                        window.focus(&this.focus, cx);
-                    }
-                }
-                // The details panel's "More" button: the row's own menu, at the button.
-                UiEvent::RowMenu(hash, at) if this.model.read(cx).look() == Look::Tablo => {
-                    this.open_row_menu(hash.clone(), *at, window, cx);
-                }
-                UiEvent::RowMenu(..) => {}
-            },
-        ));
         self.search = Some(state.clone());
         self.search_lang = Some(lang());
         state
+    }
+
+    /// Does what the model asked for since the last draw.
+    fn answer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for ev in std::mem::take(&mut self.asked) {
+            // Classic has its own filter box and menus; this list is not on screen then.
+            if self.model.read(cx).look() == Look::Classic {
+                continue;
+            }
+            match ev {
+                // Ctrl+F: the search box when the list shows one, else the list itself.
+                UiEvent::FocusSearch => {
+                    let shown = self.model.read(cx).list_torrents().len() > 4;
+                    if shown && let Some(s) = self.search.clone() {
+                        s.update(cx, |s, cx| s.focus(window, cx));
+                    } else {
+                        window.focus(&self.focus, cx);
+                    }
+                }
+                // The details panel's "More" button: the row's own menu, at the button.
+                UiEvent::RowMenu(hash, at) => self.open_row_menu(hash, at, window, cx),
+            }
+        }
     }
 
     // ---- reading -------------------------------------------------------------------------
@@ -1727,6 +1733,7 @@ fn fit_width(window: &mut Window, labels: &[&str]) -> f32 {
 impl Render for ListView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _prof = crate::prof::probe("list");
+        self.answer(window, cx);
         let p = theme::colors(cx);
         let f = self.frame(cx);
 

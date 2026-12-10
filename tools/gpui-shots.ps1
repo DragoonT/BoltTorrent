@@ -84,7 +84,9 @@ $views = [ordered]@{
     "intake-journal"      = "mode=intake&open=details&pick=arch&tab=6&theme=dark"
     "classic-journal"     = "mode=air&look=classic&theme=light&open=details&pick=blender&tab=6"
     "air-table-panel"     = "mode=air&view=table&open=details&pick=blender&tab=3"
-    # Tablo's inspector: a row selected, no drawer.
+    # Both networks in one tab, light, a seed picked (tabs-merged below has a download).
+    "tabs-merged-light"   = "pick=blender&layout=tabs-merged&theme=light"
+    # The right column with a torrent selected (since round 8: its details panel).
     "intake-inspect" = "mode=intake&pick=arch"
     "air-inspect"    = "pick=blender"
     "intake-inspect-light" = "mode=intake&pick=arch&theme=light"

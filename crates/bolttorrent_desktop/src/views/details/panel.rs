@@ -1247,11 +1247,22 @@ impl DetailsView {
     ) -> AnyElement {
         let day = self.chart_day;
         let now = unix_now();
-        let vals: Vec<u64> = if day {
+        let mut vals: Vec<u64> = if day {
             t.up_hours.clone()
         } else {
             self.minutes.clone().unwrap_or_default()
         };
+        if !day {
+            // A torrent added within the half hour: the minutes before it belong to an earlier
+            // life of the same torrent (removed and added again), not to this one.
+            let n = vals.len();
+            for (i, v) in vals.iter_mut().enumerate() {
+                let ends = now.saturating_sub(((n - 1 - i) * 60) as u64);
+                if ends < t.added_unix {
+                    *v = 0;
+                }
+            }
+        }
         let seg =
             |id: &'static str, label: &str, on: bool, to_day: bool, cx: &mut Context<Self>| {
                 let (hover, raise) = (p.text, p.raise);
@@ -1310,23 +1321,28 @@ impl DetailsView {
             .max_by_key(|(_, v)| **v)
             .map(|(i, _)| i)
             .filter(|&i| vals[i] > 0);
-        let hour0 = local(now).with_minute(0).and_then(|d| d.with_second(0));
+        // The engine counts whole hours of the clock (unix time) and minutes back from the last
+        // second it saw: the labels say exactly those spans, in local time.
         let label_of = |i: usize| -> String {
             if day {
-                let back = (n - 1 - i) as i64;
-                let start = hour0.map(|h| h - chrono::Duration::hours(back));
-                match start {
-                    Some(s) => {
-                        let e = s + chrono::Duration::hours(1);
-                        format!("{:02}:00–{:02}:00", s.hour(), e.hour())
-                    }
-                    None => String::new(),
-                }
+                let back = (n - 1 - i) as u64;
+                let start = (now / 3600).saturating_sub(back) * 3600;
+                let (s, e) = (local(start), local(start + 3600));
+                format!(
+                    "{:02}:{:02}–{:02}:{:02}",
+                    s.hour(),
+                    s.minute(),
+                    e.hour(),
+                    e.minute()
+                )
             } else if i + 1 == n {
-                L("this minute", "эта минута").to_owned()
+                L("the last minute", "последняя минута").to_owned()
             } else {
                 let m = n - 1 - i;
-                l2(format!("{m} min ago"), format!("{m} мин назад"))
+                l2(
+                    format!("{m}–{} min ago", m + 1),
+                    format!("{m}–{} мин назад", m + 1),
+                )
             }
         };
         let mut bars = div()
