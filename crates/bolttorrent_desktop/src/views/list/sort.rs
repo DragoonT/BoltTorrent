@@ -306,6 +306,8 @@ pub(crate) mod tests {
             original_name: name.to_owned(),
             super_seeding: false,
             web_seeds: 0,
+            copy_marks: Vec::new(),
+            up_hours: Vec::new(),
         }
     }
 

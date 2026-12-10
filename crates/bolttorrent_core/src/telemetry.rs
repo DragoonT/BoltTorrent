@@ -5,11 +5,18 @@ use std::{
 };
 
 use anyhow::Context;
+use chrono::{DateTime, Local, NaiveDate};
 
 use crate::{
     status::{Event, EventKind, History, Sample, WindowShare, sanitize},
-    store::{Kind, Seed, UpDown, save_json},
+    store::{CopyMark, Kind, Seed, UpDown, save_json},
 };
+
+const COPY_MILESTONES: [u32; 10] = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+const EVENT_CAP: usize = 1000;
+const HISTORY_MINUTES: usize = 30;
+const SECONDS_PER_MINUTE: usize = 60;
+const HISTORY_SECONDS: usize = HISTORY_MINUTES * SECONDS_PER_MINUTE;
 
 #[derive(Default)]
 pub(crate) struct Observation {
@@ -64,6 +71,22 @@ struct Frame {
     shares: HashMap<String, PendingTraffic>,
 }
 
+struct UploadSpell {
+    name: String,
+    kind: Kind,
+    start: u64,
+    date: Option<NaiveDate>,
+    last: u64,
+    bytes: u64,
+    peers: u32,
+}
+
+impl UploadSpell {
+    fn ended(&self, at_unix: u64, date: Option<NaiveDate>) -> bool {
+        at_unix.saturating_sub(self.last) >= 600 || date != self.date
+    }
+}
+
 pub(crate) struct Telemetry {
     path: PathBuf,
     events: VecDeque<Event>,
@@ -72,6 +95,7 @@ pub(crate) struct Telemetry {
     history: VecDeque<Frame>,
     pub observed: HashMap<String, Observation>,
     pending: HashMap<String, PendingTraffic>,
+    spells: HashMap<String, UploadSpell>,
 }
 
 impl Telemetry {
@@ -92,7 +116,7 @@ impl Telemetry {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => VecDeque::new(),
             Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
         };
-        events.truncate(300);
+        events.truncate(EVENT_CAP);
         Ok(Self {
             path,
             events_rev: events.len() as u64,
@@ -101,33 +125,45 @@ impl Telemetry {
             history: VecDeque::new(),
             observed: HashMap::new(),
             pending: HashMap::new(),
+            spells: HashMap::new(),
         })
     }
 
     pub fn record_event(&mut self, kind: EventKind, seed: Option<&Seed>, text: &str) {
-        self.push_event(kind, seed.map(|s| s.kind), seed, text);
+        self.record_event_at(kind, seed, text, unix_now());
+    }
+
+    fn record_event_at(&mut self, kind: EventKind, seed: Option<&Seed>, text: &str, at_unix: u64) {
+        self.push_event(
+            kind,
+            seed.map(|s| s.kind),
+            seed.map(|s| (s.info_hash.as_str(), s.shown_name())),
+            text,
+            at_unix,
+        );
     }
 
     pub fn record_link_event(&mut self, kind: EventKind, scope: Kind, text: &str) {
-        self.push_event(kind, Some(scope), None, text);
+        self.push_event(kind, Some(scope), None, text, unix_now());
     }
 
     fn push_event(
         &mut self,
         kind: EventKind,
         scope: Option<Kind>,
-        seed: Option<&Seed>,
+        torrent: Option<(&str, &str)>,
         text: &str,
+        at_unix: u64,
     ) {
         self.events.push_front(Event {
-            at_unix: unix_now(),
+            at_unix,
             kind,
             scope,
-            info_hash: seed.map(|s| s.info_hash.clone()),
-            name: seed.map(|s| s.shown_name().to_owned()),
+            info_hash: torrent.map(|(hash, _)| hash.to_owned()),
+            name: torrent.map(|(_, name)| name.to_owned()),
             text: sanitize(text),
         });
-        self.events.truncate(300);
+        self.events.truncate(EVENT_CAP);
         self.events_rev += 1;
         self.dirty = true;
     }
@@ -159,7 +195,56 @@ impl Telemetry {
         )
     }
 
-    pub fn add_traffic(&mut self, seed: &mut Seed, now: (u64, u64, u64), peers: u32) {
+    pub fn update_copy_marks(
+        &mut self,
+        seed: &mut Seed,
+        selected_bytes: u64,
+        at_unix: u64,
+    ) -> bool {
+        let total = seed.uploaded_total.checked_div(selected_bytes).unwrap_or(0);
+        let first_copy_unix = seed.first_copy_unix;
+        let reached = COPY_MILESTONES.into_iter().take_while(|&copies| {
+            u64::from(copies) <= total || (copies == 1 && first_copy_unix.is_some())
+        });
+        if seed.copy_marks_since.is_none() {
+            seed.copy_marks.extend(reached.map(|copies| CopyMark {
+                copies,
+                at_unix: if copies == 1 { first_copy_unix } else { None },
+            }));
+            seed.copy_marks_since = Some(at_unix);
+            return true;
+        }
+        let mut highest = None;
+        for copies in reached {
+            if seed.copy_marks.iter().any(|mark| mark.copies == copies) {
+                continue;
+            }
+            seed.copy_marks.push(CopyMark {
+                copies,
+                at_unix: Some(if copies == 1 {
+                    first_copy_unix.unwrap_or(at_unix)
+                } else {
+                    at_unix
+                }),
+            });
+            if copies == 1 && first_copy_unix.is_none() {
+                seed.first_copy_unix = Some(at_unix);
+                self.record_event_at(
+                    EventKind::FirstCopy,
+                    Some(seed),
+                    "Uploaded one full copy",
+                    at_unix,
+                );
+            }
+            highest = Some(copies);
+        }
+        if let Some(copies) = highest.filter(|&copies| copies > 1) {
+            self.record_event_at(EventKind::Copies, Some(seed), &copies.to_string(), at_unix);
+        }
+        highest.is_some()
+    }
+
+    pub fn add_traffic(&mut self, seed: &mut Seed, now: (u64, u64, u64), peers: u32, at_unix: u64) {
         let last = &mut self
             .observed
             .entry(seed.info_hash.clone())
@@ -171,6 +256,10 @@ impl Telemetry {
         *last = now;
         seed.uploaded_total = seed.uploaded_total.saturating_add(up);
         seed.downloaded_total = seed.downloaded_total.saturating_add(down);
+        if up > 0 {
+            seed.up_hours.add(at_unix, up);
+            self.add_spell_upload(seed, up, peers, at_unix);
+        }
         if up != 0 || down != 0 || disk != 0 {
             let pending = self
                 .pending
@@ -187,7 +276,64 @@ impl Telemetry {
         }
     }
 
+    fn add_spell_upload(&mut self, seed: &Seed, up: u64, peers: u32, at_unix: u64) {
+        let date = local_date(at_unix);
+        // A refresh can see fresh traffic before the next tick closes the previous spell.
+        if self
+            .spells
+            .get(&seed.info_hash)
+            .is_some_and(|s| s.ended(at_unix, date))
+            && let Some(spell) = self.spells.remove(&seed.info_hash)
+        {
+            self.record_upload_spell(&seed.info_hash, spell, at_unix);
+        }
+        let spell = self
+            .spells
+            .entry(seed.info_hash.clone())
+            .or_insert_with(|| UploadSpell {
+                name: seed.shown_name().to_owned(),
+                kind: seed.kind,
+                start: at_unix,
+                date,
+                last: at_unix,
+                bytes: 0,
+                peers: 0,
+            });
+        spell.last = spell.last.max(at_unix);
+        spell.bytes = spell.bytes.saturating_add(up);
+        spell.peers = spell.peers.max(peers);
+    }
+
+    fn record_upload_spell(&mut self, hash: &str, spell: UploadSpell, at_unix: u64) {
+        if spell.bytes >= 64 * 1024 {
+            let secs = spell.last.saturating_sub(spell.start).saturating_add(1);
+            let text = format!("bytes={};secs={secs};peers={}", spell.bytes, spell.peers);
+            self.push_event(
+                EventKind::Upload,
+                Some(spell.kind),
+                Some((hash, &spell.name)),
+                &text,
+                at_unix,
+            );
+        }
+    }
+
+    pub fn remove_seed(&mut self, hash: &str) {
+        self.observed.remove(hash);
+        self.spells.remove(hash);
+    }
+
     pub fn tick(&mut self, at_unix: u64) -> (Sample, TickDetail) {
+        if !self.spells.is_empty() {
+            let date = local_date(at_unix);
+            let ended: Vec<_> = self
+                .spells
+                .extract_if(|_, spell| spell.ended(at_unix, date))
+                .collect();
+            for (hash, spell) in ended {
+                self.record_upload_spell(&hash, spell, at_unix);
+            }
+        }
         let mut sample = Sample {
             at_unix,
             up: 0,
@@ -225,7 +371,8 @@ impl Telemetry {
             }
         } else {
             if let Some(last) = self.sample() {
-                let start = (last.at_unix + 1).max(at_unix.saturating_sub(1799));
+                let start =
+                    (last.at_unix + 1).max(at_unix.saturating_sub(HISTORY_SECONDS as u64 - 1));
                 for at_unix in start..at_unix {
                     self.push_frame(Frame {
                         sample: Sample {
@@ -244,7 +391,7 @@ impl Telemetry {
     }
 
     fn push_frame(&mut self, frame: Frame) {
-        if self.history.len() == 1800 {
+        if self.history.len() == HISTORY_SECONDS {
             self.history.pop_front();
         }
         self.history.push_back(frame);
@@ -261,6 +408,17 @@ impl Telemetry {
             down: self.history.iter().map(|f| f.sample.down).collect(),
             disk: self.history.iter().map(|f| f.sample.disk).collect(),
         }
+    }
+
+    pub fn minutes(&self, hash: &str) -> Vec<u64> {
+        let mut buckets = vec![0u64; HISTORY_MINUTES];
+        for (age, frame) in self.history.iter().rev().enumerate() {
+            if let Some(share) = frame.shares.get(hash) {
+                let bucket = &mut buckets[HISTORY_MINUTES - 1 - age / SECONDS_PER_MINUTE];
+                *bucket = bucket.saturating_add(share.up);
+            }
+        }
+        buckets
     }
 
     pub fn window(&self, from_unix: u64, to_unix: u64) -> Vec<WindowShare> {
@@ -299,6 +457,11 @@ fn counter_delta(last: u64, now: u64) -> u64 {
     now.checked_sub(last).unwrap_or(now)
 }
 
+fn local_date(at_unix: u64) -> Option<NaiveDate> {
+    DateTime::from_timestamp(i64::try_from(at_unix).ok()?, 0)
+        .map(|time| time.with_timezone(&Local).date_naive())
+}
+
 pub(crate) fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -309,6 +472,7 @@ pub(crate) fn unix_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     #[test]
     fn a_tick_tells_airs_part_and_the_peers_that_exchanged_data() {
@@ -324,9 +488,9 @@ mod tests {
             seed("b", Kind::Intake),
             seed("c", Kind::Intake),
         );
-        telemetry.add_traffic(&mut air, (100, 0, 0), 7);
-        telemetry.add_traffic(&mut intake, (30, 500, 500), 20);
-        telemetry.add_traffic(&mut idle, (0, 0, 0), 50);
+        telemetry.add_traffic(&mut air, (100, 0, 0), 7, 1000);
+        telemetry.add_traffic(&mut intake, (30, 500, 500), 20, 1000);
+        telemetry.add_traffic(&mut idle, (0, 0, 0), 50, 1000);
         let (sample, detail) = telemetry.tick(1000);
         assert_eq!((sample.up, sample.down), (130, 500));
         assert_eq!(detail.air, UpDown { up: 100, down: 0 });
@@ -334,5 +498,175 @@ mod tests {
         assert_eq!(detail.peers, 27);
         let (sample, detail) = telemetry.tick(1001);
         assert_eq!((sample.up, detail), (0, TickDetail::default()));
+    }
+
+    #[test]
+    fn live_copy_marks_keep_all_crossings_and_log_the_highest() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut telemetry = Telemetry::load(dir.path()).unwrap();
+        let mut seed = Seed {
+            info_hash: "copies".into(),
+            copy_marks_since: Some(98),
+            ..Seed::default()
+        };
+        for (uploaded, at_unix, new_marks, event, text) in [
+            (
+                100,
+                100,
+                &[1][..],
+                EventKind::FirstCopy,
+                "Uploaded one full copy",
+            ),
+            (210, 110, &[2][..], EventKind::Copies, "2"),
+            (510, 120, &[5][..], EventKind::Copies, "5"),
+            (5000, 130, &[10, 20, 50][..], EventKind::Copies, "50"),
+        ] {
+            let revision = telemetry.events_rev();
+            let previous_marks = seed.copy_marks.len();
+            seed.uploaded_total = uploaded;
+            assert!(telemetry.update_copy_marks(&mut seed, 100, at_unix));
+            let expected: Vec<_> = new_marks
+                .iter()
+                .map(|&copies| CopyMark {
+                    copies,
+                    at_unix: Some(at_unix),
+                })
+                .collect();
+            assert_eq!(seed.copy_marks[previous_marks..], expected);
+            let (_, events) = telemetry.events_since(revision);
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0].kind, event);
+            assert_eq!(events[0].text, text);
+            assert_eq!(events[0].at_unix, at_unix);
+            assert_eq!(events[0].info_hash.as_deref(), Some("copies"));
+            assert!(!telemetry.update_copy_marks(&mut seed, 100, at_unix + 1));
+            assert_eq!(telemetry.events_rev(), revision + 1);
+        }
+        assert_eq!(seed.first_copy_unix, Some(100));
+    }
+
+    #[test]
+    fn hourly_upload_uses_deltas_and_keeps_a_rolling_clock_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut telemetry = Telemetry::load(dir.path()).unwrap();
+        let mut seed = Seed::default();
+        let hour = 3600;
+        telemetry.add_traffic(&mut seed, (11, 0, 0), 0, 10 * hour + 59);
+        telemetry.add_traffic(&mut seed, (11, 5, 0), 0, 10 * hour + 60);
+        telemetry.add_traffic(&mut seed, (18, 5, 0), 0, 11 * hour - 1);
+        telemetry.add_traffic(&mut seed, (49, 5, 0), 0, 12 * hour);
+        assert_eq!(&seed.up_hours.aligned(12 * hour)[21..], &[18, 0, 31]);
+        assert_eq!(&seed.up_hours.aligned(13 * hour)[20..], &[18, 0, 31, 0]);
+
+        let stored = serde_json::to_string(&seed).unwrap();
+        let mut seed: Seed = serde_json::from_str(&stored).unwrap();
+        let aligned = seed.up_hours.aligned(34 * hour);
+        assert_eq!(aligned.len(), 24);
+        assert_eq!(&aligned[..2], &[0, 31]);
+        assert_eq!(aligned[2..], [0; 22]);
+        telemetry.add_traffic(&mut seed, (52, 5, 0), 0, 36 * hour);
+        assert_eq!(seed.up_hours.aligned(36 * hour)[23], 3);
+        assert_eq!(seed.up_hours.aligned(36 * hour)[..23], [0; 23]);
+        assert_eq!(seed.up_hours.aligned(60 * hour), [0; 24]);
+    }
+
+    #[test]
+    fn minutes_are_per_torrent_and_end_at_the_last_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut telemetry = Telemetry::load(dir.path()).unwrap();
+        let mut a = Seed {
+            info_hash: "a".into(),
+            ..Seed::default()
+        };
+        let mut b = Seed {
+            info_hash: "b".into(),
+            ..Seed::default()
+        };
+        assert_eq!(telemetry.minutes("a"), vec![0; 30]);
+        for (at_unix, a_up, b_up) in [
+            (1000, 5, 60),
+            (1059, 15, 70),
+            (1060, 40, 100),
+            (1060, 42, 101),
+            (1119, 49, 103),
+        ] {
+            telemetry.add_traffic(&mut a, (a_up, 200, 0), 0, at_unix);
+            telemetry.add_traffic(&mut b, (b_up, 0, 0), 0, at_unix);
+            telemetry.tick(at_unix);
+        }
+        let mut expected = vec![0; 30];
+        expected[28..].copy_from_slice(&[15, 34]);
+        assert_eq!(telemetry.minutes("a"), expected);
+        expected[28..].copy_from_slice(&[70, 33]);
+        assert_eq!(telemetry.minutes("b"), expected);
+        assert_eq!(telemetry.minutes("missing"), vec![0; 30]);
+        telemetry.tick(2859);
+        let mut expected = vec![0; 30];
+        expected[0] = 34;
+        assert_eq!(telemetry.minutes("a"), expected);
+    }
+
+    #[test]
+    fn upload_spells_end_after_ten_quiet_minutes_and_skip_small_or_removed_spells() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut telemetry = Telemetry::load(dir.path()).unwrap();
+        let mut seed = Seed {
+            info_hash: "upload".into(),
+            display_name: Some("Shown name".into()),
+            kind: Kind::Intake,
+            ..Seed::default()
+        };
+        let start = Local
+            .with_ymd_and_hms(2025, 1, 15, 12, 0, 0)
+            .unwrap()
+            .timestamp() as u64;
+        telemetry.add_traffic(&mut seed, (40_000, 0, 0), 7, start);
+        telemetry.add_traffic(&mut seed, (65_536, 0, 0), 3, start + 5);
+        telemetry.tick(start + 604);
+        assert!(telemetry.events().is_empty());
+        telemetry.tick(start + 605);
+        let events = telemetry.events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, EventKind::Upload);
+        assert_eq!(events[0].scope, Some(Kind::Intake));
+        assert_eq!(events[0].info_hash.as_deref(), Some("upload"));
+        assert_eq!(events[0].name.as_deref(), Some("Shown name"));
+        assert_eq!(events[0].text, "bytes=65536;secs=6;peers=7");
+
+        telemetry.add_traffic(&mut seed, (131_071, 0, 0), 1, start + 606);
+        telemetry.tick(start + 1206);
+        telemetry.add_traffic(&mut seed, (262_144, 0, 0), 1, start + 1207);
+        telemetry.remove_seed("upload");
+        telemetry.tick(start + 1807);
+        assert_eq!(telemetry.events().len(), 1);
+    }
+
+    #[test]
+    fn local_midnight_splits_a_continuous_upload() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut telemetry = Telemetry::load(dir.path()).unwrap();
+        let mut seed = Seed::default();
+        let midnight = Local
+            .with_ymd_and_hms(2025, 1, 16, 0, 0, 0)
+            .unwrap()
+            .timestamp() as u64;
+        telemetry.add_traffic(&mut seed, (70_000, 0, 0), 2, midnight - 1);
+        telemetry.tick(midnight);
+        let events = telemetry.events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].text, "bytes=70000;secs=1;peers=2");
+
+        let midnight = Local
+            .with_ymd_and_hms(2025, 1, 17, 0, 0, 0)
+            .unwrap()
+            .timestamp() as u64;
+        telemetry.add_traffic(&mut seed, (145_000, 0, 0), 3, midnight - 1);
+        telemetry.add_traffic(&mut seed, (225_000, 0, 0), 4, midnight);
+        telemetry.tick(midnight);
+        let events = telemetry.events();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].text, "bytes=75000;secs=1;peers=3");
+        telemetry.tick(midnight + 600);
+        assert_eq!(telemetry.events()[0].text, "bytes=80000;secs=1;peers=4");
     }
 }

@@ -41,6 +41,10 @@ impl Services {
         self.state.engine.history()
     }
 
+    pub fn minutes(&self, hash: &str) -> Vec<u64> {
+        self.state.engine.minutes(hash)
+    }
+
     pub fn window_shares(&self, from_unix: u64, to_unix: u64) -> Vec<WindowShare> {
         self.state.engine.window(from_unix, to_unix)
     }

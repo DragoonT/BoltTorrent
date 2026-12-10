@@ -330,7 +330,7 @@ impl Engine {
             // The Full-mode limit used to live in config.toml only.
             store.settings.upload_limit_kib = cfg.upload_limit_kib;
         }
-        let metadata = store
+        let metadata: HashMap<_, _> = store
             .seeds
             .iter()
             .filter_map(|seed| {
@@ -338,7 +338,16 @@ impl Engine {
                 Some((seed.info_hash.clone(), Arc::new(meta)))
             })
             .collect();
-        let telemetry = Telemetry::load(&data_dir)?;
+        let mut telemetry = Telemetry::load(&data_dir)?;
+        let at_unix = unix_now();
+        for seed in store
+            .seeds
+            .iter_mut()
+            .filter(|s| s.copy_marks_since.is_none())
+        {
+            let selected_bytes = selected_seed_bytes(seed, &metadata);
+            telemetry.update_copy_marks(seed, selected_bytes, at_unix);
+        }
         let link = Link::Starting {
             reason: "Starting…".to_owned(),
         };
@@ -862,6 +871,10 @@ impl Engine {
 
     pub fn history(&self) -> History {
         self.shared.telemetry.lock().history()
+    }
+
+    pub fn minutes(&self, hash: &str) -> Vec<u64> {
+        self.shared.telemetry.lock().minutes(hash)
     }
 
     pub fn window(&self, from_unix: u64, to_unix: u64) -> Vec<WindowShare> {
@@ -2671,13 +2684,14 @@ impl Shared {
                 },
             )
         };
+        let added_unix = unix_now();
         let mut seed = Seed {
             info_hash: hash.clone(),
             name: meta.name.clone(),
             total_bytes: meta.total_bytes,
             folder,
             torrent_file: copy,
-            added_unix: unix_now(),
+            added_unix,
             uploaded_total: 0,
             paused: req.start_paused,
             kind: req.kind,
@@ -2687,6 +2701,7 @@ impl Shared {
             downloaded_total: 0,
             finished_unix: None,
             first_copy_unix: None,
+            copy_marks_since: Some(added_unix),
             pause_reason: req.start_paused.then_some(PauseReason::Manual),
             magnet: match req.source {
                 Source::Magnet(url) if url.trim_start().starts_with("magnet:") => Some(url),
@@ -2895,6 +2910,7 @@ impl Shared {
             }
             seed
         };
+        self.telemetry.lock().remove_seed(hash);
 
         if let Some(session) = &session {
             if let Some(handle) = torrent_handle(Some(session), hash) {
@@ -2908,7 +2924,6 @@ impl Shared {
         let _ = tokio::fs::remove_file(&seed.torrent_file).await;
         self.metadata.lock().remove(hash);
         self.seed_errors.lock().remove(hash);
-        self.telemetry.lock().observed.remove(hash);
         self.event(EventKind::Removed, Some(&seed), "Torrent removed");
         let result = deletion.map_or(Ok(()), |meta| delete_intake_files(&seed.folder, &meta));
         self.finish_action(seed.kind, session.as_ref()).await?;
@@ -3915,6 +3930,7 @@ impl Shared {
         let mut telemetry = self.telemetry.lock();
         let mut changed = false;
         let now = Instant::now();
+        let at_unix = unix_now();
         for seed in store.seeds.iter_mut().filter(|seed| seed.kind == kind) {
             let Some(handle) = torrent_handle(Some(session), &seed.info_hash) else {
                 continue;
@@ -3924,7 +3940,7 @@ impl Shared {
                 .live
                 .as_ref()
                 .map_or(0, |live| live.snapshot.peer_stats.live);
-            telemetry.add_traffic(seed, handle.traffic_totals(), peers);
+            telemetry.add_traffic(seed, handle.traffic_totals(), peers, at_unix);
 
             let obs = telemetry
                 .observed
@@ -3996,19 +4012,8 @@ impl Shared {
                     changed = true;
                 }
             }
-            let selected_bytes = metadata
-                .get(&seed.info_hash)
-                .map_or(seed.total_bytes, |meta| {
-                    meta.selected_bytes(seed.only_files.as_deref())
-                });
-            if selected_bytes > 0
-                && seed.first_copy_unix.is_none()
-                && seed.uploaded_total >= selected_bytes
-            {
-                seed.first_copy_unix = Some(unix_now());
-                telemetry.record_event(EventKind::FirstCopy, Some(seed), "Uploaded one full copy");
-                changed = true;
-            }
+            let selected_bytes = selected_seed_bytes(seed, &metadata);
+            changed |= telemetry.update_copy_marks(seed, selected_bytes, at_unix);
         }
         changed
     }
@@ -4159,6 +4164,10 @@ impl Shared {
         let mut total_down_speed_bps = 0u64;
         let mut tab_speeds = [(0u64, 0u64); 2];
         let now = SystemTime::now();
+        let at_unix = now
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
         for seed in &seeds {
             let session = sessions.get(seed.kind);
             let pause_state = match seed.pause_reason {
@@ -4167,11 +4176,7 @@ impl Shared {
                 Some(PauseReason::Ratio) => Some(SeedState::Done),
                 None => None,
             };
-            let selected_bytes = metadata
-                .get(&seed.info_hash)
-                .map_or(seed.total_bytes, |meta| {
-                    meta.selected_bytes(seed.only_files.as_deref())
-                });
+            let selected_bytes = selected_seed_bytes(seed, &metadata);
             let mut row = TorrentRow {
                 info_hash: seed.info_hash.clone(),
                 name: seed.shown_name().to_owned(),
@@ -4204,6 +4209,8 @@ impl Shared {
                 finished: seed.finished_unix.is_some(),
                 finished_unix: seed.finished_unix,
                 first_copy_unix: seed.first_copy_unix,
+                copy_marks: seed.copy_marks.clone(),
+                up_hours: seed.up_hours.aligned(at_unix).to_vec(),
                 ratio_limit: seed.ratio_limit,
                 pause_reason: seed.pause_reason,
                 super_seeding: seed.super_seeding,
@@ -4409,6 +4416,14 @@ fn validate_ratio(limit: Option<f32>) -> anyhow::Result<()> {
         "The ratio limit must be a finite, non-negative number"
     );
     Ok(())
+}
+
+fn selected_seed_bytes(seed: &Seed, metadata: &HashMap<String, Arc<Metainfo>>) -> u64 {
+    metadata
+        .get(&seed.info_hash)
+        .map_or(seed.total_bytes, |meta| {
+            meta.selected_bytes(seed.only_files.as_deref())
+        })
 }
 
 fn ratio_reached(seed: &Seed, selected_bytes: u64) -> bool {
@@ -5073,6 +5088,53 @@ fn port_unavailable(e: &anyhow::Error) -> bool {
 mod tests {
     use super::*;
     use std::time::UNIX_EPOCH;
+
+    #[tokio::test]
+    async fn legacy_snapshot_backfills_copy_marks_without_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seeds.json");
+        std::fs::write(
+            &path,
+            r#"{"seeds":[{"info_hash":"legacy","name":"Legacy","total_bytes":100,"folder":"data",
+                "torrent_file":"missing.torrent","added_unix":1,"uploaded_total":550,"paused":false,
+                "first_copy_unix":42}]}"#,
+        )
+        .unwrap();
+        let store = Store::load(path.clone()).unwrap();
+        assert!(store.seeds[0].copy_marks.is_empty());
+        assert_eq!(store.seeds[0].copy_marks_since, None);
+        let config = Config {
+            data_dir: Some(dir.path().into()),
+            ..Config::default()
+        };
+        let probe = Arc::new(crate::SystemProbe::new(config.interface.clone()));
+        let engine =
+            Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
+        let snapshot = engine.snapshot();
+        let row = &snapshot.torrents[0];
+        let expected = [
+            crate::store::CopyMark {
+                copies: 1,
+                at_unix: Some(42),
+            },
+            crate::store::CopyMark {
+                copies: 2,
+                at_unix: None,
+            },
+            crate::store::CopyMark {
+                copies: 5,
+                at_unix: None,
+            },
+        ];
+        assert_eq!(row.copy_marks, expected);
+        assert_eq!(row.up_hours, [0; 24]);
+        assert!(engine.events().is_empty());
+
+        engine.shared.save().unwrap();
+        let store = Store::load(path).unwrap();
+        assert_eq!(store.seeds[0].copy_marks, expected);
+        assert!(store.seeds[0].copy_marks_since.is_some());
+    }
 
     #[test]
     fn next_announce_is_estimated_from_the_last_success() {
