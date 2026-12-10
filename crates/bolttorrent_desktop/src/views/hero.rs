@@ -72,6 +72,33 @@ const CHART_H: f32 = MARKS_H + BARS_H;
 const FIRST_WIDTH: f32 = 320.;
 /// The three small tiles.
 const TILE_W: f32 = 174.;
+/// The speed tile at its narrowest, and the gap between tiles.
+const SPEED_MIN: f32 = 250.;
+const TILE_GAP: f32 = 10.;
+
+/// The tiles of `order` that fit in a row `room` px wide (0: not measured yet, all of them).
+/// The last small tiles give way first; the speed tile stays and takes the room they leave.
+/// The user's arrangement is not changed: a wider window brings them back.
+fn fitting(order: &[Tile], room: f32) -> Vec<Tile> {
+    let mut out = order.to_vec();
+    if room <= 0. {
+        return out;
+    }
+    let need = |t: &Tile| if *t == Tile::Speed { SPEED_MIN } else { TILE_W };
+    while out.len() > 1 {
+        let total = out.iter().map(need).sum::<f32>() + TILE_GAP * (out.len() - 1) as f32;
+        if total <= room + 0.5 {
+            break;
+        }
+        match out.iter().rposition(|t| *t != Tile::Speed) {
+            Some(i) => {
+                out.remove(i);
+            }
+            None => break,
+        }
+    }
+    out
+}
 /// The size of the big figure and of the small tiles' figures, and of their units.
 const BIG: f32 = 48.;
 const SMALL: f32 = 30.;
@@ -303,6 +330,8 @@ pub struct HeroView {
     focus: FocusHandle,
     /// Where the chart canvas was last painted, in window pixels.
     bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// The row's width as last painted (0: not yet): a narrow one keeps the tiles that fit.
+    row_w: Rc<Cell<f32>>,
     /// The end of the half hour as last drawn.
     end: u64,
     /// A drag in progress: where it started and where the pointer is, in chart pixels.
@@ -336,6 +365,7 @@ impl HeroView {
             model,
             focus: cx.focus_handle().tab_stop(true).tab_index(0),
             bounds: Rc::new(Cell::new(Bounds::default())),
+            row_w: Rc::new(Cell::new(0.)),
             end: now_unix(),
             drag: None,
             hover: None,
@@ -490,7 +520,7 @@ impl HeroView {
                 if stretch {
                     d.flex_1().min_w(px(TILE_W))
                 } else if t == Tile::Speed {
-                    d.flex_1().min_w(px(250.))
+                    d.flex_1().min_w(px(SPEED_MIN))
                 } else {
                     d.flex_shrink_0()
                 }
@@ -1567,7 +1597,7 @@ impl Render for HeroView {
         els.push((Tile::Speed, main.into_any_element()));
         els.push((Tile::Today, today_tile.into_any_element()));
         let mut placed = Vec::new();
-        for t in order.iter() {
+        for t in fitting(&order, self.row_w.get()).iter() {
             if let Some(pos) = els.iter().position(|(x, _)| x == t) {
                 let (_, el) = els.swap_remove(pos);
                 placed.push(self.place_tile(*t, el, stretch, cx));
@@ -1603,14 +1633,36 @@ impl Render for HeroView {
             )
             .with_priority(2)
         });
+        // The row's width, measured as it is painted: when it changes, the tiles that fit are
+        // counted again on the next frame.
+        let row_cell = self.row_w.clone();
+        let row_weak = cx.entity().downgrade();
+        let measure = canvas(
+            move |bounds, window, _| {
+                let w = bounds.size.width.as_f32();
+                if (row_cell.get() - w).abs() > 0.5 {
+                    row_cell.set(w);
+                    window.on_next_frame(move |_, cx| {
+                        let _ = row_weak.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
         div()
             .id("hero")
             .track_focus(&self.focus)
+            .relative()
             .flex()
-            .gap(px(10.))
+            .gap(px(TILE_GAP))
             .h(px(H))
             .w_full()
             .flex_shrink_0()
+            .child(measure)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
             .on_action(cx.listener(|this, _: &CloseTop, window, cx| {
                 // The app binds Esc after the kit does, so in a tile's menu Esc comes here as
@@ -2004,6 +2056,30 @@ fn bubble(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_narrow_row_lets_the_last_small_tiles_go_and_keeps_the_speed() {
+        let order = [Tile::Today, Tile::Speed, Tile::Queue, Tile::Upload];
+        // Not measured yet, or wide: all of them (250 + 3 × 174 + 3 × 10 = 802).
+        assert_eq!(fitting(&order, 0.), order.to_vec());
+        assert_eq!(fitting(&order, 802.), order.to_vec());
+        assert_eq!(
+            fitting(&order, 801.),
+            vec![Tile::Today, Tile::Speed, Tile::Queue]
+        );
+        // Three need 250 + 2 × 174 + 2 × 10 = 618.
+        assert_eq!(
+            fitting(&order, 618.),
+            vec![Tile::Today, Tile::Speed, Tile::Queue]
+        );
+        assert_eq!(fitting(&order, 617.), vec![Tile::Today, Tile::Speed]);
+        assert_eq!(fitting(&order, 300.), vec![Tile::Speed]);
+        // Without the speed tile one small tile always stays.
+        assert_eq!(
+            fitting(&[Tile::Queue, Tile::Upload], 100.),
+            vec![Tile::Queue]
+        );
+    }
 
     fn ev(at: u64, kind: EventKind) -> EngineEvent {
         EngineEvent {

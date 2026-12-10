@@ -429,28 +429,19 @@ impl AppView {
 
     /// Tablo's right column: the selected torrent's details (the panel), or the tab's own
     /// column (`SideView`) with nothing selected.
+    /// Both are cached views: a frame asked for by something else (the tiles' figures, the
+    /// list's glides) reuses their last paint. The panel's root fills the box (`size_full`).
     fn side_column(&self, w: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let m = self.model.read(cx);
+        let style = gpui_kit::StyleRefinement::default()
+            .w(px(w))
+            .flex_shrink_0()
+            .h_full()
+            .min_h_0();
         if m.tablo_panel() && m.selected_torrent().is_some() {
-            div()
-                .w(px(w))
-                .flex_shrink_0()
-                .h_full()
-                .min_h_0()
-                .child(self.details.clone())
-                .into_any_element()
+            self.details.clone().cached(style).into_any_element()
         } else {
-            // A cached view: a frame asked for by something else reuses its last paint.
-            self.side
-                .clone()
-                .cached(
-                    gpui_kit::StyleRefinement::default()
-                        .w(px(w))
-                        .flex_shrink_0()
-                        .h_full()
-                        .min_h_0(),
-                )
-                .into_any_element()
+            self.side.clone().cached(style).into_any_element()
         }
     }
 }
