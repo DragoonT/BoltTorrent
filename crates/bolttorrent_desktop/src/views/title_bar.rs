@@ -5,20 +5,29 @@
 
 use std::{cell::Cell, rc::Rc};
 
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    App, Bounds, Context, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, WindowControlArea, canvas, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, DismissEvent, DragMoveEvent,
+    Entity, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement as _, Pixels, Point, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowControlArea,
+    anchored, canvas, deferred, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::{IntakeLink, Kind, Link, SpeedMode, ThemePref},
+    app::CloseTop,
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection},
     motion,
+    tabs::TabId,
     theme::{self, Palette, glyph, size},
-    views::tablo::anim::{self, hit_area, pressed},
+    views::{
+        drag,
+        tablo::anim::{self, hit_area, pressed},
+    },
 };
 
 /// The mark: a 3×3 grid of dots, the middle one lime (Tablo's `.t-logo`).
@@ -53,7 +62,18 @@ pub struct TitleBarView {
     slide: bool,
     /// The tabs have been measured: the highlight is drawn on its own from then on.
     placed: bool,
+    /// The tab being renamed in place, its field and the field's events.
+    rename: Option<(TabId, Entity<InputState>, Subscription)>,
+    /// A tab's menu at the pointer, and the one on its way out.
+    menu: Option<(Entity<PopupMenu>, Point<Pixels>, Subscription)>,
+    menu_gone: Option<(Entity<PopupMenu>, Point<Pixels>)>,
+    /// Where a dragged tab would land: beside which tab, after it or before.
+    tab_drop: Option<(TabId, bool)>,
 }
+
+/// A tab being dragged to another place.
+#[derive(Clone)]
+struct TabMove(TabId);
 
 impl TitleBarView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
@@ -65,7 +85,174 @@ impl TitleBarView {
             shown_tab: None,
             slide: false,
             placed: false,
+            rename: None,
+            menu: None,
+            menu_gone: None,
+            tab_drop: None,
         }
+    }
+
+    // ---- the tabs: rename in place, the menu, moves ------------------------------------------
+
+    /// A field over the tab's name: Enter or a click elsewhere keeps it, Esc drops it.
+    fn start_rename(&mut self, t: TabId, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.model.read(cx).tab_name(t);
+        let st = cx.new(|cx| InputState::new(window, cx).default_value(name));
+        let sub = cx.subscribe_in(&st, window, |this, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                this.finish_rename(true, cx);
+            }
+        });
+        st.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.select_all(window, cx);
+        });
+        self.rename = Some((t, st, sub));
+        cx.notify();
+    }
+
+    fn finish_rename(&mut self, keep: bool, cx: &mut Context<Self>) {
+        let Some((t, st, _)) = self.rename.take() else {
+            return;
+        };
+        if keep {
+            let name = st.read(cx).value().to_string();
+            self.model
+                .update(cx, |m, cx| m.edit_tabs(|tabs| tabs.set_name(t, &name), cx));
+        }
+        cx.notify();
+    }
+
+    /// The tab's menu: rename, move, merge or split the lists, hide Statistics.
+    fn tab_menu(
+        &mut self,
+        t: TabId,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let model = self.model.clone();
+        let view = cx.entity().downgrade();
+        let tabs = self.model.read(cx).tabs().clone();
+        let shown = tabs.shown();
+        let i = shown.iter().position(|x| *x == t).unwrap_or(0);
+        let (air, intake) = (tabs.name(TabId::Air), tabs.name(TabId::Intake));
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            let edit = |f: fn(&mut crate::tabs::Tabs, TabId)| {
+                let model = model.clone();
+                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    model.update(cx, |m, cx| m.edit_tabs(|tabs| f(tabs, t), cx))
+                }
+            };
+            let rename = {
+                let view = view.clone();
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    // After the menu has gone and given the focus back.
+                    let view = view.clone();
+                    window.defer(cx, move |window, cx| {
+                        let _ = view.update(cx, |this, cx| this.start_rename(t, window, cx));
+                    });
+                }
+            };
+            let mut menu = menu
+                .label(tabs.name(t))
+                .item(PopupMenuItem::new(L("Rename…", "Переименовать…")).on_click(rename))
+                .item(
+                    PopupMenuItem::new(L("Move left", "Сдвинуть влево"))
+                        .disabled(i == 0)
+                        .on_click(edit(|tabs, t| tabs.step(t, true))),
+                )
+                .item(
+                    PopupMenuItem::new(L("Move right", "Сдвинуть вправо"))
+                        .disabled(i + 1 >= shown.len())
+                        .on_click(edit(|tabs, t| tabs.step(t, false))),
+                )
+                .separator();
+            if t != TabId::Stats {
+                let label = if tabs.merged {
+                    match lang() {
+                        Lang::En => format!("Split into «{air}» and «{intake}»"),
+                        Lang::Ru => format!("Разделить на «{air}» и «{intake}»"),
+                    }
+                } else {
+                    match lang() {
+                        Lang::En => format!("Merge «{air}» and «{intake}» into one tab"),
+                        Lang::Ru => format!("Объединить «{air}» и «{intake}» в одну вкладку"),
+                    }
+                };
+                menu = menu.item(
+                    PopupMenuItem::new(label).on_click(edit(|tabs, _| tabs.merged = !tabs.merged)),
+                );
+            }
+            if t == TabId::Stats {
+                menu = menu.item(
+                    PopupMenuItem::new(L("Hide this tab", "Скрыть вкладку"))
+                        .on_click(edit(|tabs, _| tabs.stats_hidden = true)),
+                );
+            } else if tabs.stats_hidden {
+                let label = match lang() {
+                    Lang::En => format!("Show «{}»", tabs.name(TabId::Stats)),
+                    Lang::Ru => format!("Показать «{}»", tabs.name(TabId::Stats)),
+                };
+                menu = menu.item(
+                    PopupMenuItem::new(label).on_click(edit(|tabs, _| tabs.stats_hidden = false)),
+                );
+            }
+            if tabs.renamed(t) {
+                let label = match lang() {
+                    Lang::En => format!("Back to «{}»", t.default_name()),
+                    Lang::Ru => format!("Вернуть название «{}»", t.default_name()),
+                };
+                menu = menu
+                    .item(PopupMenuItem::new(label).on_click(edit(|tabs, t| tabs.set_name(t, ""))));
+            }
+            let open = model.clone();
+            menu.separator()
+                .item(
+                    PopupMenuItem::new(L("Tab settings…", "Настроить вкладки…")).on_click(
+                        move |_, _, cx| {
+                            open.update(cx, |m, cx| {
+                                m.open_settings(true, Some(SettingsSection::Layout), cx)
+                            })
+                        },
+                    ),
+                )
+                .min_w(px(240.))
+        });
+        let sub = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
+            // It leaves as it was drawn; the subscription goes with it.
+            this.menu_gone = this.menu.take().map(|(menu, at, _)| (menu, at));
+            cx.notify();
+        });
+        let fh = menu.read(cx).focus_handle(cx);
+        window.focus(&fh, cx);
+        self.menu_gone = None;
+        self.menu = Some((menu, at, sub));
+        cx.notify();
+    }
+
+    fn tab_drag_over(&mut self, t: TabId, ev: &DragMoveEvent<TabMove>, cx: &mut Context<Self>) {
+        let b = ev.bounds;
+        let at = ev.event.position;
+        if !b.contains(&at) {
+            return;
+        }
+        let after = at.x > b.center().x;
+        if self.tab_drop != Some((t, after)) {
+            self.tab_drop = Some((t, after));
+            cx.notify();
+        }
+    }
+
+    fn drop_tab(&mut self, moved: TabId, cx: &mut Context<Self>) {
+        if let Some((target, after)) = self.tab_drop.take()
+            && target != moved
+        {
+            self.model.update(cx, |m, cx| {
+                m.edit_tabs(|tabs| tabs.move_to(moved, target, after), cx)
+            });
+        }
+        cx.notify();
     }
 }
 
@@ -272,10 +459,9 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
 
 impl Render for TitleBarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("title_bar");
         let p = theme::colors(cx);
         let m = self.model.read(cx);
-        let mode = m.mode;
-        let stats_open = m.stats_open;
         let demo = m.is_demo();
         let busy = [m.busy_count(Kind::Air), m.busy_count(Kind::Intake)];
         let quiet_on = m
@@ -321,24 +507,25 @@ impl Render for TitleBarView {
                 )
             });
 
-        // The screen switch: the highlight under the open tab slides to the one clicked (and
-        // moves at once for a key), the label colours follow it.
-        let active = if stats_open {
-            2
-        } else if mode == Kind::Air {
-            0
-        } else {
-            1
-        };
-        let still = self.shown_tab != Some(active) && !std::mem::take(&mut self.slide);
-        self.shown_tab = Some(active);
+        // The screen switch: the tabs in the user's order and names; the highlight under the
+        // open one slides to the one clicked (and moves at once for a key), the labels' colours
+        // follow it. A hidden Statistics, open, lights none.
+        if !cx.has_active_drag() {
+            self.tab_drop = None;
+        }
+        let tabs = m.tabs().clone();
+        let shown = tabs.shown();
+        let active = shown.iter().position(|t| *t == m.active_tab());
+        let still = self.shown_tab != active && !std::mem::take(&mut self.slide);
+        self.shown_tab = active;
         let switch_at = self.switch_at.get();
-        let tab_at = self.tabs_at[active].get();
+        let tab_at = active.map(|i| self.tabs_at[i].get());
         // Until the tabs have been laid out once the highlight sits in its tab; then it is
         // simply there, with no slide in from nowhere.
-        let placed = switch_at.size.width > px(0.) && tab_at.size.width > px(0.);
+        let placed = switch_at.size.width > px(0.) && tab_at.is_some_and(|b| b.size.width > px(0.));
         let hold = still || !placed || !self.placed;
         self.placed |= placed;
+        let tab_at = tab_at.unwrap_or_default();
         let pill_x = anim::travel(
             window,
             cx,
@@ -347,13 +534,13 @@ impl Render for TitleBarView {
             hold,
         );
         let pill_w = anim::travel(window, cx, "tb-pill-w", tab_at.size.width.as_f32(), hold);
-        let lit: Vec<f32> = (0..3)
+        let lit: Vec<f32> = (0..shown.len())
             .map(|i| {
                 motion::tween_unless(
                     window,
                     cx,
                     SharedString::from(format!("tb-tab-lit-{i}")),
-                    if i == active { 1. } else { 0. },
+                    if Some(i) == active { 1. } else { 0. },
                     motion::MOVE,
                     still,
                 )
@@ -377,53 +564,87 @@ impl Render for TitleBarView {
         ];
         let weak = cx.entity().downgrade();
         let (tabs_at, switch_cell) = (self.tabs_at.clone(), self.switch_at.clone());
+        let renaming = self.rename.as_ref().map(|(t, st, _)| (*t, st.clone()));
+        let menu_open = self.menu.is_some();
+        let drop_at = self.tab_drop;
 
-        let mode_button =
-            |slot: usize, kind: Option<Kind>, count: usize, cx: &mut Context<Self>| {
-                let on = slot == active;
-                let (id, label, hint) = match kind {
-                    Some(Kind::Air) => (
-                        "mode-air",
-                        L("Air", "Эфир"),
-                        L(
-                            "Seed your own files (Ctrl+1)",
-                            "Раздача своих файлов (Ctrl+1)",
-                        ),
-                    ),
-                    Some(Kind::Intake) => (
-                        "mode-intake",
-                        L("Intake", "Приёмная"),
-                        L("Downloads (Ctrl+2)", "Загрузки (Ctrl+2)"),
-                    ),
-                    None => (
-                        "mode-stats",
-                        L("Stats", "Статистика"),
-                        L("Statistics (Ctrl+3)", "Статистика (Ctrl+3)"),
-                    ),
-                };
-                // The label lights up as the highlight arrives under it (same weight, only colour).
-                let color = theme::mix(p.text, p.text_2, lit[slot]);
-                let (hover, press) = (p.text, p.raise_2);
-                let icon = if let Some(kind) = kind {
-                    theme::svg_icon(
-                        if kind == Kind::Air {
-                            "arrow-up"
-                        } else {
-                            "arrow-down"
-                        },
-                        13.,
-                        if count > 0 {
-                            theme::mix(p.k, color, lit[slot])
-                        } else {
-                            color
-                        },
+        let mut tab_buttons: Vec<AnyElement> = Vec::new();
+        for (slot, &t) in shown.iter().enumerate().take(3) {
+            let on = Some(slot) == active;
+            let name = tabs.name(t);
+            let count = match t {
+                TabId::Air => busy[0],
+                TabId::Intake => busy[1],
+                TabId::All => busy[0] + busy[1],
+                TabId::Stats => 0,
+            };
+            let what = match t {
+                TabId::Air => L("Seed your own files", "Раздача своих файлов"),
+                TabId::Intake => L("Downloads", "Загрузки"),
+                TabId::Stats => L("Statistics", "Статистика"),
+                TabId::All => L("Seeds and downloads together", "Раздачи и загрузки вместе"),
+            };
+            let hint = match lang() {
+                Lang::En => format!(
+                    "{what} (Ctrl+{}) · double-click to rename, right-click for more",
+                    slot + 1
+                ),
+                Lang::Ru => format!(
+                    "{what} (Ctrl+{}) · двойной щелчок — переименовать, правый — ещё",
+                    slot + 1
+                ),
+            };
+            // The label lights up as the highlight arrives under it (same weight, only colour).
+            let color = theme::mix(p.text, p.text_2, lit[slot]);
+            let (hover, press) = (p.text, p.raise_2);
+            let icon = if t == TabId::Stats {
+                theme::svg_icon_inherit(t.icon(), 13.).into_any_element()
+            } else {
+                theme::svg_icon(
+                    t.icon(),
+                    13.,
+                    if count > 0 {
+                        theme::mix(p.k, color, lit[slot])
+                    } else {
+                        color
+                    },
+                )
+                .into_any_element()
+            };
+            let label: AnyElement = match &renaming {
+                Some((rt, st)) if *rt == t => div()
+                    .w(px(150.))
+                    .text_size(theme::fs(13.))
+                    .child(
+                        Input::new(st)
+                            .appearance(false)
+                            .bordered(false)
+                            .h(px(22.))
+                            .px_0()
+                            .text_size(theme::fs(13.)),
                     )
-                    .into_any_element()
-                } else {
-                    theme::svg_icon_inherit("chart-column", 13.).into_any_element()
-                };
+                    .into_any_element(),
+                _ => div()
+                    .max_w(px(180.))
+                    .truncate()
+                    .child(name.clone())
+                    .into_any_element(),
+            };
+            let marker = match drop_at {
+                Some((target, after)) if target == t => Some(drag::marker(true, p.k).map(|d| {
+                    if after {
+                        d.right(px(-2.))
+                    } else {
+                        d.left(px(-2.))
+                    }
+                })),
+                _ => None,
+            };
+            let ghost_name = name.clone();
+            let icon_name = t.icon();
+            tab_buttons.push(
                 div()
-                    .id(id)
+                    .id(SharedString::from(format!("tab-{t:?}")))
                     .occlude()
                     .relative()
                     .flex()
@@ -465,20 +686,42 @@ impl Render for TitleBarView {
                                 .child(count.to_string()),
                         )
                     })
-                    .tooltip(tip(hint))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if slot != active {
+                    .children(marker)
+                    .when(!menu_open && renaming.is_none(), |d| d.tooltip(tip(hint)))
+                    .on_drag(TabMove(t), move |_, at, _, cx| {
+                        drag::Ghost::new(ghost_name.clone(), Some(icon_name), at, cx)
+                    })
+                    .on_drag_move(
+                        cx.listener(move |this, ev: &DragMoveEvent<TabMove>, _, cx| {
+                            this.tab_drag_over(t, ev, cx)
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            this.tab_menu(t, ev.position, window, cx);
+                            window.prevent_default();
+                        }),
+                    )
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        if this.rename.as_ref().is_some_and(|(rt, _, _)| *rt == t) {
+                            return;
+                        }
+                        if ev.click_count() >= 2 {
+                            this.start_rename(t, window, cx);
+                            return;
+                        }
+                        if !on {
                             this.slide = true;
                         }
-                        this.model.update(cx, |m, cx| match kind {
-                            Some(kind) => m.set_mode(kind, cx),
-                            None => m.open_stats(cx),
-                        });
+                        this.model.update(cx, |m, cx| m.open_tab(t, cx));
                     }))
-            };
+                    .into_any_element(),
+            );
+        }
 
         // The highlight is its own box under the labels, so it can travel between them.
-        let highlight = placed.then(|| {
+        let highlight = (placed && active.is_some()).then(|| {
             div()
                 .absolute()
                 .top(px(3.))
@@ -506,9 +749,8 @@ impl Render for TitleBarView {
                 weak.clone(),
             ))
             .children(highlight)
-            .child(mode_button(0, Some(Kind::Air), busy[0], cx))
-            .child(mode_button(1, Some(Kind::Intake), busy[1], cx))
-            .child(mode_button(2, None, 0, cx));
+            .children(tab_buttons)
+            .on_drop(cx.listener(|this, m: &TabMove, _, cx| this.drop_tab(m.0, cx)));
 
         let _ = (pill.bg, pill.border, pill.glyph);
         let ok = pill.color != p.red && !pill.spin;
@@ -747,8 +989,52 @@ impl Render for TitleBarView {
                 true,
             ));
 
+        // A tab's menu drops in at the pointer and leaves the same way.
+        let menu_v = anim::pop(window, cx, "tb-tab-menu", self.menu.is_some());
+        if menu_v.is_none() {
+            self.menu_gone = None;
+        }
+        let live = self
+            .menu
+            .as_ref()
+            .map(|(menu, at, _)| (menu.clone(), *at, true));
+        let gone = self.menu_gone.clone().map(|(menu, at)| (menu, at, false));
+        let menu_el = menu_v.zip(live.or(gone)).map(|(v, (menu, at, live))| {
+            let card = div().relative().child(menu).when(!live, |d| {
+                d.child(
+                    div()
+                        .id("tb-menu-gone")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .occlude(),
+                )
+            });
+            deferred(
+                anchored()
+                    .position(at)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(anim::popped(card, v, false)),
+            )
+            .with_priority(2)
+        });
+
+        // Cached by the window (`app.rs`), the bar is laid out on its own in the box it was
+        // given: it fills that box, rather than taking the width of its content.
         div()
+            .size_full()
             .id("title-bar")
+            .on_action(cx.listener(|this, _: &CloseTop, _, cx| {
+                if this.rename.is_some() {
+                    this.finish_rename(false, cx);
+                } else if let Some((menu, _, _)) = &this.menu {
+                    let menu = menu.clone();
+                    menu.update(cx, |_, cx| cx.emit(DismissEvent));
+                } else {
+                    cx.propagate();
+                }
+            }))
             .h(px(size::TITLE_BAR))
             .flex_shrink_0()
             .border_b_1()
@@ -779,5 +1065,6 @@ impl Render for TitleBarView {
                     .child(settings),
             )
             .child(caps)
+            .children(menu_el)
     }
 }

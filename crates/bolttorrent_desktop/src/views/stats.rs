@@ -568,6 +568,7 @@ fn cell(basis: f32, grow: f32, child: Div) -> Div {
 
 impl Render for StatsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("stats");
         let p = theme::colors(cx);
         let skin = Skin::new(&p);
         let period = self.period(cx);

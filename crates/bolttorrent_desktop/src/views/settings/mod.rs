@@ -34,6 +34,7 @@ use crate::{
     api::{AdapterInfo, AppSettings, Associations, EngineOptions, EngineSettings, Indexer},
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection, ToastTone},
+    tabs::TabId,
     theme::{self, Palette, glyph, size as sz},
     views::{
         dialogs::{
@@ -66,6 +67,8 @@ enum Key {
     ApiPort,
     DiskGuardMinGb,
     CatName,
+    /// The name the user gives a tab of the title bar (Layout).
+    TabName(TabId),
 }
 
 /// A text box and what it last showed of the saved value (React's `useEffect(…, [value])`: a
@@ -162,8 +165,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Темы оформления, акцентный цвет, шрифты, размер текста и плотность",
         ),
         SettingsSection::Layout => L(
-            "Panels and where they dock, table columns and tiles",
-            "Панели и где они стоят, колонки таблицы и плитки",
+            "Tabs, panels and where they dock, table columns and tiles",
+            "Вкладки, панели и где они стоят, колонки таблицы и плитки",
         ),
         SettingsSection::Keys => L(
             "Keyboard shortcuts across navigation, queue, and speed chart",
@@ -193,8 +196,55 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Appearance => {
             "theme colors accent font size density тема цвет шрифт размер оформление"
         }
-        SettingsSection::Layout => "panels columns dock tiles move панели колонки плитки раскладка",
+        SettingsSection::Layout => {
+            "tabs rename merge panels columns dock tiles move вкладки переименовать объединить панели колонки плитки раскладка"
+        }
     }
+}
+
+/// The sidebar's groups of sections, in order.
+fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
+    [
+        (
+            L("App", "Приложение"),
+            &[
+                SettingsSection::General,
+                SettingsSection::Appearance,
+                SettingsSection::Layout,
+                SettingsSection::Windows,
+                SettingsSection::Folders,
+            ],
+        ),
+        (
+            L("Transfers", "Передача"),
+            &[
+                SettingsSection::Speed,
+                SettingsSection::Schedule,
+                SettingsSection::Connections,
+            ],
+        ),
+        (
+            L("Network", "Сеть"),
+            &[SettingsSection::Network, SettingsSection::Privacy],
+        ),
+        (
+            L("System", "Система"),
+            &[
+                SettingsSection::Search,
+                SettingsSection::Access,
+                SettingsSection::Logs,
+                SettingsSection::Keys,
+            ],
+        ),
+    ]
+}
+
+/// Whether a section answers the search `q` (lowercase; empty: every one).
+fn section_matches(s: SettingsSection, q: &str) -> bool {
+    q.is_empty()
+        || s.label().to_lowercase().contains(q)
+        || section_desc(s).to_lowercase().contains(q)
+        || section_keywords(s).to_lowercase().contains(q)
 }
 
 pub struct SettingsView {
@@ -226,6 +276,8 @@ pub struct SettingsView {
     cat_error: Option<String>,
     /// «Оформление»: the open font list, the search and colour boxes.
     look_page: appearance::Page,
+    /// «Раскладка»: where a line dragged by its grip would land (list, line, after it).
+    row_drop: Option<(&'static str, usize, bool)>,
 }
 
 impl SettingsView {
@@ -255,6 +307,7 @@ impl SettingsView {
             cat_folder: None,
             cat_error: None,
             look_page: appearance::Page::default(),
+            row_drop: None,
         }
     }
 
@@ -311,7 +364,10 @@ impl SettingsView {
                 &state,
                 window,
                 move |this, _, ev: &InputEvent, window, cx| match ev {
-                    InputEvent::Change => cx.notify(),
+                    InputEvent::Change => {
+                        this.recheck(key, cx);
+                        cx.notify();
+                    }
                     InputEvent::Blur => this.commit(key, false, window, cx),
                     InputEvent::PressEnter { .. } => this.commit(key, true, window, cx),
                     InputEvent::Focus => {}
@@ -397,6 +453,32 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// A box that shows an error is checked again as it is typed in, and the error goes the
+    /// moment the text is right (it is saved when the box is left, as before). A box without
+    /// one is not judged before it is left.
+    fn recheck(&mut self, key: Key, cx: &mut Context<Self>) {
+        if self.fields.get(&key).is_none_or(|f| f.error.is_none()) {
+            return;
+        }
+        let t = self.text_of(key, cx);
+        let t = t.trim();
+        let still = match key {
+            Key::Blocklist => !t.is_empty() && list_check(t).is_some(),
+            Key::Proxy => !t.is_empty() && proxy_check(t).is_some(),
+            Key::RunOnDone
+            | Key::CatName
+            | Key::AirPort
+            | Key::SchFrom
+            | Key::SchTo
+            | Key::ApiPort
+            | Key::TabName(_) => false,
+            _ => number_check(key, t).is_err(),
+        };
+        if !still {
+            self.set_error(key, None, cx);
+        }
+    }
+
     /// A box lost the focus (`enter`: or Enter was pressed in it): check and save.
     fn commit(&mut self, key: Key, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
         match key {
@@ -417,8 +499,16 @@ impl SettingsView {
                 }
             }
             Key::Blocklist | Key::Proxy | Key::RunOnDone => self.commit_text(key, cx),
+            Key::TabName(t) => self.commit_tab_name(t, cx),
             _ => self.commit_number(key, cx),
         }
+    }
+
+    /// A tab's name box: its text becomes the tab's name; empty, the tab's own.
+    fn commit_tab_name(&mut self, t: TabId, cx: &mut Context<Self>) {
+        let text = self.text_of(Key::TabName(t), cx);
+        self.model
+            .update(cx, |m, cx| m.edit_tabs(|tabs| tabs.set_name(t, &text), cx));
     }
 
     fn engine(&self, cx: &Context<Self>) -> Option<EngineSettings> {
@@ -439,30 +529,14 @@ impl SettingsView {
             return;
         };
         let value = number_value(key, &s, &app);
-        let (min, max, bad) = number_spec(key);
-        let t = self.text_of(key, cx);
-        let t = t.trim();
-        if t.is_empty() && key == Key::Downloads {
-            // The queue always has a size.
-            self.set_error(key, Some(bad), cx);
-            return;
-        }
-        if t.is_empty() {
-            self.set_error(key, None, cx);
-            if value.is_some() {
-                self.save_number(key, None, cx);
-            }
-            return;
-        }
-        match t.parse::<i64>() {
-            Ok(n) if n >= min as i64 && n <= max as i64 => {
+        match number_check(key, &self.text_of(key, cx)) {
+            Err(bad) => self.set_error(key, Some(bad), cx),
+            Ok(n) => {
                 self.set_error(key, None, cx);
-                let n = n as u32;
-                if Some(n) != value {
-                    self.save_number(key, Some(n), cx);
+                if n != value {
+                    self.save_number(key, n, cx);
                 }
             }
-            _ => self.set_error(key, Some(bad), cx),
         }
     }
 
@@ -724,16 +798,41 @@ impl SettingsView {
         let s = cx.new(|cx| {
             InputState::new(window, cx).placeholder(L("Search settings…", "Поиск настроек…"))
         });
-        self._search_sub = Some(
-            cx.subscribe_in(&s, window, |this, st, ev: &InputEvent, _, cx| {
-                if matches!(ev, InputEvent::Change) {
+        self._search_sub = Some(cx.subscribe_in(
+            &s,
+            window,
+            |this, st, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => {
                     this.search_query = st.read(cx).value().to_string();
                     cx.notify();
                 }
-            }),
-        );
+                // Enter opens the first section found.
+                InputEvent::PressEnter { .. } => {
+                    let q = this.search_query.trim().to_lowercase();
+                    if let Some(s) = nav_groups()
+                        .into_iter()
+                        .flat_map(|(_, secs)| secs.iter().copied())
+                        .find(|s| section_matches(*s, &q))
+                    {
+                        this.go(s, window, cx);
+                    }
+                }
+                _ => {}
+            },
+        ));
         self.search = Some(s.clone());
         s
+    }
+
+    /// Empties the search and leaves the caret in it, for the next try.
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_query.clear();
+        if let Some(s) = self.search.clone() {
+            s.update(cx, |st, cx| st.set_value("", window, cx));
+            let f = s.read(cx).focus_handle(cx);
+            window.focus(&f, cx);
+        }
+        cx.notify();
     }
 
     /// `.set-nav`: grouped sidebar sections with search input.
@@ -746,39 +845,7 @@ impl SettingsView {
     ) -> Div {
         let search_state = self.ensure_search(window, cx);
         let q = self.search_query.trim().to_lowercase();
-        let groups: [(&str, &[SettingsSection]); 4] = [
-            (
-                L("App", "Приложение"),
-                &[
-                    SettingsSection::General,
-                    SettingsSection::Appearance,
-                    SettingsSection::Layout,
-                    SettingsSection::Windows,
-                    SettingsSection::Folders,
-                ],
-            ),
-            (
-                L("Transfers", "Передача"),
-                &[
-                    SettingsSection::Speed,
-                    SettingsSection::Schedule,
-                    SettingsSection::Connections,
-                ],
-            ),
-            (
-                L("Network", "Сеть"),
-                &[SettingsSection::Network, SettingsSection::Privacy],
-            ),
-            (
-                L("System", "Система"),
-                &[
-                    SettingsSection::Search,
-                    SettingsSection::Access,
-                    SettingsSection::Logs,
-                    SettingsSection::Keys,
-                ],
-            ),
-        ];
+        let groups = nav_groups();
 
         let mut list = div()
             .id("set-nav-scroll")
@@ -795,12 +862,7 @@ impl SettingsView {
             let matching: Vec<SettingsSection> = secs
                 .iter()
                 .copied()
-                .filter(|s| {
-                    q.is_empty()
-                        || s.label().to_lowercase().contains(&q)
-                        || section_desc(*s).to_lowercase().contains(&q)
-                        || section_keywords(*s).to_lowercase().contains(&q)
-                })
+                .filter(|s| section_matches(*s, &q))
                 .collect();
             if matching.is_empty() {
                 continue;
@@ -852,13 +914,36 @@ impl SettingsView {
             }
         }
         if !any {
+            let (hover, press) = (p.raise_2, p.raise_3);
             list = list.child(
                 div()
                     .px(px(10.))
                     .py(px(16.))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(8.))
                     .text_size(theme::fs(12.))
                     .text_color(p.text_3)
-                    .child(L("No matching sections", "Разделы не найдены")),
+                    .child(L("No matching sections", "Разделы не найдены"))
+                    .child(
+                        div()
+                            .id("set-search-none-clear")
+                            .h(px(26.))
+                            .px(px(8.))
+                            .ml(px(-8.))
+                            .rounded(theme::r(6.))
+                            .flex()
+                            .items_center()
+                            .text_color(p.k)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover))
+                            .active(move |s| s.bg(press))
+                            .child(L("Clear the search", "Очистить поиск"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.clear_search(window, cx)),
+                            ),
+                    ),
             );
         }
 
@@ -898,13 +983,7 @@ impl SettingsView {
                         p,
                     )
                     .tooltip(tip(L("Clear", "Очистить")))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.search_query.clear();
-                        if let Some(s) = &this.search {
-                            s.update(cx, |st, cx| st.set_value("", window, cx));
-                        }
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),
                 )
             });
 
@@ -1178,8 +1257,19 @@ impl SettingsView {
             Some(e) => (SharedString::from(e), p.red),
             None => (hint, p.text_3),
         };
+        // A press on the label puts the caret in its box, as a <label for> does.
+        let state = self.fields.get(&key).map(|f| f.state.clone());
         ui::row(p)
-            .child(ui::label(label.to_owned(), Some(line), p))
+            .child(ui::label(label.to_owned(), Some(line), p).on_mouse_down(
+                MouseButton::Left,
+                move |_, window, cx| {
+                    if let Some(s) = &state {
+                        cx.stop_propagation();
+                        let f = s.read(cx).focus_handle(cx);
+                        window.focus(&f, cx);
+                    }
+                },
+            ))
             .child(
                 div()
                     .flex_shrink_0()
@@ -1267,6 +1357,7 @@ impl SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("settings");
         let p = theme::colors(cx);
         let (open, section, app, snap) = {
             let m = self.model.read(cx);
@@ -1410,6 +1501,24 @@ fn number_spec(key: Key) -> (u32, u32, String) {
 }
 
 /// `n.toLocaleString()`: 100,000 in English, 100 000 in Russian.
+/// What a number box's text means: none (empty), a number in range, or what is wrong.
+fn number_check(key: Key, t: &str) -> Result<Option<u32>, String> {
+    let (min, max, bad) = number_spec(key);
+    let t = t.trim();
+    if t.is_empty() {
+        // The queue always has a size; the rest read empty as "no limit".
+        return if key == Key::Downloads {
+            Err(bad)
+        } else {
+            Ok(None)
+        };
+    }
+    match t.parse::<i64>() {
+        Ok(n) if n >= min as i64 && n <= max as i64 => Ok(Some(n as u32)),
+        _ => Err(bad),
+    }
+}
+
 fn fmt_num(n: u64) -> String {
     let digits = n.to_string();
     let sep = match lang() {

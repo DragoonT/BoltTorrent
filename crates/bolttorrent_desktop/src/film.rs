@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use gpui_kit::{
     App, Entity, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PlatformInput, Window, point, px,
+    PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, Window, point, px,
 };
 
 use crate::{api::Kind, model::AppModel};
@@ -38,6 +38,9 @@ pub enum Act {
     Menu(f32, f32),
     /// A keystroke in GPUI's words: `ctrl-p`, `escape`, `down`.
     Key(String),
+    /// Mouse wheel notches over a point: `wheel 300,400 -3` is one notch down at three lines
+    /// a notch (Windows' default), as the platform reports it.
+    Wheel(f32, f32, f32),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -110,6 +113,17 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
                 let (x, y) = xy(&arg)?;
                 Act::Menu(x, y)
             }
+            "wheel" => {
+                let (at, lines) = arg
+                    .rsplit_once(' ')
+                    .ok_or_else(|| format!("«{part}»: wheel x,y lines"))?;
+                let (x, y) = xy(at)?;
+                let lines = lines
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("«{part}»: lines is not a number"))?;
+                Act::Wheel(x, y, lines)
+            }
             "key" => {
                 if Keystroke::parse(leak(&arg)).is_err() {
                     return Err(format!("«{arg}» is not a keystroke"));
@@ -119,7 +133,7 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
             _ => {
                 return Err(format!(
                     "«{verb}»: acts are open, close, air, intake, stats, toast, move, down, up, \
-                     click, menu, key"
+                     click, menu, key, wheel"
                 ));
             }
         };
@@ -236,6 +250,28 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
                 window.refresh();
             }
         }
+        Act::Wheel(x, y, lines) => {
+            pointer(
+                window,
+                cx,
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: at(*x, *y),
+                    pressed_button: None,
+                    modifiers: m,
+                }),
+            );
+            pointer(
+                window,
+                cx,
+                PlatformInput::Scroll(ScrollEvent {
+                    position: at(*x, *y),
+                    delta: ScrollDelta::Lines(point(0., *lines)),
+                    modifiers: m,
+                    touch_phase: TouchPhase::Moved,
+                    source: ScrollSource::Pointer,
+                }),
+            );
+        }
     }
 }
 
@@ -245,8 +281,10 @@ mod tests {
 
     #[test]
     fn acts_read_in_time_order() {
-        let a = parse_acts("1400 close; 600 open settings ;2000 click 300, 200; 2100 key ctrl-p")
-            .unwrap();
+        let a = parse_acts(
+            "1400 close; 600 open settings ;2000 click 300, 200; 2100 key ctrl-p; 2200 wheel 300,400 -3",
+        )
+        .unwrap();
         assert_eq!(
             a,
             vec![
@@ -254,8 +292,10 @@ mod tests {
                 (1400, Act::Close),
                 (2000, Act::Click(300., 200.)),
                 (2100, Act::Key("ctrl-p".into())),
+                (2200, Act::Wheel(300., 400., -3.)),
             ]
         );
+        assert!(parse_acts("10 wheel 300,400").is_err());
         assert!(parse_acts("soon close").is_err());
         assert!(parse_acts("10 fly").is_err());
         assert!(parse_acts("10 move 3").is_err());

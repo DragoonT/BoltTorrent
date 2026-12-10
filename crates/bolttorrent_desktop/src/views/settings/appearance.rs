@@ -195,8 +195,15 @@ impl SettingsView {
     fn reset_appearance(&mut self, cx: &mut Context<Self>) {
         self.look_page.picking = None;
         self.look_page.hex_bad = false;
-        self.model
-            .update(cx, |m, cx| m.set_appearance(Appearance::default(), cx));
+        self.model.update(cx, |m, cx| {
+            let before = m.prefs.appearance.clone();
+            m.set_appearance(Appearance::default(), cx);
+            m.toast_undo(
+                L("The appearance is reset", "Оформление сброшено"),
+                move |m, cx| m.set_appearance(before.clone(), cx),
+                cx,
+            );
+        });
     }
 
     fn pick_font(&mut self, slot: FontSlot, family: Option<String>, cx: &mut Context<Self>) {
@@ -1056,6 +1063,25 @@ impl SettingsView {
                     ))
                     .child(motion),
             )
+            .child(ui::toggle_row(
+                ui::check_label(
+                    "set-smooth-scroll",
+                    a.smooth_scroll,
+                    L("Smooth scrolling", "Плавная прокрутка"),
+                    Some(
+                        L(
+                            "The mouse wheel glides to its place instead of jumping a notch at a time.",
+                            "Колесо мыши плавно доводит список до места, а не прыгает на щелчок.",
+                        )
+                        .into(),
+                    ),
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.edit_appearance(cx, |a| a.smooth_scroll = !a.smooth_scroll)
+                })),
+                p,
+            ))
             .child(ui::toggle_row(
                 ui::check_label(
                     "set-mica",

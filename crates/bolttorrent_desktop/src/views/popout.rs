@@ -491,5 +491,6 @@ impl Render for PopView {
             .text_size(theme::fs(14.))
             .child(bar)
             .child(body)
+            .child(crate::smooth::layer())
     }
 }

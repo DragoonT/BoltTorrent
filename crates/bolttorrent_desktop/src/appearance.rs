@@ -99,6 +99,8 @@ pub struct Appearance {
     /// The Mica backdrop of Windows 11 behind the window (where Windows has it).
     pub mica: bool,
     pub motion: MotionPref,
+    /// The mouse wheel glides instead of jumping a notch at a time (`smooth.rs`).
+    pub smooth_scroll: bool,
 }
 
 impl Default for Appearance {
@@ -118,12 +120,13 @@ impl Default for Appearance {
             corners: Corners::Rounded,
             mica: true,
             motion: MotionPref::System,
+            smooth_scroll: true,
         }
     }
 }
 
 /// The keys of the saved object.
-const KEYS: [&str; 14] = [
+const KEYS: [&str; 15] = [
     "tablo_dark",
     "tablo_light",
     "classic_dark",
@@ -138,6 +141,7 @@ const KEYS: [&str; 14] = [
     "corners",
     "mica",
     "motion",
+    "smooth_scroll",
 ];
 
 /// Starts from the default and takes each key that reads: a missing or bad value leaves only
@@ -169,6 +173,7 @@ impl<'de> Deserialize<'de> for Appearance {
         take(&m, "corners", &mut a.corners);
         take(&m, "mica", &mut a.mica);
         take(&m, "motion", &mut a.motion);
+        take(&m, "smooth_scroll", &mut a.smooth_scroll);
         Ok(a)
     }
 }

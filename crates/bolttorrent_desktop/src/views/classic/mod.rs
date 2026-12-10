@@ -251,6 +251,8 @@ struct SideDrag;
 /// What one frame of the layout reads from the model.
 pub(crate) struct Frame {
     pub mode: Kind,
+    /// The network the rows are limited to; none when the merged list shows both.
+    pub scope: Option<Kind>,
     pub ready: bool,
     pub stats_open: bool,
     /// The open network's torrents, in the engine's order.
@@ -280,12 +282,14 @@ pub struct ClassicView {
     status: Status,
     category: Option<String>,
     tracker: Option<String>,
-    filters_for: Kind,
+    /// The merged list's network filter (the sidebar's «Сеть» items); none: both.
+    net: Option<Kind>,
+    filters_for: Option<Kind>,
     sort: Sort,
     /// The steady order of the table, its "#" numbers, and what they were worked out for.
     order: Vec<String>,
     numbers: HashMap<String, usize>,
-    order_for: Option<(Kind, Sort, u64)>,
+    order_for: Option<(Option<Kind>, Sort, u64)>,
     /// The rows of the last frame, in order: the keys move through them.
     rows: Vec<String>,
     hovered: Option<String>,
@@ -358,7 +362,8 @@ impl ClassicView {
             status: Status::All,
             category: None,
             tracker: None,
-            filters_for: mode,
+            net: None,
+            filters_for: Some(mode),
             sort: Sort::default(),
             order: Vec::new(),
             numbers: HashMap::new(),
@@ -452,15 +457,27 @@ impl ClassicView {
     fn frame(&mut self, cx: &mut Context<Self>) -> Frame {
         let m = self.model.read(cx);
         let mode = m.mode;
-        if mode != self.filters_for {
+        if !m.merged() {
+            self.net = None;
+        }
+        // The network the rows show: the open one, or in the merged list the one picked in
+        // the sidebar (none: both).
+        let scope = if m.merged() { self.net } else { Some(mode) };
+        if scope != self.filters_for {
             // Categories and trackers belong to a network; the status filter carries over.
-            self.filters_for = mode;
+            self.filters_for = scope;
             self.category = None;
             self.tracker = None;
         }
-        let all: Vec<Torrent> = m.torrents_of(mode).into_iter().cloned().collect();
+        let all: Vec<Torrent> = m
+            .list_torrents()
+            .into_iter()
+            .filter(|t| scope.is_none_or(|k| t.kind == k))
+            .cloned()
+            .collect();
         let mut f = Frame {
             mode,
+            scope,
             ready: m.snap.is_some(),
             stats_open: m.stats_open,
             rows: Vec::new(),
@@ -501,7 +518,7 @@ impl ClassicView {
     /// selected one.
     fn targets(&self, cx: &App) -> Vec<Torrent> {
         let m = self.model.read(cx);
-        let list = m.torrents_of(m.mode);
+        let list = m.list_torrents();
         if !m.picked.is_empty() {
             return list
                 .into_iter()
@@ -520,7 +537,9 @@ impl ClassicView {
     fn cursor(&self, cx: &App) -> Option<Torrent> {
         let m = self.model.read(cx);
         let sel = m.selected.get(m.mode).clone()?;
-        m.torrent(&sel).filter(|t| t.kind == m.mode).cloned()
+        m.torrent(&sel)
+            .filter(|t| m.merged() || t.kind == m.mode)
+            .cloned()
     }
 
     // ---- what the toolbar and the menus do ---------------------------------------------------
@@ -842,6 +861,7 @@ impl ClassicView {
 
 impl Render for ClassicView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("classic");
         let p = theme::colors(cx);
         let f = self.frame(cx);
 

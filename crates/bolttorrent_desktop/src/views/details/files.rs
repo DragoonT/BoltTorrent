@@ -49,7 +49,9 @@ pub fn matching(rows: &[FileRow], q: &str) -> Vec<u32> {
 
 /// What one frame of the tree reads.
 struct TreeCtx<'a> {
-    rows: &'a [FileRow],
+    /// The rows by file index: a row looks its file up once, not through the whole list
+    /// (which made a torrent of thousands of files quadratic).
+    rows: std::collections::HashMap<u32, &'a FileRow>,
     sel: &'a BTreeSet<u32>,
     editable: bool,
     hash: String,
@@ -159,7 +161,7 @@ impl DetailsView {
             .then(|| self.files_tools(&rows, &found, &q, editable, q_box.as_ref(), window, p, cx));
 
         let tc = TreeCtx {
-            rows: &rows,
+            rows: rows.iter().map(|r| (r.index, r)).collect(),
             sel: &sel,
             editable,
             hash: t.info_hash.clone(),
@@ -183,6 +185,7 @@ impl DetailsView {
                     .child(ui::note(L("No file matches.", "Таких файлов нет."), p)),
             );
         } else {
+            let found: std::collections::HashSet<u32> = found.iter().copied().collect();
             for f in rows.iter().filter(|f| found.contains(&f.index)) {
                 let flat = TreeFile {
                     index: f.index,
@@ -609,7 +612,7 @@ impl DetailsView {
     ) -> Option<AnyElement> {
         let p = tc.p;
         let media = on && bolttorrent_services::is_media(name);
-        let row = tc.rows.iter().find(|r| r.index == f.index);
+        let row = tc.rows.get(&f.index).copied();
         let prio = (tc.editable && on).then_some(()).and(row).map(|r| {
             let hi = r.priority == Priority::High;
             let idx = f.index;

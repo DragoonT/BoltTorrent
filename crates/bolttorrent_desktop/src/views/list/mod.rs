@@ -34,12 +34,16 @@ use crate::{
     model::{AppModel, Filter, Gate, SortKey, ToastTone, UiEvent, ViewMode},
     motion,
     prefs::Look,
+    tabs::TabId,
     theme::{self, Palette, glyph},
     views::tablo::anim,
 };
 
 use menu::{Cat, Entry, Pick, RowAct, cat_menu, row_menu, sort_menu};
-use sort::{filter_label, filters, order_key, passes, queue_numbers, sort_label, sorted, sorts};
+use sort::{
+    filter_label_in, filters_in, order_key, passes_in, queue_numbers, sort_label, sorted_in,
+    sorts_in,
+};
 use ui::{Variant, button, icon, icon_button, seg_button, select_box, tip};
 
 const LIST: &str = "TorrentList";
@@ -151,7 +155,12 @@ struct Gone {
 
 /// What one frame of the list reads from the model.
 struct Frame {
+    /// What the tiles speak of; in the merged tab the list shows both networks (`scope`).
     mode: Kind,
+    /// The network the list is limited to; none in the merged tab.
+    scope: Option<Kind>,
+    /// The merged tab's name, for its heading.
+    merged_name: Option<String>,
     view: ViewMode,
     filter: Filter,
     sort: SortKey,
@@ -181,7 +190,7 @@ pub struct ListView {
     scroll: ScrollHandle,
     /// The steady order (hashes) and what it was worked out for.
     order: Vec<String>,
-    order_for: Option<(Kind, SortKey, u64)>,
+    order_for: Option<(Option<Kind>, SortKey, u64)>,
     /// The visible rows of the last frame, in order: the keys move through them.
     rows: Vec<String>,
     cat: Cat,
@@ -266,6 +275,10 @@ impl ListView {
     /// queued), and forgets the maps of the others.
     fn haves_wanted(&mut self, cx: &App) -> (Arc<dyn Backend>, Vec<String>) {
         let m = self.model.read(cx);
+        // Off screen nothing is drawn: the maps wait (and the old ones stay for the return).
+        if !m.shown {
+            return (m.backend(), Vec::new());
+        }
         let wanted: Vec<String> = self
             .rows
             .iter()
@@ -361,12 +374,15 @@ impl ListView {
     fn frame(&mut self, cx: &mut Context<Self>) -> Frame {
         let m = self.model.read(cx);
         let mode = m.mode;
-        let all: Vec<Torrent> = m.torrents_of(mode).into_iter().cloned().collect();
-        let sort = *m.sort.get(mode);
-        let filter = *m.filter.get(mode);
+        let scope = m.scope();
+        let all: Vec<Torrent> = m.list_torrents().into_iter().cloned().collect();
+        let sort = m.cur_sort();
+        let filter = m.cur_filter();
         let cats = categories(m);
         let mut f = Frame {
             mode,
+            scope,
+            merged_name: m.merged().then(|| m.tab_name(TabId::All)),
             view: m.view,
             filter,
             sort,
@@ -387,9 +403,9 @@ impl ListView {
         };
 
         let refs: Vec<&Torrent> = f.all.iter().collect();
-        let key = (mode, sort, order_key(&refs, sort, f.now));
+        let key = (scope, sort, order_key(&refs, sort, f.now));
         if self.order_for != Some(key) {
-            self.order = sorted(&refs, mode, sort)
+            self.order = sorted_in(&refs, scope, sort)
                 .into_iter()
                 .map(|t| t.info_hash.clone())
                 .collect();
@@ -404,7 +420,7 @@ impl ListView {
             .iter()
             .filter_map(|h| by_hash.get(h.as_str()).copied())
             .filter(|t| {
-                passes(mode, filter, t)
+                passes_in(scope, filter, t)
                     && self.cat.passes(t)
                     && (q.is_empty() || t.name.to_lowercase().contains(&q))
             })
@@ -442,7 +458,7 @@ impl ListView {
         let m = self.model.read(cx);
         let b = m.backend();
         let calls: Vec<Call<()>> = m
-            .torrents_of(m.mode)
+            .list_torrents()
             .into_iter()
             .filter(|t| m.picked.contains(&t.info_hash))
             .map(|t| make(&b, &t.info_hash))
@@ -579,7 +595,6 @@ impl ListView {
             .and_then(|i| self.model.read(cx).torrent(&self.rows[i]).cloned());
         if let Some(t) = cur
             && t.kind == Kind::Intake
-            && self.model.read(cx).mode == Kind::Intake
             && let Some(q) = t.queue_pos
         {
             self.kbd = true;
@@ -605,9 +620,9 @@ impl ListView {
         match &p.kind {
             PopupKind::Row { hash, .. } => m
                 .torrent(hash)
-                .map(|t| row_menu(t, m.mode))
+                .map(|t| row_menu(t, t.kind))
                 .unwrap_or_default(),
-            PopupKind::Sort => sort_menu(m.mode, *m.sort.get(m.mode)),
+            PopupKind::Sort => sort_menu(m.scope().unwrap_or(Kind::Intake), m.cur_sort()),
             PopupKind::Category => {
                 let f = categories(m);
                 cat_menu(&f, &self.cat)
@@ -878,9 +893,10 @@ impl ListView {
                     .line_height(theme::fs(18.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child(match f.mode {
-                        Kind::Air => L("Seeding", "Раздачи"),
-                        Kind::Intake => L("Downloads", "Загрузки"),
+                    .child(match (&f.merged_name, f.mode) {
+                        (Some(name), _) => name.clone(),
+                        (None, Kind::Air) => L("Seeding", "Раздачи").to_owned(),
+                        (None, Kind::Intake) => L("Downloads", "Загрузки").to_owned(),
                     }),
             )
             .child(
@@ -896,16 +912,17 @@ impl ListView {
                     }),
             );
         if n_all > 0 {
-            let mut chips = div().flex().flex_wrap().gap(px(4.)).ml(px(4.)).min_w_0();
-            for &fk in filters(f.mode) {
-                let n = f.all.iter().filter(|t| passes(f.mode, fk, t)).count();
+            // Narrow, the chips wrap; never below the widest of them, so nothing runs over them.
+            let mut chips = div().flex().flex_wrap().gap(px(4.)).ml(px(4.));
+            for &fk in filters_in(f.scope) {
+                let n = f.all.iter().filter(|t| passes_in(f.scope, fk, t)).count();
                 if !(fk == Filter::All || n > 0 || fk == f.filter) {
                     continue;
                 }
                 chips = chips.child(
                     ui::chip(
                         SharedString::from(format!("chip-{fk:?}")),
-                        filter_label(f.mode, fk),
+                        filter_label_in(f.scope, fk),
                         n,
                         fk == f.filter,
                         fk == Filter::Attention,
@@ -986,7 +1003,9 @@ impl ListView {
                     ))),
             );
         }
-        if f.mode == Kind::Air {
+        // Air only: the merged tab's header has no room for a third button, and Ctrl+Shift+N,
+        // the palette and the menus still create a .torrent there.
+        if f.scope == Some(Kind::Air) {
             head = head.child(
                 button(
                     "list-create",
@@ -1005,7 +1024,30 @@ impl ListView {
                 })),
             );
         }
-        let mode = f.mode;
+        // The merged tab seeds and downloads: both ways in, the seeding one as a round button
+        // beside Add, so the header keeps room for its chips.
+        if f.scope.is_none() {
+            head = head.child(
+                icon_button("list-seed", glyph::UPLOAD, p)
+                    .tooltip(tip(L("Seed your own files", "Раздать свои файлы")))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.model.update(cx, |m, cx| {
+                            m.open_gate(
+                                Some(Gate {
+                                    kind: Kind::Air,
+                                    source: None,
+                                }),
+                                cx,
+                            )
+                        })
+                    })),
+            );
+        }
+        let mode = if f.scope.is_none() {
+            Kind::Intake
+        } else {
+            f.mode
+        };
         head.child(
             button(
                 "list-add",
@@ -1068,7 +1110,7 @@ impl ListView {
             self.popup.as_ref().map(|x| &x.kind),
             Some(PopupKind::Category)
         );
-        let sort_labels: Vec<&str> = sorts(f.mode).into_iter().map(sort_label).collect();
+        let sort_labels: Vec<&str> = sorts_in(f.scope).into_iter().map(sort_label).collect();
         let sort_w = fit_width(window, &sort_labels);
         let mut bar = bar.child(
             div()
@@ -1104,7 +1146,7 @@ impl ListView {
             ));
         }
         bar = bar.child(div().flex_1());
-        if f.mode == Kind::Intake {
+        if f.scope != Some(Kind::Air) {
             bar = bar
                 .child(
                     button(
@@ -1332,7 +1374,7 @@ impl ListView {
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.model.update(cx, |m, cx| {
                         let hashes: Vec<String> = m
-                            .torrents_of(m.mode)
+                            .list_torrents()
                             .into_iter()
                             .filter(|t| m.picked.contains(&t.info_hash))
                             .map(|t| t.info_hash.clone())
@@ -1489,7 +1531,7 @@ impl ListView {
         let q = f.search.trim();
         let mut scope: Vec<String> = Vec::new();
         if f.filter != Filter::All {
-            scope.push(filter_label(f.mode, f.filter).to_owned());
+            scope.push(filter_label_in(f.scope, f.filter).to_owned());
         }
         if self.cat != Cat::All {
             scope.push(self.cat.label());
@@ -1589,7 +1631,7 @@ fn categories(m: &AppModel) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default();
-    for t in m.torrents_of(m.mode) {
+    for t in m.list_torrents() {
         if let Some(c) = &t.category
             && !cats.contains(c)
         {
@@ -1641,6 +1683,7 @@ fn fit_width(window: &mut Window, labels: &[&str]) -> f32 {
 
 impl Render for ListView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("list");
         let p = theme::colors(cx);
         let f = self.frame(cx);
 
@@ -1680,7 +1723,15 @@ impl Render for ListView {
         let controls = show_controls.then(|| self.render_controls(&f, &p, window, cx));
 
         let body: AnyElement = if f.all.is_empty() {
-            self.render_empty(f.mode, &p, cx)
+            self.render_empty(
+                if f.scope.is_none() {
+                    Kind::Intake
+                } else {
+                    f.mode
+                },
+                &p,
+                cx,
+            )
         } else {
             let ring = self.kbd && self.focus.is_focused(window);
             let picked: HashSet<&str> = f.picked.iter().map(String::as_str).collect();
@@ -1790,7 +1841,10 @@ impl Render for ListView {
 
         // `min_h_0`: under the tiles in a short window the column shrinks and the rows scroll,
         // instead of running under the status bar.
+        // Cached by the window, laid out on its own: the whole box it was given, so a wide
+        // header wraps its chips instead of pushing the list under the inspector.
         div()
+            .w_full()
             .flex_1()
             .min_w_0()
             .min_h_0()

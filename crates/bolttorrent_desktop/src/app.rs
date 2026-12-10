@@ -61,12 +61,16 @@ use crate::{
 actions!(
     bolttorrent,
     [
-        /// Ctrl+1
+        /// Air, from the menus and the palette
         ShowAir,
-        /// Ctrl+2
+        /// Intake, likewise
         ShowIntake,
-        /// Ctrl+3
+        /// Statistics, likewise
         ShowStats,
+        /// Ctrl+1, 2, 3: the tab in that place of the bar, as the user ordered them
+        ShowTab1,
+        ShowTab2,
+        ShowTab3,
         /// Ctrl+O, Ctrl+N
         AddTorrent,
         /// Ctrl+F
@@ -104,9 +108,9 @@ actions!(
 /// belong to a deeper context.
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("ctrl-1", ShowAir, None),
-        KeyBinding::new("ctrl-2", ShowIntake, None),
-        KeyBinding::new("ctrl-3", ShowStats, None),
+        KeyBinding::new("ctrl-1", ShowTab1, None),
+        KeyBinding::new("ctrl-2", ShowTab2, None),
+        KeyBinding::new("ctrl-3", ShowTab3, None),
         KeyBinding::new("ctrl-o", AddTorrent, None),
         KeyBinding::new("ctrl-n", AddTorrent, None),
         KeyBinding::new("ctrl-f", FindTorrent, None),
@@ -160,6 +164,8 @@ pub struct AppView {
     toasts: Entity<ToastsView>,
     classic: Entity<ClassicView>,
     picker: Entity<LookPicker>,
+    /// Tells the model whether the window is on screen (`AppModel::shown`).
+    _visibility: gpui_kit::Subscription,
 }
 
 impl AppView {
@@ -181,6 +187,13 @@ impl AppView {
         if !offscreen && model.read(cx).prefs.look.is_none() {
             model.update(cx, |m, _| m.picking_look = true);
         }
+        // Off screen (pictures, films) the window counts as shown whatever Windows says.
+        let visibility = {
+            let model = model.clone();
+            window.observe_window_visibility(move |v, _, cx| {
+                model.update(cx, |m, cx| m.set_shown(offscreen || v.is_visible(), cx));
+            })
+        };
         let m = &model;
         let details = cx.new(|cx| DetailsView::new(m.clone(), cx));
         let stats = cx.new(|cx| StatsView::new(m.clone(), cx));
@@ -212,6 +225,7 @@ impl AppView {
             classic: cx.new(|cx| ClassicView::new(m.clone(), d, s, cx)),
             picker: cx.new(|cx| LookPicker::new(m.clone(), cx)),
             model,
+            _visibility: visibility,
         };
         this.sync_theme(window, cx);
         this
@@ -223,8 +237,13 @@ impl AppView {
 
     /// Builds the theme again when light/dark (the choice or Windows') or the tab changed.
     fn sync_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pref = self.model.read(cx).prefs.appearance.motion;
+        let (pref, smooth) = {
+            let a = &self.model.read(cx).prefs.appearance;
+            (a.motion, a.smooth_scroll)
+        };
         motion::sync_reduce(cx, pref);
+        // Reduced motion scrolls a step at once, like the rest of the window.
+        crate::smooth::set_enabled(smooth && !cx.reduce_motion());
         let m = self.model.read(cx);
         let dark = match m.prefs.theme {
             ThemePref::Dark => true,
@@ -316,6 +335,10 @@ impl AppView {
         let hero = tl.hero && !tl.tiles_of(m.mode).is_empty();
         let vw = window.viewport_size().width.as_f32();
         let side_w = tl.inspector_width(vw, LIST_MIN);
+        // The list and the inspector are cached views: a frame asked for by something else (the
+        // tiles' figures ticking, a hover in another region) reuses their last paint instead of
+        // building them again. Each is laid out at the style its own root has. The tiles are
+        // not: their height comes from their content.
         let list = div()
             .flex_1()
             .min_w_0()
@@ -323,8 +346,40 @@ impl AppView {
             .flex()
             .flex_col()
             .gap(px(10.))
-            .when(hero, |d| d.child(self.hero.clone()))
-            .child(self.list.clone());
+            .when(hero, |d| {
+                // The tiles have a height of their own (compact or not): cached too.
+                let h = if m.hero_compact {
+                    crate::views::hero::COMPACT_H
+                } else {
+                    theme::size::HERO
+                };
+                d.child(
+                    self.hero.clone().cached(
+                        gpui_kit::StyleRefinement::default()
+                            .w_full()
+                            .h(px(h))
+                            .flex_shrink_0(),
+                    ),
+                )
+            })
+            .child(
+                self.list.clone().cached(
+                    gpui_kit::StyleRefinement::default()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .h_full(),
+                ),
+            );
+        let side = || {
+            self.side.clone().cached(
+                gpui_kit::StyleRefinement::default()
+                    .w(px(side_w))
+                    .flex_shrink_0()
+                    .h_full()
+                    .min_h_0(),
+            )
+        };
         // The grip sits in the 12 px gap between the list and the inspector.
         let edge = 12. + side_w + 6. - 3.5;
         let grip = show_side.then(|| {
@@ -373,15 +428,16 @@ impl AppView {
                     });
                 },
             )
-            .when(show_side && left, |d| d.child(self.side.clone()))
+            .when(show_side && left, |d| d.child(side()))
             .child(list)
-            .when(show_side && !left, |d| d.child(self.side.clone()))
+            .when(show_side && !left, |d| d.child(side()))
             .children(grip)
     }
 }
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("app");
         let p = theme::colors(cx);
         let model = self.model.clone();
         let (ready, look, stats_open) = {
@@ -411,7 +467,14 @@ impl Render for AppView {
                 .flex_col()
                 .children(stats)
                 .children(main)
-                .child(self.status_bar.clone())
+                .child(
+                    self.status_bar.clone().cached(
+                        gpui_kit::StyleRefinement::default()
+                            .w_full()
+                            .h(px(theme::size::STATUS_BAR))
+                            .flex_shrink_0(),
+                    ),
+                )
         } else {
             div()
                 .flex_1()
@@ -463,7 +526,14 @@ impl Render for AppView {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(self.title_bar.clone())
+                .child(
+                    self.title_bar.clone().cached(
+                        gpui_kit::StyleRefinement::default()
+                            .w_full()
+                            .h(px(theme::size::TITLE_BAR))
+                            .flex_shrink_0(),
+                    ),
+                )
                 .child(body),
         };
         let layout = if switched {
@@ -511,6 +581,21 @@ impl Render for AppView {
             .on_action(cx.listener(|this, _: &ShowStats, _, cx| {
                 if this.free(cx) {
                     this.model.update(cx, |m, cx| m.open_stats(cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ShowTab1, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.open_tab_at(0, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ShowTab2, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.open_tab_at(1, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ShowTab3, _, cx| {
+                if this.free(cx) {
+                    this.model.update(cx, |m, cx| m.open_tab_at(2, cx));
                 }
             }))
             .on_action(cx.listener(|this, _: &AddTorrent, _, cx| {
@@ -600,6 +685,7 @@ impl Render for AppView {
             .child(self.palette.clone())
             .child(self.toasts.clone())
             .child(self.picker.clone())
+            .child(crate::smooth::layer())
     }
 }
 

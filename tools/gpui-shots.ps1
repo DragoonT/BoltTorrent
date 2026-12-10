@@ -146,6 +146,10 @@ $views = [ordered]@{
     "tablo-tiles"        = "mode=intake&theme=dark&layout=tablo-tiles"
     "settings-layout"    = "open=settings&section=layout&theme=dark"
     "settings-layout-classic" = "look=classic&open=settings&section=layout&theme=light"
+    "tabs-merged"        = "theme=dark&pick=arch&layout=tabs-merged"
+    "tabs-merged-classic" = "look=classic&theme=light&pick=arch&layout=tabs-merged"
+    "tabs-renamed"       = "mode=intake&theme=dark&layout=tabs-renamed"
+    "settings-tabs-merged" = "open=settings&section=layout&theme=dark&layout=tabs-merged"
     # Panels in windows of their own; meant for a run with -Width 760 -Height 560.
     "stats-window"       = "open=stats-window&theme=dark"
     "details-window"     = "mode=intake&pick=arch&open=details-window&theme=dark"

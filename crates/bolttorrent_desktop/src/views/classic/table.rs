@@ -34,7 +34,7 @@ use crate::{
         list::{
             self as tablo,
             menu::{Entry, Pick, RowAct, row_menu},
-            sort::{cmp_names, order_key, share_of, sorted},
+            sort::{cmp_names, order_key, share_of, sorted_in},
         },
     },
 };
@@ -342,11 +342,11 @@ impl ClassicView {
         } else {
             SortKey::Speed
         };
-        let key = (f.mode, self.sort, order_key(&refs, by, now));
+        let key = (f.scope, self.sort, order_key(&refs, by, now));
         if self.order_for == Some(key) {
             return;
         }
-        let base = sorted(&refs, f.mode, SortKey::State);
+        let base = sorted_in(&refs, f.scope, SortKey::State);
         self.numbers = base
             .iter()
             .enumerate()

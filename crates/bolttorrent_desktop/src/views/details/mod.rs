@@ -179,6 +179,22 @@ fn l2(en: String, ru: String) -> String {
     }
 }
 
+/// Waits while the main window is off screen (in the tray, minimized, covered): the loads of
+/// the open tab do not run for nobody. False once the view is gone.
+async fn wait_shown(this: &WeakEntity<DetailsView>, cx: &mut AsyncApp) -> bool {
+    loop {
+        match this.read_with(cx, |this, cx| this.model.read(cx).shown) {
+            Ok(true) => return true,
+            Ok(false) => {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1000))
+                    .await
+            }
+            Err(_) => return false,
+        }
+    }
+}
+
 impl DetailsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
@@ -302,6 +318,7 @@ impl DetailsView {
 
     /// How often the piece map refreshes: often while pieces change.
     fn pieces_every(&self, cx: &Context<Self>) -> Duration {
+        // (`wait_shown` below holds the loads while the window is off screen.)
         let busy = self
             .hash
             .as_deref()
@@ -320,6 +337,9 @@ impl DetailsView {
         self.poll = match self.tab {
             DetailsTab::Overview => Some(cx.spawn(
                 async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
+                    if !wait_shown(&this, cx).await {
+                        break;
+                    }
                     let r = b.haves(&hash).await;
                     let every = this.update(cx, |this, cx| {
                         match r {
@@ -338,6 +358,9 @@ impl DetailsView {
             )),
             DetailsTab::Files => Some(cx.spawn(
                 async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
+                    if !wait_shown(&this, cx).await {
+                        break;
+                    }
                     if let Ok(rows) = b.files(&hash).await
                         && this
                             .update(cx, |this, cx| this.got_files(rows, cx))
@@ -352,10 +375,16 @@ impl DetailsView {
             )),
             DetailsTab::Peers => Some(cx.spawn(
                 async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
+                    if !wait_shown(&this, cx).await {
+                        break;
+                    }
                     let rows = b.peers(&hash).await.unwrap_or_default();
                     let ok = this.update(cx, |this, cx| {
-                        this.peers = Some(rows);
-                        cx.notify();
+                        // The same peers draw nothing new.
+                        if this.peers.as_ref() != Some(&rows) {
+                            this.peers = Some(rows);
+                            cx.notify();
+                        }
                     });
                     if ok.is_err() {
                         break;
@@ -953,6 +982,7 @@ impl DetailsView {
 
 impl Render for DetailsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("details");
         if self.always_docked || self.model.read(cx).look() == crate::prefs::Look::Classic {
             return self.render_docked(window, cx);
         }

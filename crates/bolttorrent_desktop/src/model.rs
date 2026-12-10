@@ -18,6 +18,7 @@ use crate::{
     i18n::{L, Lang, lang},
     layout::{Layout, Panel},
     prefs::{Look, Prefs},
+    tabs::{TabId, Tabs},
 };
 
 /// Seconds of history the hero shows: half an hour.
@@ -362,6 +363,9 @@ pub struct AppModel {
     pub picked: Vec<String>,
     pub filter: PerKind<Filter>,
     pub sort: PerKind<SortKey>,
+    /// The merged tab's own filter and order (`cur_filter`, `cur_sort`).
+    pub merged_filter: Filter,
+    pub merged_sort: SortKey,
     pub view: ViewMode,
     /// The side column in the table view, opened on demand.
     pub side_open: bool,
@@ -401,6 +405,9 @@ pub struct AppModel {
     start: Option<StartOptions>,
     /// The layout's save, waiting for a drag to rest (`set_layout`).
     layout_save: Option<Task<()>>,
+    /// The main window is on screen (not hidden in the tray, minimized or covered): the views'
+    /// own loads (piece maps, peers, files) wait while it is not.
+    pub shown: bool,
 }
 
 impl EventEmitter<UiEvent> for AppModel {}
@@ -456,6 +463,8 @@ impl AppModel {
             picked: Vec::new(),
             filter: PerKind::default(),
             sort: PerKind::default(),
+            merged_filter: Filter::All,
+            merged_sort: SortKey::State,
             view: start.view.unwrap_or_default(),
             side_open: false,
             logs_open: false,
@@ -481,6 +490,7 @@ impl AppModel {
             prefs_path,
             start: Some(start),
             layout_save: None,
+            shown: true,
         };
         // A layout change still waiting for its save is written before the app goes.
         cx.on_app_quit(|m: &mut AppModel, _| {
@@ -529,6 +539,72 @@ impl AppModel {
     /// The torrent of the open drawer.
     pub fn details_torrent(&self) -> Option<&Torrent> {
         self.torrent(self.details.as_deref()?)
+    }
+
+    // ---- the tabs (tabs.rs): names, merged lists ---------------------------------------------
+
+    pub fn tabs(&self) -> &Tabs {
+        &self.prefs.layout.tabs
+    }
+
+    /// Air and Intake show as one tab with both lists.
+    pub fn merged(&self) -> bool {
+        self.prefs.layout.tabs.merged
+    }
+
+    /// A tab's name: the user's, or its own.
+    pub fn tab_name(&self, t: TabId) -> String {
+        self.prefs.layout.tabs.name(t)
+    }
+
+    /// The name of a network's tab ("Эфир", or what the user called it).
+    pub fn kind_name(&self, k: Kind) -> String {
+        self.tab_name(TabId::of(k))
+    }
+
+    /// The torrents the open list shows: its tab's, or all of them in the merged tab.
+    pub fn list_torrents(&self) -> Vec<&Torrent> {
+        if self.merged() {
+            self.snap
+                .as_deref()
+                .map(|s| s.torrents.iter().collect())
+                .unwrap_or_default()
+        } else {
+            self.torrents_of(self.mode)
+        }
+    }
+
+    /// The network the list is limited to; none in the merged tab.
+    pub fn scope(&self) -> Option<Kind> {
+        (!self.merged()).then_some(self.mode)
+    }
+
+    /// The tab the bar lights up.
+    pub fn active_tab(&self) -> TabId {
+        if self.stats_open {
+            TabId::Stats
+        } else if self.merged() {
+            TabId::All
+        } else {
+            TabId::of(self.mode)
+        }
+    }
+
+    /// The list's filter and order: each tab keeps its own, the merged tab too.
+    pub fn cur_filter(&self) -> Filter {
+        if self.merged() {
+            self.merged_filter
+        } else {
+            *self.filter.get(self.mode)
+        }
+    }
+
+    pub fn cur_sort(&self) -> SortKey {
+        if self.merged() {
+            self.merged_sort
+        } else {
+            *self.sort.get(self.mode)
+        }
     }
 
     /// How many torrents of a tab are busy: giving something away (Air) or downloading
@@ -830,12 +906,90 @@ impl AppModel {
         cx.notify();
     }
 
+    /// The main window came on screen or left it. Back on screen, the views draw what came
+    /// in meanwhile.
+    pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.shown != shown {
+            self.shown = shown;
+            if shown {
+                cx.notify();
+            }
+        }
+    }
+
     pub fn set_mode(&mut self, m: Kind, cx: &mut Context<Self>) {
+        // In the merged tab both lists stay: only what the tiles speak of changes.
+        if self.merged() {
+            self.mode = m;
+            self.stats_open = false;
+            cx.notify();
+            return;
+        }
         self.mode = m;
         self.stats_open = false;
         self.details = None;
         self.search.clear();
         self.picked.clear();
+        cx.notify();
+    }
+
+    /// Opens a tab of the bar.
+    pub fn open_tab(&mut self, t: TabId, cx: &mut Context<Self>) {
+        match t {
+            TabId::Stats => self.open_stats(cx),
+            TabId::All => self.close_stats(cx),
+            TabId::Air | TabId::Intake => {
+                if let Some(k) = t.kind() {
+                    self.set_mode(k, cx);
+                }
+            }
+        }
+    }
+
+    /// Ctrl+1, 2, 3: the tab in that place of the bar. Past the last one, Ctrl+3 still opens a
+    /// hidden Statistics.
+    pub fn open_tab_at(&mut self, i: usize, cx: &mut Context<Self>) {
+        let shown = self.tabs().shown();
+        match shown.get(i) {
+            Some(&t) => self.open_tab(t, cx),
+            None if self.tabs().stats_hidden => self.open_stats(cx),
+            None => {}
+        }
+    }
+
+    /// Changes the tabs' arrangement (and saves it with the layout). Merging carries the
+    /// selection over to both lists; splitting gives each list back only its own.
+    pub fn edit_tabs(&mut self, edit: impl FnOnce(&mut Tabs), cx: &mut Context<Self>) {
+        let was = self.merged();
+        let mut tabs = self.prefs.layout.tabs.clone();
+        edit(&mut tabs);
+        let tabs = tabs.normalized();
+        if tabs == self.prefs.layout.tabs {
+            return;
+        }
+        let now = tabs.merged;
+        self.edit_layout(|l| l.tabs = tabs, cx);
+        if now && !was {
+            let sel = self.selected.get(self.mode).clone();
+            self.selected = PerKind {
+                air: sel.clone(),
+                intake: sel,
+            };
+            self.picked.clear();
+        } else if was && !now {
+            for k in [Kind::Air, Kind::Intake] {
+                let keep = self
+                    .selected
+                    .get(k)
+                    .as_deref()
+                    .is_some_and(|h| self.kind_of(h) == Some(k));
+                if !keep {
+                    *self.selected.get_mut(k) = None;
+                }
+            }
+            self.picked.clear();
+            self.search.clear();
+        }
         cx.notify();
     }
 
@@ -872,8 +1026,21 @@ impl AppModel {
     }
 
     pub fn select(&mut self, hash: Option<String>, cx: &mut Context<Self>) {
-        *self.selected.get_mut(self.mode) = hash;
+        self.set_selected(hash);
         cx.notify();
+    }
+
+    /// The selection of the open list; the merged tab has one for both networks, so the
+    /// tiles' switch between them keeps it.
+    fn set_selected(&mut self, hash: Option<String>) {
+        if self.merged() {
+            self.selected = PerKind {
+                air: hash.clone(),
+                intake: hash,
+            };
+        } else {
+            *self.selected.get_mut(self.mode) = hash;
+        }
     }
 
     pub fn open_details(
@@ -883,7 +1050,7 @@ impl AppModel {
         cx: &mut Context<Self>,
     ) {
         if let Some(h) = &hash {
-            *self.selected.get_mut(self.mode) = Some(h.clone());
+            self.set_selected(Some(h.clone()));
         }
         let detached = self.prefs.layout.windows.details.open;
         if self.look() == Look::Classic || detached {
@@ -972,13 +1139,21 @@ impl AppModel {
     }
 
     pub fn set_filter(&mut self, f: Filter, cx: &mut Context<Self>) {
-        *self.filter.get_mut(self.mode) = f;
+        if self.merged() {
+            self.merged_filter = f;
+        } else {
+            *self.filter.get_mut(self.mode) = f;
+        }
         self.picked.clear();
         cx.notify();
     }
 
     pub fn set_sort(&mut self, k: SortKey, cx: &mut Context<Self>) {
-        *self.sort.get_mut(self.mode) = k;
+        if self.merged() {
+            self.merged_sort = k;
+        } else {
+            *self.sort.get_mut(self.mode) = k;
+        }
         cx.notify();
     }
 
@@ -1392,6 +1567,41 @@ impl AppModel {
 
     // ---- toasts ------------------------------------------------------------------------------
 
+    /// Says that something was reset and offers to bring it back for a few seconds: a reset
+    /// is not asked about first, it is undone.
+    pub fn toast_undo(
+        &mut self,
+        text: &str,
+        undo: impl Fn(&mut AppModel, &mut Context<AppModel>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let action = ToastAction {
+            label: L("Undo", "Вернуть").to_owned(),
+            run: Rc::new(undo),
+        };
+        self.toast(text, ToastTone::Info, Some(8), Some(action), cx);
+    }
+
+    /// The whole layout as it was out of the box, the tabs included; a toast can undo it.
+    pub fn reset_layout(&mut self, cx: &mut Context<Self>) {
+        let before = self.prefs.layout.clone();
+        // Through the tabs first: splitting the merged tab puts each list's selection back.
+        self.edit_tabs(|t| *t = Tabs::default(), cx);
+        self.edit_layout(|l| *l = l.reset(), cx);
+        if self.prefs.layout == before {
+            return;
+        }
+        self.toast_undo(
+            L("The layout is reset", "Раскладка сброшена"),
+            move |m, cx| {
+                let tabs = before.tabs.clone();
+                m.edit_tabs(|t| *t = tabs, cx);
+                m.set_layout(before.clone(), cx);
+            },
+            cx,
+        );
+    }
+
     /// Shows a toast; `ttl` seconds (None: 4, errors stay until closed). Returns its id.
     pub fn toast(
         &mut self,
@@ -1480,7 +1690,7 @@ impl AppModel {
             .map(|t| t.info_hash.clone())
             .collect();
         if let Some(h) = &pick {
-            *self.selected.get_mut(self.mode) = Some(h.clone());
+            self.set_selected(Some(h.clone()));
         }
         let tab = o
             .tab

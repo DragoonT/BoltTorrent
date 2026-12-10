@@ -193,6 +193,7 @@ fn card(
 
 impl Render for ToastsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("toasts");
         let p = theme::colors(cx);
         let toasts = self.model.read(cx).toasts.clone();
         let still = cx.reduce_motion();

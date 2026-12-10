@@ -90,7 +90,7 @@ pub fn figure(
     };
     let t = if cx.reduce_motion() { 1. } else { t };
     if t < 1. {
-        window.request_animation_frame();
+        motion::data_frame(window, cx);
     }
     // The new digit comes in and the old one goes: both ease out.
     let e = motion::ease_out(t);

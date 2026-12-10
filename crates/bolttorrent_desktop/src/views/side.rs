@@ -59,7 +59,13 @@ impl SideView {
             loop {
                 let Ok(want) = this.update(cx, |this, cx| {
                     let m = this.model.read(cx);
-                    let t = m.selected.get(m.mode).as_deref().and_then(|h| m.torrent(h));
+                    // Off screen the inspector waits.
+                    let t = m
+                        .selected
+                        .get(m.mode)
+                        .as_deref()
+                        .filter(|_| m.shown)
+                        .and_then(|h| m.torrent(h));
                     t.map(|t| {
                         (
                             m.backend(),
@@ -970,6 +976,7 @@ struct Tile {
 
 impl Render for SideView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("side");
         let p = theme::colors(cx);
         // 300 px (264 under 1120 px), or the width the user dragged it to (layout.rs).
         let width = self.model.read(cx).prefs.layout.tablo.inspector_width(
@@ -986,7 +993,7 @@ impl Render for SideView {
                 .get(mode)
                 .as_deref()
                 .and_then(|h| m.torrent(h))
-                .filter(|t| t.kind == mode)
+                .filter(|t| m.merged() || t.kind == mode)
                 .cloned()
         };
         // The column follows the selection and the tab at once: both change all day long (the

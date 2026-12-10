@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, StateName, Torrent},
+    api::{StateName, Torrent},
     i18n::{L, Lang, lang},
     theme::{self, Palette, mix},
 };
@@ -330,14 +330,6 @@ pub fn quoted(s: &str) -> String {
     match lang() {
         Lang::Ru => format!("«{s}»"),
         Lang::En => format!("“{s}”"),
-    }
-}
-
-/// "Air" or "Intake" in the reader's language.
-pub fn net_name(k: Kind) -> &'static str {
-    match k {
-        Kind::Air => L("Air", "Эфир"),
-        Kind::Intake => L("Intake", "Приёмная"),
     }
 }
 

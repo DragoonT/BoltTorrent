@@ -797,6 +797,8 @@ pub struct Layout {
     pub classic: ClassicLayout,
     pub tablo: TabloLayout,
     pub windows: Windows,
+    /// The title bar's tabs: order, names, merged, Statistics hidden (`tabs.rs`).
+    pub tabs: crate::tabs::Tabs,
 }
 
 impl From<Value> for Layout {
@@ -806,6 +808,7 @@ impl From<Value> for Layout {
         pick(&m, "classic", &mut l.classic);
         pick(&m, "tablo", &mut l.tablo);
         pick(&m, "windows", &mut l.windows);
+        pick(&m, "tabs", &mut l.tabs);
         l
     }
 }

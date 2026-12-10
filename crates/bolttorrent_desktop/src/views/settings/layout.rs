@@ -1,14 +1,17 @@
-//! Layout («Раскладка»): which panels show and where they dock, the table's columns, Tablo's
-//! tiles, and a reset to the defaults. The values live in `crate::layout::Layout`; changes go
-//! through `AppModel::set_layout`. Everything the panels do by drag (move a column, a section,
-//! a tile) is here too as buttons, for the keyboard and for those who never drag.
+//! Layout («Раскладка»): the title bar's tabs (their order, names, Air and Intake merged), which
+//! panels show and where they dock, the table's columns, Tablo's tiles, and a reset to the
+//! defaults. The values live in `crate::layout::Layout`; changes go through
+//! `AppModel::set_layout`. Everything the window does by drag (move a tab, a column, a section,
+//! a tile) is here too: the lines of every list drag by their grip, and arrows move them a step
+//! for the keyboard and for those who never drag.
 
 use gpui_kit::{
-    Context, Div, FontWeight, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Context, Div, DragMoveEvent, FontWeight, InteractiveElement as _, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
-use super::{SettingsView, ui};
+use super::{Key, SettingsView, ui};
 use crate::{
     api::{AppSettings, Kind},
     i18n::L,
@@ -16,9 +19,40 @@ use crate::{
         ClassicLayout, Column, InspectorDock, Layout, PaneDock, Panel, StatusItem, TabloLayout,
         Tile,
     },
+    tabs::{TabId, Tabs},
     theme::{self, Palette},
-    views::{dialogs::tip, popout},
+    views::{dialogs::tip, drag, popout},
 };
+
+/// A line of one of the lists below, dragged by its grip: the list, and where the line stands.
+#[derive(Clone, Copy)]
+pub(super) struct RowMove(&'static str, usize);
+
+/// Moves the item at `from` before (`after == false`) or after the one at `target`.
+fn reorder<T>(v: &mut Vec<T>, from: usize, target: usize, after: bool) {
+    if from == target || from >= v.len() || target >= v.len() {
+        return;
+    }
+    let x = v.remove(from);
+    let mut to = target + usize::from(after);
+    if from < to {
+        to -= 1;
+    }
+    v.insert(to.min(v.len()), x);
+}
+
+/// What a tab shows, as a quiet line beside its name.
+fn tab_line(t: TabId) -> &'static str {
+    match t {
+        TabId::Air => L("What you seed", "Что вы раздаёте"),
+        TabId::Intake => L("What you download", "Что вы скачиваете"),
+        TabId::Stats => L("Days, records, badges", "Дни, рекорды, значки"),
+        TabId::All => L(
+            "Downloads and seeds in one list",
+            "Загрузки и раздачи одним списком",
+        ),
+    }
+}
 
 /// A 28 px square button with a Lucide icon and its hint; a disabled one is quiet.
 fn mini(
@@ -66,24 +100,124 @@ impl SettingsView {
         self.model.update(cx, |m, cx| m.edit_layout(edit, cx));
     }
 
-    /// One line of an ordered list: its name, a show/hide eye, and up and down.
+    /// A drag over line `i` of `list`: the marker goes to the half the pointer is in.
+    fn row_drag_over(
+        &mut self,
+        list: &'static str,
+        i: usize,
+        ev: &DragMoveEvent<RowMove>,
+        cx: &mut Context<Self>,
+    ) {
+        if ev.drag(cx).0 != list {
+            return;
+        }
+        let (b, at) = (ev.bounds, ev.event.position);
+        if !b.contains(&at) {
+            return;
+        }
+        let after = at.y > b.center().y;
+        if self.row_drop != Some((list, i, after)) {
+            self.row_drop = Some((list, i, after));
+            cx.notify();
+        }
+    }
+
+    /// The grip a line of `list` is dragged by; the ghost under the pointer carries `name`.
+    fn grip(
+        &self,
+        list: &'static str,
+        i: usize,
+        name: SharedString,
+        icon: Option<&'static str>,
+        p: &Palette,
+    ) -> Stateful<Div> {
+        let hover = p.text;
+        div()
+            .id(SharedString::from(format!("{list}-grip-{i}")))
+            .flex_shrink_0()
+            .w(px(18.))
+            .h(px(28.))
+            .ml(px(-6.))
+            .rounded(theme::r(5.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(p.text_3)
+            .cursor_grab()
+            .hover(move |s| s.text_color(hover))
+            .child(theme::svg_icon_inherit("grip-vertical", 14.))
+            .tooltip(tip(L("Drag to move", "Перетащите, чтобы переставить")))
+            .on_drag(RowMove(list, i), move |_, at, _, cx| {
+                drag::Ghost::new(name.clone(), Some(icon.unwrap_or("grip-vertical")), at, cx)
+            })
+    }
+
+    /// Line `i` of `list` as a place to drop another line of it: the marker where that one
+    /// would land, and `drop(layout, from, target, after)` when it is let go.
+    fn droppable(
+        &self,
+        line: Div,
+        list: &'static str,
+        i: usize,
+        p: &Palette,
+        cx: &mut Context<Self>,
+        drop: impl Fn(&mut Layout, usize, usize, bool) + 'static,
+    ) -> Div {
+        let marker = match self.row_drop {
+            Some((l, at, after)) if l == list && at == i => {
+                Some(drag::marker(false, p.k).map(|d| {
+                    if after {
+                        d.bottom(px(-1.))
+                    } else {
+                        d.top(px(-1.))
+                    }
+                }))
+            }
+            _ => None,
+        };
+        line.relative()
+            .children(marker)
+            .on_drag_move(
+                cx.listener(move |this, ev: &DragMoveEvent<RowMove>, _, cx| {
+                    this.row_drag_over(list, i, ev, cx)
+                }),
+            )
+            .on_drop(cx.listener(move |this, m: &RowMove, _, cx| {
+                if m.0 != list {
+                    return;
+                }
+                if let Some((l, target, after)) = this.row_drop.take()
+                    && l == list
+                {
+                    let from = m.1;
+                    this.edit_arrangement(cx, |l| drop(l, from, target, after));
+                }
+                cx.notify();
+            }))
+    }
+
+    /// One line of an ordered list: its grip, its name, a show/hide eye, and up and down.
+    /// `drop(layout, from, target, after)` moves a line; the arrows use it too.
     #[allow(clippy::too_many_arguments)]
     fn order_item(
         &self,
         id: String,
+        list: &'static str,
+        i: usize,
+        n: usize,
         name: &'static str,
         line: Option<SharedString>,
         shown: Option<bool>,
-        first: bool,
-        last: bool,
         p: &Palette,
         cx: &mut Context<Self>,
         toggle: impl Fn(&mut Layout) + 'static,
-        step: impl Fn(&mut Layout, bool) + Clone + 'static,
+        drop: impl Fn(&mut Layout, usize, usize, bool) + Clone + 'static,
     ) -> Div {
-        let step_up = step.clone();
-        ui::item(last, p)
+        let (first, last) = (i == 0, i + 1 == n);
+        let (step_up, step) = (drop.clone(), drop.clone());
+        let item = ui::item(last, p)
             .when(shown == Some(false), |d| d.opacity(0.6))
+            .child(self.grip(list, i, name.into(), None, p))
             .child(ui::item_text(name, line, false, p))
             .when_some(shown, |d, on| {
                 d.child(
@@ -113,8 +247,7 @@ impl SettingsView {
                 )
                 .when(!first, |d| {
                     d.on_click(cx.listener(move |this, _, _, cx| {
-                        let step = step_up.clone();
-                        this.edit_arrangement(cx, move |l| step(l, true));
+                        this.edit_arrangement(cx, |l| step_up(l, i, i - 1, false));
                     }))
                 }),
             )
@@ -128,11 +261,206 @@ impl SettingsView {
                 )
                 .when(!last, |d| {
                     d.on_click(cx.listener(move |this, _, _, cx| {
-                        let step = step.clone();
-                        this.edit_arrangement(cx, move |l| step(l, false));
+                        this.edit_arrangement(cx, |l| step(l, i, i + 1, true));
                     }))
                 }),
+            );
+        self.droppable(item, list, i, p, cx, drop)
+    }
+
+    /// The title bar's tabs: a line each with its grip, a box for its name (empty: its own
+    /// name), up and down; Statistics has an eye. Then Air and Intake merged, and a reset.
+    fn tabs_part(
+        &mut self,
+        tabs: &Tabs,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        const LIST: &str = "lay-tabs";
+        let shown = tabs.shown();
+        let mut rows = shown.clone();
+        if tabs.stats_hidden {
+            rows.push(TabId::Stats);
+        }
+        let n_shown = shown.len();
+        let drop = {
+            let shown = shown.clone();
+            move |l: &mut Layout, from: usize, target: usize, after: bool| {
+                if let (Some(&a), Some(&b)) = (shown.get(from), shown.get(target)) {
+                    l.tabs.move_to(a, b, after);
+                }
+            }
+        };
+        let mut list = ui::list(false, p);
+        for (i, &t) in rows.iter().enumerate() {
+            let hidden = i >= n_shown;
+            let (first, last_shown) = (i == 0, i + 1 >= n_shown);
+            let id = format!("lay-tab-{t:?}");
+            let (name_box, _) = self.input(
+                Key::TabName(t),
+                Some(tabs.names.get(&t).cloned().unwrap_or_default()),
+                t.default_name(),
+                false,
+                Some(190.),
+                30.,
+                p,
+                window,
+                cx,
+            );
+            let lead = if hidden {
+                div().flex_shrink_0().w(px(18.)).ml(px(-6.))
+            } else {
+                div().child(self.grip(LIST, i, tabs.name(t).into(), Some(t.icon()), p))
+            };
+            let (up, down) = (drop.clone(), drop.clone());
+            let mut row = ui::item(i + 1 == rows.len(), p)
+                .child(lead)
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .when(hidden, |d| d.opacity(0.6))
+                        .child(theme::svg_icon(t.icon(), 14., p.text_3)),
+                )
+                .child(name_box)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(theme::fs(12.))
+                        .text_color(p.text_3)
+                        .child(if hidden {
+                            L(
+                                "Hidden: Ctrl+3 still opens it",
+                                "Скрыта: Ctrl+3 по-прежнему открывает",
+                            )
+                        } else {
+                            tab_line(t)
+                        }),
+                );
+            if t == TabId::Stats {
+                row = row.child(
+                    mini(
+                        format!("{id}-eye"),
+                        if hidden { "eye-off" } else { "eye" },
+                        if hidden {
+                            L("Hidden: click to show", "Скрыта: нажмите, чтобы показать")
+                        } else {
+                            L("Shown: click to hide", "Видна: нажмите, чтобы скрыть")
+                        },
+                        true,
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| {
+                            m.edit_tabs(|t| t.stats_hidden = !t.stats_hidden, cx)
+                        });
+                    })),
+                );
+            }
+            row = row
+                .child(
+                    mini(
+                        format!("{id}-up"),
+                        "arrow-up",
+                        L("Move left", "Левее"),
+                        !hidden && !first,
+                        p,
+                    )
+                    .when(!hidden && !first, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            this.edit_arrangement(cx, |l| up(l, i, i - 1, false));
+                        }))
+                    }),
+                )
+                .child(
+                    mini(
+                        format!("{id}-down"),
+                        "arrow-down",
+                        L("Move right", "Правее"),
+                        !hidden && !last_shown,
+                        p,
+                    )
+                    .when(!hidden && !last_shown, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            this.edit_arrangement(cx, |l| down(l, i, i + 1, true));
+                        }))
+                    }),
+                );
+            list = list.child(if hidden {
+                row
+            } else {
+                self.droppable(row, LIST, i, p, cx, drop.clone())
+            });
+        }
+
+        let changed = *tabs != Tabs::default();
+        div()
+            .flex()
+            .flex_col()
+            .child(ui::sub(L("Tabs", "Вкладки"), true, p))
+            .child(
+                ui::block(p)
+                    .child(ui::title(L("Tabs of the title bar", "Вкладки в заголовке окна"), p))
+                    .child(ui::block_small(
+                        L(
+                            "Their order and names; an empty box keeps the tab's own name. In the window: drag a tab, double click it to rename it, right click it for the rest. Ctrl+1, 2 and 3 open them in this order.",
+                            "Порядок и названия; пустое поле оставляет вкладке её имя. В окне: перетащите вкладку, двойной щелчок переименовывает, правый щелчок — остальное. Ctrl+1, 2 и 3 открывают их в этом порядке.",
+                        ),
+                        p.text_3,
+                    ))
+                    .child(list),
             )
+            .child(ui::toggle_row(
+                ui::check_label(
+                    "lay-tabs-merge",
+                    tabs.merged,
+                    L(
+                        "Air and Intake in one tab",
+                        "Эфир и Приёмная в одной вкладке",
+                    ),
+                    Some(
+                        L(
+                            "One list: trouble first, then downloads, then what you seed. In Tablo the speed tile's switch picks which side the tiles show.",
+                            "Один список: сначала ошибки, потом загрузки, потом раздачи. В Табло переключатель в плитке скорости выбирает, о какой стороне говорят плитки.",
+                        )
+                        .into(),
+                    ),
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.model
+                        .update(cx, |m, cx| m.edit_tabs(|t| t.merged = !t.merged, cx));
+                })),
+                p,
+            ))
+            .when(changed, |d| {
+                d.child(
+                    ui::bar(false).child(
+                        ui::tint_btn(
+                            "lay-tabs-reset",
+                            None,
+                            L("Tabs as they were", "Вкладки как было"),
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.model.update(cx, |m, cx| {
+                                let before = m.tabs().clone();
+                                m.edit_tabs(|t| *t = Tabs::default(), cx);
+                                m.toast_undo(
+                                    L("The tabs are as they were", "Вкладки вернулись к исходным"),
+                                    move |m, cx| {
+                                        let tabs = before.clone();
+                                        m.edit_tabs(|t| *t = tabs, cx)
+                                    },
+                                    cx,
+                                );
+                            });
+                        })),
+                    ),
+                )
+            })
     }
 
     fn tablo_part(&self, t: &TabloLayout, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -168,30 +496,23 @@ impl SettingsView {
             let shown = !t.hidden_tiles.contains(&tile);
             tiles = tiles.child(self.order_item(
                 format!("lay-tile-{tile:?}"),
+                "lay-tiles",
+                i,
+                n,
                 tile.name(),
                 Some(tile_tabs(tile).into()),
                 Some(shown),
-                i == 0,
-                i + 1 == n,
                 p,
                 cx,
                 move |l| l.tablo.toggle_tile(tile),
-                move |l, up| {
-                    let tiles = &mut l.tablo.tiles;
-                    if let Some(i) = tiles.iter().position(|x| *x == tile) {
-                        let j = if up { i.checked_sub(1) } else { Some(i + 1) };
-                        if let Some(j) = j.filter(|j| *j < tiles.len()) {
-                            tiles.swap(i, j);
-                        }
-                    }
-                },
+                |l, from, to, after| reorder(&mut l.tablo.tiles, from, to, after),
             ));
         }
 
         div()
             .flex()
             .flex_col()
-            .child(ui::sub(L("Tablo", "Табло"), true, p))
+            .child(ui::sub(L("Tablo", "Табло"), false, p))
             .child(ui::toggle_row(
                 ui::check_label(
                     "lay-hero",
@@ -279,15 +600,16 @@ impl SettingsView {
             sections = sections.child(
                 self.order_item(
                     format!("lay-sec-{s:?}"),
+                    "lay-sections",
+                    i,
+                    n,
                     s.name(),
                     Some(line),
                     Some(!c.hidden_sections.contains(&s)),
-                    i == 0,
-                    i + 1 == n,
                     p,
                     cx,
                     move |l| l.classic.toggle_section(s),
-                    move |l, up| l.classic.step_section(s, up),
+                    |l, from, to, after| reorder(&mut l.classic.sections, from, to, after),
                 )
                 .child(
                     mini(
@@ -330,23 +652,16 @@ impl SettingsView {
             let line = line.or_else(|| Some(L("Takes the rest", "Занимает остальное").into()));
             columns = columns.child(self.order_item(
                 format!("lay-col-{col:?}"),
+                "lay-columns",
+                i,
+                n,
                 col.name(),
                 line,
                 (col != Column::Name).then(|| !c.hidden.contains(&col)),
-                i == 0,
-                i + 1 == n,
                 p,
                 cx,
                 move |l| l.classic.toggle_column(col),
-                move |l, up| {
-                    let cols = &mut l.classic.columns;
-                    if let Some(i) = cols.iter().position(|x| *x == col) {
-                        let j = if up { i.checked_sub(1) } else { Some(i + 1) };
-                        if let Some(j) = j.filter(|j| *j < cols.len()) {
-                            cols.swap(i, j);
-                        }
-                    }
-                },
+                |l, from, to, after| reorder(&mut l.classic.columns, from, to, after),
             ));
         }
 
@@ -500,9 +815,13 @@ impl SettingsView {
         &mut self,
         _app: &AppSettings,
         p: &Palette,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        // A drag let go outside the lists leaves no marker behind.
+        if !cx.has_active_drag() {
+            self.row_drop = None;
+        }
         let l = self.model.read(cx).prefs.layout.clone();
         let changed = l.reset() != Layout::default();
         let mut windows = div()
@@ -544,6 +863,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
+            .child(self.tabs_part(&l.tabs, p, window, cx))
             .child(self.tablo_part(&l.tablo, p, cx))
             .child(self.classic_part(&l.classic, p, cx))
             .child(windows)
@@ -554,8 +874,8 @@ impl SettingsView {
                         L("Reset the layout", "Сбросить раскладку"),
                         Some((
                             L(
-                                "Panels, docks, columns, sections and tiles as they were out of the box.",
-                                "Панели, их места, колонки, разделы и плитки — как было сразу после установки.",
+                                "Tabs, panels, docks, columns, sections and tiles as they were out of the box.",
+                                "Вкладки, панели, их места, колонки, разделы и плитки — как было сразу после установки.",
                             )
                             .into(),
                             p.text_3,
@@ -583,8 +903,10 @@ impl SettingsView {
                                     .hover(move |s| s.bg(hover))
                                     .active(move |s| s.bg(press))
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.edit_arrangement(cx, |l| *l = l.reset());
-                                        this.model.update(cx, |m, cx| m.fold_pane(false, cx));
+                                        this.model.update(cx, |m, cx| {
+                                            m.reset_layout(cx);
+                                            m.fold_pane(false, cx);
+                                        });
                                     }))
                             })
                             .child(theme::svg_icon_inherit("rotate-ccw", 14.))

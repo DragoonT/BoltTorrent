@@ -205,7 +205,7 @@ pub fn piece_bar(
             }
         }
         if busy {
-            window.request_animation_frame();
+            motion::data_frame(window, cx);
         }
     }
     bar(&cells, &flash_t, st)

@@ -172,7 +172,10 @@ pub(super) fn keys(p: &Palette) -> Div {
             L("Navigation & Search", "Навигация и поиск"),
             &[
                 ("Ctrl+P", L("Command palette", "Палитра команд")),
-                ("Ctrl+1 / Ctrl+2", L("Air / Intake", "Эфир / Приёмная")),
+                (
+                    "Ctrl+1 / 2 / 3",
+                    L("Tabs, in their order", "Вкладки по порядку"),
+                ),
                 ("Ctrl+F", L("Filter torrents", "Фильтр по списку")),
                 ("Ctrl+K", L("Search Torznab indexers", "Поиск по трекерам")),
                 ("Ctrl+R", L("RSS feeds & rules", "RSS-ленты и правила")),

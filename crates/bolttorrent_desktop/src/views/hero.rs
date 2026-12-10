@@ -60,6 +60,8 @@ const HANDLE_H: f32 = 32.;
 /// Half an hour, in seconds.
 const SPAN: u64 = model::SPAN as u64;
 const H: f32 = theme::size::HERO;
+/// The height of the row in its compact form (Ctrl+H).
+pub const COMPACT_H: f32 = 52.;
 /// The chart: the pitch of its columns (a column and its gap), their height, and the band for
 /// the event marks above them.
 const PITCH: f32 = 6.3;
@@ -651,6 +653,60 @@ pub(super) fn tile_head(
     }
 }
 
+/// The merged tab's switch in the speed tile: download or upload, and with it which network
+/// the other tiles and the inspector speak of. The list keeps showing both.
+fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Div {
+    // Arrows only: the tile's title says which side is shown, the hint says it in words.
+    let item = |k: Kind, glyph: &'static str, hint: &'static str| {
+        let on = mode == k;
+        let (hover, press) = (p.text_2, p.raise_3);
+        div()
+            .id(SharedString::from(format!("hero-kind-{k:?}")))
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(24.))
+            .rounded(theme::r(6.))
+            .text_color(if on { p.text } else { p.text_3 })
+            .when(on, |d| d.bg(p.raise_2))
+            .when(!on, |d| {
+                d.cursor_pointer()
+                    .hover(move |s| s.text_color(hover))
+                    .active(move |s| s.bg(press))
+            })
+            .child(theme::svg_icon_inherit(glyph, 13.))
+            .tooltip(tip(hint))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.model.update(cx, |m, cx| m.set_mode(k, cx));
+            }))
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .p(px(2.))
+        .rounded(theme::r(8.))
+        .border_1()
+        .border_color(p.line)
+        .child(item(
+            Kind::Intake,
+            "arrow-down",
+            L(
+                "Download: the tiles speak of what you fetch",
+                "Приём: плитки о том, что вы скачиваете",
+            ),
+        ))
+        .child(item(
+            Kind::Air,
+            "arrow-up",
+            L(
+                "Upload: the tiles speak of what you seed",
+                "Отдача: плитки о том, что вы раздаёте",
+            ),
+        ))
+}
+
 /// A figure `size` px high and its unit, side by side on the figure's baseline.
 pub(super) fn readout(digits: Div, unit: String, size: f32, p: &Palette) -> Div {
     with_unit(digits, size, unit, UNIT, p.text_2)
@@ -712,6 +768,7 @@ enum Smalls {
 
 impl Render for HeroView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("hero");
         let p = theme::colors(cx);
         self.pitch = meters::whole_px(PITCH, window.scale_factor());
         let pitch = self.pitch;
@@ -759,6 +816,8 @@ impl Render for HeroView {
         // Everything read from the model, so the digits below can borrow the app.
         let m = self.model.read(cx);
         let mode = m.mode;
+        // The merged tab: a switch in the speed tile tells which network the tiles speak of.
+        let merged = m.merged();
         // The user's tiles of this tab; without the speed tile the others share its room.
         let order = m.prefs.layout.tablo.tiles_of(mode);
         let stretch = !order.contains(&Tile::Speed);
@@ -1213,6 +1272,9 @@ impl Render for HeroView {
                     .child(readout(big, unit, BIG, &p))
                     .when(value > 0, |d| {
                         d.child(motion::pulse_dot("hero-live-dot", 6., p.k, true))
+                    })
+                    .when(merged, |d| {
+                        d.child(div().flex_1()).child(kind_switch(mode, &p, cx))
                     }),
             )
             .child(div().flex_1())
@@ -1692,7 +1754,7 @@ fn render_compact_hero(
     div()
         .id("hero-compact")
         .relative()
-        .h(px(52.))
+        .h(px(COMPACT_H))
         .w_full()
         .flex_shrink_0()
         .bg(p.bg_2)

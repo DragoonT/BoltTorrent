@@ -16,6 +16,7 @@ use crate::{
     model::{AppModel, Gate, SettingsSection, ViewMode},
     prefs::Look,
     present::{content_glyph, state_word},
+    tabs::TabId,
     theme::{self, Palette, glyph, size as sz},
     views::{
         list::{
@@ -46,6 +47,8 @@ impl Group {
 #[derive(Clone)]
 enum PaletteAction {
     Mode(Kind),
+    /// Air and Intake into one tab, or back into two.
+    ToggleMerge,
     Stats,
     Achievements,
     AddTorrent,
@@ -386,6 +389,7 @@ impl PaletteView {
             PaletteAction::AddLinks => m.open_links(Some(String::new()), cx),
             PaletteAction::Events => m.open_events(cx),
             PaletteAction::Mode(k) => m.set_mode(k, cx),
+            PaletteAction::ToggleMerge => m.edit_tabs(|t| t.merged = !t.merged, cx),
             PaletteAction::Stats => m.open_stats(cx),
             PaletteAction::Achievements => m.open_achievements(true, None, cx),
             PaletteAction::AddTorrent => m.open_gate(
@@ -462,31 +466,71 @@ impl PaletteView {
 
         let mut items = Vec::new();
 
+        // The tabs by the names the user gave them, with the key of their place in the bar.
+        let tabs = m.tabs();
+        let key_of = |t: TabId| -> Option<&'static str> {
+            let shown = tabs.shown_as(t)?;
+            ["Ctrl+1", "Ctrl+2", "Ctrl+3"]
+                .get(tabs.index(shown)?)
+                .copied()
+        };
+        let go = |t: TabId, what: &str| match lang() {
+            Lang::En => format!("Switch to {} ({what})", tabs.name(t)),
+            Lang::Ru => format!("Перейти: {} ({what})", tabs.name(t)),
+        };
+        let go_air = go(TabId::Air, L("seeding", "раздача"));
+        let go_intake = go(TabId::Intake, L("downloads", "загрузки"));
+        let go_stats = match lang() {
+            Lang::En => format!("Open {}", tabs.name(TabId::Stats)),
+            Lang::Ru => format!("Открыть: {}", tabs.name(TabId::Stats)),
+        };
+        let (air_name, intake_name) = (tabs.name(TabId::Air), tabs.name(TabId::Intake));
+        let merge = if tabs.merged {
+            match lang() {
+                Lang::En => format!("Split into «{air_name}» and «{intake_name}»"),
+                Lang::Ru => format!("Разделить на «{air_name}» и «{intake_name}»"),
+            }
+        } else {
+            match lang() {
+                Lang::En => format!("Merge «{air_name}» and «{intake_name}» into one tab"),
+                Lang::Ru => format!("Объединить «{air_name}» и «{intake_name}» в одну вкладку"),
+            }
+        };
+        let air_hay = format!("air seed upload эфир отдача {}", air_name.to_lowercase());
+        let intake_hay = format!(
+            "intake download приёмная загрузки {}",
+            intake_name.to_lowercase()
+        );
+
         // 1. Actions
         let action_defs: Vec<(&str, &str, &str, Option<&'static str>, PaletteAction)> = vec![
             (
                 "radio",
-                L("Switch to Air (Seeding)", "Перейти в Эфир (раздача)"),
-                "air seed upload эфир отдача",
-                Some("Ctrl+1"),
+                &go_air,
+                &air_hay,
+                key_of(TabId::Air),
                 PaletteAction::Mode(Kind::Air),
             ),
             (
                 "download",
-                L(
-                    "Switch to Intake (Downloads)",
-                    "Перейти в Приёмную (загрузки)",
-                ),
-                "intake download приёмная загрузки",
-                Some("Ctrl+2"),
+                &go_intake,
+                &intake_hay,
+                key_of(TabId::Intake),
                 PaletteAction::Mode(Kind::Intake),
             ),
             (
                 "chart-column",
-                L("Open statistics", "Открыть статистику"),
+                &go_stats,
                 "stats statistics traffic статистика трафик",
-                Some("Ctrl+3"),
+                key_of(TabId::Stats),
                 PaletteAction::Stats,
+            ),
+            (
+                "arrow-up-down",
+                &merge,
+                "merge split tabs together объединить разделить вкладки вместе",
+                None,
+                PaletteAction::ToggleMerge,
             ),
             (
                 "award",

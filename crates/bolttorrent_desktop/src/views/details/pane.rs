@@ -219,7 +219,7 @@ impl DetailsView {
             .get(m.mode)
             .as_deref()
             .and_then(|h| m.torrent(h))
-            .filter(|t| t.kind == m.mode)
+            .filter(|t| m.merged() || t.kind == m.mode)
             .cloned();
         let mut p = theme::colors(cx);
         let want = t.as_ref().map(|t| t.info_hash.clone());

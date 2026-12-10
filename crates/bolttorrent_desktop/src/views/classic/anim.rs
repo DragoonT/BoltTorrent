@@ -29,7 +29,7 @@ pub fn ease(
     target: f32,
     dur: Duration,
 ) -> f32 {
-    motion::tween(window, cx, id, target, dur)
+    motion::tween_data(window, cx, id, target, dur)
 }
 
 /// Something already on screen moving to `target` (the sidebar's highlight, the sort arrow

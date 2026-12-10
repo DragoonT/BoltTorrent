@@ -35,7 +35,7 @@ pub fn fade(
 /// A value gliding to `target` over [`GLIDE`] (a progress bar, a ratio): it starts where the
 /// data was when it first showed, so nothing glides in at first sight.
 pub fn glide(window: &mut Window, cx: &mut App, id: impl Into<ElementId>, target: f32) -> f32 {
-    motion::tween(window, cx, id, target, GLIDE)
+    motion::tween_data(window, cx, id, target, GLIDE)
 }
 
 /// Something that moves across the screen (the title's tab highlight): over `MOVE`, easing in

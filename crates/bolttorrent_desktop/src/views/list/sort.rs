@@ -245,6 +245,98 @@ pub fn sort_label(k: SortKey) -> &'static str {
     }
 }
 
+// ---- a list of one network, or of both (the merged tab) ---------------------------------------
+//
+// `scope` is the network the list is limited to; `None` is the merged tab, where each torrent
+// is judged by its own network.
+
+/// `sorted` for a list of `scope`. Merged, «by state» puts trouble first, then the downloads in
+/// queue order, then the seeds busiest first, then the finished downloads newest first.
+pub fn sorted_in<'a>(list: &[&'a Torrent], scope: Option<Kind>, key: SortKey) -> Vec<&'a Torrent> {
+    if let Some(k) = scope {
+        return sorted(list, k, key);
+    }
+    let mut v: Vec<&Torrent> = list.to_vec();
+    let rate = |t: &Torrent| -> f64 { (t.down_bps + t.up_bps) as f64 };
+    let size = |t: &Torrent| -> f64 {
+        match t.kind {
+            Kind::Intake => t.selected_bytes as f64,
+            Kind::Air => t.total_bytes as f64,
+        }
+    };
+    let group = |t: &Torrent| -> u8 {
+        match (t.state, t.kind, t.finished) {
+            (StateName::Error, _, _) => 0,
+            (_, Kind::Intake, false) => 1,
+            (_, Kind::Air, _) => 2,
+            (_, Kind::Intake, true) => 3,
+        }
+    };
+    match key {
+        SortKey::Speed | SortKey::Size => {
+            let f: &dyn Fn(&Torrent) -> f64 = if key == SortKey::Speed { &rate } else { &size };
+            v.sort_by(|a, b| {
+                f(b).partial_cmp(&f(a))
+                    .unwrap_or(Ordering::Equal)
+                    .then_with(|| cmp_names(&a.name, &b.name, false))
+            });
+        }
+        SortKey::State => v.sort_by(|a, b| {
+            group(a).cmp(&group(b)).then_with(|| match group(a) {
+                1 => a.queue_pos.unwrap_or(0).cmp(&b.queue_pos.unwrap_or(0)),
+                3 => b
+                    .finished_unix
+                    .unwrap_or(0)
+                    .cmp(&a.finished_unix.unwrap_or(0)),
+                _ => order_of(a.state)
+                    .cmp(&order_of(b.state))
+                    .then_with(|| b.up_bps.cmp(&a.up_bps))
+                    .then_with(|| cmp_names(&a.name, &b.name, false)),
+            })
+        }),
+        // Names, progress, dates and amounts mean the same on both networks.
+        _ => return sorted(list, Kind::Intake, key),
+    }
+    v
+}
+
+/// `filters` of a list of `scope`; merged, every group.
+pub fn filters_in(scope: Option<Kind>) -> &'static [Filter] {
+    match scope {
+        Some(k) => filters(k),
+        None => &[
+            Filter::All,
+            Filter::Active,
+            Filter::Waiting,
+            Filter::Done,
+            Filter::Attention,
+        ],
+    }
+}
+
+pub fn filter_label_in(scope: Option<Kind>, f: Filter) -> &'static str {
+    match (scope, f) {
+        (Some(k), f) => filter_label(k, f),
+        (None, Filter::Active) => L("Active", "Активные"),
+        (None, Filter::Waiting) => L("Waiting", "Ждут"),
+        (None, f) => filter_label(Kind::Intake, f),
+    }
+}
+
+/// `passes` in a list of `scope`; merged, each torrent by its own network, and «Done» is the
+/// finished downloads.
+pub fn passes_in(scope: Option<Kind>, f: Filter, t: &Torrent) -> bool {
+    match (scope, f) {
+        (Some(k), f) => passes(k, f, t),
+        (None, Filter::Done) => t.kind == Kind::Intake && t.finished,
+        (None, f) => passes(t.kind, f, t),
+    }
+}
+
+pub fn sorts_in(scope: Option<Kind>) -> Vec<SortKey> {
+    sorts(scope.unwrap_or(Kind::Intake))
+}
+
 /// The place in line of each queued torrent, from 1 (`queueNo` of List.tsx).
 pub fn queue_numbers(all: &[&Torrent]) -> Vec<(String, u32)> {
     let mut q: Vec<&Torrent> = all
@@ -398,6 +490,30 @@ pub(crate) mod tests {
         assert!(!filters(Kind::Air).contains(&Filter::Done));
         assert!(!sorts(Kind::Air).contains(&SortKey::Progress));
         assert!(sorts(Kind::Intake).contains(&SortKey::Progress));
+    }
+
+    #[test]
+    fn the_merged_list_puts_trouble_then_downloads_then_seeds_then_the_finished() {
+        let err = torrent("err", Kind::Air, StateName::Error);
+        let mut dl = torrent("dl", Kind::Intake, StateName::Downloading);
+        dl.queue_pos = Some(1);
+        let mut seed = torrent("seed", Kind::Air, StateName::Seeding);
+        seed.up_bps = 10;
+        let mut done = torrent("done", Kind::Intake, StateName::Seeding);
+        done.finished = true;
+        let v = sorted_in(&[&done, &seed, &dl, &err], None, SortKey::State);
+        assert_eq!(names(&v), vec!["err", "dl", "seed", "done"]);
+        // Each torrent by its own network: an Air seed is active, the finished download done.
+        assert!(passes_in(None, Filter::Active, &seed));
+        assert!(passes_in(None, Filter::Done, &done));
+        assert!(!passes_in(None, Filter::Done, &seed));
+        assert_eq!(filters_in(None).len(), 5);
+        assert!(sorts_in(None).contains(&SortKey::Progress));
+        // A network's own list is as before.
+        assert_eq!(
+            names(&sorted_in(&[&seed, &err], Some(Kind::Air), SortKey::State)),
+            vec!["err", "seed"]
+        );
     }
 
     #[test]

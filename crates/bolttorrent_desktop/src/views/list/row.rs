@@ -102,11 +102,11 @@ impl ListView {
                 ..marks
             };
             let amount = share
-                .map(|s| if f.mode == Kind::Air { s.up } else { s.down })
+                .map(|s| if t.kind == Kind::Air { s.up } else { s.down })
                 .unwrap_or(0);
             let queue_no = f.queue.get(&t.info_hash).copied();
             let edge = (i == 0, i + 1 == n);
-            list = list.child(self.row(t, f.mode, &marks, amount, queue_no, edge, p, window, cx));
+            list = list.child(self.row(t, t.kind, &marks, amount, queue_no, edge, p, window, cx));
         }
         // Tablo: one panel for all the rows, a hairline between them.
         div()

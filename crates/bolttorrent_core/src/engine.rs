@@ -1161,10 +1161,14 @@ async fn supervise(sh: Arc<Shared>) {
     let background = tokio::spawn({
         let sh = sh.clone();
         async move {
-            let mut publish = tokio::time::interval(Duration::from_millis(500));
-            publish.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // Two snapshots a second, evenly: `tick` publishes on the whole seconds (after it has
+            // collected the counters), this one on the halves in between. A 500 ms interval of
+            // its own met the tick on every whole second and built the snapshot twice there.
             let second = Duration::from_secs(1);
-            let mut sample = tokio::time::interval_at(tokio::time::Instant::now() + second, second);
+            let now = tokio::time::Instant::now();
+            let mut publish = tokio::time::interval_at(now + second / 2, second);
+            publish.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut sample = tokio::time::interval_at(now + second, second);
             sample.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut save = tokio::time::interval(Duration::from_secs(30));
             save.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

@@ -135,6 +135,7 @@ impl HeatmapView {
 
 impl Render for HeatmapView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("heatmap");
         let p = theme::colors(cx);
         if !self.focus.is_focused(window) {
             self.active = None;

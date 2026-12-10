@@ -95,6 +95,7 @@ fn conn(c: &ConnStat) -> String {
 
 impl Render for StatusBarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("status_bar");
         let p = theme::colors(cx);
         let wide = window.viewport_size().width >= px(NARROW);
         let m = self.model.read(cx);
@@ -105,7 +106,9 @@ impl Render for StatusBarView {
         let settings = snap.map(|s| s.settings.clone());
         let ru = lang() == Lang::Ru;
 
+        // Cached by the window, laid out on its own: the whole width of the box it was given.
         let mut bar = div()
+            .w_full()
             .h(px(size::STATUS_BAR))
             .flex_shrink_0()
             .flex()

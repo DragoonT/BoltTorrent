@@ -19,6 +19,7 @@ use crate::{
     i18n::L,
     layout::Section,
     model::SettingsSection,
+    tabs::TabId,
     theme::{self, Palette},
     views::{drag, list::sort},
 };
@@ -347,24 +348,47 @@ impl ClassicView {
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| "TorrentVPN".to_owned()),
         };
-        let nets: Vec<Item> = [Kind::Intake, Kind::Air]
-            .into_iter()
-            .map(|k| Item {
-                mark: Mark::Dot(if k == Kind::Intake { p.blue } else { p.green }),
-                label: match k {
-                    Kind::Intake => ui::net_name(k).to_owned(),
-                    Kind::Air => format!("{} · {vpn}", ui::net_name(k)),
-                },
-                count: m.torrents_of(k).len(),
-                on: !stats && f.mode == k,
+        // In the user's order and names; merged, «all» first and the networks filter it.
+        let merged = m.merged();
+        let net = self.net;
+        let mut nets: Vec<Item> = Vec::new();
+        if merged {
+            nets.push(Item {
+                mark: Mark::Dot(p.text_3),
+                label: m.tab_name(TabId::All),
+                count: m.list_torrents().len(),
+                on: !stats && net.is_none(),
                 click: Rc::new(
                     move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
+                        this.net = None;
+                        this.model.update(cx, |m, cx| m.close_stats(cx));
+                        cx.notify();
+                    },
+                ),
+            });
+        }
+        let order: Vec<Kind> = m.tabs().order.iter().filter_map(|t| t.kind()).collect();
+        for k in order {
+            let name = m.kind_name(k);
+            nets.push(Item {
+                mark: Mark::Dot(if k == Kind::Intake { p.blue } else { p.green }),
+                label: match k {
+                    Kind::Intake => name,
+                    Kind::Air => format!("{name} · {vpn}"),
+                },
+                count: m.torrents_of(k).len(),
+                on: !stats && if merged { net == Some(k) } else { f.mode == k },
+                click: Rc::new(
+                    move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
+                        if this.model.read(cx).merged() {
+                            this.net = Some(k);
+                        }
                         this.model.update(cx, |m, cx| m.set_mode(k, cx));
                         cx.notify();
                     },
                 ),
-            })
-            .collect();
+            });
+        }
 
         // Categories: those of Settings, then those only torrents have.
         let mut cats: Vec<String> = m

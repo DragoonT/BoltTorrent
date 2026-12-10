@@ -115,7 +115,13 @@ pub struct LogsView {
     /// The event journal is on screen instead of the log.
     events: bool,
     events_scroll: ScrollHandle,
+    /// How many of the newest matching lines are drawn: the log keeps 2000, and drawing all
+    /// of them on every snapshot cost more than the rest of the window.
+    limit: usize,
 }
+
+/// The newest lines drawn at first, and how many more each «Show earlier» adds.
+const LOG_PAGE: usize = 300;
 
 impl LogsView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
@@ -134,6 +140,7 @@ impl LogsView {
             at_bottom: true,
             events: false,
             events_scroll: ScrollHandle::new(),
+            limit: LOG_PAGE,
         }
     }
 
@@ -398,6 +405,7 @@ fn level_color(l: LogLevel, p: &Palette) -> Hsla {
 
 impl Render for LogsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _prof = crate::prof::probe("logs");
         let p = theme::colors(cx);
         let open = self.model.read(cx).logs_open;
         let opened = self.focus.sync(open, window, cx);
@@ -411,6 +419,7 @@ impl Render for LogsView {
             self.at_bottom = true;
             self.shown = 0;
             self.events = false;
+            self.limit = LOG_PAGE;
         }
         // "Events" from a menu, the palette or Ctrl+Shift+E: the journal page, once.
         if self.model.read(cx).logs_events {
@@ -507,7 +516,29 @@ impl Render for LogsView {
             rows = rows.child(note);
         }
         let hover = p.raise;
-        for (i, l) in shown.iter().enumerate() {
+        // The newest `limit` lines; the earlier ones wait behind a button at the top.
+        let skip = if self.events {
+            n
+        } else {
+            n.saturating_sub(self.limit)
+        };
+        if skip > 0 && !self.events {
+            let more = skip.min(LOG_PAGE);
+            let label = match lang() {
+                Lang::En => format!("Show {more} earlier · {skip} hidden"),
+                Lang::Ru => format!("Показать ещё {more} · скрыто {skip}"),
+            };
+            rows = rows.child(div().flex().justify_center().py(px(4.)).child(
+                btn("logs-earlier", Btn::Ghost, Size::Sm, None, label, false, &p).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.limit += LOG_PAGE;
+                        this.at_bottom = false;
+                        cx.notify();
+                    }),
+                ),
+            ));
+        }
+        for (i, l) in shown.iter().enumerate().skip(skip) {
             let lc = level_color(l.level, &p);
             let xc = if l.level == LogLevel::Error {
                 p.red

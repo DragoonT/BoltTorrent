@@ -150,7 +150,15 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         SaveTorrentFile => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::SaveTorrent, None, cx),
         EditTorrents => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::Edit, None, cx),
         SetLocation => |m: &Entity<AppModel>, cx: &mut Context<V>| {
-            let act = if m.read(cx).mode == Kind::Air { RowAct::Relocate } else { RowAct::MoveFiles };
+            let air = m
+                .read(cx)
+                .selected
+                .get(m.read(cx).mode)
+                .as_deref()
+                .and_then(|h| m.read(cx).kind_of(h))
+                .unwrap_or(m.read(cx).mode)
+                == Kind::Air;
+            let act = if air { RowAct::Relocate } else { RowAct::MoveFiles };
             run(m, act, None, cx)
         },
         PlayTorrent => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::Play, None, cx),
@@ -181,7 +189,7 @@ pub fn wire<E: InteractiveElement, V: 'static>(
 
 /// The torrents a command works on (see the module's comment), in the open tab's order.
 pub(crate) fn targets(m: &AppModel, hash: Option<&str>) -> Vec<Torrent> {
-    let list: Vec<Torrent> = m.torrents_of(m.mode).into_iter().cloned().collect();
+    let list: Vec<Torrent> = m.list_torrents().into_iter().cloned().collect();
     pick(&list, &m.picked, m.selected.get(m.mode).as_deref(), hash)
 }
 
@@ -382,7 +390,7 @@ pub(crate) fn add_from_clipboard<V: 'static>(model: &Entity<AppModel>, cx: &mut 
 pub(crate) fn pause_all<V: 'static>(model: &Entity<AppModel>, pause: bool, cx: &mut Context<V>) {
     let hashes: Vec<String> = {
         let m = model.read(cx);
-        m.torrents_of(m.mode)
+        m.list_torrents()
             .into_iter()
             .filter(|t| {
                 if pause {
