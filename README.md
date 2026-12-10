@@ -242,8 +242,8 @@ cargo build --release -p bolttorrent            # the classic GPUI window, boltt
 
 `tools\deploy.ps1` builds both exes, updates `dist\`, installs them into `%LOCALAPPDATA%\Programs\BoltTorrent`
 (Start menu shortcut, Settings > Apps entry; the autostart entry and the `.torrent` / `magnet` handlers are
-pointed there too) and restarts BoltTorrent: a running copy is closed the way its own Close button does it (the
-list is saved), and the installed build opens. The previous `.exe` files in `dist\` move to `dist\old\<time>\`.
+pointed there too) and restarts BoltTorrent: a running copy is asked to quit with `bolttorrent.exe --do quit` (like the tray menu's
+Quit, so the list is saved), and the installed build opens. The previous `.exe` files in `dist\` move to `dist\old\<time>\`.
 `-NoBuild` installs what is already built (the first install), `-NoRestart` leaves a running copy alone.
 Uninstall from Settings > Apps, or run `uninstall.ps1` in the install folder; seeds and settings in
 `%APPDATA%\bolttorrent` stay. If the linker fails with `LNK1104` (the path to `target` is too long), use a short

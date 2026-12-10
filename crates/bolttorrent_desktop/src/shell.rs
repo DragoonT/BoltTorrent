@@ -9,6 +9,9 @@ pub enum Task {
     Rss,
     PauseAll,
     ResumeAll,
+    /// `--do quit`: asks the open BoltTorrent to quit as the tray menu's Quit does (it saves its list
+    /// and stops announcing). Not in the jump list; `tools\deploy.ps1` restarts the app with it.
+    Quit,
     #[cfg(windows)]
     Quiet,
 }
@@ -33,13 +36,17 @@ impl Task {
             Self::Rss => "rss",
             Self::PauseAll => "pause-all",
             Self::ResumeAll => "resume-all",
+            Self::Quit => "quit",
             #[cfg(windows)]
             Self::Quiet => "quiet",
         }
     }
 
     pub fn parse(key: &str) -> Option<Self> {
-        Self::JUMP_LIST.into_iter().find(|task| task.key() == key)
+        Self::JUMP_LIST
+            .into_iter()
+            .chain([Self::Quit])
+            .find(|task| task.key() == key)
     }
 
     pub fn launch_item(self) -> String {
@@ -522,6 +529,7 @@ mod win {
             Task::PauseAll => L("Pause all", "Приостановить все"),
             Task::ResumeAll => L("Resume all", "Возобновить все"),
             Task::Quiet => L("Quiet mode", "Тихий режим"),
+            Task::Quit => L("Quit", "Выход"),
         }
     }
 
@@ -662,5 +670,12 @@ mod tests {
             assert_eq!(Task::from_launch_item(&task.launch_item()), Some(task));
         }
         assert_eq!(Task::from_launch_item("C:\\Downloads\\linux.torrent"), None);
+    }
+
+    #[test]
+    fn quit_is_a_task_but_not_a_jump_list_entry() {
+        assert_eq!(Task::from_launch_item("bolttorrent:do/quit"), Some(Task::Quit));
+        assert!(!Task::JUMP_LIST.contains(&Task::Quit));
+        assert!(!Task::Quit.opens_window());
     }
 }

@@ -148,6 +148,10 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     let Some(server) = rt.block_on(sys::LaunchServer::claim_or_forward(&data_dir, &items))? else {
         return Ok(0);
     };
+    // `--do quit` reached the open BoltTorrent above; with none open there is nothing to start for it
+    if args.task == Some(shell::Task::Quit) {
+        return Ok(0);
+    }
     // The classic/Tauri windows use this lock for the same seed list.
     anyhow::ensure!(
         bolttorrent_services::sys::single_instance(&data_dir.to_string_lossy()),

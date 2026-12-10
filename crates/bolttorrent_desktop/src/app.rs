@@ -814,6 +814,10 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                             WindowAction::Show => {}
                             WindowAction::ToggleMini => cx.update(mini::toggle),
                             WindowAction::Do(task) => match task {
+                                Task::Quit => {
+                                    cx.update(|cx| cx.quit());
+                                    break;
+                                }
                                 Task::PauseAll | Task::ResumeAll => {
                                     let services = live.services.clone();
                                     live.rt.spawn(async move {
@@ -969,6 +973,6 @@ fn apply_shell_task(task: Task, m: &mut AppModel, cx: &mut Context<AppModel>) {
         Task::Rss => m.open_rss(true, cx),
         #[cfg(windows)]
         Task::Quiet => m.toggle_quiet(cx),
-        Task::PauseAll | Task::ResumeAll => {}
+        Task::PauseAll | Task::ResumeAll | Task::Quit => {}
     }
 }
