@@ -285,7 +285,7 @@ impl Telemetry {
             .is_some_and(|s| s.ended(at_unix, date))
             && let Some(spell) = self.spells.remove(&seed.info_hash)
         {
-            self.record_upload_spell(&seed.info_hash, spell, at_unix);
+            self.record_upload_spell(&seed.info_hash, spell);
         }
         let spell = self
             .spells
@@ -304,7 +304,9 @@ impl Telemetry {
         spell.peers = spell.peers.max(peers);
     }
 
-    fn record_upload_spell(&mut self, hash: &str, spell: UploadSpell, at_unix: u64) {
+    /// A spell that ended goes into the journal at the time of its last upload, so it stays on
+    /// the day its traffic went out (a spell cut by midnight is dated 23:59, not 00:00).
+    fn record_upload_spell(&mut self, hash: &str, spell: UploadSpell) {
         if spell.bytes >= 64 * 1024 {
             let secs = spell.last.saturating_sub(spell.start).saturating_add(1);
             let text = format!("bytes={};secs={secs};peers={}", spell.bytes, spell.peers);
@@ -313,8 +315,20 @@ impl Telemetry {
                 Some(spell.kind),
                 Some((hash, &spell.name)),
                 &text,
-                at_unix,
+                spell.last,
             );
+        }
+    }
+
+    /// A tab's session stops (the app closes, the adapter goes): its spells of uploading end
+    /// here and go into the journal, instead of being lost with the memory they live in.
+    pub fn close_spells(&mut self, kind: Kind) {
+        let ended: Vec<_> = self
+            .spells
+            .extract_if(|_, spell| spell.kind == kind)
+            .collect();
+        for (hash, spell) in ended {
+            self.record_upload_spell(&hash, spell);
         }
     }
 
@@ -331,7 +345,7 @@ impl Telemetry {
                 .extract_if(|_, spell| spell.ended(at_unix, date))
                 .collect();
             for (hash, spell) in ended {
-                self.record_upload_spell(&hash, spell, at_unix);
+                self.record_upload_spell(&hash, spell);
             }
         }
         let mut sample = Sample {
@@ -655,6 +669,8 @@ mod tests {
         let events = telemetry.events();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].text, "bytes=70000;secs=1;peers=2");
+        // It stays on the day its traffic went out.
+        assert_eq!(events[0].at_unix, midnight - 1);
 
         let midnight = Local
             .with_ymd_and_hms(2025, 1, 17, 0, 0, 0)
@@ -668,5 +684,35 @@ mod tests {
         assert_eq!(events[0].text, "bytes=75000;secs=1;peers=3");
         telemetry.tick(midnight + 600);
         assert_eq!(telemetry.events()[0].text, "bytes=80000;secs=1;peers=4");
+    }
+
+    #[test]
+    fn a_stopping_session_ends_its_spells_and_keeps_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut telemetry = Telemetry::load(dir.path()).unwrap();
+        let mut air = Seed {
+            info_hash: "air".into(),
+            kind: Kind::Air,
+            ..Seed::default()
+        };
+        let mut intake = Seed {
+            info_hash: "intake".into(),
+            kind: Kind::Intake,
+            ..Seed::default()
+        };
+        telemetry.add_traffic(&mut air, (100_000, 0, 0), 2, 1_000);
+        telemetry.add_traffic(&mut air, (200_000, 0, 0), 2, 1_030);
+        telemetry.add_traffic(&mut intake, (100_000, 0, 0), 1, 1_030);
+        telemetry.close_spells(Kind::Air);
+        let events = telemetry.events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].info_hash.as_deref(), Some("air"));
+        assert_eq!(events[0].text, "bytes=200000;secs=31;peers=2");
+        assert_eq!(events[0].at_unix, 1_030);
+        // Intake's spell goes on.
+        telemetry.close_spells(Kind::Air);
+        assert_eq!(telemetry.events().len(), 1);
+        telemetry.close_spells(Kind::Intake);
+        assert_eq!(telemetry.events().len(), 2);
     }
 }

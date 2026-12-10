@@ -1340,6 +1340,8 @@ impl Shared {
             self.collect(kind, &session);
             self.reset_observations(kind);
         }
+        // Its spells of uploading end with it (closing the app included).
+        self.telemetry.lock().close_spells(kind);
         self.flush_sample();
         self.save_logged();
     }
