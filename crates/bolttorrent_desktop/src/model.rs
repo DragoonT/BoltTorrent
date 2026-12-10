@@ -79,7 +79,7 @@ pub enum Filter {
     Attention,
 }
 
-/// The tabs of the details drawer, in their order (`--tab 1..5`).
+/// The tabs of the details (`--tab 1..6`, in the order of `ALL`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum DetailsTab {
     #[default]
@@ -88,14 +88,27 @@ pub enum DetailsTab {
     Peers,
     Trackers,
     Options,
+    /// The torrent's story by day: copies, adapter drops, tracker errors, spells of uploading.
+    Journal,
 }
 
 impl DetailsTab {
-    pub const ALL: [DetailsTab; 5] = [
+    /// The order of `--tab` (Journal came last, so the old numbers still mean the same tabs).
+    pub const ALL: [DetailsTab; 6] = [
         DetailsTab::Overview,
         DetailsTab::Files,
         DetailsTab::Peers,
         DetailsTab::Trackers,
+        DetailsTab::Options,
+        DetailsTab::Journal,
+    ];
+    /// The order on screen.
+    pub const SHOWN: [DetailsTab; 6] = [
+        DetailsTab::Overview,
+        DetailsTab::Journal,
+        DetailsTab::Peers,
+        DetailsTab::Trackers,
+        DetailsTab::Files,
         DetailsTab::Options,
     ];
 }
@@ -113,11 +126,13 @@ pub enum PaneTab {
     Files,
     Speed,
     Options,
+    Journal,
 }
 
 impl PaneTab {
-    pub const ALL: [PaneTab; 6] = [
+    pub const ALL: [PaneTab; 7] = [
         PaneTab::General,
+        PaneTab::Journal,
         PaneTab::Trackers,
         PaneTab::Peers,
         PaneTab::Files,
@@ -133,6 +148,7 @@ impl PaneTab {
             DetailsTab::Peers => PaneTab::Peers,
             DetailsTab::Trackers => PaneTab::Trackers,
             DetailsTab::Options => PaneTab::Options,
+            DetailsTab::Journal => PaneTab::Journal,
         }
     }
 }
@@ -299,10 +315,13 @@ pub struct StartOptions {
 }
 
 /// News for views that is not state: they subscribe with `cx.subscribe(&model, ...)`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum UiEvent {
     /// Ctrl+F: the list's search box takes the focus.
     FocusSearch,
+    /// Tablo's list opens a torrent's row menu at this point of the window (the details
+    /// panel's "More" button).
+    RowMenu(String, gpui_kit::Point<gpui_kit::Pixels>),
 }
 
 /// A panel that lives in a window of its own was asked for: its window comes forward
@@ -390,6 +409,9 @@ pub struct AppModel {
     pub picking_look: bool,
     /// Classic's bottom pane: its open tab and whether it is folded to its tab strip.
     pub pane_tab: PaneTab,
+    /// The tab of Tablo's details panel (the right column with a torrent selected); it stays
+    /// as the selection moves.
+    pub panel_tab: DetailsTab,
     pub pane_folded: bool,
     /// Every achievement and its progress (`views::achievements`).
     pub achievements: Vec<AwardState>,
@@ -481,6 +503,7 @@ impl AppModel {
             countdown: None,
             picking_look: false,
             pane_tab: prefs.layout.classic.pane_tab,
+            panel_tab: DetailsTab::Overview,
             pane_folded: false,
             achievements: Vec::new(),
             achievements_open: false,
@@ -1043,6 +1066,37 @@ impl AppModel {
         }
     }
 
+    /// Tablo keeps a right column for the details: the inspector is not hidden (in the rows
+    /// view), or the table view's column can open. Without it the details are the drawer.
+    pub fn tablo_panel_column(&self) -> bool {
+        match self.view {
+            ViewMode::Rows => {
+                self.prefs.layout.tablo.inspector != crate::layout::InspectorDock::Hidden
+            }
+            ViewMode::Table => true,
+        }
+    }
+
+    /// Tablo's right column shows the selected torrent's details now (not in a window of their
+    /// own, the column on screen).
+    pub fn tablo_panel(&self) -> bool {
+        self.look() == Look::Tablo
+            && !self.prefs.layout.windows.details.open
+            && match self.view {
+                ViewMode::Rows => self.tablo_panel_column(),
+                ViewMode::Table => self.side_open,
+            }
+    }
+
+    /// The selected torrent of the open tab, if it belongs to it (the merged tab has both).
+    pub fn selected_torrent(&self) -> Option<&Torrent> {
+        self.selected
+            .get(self.mode)
+            .as_deref()
+            .and_then(|h| self.torrent(h))
+            .filter(|t| self.merged() || t.kind == self.mode)
+    }
+
     pub fn open_details(
         &mut self,
         hash: Option<String>,
@@ -1053,6 +1107,22 @@ impl AppModel {
             self.set_selected(Some(h.clone()));
         }
         let detached = self.prefs.layout.windows.details.open;
+        if self.look() == Look::Tablo && !detached && self.tablo_panel_column() {
+            // Tablo: the details are the right column whenever a torrent is selected, so
+            // "open the details" picks the row, shows the column and turns to the tab.
+            if hash.is_some() {
+                if self.view == ViewMode::Table {
+                    self.side_open = true;
+                }
+                if let Some(t) = tab {
+                    self.panel_tab = t;
+                }
+            }
+            self.details = None;
+            self.details_tab = None;
+            cx.notify();
+            return;
+        }
         if self.look() == Look::Classic || detached {
             // Classic has no drawer: its bottom pane always shows the selected torrent, so
             // "open the details" picks the row, unfolds the pane and turns to the tab. The
@@ -1277,6 +1347,9 @@ impl AppModel {
         }
         if self.details.is_some() {
             self.open_details(None, None, cx);
+        } else if self.tablo_panel() && self.selected.get(self.mode).is_some() {
+            // The details panel stands for the selection: Esc lets the column show the tab.
+            self.select(None, cx);
         } else if self.brush.is_some() {
             self.set_brush(None, cx);
         }

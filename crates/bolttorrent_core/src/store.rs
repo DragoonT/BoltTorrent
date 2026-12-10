@@ -250,6 +250,56 @@ mod hour_row {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyMark {
+    pub copies: u32,
+    pub at_unix: Option<u64>,
+}
+
+/// Upload by Unix clock hour, with the most recent recorded hour at the end.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HourRing {
+    last_hour: Option<u64>,
+    #[serde(with = "hour_row")]
+    bytes: [u64; 24],
+}
+
+impl HourRing {
+    fn is_empty(&self) -> bool {
+        self.last_hour.is_none()
+    }
+
+    pub(crate) fn add(&mut self, at_unix: u64, bytes: u64) {
+        let hour = at_unix / 3600;
+        if let Some(last) = self.last_hour
+            && let Some(age) = last.checked_sub(hour)
+            && age < 24
+        {
+            let slot = &mut self.bytes[23 - age as usize];
+            *slot = slot.saturating_add(bytes);
+        } else {
+            self.bytes = self.aligned(at_unix);
+            self.bytes[23] = bytes;
+            self.last_hour = Some(hour);
+        }
+    }
+
+    pub(crate) fn aligned(&self, at_unix: u64) -> [u64; 24] {
+        let hour = at_unix / 3600;
+        let mut bytes = [0; 24];
+        if let Some(last) = self.last_hour {
+            let shift = hour.abs_diff(last).min(24) as usize;
+            if hour >= last {
+                bytes[..24 - shift].copy_from_slice(&self.bytes[shift..]);
+            } else {
+                bytes[shift..].copy_from_slice(&self.bytes[..24 - shift]);
+            }
+        }
+        bytes
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DayPeak {
     pub bytes_per_sec: u64,
     pub at_unix: u64,
@@ -346,6 +396,12 @@ pub struct Seed {
     pub finished_unix: Option<u64>,
     #[serde(default)]
     pub first_copy_unix: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copy_marks: Vec<CopyMark>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_marks_since: Option<u64>,
+    #[serde(default, skip_serializing_if = "HourRing::is_empty")]
+    pub up_hours: HourRing,
     #[serde(default)]
     pub pause_reason: Option<PauseReason>,
     #[serde(default)]

@@ -65,6 +65,9 @@ pub trait Backend: Send + Sync + 'static {
     fn daily(&self) -> Call<DailyHistory>;
     fn files(&self, hash: &str) -> Call<Vec<FileRow>>;
     fn haves(&self, hash: &str) -> Call<Haves>;
+    /// Bytes the torrent uploaded in each of the last 30 minutes, oldest first (30 values; the
+    /// last is the current minute so far).
+    fn minutes(&self, hash: &str) -> Call<Vec<u64>>;
 
     /// A link for Air is resolved through the adapter, one for Intake on the regular network.
     fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview>;

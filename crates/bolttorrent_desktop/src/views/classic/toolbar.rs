@@ -218,6 +218,7 @@ impl ClassicView {
                         s.update(cx, |s, cx| s.focus(window, cx));
                     }
                 }
+                UiEvent::RowMenu(..) => {}
             },
         ));
         self.search = Some(state.clone());

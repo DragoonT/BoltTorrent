@@ -1,0 +1,1842 @@
+//! Tablo's details panel: the selected torrent in the right column, where the inspector stood
+//! (round 8, «Панель», docs/internal/ui-research/bolttorrent8/decision.md). The list stays in view
+//! and ↑ ↓ there change the torrent; the panel follows the selection without taking the focus.
+//!
+//! Top: the kind and what it is, the name, the state in a line, the big copies figure (the
+//! share while it downloads) with sent, size and peers beside it. Underline tabs: Overview
+//! (the upload chart for the half hour or the day, the copy milestones, the facts, where it
+//! lies, the .torrent file), Journal, Peers, Trackers, Files (only with more than one file),
+//! Options. Bottom: round buttons and the wide Pause.
+
+use chrono::Timelike as _;
+use gpui_kit::{
+    AnyElement, ClipboardItem, Context, Div, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, point,
+    prelude::FluentBuilder as _, px,
+};
+
+use crate::{
+    api::{ContentHint, Kind, StateName, Torrent},
+    format::{ago, bytes, duration, local, percent, ratio, speed},
+    i18n::{L, Lang, count, lang},
+    model::{DetailsTab, UiEvent},
+    present::copies,
+    theme::{self, Palette, glyph},
+    views::tablo::{
+        anim,
+        figure::{figure, split_sign, with_unit},
+        meters,
+    },
+};
+
+use super::{DetailsView, l2, pieces::piece_map, trackers::tracker_sub, ui, unix_now};
+
+/// The big figure and its unit.
+const BIG: f32 = 40.;
+const UNIT: f32 = 14.;
+/// The width of a fact's label.
+const LABEL_W: f32 = 112.;
+/// The chart's height.
+const CHART_H: f32 = 84.;
+
+fn content_word(c: ContentHint) -> &'static str {
+    match c {
+        ContentHint::Video => L("video", "видео"),
+        ContentHint::Audio => L("audio", "аудио"),
+        ContentHint::Image => L("images", "картинки"),
+        ContentHint::Archive => L("archive", "архив"),
+        ContentHint::Disk => L("disk image", "образ"),
+        ContentHint::Book => L("book", "книга"),
+        ContentHint::App => L("app", "программа"),
+        ContentHint::Other => L("files", "файлы"),
+    }
+}
+
+fn peers_n(n: u32) -> String {
+    count(u64::from(n), ["peer", "peers"], ["пир", "пира", "пиров"])
+}
+
+/// The state in a line: the dot's colour (and whether it glows), the word, and what goes after.
+fn status(t: &Torrent, p: &Palette) -> (Hsla, bool, String, String) {
+    let air = t.kind == Kind::Air;
+    if let Some(e) = &t.error {
+        let word = if air {
+            L("Not sharing", "Не отдаёт")
+        } else {
+            L("Error", "Ошибка")
+        };
+        return (p.red, false, word.into(), crate::present::human_error(e));
+    }
+    match t.state {
+        StateName::Paused | StateName::Done => (
+            p.text_3,
+            false,
+            L("Paused", "На паузе").into(),
+            if air || t.finished {
+                L("not announced to the trackers", "трекерам не сообщает").into()
+            } else {
+                let share = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
+                l2(
+                    format!("{} downloaded", percent(share)),
+                    format!("скачано {}", percent(share)),
+                )
+            },
+        ),
+        StateName::Checking => (
+            p.text_2,
+            false,
+            L("Checking the files", "Проверка файлов").into(),
+            percent(f64::from(t.check_fraction.unwrap_or(0.))),
+        ),
+        StateName::WaitingAdapter => (
+            p.amber,
+            false,
+            L("Waiting for the adapter", "Ждёт адаптер").into(),
+            L("Air stands until it is back", "Эфир стоит, пока его нет").into(),
+        ),
+        StateName::WaitingNetwork => (
+            p.amber,
+            false,
+            L("Waiting for the network", "Ждёт сеть").into(),
+            String::new(),
+        ),
+        StateName::Queued => (
+            p.text_3,
+            false,
+            L("Queued", "В очереди").into(),
+            t.queue_pos
+                .map(|q| l2(format!("number {}", q + 1), format!("№ {}", q + 1)))
+                .unwrap_or_default(),
+        ),
+        StateName::Downloading => {
+            let mut rest = format!("↓ {}", speed(t.down_bps));
+            if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
+                rest += &l2(
+                    format!(" · {} left", duration(eta)),
+                    format!(" · ещё {}", duration(eta)),
+                );
+            }
+            (
+                p.k,
+                t.down_bps > 0,
+                L("Downloading", "Качается").into(),
+                rest,
+            )
+        }
+        StateName::Seeding | StateName::Error => {
+            let word = if air {
+                L("Sharing", "Отдаёт")
+            } else {
+                L("Seeding", "Раздаётся")
+            };
+            if t.up_bps > 0 {
+                (
+                    p.k,
+                    true,
+                    word.into(),
+                    format!("↑ {} · {}", speed(t.up_bps), peers_n(t.peers_connected)),
+                )
+            } else if t.peers_connected > 0 {
+                (
+                    p.text_3,
+                    false,
+                    L("Connected", "На связи").into(),
+                    l2(
+                        format!("{}, nobody is downloading now", peers_n(t.peers_connected)),
+                        format!("{}, сейчас никто не качает", peers_n(t.peers_connected)),
+                    ),
+                )
+            } else {
+                (
+                    p.text_3,
+                    false,
+                    L("Waiting for peers", "Ждёт пиров").into(),
+                    L("nobody is connected", "никто не подключён").into(),
+                )
+            }
+        }
+    }
+}
+
+/// A section: its heading (and what goes at its right), then its body.
+fn sec(title: &str, right: Option<AnyElement>, top: f32, p: &Palette) -> Div {
+    div().mt(px(top)).flex().flex_col().gap(px(8.)).child(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(10.))
+            .child(
+                div()
+                    .text_size(theme::fs(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(title.to_owned()),
+            )
+            .children(right),
+    )
+}
+
+/// The rows of a section of facts: label and value, hairlines between them.
+fn rows(items: Vec<AnyElement>, p: &Palette) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .border_t_1()
+        .border_color(p.line)
+        .children(items)
+}
+
+fn row(label: &str, value: impl IntoElement, p: &Palette) -> Div {
+    div()
+        .flex()
+        .items_start()
+        .gap(px(12.))
+        .min_h(px(31.))
+        .py(px(6.))
+        .border_b_1()
+        .border_color(p.line)
+        .text_size(theme::fs(12.5))
+        .line_height(theme::fs(17.))
+        .child(
+            div()
+                .w(px(LABEL_W))
+                .flex_shrink_0()
+                .text_color(p.text_2)
+                .child(label.to_owned()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(p.text)
+                .font_features(theme::tnum())
+                .child(value),
+        )
+}
+
+/// A value and a quieter tail: "41 GB · 3.4 copies".
+fn val(main: String, tail: Option<String>, p: &Palette) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_x(px(4.))
+        .child(main)
+        .when_some(tail, |d, t| d.child(div().text_color(p.text_3).child(t)))
+}
+
+/// A 28 px icon button with a Lucide icon.
+fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div> {
+    let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let press = p.raise_3;
+    div()
+        .id(SharedString::from(id))
+        .flex_shrink_0()
+        .size(px(28.))
+        .rounded(theme::r(8.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(p.text_2)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .active(move |s| s.bg(press).text_color(hover_fg))
+        .child(theme::svg_icon_inherit(icon, 14.))
+        .tooltip(ui::tip(tip.to_owned()))
+}
+
+/// A round 40 px button with a hairline; a play triangle sits a pixel toward its point.
+fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
+    let (hover_bg, hover_fg) = (p.raise_3, p.text);
+    let press = anim::pressed(hover_bg, hover_fg);
+    div()
+        .id(SharedString::from(id))
+        .flex_shrink_0()
+        .size(px(40.))
+        .rounded_full()
+        .border_1()
+        .border_color(p.line_2)
+        .bg(p.bg_2)
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(g == glyph::PLAY, |d| d.pl(px(1.)))
+        .text_color(p.text_2)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .active(move |s| s.bg(press).text_color(hover_fg))
+        .child(theme::icon_inherit(g, 14.))
+}
+
+/// The tabs the panel shows for `t`: Files only with more than one file.
+pub fn shown_tabs(files: Option<usize>) -> Vec<DetailsTab> {
+    DetailsTab::SHOWN
+        .into_iter()
+        .filter(|&k| k != DetailsTab::Files || files.is_some_and(|n| n > 1))
+        .collect()
+}
+
+impl DetailsView {
+    /// The panel follows the selection and its tab: a new torrent loads afresh (the file list
+    /// too, to know whether Files has a tab), a new tab restarts the loads.
+    fn follow_panel(&mut self, want: Option<String>, tab: DetailsTab, cx: &mut Context<Self>) {
+        if !self.panel {
+            self.panel = true;
+            // From the drawer or the pane: the loads start over in the panel's way.
+            self.hash = None;
+        }
+        if want != self.hash {
+            self.hash = want;
+            self.reset_for_torrent();
+            self.tab = tab;
+            self.scroll.set_offset(point(px(0.), px(0.)));
+            if self.hash.is_some() {
+                self.restart(cx);
+                self.load_info(cx);
+                if tab != DetailsTab::Files {
+                    self.reload_files(cx);
+                }
+            }
+        } else if self.tab != tab {
+            self.set_tab(tab, cx);
+        }
+    }
+
+    /// Turns the panel to a tab, for this torrent and the next ones.
+    fn panel_to(&mut self, tab: DetailsTab, cx: &mut Context<Self>) {
+        self.model.update(cx, |m, cx| {
+            m.panel_tab = tab;
+            cx.notify();
+        });
+        self.set_tab(tab, cx);
+    }
+
+    pub(super) fn render_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.docked = true;
+        let (t, tab) = {
+            let m = self.model.read(cx);
+            (m.selected_torrent().cloned(), m.panel_tab)
+        };
+        let want = t.as_ref().map(|t| t.info_hash.clone());
+        let files_n = self.files.as_ref().map(Vec::len);
+        let tabs = shown_tabs(files_n);
+        // A tab the torrent has not got (Files of a single file) shows the Overview.
+        let tab = if tabs.contains(&tab) || files_n.is_none() {
+            tab
+        } else {
+            DetailsTab::Overview
+        };
+        self.follow_panel(want, tab, cx);
+        let Some(t) = t else {
+            return div().size_full().into_any_element();
+        };
+        let mut p = theme::colors(cx);
+        (p.k, p.k_ink) = p.accent(t.kind);
+        if self.tab == DetailsTab::Options {
+            self.fill_inputs(&t, window, cx);
+        } else if self.tab == DetailsTab::Trackers || self.tab == DetailsTab::Files {
+            self.ensure_inputs(window, cx);
+        }
+        if std::mem::take(&mut self.clear_trackers_box)
+            && let Some(i) = &self.inputs
+        {
+            i.trackers
+                .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        }
+
+        let body = match self.tab {
+            DetailsTab::Overview => self.panel_overview(&t, &p, window, cx),
+            DetailsTab::Journal => self.render_journal(&t, &p, cx),
+            DetailsTab::Files => self.render_files(&t, window, &p, cx),
+            DetailsTab::Peers => self.panel_peers(&t, &p, cx),
+            DetailsTab::Trackers => self.render_trackers(&t, window, &p, cx),
+            DetailsTab::Options => self.render_options(&t, window, &p, cx),
+        };
+        let files_apply = (self.tab == DetailsTab::Files)
+            .then(|| self.render_files_apply(&t, &p, cx))
+            .flatten();
+
+        div()
+            .id("panel")
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(theme::r(18.))
+            .bg(p.bg_2)
+            .border_1()
+            .border_color(p.line)
+            .text_size(theme::fs(13.))
+            .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
+                // Esc closes an open select first; the window lets the selection go.
+                if this.popup.is_some() {
+                    this.close_select();
+                    cx.notify();
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .child(self.panel_top(&t, &p, window, cx))
+            .child(self.panel_tabs(&t, &tabs, files_n, window, &p, cx))
+            .child(
+                div()
+                    .id("panel-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(body),
+            )
+            .children(files_apply)
+            .child(self.panel_foot(&t, &p, cx))
+            .into_any_element()
+    }
+
+    fn panel_top(
+        &self,
+        t: &Torrent,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let air = t.kind == Kind::Air;
+        let what = t
+            .category
+            .clone()
+            .unwrap_or_else(|| content_word(t.content).to_owned());
+        let eyebrow = format!(
+            "{} · {}",
+            if air {
+                L("AIR", "ЭФИР")
+            } else {
+                L("INTAKE", "ПРИЁМНАЯ")
+            },
+            what.to_uppercase()
+        );
+        let (dot, glow, word, rest) = status(t, p);
+        let red = t.error.is_some();
+
+        // The big figure: the copies given away, or the share while it downloads or checks.
+        let checking = t.state == StateName::Checking;
+        let share_view = checking || (!air && !t.finished);
+        let (digits, unit) = if share_view {
+            let f = if checking {
+                f64::from(t.check_fraction.unwrap_or(0.))
+            } else {
+                t.progress_bytes as f64 / t.selected_bytes.max(1) as f64
+            };
+            (format!("{:.0}", (f * 100.).floor()), "%".to_owned())
+        } else {
+            split_sign(&ratio(copies(t)))
+        };
+        let side = |v: String, label: &str| {
+            div()
+                .flex()
+                .flex_col()
+                .pb(px(1.))
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(theme::fs(14.))
+                        .line_height(theme::fs(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .font_features(theme::tnum())
+                        .whitespace_nowrap()
+                        .child(v),
+                )
+                .child(
+                    div()
+                        .text_size(theme::fs(11.5))
+                        .line_height(theme::fs(14.))
+                        .text_color(p.text_3)
+                        .whitespace_nowrap()
+                        .child(label.to_owned()),
+                )
+        };
+        let sides = if share_view && !checking {
+            vec![
+                side(bytes(t.progress_bytes), L("downloaded", "скачано")),
+                side(bytes(t.selected_bytes), L("size", "размер")),
+                side(
+                    t.peers_connected.to_string(),
+                    crate::i18n::plural(
+                        u64::from(t.peers_connected),
+                        ["peer", "peers"],
+                        ["пир", "пира", "пиров"],
+                    ),
+                ),
+            ]
+        } else {
+            vec![
+                side(bytes(t.uploaded_bytes), L("sent", "отдано")),
+                side(bytes(t.selected_bytes), L("size", "размер")),
+                side(
+                    t.peers_connected.to_string(),
+                    crate::i18n::plural(
+                        u64::from(t.peers_connected),
+                        ["peer", "peers"],
+                        ["пир", "пира", "пиров"],
+                    ),
+                ),
+            ]
+        };
+        let fig = with_unit(
+            figure("panel-fig", &digits, BIG, p.text, window, cx),
+            BIG,
+            unit,
+            UNIT,
+            p.text_2,
+        );
+        let ring = p.k.opacity(0.18);
+
+        div()
+            .flex_shrink_0()
+            .pt(px(15.))
+            .px(px(16.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(theme::fs(10.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_3)
+                            .child(eyebrow),
+                    )
+                    .child(
+                        ib(
+                            "panel-detach".into(),
+                            "square-arrow-out-up-right",
+                            L("Open in a window of its own", "Открыть в отдельном окне"),
+                            p,
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.defer(|cx| {
+                                crate::views::popout::toggle(cx, crate::layout::Panel::Details)
+                            });
+                        })),
+                    )
+                    .child(
+                        ib(
+                            "panel-close".into(),
+                            "x",
+                            L("Back to the tab's overview (Esc)", "Снять выбор (Esc)"),
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.model.update(cx, |m, cx| m.select(None, cx));
+                        })),
+                    ),
+            )
+            .child(
+                div()
+                    .id("panel-name")
+                    .text_size(theme::fs(17.))
+                    .line_height(theme::fs(21.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .line_clamp(2)
+                    .child(t.name.clone())
+                    .tooltip(ui::tip(t.name.clone())),
+            )
+            .child(
+                div()
+                    .id("panel-status")
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .min_w_0()
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(16.))
+                    .text_color(p.text_2)
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .size(px(8.))
+                            .rounded_full()
+                            .bg(dot)
+                            .when(glow, |d| {
+                                d.shadow(vec![gpui_kit::BoxShadow {
+                                    color: ring,
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(0.),
+                                    spread_radius: px(3.),
+                                    inset: false,
+                                }])
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(if red { p.red } else { p.text })
+                            .whitespace_nowrap()
+                            .child(word),
+                    )
+                    .when(!rest.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_features(theme::tnum())
+                                .child(format!("· {rest}")),
+                        )
+                    })
+                    .tooltip(ui::tip(rest.clone())),
+            )
+            .child(
+                div()
+                    .mt(px(4.))
+                    .flex()
+                    .items_end()
+                    .gap(px(18.))
+                    .child(fig)
+                    .children(sides),
+            )
+            .into_any_element()
+    }
+
+    fn panel_tabs(
+        &self,
+        t: &Torrent,
+        tabs: &[DetailsTab],
+        files_n: Option<usize>,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let focused = self.tabs_focus.is_focused(window);
+        let shown = tabs.to_vec();
+        let mut strip = div()
+            .id("panel-tabs")
+            .track_focus(&self.tabs_focus)
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                let right = match e.keystroke.key.as_str() {
+                    "right" => true,
+                    "left" => false,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                let next = super::step_tab(&shown, this.tab, right);
+                this.panel_to(next, cx);
+            }))
+            .flex_shrink_0()
+            .mt(px(12.))
+            .px(px(16.))
+            .border_b_1()
+            .border_color(p.line)
+            .flex()
+            .gap(px(13.))
+            .overflow_x_scroll();
+        let bad = t.trackers.iter().filter(|x| x.error.is_some()).count();
+        for k in tabs.iter().copied() {
+            let on = self.tab == k;
+            // The peers are counted at the top already; a tracker in trouble gets a mark.
+            let (n, err): (Option<String>, bool) = match k {
+                DetailsTab::Trackers if bad > 0 => (Some("!".into()), true),
+                DetailsTab::Files => (files_n.map(|n| n.to_string()), false),
+                _ => (None, false),
+            };
+            let (hover, line) = (p.text, p.line_2);
+            strip = strip.child(
+                div()
+                    .id(SharedString::from(format!("panel-tab-{k:?}")))
+                    .flex_shrink_0()
+                    .pb(px(8.))
+                    .mb(px(-1.))
+                    .flex()
+                    .items_baseline()
+                    .gap(px(5.))
+                    .whitespace_nowrap()
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(15.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .cursor_pointer()
+                    .border_b_2()
+                    .hover(move |s| s.text_color(hover))
+                    .map(|this| {
+                        if on {
+                            this.text_color(p.text).border_color(p.k)
+                        } else {
+                            this.text_color(p.text_3)
+                                .border_color(gpui_kit::transparent_black())
+                                .active(move |s| s.text_color(hover).border_color(line))
+                        }
+                    })
+                    .when(on && focused, |this| this.underline())
+                    .child(super::tab_name(k))
+                    .when_some(n, |d, n| {
+                        d.child(
+                            div()
+                                .text_size(theme::fs(11.))
+                                .font_features(theme::tnum())
+                                .text_color(if err { p.red } else { p.text_3 })
+                                .child(n),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        window.focus(&this.tabs_focus, cx);
+                        this.panel_to(k, cx);
+                    })),
+            );
+        }
+        strip.into_any_element()
+    }
+
+    fn panel_foot(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let air = t.kind == Kind::Air;
+        let paused = matches!(t.state, StateName::Paused | StateName::Done);
+        let h = t.info_hash.clone();
+        let folder = t.folder.clone();
+        let pause_hover = theme::mix(p.k, gpui_kit::white(), 0.88);
+        let pause_press = anim::pressed(pause_hover, p.k_ink);
+        let (hc, hp, hm) = (h.clone(), h.clone(), h.clone());
+        let play = !air && crate::views::list::menu::playable(t);
+        div()
+            .flex_shrink_0()
+            .pt(px(10.))
+            .pb(px(14.))
+            .px(px(16.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .border_t_1()
+            .border_color(p.line)
+            .child(
+                round(format!("panel-folder-{h}"), glyph::FOLDER, p)
+                    .tooltip(ui::tip(L("Open folder", "Открыть папку")))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let f = folder.clone();
+                        this.fire(
+                            L("Couldn't open the folder", "Не удалось открыть папку"),
+                            move |b| b.reveal(&f),
+                            cx,
+                        );
+                    })),
+            )
+            .child(if play {
+                round(format!("panel-play-{h}"), glyph::PLAY, p)
+                    .tooltip(ui::tip(L(
+                        "Play while it downloads",
+                        "Смотреть, пока качается",
+                    )))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let h = hc.clone();
+                        this.fire(
+                            L("Couldn't start the player", "Не удалось открыть плеер"),
+                            move |b| b.open_in_player(&h, None),
+                            cx,
+                        );
+                    }))
+            } else {
+                round(format!("panel-check-{h}"), glyph::REFRESH, p)
+                    .tooltip(ui::tip(L("Check the files", "Проверить файлы")))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let h = hc.clone();
+                        this.fire(
+                            L("Couldn't start the check", "Не удалось начать проверку"),
+                            move |b| b.recheck(&h),
+                            cx,
+                        );
+                    }))
+            })
+            .child(
+                div()
+                    .id(SharedString::from(format!("panel-pause-{h}")))
+                    .flex_1()
+                    .h(px(40.))
+                    .rounded_full()
+                    .bg(p.k)
+                    .text_color(p.k_ink)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(7.))
+                    .text_size(theme::fs(13.))
+                    .font_weight(FontWeight::BOLD)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(pause_hover))
+                    .active(move |s| s.bg(pause_press))
+                    .child(theme::icon_inherit(
+                        if paused { glyph::PLAY } else { glyph::PAUSE },
+                        13.,
+                    ))
+                    .child(if paused {
+                        L("Resume", "Продолжить")
+                    } else {
+                        L("Pause", "Пауза")
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let h = hp.clone();
+                        this.fire(
+                            if paused {
+                                L("Couldn't resume", "Не удалось продолжить")
+                            } else {
+                                L("Couldn't pause", "Не удалось поставить на паузу")
+                            },
+                            move |b| b.set_paused(&h, !paused),
+                            cx,
+                        );
+                    })),
+            )
+            .child(
+                round(format!("panel-more-{h}"), glyph::MORE, p)
+                    .tooltip(ui::tip(L("More", "Ещё")))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            let h = hm.clone();
+                            let at = ev.position;
+                            this.model
+                                .update(cx, |_, cx| cx.emit(UiEvent::RowMenu(h, at)));
+                        }),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    // ---- Peers -------------------------------------------------------------------------------
+
+    /// The peers in the column's width: who (the client, the address under it), how much it
+    /// has, the speed both ways, and a ban.
+    fn panel_peers(&mut self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let body = div().px(px(16.)).pt(px(12.)).pb(px(16.)).flex().flex_col();
+        let Some(rows) = self.peers.clone() else {
+            return body
+                .child(ui::note(L("Loading peers…", "Загружаем пиров…"), p).mt_0())
+                .into_any_element();
+        };
+        let live = rows.iter().filter(|x| x.state == "live").count();
+        let known = rows.len();
+        let all = self.peers_all;
+        let h = t.info_hash.clone();
+        let k = p.k;
+        let head = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .mb(px(8.))
+            .text_size(theme::fs(12.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(p.text_3)
+                    .font_features(theme::tnum())
+                    .child(l2(
+                        format!("{live} connected · {known} known"),
+                        format!("на связи {live} · известно {known}"),
+                    )),
+            )
+            .when(known > live, |d| {
+                d.child(
+                    div()
+                        .id("panel-peers-all")
+                        .flex_shrink_0()
+                        .text_color(k)
+                        .cursor_pointer()
+                        .hover(|s| s.underline())
+                        .child(if all {
+                            L("Connected only", "Только на связи")
+                        } else {
+                            L("Show all", "Показать всех")
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.peers_all = !this.peers_all;
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(
+                ib(
+                    "panel-add-peers".into(),
+                    "user-plus",
+                    L("Add peers…", "Добавить пиров…"),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx));
+                })),
+            );
+        let intake = t.kind == Kind::Intake && !t.finished;
+        let key = if intake {
+            super::peers::PeerSort::Down
+        } else {
+            super::peers::PeerSort::Up
+        };
+        let shown = super::peers::sorted(&rows, key, all);
+        if shown.is_empty() {
+            let text = if matches!(t.state, StateName::Seeding | StateName::Downloading) {
+                L(
+                    "No one has connected yet. The trackers share our address: peers come when someone starts downloading.",
+                    "Пока никто не подключился. Трекеры раздают наш адрес: пиры приходят, когда кто-то начинает качать.",
+                )
+            } else {
+                L("The torrent isn't running.", "Раздача не запущена.")
+            };
+            return body
+                .child(head)
+                .child(ui::note(text, p).mt_0())
+                .into_any_element();
+        }
+        let th = |s: &str, w: Option<f32>| {
+            div()
+                .when_some(w, |d, w| d.w(px(w)).flex_shrink_0().flex().justify_end())
+                .when(w.is_none(), |d| d.flex_1().min_w_0())
+                .child(s.to_owned())
+        };
+        let mut table = div().flex().flex_col().child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .pb(px(6.))
+                .border_b_1()
+                .border_color(p.line)
+                .text_size(theme::fs(11.5))
+                .text_color(p.text_3)
+                .child(th(L("Peer", "Пир"), None))
+                .child(th(L("Has", "Есть"), Some(64.)))
+                .child(th(
+                    if intake {
+                        L("Gets ↓", "Даёт ↓")
+                    } else {
+                        L("We send ↑", "Отдаём ↑")
+                    },
+                    Some(76.),
+                ))
+                .child(div().w(px(24.)).flex_shrink_0()),
+        );
+        for (i, x) in shown.into_iter().enumerate() {
+            let live = x.state == "live";
+            let kind = x
+                .conn_kind
+                .as_deref()
+                .map(str::to_uppercase)
+                .unwrap_or_default();
+            let mut second = div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .min_w_0()
+                .text_size(theme::fs(11.))
+                .text_color(p.text_3);
+            if x.encrypted {
+                second = second.child(theme::svg_icon("lock", 10., p.green));
+            }
+            second = second.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(theme::font_mono())
+                    .child(if kind.is_empty() {
+                        x.addr.clone()
+                    } else {
+                        format!("{} · {kind}", x.addr)
+                    }),
+            );
+            let who = match &x.client {
+                Some(c) => div().truncate().text_color(p.text).child(c.clone()),
+                None => div()
+                    .truncate()
+                    .text_color(p.text_3)
+                    .child(L("client didn't say", "клиент не назвался")),
+            };
+            let has = x.progress.unwrap_or(0.).clamp(0., 1.);
+            let (now, total) = if intake {
+                (x.down_bps, x.downloaded_bytes)
+            } else {
+                (x.up_bps, x.uploaded_bytes)
+            };
+            let addr = x.addr.clone();
+            let (ban_hover, ban_fg) = (p.raise_2, p.red);
+            table = table.child(
+                div()
+                    .id(SharedString::from(format!("panel-peer-{i}")))
+                    .group(SharedString::from(format!("panel-peer-{i}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .py(px(6.))
+                    .border_b_1()
+                    .border_color(p.line)
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(16.))
+                    .when(!live, |d| d.opacity(0.6))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.))
+                            .child(who)
+                            .child(second),
+                    )
+                    .child(
+                        div()
+                            .w(px(64.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(5.))
+                            .text_size(theme::fs(11.5))
+                            .font_features(theme::tnum())
+                            .text_color(p.text_2)
+                            .child(
+                                meters::meter(has, 4., p.text, p.piece_miss)
+                                    .w(px(24.))
+                                    .flex_shrink_0(),
+                            )
+                            .child(
+                                div()
+                                    .w(px(30.))
+                                    .flex()
+                                    .justify_end()
+                                    .child(format!("{:.0}%", has * 100.)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w(px(76.))
+                            .flex_shrink_0()
+                            .flex()
+                            .flex_col()
+                            .items_end()
+                            .font_features(theme::tnum())
+                            .child(if now > 0 {
+                                speed(now)
+                            } else {
+                                "—".to_owned()
+                            })
+                            .child(
+                                div()
+                                    .text_size(theme::fs(11.))
+                                    .text_color(p.text_3)
+                                    .child(if total > 0 { bytes(total) } else { String::new() }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("panel-ban-{i}")))
+                            .w(px(24.))
+                            .h(px(24.))
+                            .flex_shrink_0()
+                            .rounded(theme::r(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(p.text_3)
+                            .opacity(0.)
+                            .group_hover(SharedString::from(format!("panel-peer-{i}")), |s| {
+                                s.opacity(1.)
+                            })
+                            .hover(move |s| s.bg(ban_hover).text_color(ban_fg))
+                            .cursor_pointer()
+                            .child(theme::icon_inherit(glyph::CANCEL, 11.))
+                            .tooltip(ui::tip(l2(
+                                format!("Ban {addr}"),
+                                format!("Заблокировать {addr}"),
+                            )))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let a = addr.clone();
+                                let ok = l2(
+                                    format!("Banned {a}. Unban it in Settings → Privacy."),
+                                    format!(
+                                        "{a} заблокирован. Снять блокировку — в настройках, «Приватность»."
+                                    ),
+                                );
+                                this.fire_then_toast(
+                                    L("Couldn't ban the peer", "Не удалось заблокировать пира"),
+                                    move |b| b.ban_peer(&a),
+                                    ok,
+                                    cx,
+                                );
+                            })),
+                    ),
+            );
+        }
+        body.child(head).child(table).into_any_element()
+    }
+
+    // ---- Overview ----------------------------------------------------------------------------
+
+    fn panel_overview(
+        &mut self,
+        t: &Torrent,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let air = t.kind == Kind::Air;
+        let downloading = !air && !t.finished;
+        let mut body = div().px(px(16.)).pt(px(14.)).pb(px(18.)).flex().flex_col();
+        if let Some(e) = &t.error {
+            body = body.child(
+                div()
+                    .mb(px(14.))
+                    .py(px(9.))
+                    .px(px(12.))
+                    .rounded(theme::r(10.))
+                    .bg(p.red.opacity(0.1))
+                    .text_color(p.red)
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(17.))
+                    .child(crate::present::human_error(e)),
+            );
+        }
+        let mut first = true;
+        let mut top = || {
+            let v = if first { 0. } else { 22. };
+            first = false;
+            v
+        };
+        if downloading || t.state == StateName::Checking {
+            body = body.child(sec(L("Pieces", "Куски"), None, top(), p).child(piece_map(
+                self.haves.as_ref(),
+                self.haves_failed,
+                p.k,
+                p,
+            )));
+        }
+        if !downloading {
+            body = body.child(self.panel_miles(t, p, top(), window, cx));
+        }
+        body = body.child(self.panel_chart(t, p, top(), cx));
+        body = body.child(self.panel_facts(t, p, top(), cx));
+        body = body.child(self.panel_where(t, p, top(), cx));
+        if self.info.is_some() {
+            body = body.child(self.panel_about(t, p, top()));
+        }
+        body.into_any_element()
+    }
+
+    /// «Вехи»: the six steps toward the next milestone, the bytes still to go, and the
+    /// milestones reached with their dates.
+    fn panel_miles(
+        &self,
+        t: &Torrent,
+        p: &Palette,
+        top: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = copies(t);
+        let shown = anim::glide(
+            window,
+            cx,
+            SharedString::from(format!("panel-miles-{}", t.info_hash)),
+            c as f32,
+        );
+        let bounds = meters::mile_bounds(c);
+        let next = meters::next_mile(c);
+        let ticks = div()
+            .flex()
+            .text_size(theme::fs(10.5))
+            .line_height(theme::fs(12.))
+            .font_features(theme::tnum())
+            .children(bounds[1..].iter().map(|&m| {
+                let on = Some(m) == next;
+                div()
+                    .flex_1()
+                    .flex()
+                    .justify_end()
+                    .pr(px(1.))
+                    .text_color(if on { p.text } else { p.text_3 })
+                    .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
+                    .child(format!("{m}×"))
+            }));
+        let to_go = match next {
+            Some(m) => {
+                let left =
+                    bytes((u64::from(m) * t.selected_bytes).saturating_sub(t.uploaded_bytes));
+                match lang() {
+                    Lang::En => format!("{left} more to {m}×"),
+                    Lang::Ru => format!("До {m}× осталось отдать {left}"),
+                }
+            }
+            None => L(
+                "Past a thousand copies: no milestones left",
+                "Больше тысячи копий — дальше вех нет",
+            )
+            .to_owned(),
+        };
+        let mut reached = div().flex().flex_col();
+        let marks: Vec<_> = t.copy_marks.iter().rev().take(6).collect();
+        if marks.is_empty() {
+            reached = reached.child(
+                div()
+                    .text_size(theme::fs(12.))
+                    .text_color(p.text_3)
+                    .child(L(
+                        "The first full copy hasn't gone yet",
+                        "Первая полная копия ещё не ушла",
+                    )),
+            );
+        }
+        for m in marks {
+            let what = if m.copies == 1 {
+                L("first full copy", "первая полная копия").to_owned()
+            } else {
+                count(
+                    u64::from(m.copies),
+                    ["copy", "copies"],
+                    ["копия", "копии", "копий"],
+                )
+            };
+            let when = m.at_unix.map_or_else(
+                || L("earlier", "раньше").to_owned(),
+                |at| ago(at, unix_now()),
+            );
+            reached = reached.child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(8.))
+                    .py(px(3.))
+                    .text_size(theme::fs(12.))
+                    .font_features(theme::tnum())
+                    .child(
+                        div()
+                            .w(px(40.))
+                            .flex_shrink_0()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(format!("{}×", m.copies)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(p.text_2)
+                            .child(what),
+                    )
+                    .child(div().flex_shrink_0().text_color(p.text_3).child(when)),
+            );
+        }
+        sec(L("Copies", "Копии"), None, top, p)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        meters::miles(shown, 3., 6., p.text, meters::ink_soft(p), p.piece_miss)
+                            .w_full(),
+                    )
+                    .child(ticks),
+            )
+            .child(
+                div()
+                    .text_size(theme::fs(12.))
+                    .text_color(p.text_2)
+                    .font_features(theme::tnum())
+                    .child(to_go),
+            )
+            .child(reached)
+            .into_any_element()
+    }
+
+    /// The upload by the minute (the half hour) or by the hour (the day).
+    fn panel_chart(
+        &self,
+        t: &Torrent,
+        p: &Palette,
+        top: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let day = self.chart_day;
+        let now = unix_now();
+        let vals: Vec<u64> = if day {
+            t.up_hours.clone()
+        } else {
+            self.minutes.clone().unwrap_or_default()
+        };
+        let seg =
+            |id: &'static str, label: &str, on: bool, to_day: bool, cx: &mut Context<Self>| {
+                let (hover, raise) = (p.text, p.raise);
+                div()
+                    .id(id)
+                    .h(px(22.))
+                    .px(px(8.))
+                    .rounded(theme::r(6.))
+                    .flex()
+                    .items_center()
+                    .text_size(theme::fs(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .cursor_pointer()
+                    .map(|d| {
+                        if on {
+                            d.bg(raise)
+                                .text_color(p.text)
+                                .shadow(vec![ui::small_shadow(0.08)])
+                        } else {
+                            d.text_color(p.text_2).hover(move |s| s.text_color(hover))
+                        }
+                    })
+                    .child(label.to_owned())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.chart_day = to_day;
+                        cx.notify();
+                    }))
+            };
+        let switch = div()
+            .flex()
+            .p(px(2.))
+            .gap(px(1.))
+            .rounded(theme::r(8.))
+            .bg(p.raise_2)
+            .child(seg("panel-span-30", L("30 min", "30 мин"), !day, false, cx))
+            .child(seg("panel-span-day", L("Day", "Сутки"), day, true, cx))
+            .into_any_element();
+        let sec = sec(L("Upload", "Отдача"), Some(switch), top, p);
+        if vals.is_empty() {
+            let text = if day {
+                L(
+                    "The hours appear once the engine has counted some.",
+                    "Часы появятся, когда движок их насчитает.",
+                )
+            } else {
+                L("Loading…", "Загружаем…")
+            };
+            return sec.child(ui::note(text, p).mt_0()).into_any_element();
+        }
+        let max = vals.iter().copied().max().unwrap_or(0).max(1) as f64;
+        let n = vals.len();
+        let soft = meters::ink_soft(p);
+        let peak = vals
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, v)| **v)
+            .map(|(i, _)| i)
+            .filter(|&i| vals[i] > 0);
+        let hour0 = local(now).with_minute(0).and_then(|d| d.with_second(0));
+        let label_of = |i: usize| -> String {
+            if day {
+                let back = (n - 1 - i) as i64;
+                let start = hour0.map(|h| h - chrono::Duration::hours(back));
+                match start {
+                    Some(s) => {
+                        let e = s + chrono::Duration::hours(1);
+                        format!("{:02}:00–{:02}:00", s.hour(), e.hour())
+                    }
+                    None => String::new(),
+                }
+            } else if i + 1 == n {
+                L("this minute", "эта минута").to_owned()
+            } else {
+                let m = n - 1 - i;
+                l2(format!("{m} min ago"), format!("{m} мин назад"))
+            }
+        };
+        let mut bars = div()
+            .h(px(CHART_H))
+            .flex()
+            .items_end()
+            .gap(px(if day { 3. } else { 2. }));
+        for (i, &v) in vals.iter().enumerate() {
+            let h = if v == 0 {
+                2.
+            } else {
+                ((v as f64 / max).sqrt() * f64::from(CHART_H - 2.)).max(3.) as f32
+            };
+            let tip = if v == 0 {
+                l2(
+                    format!("{}: quiet", label_of(i)),
+                    format!("{}: тихо", label_of(i)),
+                )
+            } else {
+                format!("{}: {}", label_of(i), bytes(v))
+            };
+            bars = bars.child(
+                div()
+                    .id(SharedString::from(format!("panel-bar-{i}")))
+                    .flex_1()
+                    .h(px(h))
+                    .rounded_t(px(if v == 0 { 1. } else { 2. }))
+                    .when(v == 0, |d| d.rounded(px(1.)))
+                    .bg(if v == 0 {
+                        p.piece_miss
+                    } else if Some(i) == peak {
+                        p.text
+                    } else {
+                        soft
+                    })
+                    .tooltip(ui::tip(tip)),
+            );
+        }
+        let axis_label = |s: String| div().child(s);
+        let axis = if day {
+            let first = label_of(0);
+            let first = first.split('–').next().unwrap_or("").to_owned();
+            let mid = label_of(n / 2);
+            let mid = mid.split('–').next().unwrap_or("").to_owned();
+            vec![
+                axis_label(first),
+                axis_label(mid),
+                axis_label(L("now", "сейчас").into()),
+            ]
+        } else {
+            vec![
+                axis_label(L("30 min ago", "30 мин назад").into()),
+                axis_label("15".into()),
+                axis_label(L("now", "сейчас").into()),
+            ]
+        };
+        let total: u64 = vals.iter().sum();
+        let cap = if total == 0 {
+            if day {
+                L(
+                    "Nothing went out in the last day",
+                    "За сутки ничего не ушло",
+                )
+                .to_owned()
+            } else {
+                L(
+                    "Nothing went out in the last half hour",
+                    "За полчаса ничего не ушло",
+                )
+                .to_owned()
+            }
+        } else if day {
+            let at = peak
+                .map(|i| label_of(i).split('–').next().unwrap_or("").to_owned())
+                .unwrap_or_default();
+            l2(
+                format!("{} in the last day, most at {at}", bytes(total)),
+                format!("За сутки {}, больше всего в {at}", bytes(total)),
+            )
+        } else {
+            l2(
+                format!("{} in the last 30 minutes", bytes(total)),
+                format!("За 30 минут {}", bytes(total)),
+            )
+        };
+        sec.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(bars)
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .text_size(theme::fs(10.5))
+                        .text_color(p.text_3)
+                        .font_features(theme::tnum())
+                        .children(axis),
+                )
+                .child(
+                    div()
+                        .text_size(theme::fs(12.))
+                        .text_color(p.text_2)
+                        .font_features(theme::tnum())
+                        .child(cap),
+                ),
+        )
+        .into_any_element()
+    }
+
+    /// The facts the top does not already say.
+    fn panel_facts(
+        &self,
+        t: &Torrent,
+        p: &Palette,
+        top: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let now = unix_now();
+        let mut items: Vec<AnyElement> = Vec::new();
+        if t.kind == Kind::Intake && !t.finished {
+            let share = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
+            items.push(
+                row(
+                    L("Downloaded", "Скачано"),
+                    val(
+                        l2(
+                            format!("{} of {}", bytes(t.progress_bytes), bytes(t.selected_bytes)),
+                            format!("{} из {}", bytes(t.progress_bytes), bytes(t.selected_bytes)),
+                        ),
+                        Some(format!("· {}", percent(share))),
+                        p,
+                    ),
+                    p,
+                )
+                .into_any_element(),
+            );
+            if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
+                items.push(row(L("Time left", "Осталось"), duration(eta), p).into_any_element());
+            }
+        }
+        if t.selected_bytes != t.total_bytes {
+            items.push(
+                row(
+                    L("Chosen", "Выбрано"),
+                    l2(
+                        format!("{} of {}", bytes(t.selected_bytes), bytes(t.total_bytes)),
+                        format!("{} из {}", bytes(t.selected_bytes), bytes(t.total_bytes)),
+                    ),
+                    p,
+                )
+                .into_any_element(),
+            );
+        }
+        let swarm: AnyElement = match t.seeders {
+            Some(s) => {
+                let l = t.leechers.unwrap_or(0);
+                div()
+                    .child(l2(
+                        format!("{s} seeding · {l} downloading"),
+                        format!("{s} раздают · {l} качают"),
+                    ))
+                    .into_any_element()
+            }
+            None => div()
+                .text_color(p.text_3)
+                .child(L("the tracker doesn't say", "трекер не сообщает"))
+                .into_any_element(),
+        };
+        items.push(row(L("Swarm", "В рое"), swarm, p).into_any_element());
+        if let Some(tr) = t
+            .trackers
+            .iter()
+            .find(|x| x.error.is_none() && x.contacted)
+            .or_else(|| t.trackers.first())
+        {
+            items.push(
+                row(
+                    L("Tracker", "Трекер"),
+                    div()
+                        .id("panel-tracker")
+                        .truncate()
+                        .child(format!("{} · {}", tr.host, tracker_sub(tr)))
+                        .tooltip(ui::tip(format!("{} · {}", tr.host, tracker_sub(tr)))),
+                    p,
+                )
+                .into_any_element(),
+            );
+        }
+        let bad = t.trackers.iter().filter(|x| x.error.is_some()).count();
+        if bad > 0 && t.trackers.len() > 1 {
+            let amber = p.amber;
+            items.push(
+                row(
+                    "",
+                    div()
+                        .id("panel-bad-trackers")
+                        .text_color(amber)
+                        .cursor_pointer()
+                        .underline()
+                        .child(l2(
+                            format!("{bad} not answering — look"),
+                            format!("Не отвечают: {bad} — посмотреть"),
+                        ))
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.panel_to(DetailsTab::Trackers, cx)),
+                        ),
+                    p,
+                )
+                .into_any_element(),
+            );
+        }
+        let added = local(t.added_unix);
+        items.push(
+            row(
+                L("Added", "Добавлена"),
+                val(
+                    crate::format::day(added.date_naive()),
+                    Some(format!("· {}", ago(t.added_unix, now))),
+                    p,
+                ),
+                p,
+            )
+            .into_any_element(),
+        );
+        if let Some(at) = t.finished_unix.filter(|_| t.kind == Kind::Intake) {
+            items.push(row(L("Downloaded", "Скачана"), ago(at, now), p).into_any_element());
+        }
+        if t.seeding_secs > 0 && (t.kind == Kind::Air || t.finished) {
+            items.push(
+                row(L("Seeding for", "Раздаётся"), duration(t.seeding_secs), p).into_any_element(),
+            );
+        }
+        let mut s = sec(L("Torrent", "Раздача"), None, top, p).child(rows(items, p));
+        if t.kind == Kind::Intake {
+            s = s.child(self.render_ratio(t, p, cx));
+        }
+        s.into_any_element()
+    }
+
+    /// Where it lies: the folder, the single file, the hash, the links.
+    fn panel_where(
+        &self,
+        t: &Torrent,
+        p: &Palette,
+        top: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let line = |label: &str, value: AnyElement, buttons: Vec<AnyElement>| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .min_h(px(36.))
+                .py(px(4.))
+                .border_b_1()
+                .border_color(p.line)
+                .text_size(theme::fs(12.5))
+                .child(
+                    div()
+                        .w(px(LABEL_W))
+                        .flex_shrink_0()
+                        .text_color(p.text_2)
+                        .child(label.to_owned()),
+                )
+                .child(div().flex_1().min_w_0().child(value))
+                .children(buttons)
+                .into_any_element()
+        };
+        let mono = |id: &str, s: String| {
+            div()
+                .id(SharedString::from(id.to_owned()))
+                .truncate()
+                .font_family(theme::font_mono())
+                .text_size(theme::fs(11.5))
+                .text_color(p.text)
+                .child(s.clone())
+                .tooltip(ui::tip(s))
+                .into_any_element()
+        };
+        let (f1, f2, h1, h2, h3) = (
+            t.folder.clone(),
+            t.folder.clone(),
+            t.info_hash.clone(),
+            t.info_hash.clone(),
+            t.info_hash.clone(),
+        );
+        let (folder, name) = (t.folder.clone(), t.name.clone());
+        let mut items = vec![line(
+            L("Folder", "Папка"),
+            mono("panel-folder-path", t.folder.clone()),
+            vec![
+                ib(
+                    "panel-reveal".into(),
+                    "folder",
+                    L("Open folder", "Открыть папку"),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let f = f1.clone();
+                    this.fire(
+                        L("Couldn't open the folder", "Не удалось открыть папку"),
+                        move |b| b.reveal(&f),
+                        cx,
+                    );
+                }))
+                .into_any_element(),
+                ib(
+                    "panel-copy-path".into(),
+                    if self.path_copied { "check" } else { "copy" },
+                    L("Copy the path", "Скопировать путь"),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(f2.clone()));
+                    this.flash(|this, v| this.path_copied = v, cx);
+                }))
+                .into_any_element(),
+            ],
+        )];
+        if let Some(f) = self
+            .files
+            .as_ref()
+            .filter(|f| f.len() == 1)
+            .and_then(|f| f.first())
+        {
+            let name = f.path.last().cloned().unwrap_or_default();
+            items.push(line(
+                L("File", "Файл"),
+                div()
+                    .id("panel-file")
+                    .flex()
+                    .gap(px(6.))
+                    .child(div().min_w_0().truncate().child(name.clone()))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(p.text_3)
+                            .font_features(theme::tnum())
+                            .child(bytes(f.length)),
+                    )
+                    .tooltip(ui::tip(f.path.join("\\")))
+                    .into_any_element(),
+                Vec::new(),
+            ));
+        }
+        items.push(line(
+            L("Hash", "Хеш"),
+            mono("panel-hash", t.info_hash.clone()),
+            vec![
+                ib(
+                    "panel-copy-hash".into(),
+                    if self.hash_copied { "check" } else { "copy" },
+                    L("Copy hash", "Скопировать хеш"),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(h1.clone()));
+                    this.flash(|this, v| this.hash_copied = v, cx);
+                }))
+                .into_any_element(),
+            ],
+        ));
+        items.push(line(
+            L("Link", "Ссылка"),
+            div()
+                .truncate()
+                .text_color(p.text_2)
+                .child(L(
+                    "magnet link and the .torrent file",
+                    "magnet-ссылка и файл .torrent",
+                ))
+                .into_any_element(),
+            vec![
+                ib(
+                    "panel-magnet".into(),
+                    if self.magnet_copied {
+                        "check"
+                    } else {
+                        "magnet"
+                    },
+                    L("Copy magnet link", "Скопировать magnet-ссылку"),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.copy_magnet(h2.clone(), cx)))
+                .into_any_element(),
+                ib(
+                    "panel-save-torrent".into(),
+                    "download",
+                    L("Save .torrent…", "Сохранить .torrent…"),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.save_torrent(h3.clone(), &folder, &name, cx)
+                }))
+                .into_any_element(),
+            ],
+        ));
+        sec(L("Where it lies", "Где лежит"), None, top, p)
+            .child(rows(items, p))
+            .into_any_element()
+    }
+
+    /// The facts of the .torrent file.
+    fn panel_about(&self, t: &Torrent, p: &Palette, top: f32) -> AnyElement {
+        let Some(info) = &self.info else {
+            return div().into_any_element();
+        };
+        let mut items: Vec<AnyElement> = Vec::new();
+        if let Some(at) = info.creation_unix {
+            let d = local(at);
+            items.push(
+                row(
+                    L("Created", "Создан"),
+                    format!(
+                        "{} {}",
+                        crate::format::day(d.date_naive()),
+                        chrono::Datelike::year(&d)
+                    ),
+                    p,
+                )
+                .into_any_element(),
+            );
+        }
+        if let Some(by) = &info.created_by {
+            items.push(row(L("Created with", "Чем создан"), by.clone(), p).into_any_element());
+        }
+        let pieces = count(
+            u64::from(info.pieces),
+            ["piece", "pieces"],
+            ["кусок", "куска", "кусков"],
+        );
+        let len = bytes(info.piece_length);
+        items.push(
+            row(
+                L("Pieces", "Куски"),
+                l2(format!("{pieces} of {len}"), format!("{pieces} по {len}")),
+                p,
+            )
+            .into_any_element(),
+        );
+        if t.web_seeds > 0 {
+            items.push(
+                row(
+                    L("Web seeds", "Веб-сиды"),
+                    count(
+                        u64::from(t.web_seeds),
+                        ["HTTP source", "HTTP sources"],
+                        ["HTTP-источник", "HTTP-источника", "HTTP-источников"],
+                    ),
+                    p,
+                )
+                .into_any_element(),
+            );
+        }
+        items.push(
+            row(
+                L("Private", "Закрытый"),
+                if info.private {
+                    L(
+                        "yes: no DHT and no peer exchange",
+                        "да: без DHT и обмена пирами",
+                    )
+                } else {
+                    L("no", "нет")
+                },
+                p,
+            )
+            .into_any_element(),
+        );
+        if let Some(c) = info.comment.as_ref().filter(|c| !c.trim().is_empty()) {
+            items.push(row(L("Comment", "Комментарий"), c.clone(), p).into_any_element());
+        }
+        sec(L("The .torrent file", "Файл .torrent"), None, top, p)
+            .child(rows(items, p))
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_have_a_tab_only_when_there_are_several() {
+        assert!(!shown_tabs(None).contains(&DetailsTab::Files));
+        assert!(!shown_tabs(Some(1)).contains(&DetailsTab::Files));
+        assert!(shown_tabs(Some(3)).contains(&DetailsTab::Files));
+        assert_eq!(
+            shown_tabs(Some(1))[..2],
+            [DetailsTab::Overview, DetailsTab::Journal]
+        );
+    }
+}

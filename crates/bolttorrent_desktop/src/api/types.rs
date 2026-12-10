@@ -132,6 +132,22 @@ pub struct Torrent {
     pub super_seeding: bool,
     /// HTTP web seeds (url-list) in the .torrent.
     pub web_seeds: u32,
+    /// The copy milestones reached (1, 2, 5, 10, 20, 50, 100, …×), oldest first.
+    pub copy_marks: Vec<CopyMark>,
+    /// Bytes this torrent uploaded in each of the last 24 clock hours, oldest first; the last is
+    /// the current hour so far. Empty when the engine has none.
+    pub up_hours: Vec<u64>,
+}
+
+/// The copy milestones the engine marks: 1, 2, 5, 10, 20, 50, … ×.
+pub const COPY_MILESTONES: [u32; 10] = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+
+/// A copy milestone a torrent reached: `copies` full copies given away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CopyMark {
+    pub copies: u32,
+    /// When; None: reached before BoltTorrent kept the dates (only "earlier" is known).
+    pub at_unix: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -357,6 +373,48 @@ pub enum EventKind {
     TorrentError,
     /// A tab's session could not start; it retries by itself.
     SessionError,
+    /// A torrent reached a copy milestone past the first; `text` is the number ("5").
+    Copies,
+    /// A spell of uploading ended (quiet for ten minutes, or the day changed);
+    /// `text` is "bytes=<n>;secs=<n>;peers=<n>" (see [`UploadSpell::parse`]).
+    Upload,
+}
+
+/// What an [`EventKind::Upload`] event says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UploadSpell {
+    pub bytes: u64,
+    pub secs: u64,
+    pub peers: u32,
+}
+
+impl UploadSpell {
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut s = UploadSpell {
+            bytes: 0,
+            secs: 0,
+            peers: 0,
+        };
+        let mut seen = false;
+        for part in text.split(';') {
+            let (k, v) = part.split_once('=')?;
+            match k.trim() {
+                "bytes" => s.bytes = v.trim().parse().ok()?,
+                "secs" => s.secs = v.trim().parse().ok()?,
+                "peers" => s.peers = v.trim().parse().ok()?,
+                _ => continue,
+            }
+            seen = true;
+        }
+        seen.then_some(s)
+    }
+
+    pub fn text(&self) -> String {
+        format!(
+            "bytes={};secs={};peers={}",
+            self.bytes, self.secs, self.peers
+        )
+    }
 }
 
 impl EventKind {

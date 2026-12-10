@@ -25,6 +25,7 @@ pub fn tab_look(t: PaneTab) -> (&'static str, &'static str) {
         PaneTab::Files => ("folder", L("Files", "Файлы")),
         PaneTab::Speed => ("activity", L("Speed", "Скорость")),
         PaneTab::Options => ("sliders-horizontal", L("Options", "Параметры")),
+        PaneTab::Journal => ("scroll-text", L("Journal", "Журнал")),
     }
 }
 

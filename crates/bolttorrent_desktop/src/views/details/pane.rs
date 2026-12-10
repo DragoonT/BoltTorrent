@@ -54,6 +54,7 @@ fn poll_tab(t: PaneTab) -> DetailsTab {
         PaneTab::Peers => DetailsTab::Peers,
         PaneTab::Files => DetailsTab::Files,
         PaneTab::Options => DetailsTab::Options,
+        PaneTab::Journal => DetailsTab::Journal,
     }
 }
 
@@ -264,6 +265,10 @@ impl DetailsView {
             PaneTab::Options => div()
                 .max_w(px(760.))
                 .child(self.render_options(&t, window, &p, cx))
+                .into_any_element(),
+            PaneTab::Journal => div()
+                .max_w(px(640.))
+                .child(self.render_journal(&t, &p, cx))
                 .into_any_element(),
         };
         let footer = (tab == PaneTab::Files)

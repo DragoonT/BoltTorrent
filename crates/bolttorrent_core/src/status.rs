@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     adapter::AdapterInfo,
-    store::{EngineSettings, FilePriority, Kind, PauseReason},
+    store::{CopyMark, EngineSettings, FilePriority, Kind, PauseReason},
 };
 
 #[derive(Debug, Clone)]
@@ -201,6 +201,8 @@ pub struct TorrentRow {
     pub ratio_limit: Option<f32>,
     pub pause_reason: Option<PauseReason>,
     pub first_copy_unix: Option<u64>,
+    pub copy_marks: Vec<CopyMark>,
+    pub up_hours: Vec<u64>,
     /// BEP 16 super seeding is switched on (it acts while every piece is here).
     pub super_seeding: bool,
     /// Web seeds (BEP 19) listed in the .torrent file; Intake downloads from them.
@@ -301,6 +303,8 @@ pub enum EventKind {
     CheckDone,
     DownloadDone,
     FirstCopy,
+    Copies,
+    Upload,
     RatioReached,
     Added,
     Removed,

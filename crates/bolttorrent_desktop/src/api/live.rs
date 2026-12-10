@@ -161,6 +161,11 @@ impl Backend for LiveBackend {
         })
     }
 
+    fn minutes(&self, hash: &str) -> Call<Vec<u64>> {
+        let hash = hash.to_owned();
+        self.call(async move |s| Ok(s.minutes(&hash)))
+    }
+
     fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview> {
         self.call(async move |s| {
             s.preview(source.into(), air_folder.map(PathBuf::from), kind.into())
@@ -714,6 +719,15 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         forced: t.forced,
         super_seeding: t.super_seeding,
         web_seeds: t.web_seeds,
+        copy_marks: t
+            .copy_marks
+            .iter()
+            .map(|mark| CopyMark {
+                copies: mark.copies,
+                at_unix: mark.at_unix,
+            })
+            .collect(),
+        up_hours: t.up_hours.clone(),
         kind: t.kind.into(),
         state,
         check_fraction,
@@ -875,6 +889,8 @@ impl From<core::EventKind> for EventKind {
             core::EventKind::CheckDone => Self::CheckDone,
             core::EventKind::DownloadDone => Self::DownloadDone,
             core::EventKind::FirstCopy => Self::FirstCopy,
+            core::EventKind::Copies => Self::Copies,
+            core::EventKind::Upload => Self::Upload,
             core::EventKind::RatioReached => Self::RatioReached,
             core::EventKind::Added => Self::Added,
             core::EventKind::Removed => Self::Removed,
@@ -1213,12 +1229,19 @@ mod tests {
         source.settings.speed_mode = core::SpeedMode::Quiet;
         source.settings.intake_encryption = core::EncryptionMode::Require;
         source.blocklist_count = 7;
+        let mut up_hours = vec![0; 24];
+        up_hours[23] = 37;
         source.torrents.push(core::TorrentRow {
             name: "Shown name".into(),
             kind: core::Kind::Intake,
             state: core::SeedState::Checking { fraction: 0.25 },
             pause_reason: Some(core::PauseReason::Queue),
             up_speed_bps: 1024,
+            copy_marks: vec![core::store::CopyMark {
+                copies: 2,
+                at_unix: None,
+            }],
+            up_hours: up_hours.clone(),
             ..Default::default()
         });
 
@@ -1244,5 +1267,13 @@ mod tests {
         assert_eq!(torrent.pause_reason, Some(PauseReason::Queue));
         assert_eq!(torrent.up_bps, 1024);
         assert_eq!(torrent.content, ContentHint::Video);
+        assert_eq!(
+            torrent.copy_marks,
+            [CopyMark {
+                copies: 2,
+                at_unix: None
+            }]
+        );
+        assert_eq!(torrent.up_hours, up_hours);
     }
 }

@@ -659,8 +659,6 @@ pub mod size {
     /// The row of tiles that replaced the hero.
     pub const HERO: f32 = 158.;
     pub const STATUS_BAR: f32 = 28.;
-    /// The inspector on the right.
-    pub const SIDE: f32 = 300.;
     pub const DRAWER: f32 = 520.;
     /// Window buttons of the title bar.
     pub const CAPTION_BUTTON: f32 = 46.;

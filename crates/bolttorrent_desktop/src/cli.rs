@@ -89,7 +89,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
                              stats-window | details-window | links | edit | events |
                              achievements
   --pick <text>              the torrent whose name contains this text
-  --tab <1-5>                the details tab: overview, files, peers, trackers, options
+  --tab <1-6>                the details tab: overview, files, peers, trackers, options, journal
   --view rows|table          the list view
   --section <name>           the Settings section (general, speed, network, access, …)
   --brush <a>-<b>            pick the graph from a to b minutes ago
@@ -242,9 +242,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             }
             "--pick" => out.start.pick = Some(value("a part of a name")?),
             "--tab" => {
-                let n: usize = value("1 to 5")?.parse().map_err(|_| bad(&key, "1 to 5"))?;
-                if !(1..=5).contains(&n) {
-                    return Err(bad(&key, "1 to 5"));
+                let n: usize = value("1 to 6")?.parse().map_err(|_| bad(&key, "1 to 6"))?;
+                if !(1..=6).contains(&n) {
+                    return Err(bad(&key, "1 to 6"));
                 }
                 out.start.tab = Some(n);
             }
