@@ -473,8 +473,16 @@ impl Store {
 }
 
 pub(crate) fn save_json(path: &std::path::Path, value: &impl Serialize) -> anyhow::Result<()> {
+    use std::io::Write as _;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
+    let bytes = serde_json::to_vec_pretty(value)?;
+    {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(&bytes)?;
+        // The data has to be on the disk before the rename is: after a power cut a renamed file
+        // whose data was never flushed reads back as zeros ("seeds.json is damaged", 2026-12-10).
+        file.sync_all()?;
+    }
     std::fs::rename(tmp, path)?;
     Ok(())
 }
