@@ -161,6 +161,12 @@ impl Backend for LiveBackend {
         })
     }
 
+    fn minutes(&self, hash: &str) -> Call<Vec<u64>> {
+        // TODO(round 8 core): the engine's minutes of this torrent.
+        let _ = hash;
+        self.call(async move |_| Ok(vec![0; 30]))
+    }
+
     fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview> {
         self.call(async move |s| {
             s.preview(source.into(), air_folder.map(PathBuf::from), kind.into())
@@ -714,6 +720,16 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         forced: t.forced,
         super_seeding: t.super_seeding,
         web_seeds: t.web_seeds,
+        // TODO(round 8 core): the engine's own marks and hours.
+        copy_marks: t
+            .first_copy_unix
+            .map(|at| CopyMark {
+                copies: 1,
+                at_unix: Some(at),
+            })
+            .into_iter()
+            .collect(),
+        up_hours: Vec::new(),
         kind: t.kind.into(),
         state,
         check_fraction,

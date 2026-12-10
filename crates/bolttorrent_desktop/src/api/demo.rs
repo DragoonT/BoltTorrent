@@ -622,7 +622,56 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         } else {
             0
         },
+        copy_marks: Vec::new(),
+        up_hours: Vec::new(),
     };
+    let mut t = t;
+    // The milestones passed, spread over the days since it was added (the oldest before the
+    // dates were kept), and a day of hourly upload shaped like its speed.
+    let copies = if total > 0 {
+        t.uploaded_bytes as f64 / total as f64
+    } else {
+        0.
+    };
+    let reached: Vec<u32> = COPY_MILESTONES
+        .iter()
+        .copied()
+        .filter(|&m| copies >= f64::from(m))
+        .collect();
+    let span = now.saturating_sub(t.added_unix).max(3600);
+    t.copy_marks = reached
+        .iter()
+        .enumerate()
+        .map(|(i, &m)| CopyMark {
+            copies: m,
+            at_unix: if m == 1 {
+                t.first_copy_unix
+                    .or(Some(t.added_unix + span / (reached.len() as u64 + 1)))
+            } else if i == 1 && reached.len() > 3 {
+                None
+            } else {
+                Some(t.added_unix + span * (i as u64 + 1) / (reached.len() as u64 + 1))
+            },
+        })
+        .collect();
+    if t.uploaded_bytes > 0 {
+        let mut r = Rng::new(total as u32 ^ 0x9e37);
+        let per_hour = s.up.unwrap_or(0.0) * 3600.0;
+        let quiet_base = (t.uploaded_bytes as f64 / 400.0).min(400.0 * MB);
+        t.up_hours = (0..24)
+            .map(|h| {
+                let wave = 0.55 + 0.45 * ((h as f64 / 24.0) * std::f64::consts::TAU + 1.3).sin();
+                let v = if per_hour > 0.0 {
+                    per_hour * wave * (0.6 + 0.8 * r.next())
+                } else if (17..22).contains(&h) && r.next() > 0.25 {
+                    quiet_base * wave * r.next()
+                } else {
+                    0.0
+                };
+                v as u64
+            })
+            .collect();
+    }
     MockTorrent {
         t,
         files,
@@ -1129,6 +1178,56 @@ impl State {
             );
             let t = find(&st, "Live recordings");
             ev(&mut st, 40, EventKind::CheckDone, "File check started", t);
+            // Copy milestones and spells of uploading, for the details' journal.
+            let t = find(&st, "Blender");
+            ev(&mut st, 86400 * 9 + 3000, EventKind::Copies, "2", t.clone());
+            let spell = |bytes: f64, secs: u64, peers: u32| {
+                UploadSpell {
+                    bytes: bytes as u64,
+                    secs,
+                    peers,
+                }
+                .text()
+            };
+            ev(
+                &mut st,
+                86400 + 5400,
+                EventKind::Upload,
+                &spell(41.0 * GB, 6 * 3600 + 1320, 9),
+                t.clone(),
+            );
+            ev(
+                &mut st,
+                86400 * 2 + 600,
+                EventKind::Upload,
+                &spell(18.6 * GB, 3 * 3600 + 600, 6),
+                t,
+            );
+            let t = find(&st, "Ubuntu");
+            ev(&mut st, 86400 * 4 + 7200, EventKind::Copies, "10", t.clone());
+            ev(
+                &mut st,
+                3 * 3600,
+                EventKind::Upload,
+                &spell(2.4 * GB, 2 * 3600 + 900, 4),
+                t,
+            );
+            let t = find(&st, "Moby");
+            ev(
+                &mut st,
+                1320,
+                EventKind::Upload,
+                &spell(37.0 * MB, 240, 1),
+                t,
+            );
+            let t = find(&st, "Debian");
+            ev(
+                &mut st,
+                86400 + 600,
+                EventKind::Upload,
+                &spell(3.1 * GB, 4 * 3600, 3),
+                t,
+            );
             if scenario == Scenario::Lost {
                 ev(
                     &mut st,
@@ -2604,6 +2703,21 @@ impl Backend for DemoBackend {
 
     fn haves(&self, hash: &str) -> Call<Haves> {
         self.now(|s| s.haves(hash))
+    }
+
+    fn minutes(&self, hash: &str) -> Call<Vec<u64>> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            // The torrent's half hour of seconds, summed by the minute.
+            let up = &t.hist.up;
+            let start = up.len().saturating_sub(30 * 60);
+            let mut out = vec![0u64; 30];
+            for (i, v) in up[start..].iter().enumerate() {
+                let k = (i + 30 * 60 - (up.len() - start)) / 60;
+                out[k.min(29)] += *v as u64;
+            }
+            Ok(out)
+        })
     }
 
     fn preview(&self, source: Source, air_folder: Option<String>, _kind: Kind) -> Call<Preview> {
