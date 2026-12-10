@@ -349,6 +349,11 @@ impl ListView {
                         window.focus(&this.focus, cx);
                     }
                 }
+                // The details panel's "More" button: the row's own menu, at the button.
+                UiEvent::RowMenu(hash, at) if this.model.read(cx).look() == Look::Tablo => {
+                    this.open_row_menu(hash.clone(), *at, window, cx);
+                }
+                UiEvent::RowMenu(..) => {}
             },
         ));
         self.search = Some(state.clone());
@@ -919,6 +924,23 @@ impl ListView {
             head = head.child(chips);
         }
         head = head.child(div().flex_1());
+        // Beside the details column the list is narrower: the search box is shorter and
+        // "Create .torrent" keeps only its icon, so the filters stay on one line.
+        let tight = {
+            let m = self.model.read(cx);
+            let vw = window.viewport_size().width.as_f32();
+            let tl = &m.prefs.layout.tablo;
+            let side = match m.view {
+                ViewMode::Rows => tl.inspector != crate::layout::InspectorDock::Hidden,
+                ViewMode::Table => m.side_open,
+            };
+            let side_w = if side {
+                tl.inspector_width(vw, crate::layout::LIST_MIN) + 12.
+            } else {
+                0.
+            };
+            vw - 24. - side_w < 900.
+        };
         if n_all > 4 {
             let state = self.ensure_search(window, cx);
             let focused = state.focus_handle(cx).is_focused(window);
@@ -933,7 +955,7 @@ impl ListView {
                         window.focus(&this.focus, cx);
                     }))
                     .flex_shrink_0()
-                    .w(px(196.))
+                    .w(px(if tight { 156. } else { 196. }))
                     .h(px(30.))
                     .rounded(theme::r(6.))
                     .bg(p.raise_2)
@@ -987,7 +1009,25 @@ impl ListView {
             );
         }
         if f.mode == Kind::Air {
-            head = head.child(
+            let create = if tight {
+                let (hover_bg, press) = (p.raise_3, anim::pressed(p.raise_3, p.text));
+                div()
+                    .id("list-create")
+                    .flex_shrink_0()
+                    .size(px(32.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(p.line_2)
+                    .bg(p.raise_2)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(p.text)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover_bg))
+                    .active(move |s| s.bg(press))
+                    .child(icon(glyph::CREATE, 13.))
+            } else {
                 button(
                     "list-create",
                     Variant::Ghost,
@@ -996,13 +1036,16 @@ impl ListView {
                     L("Create .torrent", "Создать .torrent"),
                     p,
                 )
-                .tooltip(tip(L(
-                    "Create a .torrent from your own folder",
-                    "Создать .torrent из своей папки",
-                )))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.model.update(cx, |m, cx| m.open_create(true, cx))
-                })),
+            };
+            head = head.child(
+                create
+                    .tooltip(tip(L(
+                        "Create a .torrent from your own folder",
+                        "Создать .torrent из своей папки",
+                    )))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.open_create(true, cx))
+                    })),
             );
         }
         let mode = f.mode;

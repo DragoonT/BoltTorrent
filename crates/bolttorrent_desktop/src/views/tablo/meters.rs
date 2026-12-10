@@ -310,6 +310,70 @@ pub fn copies(copies: f32, groups: usize, gap: f32, h: f32, on: Hsla, miss: Hsla
     segments(fracs, gap, h, on, miss)
 }
 
+// ---- milestones («Вехи») -----------------------------------------------------------------------
+
+/// The copy milestones of the scale, from none.
+pub const MILES: [u32; 11] = [0, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+
+/// The seven bounds of the six steps that show `c` copies: 0…50 until 50 copies are passed,
+/// then the six steps that end at the next milestone, so the scale never fills up for good
+/// (past 1000 it stays on its last six).
+pub fn mile_bounds(c: f64) -> [u32; 7] {
+    let next = MILES
+        .iter()
+        .position(|&m| f64::from(m) > c)
+        .unwrap_or(MILES.len() - 1);
+    let start = next.max(6) - 6;
+    std::array::from_fn(|i| MILES[start + i])
+}
+
+/// The next milestone past `c` copies; None past the last.
+pub fn next_mile(c: f64) -> Option<u32> {
+    MILES.iter().copied().find(|&m| f64::from(m) > c)
+}
+
+/// How far each step of `bounds` is lit by `c` copies.
+pub fn mile_fracs(c: f64, bounds: &[u32; 7]) -> [f32; 6] {
+    std::array::from_fn(|k| {
+        let (a, b) = (f64::from(bounds[k]), f64::from(bounds[k + 1]));
+        ((c - a) / (b - a)).clamp(0., 1.) as f32
+    })
+}
+
+/// The six steps of the scale, `gap` apart and `h` high: a step passed in `past` (a softer
+/// ink), the one being filled in `on`.
+pub fn miles(c: f32, gap: f32, h: f32, on: Hsla, past: Hsla, miss: Hsla) -> Canvas<()> {
+    let fracs = mile_fracs(f64::from(c), &mile_bounds(f64::from(c)));
+    canvas(
+        |_, _, _| {},
+        move |bounds: Bounds<Pixels>, (), window, _| {
+            let snap = Snap::new(window);
+            let n = fracs.len() as f32;
+            let (left, y0) = (bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
+            let seg = (bounds.size.width.as_f32() - gap * (n - 1.)) / n;
+            let r = track_r(h);
+            for (k, &f) in fracs.iter().enumerate() {
+                let x0 = left + k as f32 * (seg + gap);
+                let x1 = x0 + seg;
+                snap.rect(window, [x0, y0, x1, y0 + h], [r; 4], miss);
+                if f > 0. {
+                    let full = f >= 0.999;
+                    let end = if full { x1 } else { x0 + seg * f };
+                    let c = if full { past } else { on };
+                    snap.rect(window, [x0, y0, end, y0 + h], ends(true, full, r), c);
+                }
+            }
+        },
+    )
+    .h(px(h))
+    .flex_shrink_0()
+}
+
+/// The softer ink of the steps already passed.
+pub fn ink_soft(p: &crate::theme::Palette) -> Hsla {
+    p.text.opacity(if p.dark { 0.30 } else { 0.34 })
+}
+
 // ---- columns -----------------------------------------------------------------------------------
 
 /// Where column `i` of `n` stands in a box from `left`, `w` wide: whole device pixels, all of
@@ -398,6 +462,20 @@ pub fn blocks(n: usize, on: usize, hot: usize, solid: Hsla, rest: Hsla) -> Canva
 mod tests {
     use super::*;
     use crate::api::Haves;
+
+    #[test]
+    fn the_milestone_scale_moves_on_past_fifty() {
+        assert_eq!(mile_bounds(0.), [0, 1, 2, 5, 10, 20, 50]);
+        assert_eq!(mile_bounds(49.9), [0, 1, 2, 5, 10, 20, 50]);
+        assert_eq!(mile_bounds(50.), [1, 2, 5, 10, 20, 50, 100]);
+        assert_eq!(mile_bounds(5000.), [10, 20, 50, 100, 200, 500, 1000]);
+        assert_eq!(next_mile(3.4), Some(5));
+        assert_eq!(next_mile(1000.), None);
+        let f = mile_fracs(3.5, &mile_bounds(3.5));
+        assert_eq!(f[..2], [1., 1.]);
+        assert!((f[2] - 0.5).abs() < 1e-6);
+        assert_eq!(f[3..], [0., 0., 0.]);
+    }
 
     #[test]
     fn lengths_snap_to_whole_device_pixels() {

@@ -77,6 +77,13 @@ $views = [ordered]@{
     "mini"           = "mode=intake&open=mini"
     "mini-air"       = "open=mini"
     "mini-light"     = "mode=intake&open=mini&theme=light"
+    # Tablo's details panel (round 8): the journal tab, light and dark, a single-file torrent.
+    "air-journal"         = "open=details&pick=blender&tab=6"
+    "air-journal-light"   = "open=details&pick=blender&tab=6&theme=light"
+    "air-panel-light"     = "open=details&pick=ubuntu&theme=light"
+    "intake-journal"      = "mode=intake&open=details&pick=arch&tab=6&theme=dark"
+    "classic-journal"     = "mode=air&look=classic&theme=light&open=details&pick=blender&tab=6"
+    "air-table-panel"     = "mode=air&view=table&open=details&pick=blender&tab=3"
     # Tablo's inspector: a row selected, no drawer.
     "intake-inspect" = "mode=intake&pick=arch"
     "air-inspect"    = "pick=blender"

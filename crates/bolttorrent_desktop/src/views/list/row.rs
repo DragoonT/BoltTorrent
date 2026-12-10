@@ -301,13 +301,33 @@ impl ListView {
         // The strip sits in a box as high as the row's text, centred, so the tooltip has room.
         // The bars glide to the latest numbers instead of jumping at every update.
         let meter: AnyElement = if t.kind == Kind::Air && t.state != StateName::Checking {
+            // «Вехи»: six steps 0–1–2–5–10–20–50 copies, each lit by its share, and the next
+            // milestone after them.
             let shown = anim::glide(window, cx, key("copies-v"), copies(t) as f32);
+            let next = meters::next_mile(f64::from(shown));
             div()
                 .id(SharedString::from(format!("copies-{h}")))
                 .w(px(STRIP_W))
                 .py(px(10.))
                 .flex_shrink_0()
-                .child(meters::copies(shown, 5, 4., STRIP_H, p.text, miss).w_full())
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .child(
+                    meters::miles(shown, 3., STRIP_H - 1., p.text, meters::ink_soft(p), miss)
+                        .flex_1(),
+                )
+                .child(
+                    div()
+                        .w(px(30.))
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .text_size(crate::theme::fs(11.))
+                        .line_height(crate::theme::fs(12.))
+                        .text_color(p.text_3)
+                        .font_features(crate::theme::tnum())
+                        .child(next.map(|m| format!("{m}×")).unwrap_or_default()),
+                )
                 .when(tips, |d| d.tooltip(tip(copies_title(t))))
                 .into_any_element()
         } else {
@@ -545,13 +565,23 @@ fn fill_of(t: &Torrent) -> f32 {
 
 fn copies_title(t: &Torrent) -> String {
     let c = copies(t);
-    match lang() {
+    let sent = match lang() {
         Lang::En => format!("Sent {}, {} of the size", bytes(t.uploaded_bytes), ratio(c)),
         Lang::Ru => format!(
             "Отдано {} — это {} от размера",
             bytes(t.uploaded_bytes),
             ratio(c)
         ),
+    };
+    match meters::next_mile(c) {
+        Some(m) => {
+            let left = bytes((u64::from(m) * t.selected_bytes).saturating_sub(t.uploaded_bytes));
+            match lang() {
+                Lang::En => format!("{sent}. {left} more to {m}×"),
+                Lang::Ru => format!("{sent}. До {m}× ещё {left}"),
+            }
+        }
+        None => sent,
     }
 }
 

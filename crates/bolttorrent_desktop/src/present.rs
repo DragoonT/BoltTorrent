@@ -257,7 +257,56 @@ pub fn human_error(text: &str) -> String {
 
 /// What an engine event says. The engine writes English; in Russian the plain events get their
 /// own words, and the ones that carry a detail (a tracker's error, a port) keep it.
+/// "5 full copies given away" / "Отдано 5 полных копий"; one copy is the first.
+pub fn copies_given(n: u32) -> String {
+    if n <= 1 {
+        return L("First full copy given away", "Ушла первая полная копия").to_owned();
+    }
+    let w = crate::i18n::plural(
+        u64::from(n),
+        ["full copy", "full copies"],
+        ["полная копия", "полные копии", "полных копий"],
+    );
+    match lang() {
+        Lang::En => format!("{n} {w} given away"),
+        Lang::Ru => format!("Отдано {n} {w}"),
+    }
+}
+
+/// A spell of uploading: "Sent 41 GB in 6 h 22 min, up to 9 peers".
+pub fn spell_text(s: &crate::api::UploadSpell) -> String {
+    let (b, d) = (bytes(s.bytes), duration(s.secs.max(1)));
+    let peers = if s.peers > 0 {
+        let n = count(
+            u64::from(s.peers),
+            ["peer", "peers"],
+            ["пира", "пиров", "пиров"],
+        );
+        match lang() {
+            Lang::En => format!(", up to {n}"),
+            Lang::Ru => format!(", до {n}"),
+        }
+    } else {
+        String::new()
+    };
+    match lang() {
+        Lang::En => format!("Sent {b} in {d}{peers}"),
+        Lang::Ru => format!("Отдано {b} за {d}{peers}"),
+    }
+}
+
 pub fn event_text(e: &EngineEvent) -> String {
+    match e.kind {
+        EventKind::Copies => {
+            return copies_given(e.text.trim().parse().unwrap_or(2));
+        }
+        EventKind::Upload => {
+            if let Some(s) = crate::api::UploadSpell::parse(&e.text) {
+                return spell_text(&s);
+            }
+        }
+        _ => {}
+    }
     if lang() == Lang::Ru {
         let plain = match e.kind {
             EventKind::AdapterBack => Some("Адаптер снова на месте"),
@@ -310,7 +359,10 @@ pub fn event_tone(e: &EngineEvent) -> EventTone {
             EventTone::Red
         }
         EventKind::TrackerError => EventTone::Amber,
-        EventKind::FirstCopy | EventKind::AdapterBack | EventKind::CheckDone => EventTone::Green,
+        EventKind::FirstCopy
+        | EventKind::Copies
+        | EventKind::AdapterBack
+        | EventKind::CheckDone => EventTone::Green,
         EventKind::DownloadDone | EventKind::Added => EventTone::Blue,
         _ => EventTone::Gray,
     }

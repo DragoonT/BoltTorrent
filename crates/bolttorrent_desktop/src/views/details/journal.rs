@@ -1,0 +1,304 @@
+//! The Journal tab: the torrent's story by day, newest first. Its copy milestones and the day it
+//! was added come from the torrent itself (they stay when the engine's journal rolls over);
+//! spells of uploading, tracker errors, checks, errors and, in Air, the adapter's drops come
+//! from the journal.
+
+use chrono::{Datelike as _, NaiveDate};
+use gpui_kit::{
+    AnyElement, Context, FontWeight, Hsla, IntoElement, ParentElement as _, Styled as _, div,
+    prelude::FluentBuilder as _, px,
+};
+
+use crate::{
+    api::{EngineEvent, EventKind, Kind, Torrent},
+    format::{clock, day, local},
+    i18n::L,
+    present::{copies_given, event_text},
+    theme::{self, Palette},
+};
+
+use super::{DetailsView, l2, ui, unix_now};
+
+/// How an entry's icon is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// A copy milestone: the tab's colour.
+    Mile,
+    /// Something went wrong for a while (a tracker, the adapter).
+    Warn,
+    /// An error.
+    Bad,
+    Plain,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub at: u64,
+    pub icon: &'static str,
+    pub text: String,
+    pub mark: Mark,
+}
+
+/// The entries of `t`'s journal, newest first: its milestones and adding from the torrent, and
+/// the engine's events about it (and, in Air, the adapter's) since it was added.
+pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::new();
+    for m in &t.copy_marks {
+        if let Some(at) = m.at_unix {
+            out.push(Entry {
+                at,
+                icon: "flag",
+                text: copies_given(m.copies),
+                mark: Mark::Mile,
+            });
+        }
+    }
+    out.push(Entry {
+        at: t.added_unix,
+        icon: "circle-plus",
+        text: match t.kind {
+            Kind::Air => L("Added to Air", "Добавлена в Эфир"),
+            Kind::Intake => L("Added to Intake", "Добавлена в Приёмную"),
+        }
+        .to_owned(),
+        mark: Mark::Plain,
+    });
+    let mut done_seen = false;
+    for e in events {
+        let ours = e.info_hash.as_deref() == Some(t.info_hash.as_str());
+        let adapter = e.info_hash.is_none()
+            && e.kind.is_adapter()
+            && t.kind == Kind::Air
+            && e.scope.is_none_or(|s| s == Kind::Air)
+            && e.at_unix >= t.added_unix;
+        if !(ours || adapter) {
+            continue;
+        }
+        let (icon, mark) = match e.kind {
+            // From the torrent itself, above.
+            EventKind::Copies | EventKind::FirstCopy | EventKind::Added | EventKind::Removed => {
+                continue;
+            }
+            EventKind::Upload => ("upload", Mark::Plain),
+            EventKind::AdapterLost => ("unplug", Mark::Warn),
+            EventKind::AdapterBack => ("plug-zap", Mark::Plain),
+            EventKind::TrackerError => ("triangle-alert", Mark::Warn),
+            EventKind::CheckDone => ("circle-check", Mark::Plain),
+            EventKind::DownloadDone => {
+                done_seen = true;
+                ("download", Mark::Plain)
+            }
+            EventKind::RatioReached => ("trophy", Mark::Mile),
+            EventKind::TorrentError => ("circle-alert", Mark::Bad),
+            EventKind::PortFallback | EventKind::SessionError => continue,
+        };
+        let text = match e.kind {
+            EventKind::AdapterLost => L(
+                "The adapter went away: Air stopped",
+                "Адаптер пропал: Эфир встал",
+            )
+            .to_owned(),
+            EventKind::AdapterBack => L("The adapter is back", "Адаптер вернулся").to_owned(),
+            _ => event_text(e),
+        };
+        out.push(Entry {
+            at: e.at_unix,
+            icon,
+            text,
+            mark,
+        });
+    }
+    if !done_seen && let Some(at) = t.finished_unix.filter(|_| t.kind == Kind::Intake) {
+        out.push(Entry {
+            at,
+            icon: "download",
+            text: L("Downloaded", "Скачана").to_owned(),
+            mark: Mark::Plain,
+        });
+    }
+    out.sort_by_key(|e| std::cmp::Reverse(e.at));
+    out
+}
+
+/// "Today", "Yesterday", or the day ("Tue, 3 Dec", with the year when it is not this one).
+fn day_title(d: NaiveDate, today: NaiveDate) -> String {
+    match (today - d).num_days() {
+        0 => L("Today", "Сегодня").to_owned(),
+        1 => L("Yesterday", "Вчера").to_owned(),
+        _ if d.year() == today.year() => day(d),
+        _ => format!("{} {}", day(d), d.year()),
+    }
+}
+
+/// The 26 px circle of an entry's icon.
+fn icon_dot(icon: &'static str, mark: Mark, p: &Palette) -> AnyElement {
+    let (bg, fg): (Hsla, Hsla) = match mark {
+        Mark::Mile => (p.k, p.k_ink),
+        Mark::Warn => (p.amber.opacity(0.14), p.amber),
+        Mark::Bad => (p.red.opacity(0.12), p.red),
+        Mark::Plain => (p.raise_2, p.text_2),
+    };
+    div()
+        .flex_shrink_0()
+        .size(px(26.))
+        .rounded_full()
+        .bg(bg)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(theme::svg_icon(icon, 13., fg))
+        .into_any_element()
+}
+
+impl DetailsView {
+    pub(super) fn render_journal(
+        &self,
+        t: &Torrent,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let list = entries(t, &self.model.read(cx).events);
+        let today = local(unix_now()).date_naive();
+        let mut body = div().flex().flex_col().px(px(16.)).pt(px(12.)).pb(px(16.));
+        let mut i = 0;
+        while i < list.len() {
+            let d = local(list[i].at).date_naive();
+            let mut j = i;
+            while j < list.len() && local(list[j].at).date_naive() == d {
+                j += 1;
+            }
+            body = body.child(
+                div()
+                    .mt(px(if i == 0 { 0. } else { 14. }))
+                    .mb(px(4.))
+                    .text_size(theme::fs(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_3)
+                    .child(day_title(d, today)),
+            );
+            for (k, e) in list[i..j].iter().enumerate() {
+                let last = i + k + 1 == j;
+                body = body.child(
+                    div()
+                        .relative()
+                        .flex()
+                        .items_start()
+                        .gap(px(8.))
+                        .py(px(5.))
+                        .child(
+                            div()
+                                .w(px(40.))
+                                .flex_shrink_0()
+                                .pt(px(5.))
+                                .flex()
+                                .justify_end()
+                                .text_size(theme::fs(11.5))
+                                .text_color(p.text_3)
+                                .font_features(theme::tnum())
+                                .child(clock(e.at, false)),
+                        )
+                        .child(icon_dot(e.icon, e.mark, p))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .pt(px(4.))
+                                .text_size(theme::fs(12.5))
+                                .line_height(theme::fs(17.5))
+                                .text_color(p.text)
+                                .child(e.text.clone()),
+                        )
+                        // The thread from this icon down to the next one of the day.
+                        .when(!last, |d| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .left(px(60.))
+                                    .top(px(31.))
+                                    .bottom(px(-5.))
+                                    .w(px(1.))
+                                    .bg(p.line_2),
+                            )
+                        }),
+                );
+            }
+            i = j;
+        }
+        let quiet = list.len() <= 1;
+        if quiet {
+            body = body.child(ui::note(
+                l2(
+                    "Nothing has happened yet: milestones, spells of uploading and problems will show up here.".into(),
+                    "Пока ничего не случилось: здесь появятся вехи, сеансы отдачи и неполадки.".into(),
+                ),
+                p,
+            ));
+        }
+        body.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{CopyMark, StateName};
+
+    fn ev(at: u64, kind: EventKind, hash: Option<&str>, text: &str) -> EngineEvent {
+        EngineEvent {
+            at_unix: at,
+            kind,
+            info_hash: hash.map(str::to_owned),
+            name: None,
+            text: text.to_owned(),
+            scope: None,
+        }
+    }
+
+    #[test]
+    fn the_journal_tells_the_torrents_story_newest_first() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+        let mut t = crate::views::list::sort::tests::torrent("aa", Kind::Air, StateName::Seeding);
+        t.added_unix = 1_000;
+        t.copy_marks = vec![
+            CopyMark {
+                copies: 1,
+                at_unix: Some(2_000),
+            },
+            CopyMark {
+                copies: 2,
+                at_unix: None,
+            },
+            CopyMark {
+                copies: 5,
+                at_unix: Some(5_000),
+            },
+        ];
+        let events = vec![
+            ev(
+                6_000,
+                EventKind::Upload,
+                Some("aa"),
+                "bytes=1048576;secs=600;peers=2",
+            ),
+            ev(5_000, EventKind::Copies, Some("aa"), "5"),
+            ev(4_000, EventKind::AdapterLost, None, "gone"),
+            ev(3_000, EventKind::TrackerError, Some("bb"), "other torrent"),
+            ev(500, EventKind::AdapterBack, None, "before it was added"),
+        ];
+        let got: Vec<(u64, &str)> = entries(&t, &events)
+            .iter()
+            .map(|e| (e.at, e.icon))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (6_000, "upload"),
+                (5_000, "flag"),
+                (4_000, "unplug"),
+                (2_000, "flag"),
+                (1_000, "circle-plus"),
+            ]
+        );
+    }
+}

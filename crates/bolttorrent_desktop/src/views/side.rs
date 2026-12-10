@@ -1,6 +1,7 @@
-//! The side column (components/Side.tsx, `.rcol` of app.css), 300 px wide (264 in a narrow
+//! The side column (components/Side.tsx, `.rcol` of app.css), 384 px wide (300 in a narrow
 //! window) unless the user drags its edge; on the right or the left as the layout has it; in
-//! the table view it opens on demand.
+//! the table view it opens on demand. With a torrent selected the column holds its details
+//! instead (`views::details`, the panel).
 //!
 //! Air: the upload heatmap (its own view), the Full / Quiet upload speed and the journal of the
 //! tab's events. Intake: what to do when everything is downloaded, the queue (downloads at once,
@@ -9,20 +10,18 @@
 //! The small controls of ui.tsx (`Card`, `Segmented`, the stepper, the select) are drawn here
 //! for now; other regions have their own until they move into a shared module.
 
-mod inspector;
-
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, BoxShadow, Context, Div, Entity, FontWeight,
-    HighlightStyle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Task, WeakEntity,
-    Window, anchored, deferred, div, point, prelude::FluentBuilder as _, px, rgba,
+    AnyElement, App, AppContext as _, BoxShadow, Context, Div, Entity, FontWeight, HighlightStyle,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Window, anchored, deferred, div,
+    point, prelude::FluentBuilder as _, px, rgba,
 };
 
 use crate::{
-    api::{AfterDone, ContentHint, Haves, Kind, PeerDetail, SpeedMode, StateName},
+    api::{AfterDone, ContentHint, Kind, SpeedMode, StateName},
     format::{ago, bytes, clock, ratio, speed},
     i18n::{L, Lang, lang},
     model::AppModel,
@@ -42,66 +41,17 @@ pub struct SideView {
     /// The "Seed up to" list is open, and where it is this frame as it comes and goes.
     ratio_open: bool,
     ratio_v: Option<f32>,
-    /// The selected torrent's piece map and peers, for the inspector.
-    sel_haves: Option<(String, Haves)>,
-    sel_peers: Option<(String, Vec<PeerDetail>)>,
-    _poll: Task<()>,
 }
-
-/// How often the inspector reloads the selected torrent's map and peers.
-const INSPECT_EVERY: Duration = Duration::from_millis(1500);
 
 impl SideView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         let heatmap = cx.new(|cx| HeatmapView::new(model.clone(), cx));
-        let poll = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            loop {
-                let Ok(want) = this.update(cx, |this, cx| {
-                    let m = this.model.read(cx);
-                    let t = m.selected.get(m.mode).as_deref().and_then(|h| m.torrent(h));
-                    t.map(|t| {
-                        (
-                            m.backend(),
-                            t.info_hash.clone(),
-                            t.kind == Kind::Intake && !t.finished && t.progress_bytes > 0,
-                            t.peers_connected > 0,
-                        )
-                    })
-                }) else {
-                    break;
-                };
-                if let Some((b, hash, map, peers)) = want {
-                    let haves = if map { b.haves(&hash).await.ok() } else { None };
-                    let list = if peers {
-                        b.peers(&hash).await.ok()
-                    } else {
-                        None
-                    };
-                    let alive = this.update(cx, |this, cx| {
-                        let haves = haves.map(|h| (hash.clone(), h));
-                        let list = list.map(|l| (hash.clone(), l));
-                        if this.sel_haves != haves || this.sel_peers != list {
-                            this.sel_haves = haves;
-                            this.sel_peers = list;
-                            cx.notify();
-                        }
-                    });
-                    if alive.is_err() {
-                        break;
-                    }
-                }
-                cx.background_executor().timer(INSPECT_EVERY).await;
-            }
-        });
         Self {
             model,
             heatmap,
             ratio_open: false,
             ratio_v: None,
-            sel_haves: None,
-            sel_peers: None,
-            _poll: poll,
         }
     }
 }
@@ -971,7 +921,7 @@ struct Tile {
 impl Render for SideView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::colors(cx);
-        // 300 px (264 under 1120 px), or the width the user dragged it to (layout.rs).
+        // 384 px (300 under 1120 px), or the width the user dragged it to (layout.rs).
         let width = self.model.read(cx).prefs.layout.tablo.inspector_width(
             window.viewport_size().width.as_f32(),
             crate::layout::LIST_MIN,
@@ -980,23 +930,12 @@ impl Render for SideView {
         if mode != Kind::Intake && self.ratio_open {
             self.ratio_open = false;
         }
-        let selected = {
-            let m = self.model.read(cx);
-            m.selected
-                .get(mode)
-                .as_deref()
-                .and_then(|h| m.torrent(h))
-                .filter(|t| t.kind == mode)
-                .cloned()
-        };
-        // The column follows the selection and the tab at once: both change all day long (the
-        // arrow keys move the selection), so its content swaps without an entrance.
+        // The column follows the tab at once: its content swaps without an entrance.
         let ratio_v = anim::pop(window, cx, "side-ratio-menu", self.ratio_open);
         self.ratio_v = ratio_v;
-        let body = match (selected, mode) {
-            (Some(t), _) => self.inspector(t, &p, window, cx),
-            (None, Kind::Air) => self.air(&p, cx),
-            (None, Kind::Intake) => self.intake(&p, cx),
+        let body = match mode {
+            Kind::Air => self.air(&p, cx),
+            Kind::Intake => self.intake(&p, cx),
         };
         let body = div().flex_1().min_h_0().flex().flex_col().child(body);
         div()

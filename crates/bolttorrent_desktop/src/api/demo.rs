@@ -1204,7 +1204,13 @@ impl State {
                 t,
             );
             let t = find(&st, "Ubuntu");
-            ev(&mut st, 86400 * 4 + 7200, EventKind::Copies, "10", t.clone());
+            ev(
+                &mut st,
+                86400 * 4 + 7200,
+                EventKind::Copies,
+                "10",
+                t.clone(),
+            );
             ev(
                 &mut st,
                 3 * 3600,

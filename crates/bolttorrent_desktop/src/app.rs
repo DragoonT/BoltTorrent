@@ -373,10 +373,29 @@ impl AppView {
                     });
                 },
             )
-            .when(show_side && left, |d| d.child(self.side.clone()))
+            .when(show_side && left, |d| d.child(self.side_column(side_w, cx)))
             .child(list)
-            .when(show_side && !left, |d| d.child(self.side.clone()))
+            .when(show_side && !left, |d| {
+                d.child(self.side_column(side_w, cx))
+            })
             .children(grip)
+    }
+
+    /// Tablo's right column: the selected torrent's details (the panel), or the tab's own
+    /// column (`SideView`) with nothing selected.
+    fn side_column(&self, w: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let m = self.model.read(cx);
+        if m.tablo_panel() && m.selected_torrent().is_some() {
+            div()
+                .w(px(w))
+                .flex_shrink_0()
+                .h_full()
+                .min_h_0()
+                .child(self.details.clone())
+                .into_any_element()
+        } else {
+            self.side.clone().into_any_element()
+        }
     }
 }
 
@@ -585,7 +604,11 @@ impl Render for AppView {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.on_drop(paths, cx)))
             .map(|this| crate::views::list::actions::wire(this, &model, cx))
             .child(layout)
-            .when(look == Look::Tablo, |this| this.child(self.details.clone()))
+            // The drawer, when Tablo has no column for the details (the inspector hidden).
+            .when(
+                look == Look::Tablo && !self.model.read(cx).tablo_panel_column(),
+                |this| this.child(self.details.clone()),
+            )
             .child(self.remove.clone())
             .child(self.add_peers.clone())
             .child(self.links.clone())

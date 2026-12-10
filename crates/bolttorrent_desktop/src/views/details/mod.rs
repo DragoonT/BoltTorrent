@@ -7,9 +7,11 @@
 //! when it opens and gives it back when it closes; Esc closes it (an open select first).
 
 mod files;
+mod journal;
 mod options;
 mod overview;
 mod pane;
+mod panel;
 mod peers;
 mod pieces;
 mod trackers;
@@ -102,6 +104,7 @@ pub struct DetailsView {
     info: Option<TorrentInfo>,
     hash_copied: bool,
     magnet_copied: bool,
+    path_copied: bool,
 
     files: Option<Vec<FileRow>>,
     sel: Option<BTreeSet<u32>>,
@@ -127,8 +130,15 @@ pub struct DetailsView {
     moving: bool,
     popup: Option<Popup>,
     subs: Vec<Subscription>,
-    /// Drawn as Classic's bottom pane last (`pane.rs`): the drawer starts afresh after it.
+    /// Drawn as Classic's bottom pane or Tablo's panel last (`pane.rs`, `panel.rs`): the
+    /// drawer starts afresh after it.
     docked: bool,
+    /// Drawn as Tablo's panel (the right column): its Overview loads the upload by the minute.
+    panel: bool,
+    /// The torrent's upload in each of the last 30 minutes (the panel's chart).
+    minutes: Option<Vec<u64>>,
+    /// The panel's chart shows the last day by the hour instead of the half hour.
+    chart_day: bool,
     /// Always drawn as the pane, whatever the look: the details' own window (`views::popout`).
     pub always_docked: bool,
 }
@@ -147,6 +157,7 @@ fn tab_name(t: DetailsTab) -> &'static str {
         DetailsTab::Peers => L("Peers", "Пиры"),
         DetailsTab::Trackers => L("Trackers", "Трекеры"),
         DetailsTab::Options => L("Options", "Настройки"),
+        DetailsTab::Journal => L("Journal", "Журнал"),
     }
 }
 
@@ -163,12 +174,11 @@ fn tab_label(k: DetailsTab, t: &Torrent) -> String {
     }
 }
 
-/// The next tab to the right (or left), round.
-fn step_tab(cur: DetailsTab, right: bool) -> DetailsTab {
-    let all = DetailsTab::ALL;
-    let i = all.iter().position(|x| *x == cur).unwrap_or(0);
-    let n = all.len();
-    all[(i + if right { 1 } else { n - 1 }) % n]
+/// The next tab to the right (or left) of the ones shown, round.
+fn step_tab(shown: &[DetailsTab], cur: DetailsTab, right: bool) -> DetailsTab {
+    let i = shown.iter().position(|x| *x == cur).unwrap_or(0);
+    let n = shown.len().max(1);
+    shown[(i + if right { 1 } else { n - 1 }) % n]
 }
 
 /// Two texts with the same values; the one of the current language.
@@ -200,6 +210,7 @@ impl DetailsView {
             info: None,
             hash_copied: false,
             magnet_copied: false,
+            path_copied: false,
             files: None,
             sel: None,
             dirty: false,
@@ -217,6 +228,9 @@ impl DetailsView {
             popup: None,
             subs: Vec::new(),
             docked: false,
+            panel: false,
+            minutes: None,
+            chart_day: false,
             always_docked: false,
         }
     }
@@ -279,6 +293,7 @@ impl DetailsView {
         self.info = None;
         self.hash_copied = false;
         self.magnet_copied = false;
+        self.path_copied = false;
         self.files = None;
         self.sel = None;
         self.dirty = false;
@@ -288,6 +303,7 @@ impl DetailsView {
         self.peer_sort = PeerSort::Up;
         self.peers_all = false;
         self.tracker_rows = None;
+        self.minutes = None;
         self.moving = false;
         self.popup = None;
         self.popup_gone.set(None);
@@ -318,6 +334,53 @@ impl DetailsView {
         };
         let b = self.model.read(cx).backend();
         self.poll = match self.tab {
+            // The panel's Overview: the upload by the minute, and the piece map only while a
+            // download or a check changes it.
+            DetailsTab::Overview if self.panel => Some(cx.spawn(
+                async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                    let mut n: u32 = 0;
+                    loop {
+                        let want_pieces = this
+                            .update(cx, |this, cx| {
+                                this.hash
+                                    .as_deref()
+                                    .and_then(|h| this.model.read(cx).torrent(h))
+                                    .is_some_and(|t| {
+                                        t.kind == Kind::Intake && !t.finished
+                                            || t.state == StateName::Checking
+                                    })
+                            })
+                            .unwrap_or(false);
+                        let mins = b.minutes(&hash).await;
+                        let haves = if want_pieces && n.is_multiple_of(2) {
+                            Some(b.haves(&hash).await)
+                        } else {
+                            None
+                        };
+                        let ok = this.update(cx, |this, cx| {
+                            if let Ok(m) = mins {
+                                this.minutes = Some(m);
+                            }
+                            match haves {
+                                Some(Ok(h)) => {
+                                    this.haves = Some(h);
+                                    this.haves_failed = false;
+                                }
+                                Some(Err(_)) => this.haves_failed = true,
+                                None => {}
+                            }
+                            cx.notify();
+                        });
+                        if ok.is_err() {
+                            break;
+                        }
+                        n = n.wrapping_add(1);
+                        cx.background_executor()
+                            .timer(Duration::from_millis(2500))
+                            .await;
+                    }
+                },
+            )),
             DetailsTab::Overview => Some(cx.spawn(
                 async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
                     let r = b.haves(&hash).await;
@@ -369,7 +432,7 @@ impl DetailsView {
                 self.load_trackers(cx);
                 None
             }
-            DetailsTab::Options => None,
+            DetailsTab::Options | DetailsTab::Journal => None,
         };
     }
 
@@ -899,7 +962,7 @@ impl DetailsView {
                     _ => return,
                 };
                 cx.stop_propagation();
-                let next = step_tab(this.tab, right);
+                let next = step_tab(&DetailsTab::SHOWN, this.tab, right);
                 this.set_tab(next, cx);
             }))
             .mx(px(18.))
@@ -909,7 +972,7 @@ impl DetailsView {
             .flex()
             .items_center()
             .gap(px(16.));
-        for (i, k) in DetailsTab::ALL.into_iter().enumerate() {
+        for (i, k) in DetailsTab::SHOWN.into_iter().enumerate() {
             let on = self.tab == k;
             // A press shows where the underline will go, in the hairline's colour.
             let (hover, line) = (p.text, p.line_2);
@@ -954,8 +1017,13 @@ impl DetailsView {
 impl Render for DetailsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.always_docked || self.model.read(cx).look() == crate::prefs::Look::Classic {
+            self.panel = false;
             return self.render_docked(window, cx);
         }
+        if self.model.read(cx).tablo_panel() {
+            return self.render_panel(window, cx);
+        }
+        self.panel = false;
         if std::mem::take(&mut self.docked) {
             self.hash = None;
             self.reset_for_torrent();
@@ -1022,6 +1090,7 @@ impl Render for DetailsView {
             DetailsTab::Peers => self.render_peers(&t, &p, cx),
             DetailsTab::Trackers => self.render_trackers(&t, window, &p, cx),
             DetailsTab::Options => self.render_options(&t, window, &p, cx),
+            DetailsTab::Journal => self.render_journal(&t, &p, cx),
         };
         let footer = (self.tab == DetailsTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
@@ -1087,8 +1156,24 @@ mod tests {
 
     #[test]
     fn arrows_go_round_the_tabs() {
-        assert_eq!(step_tab(DetailsTab::Overview, true), DetailsTab::Files);
-        assert_eq!(step_tab(DetailsTab::Overview, false), DetailsTab::Options);
-        assert_eq!(step_tab(DetailsTab::Options, true), DetailsTab::Overview);
+        let all = DetailsTab::SHOWN;
+        assert_eq!(
+            step_tab(&all, DetailsTab::Overview, true),
+            DetailsTab::Journal
+        );
+        assert_eq!(
+            step_tab(&all, DetailsTab::Overview, false),
+            DetailsTab::Options
+        );
+        assert_eq!(
+            step_tab(&all, DetailsTab::Options, true),
+            DetailsTab::Overview
+        );
+        // A hidden tab is stepped over.
+        let some = [DetailsTab::Overview, DetailsTab::Peers];
+        assert_eq!(
+            step_tab(&some, DetailsTab::Overview, true),
+            DetailsTab::Peers
+        );
     }
 }

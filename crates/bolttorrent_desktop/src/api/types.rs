@@ -410,7 +410,10 @@ impl UploadSpell {
     }
 
     pub fn text(&self) -> String {
-        format!("bytes={};secs={};peers={}", self.bytes, self.secs, self.peers)
+        format!(
+            "bytes={};secs={};peers={}",
+            self.bytes, self.secs, self.peers
+        )
     }
 }
 
