@@ -271,7 +271,7 @@ impl ListView {
             let pk = picked.contains(h.as_str());
             let tn = tone(t);
             let q = f.queue.get(&h).copied();
-            // Shades fade as the rows' do; a keyboard move lands at once.
+            // As the rows': hover fades in briefly, a selection and a pick land at once.
             let hov = anim::fade(
                 window,
                 cx,
@@ -279,8 +279,8 @@ impl ListView {
                 self.hovered.as_ref() == Some(&h),
                 false,
             );
-            let sel = anim::fade(window, cx, key("sel"), selected, self.kbd);
-            let pkv = anim::fade(window, cx, key("pk"), pk, self.kbd);
+            let sel: f32 = if selected { 1. } else { 0. };
+            let pkv: f32 = if pk { 1. } else { 0. };
             let shades = [
                 (p.raise, hov * (1. - sel.max(pkv))),
                 (p.raise_3, sel * (1. - pkv)),
@@ -384,13 +384,8 @@ impl ListView {
                         .child(txt)
                         .into_any_element()
                 } else if done {
-                    // The bar glides to the latest share instead of jumping at every update.
-                    let frac = anim::glide(
-                        window,
-                        cx,
-                        key("done-v"),
-                        share_of(t).0.clamp(0.0, 1.0) as f32,
-                    );
+                    // The bar shows the latest share as it comes.
+                    let frac = share_of(t).0.clamp(0.0, 1.0) as f32;
                     div()
                         .flex()
                         .items_center()

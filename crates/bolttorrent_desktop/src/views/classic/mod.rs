@@ -948,7 +948,7 @@ impl Render for ClassicView {
         // right edge resizes it.
         let side_w = Self::side_w(&l);
         let side = (side_w > 0.5).then(|| {
-            let content = self.render_side(&f, side_w, window, cx);
+            let content = self.render_side(&f, side_w, cx);
             let content = if self.side_turn == 0 {
                 content
             } else {

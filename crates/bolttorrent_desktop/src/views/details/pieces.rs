@@ -40,7 +40,7 @@ pub fn piece_map(haves: Option<&Haves>, failed: bool, _k: Hsla, p: &Palette) -> 
     }
     let n = CELLS * LINES;
     let cells = haves.map_or_else(|| vec![0.; n], |h| meters::cells_of(h, n));
-    let map = meters::still_piece_bar(
+    let map = meters::piece_bar(
         cells,
         BarStyle {
             lines: LINES,

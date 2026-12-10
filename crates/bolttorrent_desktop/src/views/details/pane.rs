@@ -7,8 +7,6 @@
 //!
 //! ClassicView draws the tab strip; the open tab is `AppModel::pane_tab`.
 
-use std::time::{Duration, Instant};
-
 use chrono::Datelike as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight,
@@ -35,8 +33,6 @@ use super::{
 
 /// Cells of the pieces and availability bars (`.t-pcs`).
 const CELLS: usize = 180;
-/// How long a newly arrived piece stays lit up.
-const FLASH: Duration = Duration::from_millis(650);
 /// The speed tab shows this many seconds.
 const SPAN: usize = 300;
 
@@ -122,22 +118,9 @@ fn reachable(t: &Torrent) -> f32 {
         .product::<f32>()
 }
 
-/// The pieces' memory between frames: what each cell was and when it lit up.
-struct Flashes {
-    hash: String,
-    cells: Vec<f32>,
-    at: Vec<Option<Instant>>,
-}
-
-/// Paints a bar of cells: `alpha(i)` of `color` per cell, the flashing ones lighter.
-fn cell_bar(
-    cells: Vec<f32>,
-    flash: Vec<f32>,
-    color: Hsla,
-    lit: Hsla,
-    track: Hsla,
-    floor: f32,
-) -> impl IntoElement {
+/// Paints a bar of cells: `alpha(i)` of `color` per cell. New pieces do not flash: they arrive
+/// all the time while a torrent downloads, and the flashes kept the pane blinking.
+fn cell_bar(cells: Vec<f32>, color: Hsla, track: Hsla, floor: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |b: Bounds<Pixels>, (), window, _| {
@@ -149,22 +132,17 @@ fn cell_bar(
             let look = |i: usize| {
                 let c = cells[i];
                 let a = if c >= 0.5 { 1. } else { c.max(floor) };
-                let f = flash.get(i).copied().unwrap_or(1.);
-                ((a * 64.).round() as u8, (f * 32.).round() as u8, a, f)
+                ((a * 64.).round() as u8, a)
             };
             let mut i = 0;
             while i < cells.len() {
-                let (ka, kf, a, f) = look(i);
+                let (ka, a) = look(i);
                 let mut j = i + 1;
-                while j < cells.len() && look(j).0 == ka && look(j).1 == kf {
+                while j < cells.len() && look(j).0 == ka {
                     j += 1;
                 }
                 if a > 0.01 {
-                    let col = if f < 1. {
-                        theme::mix(color, lit, f)
-                    } else {
-                        color
-                    };
+                    let col = color;
                     let x0 = (i as f32 * w).round();
                     let x1 = (j as f32 * w).round();
                     let r = Bounds::new(
@@ -336,65 +314,15 @@ impl DetailsView {
 
     // ---- General ------------------------------------------------------------------------------
 
-    /// The cells of the pieces bar, and how far each newly arrived one is in its flash.
-    fn piece_cells(
-        &self,
-        t: &Torrent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> (Vec<f32>, Vec<f32>) {
-        let cells = match (&self.haves, t.kind) {
+    /// The cells of the pieces bar.
+    fn piece_cells(&self, t: &Torrent) -> Vec<f32> {
+        match (&self.haves, t.kind) {
             (Some(h), _) => meters::cells_of(h, CELLS),
             (None, Kind::Air) if t.state != StateName::Error => vec![1.; CELLS],
             (None, _) => {
                 meters::cells_from_left(crate::views::list::sort::share_of(t).0 as f32, CELLS)
             }
-        };
-        let mut flash = vec![1.; CELLS];
-        if cx.reduce_motion() || self.haves.is_none() {
-            return (cells, flash);
         }
-        let state = window.use_keyed_state("pane-flashes", cx, |_, _| Flashes {
-            hash: String::new(),
-            cells: Vec::new(),
-            at: Vec::new(),
-        });
-        let changed = {
-            let s = state.read(cx);
-            s.hash != t.info_hash || s.cells != cells
-        };
-        if changed {
-            let hash = t.info_hash.clone();
-            let c2 = cells.clone();
-            state.update(cx, |s, _| {
-                let fresh = s.hash != hash;
-                s.at.resize(CELLS, None);
-                if !fresh {
-                    let now = Instant::now();
-                    for (i, &c) in c2.iter().enumerate() {
-                        if c >= 0.5 && s.cells.get(i).copied().unwrap_or(1.) < 0.5 {
-                            s.at[i] = Some(now);
-                        }
-                    }
-                } else {
-                    s.at = vec![None; CELLS];
-                }
-                s.hash = hash;
-                s.cells = c2;
-            });
-        }
-        let mut busy = false;
-        for (i, at) in state.read(cx).at.iter().enumerate() {
-            if let Some(at) = at {
-                let f = (at.elapsed().as_secs_f32() / FLASH.as_secs_f32()).min(1.);
-                flash[i] = f;
-                busy |= f < 1.;
-            }
-        }
-        if busy {
-            window.request_animation_frame();
-        }
-        (cells, flash)
     }
 
     fn render_general(
@@ -414,8 +342,7 @@ impl DetailsView {
             _ => p.blue,
         };
         let share = crate::views::list::sort::share_of(t).0;
-        let (cells, flash) = self.piece_cells(t, window, cx);
-        let lit = theme::mix(gpui_kit::white(), fill_c, 0.55);
+        let cells = self.piece_cells(t);
         let avail = availability(t);
         let have: Vec<f32> = cells.clone();
         let reach = reachable(t);
@@ -454,9 +381,8 @@ impl DetailsView {
                         .child(value),
                 )
         };
-        let pieces_bar = cell_bar(cells, flash, fill_c, lit, track, 0.).into_any_element();
-        let avail_bar =
-            cell_bar(have, Vec::new(), green, green, track, reach * 0.9).into_any_element();
+        let pieces_bar = cell_bar(cells, fill_c, track, 0.).into_any_element();
+        let avail_bar = cell_bar(have, green, track, reach * 0.9).into_any_element();
 
         // The facts, three columns of five (`.t-info`).
         let of = |a: String, b: String| l2(format!("{a} of {b}"), format!("{a} из {b}"));

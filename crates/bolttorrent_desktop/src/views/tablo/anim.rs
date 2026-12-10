@@ -17,8 +17,6 @@ use crate::{motion, theme};
 
 /// Row hover and selection.
 pub const FADE: Duration = motion::HOVER;
-/// Progress bars and other values catching up with new data.
-pub const GLIDE: Duration = motion::GLIDE;
 
 /// 0..1 toward `on` over [`FADE`]; at once while `still` (the keyboard moved it: keyboard
 /// moves never animate).
@@ -30,28 +28,6 @@ pub fn fade(
     still: bool,
 ) -> f32 {
     motion::tween_unless(window, cx, id, if on { 1. } else { 0. }, FADE, still)
-}
-
-/// A value gliding to `target` over [`GLIDE`] (a progress bar, a ratio): it starts where the
-/// data was when it first showed, so nothing glides in at first sight.
-pub fn glide(window: &mut Window, cx: &mut App, id: impl Into<ElementId>, target: f32) -> f32 {
-    motion::tween_data(window, cx, id, target, GLIDE)
-}
-
-/// Something that moves across the screen (the title's tab highlight): over `MOVE`, easing in
-/// and out; while `still` it stands at `target` at once (a keyboard switch, the first frame).
-pub fn travel(
-    window: &mut Window,
-    cx: &mut App,
-    id: impl Into<ElementId>,
-    target: f32,
-    still: bool,
-) -> f32 {
-    if still {
-        motion::tween_unless(window, cx, id, target, motion::MOVE, true)
-    } else {
-        motion::tween_with(window, cx, id, target, motion::MOVE, motion::ease_in_out)
-    }
 }
 
 /// Where a menu or popover under `id` is this frame, 0 gone … 1 in place, or `None` once it

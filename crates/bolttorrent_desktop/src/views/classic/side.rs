@@ -25,7 +25,7 @@ use crate::{
 };
 
 use super::{
-    ClassicView, Frame, Pop, Status, anim, site,
+    ClassicView, Frame, Pop, Status, site,
     ui::{self, cat_color, tok},
 };
 
@@ -217,22 +217,14 @@ impl ClassicView {
         }
     }
 
-    /// One section: its items over the highlight, which eases to the chosen one.
-    fn section(
-        &self,
-        id: &str,
-        items: Vec<Item>,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    /// One section: its items over the highlight, which stands on the chosen one.
+    fn section(&self, id: &str, items: Vec<Item>, p: &Palette, cx: &mut Context<Self>) -> Div {
         let tk = tok(p);
         let on = items.iter().position(|i| i.on);
-        let key = |what: &str| SharedString::from(format!("cl-side-{id}-{what}"));
-        // The highlight moves on screen from item to item (in and out); it fades in where it
-        // is wanted and out where it was.
-        let shown = anim::fade(window, cx, key("a"), on.is_some(), anim::FADE);
-        let y = anim::place(window, cx, key("y"), on.map(|i| i as f32 * PITCH), shown);
+        // The highlight stands on the chosen item at once: the filters are clicked all day long,
+        // and a highlight sliding after every click only got in the way.
+        let shown: f32 = if on.is_some() { 1. } else { 0. };
+        let y = on.map_or(0., |i| i as f32 * PITCH);
         let mut list = div().relative().flex().flex_col().gap(px(1.)).child(
             div()
                 .absolute()
@@ -306,13 +298,7 @@ impl ClassicView {
         list
     }
 
-    pub(super) fn render_side(
-        &self,
-        f: &Frame,
-        width: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn render_side(&self, f: &Frame, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let p = theme::colors(cx);
         let m = self.model.read(cx);
         let stats = f.stats_open;
@@ -539,13 +525,12 @@ impl ClassicView {
         for s in l.shown_sections() {
             let folded = l.folded(s);
             let body: Option<AnyElement> = match s {
-                Section::Status => statuses.take().map(|it| {
-                    self.section("status", it, &p, window, cx)
-                        .into_any_element()
-                }),
+                Section::Status => statuses
+                    .take()
+                    .map(|it| self.section("status", it, &p, cx).into_any_element()),
                 Section::Network => nets
                     .take()
-                    .map(|it| self.section("net", it, &p, window, cx).into_any_element()),
+                    .map(|it| self.section("net", it, &p, cx).into_any_element()),
                 Section::Categories => cat_items.take().map(|it| {
                     if it.is_empty() {
                         div()
@@ -556,13 +541,13 @@ impl ClassicView {
                             .child(L("None yet", "Пока нет"))
                             .into_any_element()
                     } else {
-                        self.section("cat", it, &p, window, cx).into_any_element()
+                        self.section("cat", it, &p, cx).into_any_element()
                     }
                 }),
                 Section::Trackers => tracker_items
                     .take()
                     .filter(|it| !it.is_empty())
-                    .map(|it| self.section("trk", it, &p, window, cx).into_any_element()),
+                    .map(|it| self.section("trk", it, &p, cx).into_any_element()),
             };
             // Trackers show only once a torrent has one.
             let Some(body) = body else { continue };

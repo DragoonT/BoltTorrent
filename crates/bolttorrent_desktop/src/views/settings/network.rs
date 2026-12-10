@@ -512,12 +512,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(crate::motion::pulse_dot(
-                        "set-air-dot",
-                        7.,
-                        status_dot_color,
-                        up,
-                    ))
+                    .child(crate::motion::status_dot(7., status_dot_color, up))
                     .child(
                         div()
                             .truncate()
@@ -634,12 +629,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(crate::motion::pulse_dot(
-                "set-intake-dot",
-                7.,
-                intake_card_color,
-                intake_up,
-            ))
+            .child(crate::motion::status_dot(7., intake_card_color, intake_up))
             .child(
                 div()
                     .flex_1()

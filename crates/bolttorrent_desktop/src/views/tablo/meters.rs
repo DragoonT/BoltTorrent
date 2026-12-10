@@ -4,16 +4,12 @@
 //! Every edge lands on a whole device pixel ([`Snap`]), so at 125 % a 6 px bar is a crisp
 //! 7 or 8 device pixels instead of a soft, smeared one; only the rounded ends are antialiased.
 //!
-//! A piece bar flashes a newly arrived run lime and cools it to the ink colour.
-
-use std::time::{Duration, Instant};
+//! New pieces do not flash: they arrive all the time while a torrent downloads, and the
+//! flashes kept every downloading row blinking (the owner, 2026-12-11).
 
 use gpui_kit::{
-    App, Bounds, Canvas, Corners, ElementId, Hsla, Pixels, Styled as _, Window, canvas, fill,
-    point, px,
+    Bounds, Canvas, Corners, Hsla, Pixels, Styled as _, Window, canvas, fill, point, px,
 };
-
-use crate::motion;
 
 // ---- device pixels ----------------------------------------------------------------------------
 
@@ -117,15 +113,6 @@ pub fn runs<T: Copy + PartialEq>(cells: &[T]) -> Vec<(usize, usize, T)> {
 
 // ---- piece bars ------------------------------------------------------------------------------
 
-/// The cells a bar showed last, and when each arrived, kept between frames.
-struct Flashes {
-    cells: Vec<f32>,
-    at: Vec<Option<Instant>>,
-}
-
-/// How long a newly arrived run takes to cool from the flash to the ink: new data settling.
-const FLASH: Duration = motion::GLIDE;
-
 /// How a piece bar looks.
 #[derive(Clone, Copy, Debug)]
 pub struct BarStyle {
@@ -136,8 +123,6 @@ pub struct BarStyle {
     pub gap: f32,
     pub on: Hsla,
     pub miss: Hsla,
-    /// The flash of newly arrived pieces; `None` paints changes at once.
-    pub flash: Option<Hsla>,
 }
 
 impl BarStyle {
@@ -149,7 +134,6 @@ impl BarStyle {
             gap: 0.,
             on,
             miss,
-            flash: None,
         }
     }
 
@@ -166,65 +150,13 @@ fn track_r(h: f32) -> f32 {
 
 /// A bar of the pieces we have: `cells` (0..1 each, see [`cells_of`]) left to right, wrapped
 /// into `st.lines` lines. Present cells merge into solid runs over the track of missing ones;
-/// cells partly here make a dimmer run. The width comes from the layout. `id` keeps the
-/// arrival times of the flash between frames.
-pub fn piece_bar(
-    id: impl Into<ElementId>,
-    cells: Vec<f32>,
-    st: BarStyle,
-    window: &mut Window,
-    cx: &mut App,
-) -> Canvas<()> {
-    let n = cells.len();
-    let mut flash_t: Vec<f32> = vec![1.; n];
-    if st.flash.is_some() && !cx.reduce_motion() {
-        let state = window.use_keyed_state(id, cx, |_, _| Flashes {
-            cells: cells.clone(),
-            at: vec![None; n],
-        });
-        if state.read(cx).cells != cells {
-            state.update(cx, |s, _| {
-                let now = Instant::now();
-                s.at.resize(n, None);
-                for (i, &c) in cells.iter().enumerate() {
-                    let before = s.cells.get(i).copied().unwrap_or(1.);
-                    if c >= 0.5 && before < 0.5 {
-                        s.at[i] = Some(now);
-                    }
-                }
-                s.cells = cells.clone();
-            });
-        }
-        let mut busy = false;
-        let flash = motion::d(FLASH).as_secs_f32();
-        for (i, at) in state.read(cx).at.iter().enumerate().take(n) {
-            if let Some(at) = at {
-                let t = (at.elapsed().as_secs_f32() / flash).min(1.);
-                flash_t[i] = t;
-                busy |= t < 1.;
-            }
-        }
-        if busy {
-            motion::data_frame(window, cx);
-        }
-    }
-    bar(&cells, &flash_t, st)
-}
-
-/// A piece bar that does not flash (see [`piece_bar`]).
-pub fn still_piece_bar(cells: Vec<f32>, st: BarStyle) -> Canvas<()> {
-    let flash_t = vec![1.; cells.len()];
-    bar(&cells, &flash_t, st)
-}
-
-/// The bar of `cells`, each flashing at `flash_t` (1 when done).
-fn bar(cells: &[f32], flash_t: &[f32], st: BarStyle) -> Canvas<()> {
+/// cells partly here make a dimmer run. The width comes from the layout.
+pub fn piece_bar(cells: Vec<f32>, st: BarStyle) -> Canvas<()> {
     let n = cells.len();
     // The colour of every cell; `None` leaves the track showing.
     let colors: Vec<Option<Hsla>> = cells
         .iter()
-        .zip(flash_t)
-        .map(|(&share, &t)| {
+        .map(|&share| {
             if share <= 0. {
                 None
             } else if share < 0.5 {
@@ -232,10 +164,7 @@ fn bar(cells: &[f32], flash_t: &[f32], st: BarStyle) -> Canvas<()> {
                 // pieces all over still shows how far it got.
                 Some(st.on.opacity(st.on.a * 0.42))
             } else {
-                Some(match st.flash {
-                    Some(hot) if t < 1. => crate::theme::mix(st.on, hot, motion::ease_out(t)),
-                    _ => st.on,
-                })
+                Some(st.on)
             }
         })
         .collect();

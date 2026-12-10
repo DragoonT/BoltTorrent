@@ -21,8 +21,8 @@ use std::{
 };
 
 use gpui_kit::{
-    Animation, AnimationExt as _, App, Easing, ElementId, Hsla, IntoElement, ParentElement as _,
-    Styled, TimedTransformation, Transformation, Window, div, px,
+    Animation, AnimationExt as _, App, ElementId, Hsla, IntoElement, ParentElement as _, Styled,
+    TimedTransformation, Transformation, Window, div, prelude::FluentBuilder as _, px,
 };
 
 // ---- tokens -------------------------------------------------------------------------------------
@@ -49,9 +49,10 @@ pub const TOAST_OUT: Duration = ms(170);
 pub const MOVE: Duration = ms(220);
 /// A section or a page coming in.
 pub const PAGE: Duration = ms(260);
-/// Bars and figures catching up with new data.
-pub const GLIDE: Duration = ms(420);
-pub const PULSE: Duration = ms(2200);
+/// The Statistics chart growing when it opens or changes its period. Live data never glides:
+/// it changes twice a second, and gliding after it kept the window moving all the time (the
+/// owner, 2026-12-11: «анимации частые, некрасивые и иногда лишние»).
+pub const GLIDE: Duration = ms(300);
 pub const SPIN: Duration = ms(900);
 
 /// How far things travel: a dialog rises, a menu drops from its trigger, an exit nudges.
@@ -222,92 +223,26 @@ pub fn tween_with(
     dur: Duration,
     curve: fn(f32) -> f32,
 ) -> f32 {
-    tween_inner(window, cx, id.into(), target, dur, curve, false)
-}
-
-/// `tween` for a value catching up with new data (a progress bar, a ratio): its frames come
-/// at most `DATA_FPS` a second (`data_frame`).
-pub fn tween_data(
-    window: &mut Window,
-    cx: &mut App,
-    id: impl Into<ElementId>,
-    target: f32,
-    dur: Duration,
-) -> f32 {
-    tween_inner(window, cx, id.into(), target, dur, ease_out, true)
-}
-
-fn tween_inner(
-    window: &mut Window,
-    cx: &mut App,
-    id: ElementId,
-    target: f32,
-    dur: Duration,
-    curve: fn(f32) -> f32,
-    data: bool,
-) -> f32 {
     let still = cx.reduce_motion();
-    let state = window.use_keyed_state(id, cx, |_, _| Tween::rest(target));
+    let state = window.use_keyed_state(id.into(), cx, |_, _| Tween::rest(target));
     let (v, moving, to) = {
         let s = state.read(cx);
         let (v, moving) = s.now();
         (v, moving, s.to)
     };
-    let frame = |window: &mut Window, cx: &mut App| {
-        if data {
-            data_frame(window, cx);
-        } else {
-            window.request_animation_frame();
-        }
-    };
     if (to - target).abs() > f32::EPSILON {
-        // Data that hardly moved (a bar a fraction of a pixel longer, as most of them are from
-        // one second to the next) steps without a glide: nothing would show but the frames.
-        let tiny = data && (target - v).abs() < DATA_STEP * target.abs().max(1.);
-        state.update(cx, |s, _| s.retarget(target, dur, curve, still || tiny));
-        if still || tiny {
+        state.update(cx, |s, _| s.retarget(target, dur, curve, still));
+        if still {
             return target;
         }
-        frame(window, cx);
+        window.request_animation_frame();
         return v;
     }
     if moving && !still {
-        frame(window, cx);
+        window.request_animation_frame();
         return v;
     }
     target
-}
-
-/// The most frames a second that data catching up asks for. The live numbers change twice a
-/// second and their glides last most of that time: at the screen's rate (60, 144 Hz) the
-/// window would be drawn again all the time. A bar moving a few pixels looks the same at 30.
-pub const DATA_FPS: f32 = 30.;
-
-/// A change of data smaller than this share of its value (of 1 for fractions) does not glide:
-/// 0.2 % of a 600 px bar is a pixel.
-const DATA_STEP: f32 = 0.002;
-
-thread_local! {
-    /// The views that already wait for a data frame.
-    static DATA_WAITING: std::cell::RefCell<std::collections::HashSet<gpui_kit::EntityId>> =
-        Default::default();
-}
-
-/// Asks for a frame of the view being drawn, no sooner than 1/`DATA_FPS` from now: for values
-/// catching up with new data. Several asks of one view in a frame make one frame.
-pub fn data_frame(window: &mut Window, cx: &mut App) {
-    let view = window.current_view();
-    if !DATA_WAITING.with(|w| w.borrow_mut().insert(view)) {
-        return;
-    }
-    let wait = Duration::from_secs_f32(1. / DATA_FPS);
-    window
-        .spawn(cx, async move |cx| {
-            cx.background_executor().timer(wait).await;
-            DATA_WAITING.with(|w| w.borrow_mut().remove(&view));
-            let _ = cx.update(|_, cx| cx.notify(view));
-        })
-        .detach();
 }
 
 /// `tween`, except that while `holding` (a drag owns the value) it follows `target` at once;
@@ -482,57 +417,20 @@ pub fn enter_staggered<E: Styled + IntoElement + 'static>(
     })
 }
 
-// ---- loops ---------------------------------------------------------------------------------------
+// ---- status and loops ----------------------------------------------------------------------------
 //
-// Loops that never end are GPU sprite animations (`Svg::with_timed_transformation`): the window
-// paints them once and then only moves them in the scene it already has, at a capped rate. A
-// loop through `with_animation` would draw the whole window again on every frame, for as long
-// as the dot or the spinner is on screen (it was most of the idle CPU).
+// The only loop is the spinner, while something is being waited for. It is a GPU sprite animation
+// (`Svg::with_timed_transformation`): the window paints it once and then only turns it in the
+// scene it already has, at a capped rate, instead of drawing the whole window on every frame.
 
-/// A filled circle, tinted by the text colour like any icon.
-const DOT_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16"/></svg>"#;
-
-/// Status dot with an optional soft breathing halo when active.
-pub fn pulse_dot(
-    id: impl Into<ElementId>,
-    size_px: f32,
-    color: Hsla,
-    active: bool,
-) -> impl IntoElement {
-    let halo_sz = size_px + 6.;
+/// A status dot: full colour with a soft still ring when `active`, paler when not. It does not
+/// breathe: a loop that never ends drew the eye to a thing that had not changed.
+pub fn status_dot(size_px: f32, color: Hsla, active: bool) -> impl IntoElement {
     let core =
         div()
             .size(px(size_px))
             .rounded_full()
             .bg(if active { color } else { color.opacity(0.45) });
-
-    if !active {
-        return div()
-            .flex_shrink_0()
-            .size(px(size_px))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(core)
-            .into_any_element();
-    }
-
-    // Breathes between 14 % and 42 % and back once a period; reduced motion keeps it at 14 %.
-    let _ = id.into();
-    let halo = gpui_kit::svg()
-        .data(DOT_SVG)
-        .absolute()
-        .size(px(halo_sz))
-        .text_color(color)
-        .with_timed_transformation(
-            TimedTransformation::new(d(PULSE))
-                .from(Transformation::alpha(0.14))
-                .to(Transformation::alpha(0.42))
-                .with_alpha_easing(Easing::EaseInOut)
-                .alternate()
-                .with_max_fps(24.),
-        );
-
     div()
         .relative()
         .flex_shrink_0()
@@ -540,9 +438,16 @@ pub fn pulse_dot(
         .flex()
         .items_center()
         .justify_center()
-        .child(halo)
+        .when(active, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .size(px(size_px + 6.))
+                    .rounded_full()
+                    .bg(color.opacity(0.22)),
+            )
+        })
         .child(core)
-        .into_any_element()
 }
 
 /// Continuously rotating Lucide `loader-circle` spinner.

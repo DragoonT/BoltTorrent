@@ -8,29 +8,14 @@
 
 use std::time::Duration;
 
-use gpui_kit::{
-    Animation, AnimationExt as _, App, ElementId, IntoElement, SharedString, Styled, Window,
-};
+use gpui_kit::{Animation, AnimationExt as _, App, ElementId, IntoElement, Styled, Window};
 
 use crate::motion;
 
 /// Row hover.
 pub const FADE: Duration = motion::HOVER;
-/// Progress bars catching up with new data.
-pub const GLIDE: Duration = motion::GLIDE;
 /// The sidebar highlight and other things that move on screen.
 pub const SLIDE: Duration = motion::MOVE;
-
-/// The value under `id` this frame, easing out toward `target`: data catching up.
-pub fn ease(
-    window: &mut Window,
-    cx: &mut App,
-    id: impl Into<ElementId>,
-    target: f32,
-    dur: Duration,
-) -> f32 {
-    motion::tween_data(window, cx, id, target, dur)
-}
 
 /// Something already on screen moving to `target` (the sidebar's highlight, the sort arrow
 /// turning): in and out over `SLIDE`.
@@ -47,35 +32,6 @@ pub fn fade(
     dur: Duration,
 ) -> f32 {
     motion::fade(window, cx, id, on, dur)
-}
-
-/// Where a highlight that comes and goes stands: it slides from item to item while it shows,
-/// appears where it is wanted (it does not slide in from where it last was), and stays put
-/// while it fades out. `at` is the wanted place, `None` when nothing is chosen; `shown` how
-/// much of the highlight shows now.
-pub fn place(
-    window: &mut Window,
-    cx: &mut App,
-    id: impl Into<SharedString>,
-    at: Option<f32>,
-    shown: f32,
-) -> f32 {
-    let id: SharedString = id.into();
-    let last = window.use_keyed_state(ElementId::Name(format!("{id}-last").into()), cx, |_, _| {
-        None::<f32>
-    });
-    let target = match at {
-        Some(y) => {
-            last.update(cx, |l, _| *l = Some(y));
-            y
-        }
-        None => last.read(cx).unwrap_or(0.),
-    };
-    // Hidden, it is not anywhere yet: it shows up in place.
-    if shown < 0.02 && at.is_some() {
-        return motion::tween_unless(window, cx, ElementId::Name(id), target, SLIDE, true);
-    }
-    slide(window, cx, ElementId::Name(id), target)
 }
 
 /// Fades in once, without moving: content that swaps in place (a pane tab, the pane or the

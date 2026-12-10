@@ -361,7 +361,7 @@ impl Render for MiniView {
                 .flex()
                 .flex_col()
                 .gap(px(9.))
-                .children(rows.into_iter().map(|t| torrent_row(t, &p, window, cx)))
+                .children(rows.into_iter().map(|t| torrent_row(t, &p)))
         };
 
         div()
@@ -470,21 +470,15 @@ fn readout(
         ))
 }
 
-fn torrent_row(t: &Torrent, p: &Palette, window: &mut Window, cx: &mut App) -> Div {
+fn torrent_row(t: &Torrent, p: &Palette) -> Div {
     let miss = p.piece_miss;
     let (strip, value) = match t.kind {
         Kind::Intake => {
             let fraction = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
             (
                 meters::piece_bar(
-                    SharedString::from(format!("mini-strip-{}", t.info_hash)),
                     meters::cells_from_left(fraction as f32, 60),
-                    meters::BarStyle {
-                        flash: (t.state == StateName::Downloading).then_some(p.k),
-                        ..meters::BarStyle::line(4., p.text, miss)
-                    },
-                    window,
-                    cx,
+                    meters::BarStyle::line(4., p.text, miss),
                 ),
                 percent(fraction),
             )

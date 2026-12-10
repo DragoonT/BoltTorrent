@@ -350,7 +350,7 @@ impl DetailsView {
         }
 
         let body = match self.tab {
-            DetailsTab::Overview => self.panel_overview(&t, &p, window, cx),
+            DetailsTab::Overview => self.panel_overview(&t, &p, cx),
             DetailsTab::Journal => self.render_journal(&t, &p, cx),
             DetailsTab::Files => self.render_files(&t, window, &p, cx),
             DetailsTab::Peers => self.panel_peers(&t, &p, cx),
@@ -1078,13 +1078,7 @@ impl DetailsView {
 
     // ---- Overview ----------------------------------------------------------------------------
 
-    fn panel_overview(
-        &mut self,
-        t: &Torrent,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn panel_overview(&mut self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let air = t.kind == Kind::Air;
         let downloading = !air && !t.finished;
         let mut body = div().px(px(16.)).pt(px(14.)).pb(px(18.)).flex().flex_col();
@@ -1117,7 +1111,7 @@ impl DetailsView {
             )));
         }
         if !downloading {
-            body = body.child(self.panel_miles(t, p, top(), window, cx));
+            body = body.child(self.panel_miles(t, p, top()));
         }
         body = body.child(self.panel_chart(t, p, top(), cx));
         body = body.child(self.panel_facts(t, p, top(), cx));
@@ -1130,21 +1124,9 @@ impl DetailsView {
 
     /// «Вехи»: the six steps toward the next milestone, the bytes still to go, and the
     /// milestones reached with their dates.
-    fn panel_miles(
-        &self,
-        t: &Torrent,
-        p: &Palette,
-        top: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn panel_miles(&self, t: &Torrent, p: &Palette, top: f32) -> AnyElement {
         let c = copies(t);
-        let shown = anim::glide(
-            window,
-            cx,
-            SharedString::from(format!("panel-miles-{}", t.info_hash)),
-            c as f32,
-        );
+        let shown = c as f32;
         let bounds = meters::mile_bounds(c);
         let next = meters::next_mile(c);
         let ticks = div()

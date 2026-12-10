@@ -1300,9 +1300,7 @@ impl Render for HeroView {
                     .items_center()
                     .gap(px(10.))
                     .child(readout(big, unit, BIG, &p))
-                    .when(value > 0, |d| {
-                        d.child(motion::pulse_dot("hero-live-dot", 6., p.k, true))
-                    })
+                    .when(value > 0, |d| d.child(motion::status_dot(6., p.k, true)))
                     .when(merged, |d| {
                         d.child(div().flex_1()).child(kind_switch(mode, &p, cx))
                     }),
@@ -1519,14 +1517,11 @@ impl Render for HeroView {
                                 .flex()
                                 .items_start()
                                 .gap(px(7.))
-                                .child(div().h(px(15.)).flex().items_center().child(
-                                    motion::pulse_dot(
-                                        "hero-adapter-dot",
-                                        6.,
-                                        dot_c,
-                                        adapter.up == Some(true),
+                                .child(
+                                    div().h(px(15.)).flex().items_center().child(
+                                        motion::status_dot(6., dot_c, adapter.up == Some(true)),
                                     ),
-                                ))
+                                )
                                 .child(
                                     div()
                                         .flex_1()
@@ -1828,7 +1823,7 @@ fn render_compact_hero(
                         .items_center()
                         .gap(px(6.))
                         .when(value > 0, |this| {
-                            this.child(motion::pulse_dot("hero-compact-dot", 6., p.k, true))
+                            this.child(motion::status_dot(6., p.k, true))
                         })
                         .child(
                             div()

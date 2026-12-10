@@ -161,10 +161,9 @@ impl ListView {
         // A menu opens under the pointer, right on the row: a row's hint would cover it.
         let tips = self.popup.is_none();
 
-        // The selected row is a shade lighter with a lime mark on its left edge. The shades
-        // fade (hover, selection, picks), except that a keyboard move lands at once; the brush's
-        // tint follows the brush as it is dragged.
-        let still = self.kbd;
+        // The selected row is a shade lighter with a lime mark on its left edge. Hover fades in
+        // briefly; a selection and a pick land at once (rows are picked all day long, by mouse
+        // and by keyboard); the brush's tint follows the brush as it is dragged.
         let hov = anim::fade(
             window,
             cx,
@@ -172,8 +171,8 @@ impl ListView {
             self.hovered.as_ref() == Some(&h),
             false,
         );
-        let sel = anim::fade(window, cx, key("sel"), marks.selected, still);
-        let pk = anim::fade(window, cx, key("pk"), marks.picked, still);
+        let sel: f32 = if marks.selected { 1. } else { 0. };
+        let pk: f32 = if marks.picked { 1. } else { 0. };
         let under = sel.max(pk).max(if marks.hl { 1. } else { 0. });
         let radius = crate::theme::r(15.);
         let layer = |c: gpui_kit::Hsla| {
@@ -299,11 +298,12 @@ impl ListView {
         // The strip: pieces while it downloads, copies given away in Air.
         let miss = p.piece_miss;
         // The strip sits in a box as high as the row's text, centred, so the tooltip has room.
-        // The bars glide to the latest numbers instead of jumping at every update.
+        // The bars show the latest numbers as they come: data changes twice a second, and a
+        // glide after each change kept the list moving all the time.
         let meter: AnyElement = if t.kind == Kind::Air && t.state != StateName::Checking {
             // «Вехи»: six steps 0–1–2–5–10–20–50 copies, each lit by its share, and the next
             // milestone after them.
-            let shown = anim::glide(window, cx, key("copies-v"), copies(t) as f32);
+            let shown = copies(t) as f32;
             let next = meters::next_mile(f64::from(shown));
             div()
                 .id(SharedString::from(format!("copies-{h}")))
@@ -331,19 +331,9 @@ impl ListView {
                 .when(tips, |d| d.tooltip(tip(copies_title(t))))
                 .into_any_element()
         } else {
-            let fill = anim::glide(window, cx, key("fill-v"), fill_of(t));
+            let fill = fill_of(t);
             let cells = self.strip_cells(t, STRIP_CELLS, fill);
-            let strip = meters::piece_bar(
-                SharedString::from(format!("strip-{h}")),
-                cells,
-                BarStyle {
-                    flash: downloading.then_some(p.k),
-                    ..BarStyle::line(STRIP_H, p.text, miss)
-                },
-                window,
-                cx,
-            )
-            .w_full();
+            let strip = meters::piece_bar(cells, BarStyle::line(STRIP_H, p.text, miss)).w_full();
             div()
                 .id(SharedString::from(format!("prog-{h}")))
                 .w(px(STRIP_W))
@@ -391,7 +381,7 @@ impl ListView {
             cx,
             key("tools"),
             marks.selected || self.hovered.as_ref() == Some(&h),
-            still,
+            self.kbd,
         );
         let speed_el = div()
             .absolute()

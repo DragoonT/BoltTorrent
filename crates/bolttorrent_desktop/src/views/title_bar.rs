@@ -52,16 +52,9 @@ pub(super) fn logo(p: &Palette) -> gpui_kit::Div {
 pub struct TitleBarView {
     model: Entity<AppModel>,
     /// Where the screen switch and its three tabs were laid out last frame, in window pixels:
-    /// the highlight slides between them.
+    /// the highlight stands under the open one.
     switch_at: Rc<Cell<Bounds<Pixels>>>,
     tabs_at: Rc<[Cell<Bounds<Pixels>>; 3]>,
-    /// The tab the highlight was last drawn under.
-    shown_tab: Option<usize>,
-    /// A click asked for another tab: the highlight slides to it. Anything else that moves it
-    /// (Ctrl+1/2/3, the palette, the model) moves it at once.
-    slide: bool,
-    /// The tabs have been measured: the highlight is drawn on its own from then on.
-    placed: bool,
     /// The tab being renamed in place, its field and the field's events.
     rename: Option<(TabId, Entity<InputState>, Subscription)>,
     /// A tab's menu at the pointer, and the one on its way out.
@@ -82,9 +75,6 @@ impl TitleBarView {
             model,
             switch_at: Rc::default(),
             tabs_at: Rc::default(),
-            shown_tab: None,
-            slide: false,
-            placed: false,
             rename: None,
             menu: None,
             menu_gone: None,
@@ -516,35 +506,17 @@ impl Render for TitleBarView {
         let tabs = m.tabs().clone();
         let shown = tabs.shown();
         let active = shown.iter().position(|t| *t == m.active_tab());
-        let still = self.shown_tab != active && !std::mem::take(&mut self.slide);
-        self.shown_tab = active;
         let switch_at = self.switch_at.get();
         let tab_at = active.map(|i| self.tabs_at[i].get());
-        // Until the tabs have been laid out once the highlight sits in its tab; then it is
-        // simply there, with no slide in from nowhere.
+        // Until the tabs have been laid out once the highlight sits in its tab. It never slides
+        // and the labels' colours change at once: tabs are switched all day long, and a glide
+        // after every switch only got in the way (the owner, 2026-12-11).
         let placed = switch_at.size.width > px(0.) && tab_at.is_some_and(|b| b.size.width > px(0.));
-        let hold = still || !placed || !self.placed;
-        self.placed |= placed;
         let tab_at = tab_at.unwrap_or_default();
-        let pill_x = anim::travel(
-            window,
-            cx,
-            "tb-pill-x",
-            (tab_at.left() - switch_at.left()).as_f32(),
-            hold,
-        );
-        let pill_w = anim::travel(window, cx, "tb-pill-w", tab_at.size.width.as_f32(), hold);
+        let pill_x = (tab_at.left() - switch_at.left()).as_f32();
+        let pill_w = tab_at.size.width.as_f32();
         let lit: Vec<f32> = (0..shown.len())
-            .map(|i| {
-                motion::tween_unless(
-                    window,
-                    cx,
-                    SharedString::from(format!("tb-tab-lit-{i}")),
-                    if Some(i) == active { 1. } else { 0. },
-                    motion::MOVE,
-                    still,
-                )
-            })
+            .map(|i| if Some(i) == active { 1. } else { 0. })
             .collect();
         let pill_shadow = vec![
             gpui_kit::BoxShadow {
@@ -711,9 +683,6 @@ impl Render for TitleBarView {
                             this.start_rename(t, window, cx);
                             return;
                         }
-                        if !on {
-                            this.slide = true;
-                        }
                         this.model.update(cx, |m, cx| m.open_tab(t, cx));
                     }))
                     .into_any_element(),
@@ -776,7 +745,7 @@ impl Render for TitleBarView {
             .child(if pill.spin {
                 motion::spinner("tb-pill-spin", 10., p.text_2).into_any_element()
             } else {
-                motion::pulse_dot("tb-led", 6., if ok { p.k } else { p.red }, ok).into_any_element()
+                motion::status_dot(6., if ok { p.k } else { p.red }, ok).into_any_element()
             })
             .child(pill.label)
             .when(!pill.tip.is_empty(), |this| this.tooltip(tip(pill.tip)))

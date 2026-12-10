@@ -871,7 +871,8 @@ impl ClassicView {
         };
         let lk = look_of(t, p);
         let share = share_of(t).0;
-        let shown = anim::ease(window, cx, id("prog"), share as f32, anim::GLIDE);
+        // New data shows as it comes: a bar gliding after every update kept the table moving.
+        let shown = share as f32;
         let err = t.state == StateName::Error;
         let muted = |s: String| div().text_color(p.text_3).child(s);
         let num = |s: String, zero: bool| {
