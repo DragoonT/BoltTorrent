@@ -202,6 +202,8 @@ impl DetailsView {
             .cloned();
         let mut p = theme::colors(cx);
         let want = t.as_ref().map(|t| t.info_hash.clone());
+        // With nothing in the list there is nothing to choose: the pane says what it is for.
+        let empty = m.list_torrents().is_empty();
         let tab_changed = poll_tab(tab) != self.tab || want != self.hash;
         self.follow_docked(want, tab, cx);
         if tab_changed {
@@ -215,10 +217,17 @@ impl DetailsView {
                 .justify_center()
                 .text_size(theme::fs(12.5))
                 .text_color(p.text_3)
-                .child(L(
-                    "Select a torrent to see its details",
-                    "Выберите раздачу, чтобы увидеть подробности",
-                ))
+                .child(if empty {
+                    L(
+                        "A torrent's details show here once you add one",
+                        "Здесь будут подробности раздачи, когда вы её добавите",
+                    )
+                } else {
+                    L(
+                        "Select a torrent to see its details",
+                        "Выберите раздачу, чтобы увидеть подробности",
+                    )
+                })
                 .into_any_element();
         };
         (p.k, p.k_ink) = p.accent(t.kind);
@@ -297,19 +306,23 @@ impl DetailsView {
     /// How many columns of facts fit: three in the bottom dock, fewer in a narrow right dock
     /// or a small window of their own.
     fn fact_cols(&self, window: &Window, cx: &Context<Self>) -> usize {
+        fact_cols_for(self.pane_width(window, cx))
+    }
+
+    /// How wide the pane is: the window of its own, the right dock's width, or the window less
+    /// the sidebar under the table.
+    fn pane_width(&self, window: &Window, cx: &Context<Self>) -> f32 {
         use crate::layout::PaneDock;
         let vw = window.viewport_size().width.as_f32();
-        let w = if self.always_docked {
-            vw
-        } else {
-            let l = &self.model.read(cx).prefs.layout.classic;
-            match l.pane {
-                PaneDock::Right => l.pane_w,
-                // The sidebar grows with the text (`ClassicView::side_w`).
-                _ => vw - if l.side { l.side_w * text_scale() } else { 0. },
-            }
-        };
-        fact_cols_for(w)
+        if self.always_docked {
+            return vw;
+        }
+        let l = &self.model.read(cx).prefs.layout.classic;
+        match l.pane {
+            PaneDock::Right => l.pane_w.min(vw),
+            // The sidebar grows with the text (`ClassicView::side_w`).
+            _ => vw - if l.side { l.side_w * text_scale() } else { 0. },
+        }
     }
 
     // ---- General ------------------------------------------------------------------------------
@@ -468,7 +481,13 @@ impl DetailsView {
         } else {
             t.info_hash.clone()
         };
-        let speeds = format!("↓ {} · ↑ {}", speed(t.down_bps), speed(t.up_bps));
+        // Only the directions that move: "↓ — · ↑ 2.2 MB/s" read as stray punctuation.
+        let speeds = match (t.down_bps > 0, t.up_bps > 0) {
+            (true, true) => format!("↓ {} · ↑ {}", speed(t.down_bps), speed(t.up_bps)),
+            (true, false) => format!("↓ {}", speed(t.down_bps)),
+            (false, true) => format!("↑ {}", speed(t.up_bps)),
+            (false, false) => "—".to_owned(),
+        };
         let seeding = if t.seeding_secs > 0 {
             duration(t.seeding_secs)
         } else {
@@ -477,7 +496,7 @@ impl DetailsView {
         let facts: [(&str, String); 15] = [
             (L("Time left", "Осталось"), left),
             (L("Connections", "Соединения"), conns),
-            (L("Seeding for", "Раздаётся"), seeding),
+            (L("Seeding time", "Время раздачи"), seeding),
             (
                 L("Downloaded", "Скачано"),
                 of(bytes(t.progress_bytes), bytes(t.selected_bytes)),
@@ -610,7 +629,7 @@ impl DetailsView {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(bar_row(L("Downloaded", "Скачано"), pieces_bar, pct(share)))
+                .child(bar_row(L("Done", "Готово"), pieces_bar, pct(share)))
                 .child(bar_row(
                     L("Availability", "Доступность"),
                     avail_bar,
@@ -780,7 +799,7 @@ impl DetailsView {
                 .child(L("Loading peers…", "Загружаем пиров…"))
                 .into_any_element();
         };
-        let wide = window.viewport_size().width.as_f32() >= 1100.;
+        let room = self.pane_width(window, cx) - 32.;
         let live = rows.iter().filter(|x| x.state == "live").count();
         let all = self.peers_all;
         let h = t.info_hash.clone();
@@ -849,28 +868,63 @@ impl DetailsView {
         }
 
         // `.t-peers`: lock | address | client | progress | down | up | got | sent | link | ban.
-        // The widths grow with the user's text size.
+        // The widths grow with the user's text size. The columns that do not fit the pane go,
+        // the least needed first (a right dock is narrower than the table they were made for):
+        // the totals, the link, the other direction's speed; then the progress bar narrows.
         let s = text_scale();
-        let cols: Vec<(Option<PeerSort>, &str, f32, bool)> = {
-            let mut v = vec![
-                (Some(PeerSort::Addr), L("Address", "Адрес"), 168. * s, false),
-                (Some(PeerSort::Client), L("Client", "Клиент"), 0., false),
-                (
-                    Some(PeerSort::Progress),
-                    L("Progress", "Прогресс"),
-                    120. * s,
-                    false,
-                ),
-                (Some(PeerSort::Down), L("Down", "Приём"), 78. * s, true),
-                (Some(PeerSort::Up), L("Up", "Отдача"), 78. * s, true),
-            ];
-            if wide {
-                v.push((Some(PeerSort::Got), L("Got", "Скачано"), 78. * s, true));
-                v.push((Some(PeerSort::Sent), L("Sent", "Отдано"), 78. * s, true));
-            }
-            v.push((None, L("Link", "Связь"), 64. * s, false));
-            v
+        let ours = if t.kind == Kind::Intake && !t.finished {
+            PeerSort::Down
+        } else {
+            PeerSort::Up
         };
+        let theirs = if ours == PeerSort::Down {
+            PeerSort::Up
+        } else {
+            PeerSort::Down
+        };
+        let mut cols: Vec<(Option<PeerSort>, &str, f32, bool)> = vec![
+            (Some(PeerSort::Addr), L("Address", "Адрес"), 168. * s, false),
+            (Some(PeerSort::Client), L("Client", "Клиент"), 0., false),
+            (
+                Some(PeerSort::Progress),
+                L("Progress", "Прогресс"),
+                120. * s,
+                false,
+            ),
+            (Some(PeerSort::Down), L("Down", "Приём"), 78. * s, true),
+            (Some(PeerSort::Up), L("Up", "Отдача"), 78. * s, true),
+            (Some(PeerSort::Got), L("Got", "Скачано"), 78. * s, true),
+            (Some(PeerSort::Sent), L("Sent", "Отдано"), 78. * s, true),
+            (None, L("Link", "Связь"), 64. * s, false),
+        ];
+        // The lock, the ban button, the client's least room and a 10 px gap between cells.
+        let need = |cols: &[(Option<PeerSort>, &str, f32, bool)]| {
+            16. + 24.
+                + 100. * s
+                + 10. * (cols.len() + 1) as f32
+                + cols.iter().map(|c| c.2).sum::<f32>()
+        };
+        let drops: [Option<PeerSort>; 4] = [
+            Some(PeerSort::Sent),
+            Some(PeerSort::Got),
+            None,
+            Some(theirs),
+        ];
+        for d in drops {
+            if need(&cols) <= room {
+                break;
+            }
+            cols.retain(|c| c.0 != d);
+        }
+        if need(&cols) > room {
+            for c in cols.iter_mut() {
+                match c.0 {
+                    Some(PeerSort::Progress) => c.2 = 76. * s,
+                    Some(PeerSort::Addr) => c.2 = 136. * s,
+                    _ => {}
+                }
+            }
+        }
         let cell = |w: f32, right: bool| {
             div()
                 .h_full()
@@ -986,13 +1040,14 @@ impl DetailsView {
                         )
                         .child(
                             div()
-                                .w(px(34.))
+                                .w(px(38.))
                                 .flex()
                                 .justify_end()
                                 .text_size(theme::fs(11.5))
                                 .text_color(p.text_2)
+                                .whitespace_nowrap()
                                 .child(match x.progress {
-                                    Some(v) => format!("{:.0}%", v * 100.),
+                                    Some(v) => crate::format::percent(f64::from(v)),
                                     None => "—".to_owned(),
                                 }),
                         )

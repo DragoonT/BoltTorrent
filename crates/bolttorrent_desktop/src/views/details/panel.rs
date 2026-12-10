@@ -30,13 +30,15 @@ use crate::{
     },
 };
 
-use super::{DetailsView, l2, pieces::piece_map, trackers::tracker_sub, ui, unix_now};
+use super::{
+    DetailsView, l2, pieces::piece_map, trackers::tracker_sub, ui, ui::text_width, unix_now,
+};
 
 /// The big figure and its unit.
 const BIG: f32 = 40.;
 const UNIT: f32 = 14.;
 /// The width of a fact's label.
-const LABEL_W: f32 = 112.;
+const LABEL_W: f32 = 96.;
 /// The chart's height.
 const CHART_H: f32 = 84.;
 
@@ -269,6 +271,11 @@ fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
         .child(theme::icon_inherit(g, 14.))
 }
 
+/// The user's text size against the design's (1.0 at 100 %, 1.25 at 125 %).
+pub fn text_scale() -> f32 {
+    theme::fs(16.).as_f32() / 16.
+}
+
 /// The tabs the panel shows for `t`: Files only with more than one file.
 pub fn shown_tabs(files: Option<usize>) -> Vec<DetailsTab> {
     DetailsTab::SHOWN
@@ -337,6 +344,12 @@ impl DetailsView {
         };
         let mut p = theme::colors(cx);
         (p.k, p.k_ink) = p.accent(t.kind);
+        // The column's width less the panel's hairlines and padding.
+        let column = self.model.read(cx).prefs.layout.tablo.inspector_width(
+            window.viewport_size().width.as_f32(),
+            crate::layout::LIST_MIN,
+        );
+        self.room = Some(column - 2. - 32.);
         if self.tab == DetailsTab::Options {
             self.fill_inputs(&t, window, cx);
         } else if self.tab == DetailsTab::Trackers || self.tab == DetailsTab::Files {
@@ -409,13 +422,10 @@ impl DetailsView {
             .category
             .clone()
             .unwrap_or_else(|| content_word(t.content).to_owned());
+        // The network by the name its tab has (the user may have renamed it).
         let eyebrow = format!(
             "{} · {}",
-            if air {
-                L("AIR", "ЭФИР")
-            } else {
-                L("INTAKE", "ПРИЁМНАЯ")
-            },
+            self.model.read(cx).kind_name(t.kind).to_uppercase(),
             what.to_uppercase()
         );
         let (dot, glow, word, rest) = status(t, p);
@@ -459,33 +469,45 @@ impl DetailsView {
                         .child(label.to_owned()),
                 )
         };
-        let sides = if share_view && !checking {
-            vec![
-                side(bytes(t.progress_bytes), L("downloaded", "скачано")),
-                side(bytes(t.selected_bytes), L("size", "размер")),
-                side(
-                    t.peers_connected.to_string(),
-                    crate::i18n::plural(
-                        u64::from(t.peers_connected),
-                        ["peer", "peers"],
-                        ["пир", "пира", "пиров"],
-                    ),
-                ),
-            ]
-        } else {
-            vec![
-                side(bytes(t.uploaded_bytes), L("sent", "отдано")),
-                side(bytes(t.selected_bytes), L("size", "размер")),
-                side(
-                    t.peers_connected.to_string(),
-                    crate::i18n::plural(
-                        u64::from(t.peers_connected),
-                        ["peer", "peers"],
-                        ["пир", "пира", "пиров"],
-                    ),
-                ),
-            ]
-        };
+        let peers_word = crate::i18n::plural(
+            u64::from(t.peers_connected),
+            ["peer", "peers"],
+            ["пир", "пира", "пиров"],
+        );
+        let facts: Vec<(String, &str)> = vec![
+            if share_view && !checking {
+                (bytes(t.progress_bytes), L("downloaded", "скачано"))
+            } else {
+                (bytes(t.uploaded_bytes), L("sent", "отдано"))
+            },
+            (bytes(t.selected_bytes), L("size", "размер")),
+            (t.peers_connected.to_string(), peers_word),
+        ];
+        // The figures beside the big one go from the right when the column has no room for
+        // them (125 % text in a 300 px column ran them together): the peers first, then the size.
+        let fig_w = text_width(window, &digits, theme::fs(BIG), FontWeight::SEMIBOLD)
+            + 4.
+            + text_width(window, &unit, theme::fs(UNIT), FontWeight::MEDIUM);
+        let mut used = fig_w + 6.;
+        let mut keep = 0;
+        for (v, label) in &facts {
+            let w = text_width(window, v, theme::fs(14.), FontWeight::SEMIBOLD).max(text_width(
+                window,
+                label,
+                theme::fs(11.5),
+                FontWeight::NORMAL,
+            ));
+            if used + 18. + w > self.room.unwrap_or(f32::MAX) {
+                break;
+            }
+            used += 18. + w;
+            keep += 1;
+        }
+        let sides: Vec<_> = facts
+            .into_iter()
+            .take(keep)
+            .map(|(v, label)| side(v, label))
+            .collect();
         let fig = with_unit(
             figure("panel-fig", &digits, BIG, p.text, window, cx),
             BIG,
@@ -615,12 +637,67 @@ impl DetailsView {
         t: &Torrent,
         tabs: &[DetailsTab],
         files_n: Option<usize>,
-        window: &Window,
+        window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focused = self.tabs_focus.is_focused(window);
         let shown = tabs.to_vec();
+        let bad = t.trackers.iter().filter(|x| x.error.is_some()).count();
+        // The peers are counted at the top already; a tracker in trouble gets a mark.
+        let mark = |k: DetailsTab| -> (Option<String>, bool) {
+            match k {
+                DetailsTab::Trackers if bad > 0 => (Some("!".into()), true),
+                DetailsTab::Files => (files_n.map(|n| n.to_string()), false),
+                _ => (None, false),
+            }
+        };
+        // The strip never runs past the column: with less room the gaps close up and the files'
+        // count goes, then the tabs that are not open keep only their icon (the name is in the
+        // tooltip), then the open one too. Six tabs at 125 % in a 300 px column still fit.
+        let (name_size, mark_size) = (theme::fs(12.5), theme::fs(11.));
+        let icon = theme::fs(14.).as_f32();
+        let names: Vec<f32> = tabs
+            .iter()
+            .map(|k| text_width(window, super::tab_name(*k), name_size, FontWeight::MEDIUM))
+            .collect();
+        let mark_w = |k: DetailsTab, window: &mut Window| -> f32 {
+            mark(k)
+                .0
+                .map(|s| 5. + text_width(window, &s, mark_size, FontWeight::NORMAL))
+                .unwrap_or(0.)
+        };
+        let marks: Vec<f32> = tabs.iter().map(|k| mark_w(*k, window)).collect();
+        let bang = if bad > 0 {
+            5. + text_width(window, "!", mark_size, FontWeight::NORMAL)
+        } else {
+            0.
+        };
+        let gaps = |g: f32| g * tabs.len().saturating_sub(1) as f32;
+        let full: f32 = names.iter().sum::<f32>() + marks.iter().sum::<f32>() + gaps(13.);
+        let tight: f32 = names.iter().sum::<f32>() + bang + gaps(10.);
+        let open_w = tabs
+            .iter()
+            .position(|k| *k == self.tab)
+            .map(|i| names[i])
+            .unwrap_or(0.);
+        // An icon-only tab is its icon with 4 px either side, so it is easy to hit.
+        let icons_open: f32 = (icon + 8.) * (tabs.len().saturating_sub(1)) as f32
+            + icon
+            + 6.
+            + open_w
+            + bang
+            + gaps(8.);
+        let room = self.room.unwrap_or(f32::MAX);
+        let level = if full <= room {
+            0
+        } else if tight <= room {
+            1
+        } else if icons_open <= room {
+            2
+        } else {
+            3
+        };
         let mut strip = div()
             .id("panel-tabs")
             .track_focus(&self.tabs_focus)
@@ -640,17 +717,21 @@ impl DetailsView {
             .border_b_1()
             .border_color(p.line)
             .flex()
-            .gap(px(13.))
+            .gap(px(match level {
+                0 => 13.,
+                1 => 10.,
+                _ => 8.,
+            }))
             .overflow_x_scroll();
-        let bad = t.trackers.iter().filter(|x| x.error.is_some()).count();
         for k in tabs.iter().copied() {
             let on = self.tab == k;
-            // The peers are counted at the top already; a tracker in trouble gets a mark.
-            let (n, err): (Option<String>, bool) = match k {
-                DetailsTab::Trackers if bad > 0 => (Some("!".into()), true),
-                DetailsTab::Files => (files_n.map(|n| n.to_string()), false),
-                _ => (None, false),
-            };
+            let (mut n, err) = mark(k);
+            if level >= 1 && !err {
+                n = None;
+            }
+            let icon_only = level == 3 || (level == 2 && !on);
+            let with_icon = level >= 2;
+            let name = super::tab_name(k);
             let (hover, line) = (p.text, p.line_2);
             strip = strip.child(
                 div()
@@ -658,8 +739,15 @@ impl DetailsView {
                     .flex_shrink_0()
                     .pb(px(8.))
                     .mb(px(-1.))
+                    .when(icon_only, |d| d.px(px(4.)).tooltip(ui::tip(name)))
                     .flex()
-                    .items_baseline()
+                    .map(|d| {
+                        if with_icon {
+                            d.items_center()
+                        } else {
+                            d.items_baseline()
+                        }
+                    })
                     .gap(px(5.))
                     .whitespace_nowrap()
                     .text_size(theme::fs(12.5))
@@ -677,8 +765,11 @@ impl DetailsView {
                                 .active(move |s| s.text_color(hover).border_color(line))
                         }
                     })
-                    .when(on && focused, |this| this.underline())
-                    .child(super::tab_name(k))
+                    .when(on && focused && !icon_only, |this| this.underline())
+                    .when(with_icon, |d| {
+                        d.child(theme::svg_icon_inherit(super::tab_icon(k), 14.))
+                    })
+                    .when(!icon_only, |d| d.child(name))
                     .when_some(n, |d, n| {
                         d.child(
                             div()
@@ -826,6 +917,8 @@ impl DetailsView {
         let all = self.peers_all;
         let h = t.info_hash.clone();
         let k = p.k;
+        // A narrow column: the share is a number without its bar, so the peer keeps its room.
+        let narrow = self.room.is_some_and(|r| r < 330. * text_scale());
         let head = div()
             .flex()
             .items_center()
@@ -839,10 +932,17 @@ impl DetailsView {
                     .truncate()
                     .text_color(p.text_3)
                     .font_features(theme::tnum())
-                    .child(l2(
-                        format!("{live} connected · {known} known"),
-                        format!("на связи {live} · известно {known}"),
-                    )),
+                    .child(if narrow {
+                        l2(
+                            format!("{live} of {known} connected"),
+                            format!("на связи {live} из {known}"),
+                        )
+                    } else {
+                        l2(
+                            format!("{live} connected · {known} known"),
+                            format!("на связи {live} · известно {known}"),
+                        )
+                    }),
             )
             .when(known > live, |d| {
                 d.child(
@@ -896,6 +996,7 @@ impl DetailsView {
                 .child(ui::note(text, p).mt_0())
                 .into_any_element();
         }
+        let has_w = if narrow { 40. } else { 64. };
         let th = |s: &str, w: Option<f32>| {
             div()
                 .when_some(w, |d, w| d.w(px(w)).flex_shrink_0().flex().justify_end())
@@ -912,7 +1013,7 @@ impl DetailsView {
                 .text_size(theme::fs(11.5))
                 .text_color(p.text_3)
                 .child(th(L("Peer", "Пир"), None))
-                .child(th(L("Has", "Есть"), Some(64.)))
+                .child(th(L("Has", "Есть"), Some(has_w)))
                 .child(th(
                     if intake {
                         L("Gets ↓", "Даёт ↓")
@@ -937,20 +1038,30 @@ impl DetailsView {
                 .min_w_0()
                 .text_size(theme::fs(11.))
                 .text_color(p.text_3);
-            if x.encrypted {
-                second = second.child(theme::svg_icon("lock", 10., p.green));
-            }
-            second = second.child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(theme::font_mono())
-                    .child(if kind.is_empty() {
-                        x.addr.clone()
-                    } else {
-                        format!("{} · {kind}", x.addr)
-                    }),
-            );
+            // The lock's place is kept on every line, so the addresses start in one column; the
+            // transport stays whole after an address cut short.
+            second = second.child(if x.encrypted {
+                theme::svg_icon("lock", 10., p.green).into_any_element()
+            } else {
+                div().w(px(10.)).flex_shrink_0().into_any_element()
+            });
+            second = second
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(theme::font_mono())
+                        .child(x.addr.clone()),
+                )
+                .when(!kind.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .font_family(theme::font_mono())
+                            .child(format!("· {kind}")),
+                    )
+                });
             let who = match &x.client {
                 Some(c) => div().truncate().text_color(p.text).child(c.clone()),
                 None => div()
@@ -991,7 +1102,7 @@ impl DetailsView {
                     )
                     .child(
                         div()
-                            .w(px(64.))
+                            .w(px(has_w))
                             .flex_shrink_0()
                             .flex()
                             .items_center()
@@ -1000,17 +1111,20 @@ impl DetailsView {
                             .text_size(theme::fs(11.5))
                             .font_features(theme::tnum())
                             .text_color(p.text_2)
-                            .child(
-                                meters::meter(has, 4., p.text, p.piece_miss)
-                                    .w(px(24.))
-                                    .flex_shrink_0(),
-                            )
+                            .when(!narrow, |d| {
+                                d.child(
+                                    meters::meter(has, 4., p.text, p.piece_miss)
+                                        .w(px(24.))
+                                        .flex_shrink_0(),
+                                )
+                            })
                             .child(
                                 div()
-                                    .w(px(30.))
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
                                     .flex()
                                     .justify_end()
-                                    .child(format!("{:.0}%", has * 100.)),
+                                    .child(percent(f64::from(has))),
                             ),
                     )
                     .child(
@@ -1203,15 +1317,15 @@ impl DetailsView {
                             .text_color(p.text)
                             .child(format!("{}×", m.copies)),
                     )
+                    // A short phrase wraps rather than losing its last word to an ellipsis.
+                    .child(div().flex_1().min_w_0().text_color(p.text_2).child(what))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(p.text_2)
-                            .child(what),
-                    )
-                    .child(div().flex_shrink_0().text_color(p.text_3).child(when)),
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .text_color(p.text_3)
+                            .child(when),
+                    ),
             );
         }
         sec(L("Copies", "Копии"), None, top, p)
@@ -1423,10 +1537,17 @@ impl DetailsView {
                 format!("За сутки {}, больше всего в {at}", bytes(total)),
             )
         } else {
-            l2(
-                format!("{} in the last 30 minutes", bytes(total)),
-                format!("За 30 минут {}", bytes(total)),
-            )
+            // The bar drawn darker is the busiest minute: the caption says which it is.
+            match peak.map(&label_of) {
+                Some(at) => l2(
+                    format!("{} in the last 30 minutes, most {at}", bytes(total)),
+                    format!("За 30 минут {}, больше всего — {at}", bytes(total)),
+                ),
+                None => l2(
+                    format!("{} in the last 30 minutes", bytes(total)),
+                    format!("За 30 минут {}", bytes(total)),
+                ),
+            }
         };
         sec.child(
             div()
@@ -1501,10 +1622,18 @@ impl DetailsView {
         let swarm: AnyElement = match t.seeders {
             Some(s) => {
                 let l = t.leechers.unwrap_or(0);
+                let say = |n: u32, en: [&str; 2], ru: [&str; 3]| {
+                    format!("{n} {}", crate::i18n::plural(u64::from(n), en, ru))
+                };
                 div()
-                    .child(l2(
-                        format!("{s} seeding · {l} downloading"),
-                        format!("{s} раздают · {l} качают"),
+                    .child(format!(
+                        "{} · {}",
+                        say(s, ["seeding", "seeding"], ["раздаёт", "раздают", "раздают"]),
+                        say(
+                            l,
+                            ["downloading", "downloading"],
+                            ["качает", "качают", "качают"]
+                        ),
                     ))
                     .into_any_element()
             }
@@ -1557,12 +1686,15 @@ impl DetailsView {
             );
         }
         let added = local(t.added_unix);
+        // "3 h ago" says something the date does not; a day further back it would only say
+        // the date again ("Wed, 9 Dec · Wed at 01:12").
+        let fresh = now.saturating_sub(t.added_unix) < 86_400;
         items.push(
             row(
                 L("Added", "Добавлена"),
                 val(
                     crate::format::day(added.date_naive()),
-                    Some(format!("· {}", ago(t.added_unix, now))),
+                    fresh.then(|| format!("· {}", ago(t.added_unix, now))),
                     p,
                 ),
                 p,

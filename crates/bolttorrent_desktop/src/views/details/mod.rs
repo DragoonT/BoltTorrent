@@ -135,6 +135,11 @@ pub struct DetailsView {
     docked: bool,
     /// Drawn as Tablo's panel (the right column): its Overview loads the upload by the minute.
     panel: bool,
+    /// How wide the panel's content is, in px (the column less its hairlines and padding): the
+    /// panel's column is narrow (as little as ~260 px), so its tabs and their bodies lay out
+    /// for it. None where they have their full width (the drawer, Classic's pane, the details'
+    /// own window).
+    room: Option<f32>,
     /// The torrent's upload in each of the last 30 minutes (the panel's chart).
     minutes: Option<Vec<u64>>,
     /// The panel's chart shows the last day by the hour instead of the half hour.
@@ -158,6 +163,18 @@ fn tab_name(t: DetailsTab) -> &'static str {
         DetailsTab::Trackers => L("Trackers", "Трекеры"),
         DetailsTab::Options => L("Options", "Настройки"),
         DetailsTab::Journal => L("Journal", "Журнал"),
+    }
+}
+
+/// The icon a tab keeps where its name does not fit (the narrow column of the panel).
+fn tab_icon(t: DetailsTab) -> &'static str {
+    match t {
+        DetailsTab::Overview => "info",
+        DetailsTab::Files => "folder",
+        DetailsTab::Peers => "users",
+        DetailsTab::Trackers => "globe",
+        DetailsTab::Options => "sliders-horizontal",
+        DetailsTab::Journal => "scroll-text",
     }
 }
 
@@ -263,6 +280,7 @@ impl DetailsView {
             subs: Vec::new(),
             docked: false,
             panel: false,
+            room: None,
             minutes: None,
             chart_day: false,
             always_docked: false,
@@ -1069,12 +1087,14 @@ impl Render for DetailsView {
         let _prof = crate::prof::probe("details");
         if self.always_docked || self.model.read(cx).look() == crate::prefs::Look::Classic {
             self.panel = false;
+            self.room = None;
             return self.render_docked(window, cx);
         }
         if self.model.read(cx).tablo_panel() {
             return self.render_panel(window, cx);
         }
         self.panel = false;
+        self.room = None;
         if std::mem::take(&mut self.docked) {
             self.hash = None;
             self.reset_for_torrent();

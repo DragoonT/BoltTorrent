@@ -63,9 +63,19 @@ pub fn piece_map(haves: Option<&Haves>, failed: bool, _k: Hsla, p: &Palette) -> 
                 .mt(px(10.))
                 .text_size(crate::theme::fs(12.))
                 .text_color(p.text_3)
+                .font_features(crate::theme::tnum())
                 .child(match lang() {
                     Lang::En => format!("{pct:.1}% · {n} of {all} pieces present"),
-                    Lang::Ru => format!("{pct:.1}% · {n} из {all} кусков"),
+                    Lang::Ru => format!(
+                        "{}\u{a0}% · {n} из {all} {}",
+                        format!("{pct:.1}").replace('.', ","),
+                        // "из" wants the genitive: из 1 куска, из 21 куска, из 333 кусков.
+                        if all % 10 == 1 && all % 100 != 11 {
+                            "куска"
+                        } else {
+                            "кусков"
+                        }
+                    ),
                 }),
         );
     }

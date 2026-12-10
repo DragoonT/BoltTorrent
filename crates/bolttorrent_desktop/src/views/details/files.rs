@@ -10,7 +10,7 @@ use std::{collections::BTreeSet, rc::Rc};
 use gpui_kit::{
     AnyElement, Context, Div, Focusable as _, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -56,6 +56,13 @@ struct TreeCtx<'a> {
     editable: bool,
     hash: String,
     p: &'a Palette,
+    /// The column is narrow (Tablo's panel): a file takes two lines, its name and size on the
+    /// first, its progress, priority and Play under them.
+    narrow: bool,
+    /// The width of the actions' place at the end of a row, the same in every row so the
+    /// progress bars stand in one column: the priority and Play (Intake), Play alone (a
+    /// torrent with media), or none.
+    act_w: f32,
 }
 
 impl DetailsView {
@@ -104,17 +111,23 @@ impl DetailsView {
                 .is_some_and(|n| bolttorrent_services::is_media(n))
         });
         let top = build(files);
+        // Below ~540 px (at 100 %) the name would get no room beside the bar, the priority,
+        // Play and the size.
+        let narrow = self
+            .room
+            .is_some_and(|r| r < 540. * super::panel::text_scale());
 
         let mut head = div()
             .flex()
-            .items_center()
-            .gap(px(10.))
+            .when(narrow, |d| d.flex_col().items_start())
+            .when(!narrow, |d| d.items_center())
+            .gap(px(if narrow { 8. } else { 10. }))
             .px(px(16.))
             .mb(px(4.))
             .text_size(crate::theme::fs(12.))
             .child(
                 div()
-                    .flex_1()
+                    .when(!narrow, |d| d.flex_1())
                     .min_w_0()
                     .text_size(crate::theme::fs(12.))
                     .line_height(crate::theme::fs(17.))
@@ -157,8 +170,19 @@ impl DetailsView {
         // Many files: a filter, and ticks for what it shows. A filter shows the matches as a
         // flat list of paths, so none hides in a closed folder.
         let found = matching(&rows, &q);
-        let tools = (rows.len() > 1)
-            .then(|| self.files_tools(&rows, &found, &q, editable, q_box.as_ref(), window, p, cx));
+        let tools = (rows.len() > 1).then(|| {
+            self.files_tools(
+                &rows,
+                &found,
+                &q,
+                editable,
+                narrow,
+                q_box.as_ref(),
+                window,
+                p,
+                cx,
+            )
+        });
 
         let tc = TreeCtx {
             rows: rows.iter().map(|r| (r.index, r)).collect(),
@@ -166,6 +190,12 @@ impl DetailsView {
             editable,
             hash: t.info_hash.clone(),
             p,
+            narrow,
+            act_w: match (editable, any_media) {
+                (true, _) => 128.,
+                (false, true) => 26.,
+                (false, false) => 0.,
+            },
         };
         let mut tree = div().flex().flex_col().text_size(crate::theme::fs(13.));
         if q.is_empty() {
@@ -214,26 +244,34 @@ impl DetailsView {
         found: &[u32],
         q: &str,
         editable: bool,
+        narrow: bool,
         q_box: Option<&gpui_kit::Entity<gpui_kit::component::input::InputState>>,
         window: &Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // Narrow: the filter box takes the whole width, the count and the ticks go under it.
+        let mut boxed = None;
         let mut bar = div()
             .flex()
             .items_center()
+            .flex_wrap()
             .gap(px(8.))
             .px(px(16.))
             .pt(px(4.))
             .pb(px(8.));
         if let Some(b) = q_box {
             let focused = b.focus_handle(cx).is_focused(window);
-            bar = bar.child(
-                div()
-                    .w(px(240.))
-                    .flex_shrink_0()
-                    .child(ui::input(b, focused, p)),
-            );
+            let field = div()
+                .when(narrow, |d| d.w_full())
+                .when(!narrow, |d| d.w(px(240.)).flex_shrink_0())
+                .child(ui::input(b, focused, p));
+            if narrow {
+                boxed = Some(div().px(px(16.)).pt(px(4.)).child(field));
+                bar = bar.pt(px(8.));
+            } else {
+                bar = bar.child(field);
+            }
         }
         let shown = if q.is_empty() {
             count(
@@ -251,6 +289,7 @@ impl DetailsView {
             div()
                 .flex_1()
                 .min_w_0()
+                .whitespace_nowrap()
                 .text_size(crate::theme::fs(12.))
                 .text_color(p.text_3)
                 .child(shown),
@@ -277,7 +316,15 @@ impl DetailsView {
                     ),
                 );
         }
-        bar.into_any_element()
+        match boxed {
+            Some(b) => div()
+                .flex()
+                .flex_col()
+                .child(b)
+                .child(bar)
+                .into_any_element(),
+            None => bar.into_any_element(),
+        }
     }
 
     /// `.dt-apply`: the bar under the tree while the ticks differ from the engine's.
@@ -563,40 +610,85 @@ impl DetailsView {
                 .child(div().min_w_0().truncate().child(name.clone()))
                 .into_any_element()
         };
-        let mut row = div()
+        let bar = share.filter(|_| on).map(|s| {
+            div()
+                .id(SharedString::from(format!("ft-p-{idx}")))
+                .map(|d| {
+                    if tc.narrow {
+                        d.flex_1().min_w(px(40.))
+                    } else {
+                        d.flex_shrink_0().w(px(70.))
+                    }
+                })
+                .py(px(4.))
+                .child(
+                    crate::views::tablo::meters::meter(
+                        s as f32,
+                        4.,
+                        if s >= 1. { p.k } else { p.text },
+                        p.piece_miss,
+                    )
+                    .w_full(),
+                )
+                .tooltip(ui::tip(percent(s)))
+        });
+        let act = self.file_actions(f, &name, on, tc, window, cx);
+        let row = div()
             .id(SharedString::from(format!("ft-f-{idx}")))
-            .flex()
-            .items_center()
-            .gap(px(8.))
             .py(px(3.))
             .pr(px(12.))
             .pl(px(depth as f32 * 18. + 24.))
             .min_h(px(30.))
-            .hover(move |s| s.bg(hover))
-            .child(label);
-        if let Some(s) = share.filter(|_| on) {
-            row = row.child(
+            .hover(move |s| s.bg(hover));
+        if tc.narrow {
+            // The name over its progress: the tick and the icon stand before the name, so the
+            // second line starts under the name.
+            let under = if tc.editable {
+                16. + 10. + 12. + 6.
+            } else {
+                12. + 6.
+            };
+            let second = (bar.is_some() || act.is_some()).then(|| {
                 div()
-                    .id(SharedString::from(format!("ft-p-{idx}")))
-                    .flex_shrink_0()
-                    .w(px(70.))
-                    .py(px(4.))
-                    .child(
-                        crate::views::tablo::meters::meter(
-                            s as f32,
-                            4.,
-                            if s >= 1. { p.k } else { p.text },
-                            p.piece_miss,
-                        )
-                        .w_full(),
-                    )
-                    .tooltip(ui::tip(percent(s))),
-            );
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .pl(px(under))
+                    .children(bar)
+                    .when(act.is_some(), |d| d.child(div().ml_auto().children(act)))
+            });
+            return row
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .min_h(px(24.))
+                        .child(label)
+                        .child(size_cell(bytes(f.length), p)),
+                )
+                .children(second)
+                .into_any_element();
         }
-        if let Some(act) = self.file_actions(f, &name, on, tc, window, cx) {
-            row = row.child(act);
-        }
-        row.child(size_cell(bytes(f.length), p).w(px(64.)))
+        row.flex()
+            .items_center()
+            .gap(px(8.))
+            .child(label)
+            .children(bar)
+            .when(tc.act_w > 0., |d| {
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(tc.act_w))
+                        .flex()
+                        .justify_end()
+                        .children(act),
+                )
+            })
+            .child(size_cell(bytes(f.length), p).w(px(64.)))
             .into_any_element()
     }
 
@@ -670,7 +762,7 @@ impl DetailsView {
         let has_prio = prio.is_some();
         let mut act: Div = div().flex().items_center().flex_shrink_0();
         if has_prio {
-            act = act.min_w(px(128.)).gap(px(6.));
+            act = act.gap(px(6.));
         }
         if let Some(prio) = prio {
             act = act.child(prio);

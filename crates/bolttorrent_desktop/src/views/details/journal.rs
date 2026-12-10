@@ -17,7 +17,7 @@ use crate::{
     theme::{self, Palette},
 };
 
-use super::{DetailsView, l2, ui, unix_now};
+use super::{DetailsView, ui, unix_now};
 
 /// How an entry's icon is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,12 +124,17 @@ pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
 
 /// "Today", "Yesterday", or the day ("Tue, 3 Dec", with the year when it is not this one).
 fn day_title(d: NaiveDate, today: NaiveDate) -> String {
-    match (today - d).num_days() {
-        0 => L("Today", "Сегодня").to_owned(),
-        1 => L("Yesterday", "Вчера").to_owned(),
+    let title = match (today - d).num_days() {
+        0 => return L("Today", "Сегодня").to_owned(),
+        1 => return L("Yesterday", "Вчера").to_owned(),
         _ if d.year() == today.year() => day(d),
         _ => format!("{} {}", day(d), d.year()),
-    }
+    };
+    // A heading starts with a capital like "Today" above it: «Ср, 9 дек», not «ср, 9 дек».
+    let mut c = title.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 /// The 26 px circle of an entry's icon.
@@ -228,11 +233,19 @@ impl DetailsView {
         }
         let quiet = list.len() <= 1;
         if quiet {
+            // Under the one line of its adding "nothing has happened yet" would contradict it.
             body = body.child(ui::note(
-                l2(
-                    "Nothing has happened yet: milestones, spells of uploading and problems will show up here.".into(),
-                    "Пока ничего не случилось: здесь появятся вехи, сеансы отдачи и неполадки.".into(),
-                ),
+                if list.is_empty() {
+                    L(
+                        "Nothing has happened yet: milestones, spells of uploading and problems will show up here.",
+                        "Пока ничего не случилось: здесь появятся вехи, сеансы отдачи и неполадки.",
+                    )
+                } else {
+                    L(
+                        "Milestones, spells of uploading and problems will show up here as they happen.",
+                        "Дальше здесь появятся вехи, сеансы отдачи и неполадки.",
+                    )
+                },
                 p,
             ));
         }

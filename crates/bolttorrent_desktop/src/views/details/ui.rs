@@ -16,6 +16,30 @@ use crate::{
     views::tablo::anim::{hit_area, pressed},
 };
 
+/// How wide `text` is drawn in the text font at `size` and `weight`: to tell what fits.
+pub fn text_width(
+    window: &mut Window,
+    text: &str,
+    size: gpui_kit::Pixels,
+    weight: FontWeight,
+) -> f32 {
+    let mut f = gpui_kit::font(theme::font_text());
+    f.weight = weight;
+    let run = gpui_kit::TextRun {
+        len: text.len(),
+        font: f,
+        color: gpui_kit::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line =
+        window
+            .text_system()
+            .shape_line(SharedString::from(text.to_owned()), size, &[run], None);
+    f32::from(line.width)
+}
+
 /// A tooltip with one line of text (the `title` of the React buttons).
 pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     let text: SharedString = text.into();

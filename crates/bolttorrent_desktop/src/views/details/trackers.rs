@@ -74,6 +74,14 @@ impl DetailsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // In the panel's narrow column a tracker is two lines, its address and swarm over what
+        // it last said and when it is asked next: three columns left the address no room.
+        if self
+            .room
+            .is_some_and(|r| r < 520. * super::panel::text_scale())
+        {
+            return self.render_trackers_narrow(t, window, p, cx);
+        }
         let mut table = div()
             .flex()
             .flex_col()
@@ -157,6 +165,123 @@ impl DetailsView {
             .into_any_element()
     }
 
+    fn render_trackers_narrow(
+        &mut self,
+        t: &Torrent,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .border_t_1()
+            .border_color(p.line)
+            .text_size(theme::fs(13.))
+            .line_height(theme::fs(18.6));
+        for (i, x) in t.trackers.iter().enumerate() {
+            let host_c = if x.error.is_some() {
+                p.red
+            } else if x.contacted {
+                p.text
+            } else {
+                p.text_3
+            };
+            let swarm = match x.seeders {
+                Some(s) => format!("{s} / {}", x.leechers.unwrap_or(0)),
+                None => "—".to_owned(),
+            };
+            let next = match x.next_announce_secs {
+                Some(s) => {
+                    let d = duration(s);
+                    l2(format!("in {d}"), format!("через {d}"))
+                }
+                None => "—".to_owned(),
+            };
+            let mut sub = div()
+                .id(SharedString::from(format!("dt-tr-sub-{i}")))
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(tracker_sub(x));
+            sub = match &x.error {
+                Some(e) => sub.tooltip(ui::tip(e.clone())),
+                None => sub.tooltip(ui::tip(tracker_sub(x))),
+            };
+            list = list.child(
+                div()
+                    .py(px(7.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("dt-tr-host-{i}")))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(host_c)
+                                    .child(x.host.clone())
+                                    .tooltip(ui::tip(x.host.clone())),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("dt-tr-swarm-{i}")))
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
+                                    .font_features(theme::tnum())
+                                    .text_color(p.text_2)
+                                    .child(swarm)
+                                    .tooltip(ui::tip(L(
+                                        "Swarm: seeding / downloading",
+                                        "Рой: раздают / качают",
+                                    ))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .text_size(theme::fs(12.))
+                            .line_height(theme::fs(17.))
+                            .text_color(p.text_3)
+                            .child(sub)
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
+                                    .font_features(theme::tnum())
+                                    .child(next),
+                            ),
+                    ),
+            );
+        }
+        div()
+            .pt(px(10.))
+            .px(px(16.))
+            .pb(px(20.))
+            .flex()
+            .flex_col()
+            .child(list)
+            .child(self.render_tracker_editor(t, window, p, cx))
+            .child(ui::note(
+                L(
+                    "Swarm: seeding / downloading. The key in the tracker address is hidden.",
+                    "Рой: раздают / качают. Ключ из адреса трекера не показываем.",
+                ),
+                p,
+            ))
+            .into_any_element()
+    }
+
     fn render_tracker_editor(
         &mut self,
         t: &Torrent,
@@ -167,6 +292,7 @@ impl DetailsView {
         let h = t.info_hash.clone();
         let head = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(10.))
             .mb(px(10.))

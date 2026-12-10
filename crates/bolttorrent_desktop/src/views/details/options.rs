@@ -8,7 +8,8 @@ use gpui_kit::Focusable as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::{
     AnyElement, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -83,10 +84,15 @@ fn check_row(
     div()
         .id(id)
         .flex()
-        .items_center()
+        .items_start()
         .gap(px(10.))
         .cursor_pointer()
-        .child(check_box(on, false, p))
+        .child(
+            div()
+                .flex_shrink_0()
+                .mt(px(2.))
+                .child(check_box(on, false, p)),
+        )
         .child(
             div()
                 .flex_1()
@@ -154,9 +160,14 @@ impl DetailsView {
             _ => true,
         };
         let kib_hint = L(
-            "KiB/s; empty = only the overall limit",
-            "КиБ/с; пусто — только общий предел",
+            "KB/s; empty = only the overall limit",
+            "КБ/с; пусто — только общий предел",
         );
+        // In the panel's narrow column the fields stand one under another: side by side each
+        // got a sliver (the tags' label broke into syllables).
+        let narrow = self
+            .room
+            .is_some_and(|r| r < 440. * super::panel::text_scale());
         // The category: the engine's list, and the torrent's own if it is not in it.
         let mut cats: Vec<String> = self
             .model
@@ -191,8 +202,11 @@ impl DetailsView {
         } else {
             cur.clone()
         };
-        // Half of the 428 px row, less half the gap.
-        let half = (428. - 12.) / 2.;
+        // Half of the 428 px row, less half the gap; the whole width in a narrow column.
+        let half = match self.room {
+            Some(r) if narrow => r,
+            _ => (428. - 12.) / 2.,
+        };
         let select = self.select_with_popup(
             "to-cat",
             &label,
@@ -235,10 +249,12 @@ impl DetailsView {
         body = body.child(
             div()
                 .flex()
-                .gap(px(12.))
+                .when(narrow, |d| d.flex_col())
+                .gap(px(if narrow { 0. } else { 12. }))
                 .child(
                     div()
-                        .w(px(half))
+                        .when(narrow, |d| d.w_full())
+                        .when(!narrow, |d| d.w(px(half)))
                         .child(field(L("Category", "Категория"), select, None, p)),
                 )
                 .child(div().flex_1().min_w_0().child(field(
@@ -287,30 +303,54 @@ impl DetailsView {
             18.,
             p,
         ));
+        // Narrow: the three fields in a column, their units said once under them.
+        let (speed_hint, peers_hint) = if narrow {
+            (None, None)
+        } else {
+            (
+                Some(kib_hint),
+                Some(L("Empty = the default", "Пусто — как по умолчанию")),
+            )
+        };
         let mut limits = div()
             .flex()
-            .gap(px(12.))
+            .when(narrow, |d| d.flex_col())
+            .gap(px(if narrow { 0. } else { 12. }))
             .child(div().flex_1().min_w_0().child(field(
-                L("Upload", "Отдача"),
+                L("Upload, KB/s", "Отдача, КБ/с"),
                 boxed(&up_s, cx),
-                Some(kib_hint),
+                speed_hint,
                 p,
             )));
         if intake {
             limits = limits.child(div().flex_1().min_w_0().child(field(
-                L("Download", "Приём"),
+                L("Download, KB/s", "Приём, КБ/с"),
                 boxed(&down_s, cx),
-                Some(kib_hint),
+                speed_hint,
                 p,
             )));
         }
         limits = limits.child(div().flex_1().min_w_0().child(field(
             L("Peers at most", "Пиров не больше"),
             boxed(&peers_s, cx),
-            Some(L("Empty = the default", "Пусто — как по умолчанию")),
+            peers_hint,
             p,
         )));
         body = body.child(limits);
+        if narrow {
+            body = body.child(
+                div()
+                    .mt(px(-4.))
+                    .mb(px(10.))
+                    .text_size(crate::theme::fs(12.))
+                    .line_height(crate::theme::fs(16.))
+                    .text_color(p.text_3)
+                    .child(L(
+                        "Empty = only the overall limit; for peers, the default.",
+                        "Пусто — только общий предел, для пиров — как по умолчанию.",
+                    )),
+            );
+        }
         if limits_dirty {
             if let (Ok(up), Ok(down), Ok(peers)) = (up, down_eff, peers) {
                 let h = t.info_hash.clone();
