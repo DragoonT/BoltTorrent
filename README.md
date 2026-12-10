@@ -121,8 +121,10 @@ would not go through the adapter.
 
 ## Quick start
 
-1. Build it (see [Build](#build)) or take `bolttorrent.exe` from `dist\`. It is a single native executable
-   with no installer or browser runtime.
+1. Build it (see [Build](#build)) and install it with `tools\deploy.ps1`, which puts it in
+   `%LOCALAPPDATA%\Programs\BoltTorrent` with a Start menu shortcut and an entry in Settings > Apps (no
+   administrator rights). It is a single native executable with no browser runtime; you can also run
+   `bolttorrent.exe` from `dist\` without installing.
 2. Run it once. It writes `%APPDATA%\bolttorrent\config.toml` with comments.
 3. Set `interface` to your adapter's name and restart: Air seeds only through it. Names are listed by
    `Get-NetAdapter | Format-Table Name, Status`. Intake needs nothing set up.
@@ -238,11 +240,14 @@ cargo build --release -p bolttorrent-desktop    # bolttorrent.exe
 cargo build --release -p bolttorrent            # the classic GPUI window, bolttorrent-classic.exe
 ```
 
-`tools\deploy.ps1` builds both exes, replaces the build in `dist\` and restarts BoltTorrent: a copy started
-from `dist\` is closed the way its own Close button does it (the list is saved), and the new build opens.
-The previous `.exe` files move to `dist\old\<time>\`. `-NoRestart` leaves a running copy alone. If the
-linker fails with `LNK1104` (the path to `target` is too long), use a short one:
-`$env:CARGO_TARGET_DIR = "C:\sb-target"`.
+`tools\deploy.ps1` builds both exes, updates `dist\`, installs them into `%LOCALAPPDATA%\Programs\BoltTorrent`
+(Start menu shortcut, Settings > Apps entry; the autostart entry and the `.torrent` / `magnet` handlers are
+pointed there too) and restarts BoltTorrent: a running copy is closed the way its own Close button does it (the
+list is saved), and the installed build opens. The previous `.exe` files in `dist\` move to `dist\old\<time>\`.
+`-NoBuild` installs what is already built (the first install), `-NoRestart` leaves a running copy alone.
+Uninstall from Settings > Apps, or run `uninstall.ps1` in the install folder; seeds and settings in
+`%APPDATA%\bolttorrent` stay. If the linker fails with `LNK1104` (the path to `target` is too long), use a short
+one: `$env:CARGO_TARGET_DIR = "C:\sb-target"` (`deploy.ps1` already does).
 
 ## Tests and checks
 
