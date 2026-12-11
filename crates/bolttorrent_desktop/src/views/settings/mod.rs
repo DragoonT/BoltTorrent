@@ -38,8 +38,8 @@ use crate::{
     theme::{self, Palette, glyph, size as sz},
     views::{
         dialogs::{
-            At, DialogFocus, Menus, Shown, card_at, close_button, icon_button, inert_cover,
-            press_shade, smoke_still, tip,
+            At, DIALOG_EDGE, DIALOG_TOP, DialogFocus, Menus, Shown, card_at, close_button,
+            icon_button, inert_cover, press_shade, scroll_fade, scroll_thumb, smoke_still, tip,
         },
         smoke,
     },
@@ -157,8 +157,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Локальный HTTP API на 127.0.0.1 для интеграций и плеера",
         ),
         SettingsSection::Logs => L(
-            "Diagnostic log verbosity and live engine stream",
-            "Детальность журнала и переход к живому потоку событий",
+            "Log detail and the way to the live stream of engine messages",
+            "Подробность журнала и переход к живому потоку событий",
         ),
         SettingsSection::Appearance => L(
             "Theme presets, accent colour, fonts, text size and density",
@@ -239,6 +239,22 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
     ]
 }
 
+/// The height the list of sections needs under the title and the search (the sizes `nav`
+/// draws them with), border included: the card grows to it with a bigger text, so the list fits
+/// wherever the window allows and scrolls where it does not.
+fn nav_height() -> f32 {
+    let fs = |v: f32| f32::from(theme::fs(v));
+    let head = 14. + fs(24.) + 8. + 32. + 10.;
+    let groups = nav_groups();
+    let rows: usize = groups.iter().map(|(_, s)| s.len()).sum();
+    let captions = groups.len();
+    // A caption: 2 px above the first, 8 above the others, 2 under each.
+    let caption_room = 2. + 8. * (captions - 1) as f32 + (fs(14.) + 2.) * captions as f32;
+    let row = 2. + 11. + fs(18.);
+    let gaps = (rows + captions - 1) as f32;
+    head + caption_room + row * rows as f32 + gaps + 10. + 2.
+}
+
 /// Whether a section answers the search `q` (lowercase; empty: every one).
 fn section_matches(s: SettingsSection, q: &str) -> bool {
     q.is_empty()
@@ -258,6 +274,8 @@ pub struct SettingsView {
     subs: Vec<Subscription>,
     menus: Menus,
     scroll: ScrollHandle,
+    /// The list of sections down the left: it scrolls when the window is too short for it.
+    nav_scroll: ScrollHandle,
     /// The section drawn last while open: entering another one loads what it needs.
     shown: Option<SettingsSection>,
     /// Bumped on every entry, so an answer for a section left meanwhile is dropped.
@@ -294,6 +312,7 @@ impl SettingsView {
             subs: Vec::new(),
             menus: Menus::default(),
             scroll: ScrollHandle::new(),
+            nav_scroll: ScrollHandle::new(),
             shown: None,
             load_gen: 0,
             adapters: None,
@@ -846,9 +865,14 @@ impl SettingsView {
         let search_state = self.ensure_search(window, cx);
         let q = self.search_query.trim().to_lowercase();
         let groups = nav_groups();
+        // The list's edge and bar are read from its last layout: its first one is drawn twice.
+        if self.nav_scroll.bounds().size.height <= px(0.) {
+            window.request_animation_frame();
+        }
 
         let mut list = div()
             .id("set-nav-scroll")
+            .track_scroll(&self.nav_scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -1015,7 +1039,19 @@ impl SettingsView {
                     )
                     .child(search_box),
             )
-            .child(list)
+            .child(
+                // A window too short for the whole list: it scrolls, a soft edge at its foot and
+                // a thin bar at its side say there is more of it.
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(list)
+                    .children(scroll_fade(&self.nav_scroll, p.bg_2))
+                    .children(scroll_thumb(&self.nav_scroll, p.line_2)),
+            )
     }
 
     /// Two-pane Settings Studio card (`920×640` clamped to viewport) with sticky header banner.
@@ -1031,8 +1067,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let caps = 3. * sz::CAPTION_BUTTON;
-        let max_w = (window.viewport_size().width - px(48.)).max(px(640.));
-        let max_h = (window.viewport_size().height - px(48.)).max(px(360.));
+        let max_w = (window.viewport_size().width - px(2. * DIALOG_EDGE)).max(px(640.));
+        let max_h = (window.viewport_size().height - px(DIALOG_TOP + DIALOG_EDGE)).max(px(360.));
         let leaving = at.leaving;
         let focus: FocusHandle = self.focus.handle.clone();
         let right_header = div()
@@ -1157,7 +1193,7 @@ impl SettingsView {
             )
             .occlude()
             .w(px(920.))
-            .h(px(640.))
+            .h(px(nav_height().max(640.)))
             .max_w(max_w)
             .max_h(max_h)
             .flex()
@@ -1221,7 +1257,9 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .p(px(24.))
+                    .pt(px(DIALOG_TOP))
+                    .px(px(DIALOG_EDGE))
+                    .pb(px(DIALOG_EDGE))
                     .child(card_at(card, at)),
             )
             .into_any_element()
@@ -1287,7 +1325,7 @@ impl SettingsView {
             )
     }
 
-    /// `Limit`: a speed cap, "no limit" or KiB/s from 16 up.
+    /// `Limit`: a speed cap, "no limit" or KB/s (1024 bytes, like every speed here) from 16 up.
     #[allow(clippy::too_many_arguments)]
     fn limit_row(
         &mut self,
@@ -1304,7 +1342,7 @@ impl SettingsView {
             label,
             hint.to_owned().into(),
             value,
-            L("KiB/s", "КиБ/с"),
+            L("KB/s", "КБ/с"),
             L("no limit", "без предела"),
             p,
             window,
@@ -1492,8 +1530,8 @@ fn number_spec(key: Key) -> (u32, u32, String) {
             16,
             10_000_000,
             L(
-                "Enter a whole number of KiB/s from 16 up, or leave it empty for no limit.",
-                "Целое число КиБ/с от 16, или пусто — без предела.",
+                "Enter a whole number of KB/s from 16 up, or leave it empty for no limit.",
+                "Целое число КБ/с от 16, или пусто — без предела.",
             )
             .to_owned(),
         ),

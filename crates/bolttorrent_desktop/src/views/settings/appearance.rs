@@ -93,7 +93,9 @@ impl SettingsView {
             } else {
                 L("Light themes", "Светлые темы")
             };
-            let mut head = ui::sub(title, false, p);
+            // Both heads are as tall as the «on screen» pill, which only one of them shows: the
+            // cards under them stay put when the theme flips.
+            let mut head = ui::sub(title, false, p).min_h(px(PILL_H));
             if dark == p.dark {
                 head = head.child(now_pill(p));
             }
@@ -1258,12 +1260,15 @@ fn quick_fonts(slot: FontSlot, names: &'static [String]) -> Vec<(&'static str, O
     out
 }
 
+/// The height of the «on screen» pill.
+const PILL_H: f32 = 16.;
+
 /// «сейчас»: the mode on screen.
 fn now_pill(p: &Palette) -> Div {
     div()
         .ml(px(2.))
         .px(px(7.))
-        .h(px(16.))
+        .h(px(PILL_H))
         .rounded_full()
         .bg(p.k.opacity(0.16))
         .flex()

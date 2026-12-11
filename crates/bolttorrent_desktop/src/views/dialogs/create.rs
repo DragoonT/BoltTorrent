@@ -567,7 +567,7 @@ impl Render for CreateView {
                             false,
                             L(
                                 "Private torrent: no DHT or peer exchange, tracker only",
-                                "Закрытая раздача (private): без DHT и обмена пирами, только трекер",
+                                "Закрытая раздача: без DHT и обмена пирами, только трекер",
                             ),
                             &p,
                         )
@@ -724,6 +724,7 @@ impl Render for CreateView {
                 body,
                 footer: Some(footer),
                 at,
+                body_scrolls: false,
             },
             &self.focus.handle,
             &p,

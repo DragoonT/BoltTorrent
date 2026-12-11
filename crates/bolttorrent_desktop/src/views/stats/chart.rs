@@ -669,7 +669,9 @@ pub fn chart(
         look: Look {
             colors: [skin.air, skin.intake, skin.unsplit],
             down_colors: [skin.air, skin.intake, skin.unsplit].map(|c| skin.down(c)),
-            ghost: (!skin.classic).then_some(p.raise),
+            // An empty period says so on a clean plot, as Classic draws it: no striped tracks
+            // under its words.
+            ghost: (!skin.classic && moved).then_some(p.raise),
             line: p.line,
             mid: p.line_2,
             cross: p.text_3,
@@ -766,10 +768,17 @@ pub fn chart(
 
     // The card comes in quickly beside the crosshair and leaves where it was; from column to
     // column it moves with the pointer, without a fade.
+    // The card stands clear of the column it describes: past half the column and a gap.
+    let slot = canvas_w / geo.n() as f32;
+    let clear = bar_width(slot, geo.n() as f32) / 2. + 10.;
     let bubble = tip.and_then(|v| {
         let (b, monthly, x) = state.tip?;
-        let right = x + 14. + BUBBLE_W < GUTTER + canvas_w;
-        let left = if right { x + 14. } else { x - 14. - BUBBLE_W };
+        let right = x + clear + BUBBLE_W < GUTTER + canvas_w;
+        let left = if right {
+            x + clear
+        } else {
+            x - clear - BUBBLE_W
+        };
         let nudge = motion::DROP * (1. - v) * if right { -1. } else { 1. };
         Some(
             tooltip(&b, monthly, skin)

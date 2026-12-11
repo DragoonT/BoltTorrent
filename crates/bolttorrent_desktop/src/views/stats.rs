@@ -18,8 +18,8 @@ use std::{cell::Cell, rc::Rc};
 use chrono::{Datelike as _, Days, Local, Months, NaiveDate};
 use gpui_kit::{
     AsyncApp, Bounds, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, canvas, div, prelude::FluentBuilder as _, px,
+    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 use bolttorrent_core::DailyArchive;
 
@@ -29,7 +29,7 @@ use crate::{
     i18n::{L, Lang, lang},
     model::{AppModel, Gate, ToastTone},
     motion, theme,
-    views::dialogs::downloads_dir,
+    views::dialogs::{downloads_dir, scroll_fade},
 };
 
 pub(crate) use self::ui::focus_ring;
@@ -326,6 +326,8 @@ pub struct StatsView {
     focus: FocusHandle,
     held_focus: bool,
     focus_back: Option<Subscription>,
+    /// The page's scroll: a soft edge at its foot while more of it is below.
+    scroll: ScrollHandle,
     /// Shown in the main window: the toolbar offers a window of its own. False in that
     /// window (`views::popout`).
     pub docked: bool,
@@ -360,6 +362,7 @@ impl StatsView {
             focus: cx.focus_handle(),
             held_focus: false,
             focus_back: None,
+            scroll: ScrollHandle::new(),
             docked: true,
         }
     }
@@ -673,8 +676,14 @@ impl Render for StatsView {
         } else {
             sum.peak
         };
+        // No peak: the foot says why, as the other three do.
+        let no_peak = if moved {
+            L("nothing in this period", "за этот период ничего")
+        } else {
+            L("nothing yet", "пока ничего")
+        };
         let (peak_value, peak_foot) = peak.map_or_else(
-            || (blank(), String::new()),
+            || (blank(), no_peak.to_owned()),
             |peak| {
                 let tab = match peak.kind {
                     Kind::Air => L("Air", "Эфир"),
@@ -695,13 +704,10 @@ impl Render for StatsView {
             }
         };
         let figures = [
+            // One title in every period, like its neighbours': the period is picked right above.
             Figure {
                 id: "stats-upload",
-                title: if all {
-                    L("Shared, all time", "Отдано за всё время")
-                } else {
-                    L("Shared", "Отдано")
-                },
+                title: L("Shared", "Отдано"),
                 value: bytes(up),
                 foot: foot(up, prev.map(|s| s.up), Some(true)),
             },
@@ -771,6 +777,7 @@ impl Render for StatsView {
         let page = div()
             .id("stats")
             .track_focus(&self.focus)
+            .track_scroll(&self.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -779,12 +786,29 @@ impl Render for StatsView {
             .gap(px(10.))
             .p(px(12.))
             .child(toolbar);
+        // The cards cut by the window's (or the status bar's) edge fade out there while more of
+        // the page is below, so the cut reads as "scroll on".
+        let fade = scroll_fade(&self.scroll, p.window_bg());
+        // The edge is read from the last layout: the page's first one is drawn once more.
+        if self.scroll.bounds().size.height <= px(0.) {
+            window.request_animation_frame();
+        }
+        let framed = |page: gpui_kit::Stateful<Div>| {
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(page)
+                .children(fade)
+        };
 
         if !moved {
             // Nothing has ever moved: the figures and the chart stand as the frame they will
             // fill, the chart saying what comes and how to start, so the first byte changes
             // what is below them and moves nothing; the badges are something to aim at.
-            return page.child(figures).child(chart).child(row().child(badges));
+            return framed(page.child(figures).child(chart).child(row().child(badges)));
         }
 
         let records = tiles::records(&history.records(&totals, streak), &skin);
@@ -832,24 +856,26 @@ impl Render for StatsView {
         let top = tiles::top(torrents, self.rank, &skin, window, cx);
         let groups = tiles::groups(torrents, self.group, &skin, window, cx);
 
-        page.child(figures)
-            .child(chart)
-            .child(
-                row()
-                    .child(cell(380., 1., records))
-                    .child(cell(380., 1., ratio)),
-            )
-            .child(
-                row()
-                    .child(cell(440., 1.4, hours))
-                    .child(cell(300., 1., split)),
-            )
-            .child(
-                row()
-                    .child(cell(380., 1.2, top))
-                    .child(cell(340., 1., groups)),
-            )
-            .child(row().child(year_tile(year, streak, &skin)).child(badges))
+        framed(
+            page.child(figures)
+                .child(chart)
+                .child(
+                    row()
+                        .child(cell(380., 1., records))
+                        .child(cell(380., 1., ratio)),
+                )
+                .child(
+                    row()
+                        .child(cell(440., 1.4, hours))
+                        .child(cell(300., 1., split)),
+                )
+                .child(
+                    row()
+                        .child(cell(380., 1.2, top))
+                        .child(cell(340., 1., groups)),
+                )
+                .child(row().child(year_tile(year, streak, &skin)).child(badges)),
+        )
     }
 }
 

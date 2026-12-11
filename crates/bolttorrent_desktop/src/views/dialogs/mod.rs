@@ -188,6 +188,57 @@ pub struct Frame {
     pub footer: Option<Vec<AnyElement>>,
     /// Where it is in its coming and going (`Shown::tick`).
     pub at: At,
+    /// The body scrolls by itself: it is a column that shrinks to the card (its long list
+    /// giving way first) and scrolls only when even that is not enough, so the dialog does not
+    /// wrap it in a second scroll. Its padding is its own.
+    pub body_scrolls: bool,
+}
+
+/// The room a dialog leaves above it: the title bar stays in sight (and its window buttons in
+/// reach) with a margin under it.
+pub const DIALOG_TOP: f32 = sz::TITLE_BAR + 8.;
+/// The room a dialog leaves at the window's bottom and sides.
+pub const DIALOG_EDGE: f32 = 24.;
+
+/// A thin bar at the right edge of a list that scrolls, as long and as far down as the part in
+/// sight is of the whole; none when the list fits. Only a sign: the wheel moves the list. Put
+/// it, absolute, in a relative box the list fills.
+pub fn scroll_thumb(handle: &gpui_kit::ScrollHandle, color: Hsla) -> Option<Div> {
+    let view = handle.bounds().size.height.as_f32();
+    let max = handle.max_offset().y.as_f32();
+    (max > 1. && view > 0.).then(|| {
+        let h = (view * view / (view + max)).max(24.).min(view);
+        let top = (-handle.offset().y.as_f32() / max).clamp(0., 1.) * (view - h);
+        div()
+            .absolute()
+            .right(px(3.))
+            .top(px(top))
+            .w(px(3.))
+            .h(px(h))
+            .rounded_full()
+            .bg(color)
+    })
+}
+
+/// A soft edge over the last pixels of a list that scrolls, saying there is more past it; none
+/// when the list fits or sits at its end. Put it, absolute, in a relative box around the list
+/// (`bg`: the colour behind the list). The wheel notifies the view, so it follows the scroll.
+pub fn scroll_fade(handle: &gpui_kit::ScrollHandle, bg: Hsla) -> Option<Div> {
+    let max = handle.max_offset().y.as_f32();
+    let off = -handle.offset().y.as_f32();
+    (max > 1. && off < max - 1.).then(|| {
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(28.))
+            .bg(gpui_kit::linear_gradient(
+                180.,
+                gpui_kit::linear_color_stop(bg.opacity(0.), 0.),
+                gpui_kit::linear_color_stop(bg, 1.),
+            ))
+    })
 }
 
 /// An icon button `visual` px to the eye on a `hit` px target: the target grows into the free
@@ -284,7 +335,8 @@ pub fn dialog<V: 'static>(
     let At { v, leaving } = f.at;
     let (c1, c2, c3, c4) = (close.clone(), close.clone(), close.clone(), close);
     let caps = 3. * sz::CAPTION_BUTTON;
-    let max_h = (window.viewport_size().height - px(48.)).max(px(200.));
+    let max_h = (window.viewport_size().height - px(DIALOG_TOP + DIALOG_EDGE)).max(px(200.));
+    let body_scrolls = f.body_scrolls;
     let header = div()
         .flex()
         .items_start()
@@ -296,6 +348,7 @@ pub fn dialog<V: 'static>(
         .pl(px(24.))
         .child(
             div()
+                .flex_1()
                 .min_w_0()
                 .flex()
                 .flex_col()
@@ -313,12 +366,13 @@ pub fn dialog<V: 'static>(
                         div()
                             .mt(px(2.))
                             // `.fx-dlg .dlg-sub` (RSS and search, 1060 px wide): the whole
-                            // width, wrapped; the others keep one line of 520 px.
+                            // width, wrapped; the others keep one line as wide as the header
+                            // allows, cut with an ellipsis only when that is not enough.
                             .map(|this| {
                                 if f.width >= 1000. {
                                     this
                                 } else {
-                                    this.max_w(px(520.)).truncate()
+                                    this.truncate()
                                 }
                             })
                             .text_size(theme::fs(13.))
@@ -356,7 +410,15 @@ pub fn dialog<V: 'static>(
         .line_height(theme::fs(20.))
         .text_color(p.text)
         .child(header)
-        .child(
+        .child(if body_scrolls {
+            div()
+                .id(SharedString::from(format!("{id}-c")))
+                .flex_shrink(1.)
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(f.body)
+        } else {
             div()
                 .id(SharedString::from(format!("{id}-c")))
                 .flex_shrink(1.)
@@ -364,8 +426,8 @@ pub fn dialog<V: 'static>(
                 .overflow_y_scroll()
                 .px(px(24.))
                 .py(px(8.))
-                .child(f.body),
-        )
+                .child(f.body)
+        })
         .when_some(f.footer, |this, footer| {
             this.child(
                 div()
@@ -425,7 +487,9 @@ pub fn dialog<V: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .p(px(24.))
+                .pt(px(DIALOG_TOP))
+                .px(px(DIALOG_EDGE))
+                .pb(px(DIALOG_EDGE))
                 .child(card_at(card, f.at)),
         )
         .into_any_element()
@@ -457,6 +521,9 @@ pub enum Btn {
     Ghost,
     Quiet,
     Danger,
+    /// Red words on a faint red: an action that takes something away but deletes nothing
+    /// (removing from the list); `Danger` is kept for what cannot be undone.
+    Caution,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -503,6 +570,14 @@ pub fn btn(
         Btn::Ghost => (p.raise_2, p.text, p.raise_3, p.text),
         Btn::Quiet => (gpui_kit::transparent_black(), p.text_2, p.raise_2, p.text),
         Btn::Danger => (p.red, white, theme::mix(p.red, black, 0.85), white),
+        // The tint of `.btn-tint`, in red.
+        Btn::Caution if p.dark => (p.red.opacity(0.15), p.red, p.red.opacity(0.24), p.red),
+        Btn::Caution => (
+            theme::mix(p.red, white, 0.13),
+            theme::mix(p.red, black, 0.85),
+            theme::mix(p.red, white, 0.22),
+            theme::mix(p.red, black, 0.85),
+        ),
     };
     let press_bg = press_shade(bg, hover_bg, p);
     let (h, pad, font) = match size {

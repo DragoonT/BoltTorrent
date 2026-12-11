@@ -58,8 +58,8 @@ impl SettingsView {
                     L("Local HTTP API", "Локальный HTTP API"),
                     Some(
                         L(
-                            "Like rqbit's: the list and stats, adding, pausing, stream links and a playlist for VLC, metrics for Prometheus. Only on 127.0.0.1 — other computers can't reach it.",
-                            "Как у rqbit: список и статистика, добавление, пауза, потоковые ссылки и плейлист для VLC, метрики для Prometheus. Только на 127.0.0.1 — с других компьютеров недоступен.",
+                            "For other programs on this computer: the list and stats, adding, pausing, stream links and a playlist for VLC, metrics for Prometheus. Only on 127.0.0.1 — other computers can't reach it.",
+                            "Для других программ на этом компьютере: список и статистика, добавление, пауза, потоковые ссылки и плейлист для VLC, метрики для Prometheus. Только на 127.0.0.1 — с других компьютеров недоступен.",
                         )
                         .to_owned()
                         .into(),
@@ -85,12 +85,13 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        // Capitalised like the values of the other lists in Settings.
         let labels = [
-            L("errors only", "только ошибки"),
-            L("errors and warnings", "ошибки и предупреждения"),
-            L("normal", "обычный"),
-            L("detailed", "подробный"),
-            L("everything", "всё подряд"),
+            L("Errors only", "Только ошибки"),
+            L("Errors and warnings", "Ошибки и предупреждения"),
+            L("Normal", "Обычный"),
+            L("Detailed", "Подробный"),
+            L("Everything", "Всё подряд"),
         ];
         let choices: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
         let chosen = LEVELS.iter().position(|l| *l == app.log_level).unwrap_or(2);
@@ -136,8 +137,8 @@ impl SettingsView {
                         L("App log", "Журнал программы"),
                         Some((
                             L(
-                                "A live stream of engine messages, like “Logs” in rqbit.",
-                                "Живой поток сообщений движка, как «Logs» в rqbit.",
+                                "Engine messages as they come: what it is doing right now with trackers, peers and files.",
+                                "Сообщения движка по ходу работы: что он прямо сейчас делает с трекерами, пирами и файлами.",
                             )
                             .into(),
                             p.text_3,

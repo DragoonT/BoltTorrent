@@ -250,10 +250,14 @@ pub struct Records {
     /// Sent and received in a day, a week (Monday on) and a calendar month.
     pub day: Option<Best<u64>>,
     pub week: Option<Best<u64>>,
+    /// The best week's last day so far: its Sunday, or today for this week.
+    pub week_end: Option<NaiveDate>,
     pub month: Option<Best<u64>>,
     pub peak: Option<DayPeak>,
     pub streak: u32,
     pub longest_streak: u32,
+    /// The first day of the longest streak, when the kept days still hold it.
+    pub longest_from: Option<NaiveDate>,
     pub peers: Option<Best<u32>>,
 }
 
@@ -438,6 +442,8 @@ impl<'a> History<'a> {
                 .max_by_key(|(_, v)| *v)
                 .map(|(date, value)| Best { date, value })
         };
+        let week = best(weeks);
+        let longest = totals.longest_upload_streak;
         Records {
             day: totals.best_day.as_ref().and_then(|(date, value)| {
                 Some(Best {
@@ -445,13 +451,43 @@ impl<'a> History<'a> {
                     value: *value,
                 })
             }),
-            week: best(weeks),
+            week,
+            // This week's days to come are not part of it yet.
+            week_end: week.map(|b| (b.date + Days::new(6)).min(self.today)),
             month: best(months),
             peak,
             streak,
-            longest_streak: totals.longest_upload_streak,
+            longest_streak: longest,
+            longest_from: self.run_of(longest),
             peers,
         }
+    }
+
+    /// The first day of the earliest run of `n` days in a row with an upload, if the kept days
+    /// hold one (an older one has gone into the archive, which keeps only its length).
+    fn run_of(&self, n: u32) -> Option<NaiveDate> {
+        if n == 0 {
+            return None;
+        }
+        let mut run: Option<(NaiveDate, NaiveDate, u32)> = None;
+        for (date, day) in &self.days {
+            if day.up == 0 {
+                run = None;
+                continue;
+            }
+            run = match run {
+                Some((from, last, len)) if last.succ_opt() == Some(*date) => {
+                    Some((from, *date, len + 1))
+                }
+                _ => Some((*date, *date, 1)),
+            };
+            if let Some((from, _, len)) = run
+                && len >= n
+            {
+                return Some(from);
+            }
+        }
+        None
     }
 
     /// The ratio after each day of `span`, counting everything since the first day of all.
@@ -821,6 +857,15 @@ mod tests {
             Some((date("2026-12-07"), 70))
         );
         assert_eq!(r.longest_streak, 2);
+        // The best week is a finished one; the earliest of the two two-day runs is found.
+        assert_eq!(r.week_end, Some(date("2026-12-06")));
+        assert_eq!(r.longest_from, Some(date("2026-11-30")));
+        // This week, so far: it ends today, not on a Sunday to come.
+        let days = [day("2026-12-07", 500, 0), day("2026-12-08", 1, 0)];
+        let h = History::new(&days, &archive, date("2026-12-09"));
+        let r = h.records(&archive, 0);
+        assert_eq!(r.week.map(|b| b.date), Some(date("2026-12-07")));
+        assert_eq!(r.week_end, Some(date("2026-12-09")));
     }
 
     #[test]

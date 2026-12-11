@@ -25,7 +25,7 @@ use crate::{
     views::{
         dialogs::{
             self, Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, field_err,
-            folder_box, glyph_el, hint, input_frame, note, rich, select, tinted, wait,
+            folder_box, glyph_el, hint, input_frame, note, rich, select, tinted, tip, wait,
         },
         tree::{Node, TreeFile, build as build_tree},
     },
@@ -724,8 +724,15 @@ impl GateView {
             })
     }
 
-    /// `.gc`: one of the two choices of step 1.
-    fn choice(&self, kind: Kind, p: &Palette, cx: &mut Context<Self>) -> gpui_kit::Stateful<Div> {
+    /// `.gc`: one of the two choices of step 1. `compact` (a short window): the glyph beside the
+    /// title and the line under it in a tooltip, so the file list keeps room for its rows.
+    fn choice(
+        &self,
+        kind: Kind,
+        compact: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<Div> {
         let on = self.kind == kind;
         let (c, _) = p.accent(kind);
         let (hover, press) = (p.raise_2, p.raise_3);
@@ -782,41 +789,58 @@ impl GateView {
                         .active(move |s| s.bg(press))
                 }
             })
-            .child(
-                div()
-                    .w_full()
+            .map(|this| {
+                let ring = div()
+                    .flex_shrink_0()
+                    .size(px(34.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if on { p.line_2 } else { p.line })
+                    .text_color(if on { p.text } else { p.text_2 })
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .mb(px(4.))
-                    .child(
-                        div()
-                            .size(px(34.))
-                            .rounded_full()
-                            .border_1()
-                            .border_color(if on { p.line_2 } else { p.line })
-                            .text_color(if on { p.text } else { p.text_2 })
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(glyph_el(g, 16.)),
-                    )
-                    .when(on, |this| {
-                        this.child(theme::svg_icon("circle-check", 16., c))
-                    }),
-            )
-            .child(
-                div()
+                    .justify_center()
+                    .child(glyph_el(g, 16.));
+                let name = div()
                     .font_weight(FontWeight::BOLD)
                     .text_color(p.text)
-                    .child(title),
-            )
-            .child(
-                div()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
-                    .child(text),
-            )
+                    .child(title);
+                if compact {
+                    this.child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(ring)
+                            .child(name.flex_1().min_w_0())
+                            .when(on, |this| {
+                                this.child(theme::svg_icon("circle-check", 16., c))
+                            }),
+                    )
+                    .tooltip(tip(text))
+                } else {
+                    this.child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .mb(px(4.))
+                            .child(ring)
+                            .when(on, |this| {
+                                this.child(theme::svg_icon("circle-check", 16., c))
+                            }),
+                    )
+                    .child(name)
+                    .child(
+                        div()
+                            .text_size(theme::fs(12.))
+                            .line_height(theme::fs(16.))
+                            .child(text),
+                    )
+                }
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.set_kind(kind, cx)))
     }
 
@@ -867,8 +891,8 @@ impl GateView {
                     (adapter.as_str(), Some((c, FontWeight::BOLD))),
                     (
                         L(
-                            " · kill switch: if the adapter goes away, traffic stops at once",
-                            " · killswitch: если адаптер пропадёт, обмен сразу остановится",
+                            ": if the adapter goes away, traffic stops at once",
+                            ": если адаптер пропадёт, обмен сразу остановится",
                         ),
                         None,
                     ),
@@ -1251,19 +1275,42 @@ impl Render for GateView {
             (None, None) => L("What are you adding?", "что добавляем?").into(),
         };
 
+        // The body scrolls by itself (`Frame::body_scrolls`): a column the height of the room
+        // the window leaves, the file list in it shrinking first (to three rows), so nothing is
+        // cut by the footer and the list is the only thing that scrolls; only a window too short
+        // even for that scrolls the whole body.
+        let scroll_body = || {
+            div()
+                .id("g-body")
+                .flex_shrink(1.)
+                .min_h_0()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .px(px(24.))
+                .py(px(8.))
+        };
+        // The file list: up to six rows, down to three when the room is short.
+        let mut files_list = None;
+        let mut opts = None;
         let body = if self.source.is_none() {
-            self.render_source(&p, window, cx)
+            scroll_body()
+                .child(self.render_source(&p, window, cx))
+                .into_any_element()
         } else {
             let source = self.source.clone();
-            let mut b = div().flex().flex_col();
+            // Below the default window's height the two choices give up their second line (it
+            // stays in a tooltip): the first thing to go, before the file list loses rows.
+            let compact = window.viewport_size().height < px(800.);
+            let mut b = div().flex_shrink_0().flex().flex_col();
             b = b
                 .child(Self::step(L("1 · What to do", "1 · Что делаем"), None, &p))
                 .child(
                     div()
                         .flex()
                         .gap(px(10.))
-                        .child(self.choice(Kind::Intake, &p, cx))
-                        .child(self.choice(Kind::Air, &p, cx)),
+                        .child(self.choice(Kind::Intake, compact, &p, cx))
+                        .child(self.choice(Kind::Air, compact, &p, cx)),
                 )
                 .child(Self::step(L("2 · Network", "2 · Сеть"), None, &p))
                 .child(self.render_net(link_up, adapter, &p));
@@ -1537,9 +1584,12 @@ impl Render for GateView {
                 let top = build_tree(files);
                 let mut rows = Vec::new();
                 self.tree_rows(&top, 0, !air, &statuses, &p, cx, &mut rows);
-                b = b.child(
+                files_list = Some(
                     div()
                         .id("g-files")
+                        .flex_shrink(1.)
+                        // Three rows of 30 px, its padding and border.
+                        .min_h(px(100.))
                         .max_h(px(190.))
                         .overflow_y_scroll()
                         .py(px(4.))
@@ -1549,10 +1599,19 @@ impl Render for GateView {
                         .children(rows),
                 );
                 if !air {
-                    b = b.child(self.render_opts(&categories, &p, window, cx));
+                    opts = Some(div().flex_shrink_0().child(self.render_opts(
+                        &categories,
+                        &p,
+                        window,
+                        cx,
+                    )));
                 }
             }
-            b.into_any_element()
+            scroll_body()
+                .child(b)
+                .children(files_list)
+                .children(opts)
+                .into_any_element()
         };
 
         let footer = self.source.as_ref().map(|source| {
@@ -1628,6 +1687,7 @@ impl Render for GateView {
                 body,
                 footer,
                 at,
+                body_scrolls: true,
             },
             &self.focus.handle,
             &p,

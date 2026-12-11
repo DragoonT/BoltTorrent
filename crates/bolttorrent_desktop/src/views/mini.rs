@@ -13,7 +13,7 @@ use gpui_kit::{
 use crate::{
     api::{Kind, StateName, Torrent},
     format::{duration, percent, ratio, speed_parts},
-    i18n::L,
+    i18n::{L, count},
     model::AppModel,
     motion, present, sys,
     theme::{self, Palette},
@@ -196,10 +196,13 @@ fn queue_eta(torrents: &[Torrent]) -> Option<u64> {
     Some(u64::try_from(bytes.div_ceil(bps)).unwrap_or(u64::MAX))
 }
 
-fn eta_line(torrents: &[Torrent], mode: Kind) -> String {
+/// Intake's time left for the queue, "—" while there is none; Air has no such line at all (a
+/// lone dash with nothing to say what it stands for).
+fn eta_line(torrents: &[Torrent], mode: Kind) -> Option<String> {
     match (mode, queue_eta(torrents)) {
-        (Kind::Intake, Some(secs)) => format!("≈ {}", duration(secs)),
-        _ => "—".into(),
+        (Kind::Air, _) => None,
+        (Kind::Intake, Some(secs)) => Some(format!("≈ {}", duration(secs))),
+        (Kind::Intake, None) => Some("—".into()),
     }
 }
 
@@ -289,7 +292,12 @@ impl Render for MiniView {
             Kind::Intake => L("Nothing is downloading", "Ничего не качается"),
             Kind::Air => L("Nothing is seeding", "Ничего не раздаётся"),
         };
-        let active = format!("{active} {}", L("active", "активно"));
+        // «1 активная», «3 активных»: the word agrees with the number (раздача is understood).
+        let active = count(
+            active as u64,
+            ["active", "active"],
+            ["активная", "активных", "активных"],
+        );
         // The two controls of the header answer the pointer with a shade over a box bigger than
         // their glyphs; the box's margins give its padding back, so nothing moves.
         let (hover, press, lit) = (p.raise_2, p.raise_3, p.text);
@@ -348,19 +356,18 @@ impl Render for MiniView {
                     .text_right()
                     .text_size(theme::fs(11.))
                     .text_color(p.text_2)
-                    .child(div().truncate().child(eta))
+                    .children(eta.map(|eta| div().truncate().child(eta)))
                     .child(div().truncate().child(active)),
             );
+        // The rows stand in the middle of the room under the speeds, as much free space under
+        // the last as over the first, rather than leaving the window's foot empty.
+        let list = div().flex_1().min_h_0().flex().flex_col().justify_center();
         let list = if rows.is_empty() {
-            div()
-                .text_size(theme::fs(11.5))
+            list.text_size(theme::fs(11.5))
                 .text_color(p.text_3)
                 .child(empty)
         } else {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(9.))
+            list.gap(px(9.))
                 .children(rows.into_iter().map(|t| torrent_row(t, &p)))
         };
 
@@ -596,11 +603,11 @@ mod tests {
         let torrents = [downloading, queued, paused, finished];
         assert_eq!(queue_eta(&torrents), Some(18));
         assert_eq!(
-            eta_line(&torrents, Kind::Intake),
-            L("≈ 18\u{a0}s", "≈ 18\u{a0}с")
+            eta_line(&torrents, Kind::Intake).as_deref(),
+            Some(L("≈ 18\u{a0}s", "≈ 18\u{a0}с"))
         );
-        assert_eq!(eta_line(&torrents, Kind::Air), "—");
-        assert_eq!(eta_line(&torrents[1..], Kind::Intake), "—");
-        assert_eq!(eta_line(&[], Kind::Intake), "—");
+        assert_eq!(eta_line(&torrents, Kind::Air), None);
+        assert_eq!(eta_line(&torrents[1..], Kind::Intake).as_deref(), Some("—"));
+        assert_eq!(eta_line(&[], Kind::Intake).as_deref(), Some("—"));
     }
 }

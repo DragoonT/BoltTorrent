@@ -8,6 +8,7 @@
 
 use std::rc::Rc;
 
+use chrono::Datelike as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, FontWeight, Hsla,
@@ -18,7 +19,7 @@ use gpui_kit::{
 
 use crate::{
     api::{EngineEvent, Kind, LogLevel, LogLine},
-    format::{clock, day},
+    format::{clock, day, month_short, weekday_short},
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection, ToastTone},
     present::{EventTone, event_text, event_tone},
@@ -46,6 +47,19 @@ pub fn filter_events<'a>(events: &'a [EngineEvent], q: &str) -> Vec<&'a EngineEv
 fn event_time(unix: u64) -> String {
     let d = crate::format::local(unix);
     format!("{} {}", day(d.date_naive()), clock(unix, false))
+}
+
+/// The same for the journal's column of mono text: a one-digit day takes two places, so the
+/// months and times of all rows stand one under the other ("Wed,  9 Dec 02:06").
+fn event_time_cell(unix: u64) -> String {
+    let d = crate::format::local(unix).date_naive();
+    format!(
+        "{}, {:>2} {} {}",
+        weekday_short(d.weekday().num_days_from_sunday() as usize),
+        d.day(),
+        month_short(d),
+        clock(unix, false)
+    )
 }
 
 /// One line of the copied journal.
@@ -266,7 +280,7 @@ impl LogsView {
                             .font_family(theme::font_mono())
                             .text_size(theme::fs(12.))
                             .text_color(p.text_3)
-                            .child(event_time(e.at_unix)),
+                            .child(event_time_cell(e.at_unix)),
                     )
                     .child(
                         div()
@@ -812,6 +826,7 @@ impl Render for LogsView {
                 body: body.into_any_element(),
                 footer: Some(footer),
                 at,
+                body_scrolls: false,
             },
             &self.focus.handle,
             &p,

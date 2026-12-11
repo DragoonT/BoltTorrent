@@ -48,6 +48,16 @@ pub fn records(r: &Records, skin: &Skin) -> Div {
     let traffic = |best: Option<data::Best<u64>>, note: &dyn Fn(NaiveDate) -> String| {
         best.map_or_else(none, |b| (format::bytes(b.value), note(b.date)))
     };
+    // "16–22 Nov", "30 Nov – 6 Dec"; one day alone is just its date.
+    let span = |from: NaiveDate, to: NaiveDate| {
+        if from == to {
+            short_date(from)
+        } else if from.month() == to.month() {
+            format!("{}–{} {}", from.day(), to.day(), format::month_short(from))
+        } else {
+            format!("{} – {}", short_date(from), short_date(to))
+        }
+    };
     let rows = [
         (
             L("Best day", "Лучший день"),
@@ -55,14 +65,8 @@ pub fn records(r: &Records, skin: &Skin) -> Div {
         ),
         (
             L("Best week", "Лучшая неделя"),
-            traffic(r.week, &|d| {
-                let end = d + Days::new(6);
-                if d.month() == end.month() {
-                    format!("{}–{} {}", d.day(), end.day(), format::month_short(d))
-                } else {
-                    format!("{} – {}", short_date(d), short_date(end))
-                }
-            }),
+            // This week's: up to today, not to its Sunday to come.
+            traffic(r.week, &|d| span(d, r.week_end.unwrap_or(d + Days::new(6)))),
         ),
         (
             L("Best month", "Лучший месяц"),
@@ -98,8 +102,18 @@ pub fn records(r: &Records, skin: &Skin) -> Div {
         ),
         (
             L("Longest streak", "Самая длинная серия"),
+            // Its days, as the other rows have theirs; one rolled out of the daily history
+            // keeps only its length, and is the current one or an earlier one.
             if r.longest_streak > 0 {
-                (days(r.longest_streak), String::new())
+                let note = match r.longest_from {
+                    Some(from) => span(
+                        from,
+                        from + Days::new(u64::from(r.longest_streak.saturating_sub(1))),
+                    ),
+                    None if r.longest_streak == r.streak => L("now", "сейчас").to_owned(),
+                    None => L("earlier", "раньше").to_owned(),
+                };
+                (days(r.longest_streak), note)
             } else {
                 none()
             },

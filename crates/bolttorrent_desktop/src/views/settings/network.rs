@@ -199,10 +199,10 @@ impl SettingsView {
         let port_line = match s.air_port {
             Some(n) => tr(
                 format!(
-                    "{n}, kept across restarts. A VPN that forwards a port to you must forward this one (or set listen_port in config.toml)."
+                    "{n}, kept across restarts. If your VPN forwards another port to you, enter that one here and press Set."
                 ),
                 format!(
-                    "{n}, не меняется при перезапуске. VPN с пробросом порта должен пробрасывать именно его (или задайте listen_port в config.toml)."
+                    "{n}, не меняется при перезапуске. Если VPN пробрасывает вам другой порт, впишите его сюда и нажмите «Задать»."
                 ),
             ),
             None => L(
@@ -313,8 +313,8 @@ impl SettingsView {
             ),
             IntakeLink::Starting { .. } => L("Starting…", "Запускается…").to_owned(),
         } + L(
-            " The port is intake_listen_port in config.toml.",
-            " Порт — intake_listen_port в config.toml.",
+            " The port is changed in the settings file (the config.toml button by Air's adapter above) and applies after a restart.",
+            " Порт меняется в файле настроек (кнопка «config.toml» у адаптера Эфира выше) и действует после перезапуска.",
         );
         let adapters = self.adapters.clone().unwrap_or_default();
         let windows_default = adapters.iter().find(|a| a.default_route).cloned();

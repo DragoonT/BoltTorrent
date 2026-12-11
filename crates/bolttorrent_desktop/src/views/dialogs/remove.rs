@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, Torrent},
+    api::{Kind, StateName, Torrent},
     format::bytes,
     i18n::{L, Lang, count, lang},
     model::{AppModel, ToastTone},
@@ -156,19 +156,8 @@ impl Render for RemoveView {
             .sum();
         let size = bytes(intake_bytes);
 
+        // The title already names a lone torrent: no line under it repeats the name.
         let mut body = div().flex().flex_col();
-        if let Some(t) = one {
-            // `.dlg-sub2`
-            body = body.child(
-                div()
-                    .mt(px(-6.))
-                    .mb(px(6.))
-                    .text_size(theme::fs(13.))
-                    .line_height(theme::fs(18.))
-                    .text_color(p.text_2)
-                    .child(t.name.clone()),
-            );
-        }
         // `.dlg-p`
         let para = div().mt(px(6.)).mb(px(14.)).text_color(p.text_2);
         if air {
@@ -177,7 +166,7 @@ impl Render for RemoveView {
                 (Lang::En, Some(_)) => "Seeding stops. The files in ",
                 (Lang::Ru, Some(_)) => "Раздача остановится. Файлы в ",
                 (Lang::En, None) => "Seeding stops. The files",
-                (Lang::Ru, None) => "Раздача остановится. Файлы",
+                (Lang::Ru, None) => "Раздачи остановятся. Файлы",
             };
             let rest = L(
                 " stay where they are — BoltTorrent never deletes them. Its upload count is lost.",
@@ -191,14 +180,44 @@ impl Render for RemoveView {
             ];
             body = body.child(para.child(rich(&parts, p.text_2)));
         } else {
-            let mut text = match lang() {
-                Lang::En => format!(
-                    "Downloads stop and leave the list. What's already downloaded ({size}) stays on disk unless you tick the box below."
+            // In the number and the state of what is removed: a lone finished torrent is a
+            // seed, a lone unfinished one a download, and only a running one "stops".
+            let what = match one {
+                None => L(
+                    "They stop and leave the list.",
+                    "Они остановятся и пропадут из списка.",
                 ),
-                Lang::Ru => format!(
-                    "Загрузки остановятся и пропадут из списка. Уже скачанное ({size}) останется на диске, если не отметить ниже."
-                ),
+                Some(t) => match (t.finished, t.state) {
+                    (true, StateName::Seeding) => L(
+                        "It stops seeding and leaves the list.",
+                        "Раздача остановится и пропадёт из списка.",
+                    ),
+                    (true, _) => L("It leaves the list.", "Раздача пропадёт из списка."),
+                    (false, StateName::Downloading) => L(
+                        "The download stops and leaves the list.",
+                        "Загрузка остановится и пропадёт из списка.",
+                    ),
+                    (false, _) => L(
+                        "The download leaves the list.",
+                        "Загрузка пропадёт из списка.",
+                    ),
+                },
             };
+            let files = match (lang(), one.is_some_and(|t| t.finished)) {
+                (Lang::En, true) => {
+                    format!("Its files ({size}) stay on disk unless you tick the box below.")
+                }
+                (Lang::Ru, true) => {
+                    format!("Её файлы ({size}) останутся на диске, если не отметить ниже.")
+                }
+                (Lang::En, false) => format!(
+                    "What's already downloaded ({size}) stays on disk unless you tick the box below."
+                ),
+                (Lang::Ru, false) => {
+                    format!("Уже скачанное ({size}) останется на диске, если не отметить ниже.")
+                }
+            };
+            let mut text = format!("{what} {files}");
             if list.iter().any(|t| t.kind == Kind::Air) {
                 text.push_str(L(
                     " Files of Air torrents are never deleted.",
@@ -259,10 +278,12 @@ impl Render for RemoveView {
             .into_any_element(),
             btn(
                 "rm-go",
+                // Removing takes something away, so it never wears the positive colour; deleting
+                // the files, which cannot be undone, is the solid red.
                 if with_files {
                     Btn::Danger
                 } else {
-                    Btn::Primary
+                    Btn::Caution
                 },
                 Size::Md,
                 Some(glyph::DELETE),
@@ -287,6 +308,7 @@ impl Render for RemoveView {
                 body: body.into_any_element(),
                 footer: Some(footer),
                 at,
+                body_scrolls: false,
             },
             &self.focus.handle,
             &p,
