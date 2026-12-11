@@ -28,9 +28,7 @@ pub use i2p_sam::{
     is_i2p_host,
 };
 
-use crate::{
-    listen::Accept, stream_connect::ConnectionKind, vectored_traits::AsyncReadVectored,
-};
+use crate::{listen::Accept, stream_connect::ConnectionKind, vectored_traits::AsyncReadVectored};
 
 /// I2P settings of a session (qBittorrent's names and defaults).
 #[derive(Clone, Debug)]
@@ -148,7 +146,10 @@ pub fn is_i2p_tracker(url: &Url) -> bool {
 
 /// Torrents whose trackers are all `.i2p` are I2P torrents. `mixed`: None with I2P off,
 /// else the mixed mode.
-pub(crate) fn peer_net<'a>(mixed: Option<bool>, trackers: impl IntoIterator<Item = &'a Url>) -> PeerNet {
+pub(crate) fn peer_net<'a>(
+    mixed: Option<bool>,
+    trackers: impl IntoIterator<Item = &'a Url>,
+) -> PeerNet {
     match mixed {
         None => PeerNet::Ip,
         Some(true) => PeerNet::Both,
@@ -225,13 +226,7 @@ impl Accept for I2pAcceptor {
             impl tokio::io::AsyncWrite + Unpin + Send + 'static,
         ),
     )> {
-        let (stream, dest) = self
-            .rx
-            .lock()
-            .await
-            .recv()
-            .await
-            .context("I2P stopped")?;
+        let (stream, dest) = self.rx.lock().await.recv().await.context("I2P stopped")?;
         let addr = i2p_sam::addr::remember(&dest);
         let _ = stream.set_nodelay(true);
         let (r, w) = stream.into_split();
@@ -247,14 +242,20 @@ pub(crate) struct I2pTrackerNet {
 }
 
 impl tracker_comms::TrackerNet for I2pTrackerNet {
-    fn http_get(&self, url: Url) -> BoxFuture<'static, anyhow::Result<tracker_comms::HttpResponse>> {
+    fn http_get(
+        &self,
+        url: Url,
+    ) -> BoxFuture<'static, anyhow::Result<tracker_comms::HttpResponse>> {
         if !is_i2p_tracker(&url) {
             return self.inner.http_get(url);
         }
         let i2p = self.i2p.clone();
         Box::pin(async move {
             let Some(rt) = i2p else {
-                bail!("{} is an I2P tracker and I2P is off", url.host_str().unwrap_or_default());
+                bail!(
+                    "{} is an I2P tracker and I2P is off",
+                    url.host_str().unwrap_or_default()
+                );
             };
             i2p_http_get(&rt, url).await
         })
@@ -424,7 +425,9 @@ pub(crate) fn rewrite_i2p_peers(body: &[u8]) -> Option<Vec<u8>> {
         }
         BencodeValue::List(list) => {
             for item in list {
-                let BencodeValue::Dict(p) = item else { continue };
+                let BencodeValue::Dict(p) = item else {
+                    continue;
+                };
                 let Some(BencodeValue::Bytes(ip)) = p.get(b"ip".as_slice()) else {
                     continue;
                 };
@@ -473,11 +476,11 @@ pub(crate) fn i2p_pex_added(msg: &bencode::BencodeValue<ByteBuf<'_>>) -> Vec<[u8
         return Vec::new();
     };
     match d.get(b"added".as_slice()) {
-        Some(bencode::BencodeValue::Bytes(b)) => b
-            .0
-            .chunks_exact(32)
-            .map(|c| c.try_into().expect("32 bytes"))
-            .collect(),
+        Some(bencode::BencodeValue::Bytes(b)) => {
+            b.0.chunks_exact(32)
+                .map(|c| c.try_into().expect("32 bytes"))
+                .collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -514,9 +517,10 @@ mod tests {
     #[test]
     fn announce_url_gets_our_destination_and_a_fake_port() {
         let ours = dest(1);
-        let url: Url = "http://tracker.i2p/a?info_hash=%01%02&peer_id=x&port=51413&ip=1.2.3.4&compact=1"
-            .parse()
-            .unwrap();
+        let url: Url =
+            "http://tracker.i2p/a?info_hash=%01%02&peer_id=x&port=51413&ip=1.2.3.4&compact=1"
+                .parse()
+                .unwrap();
         let out = i2p_announce_url(url, &ours);
         let q = out.query().unwrap();
         assert!(!q.contains("51413") && !q.contains("1.2.3.4"), "{q}");
@@ -539,7 +543,10 @@ mod tests {
         let peers = compact_peers(&out);
         assert_eq!(
             peers,
-            vec![i2p_sam::addr::stand_in(&a.hash()), i2p_sam::addr::stand_in(&b.hash())]
+            vec![
+                i2p_sam::addr::stand_in(&a.hash()),
+                i2p_sam::addr::stand_in(&b.hash())
+            ]
         );
         assert_eq!(i2p_sam::addr::lookup(&peers[1]).unwrap().hash, b.hash());
 
@@ -573,12 +580,7 @@ mod tests {
             panic!()
         };
         b.0.chunks_exact(6)
-            .map(|c| {
-                SocketAddr::from((
-                    [c[0], c[1], c[2], c[3]],
-                    u16::from_be_bytes([c[4], c[5]]),
-                ))
-            })
+            .map(|c| SocketAddr::from(([c[0], c[1], c[2], c[3]], u16::from_be_bytes([c[4], c[5]]))))
             .collect()
     }
 
@@ -612,8 +614,9 @@ mod tests {
         let v = bencode::dyn_from_bytes::<ByteBuf>(&msg).unwrap();
         assert!(i2p_pex_added(&v).is_empty());
         // A message with a bad length keeps only whole hashes.
-        let v = bencode::dyn_from_bytes::<ByteBuf>(b"d5:added33:123456789012345678901234567890123e")
-            .unwrap();
+        let v =
+            bencode::dyn_from_bytes::<ByteBuf>(b"d5:added33:123456789012345678901234567890123e")
+                .unwrap();
         assert_eq!(i2p_pex_added(&v).len(), 1);
     }
 }

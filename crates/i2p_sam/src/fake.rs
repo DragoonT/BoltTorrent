@@ -129,7 +129,8 @@ impl FakeSamBridge {
 
     /// Drops every session, as a router restart does.
     pub fn drop_sessions(&self) {
-        let sessions: Vec<FakeSession> = self.inner.sessions.lock().drain().map(|(_, s)| s).collect();
+        let sessions: Vec<FakeSession> =
+            self.inner.sessions.lock().drain().map(|(_, s)| s).collect();
         for s in sessions {
             s.closed.cancel();
         }
@@ -187,7 +188,11 @@ async fn serve(inner: Arc<Inner>, mut sock: TcpStream) -> anyhow::Result<()> {
     inner.log.lock().push(hello.clone());
     let l = Line::parse(&hello);
     if !l.is("HELLO", "VERSION") {
-        write_line(&mut sock, "HELLO REPLY RESULT=I2P_ERROR MESSAGE=\"HELLO first\"").await?;
+        write_line(
+            &mut sock,
+            "HELLO REPLY RESULT=I2P_ERROR MESSAGE=\"HELLO first\"",
+        )
+        .await?;
         return Ok(());
     }
     let version = if l.get("MAX").is_some_and(|m| m.starts_with("3.3")) {
@@ -195,7 +200,11 @@ async fn serve(inner: Arc<Inner>, mut sock: TcpStream) -> anyhow::Result<()> {
     } else {
         "3.1"
     };
-    write_line(&mut sock, &format!("HELLO REPLY RESULT=OK VERSION={version}")).await?;
+    write_line(
+        &mut sock,
+        &format!("HELLO REPLY RESULT=OK VERSION={version}"),
+    )
+    .await?;
 
     // The session this socket created, if it is a control socket.
     let mut own: Option<(String, Destination, CancellationToken)> = None;
@@ -278,7 +287,11 @@ async fn serve(inner: Arc<Inner>, mut sock: TcpStream) -> anyhow::Result<()> {
             write_line(&mut sock, &reply).await?;
         } else if cmd.is("DEST", "GENERATE") {
             let (d, p) = generate_destination();
-            write_line(&mut sock, &format!("DEST REPLY PUB={} PRIV={p}", d.to_b64())).await?;
+            write_line(
+                &mut sock,
+                &format!("DEST REPLY PUB={} PRIV={p}", d.to_b64()),
+            )
+            .await?;
         } else if cmd.is("STREAM", "ACCEPT") {
             let id = cmd.get("ID").unwrap_or_default();
             let target = inner
@@ -524,8 +537,16 @@ async fn tracker_request(
         {
             list.push(me.clone());
         }
-        let shown = if only_first { &list[..list.len().min(1)] } else { &list[..] };
-        shown.iter().filter(|d| Some(*d) != me.as_ref()).cloned().collect()
+        let shown = if only_first {
+            &list[..list.len().min(1)]
+        } else {
+            &list[..]
+        };
+        shown
+            .iter()
+            .filter(|d| Some(*d) != me.as_ref())
+            .cloned()
+            .collect()
     };
 
     let mut body = Vec::new();

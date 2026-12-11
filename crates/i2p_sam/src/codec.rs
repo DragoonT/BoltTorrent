@@ -43,9 +43,7 @@ pub fn b64_decode(text: &str) -> anyhow::Result<Vec<u8>> {
     while !padded.len().is_multiple_of(4) {
         padded.push('=');
     }
-    I2P_B64
-        .decode(padded.as_bytes())
-        .context("not I2P Base64")
+    I2P_B64.decode(padded.as_bytes()).context("not I2P Base64")
 }
 
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {

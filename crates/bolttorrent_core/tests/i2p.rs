@@ -93,7 +93,11 @@ async fn intake_downloads_over_i2p() {
     assert!(!peers.is_empty());
     for p in &peers {
         assert!(p.addr.ends_with(".b32.i2p"), "{}", p.addr);
-        assert!(matches!(p.conn_kind.as_deref(), None | Some("i2p")), "{:?}", p.conn_kind);
+        assert!(
+            matches!(p.conn_kind.as_deref(), None | Some("i2p")),
+            "{:?}",
+            p.conn_kind
+        );
         assert!(!p.encrypted);
     }
     assert_eq!(Some(peers[0].addr.clone()), leecher.i2p().state.b32);
@@ -125,7 +129,12 @@ async fn intake_downloads_over_i2p() {
             .iter()
             .any(|o| o.contains("inbound.quantity=5") && o.contains("outbound.lengthVariance=-2"))
     );
-    assert!(test_config(&tmp.path().join("a")).data_dir().join("i2p.key").is_file());
+    assert!(
+        test_config(&tmp.path().join("a"))
+            .data_dir()
+            .join("i2p.key")
+            .is_file()
+    );
 
     // Off: no SAM session at all.
     seeder.set_i2p(I2pSettings::default()).await.unwrap();

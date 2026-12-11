@@ -227,6 +227,11 @@ pub trait Backend: Send + Sync + 'static {
     fn set_adding(&self, adding: AddingSettings) -> Call<()>;
     /// Automatic torrent management of one download (Intake).
     fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()>;
+    // ---- I2P (Intake, qBittorrent 5.3) ---------------------------------------------------------
+    /// I2P settings and what the SAM session is doing.
+    fn i2p(&self) -> Call<I2pView>;
+    /// Saves them; Intake's session restarts with them.
+    fn set_i2p(&self, settings: I2pSettings) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.

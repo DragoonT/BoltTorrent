@@ -660,7 +660,10 @@ impl TorrentStateLive {
                 .peer_net_for(state.shared.trackers.read().iter())
                 .allows(&addr)
             {
-                debug!(?addr, "skipping a peer of a network this torrent does not use");
+                debug!(
+                    ?addr,
+                    "skipping a peer of a network this torrent does not use"
+                );
                 continue;
             }
 

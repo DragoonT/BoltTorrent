@@ -581,6 +581,14 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_net_extras(settings).await)
     }
 
+    fn i2p(&self) -> Call<I2pView> {
+        self.call(async move |s| Ok(s.i2p()))
+    }
+
+    fn set_i2p(&self, settings: I2pSettings) -> Call<()> {
+        self.call(async move |s| s.set_i2p(settings).await)
+    }
+
     fn set_sequential(&self, hash: &str, on: bool) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_sequential(&hash, on).await)
@@ -1088,6 +1096,8 @@ impl From<core::Preview> for Preview {
 
 impl From<core::PeerDetail> for PeerDetail {
     fn from(v: core::PeerDetail) -> Self {
+        // An I2P peer shows its short b32 address, the whole one in the tooltip.
+        let i2p_short = core::i2p::short_b32(&v.addr);
         Self {
             addr: v.addr,
             client: v.client,
@@ -1104,7 +1114,7 @@ impl From<core::PeerDetail> for PeerDetail {
             files: v.files,
             contribution: v.contribution,
             country: v.country,
-            host: v.host,
+            host: v.host.or(i2p_short),
         }
     }
 }

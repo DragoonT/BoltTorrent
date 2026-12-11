@@ -158,8 +158,16 @@ mod tests {
             l.expect_ok("STREAM", "STATUS").unwrap_err().to_string(),
             "CANT_REACH_PEER"
         );
-        assert!(Line::parse("NAMING REPLY RESULT=OK").expect_ok("STREAM", "STATUS").is_err());
-        assert!(Line::parse("STREAM STATUS").expect_ok("STREAM", "STATUS").is_err());
+        assert!(
+            Line::parse("NAMING REPLY RESULT=OK")
+                .expect_ok("STREAM", "STATUS")
+                .is_err()
+        );
+        assert!(
+            Line::parse("STREAM STATUS")
+                .expect_ok("STREAM", "STATUS")
+                .is_err()
+        );
 
         let l = Line::parse("  PING   12345 ");
         assert_eq!(l.words, vec!["PING", "12345"]);

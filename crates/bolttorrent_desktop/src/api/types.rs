@@ -711,6 +711,9 @@ pub use bolttorrent_services::{Award, AwardGroup, AwardState, Tier, Unit};
 /// Intake's network extras (qBittorrent 5.3), as the engine keeps them.
 pub use bolttorrent_core::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};
 
+/// Intake's I2P settings and the SAM session's state.
+pub use bolttorrent_core::{I2pSettings, I2pState, I2pView};
+
 /// One HTTP source of a torrent: a BEP 19 web seed or a BEP 17 HTTP seed.
 pub use bolttorrent_core::web_seeds::HttpSource;
 

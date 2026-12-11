@@ -183,8 +183,12 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         if crate::i2p::is_i2p_addr(&addr) {
             // BoltTorrent: an I2P stream takes long to open (tunnels, a lease set lookup) and
             // every round trip crosses several hops.
-            options.connect_timeout =
-                Some(options.connect_timeout.unwrap_or_default().max(I2P_CONNECT_TIMEOUT));
+            options.connect_timeout = Some(
+                options
+                    .connect_timeout
+                    .unwrap_or_default()
+                    .max(I2P_CONNECT_TIMEOUT),
+            );
             options.read_write_timeout = Some(
                 options
                     .read_write_timeout

@@ -27,8 +27,7 @@ pub struct KnownPeer {
     pub destination: Option<Destination>,
 }
 
-static REGISTRY: LazyLock<Mutex<HashMap<SocketAddr, KnownPeer>>> =
-    LazyLock::new(Default::default);
+static REGISTRY: LazyLock<Mutex<HashMap<SocketAddr, KnownPeer>>> = LazyLock::new(Default::default);
 
 /// Whether the address is an I2P peer's stand-in.
 pub fn is_i2p(addr: &SocketAddr) -> bool {

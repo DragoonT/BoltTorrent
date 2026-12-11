@@ -2154,7 +2154,8 @@ impl Session {
         } else {
             Some(futures::stream::iter(initial_peers))
         };
-        let initial_peers_rx = initial_peers_rx.map(|s| s.filter(move |a| std::future::ready(net.allows(a))));
+        let initial_peers_rx =
+            initial_peers_rx.map(|s| s.filter(move |a| std::future::ready(net.allows(a))));
         // Each source notes its peers on the way (the peer list's flags).
         let tag = |source: u8| {
             let session = Arc::downgrade(self);

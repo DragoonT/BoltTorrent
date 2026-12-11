@@ -1187,9 +1187,11 @@ impl DetailsView {
             row = row.child(c.child(content));
         }
         let addr = x.addr.clone();
+        // An I2P peer has no IP address to ban.
+        let bannable = !addr.ends_with(".b32.i2p");
         let (hover, press, ink) = (p.raise_2, p.raise_3, p.text);
-        row.child(
-            cell(24., false).child(
+        row.child(cell(24., false).when(bannable, |c| {
+            c.child(
                 div()
                     .id(SharedString::from(format!("pane-ban-{i}")))
                     .size(px(22.))
@@ -1221,8 +1223,8 @@ impl DetailsView {
                             cx,
                         );
                     })),
-            ),
-        )
+            )
+        }))
         .into_any_element()
     }
 

@@ -12,10 +12,8 @@ use i2p_sam::fake::{FakeI2pTracker, FakeSamBridge};
 
 use crate::{
     AddTorrent, AddTorrentOptions, ConnectionKind, CreateTorrentOptions, ListenerOptions,
-    PeerStatsFilter, PeerStatsFilterState, Session, SessionOptions,
-    i2p::I2pOptions,
-    tests::test_util::create_new_file_with_random_content,
-    torrent_state::ManagedTorrentHandle,
+    PeerStatsFilter, PeerStatsFilterState, Session, SessionOptions, i2p::I2pOptions,
+    tests::test_util::create_new_file_with_random_content, torrent_state::ManagedTorrentHandle,
 };
 
 const TRACKER: &str = "http://tracker.i2p/announce";
@@ -104,10 +102,9 @@ fn peers(handle: &ManagedTorrentHandle) -> Vec<(SocketAddr, Option<ConnectionKin
     let Some(live) = handle.live() else {
         return Vec::new();
     };
-    let snap = live
-        .per_peer_stats_snapshot(PeerStatsFilter {
-            state: PeerStatsFilterState::All,
-        });
+    let snap = live.per_peer_stats_snapshot(PeerStatsFilter {
+        state: PeerStatsFilterState::All,
+    });
     snap.peers
         .iter()
         .map(|(a, p)| (a.parse().unwrap(), p.conn_kind, p.sources))
@@ -150,11 +147,9 @@ async fn download_from_an_i2p_tracker_over_i2p_only() {
         assert!(matches!(kind, None | Some(ConnectionKind::I2p)), "{kind:?}");
         assert_ne!(*sources & crate::PEER_SOURCE_TRACKER, 0);
     }
-    assert!(
-        peers(&seed_handle)
-            .iter()
-            .all(|(a, k, _)| crate::i2p::is_i2p_addr(a) && matches!(k, None | Some(ConnectionKind::I2p)))
-    );
+    assert!(peers(&seed_handle).iter().all(
+        |(a, k, _)| crate::i2p::is_i2p_addr(a) && matches!(k, None | Some(ConnectionKind::I2p))
+    ));
     let b32 = crate::i2p::b32_of(&seen[0].0).unwrap();
     assert_eq!(Some(b32), seeder.i2p_status().unwrap().b32);
 
@@ -167,7 +162,11 @@ async fn download_from_an_i2p_tracker_over_i2p_only() {
         assert!(i2p_sam::Destination::from_b64(ip).is_ok());
         assert_eq!(a.port.as_deref(), Some("6881"));
         assert!(a.compact);
-        assert!(!a.headers.iter().any(|h| h.starts_with("user-agent")), "{:?}", a.headers);
+        assert!(
+            !a.headers.iter().any(|h| h.starts_with("user-agent")),
+            "{:?}",
+            a.headers
+        );
     }
     // Two sessions, each with its own key file.
     assert_eq!(bridge.session_destinations().len(), 2);
@@ -189,7 +188,13 @@ async fn mixed_mode_decides_whether_ip_peers_are_used() {
     let seeder = session(sd.path(), &bridge, false).await;
     let leecher = session(ld.path(), &bridge, false).await;
     let (_h, torrent, _file) = seed(&seeder, sd.path(), trackers.clone()).await;
-    let handle = leech(&leecher, torrent, ld.path(), vec![seeder.listen_addr().unwrap()]).await;
+    let handle = leech(
+        &leecher,
+        torrent,
+        ld.path(),
+        vec![seeder.listen_addr().unwrap()],
+    )
+    .await;
     tokio::time::sleep(Duration::from_secs(4)).await;
     assert_eq!(handle.stats().progress_bytes, 0);
     assert!(peers(&handle).is_empty(), "{:?}", peers(&handle));
@@ -201,7 +206,13 @@ async fn mixed_mode_decides_whether_ip_peers_are_used() {
     let seeder = session(sd.path(), &bridge, true).await;
     let leecher = session(ld.path(), &bridge, true).await;
     let (_h, torrent, file) = seed(&seeder, sd.path(), trackers).await;
-    let handle = leech(&leecher, torrent, ld.path(), vec![seeder.listen_addr().unwrap()]).await;
+    let handle = leech(
+        &leecher,
+        torrent,
+        ld.path(),
+        vec![seeder.listen_addr().unwrap()],
+    )
+    .await;
     tokio::time::timeout(Duration::from_secs(30), handle.wait_until_completed())
         .await
         .expect("mixed mode: no download over TCP")
@@ -211,7 +222,11 @@ async fn mixed_mode_decides_whether_ip_peers_are_used() {
         std::fs::read(&file).unwrap()
     );
     // (Finished, the leecher has let the seeder go: the peer is no longer live.)
-    assert!(peers(&handle).iter().any(|(a, _, _)| !crate::i2p::is_i2p_addr(a)));
+    assert!(
+        peers(&handle)
+            .iter()
+            .any(|(a, _, _)| !crate::i2p::is_i2p_addr(a))
+    );
     leecher.stop().await;
     seeder.stop().await;
 }

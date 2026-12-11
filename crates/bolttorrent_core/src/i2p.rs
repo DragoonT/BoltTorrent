@@ -145,9 +145,23 @@ pub fn peer_address(addr: &str) -> Option<String> {
     librqbit::i2p::b32_of(&sock)
 }
 
+/// The short form of a `.b32.i2p` address for tables: its first 8 and last 4 letters.
+pub fn short_b32(addr: &str) -> Option<String> {
+    let base = addr.strip_suffix(".b32.i2p")?;
+    (base.len() == 52 && base.is_ascii()).then(|| format!("{}…{}.b32.i2p", &base[..8], &base[48..]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_b32_addresses() {
+        let full = format!("{}.b32.i2p", "a".repeat(48) + "wxyz");
+        assert_eq!(short_b32(&full).unwrap(), "aaaaaaaa…wxyz.b32.i2p");
+        assert_eq!(short_b32("tracker.i2p"), None);
+        assert_eq!(short_b32("1.2.3.4:5"), None);
+    }
 
     #[test]
     fn defaults_are_qbittorrents_and_old_files_load() {
@@ -155,10 +169,18 @@ mod tests {
         assert!(!d.enabled && !d.mixed_mode && d.pex);
         assert_eq!((d.sam_host.as_str(), d.sam_port), ("127.0.0.1", 7656));
         assert_eq!(
-            (d.inbound_quantity, d.outbound_quantity, d.inbound_length, d.outbound_length),
+            (
+                d.inbound_quantity,
+                d.outbound_quantity,
+                d.inbound_length,
+                d.outbound_length
+            ),
             (3, 3, 3, 3)
         );
-        assert_eq!((d.inbound_length_variance, d.outbound_length_variance), (0, 0));
+        assert_eq!(
+            (d.inbound_length_variance, d.outbound_length_variance),
+            (0, 0)
+        );
         d.validate().unwrap();
         // A file without the section, or with only some keys.
         let partial: I2pSettings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();

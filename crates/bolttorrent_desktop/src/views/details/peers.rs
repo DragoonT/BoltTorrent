@@ -453,7 +453,9 @@ impl DetailsView {
             )
             .child(tail)
             .child(
-                cell(W_ACT, true).child(
+                // An I2P peer has no IP address to ban.
+                cell(W_ACT, true).when(!addr.ends_with(".b32.i2p"), |c| {
+                    c.child(
                     ui::icon_button_roomy(
                         SharedString::from(format!("dt-ban-{i}")),
                         glyph::CANCEL,
@@ -477,7 +479,8 @@ impl DetailsView {
                             cx,
                         );
                     })),
-                ),
+                )
+                }),
             )
             .into_any_element()
     }

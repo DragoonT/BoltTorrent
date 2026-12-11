@@ -292,7 +292,11 @@ impl SamManager {
             match line {
                 Ok(l) => {
                     let parsed = Line::parse(&l);
-                    if parsed.words.first().is_some_and(|w| w.eq_ignore_ascii_case("PING")) {
+                    if parsed
+                        .words
+                        .first()
+                        .is_some_and(|w| w.eq_ignore_ascii_case("PING"))
+                    {
                         let rest = l.trim_start()[4..].trim();
                         let pong = if rest.is_empty() {
                             "PONG".to_owned()

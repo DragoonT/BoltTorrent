@@ -9,6 +9,7 @@ mod files;
 mod limits;
 mod logs;
 mod netx;
+mod i2p;
 mod notify;
 mod peerinfo;
 mod pieces;
