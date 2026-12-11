@@ -250,6 +250,14 @@ struct PendingMove {
     done_event: bool,
 }
 
+/// How long a finished download waits before its failed move to its own folder is tried
+/// again: 5 minutes after the first failure, twice as long after each next one, at most 6
+/// hours. A restart or a move by hand tries at once.
+fn move_retry_delay(failures: u32) -> Duration {
+    let minutes = 5u64.saturating_mul(1 << failures.saturating_sub(1).min(16));
+    Duration::from_secs(minutes.min(6 * 60) * 60)
+}
+
 /// A move refused only because another move is putting files where this one would: tried
 /// again once that move is over.
 #[derive(Debug)]
@@ -313,6 +321,9 @@ struct Shared {
     share_watch: Mutex<crate::share::Watch>,
     /// Work on completed downloads left for the next tick (`placing.rs`).
     placing: placing::Pending,
+    /// Finished downloads whose move to their folder failed: (when it is tried again,
+    /// failures so far). Kept for this run only.
+    move_failures: Mutex<HashMap<String, (Instant, u32)>>,
 }
 
 mod limits_api;
@@ -424,6 +435,7 @@ impl Engine {
             layouts: Mutex::new(HashMap::new()),
             share_watch: Mutex::new(Default::default()),
             placing: Default::default(),
+            move_failures: Mutex::new(HashMap::new()),
         });
         // The list is known right away, so the window never flashes an empty list at startup.
         shared.publish();
@@ -4143,6 +4155,7 @@ impl Shared {
                 Ok(path_key(&target)? == path_key(&seed.folder)?)
             };
             if already_there().unwrap_or(true) {
+                self.move_failures.lock().remove(hash);
                 self.report_done(&pending);
                 continue;
             }
@@ -4156,17 +4169,40 @@ impl Shared {
                 .map(|s| (s.shown_name().to_owned(), s.folder.clone()))
                 .unwrap_or_default();
             match self.move_storage(hash, folder.to_owned()).await {
-                Ok(()) => self.report_done(&pending),
+                Ok(()) => {
+                    self.move_failures.lock().remove(hash);
+                    self.report_done(&pending);
+                }
                 Err(e) if e.downcast_ref::<MoveBusy>().is_some() => {
                     tracing::debug!("Moving \"{name}\" waits for another move: {e:#}");
                     again.push(pending);
                 }
                 Err(e) => {
-                    tracing::warn!(
+                    let failures = {
+                        let mut all = self.move_failures.lock();
+                        let entry = all.entry(hash.clone()).or_insert((Instant::now(), 0));
+                        entry.1 += 1;
+                        entry.0 = Instant::now() + move_retry_delay(entry.1);
+                        entry.1
+                    };
+                    let text = format!(
                         "Could not move the finished download \"{name}\" to {}: {e:#}. It stays in {}",
                         folder.display(),
                         old.display()
                     );
+                    if failures == 1 {
+                        // Said once; later tries (further and further apart) only in the log.
+                        tracing::warn!("{text}");
+                        if let Ok(seed) = self.seed(hash) {
+                            self.event(
+                                EventKind::TorrentError,
+                                Some(&seed),
+                                &format!("Could not move to {}: {e:#}", folder.display()),
+                            );
+                        }
+                    } else {
+                        tracing::debug!("{text} (try {failures})");
+                    }
                     self.report_done(&pending);
                 }
             }
@@ -4190,6 +4226,22 @@ impl Shared {
         };
         self.event(EventKind::DownloadDone, Some(&seed), "Download complete");
         self.publish();
+    }
+
+    /// Whether a finished download still in the folder for incomplete downloads is queued to
+    /// move to its own folder now: at its first look this run, or, after a failed move, once
+    /// that move's delay is over (not every tick: a move takes it out of the session).
+    fn final_move_due(&self, hash: &str, first_look: bool) -> bool {
+        let mut failures = self.move_failures.lock();
+        match failures.get_mut(hash) {
+            None => first_look,
+            Some((next, _)) if Instant::now() >= *next => {
+                // Queued now; the try sets the next delay.
+                *next = Instant::now() + Duration::from_secs(24 * 3600);
+                true
+            }
+            Some(_) => false,
+        }
     }
 
     fn flush_sample(&self) {
@@ -4321,9 +4373,11 @@ impl Shared {
                         });
                         queued = true;
                     }
-                } else if seed.final_folder.is_some() && previous_finished.is_none() {
+                } else if seed.final_folder.is_some()
+                    && self.final_move_due(&seed.info_hash, previous_finished.is_none())
+                {
                     // Finished in the folder for incomplete downloads before the program
-                    // stopped, and not moved yet.
+                    // stopped, and not moved yet; or its move failed and is tried again.
                     self.pending_moves.lock().push_back(PendingMove {
                         hash: seed.info_hash.clone(),
                         done_event: false,
@@ -5479,6 +5533,14 @@ fn port_unavailable(e: &anyhow::Error) -> bool {
 mod tests {
     use super::*;
     use std::time::UNIX_EPOCH;
+
+    #[test]
+    fn failed_moves_wait_longer_each_time() {
+        let mins = |n| move_retry_delay(n).as_secs() / 60;
+        assert_eq!([mins(1), mins(2), mins(3), mins(4)], [5, 10, 20, 40]);
+        assert_eq!(mins(8), 360);
+        assert_eq!(mins(u32::MAX), 360);
+    }
 
     #[tokio::test]
     async fn legacy_snapshot_backfills_copy_marks_without_events() {
