@@ -647,6 +647,7 @@ impl TorrentStateLive {
                     .blocked_outgoing
                     .fetch_add(1, Ordering::Relaxed);
                 debug!(?addr, "blocked outgoing connection (by the blacklist)");
+                session.log_ban(addr.ip(), "not connecting to it");
                 continue;
             }
 

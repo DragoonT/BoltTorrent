@@ -7,10 +7,12 @@
 pub mod adapter;
 pub mod config;
 pub mod engine;
+pub mod netx;
 pub mod preflight;
 pub mod status;
 pub mod store;
 mod telemetry;
+pub mod tracker_server;
 
 pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};
 pub use config::{Config, DnsServer};
@@ -18,6 +20,7 @@ pub use engine::{
     AddRequest, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview, PreviewFile,
     Source, validate_proxy,
 };
+pub use netx::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};
 pub use preflight::{Analysis, analyze};
 pub use status::{
     AirReach, ConnStat, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,

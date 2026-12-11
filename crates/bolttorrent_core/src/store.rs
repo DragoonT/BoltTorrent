@@ -105,6 +105,8 @@ pub struct EngineSettings {
     /// Protocol encryption (MSE) of each session's peer connections.
     pub air_encryption: EncryptionMode,
     pub intake_encryption: EncryptionMode,
+    /// Intake's trackers, NAT-PMP, anonymous mode, embedded tracker (`netx`).
+    pub net: crate::netx::NetExtras,
 }
 
 impl Default for EngineSettings {
@@ -135,6 +137,7 @@ impl Default for EngineSettings {
             intake_proxy: None,
             air_encryption: EncryptionMode::Prefer,
             intake_encryption: EncryptionMode::Prefer,
+            net: Default::default(),
         }
     }
 }

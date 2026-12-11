@@ -287,6 +287,50 @@ mod windows_impl {
         Ok(result)
     }
 
+    /// The IPv4 router behind a default route: of adapter `index`, or (None) of the cheapest
+    /// active one, as `ipv4_default_route` picks it. Returns (adapter index, gateway).
+    pub fn ipv4_default_gateway(
+        adapters: &[AdapterSummary],
+        index: Option<u32>,
+    ) -> crate::Result<Option<(u32, Ipv4Addr)>> {
+        let index = match index {
+            Some(i) => Some(i),
+            None => ipv4_default_route(adapters)?,
+        };
+        let Some(index) = index else {
+            return Ok(None);
+        };
+        let mut table: *mut MIB_IPFORWARD_TABLE2 = std::ptr::null_mut();
+        let ret = unsafe { GetIpForwardTable2(AF_INET, &mut table) };
+        if ret != ERROR_SUCCESS {
+            return Err(Error::ListRoutes(ret));
+        }
+        // SAFETY: as in `ipv4_default_route`; in an AF_INET table NextHop is an IPv4 address.
+        let result = unsafe {
+            let count = (*table).NumEntries as usize;
+            let rows: &[MIB_IPFORWARD_ROW2] =
+                std::slice::from_raw_parts(std::ptr::addr_of!((*table).Table).cast(), count);
+            let gateway = rows
+                .iter()
+                .filter(|row| {
+                    row.DestinationPrefix.PrefixLength == 0
+                        && !row.Loopback
+                        && row.ValidLifetime != 0
+                        && row.InterfaceIndex == index
+                })
+                .map(|row| {
+                    let octets = row.NextHop.Ipv4.sin_addr.S_un.S_addr.to_ne_bytes();
+                    (row.Metric, Ipv4Addr::from(octets))
+                })
+                .filter(|(_, gw)| !gw.is_unspecified())
+                .min_by_key(|(metric, _)| *metric)
+                .map(|(_, gw)| (index, gw));
+            FreeMibTable(table.cast());
+            gateway
+        };
+        Ok(result)
+    }
+
     #[derive(Debug, Clone)]
     pub struct BindDevice {
         index: NonZeroU32,
@@ -423,7 +467,9 @@ mod windows_impl {
 }
 
 #[cfg(windows)]
-pub use windows_impl::{AdapterSummary, BindDevice, ipv4_default_route, list_adapters};
+pub use windows_impl::{
+    AdapterSummary, BindDevice, ipv4_default_gateway, ipv4_default_route, list_adapters,
+};
 
 impl FromStr for BindDevice {
     type Err = crate::Error;

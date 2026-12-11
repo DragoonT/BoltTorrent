@@ -82,6 +82,7 @@ pub use create_torrent_file::{
 };
 pub use dht;
 pub use ip_ranges::IpRanges;
+pub use tracker_comms::TrackerOptions;
 pub use librqbit_core::Id20;
 pub use librqbit_dualstack_sockets as dualstack;
 pub use librqbit_core::spawn_utils::spawn as librqbit_spawn;

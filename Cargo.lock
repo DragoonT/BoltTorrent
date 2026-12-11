@@ -7421,6 +7421,7 @@ dependencies = [
  "futures",
  "hex 0.4.3",
  "librqbit",
+ "librqbit-upnp",
  "parking_lot",
  "rand 0.10.3",
  "reqwest",
