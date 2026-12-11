@@ -22,6 +22,7 @@ pub mod sys;
 #[cfg(test)]
 mod testserver;
 mod watch;
+mod webui;
 mod winint;
 pub mod wire;
 
@@ -42,6 +43,10 @@ pub use search::{Found, Hit, Indexer, IndexerError};
 pub use server::is_media;
 pub use state::DEFAULT_DISK_GUARD_MIN_GB;
 pub use state::{AfterDone, AppSettings, merge_settings, saved_log_level, update_window_json};
+pub use webui::{
+    DynDnsService, SearchPlugin, SearchProvider, SearchResult, WebUiSettings, WebUiStatus,
+    WebUiView,
+};
 pub use winint::Assoc;
 
 use state::AppState;
@@ -151,6 +156,8 @@ async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
         tracing::warn!("Could not start local API: {e:#}");
     }
     automation::start(state);
+    webui::sync(state).await;
+    webui::start_jobs(state);
     #[cfg(windows)]
     if !state.background && !cfg!(test) {
         *state.power.lock() = Some(power::Monitor::start(state));

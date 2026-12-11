@@ -239,6 +239,8 @@ pub struct AppState {
     pub schedule: crate::schedule::Scheduler,
     pub achievements: crate::achievements::Achievements,
     settings_file: PathBuf,
+    /// The qBittorrent-compatible Web UI and WebAPI (`webui`).
+    pub webui: crate::webui::WebUi,
 }
 
 fn default_download_dir() -> String {
@@ -330,6 +332,7 @@ impl AppState {
             schedule: crate::schedule::Scheduler::load(&data_dir),
             achievements: crate::achievements::Achievements::load(&data_dir),
             settings_file,
+            webui: crate::webui::WebUi::load(&data_dir),
         }
     }
 

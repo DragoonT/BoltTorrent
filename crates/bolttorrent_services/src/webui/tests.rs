@@ -1,0 +1,641 @@
+//! The Web UI end to end: a real listener on 127.0.0.1 over an engine without network (so
+//! nothing leaves the computer), driven with plain HTTP like a qBittorrent client.
+
+use std::{sync::Arc, time::Duration};
+
+use reqwest::header::{HeaderMap, HeaderValue};
+use bolttorrent_core::{Config, Engine, SystemProbe};
+use serde_json::Value;
+
+use super::{bencode::Value as B, password, settings::WebUiSettings};
+use crate::{logs::Logging, state::AppState};
+
+const PASS: &str = "testpass1";
+
+struct T {
+    state: Arc<AppState>,
+    base: String,
+    port: u16,
+    http: reqwest::Client,
+    sid: Option<String>,
+    dir: tempfile::TempDir,
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+async fn start(edit: impl FnOnce(&mut WebUiSettings)) -> T {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config {
+        data_dir: Some(dir.path().join("data")),
+        ..Config::default()
+    };
+    let rt = tokio::runtime::Handle::current();
+    let probe = Arc::new(SystemProbe::new(config.interface.clone()));
+    let engine = Arc::new(Engine::start_offline(config, probe, rt.clone()).unwrap());
+    let state = Arc::new(AppState::new(
+        engine,
+        rt,
+        &dir.path().join("config.toml"),
+        true,
+        Logging::install("info"),
+    ));
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    state.settings.lock().download_dir = downloads.display().to_string();
+    let port = free_port();
+    let mut s = WebUiSettings {
+        enabled: true,
+        address: "127.0.0.1".into(),
+        port,
+        password_hash: password::hash(PASS),
+        ..Default::default()
+    };
+    edit(&mut s);
+    state.webui.store_settings(s).unwrap();
+    super::sync(&state).await;
+    assert!(
+        state.webui.status.lock().error.is_none(),
+        "{:?}",
+        state.webui.status.lock().error
+    );
+    T {
+        state,
+        base: format!("http://127.0.0.1:{port}"),
+        port,
+        http: reqwest::Client::builder().no_proxy().build().unwrap(),
+        sid: None,
+        dir,
+    }
+}
+
+fn form(pairs: &[(&str, &str)]) -> String {
+    let mut s = url::form_urlencoded::Serializer::new(String::new());
+    for (k, v) in pairs {
+        s.append_pair(k, v);
+    }
+    s.finish()
+}
+
+impl T {
+    fn headers(&self, extra: &[(&str, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        if let Some(sid) = &self.sid {
+            h.insert(
+                "cookie",
+                HeaderValue::from_str(&format!("SID={sid}")).unwrap(),
+            );
+        }
+        for (k, v) in extra {
+            h.insert(
+                reqwest::header::HeaderName::from_bytes(k.as_bytes()).unwrap(),
+                HeaderValue::from_str(v).unwrap(),
+            );
+        }
+        h
+    }
+
+    async fn post_with(
+        &self,
+        path: &str,
+        pairs: &[(&str, &str)],
+        extra: &[(&str, &str)],
+    ) -> (u16, String, HeaderMap) {
+        let r = self
+            .http
+            .post(format!("{}/api/v2/{path}", self.base))
+            .headers(self.headers(extra))
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(form(pairs))
+            .send()
+            .await
+            .unwrap();
+        let status = r.status().as_u16();
+        let headers = r.headers().clone();
+        (status, r.text().await.unwrap(), headers)
+    }
+
+    async fn post(&self, path: &str, pairs: &[(&str, &str)]) -> (u16, String) {
+        let (s, b, _) = self.post_with(path, pairs, &[]).await;
+        (s, b)
+    }
+
+    async fn get(&self, path_and_query: &str) -> (u16, String) {
+        let r = self
+            .http
+            .get(format!("{}/api/v2/{path_and_query}", self.base))
+            .headers(self.headers(&[]))
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), r.text().await.unwrap())
+    }
+
+    async fn json(&self, path_and_query: &str) -> Value {
+        let (s, b) = self.get(path_and_query).await;
+        assert_eq!(s, 200, "{path_and_query}: {b}");
+        serde_json::from_str(&b).unwrap()
+    }
+
+    async fn login(&mut self) {
+        let (status, body, headers) = self
+            .post_with(
+                "auth/login",
+                &[("username", "admin"), ("password", PASS)],
+                &[],
+            )
+            .await;
+        assert_eq!((status, body.as_str()), (200, "Ok."));
+        let cookie = headers
+            .get("set-cookie")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+        let sid = cookie
+            .split(';')
+            .next()
+            .unwrap()
+            .strip_prefix("SID=")
+            .unwrap()
+            .to_owned();
+        self.sid = Some(sid);
+    }
+
+    /// Sends .torrent files as a multipart body, like the qBittorrent Web UI.
+    async fn add_files(&self, files: &[(&str, Vec<u8>)], fields: &[(&str, &str)]) -> (u16, String) {
+        let boundary = "----bolttorrenttestboundary";
+        let mut body = Vec::new();
+        for (k, v) in fields {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        for (name, data) in files {
+            body.extend_from_slice(
+                format!("--{boundary}\r\nContent-Disposition: form-data; name=\"torrents\"; filename=\"{name}\"\r\nContent-Type: application/x-bittorrent\r\n\r\n").as_bytes(),
+            );
+            body.extend_from_slice(data);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        let r = self
+            .http
+            .post(format!("{}/api/v2/torrents/add", self.base))
+            .headers(self.headers(&[]))
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), r.text().await.unwrap())
+    }
+}
+
+/// A single-file .torrent for `content` (right piece hashes) and its info hash.
+fn make_torrent(name: &str, content: &[u8], tracker: &str) -> (Vec<u8>, String) {
+    let piece_len = 16 * 1024;
+    let mut pieces = Vec::new();
+    for chunk in content.chunks(piece_len) {
+        pieces.extend_from_slice(
+            aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, chunk).as_ref(),
+        );
+    }
+    let info = B::Dict(vec![
+        (b"length".to_vec(), B::Int(content.len() as i64)),
+        (b"name".to_vec(), B::Bytes(name.as_bytes().to_vec())),
+        (b"piece length".to_vec(), B::Int(piece_len as i64)),
+        (b"pieces".to_vec(), B::Bytes(pieces)),
+    ]);
+    let mut info_bytes = Vec::new();
+    info.encode(&mut info_bytes);
+    let hash: String =
+        aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, &info_bytes)
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+    let root = B::Dict(vec![
+        (b"announce".to_vec(), B::Bytes(tracker.as_bytes().to_vec())),
+        (b"info".to_vec(), info),
+    ]);
+    let mut bytes = Vec::new();
+    root.encode(&mut bytes);
+    (bytes, hash)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sign_in_sessions_and_bans() {
+    let mut t = start(|s| {
+        s.max_auth_fail = 3;
+        s.session_timeout_secs = 2;
+    })
+    .await;
+    // nothing without signing in
+    assert_eq!(t.get("app/version").await.0, 403);
+    // wrong password: 401 "Fails."
+    assert_eq!(
+        t.post("auth/login", &[("username", "admin"), ("password", "nope")])
+            .await,
+        (401, "Fails.".to_owned())
+    );
+    t.login().await;
+    assert_eq!(t.get("app/version").await, (200, "v5.3.1".to_owned()));
+    assert_eq!(t.get("app/webapiVersion").await.1, "2.16.2");
+    // a changing call refuses GET
+    assert_eq!(t.get("torrents/stop?hashes=all").await.0, 405);
+    // the session expires after its timeout
+    tokio::time::sleep(Duration::from_millis(2300)).await;
+    assert_eq!(t.get("app/version").await.0, 403);
+    t.login().await;
+    assert_eq!(t.post("auth/logout", &[]).await.0, 200);
+    assert_eq!(t.get("app/version").await.0, 403);
+    // three failures ban the address; then even the right password is refused
+    for _ in 0..2 {
+        assert_eq!(
+            t.post("auth/login", &[("username", "admin"), ("password", "x")])
+                .await
+                .0,
+            401
+        );
+    }
+    assert_eq!(
+        t.post("auth/login", &[("username", "admin"), ("password", "x")])
+            .await
+            .0,
+        403
+    );
+    let (status, _) = t
+        .post("auth/login", &[("username", "admin"), ("password", PASS)])
+        .await;
+    assert_eq!(status, 403);
+    assert_eq!(t.get("app/version").await.0, 403);
+    // the password is never in the settings file
+    let file = std::fs::read_to_string(t.dir.path().join("data").join("webui.json")).unwrap();
+    assert!(!file.contains(PASS));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cross_site_requests_and_host_header_are_refused() {
+    let mut t = start(|s| s.domains = "bolttorrent.example".into()).await;
+    t.login().await;
+    let host = format!("127.0.0.1:{}", t.port);
+    let same = format!("http://{host}");
+    let ok = t
+        .post_with("app/version", &[], &[("origin", &same), ("referer", &same)])
+        .await;
+    assert_eq!(ok.0, 200);
+    let evil = t
+        .post_with("app/version", &[], &[("origin", "http://evil.example")])
+        .await;
+    assert_eq!(evil.0, 401);
+    let evil = t
+        .post_with(
+            "app/version",
+            &[],
+            &[("referer", "http://evil.example/page")],
+        )
+        .await;
+    assert_eq!(evil.0, 401);
+    let evil = t
+        .post_with("app/version", &[], &[("sec-fetch-site", "cross-site")])
+        .await;
+    assert_eq!(evil.0, 401);
+    // Host header: our address and the listed domain only, matched whole
+    let bad_host = t
+        .post_with("app/version", &[], &[("host", "evil.example")])
+        .await;
+    assert_eq!(bad_host.0, 401);
+    let longer = t
+        .post_with("app/version", &[], &[("host", "bolttorrent.example.evil.com")])
+        .await;
+    assert_eq!(longer.0, 401);
+    let listed = t
+        .post_with("app/version", &[], &[("host", "bolttorrent.example")])
+        .await;
+    assert_eq!(listed.0, 200);
+    // the built-in page has the security headers
+    let r = t.http.get(format!("{}/", t.base)).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["x-frame-options"], "SAMEORIGIN");
+    assert!(
+        r.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("frame-ancestors 'self'")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forwarded_for_is_trusted_only_from_listed_proxies() {
+    // the whitelist would let 10.9.9.x in without a password
+    let t = start(|s| {
+        s.bypass_whitelist_enabled = true;
+        s.bypass_whitelist = "10.9.9.0/24".into();
+    })
+    .await;
+    let spoof = [("x-forwarded-for", "10.9.9.5")];
+    assert_eq!(t.post_with("app/version", &[], &spoof).await.0, 403);
+    // reverse proxy support on, but 127.0.0.1 is not a trusted proxy: still ignored
+    let mut s = t.state.webui.settings.lock().clone();
+    s.reverse_proxy = true;
+    s.trusted_proxies = "192.0.2.1".into();
+    t.state.webui.store_settings(s.clone()).unwrap();
+    assert_eq!(t.post_with("app/version", &[], &spoof).await.0, 403);
+    // from a trusted proxy the forwarded address counts
+    s.trusted_proxies = "127.0.0.1".into();
+    t.state.webui.store_settings(s).unwrap();
+    assert_eq!(t.post_with("app/version", &[], &spoof).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn add_list_filter_sync_and_change_torrents() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    // maindata starts with a full update
+    let first = t.json("sync/maindata?rid=0").await;
+    assert_eq!(first["full_update"], true);
+    assert_eq!(first["rid"], 1);
+    assert!(first["torrents"].as_object().unwrap().is_empty());
+    assert!(first["server_state"]["dl_info_speed"].is_number());
+
+    let save = t.dir.path().join("downloads").display().to_string();
+    let (a, hash_a) = make_torrent(
+        "alpha.bin",
+        &[1u8; 40_000],
+        "http://tracker.example/announce",
+    );
+    let (b, hash_b) = make_torrent(
+        "beta.bin",
+        &[2u8; 20_000],
+        "http://tracker.example/announce",
+    );
+    assert_eq!(
+        t.post(
+            "torrents/createCategory",
+            &[("category", "films"), ("savePath", "")]
+        )
+        .await
+        .0,
+        200
+    );
+    let (status, body) = t
+        .add_files(
+            &[("a.torrent", a)],
+            &[("savepath", &save), ("category", "films"), ("tags", "x,y")],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let added: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(added["success_count"], 1);
+    assert_eq!(added["added_torrent_ids"][0], hash_a);
+    let (status, body) = t
+        .add_files(
+            &[("b.torrent", b)],
+            &[("savepath", &save), ("stopped", "true")],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    // a broken file is refused as qBittorrent does
+    assert_eq!(
+        t.add_files(&[("bad.torrent", b"not a torrent".to_vec())], &[])
+            .await
+            .0,
+        415
+    );
+
+    // delta: only what changed since rid 1
+    let second = t.json("sync/maindata?rid=1").await;
+    assert!(second.get("full_update").is_none());
+    assert_eq!(second["rid"], 2);
+    let torrents = second["torrents"].as_object().unwrap();
+    assert!(torrents.contains_key(&hash_a) && torrents.contains_key(&hash_b));
+    assert_eq!(second["categories"]["films"]["name"], "films");
+    let third = t.json("sync/maindata?rid=2").await;
+    assert!(third.get("categories").is_none(), "{third}");
+    assert!(third.get("torrents_removed").is_none());
+    // an unknown rid gets everything again
+    let again = t.json("sync/maindata?rid=77").await;
+    assert_eq!(again["full_update"], true);
+
+    // the list and its filters
+    let all = t.json("torrents/info").await;
+    assert_eq!(all.as_array().unwrap().len(), 2);
+    let a_row = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["hash"] == hash_a)
+        .unwrap();
+    assert_eq!(a_row["name"], "alpha.bin");
+    assert_eq!(a_row["category"], "films");
+    assert_eq!(a_row["tags"], "x, y");
+    assert_eq!(a_row["total_size"], 40_000);
+    assert_eq!(a_row["save_path"], save);
+    let stopped = t.json("torrents/info?filter=stopped").await;
+    assert_eq!(stopped.as_array().unwrap().len(), 1);
+    assert_eq!(stopped[0]["hash"], hash_b);
+    assert_eq!(stopped[0]["state"], "stoppedDL");
+    let running = t.json("torrents/info?filter=running").await;
+    assert_eq!(running.as_array().unwrap().len(), 1);
+    assert_eq!(running[0]["hash"], hash_a);
+    assert_eq!(
+        t.json("torrents/info?category=films")
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        t.json("torrents/info?category=")
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(t.json("torrents/info?tag=y").await[0]["hash"], hash_a);
+    let sorted = t.json("torrents/info?sort=name&reverse=true").await;
+    assert_eq!(sorted[0]["name"], "beta.bin");
+    let page = t.json("torrents/info?sort=name&limit=1&offset=1").await;
+    assert_eq!(page.as_array().unwrap().len(), 1);
+    assert_eq!(page[0]["name"], "beta.bin");
+    let by_hash = t.json(&format!("torrents/info?hashes={hash_b}")).await;
+    assert_eq!(by_hash.as_array().unwrap().len(), 1);
+
+    // setters, each through the engine
+    assert_eq!(
+        t.post("torrents/rename", &[("hash", &hash_a), ("name", "Alpha")])
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        t.post(
+            "torrents/setCategory",
+            &[("hashes", &hash_b), ("category", "nope")]
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        t.post(
+            "torrents/setCategory",
+            &[("hashes", &hash_b), ("category", "films")]
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        t.post("torrents/removeTags", &[("hashes", &hash_a), ("tags", "x")])
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        t.post(
+            "torrents/setDownloadLimit",
+            &[("hashes", &hash_a), ("limit", "102400")]
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        t.post("torrents/toggleSequentialDownload", &[("hashes", &hash_a)])
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        t.post(
+            "torrents/setShareLimits",
+            &[
+                ("hashes", &hash_a),
+                ("ratioLimit", "1.5"),
+                ("seedingTimeLimit", "-1"),
+                ("inactiveSeedingTimeLimit", "-2"),
+                ("shareLimitAction", "Stop"),
+            ]
+        )
+        .await
+        .0,
+        200
+    );
+    let a = t.json(&format!("torrents/info?hashes={hash_a}")).await;
+    let a = &a[0];
+    assert_eq!(a["name"], "Alpha");
+    assert_eq!(a["tags"], "y");
+    assert_eq!(a["dl_limit"], 102_400);
+    assert_eq!(a["seq_dl"], true);
+    assert_eq!(a["ratio_limit"], 1.5);
+    assert_eq!(a["seeding_time_limit"], -1);
+    assert_eq!(a["inactive_seeding_time_limit"], -2);
+    assert_eq!(a["share_limit_action"], "Stop");
+    assert_eq!(
+        t.json(&format!("torrents/info?hashes={hash_b}")).await[0]["category"],
+        "films"
+    );
+    // details
+    let props = t.json(&format!("torrents/properties?hash={hash_a}")).await;
+    assert_eq!(props["pieces_num"], 3);
+    assert_eq!(props["piece_size"], 16384);
+    let files = t.json(&format!("torrents/files?hash={hash_a}")).await;
+    assert_eq!(files[0]["name"], "alpha.bin");
+    assert_eq!(files[0]["piece_range"], serde_json::json!([0, 2]));
+    let hashes = t.json(&format!("torrents/pieceHashes?hash={hash_a}")).await;
+    assert_eq!(hashes.as_array().unwrap().len(), 3);
+    let trackers = t.json(&format!("torrents/trackers?hash={hash_a}")).await;
+    assert_eq!(trackers[3]["url"], "http://tracker.example/announce");
+    assert_eq!(t.get("torrents/properties?hash=00").await.0, 404);
+    let tags = t.json("torrents/tags").await;
+    assert!(tags.as_array().unwrap().contains(&serde_json::json!("x")));
+    // preferences come from the real settings; unknown keys are fine
+    let prefs = t.json("app/preferences").await;
+    assert_eq!(prefs["web_ui_port"], t.port);
+    assert!(prefs.get("web_ui_password").is_none());
+    assert_eq!(
+        t.post(
+            "app/setPreferences",
+            &[(
+                "json",
+                r#"{"max_active_downloads": 7, "no_such_key": 1, "dl_limit": 2048000}"#
+            )]
+        )
+        .await
+        .0,
+        200
+    );
+    let s = t.state.engine.snapshot().settings.clone();
+    assert_eq!(s.max_active_downloads, 7);
+    assert_eq!(s.download_limit_kib, Some(2000));
+    assert_eq!(t.get("transfer/downloadLimit").await.1, "2048000");
+
+    // removed torrents show up as removed in the next delta
+    let before = t.json("sync/maindata?rid=0").await["rid"].as_u64().unwrap();
+    assert_eq!(
+        t.post(
+            "torrents/delete",
+            &[("hashes", &hash_b), ("deleteFiles", "false")]
+        )
+        .await
+        .0,
+        200
+    );
+    let delta = t.json(&format!("sync/maindata?rid={before}")).await;
+    assert_eq!(delta["torrents_removed"], serde_json::json!([hash_b]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn air_refusals_keep_their_status_and_words() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let content = vec![7u8; 30_000];
+    let folder = t.dir.path().join("mine");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("own.bin"), &content).unwrap();
+    let (torrent, hash) = make_torrent("own.bin", &content, "http://tracker.example/announce");
+    let file = t.dir.path().join("own.torrent");
+    std::fs::write(&file, torrent).unwrap();
+    t.state.engine.add(&file, &folder).await.unwrap();
+    let list = t.json("torrents/info").await;
+    assert_eq!(list[0]["hash"], hash);
+    assert_eq!(list[0]["bolttorrent_kind"], "air");
+    // Air never deletes, renames or moves the owner's files
+    let (status, body) = t
+        .post(
+            "torrents/delete",
+            &[("hashes", &hash), ("deleteFiles", "true")],
+        )
+        .await;
+    assert_eq!(status, 409);
+    assert!(body.contains("Air"), "{body}");
+    let (status, body) = t
+        .post(
+            "torrents/renameFile",
+            &[
+                ("hash", &hash),
+                ("oldPath", "own.bin"),
+                ("newPath", "other.bin"),
+            ],
+        )
+        .await;
+    assert_eq!(status, 409);
+    assert!(body.contains("Air"), "{body}");
+    assert!(folder.join("own.bin").exists());
+}

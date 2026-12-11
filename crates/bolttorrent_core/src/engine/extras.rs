@@ -37,6 +37,8 @@ pub(super) struct Extras {
     task: Mutex<Option<JoinHandle<()>>>,
     /// Wakes the loop after a change of the settings.
     poke: tokio::sync::Notify,
+    /// TCP ports of the app's own servers (the Web UI) to forward with Intake's port.
+    app_ports: Mutex<Vec<u16>>,
 }
 
 impl Engine {
@@ -61,6 +63,17 @@ impl Engine {
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
         let sh = self.shared.clone();
         self.on_rt(async move { sh.set_net_extras(settings).await })
+    }
+
+    /// TCP ports of the app's own servers (the Web UI) forwarded on the router with UPnP and
+    /// NAT-PMP, like Intake's port: only while Intake's port forwarding is on, and never
+    /// through a router behind Air's adapter. An empty list removes them.
+    pub fn set_app_ports(&self, ports: Vec<u16>) {
+        let mut cur = self.shared.extras.app_ports.lock();
+        if *cur != ports {
+            *cur = ports;
+            self.shared.extras.poke.notify_one();
+        }
     }
 }
 
@@ -278,7 +291,7 @@ struct TrackerKey {
 
 #[derive(Clone, PartialEq, Debug)]
 struct UpnpKey {
-    port: u16,
+    ports: Vec<u16>,
     adapter: Option<String>,
 }
 
@@ -410,6 +423,8 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
         if tracker_forward {
             ports.push((Protocol::Tcp, net.tracker_port));
         }
+        let app_ports = shared.extras.app_ports.lock().clone();
+        ports.extend(app_ports.iter().map(|&p| (Protocol::Tcp, p)));
         let want_nat = if forwarding && !ports.is_empty() {
             match natpmp_route(&binding, air.as_ref(), &shared.cfg.interface) {
                 Ok((local, gateway)) => Some(NatKey {
@@ -464,8 +479,12 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
         })
         .await;
 
-        let want_upnp = (forwarding && tracker_forward).then(|| UpnpKey {
-            port: net.tracker_port,
+        let mut upnp_ports: Vec<u16> = app_ports.clone();
+        if tracker_forward {
+            upnp_ports.insert(0, net.tracker_port);
+        }
+        let want_upnp = (forwarding && !upnp_ports.is_empty()).then(|| UpnpKey {
+            ports: upnp_ports,
             adapter: binding.as_ref().map(|b| b.adapter.name.clone()),
         });
         keep(&mut upnp, want_upnp, |key, stop| {
@@ -474,7 +493,7 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
                     .adapter
                     .as_deref()
                     .and_then(|name| librqbit::dualstack::BindDevice::new_from_name(name).ok());
-                match librqbit_upnp::UpnpPortForwarder::new(vec![key.port], None, device) {
+                match librqbit_upnp::UpnpPortForwarder::new(key.ports.clone(), None, device) {
                     Ok(pf) => {
                         tokio::select! {
                             r = pf.run_forever() => {

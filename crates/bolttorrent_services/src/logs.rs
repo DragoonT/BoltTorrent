@@ -31,11 +31,24 @@ pub struct LogBuffer {
     lines: Mutex<VecDeque<LogLine>>,
     /// Lines not yet sent to the page.
     fresh: Mutex<Vec<LogLine>>,
+    /// Lines dropped from the front so far: the id of the first kept line (Web UI log).
+    dropped: std::sync::atomic::AtomicU64,
 }
 
 impl LogBuffer {
     pub fn all(&self) -> Vec<LogLine> {
         self.lines.lock().iter().cloned().collect()
+    }
+
+    /// Every kept line with its number since the start (qBittorrent's log ids).
+    pub fn numbered(&self) -> Vec<(u64, LogLine)> {
+        let lines = self.lines.lock();
+        let first = self.dropped.load(std::sync::atomic::Ordering::Relaxed);
+        lines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| (first + i as u64, l.clone()))
+            .collect()
     }
 
     pub fn take_fresh(&self) -> Vec<LogLine> {
@@ -46,6 +59,8 @@ impl LogBuffer {
         let mut lines = self.lines.lock();
         if lines.len() >= KEEP {
             lines.pop_front();
+            self.dropped
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         lines.push_back(line.clone());
         let mut fresh = self.fresh.lock();
