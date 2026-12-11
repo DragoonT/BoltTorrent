@@ -253,6 +253,8 @@ pub struct AppState {
     pub schedule: crate::schedule::Scheduler,
     pub achievements: crate::achievements::Achievements,
     settings_file: PathBuf,
+    /// Notifications, e-mail and the "on added" program (`alerts.json`).
+    pub alerts: crate::alerts::AlertStore,
     /// Search plugins in qBittorrent's format (`plugins`).
     pub plugins: crate::plugins::Plugins,
 }
@@ -349,6 +351,7 @@ impl AppState {
             schedule: crate::schedule::Scheduler::load(&data_dir),
             achievements: crate::achievements::Achievements::load(&data_dir),
             settings_file,
+            alerts: crate::alerts::AlertStore::load(&data_dir),
             plugins: crate::plugins::Plugins::load(&data_dir),
         }
     }

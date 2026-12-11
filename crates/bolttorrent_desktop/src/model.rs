@@ -182,10 +182,14 @@ pub enum SettingsSection {
     Layout,
     /// qBittorrent's adding and placing options (`downloads.rs`).
     Downloads,
+    /// Notifications, e-mail on completion and external programs (`alerts.rs`).
+    Notifications,
+    /// RSS fetching, auto-download and the smart episode filter (`rss_opts.rs`).
+    Rss,
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 15] = [
+    pub const ALL: [SettingsSection; 17] = [
         SettingsSection::General,
         SettingsSection::Appearance,
         SettingsSection::Layout,
@@ -201,6 +205,8 @@ impl SettingsSection {
         SettingsSection::Logs,
         SettingsSection::Keys,
         SettingsSection::Downloads,
+        SettingsSection::Notifications,
+        SettingsSection::Rss,
     ];
 
     pub fn key(self) -> &'static str {
@@ -220,6 +226,8 @@ impl SettingsSection {
             SettingsSection::Appearance => "appearance",
             SettingsSection::Layout => "layout",
             SettingsSection::Downloads => "downloads",
+            SettingsSection::Notifications => "notifications",
+            SettingsSection::Rss => "rss",
         }
     }
 
@@ -244,6 +252,8 @@ impl SettingsSection {
             SettingsSection::Appearance => L("Appearance", "Оформление"),
             SettingsSection::Layout => L("Layout", "Раскладка"),
             SettingsSection::Downloads => L("Downloads", "Загрузки"),
+            SettingsSection::Notifications => L("Notifications", "Уведомления"),
+            SettingsSection::Rss => L("RSS", "RSS"),
         }
     }
 }

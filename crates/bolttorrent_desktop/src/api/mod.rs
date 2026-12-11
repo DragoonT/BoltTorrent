@@ -227,6 +227,23 @@ pub trait Backend: Send + Sync + 'static {
     fn set_adding(&self, adding: AddingSettings) -> Call<()>;
     /// Automatic torrent management of one download (Intake).
     fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()>;
+    // ---- notifications, e-mail, external programs and RSS (qBittorrent 5.3 / 5.4) -----------
+    /// The password of the e-mail settings only says whether one is saved (`Some("")`).
+    fn alerts(&self) -> Call<Alerts>;
+    /// `password`: Some(new) replaces the saved SMTP password (empty removes it), None keeps it.
+    fn set_alerts(&self, alerts: Alerts, password: Option<String>) -> Call<()>;
+    /// Sends a test e-mail with these settings (`password` as in `set_alerts`); returns to whom.
+    fn send_test_mail(&self, mail: Mail, password: Option<String>) -> Call<String>;
+    fn rss_options(&self) -> Call<RssOptions>;
+    fn set_rss_options(&self, options: RssOptions) -> Call<()>;
+    /// Every folder of the feed list in the user's order, the empty ones too.
+    fn rss_folders(&self) -> Call<Vec<String>>;
+    /// Folders, moving feeds and folders, read marks.
+    fn rss_feed_op(&self, op: FeedOp) -> Call<()>;
+    /// The rules as qBittorrent's `download_rules.json`.
+    fn rss_rules_to_qb(&self, rules: Vec<RssRule>) -> Call<String>;
+    /// Rules read from qBittorrent's JSON (not saved until the rules are).
+    fn rss_rules_from_qb(&self, json: String) -> Call<Vec<RssRule>>;
     // ---- search plugins (qBittorrent's search engine) ----------------------------------------
     /// Python, the installed plugins and the search settings (`fresh_python` looks for Python
     /// again).
