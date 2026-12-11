@@ -317,7 +317,8 @@ impl ClassicView {
                     )))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.model.update(cx, |m, cx| m.open_session_stats(true, cx));
+                        this.model
+                            .update(cx, |m, cx| m.open_session_stats(true, cx));
                     }))
                     .into_any_element(),
             );
@@ -337,7 +338,8 @@ impl ClassicView {
                     )))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.model.update(cx, |m, cx| m.open_session_stats(true, cx));
+                        this.model
+                            .update(cx, |m, cx| m.open_session_stats(true, cx));
                     }))
                     .into_any_element(),
             );

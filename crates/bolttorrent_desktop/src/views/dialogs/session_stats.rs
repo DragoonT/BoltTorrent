@@ -40,7 +40,11 @@ fn dec(v: f64, digits: usize) -> String {
 
 /// Milliseconds: one decimal under ten.
 fn ms(v: f64) -> String {
-    let n = if v < 10. { dec(v, 1) } else { dec(v.round(), 0) };
+    let n = if v < 10. {
+        dec(v, 1)
+    } else {
+        dec(v.round(), 0)
+    };
     match lang() {
         Lang::Ru => format!("{n}\u{a0}мс"),
         Lang::En => format!("{n}\u{a0}ms"),
@@ -68,19 +72,40 @@ pub fn lines(s: &SessionStats) -> Vec<(&'static str, Vec<(&'static str, String)>
         (
             L("Traffic", "Трафик"),
             vec![
-                (L("All-time upload", "Отдано за всё время"), bytes(s.all_time_up)),
-                (L("All-time download", "Принято за всё время"), bytes(s.all_time_down)),
+                (
+                    L("All-time upload", "Отдано за всё время"),
+                    bytes(s.all_time_up),
+                ),
+                (
+                    L("All-time download", "Принято за всё время"),
+                    bytes(s.all_time_down),
+                ),
                 (L("All-time share ratio", "Рейтинг за всё время"), ratio),
-                (L("Session waste", "Потери за сессию"), bytes(s.wasted_bytes)),
-                (L("Connected peers", "Пиров на связи"), s.peers_live.to_string()),
+                (
+                    L("Session waste", "Потери за сессию"),
+                    bytes(s.wasted_bytes),
+                ),
+                (
+                    L("Connected peers", "Пиров на связи"),
+                    s.peers_live.to_string(),
+                ),
             ],
         ),
         (
             L("Performance", "Производительность"),
             vec![
-                (L("Queued disk jobs", "Дисковых операций в очереди"), s.io_queued_jobs.to_string()),
-                (L("Average time in queue", "Среднее ожидание в очереди"), avg_wait),
-                (L("Total queued size", "Объём в очереди"), bytes(s.io_queued_bytes)),
+                (
+                    L("Queued disk jobs", "Дисковых операций в очереди"),
+                    s.io_queued_jobs.to_string(),
+                ),
+                (
+                    L("Average time in queue", "Среднее ожидание в очереди"),
+                    avg_wait,
+                ),
+                (
+                    L("Total queued size", "Объём в очереди"),
+                    bytes(s.io_queued_bytes),
+                ),
                 (L("Request latency", "Задержка ответа на запрос"), latency),
                 (
                     L("Queued tracker announces", "Анонсов ждут ответа"),
@@ -104,7 +129,8 @@ impl SessionStatsView {
     }
 
     fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.model.update(cx, |m, cx| m.open_session_stats(false, cx));
+        self.model
+            .update(cx, |m, cx| m.open_session_stats(false, cx));
     }
 
     /// Asks for the numbers every two seconds while the dialog is open.

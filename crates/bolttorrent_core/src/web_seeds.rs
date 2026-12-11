@@ -57,8 +57,15 @@ mod tests {
 
     #[test]
     fn editing_one_keeps_the_others() {
-        let list = vec!["http://a/".to_owned(), "http://b/".into(), "http://c/".into()];
-        assert_eq!(edit(&list, 1, "http://bb/"), vec!["http://a/", "http://bb/", "http://c/"]);
+        let list = vec![
+            "http://a/".to_owned(),
+            "http://b/".into(),
+            "http://c/".into(),
+        ];
+        assert_eq!(
+            edit(&list, 1, "http://bb/"),
+            vec!["http://a/", "http://bb/", "http://c/"]
+        );
         assert_eq!(edit(&list, 0, " "), vec!["http://b/", "http://c/"]);
         assert_eq!(edit(&list, 9, "http://x/"), list);
     }

@@ -102,9 +102,11 @@ pub fn all_time(
     daily: &std::collections::BTreeMap<String, crate::DayTotals>,
     archive: &crate::DailyArchive,
 ) -> (u64, u64) {
-    daily.values().fold((archive.up, archive.down), |(u, d), day| {
-        (u.saturating_add(day.up), d.saturating_add(day.down))
-    })
+    daily
+        .values()
+        .fold((archive.up, archive.down), |(u, d), day| {
+            (u.saturating_add(day.up), d.saturating_add(day.down))
+        })
 }
 
 #[cfg(test)]

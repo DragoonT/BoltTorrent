@@ -301,7 +301,10 @@ fn cell_text_of(
         Col::Down if running => (speed(t.down_bps), 0.),
         Col::Up if running => (speed(t.up_bps), 0.),
         Col::Down | Col::Up => ("—".to_owned(), 0.),
-        Col::Eta => (eta(t).map_or_else(|| no_eta(t).to_owned(), crate::format::eta), 0.),
+        Col::Eta => (
+            eta(t).map_or_else(|| no_eta(t).to_owned(), crate::format::eta),
+            0.,
+        ),
         Col::Ratio => (two(crate::present::copies(t)), 0.),
         Col::Availability => (
             t.availability

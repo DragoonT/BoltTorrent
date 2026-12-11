@@ -11,9 +11,8 @@ use chrono::Datelike as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
-    PathBuilder, Pixels,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, fill, point,
-    prelude::FluentBuilder as _, px, relative, size,
+    PathBuilder, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, div, fill, point, prelude::FluentBuilder as _, px, relative, size,
 };
 
 use crate::{
@@ -371,7 +370,7 @@ impl DetailsView {
         let have: Vec<f32> = if counts.is_empty() {
             cells.clone()
         } else {
-            super::peer_extra::availability_cells(&counts, CELLS)
+            super::peer_extra::shade(super::peer_extra::availability_cells(&counts, CELLS))
         };
         let reach = if counts.is_empty() { reachable(t) } else { 0. };
         let green = p.green.opacity(0.75);
@@ -904,12 +903,17 @@ impl DetailsView {
         let countries = rows.iter().any(|x| x.country.is_some());
         let mut cols: Vec<(Option<PeerSort>, &str, f32, bool)> = Vec::new();
         if countries {
-            cols.push((Some(PeerSort::Country), L("Country", "Страна"), 52. * s, false));
+            cols.push((
+                Some(PeerSort::Country),
+                L("Country", "Страна"),
+                52. * s,
+                false,
+            ));
         }
         cols.extend([
             (Some(PeerSort::Addr), L("Address", "Адрес"), 168. * s, false),
             (Some(PeerSort::Client), L("Client", "Клиент"), 0., false),
-            (Some(PeerSort::Flags), L("Flags", "Флаги"), 76. * s, false),
+            (Some(PeerSort::Flags), L("Flags", "Флаги"), 104. * s, false),
             (
                 Some(PeerSort::Progress),
                 L("Progress", "Прогресс"),
@@ -920,8 +924,18 @@ impl DetailsView {
             (Some(PeerSort::Up), L("Up", "Отдача"), 78. * s, true),
             (Some(PeerSort::Got), L("Got", "Скачано"), 78. * s, true),
             (Some(PeerSort::Sent), L("Sent", "Отдано"), 78. * s, true),
-            (Some(PeerSort::Relevance), L("Relevance", "Нужность"), 74. * s, true),
-            (Some(PeerSort::Contribution), L("Contribution", "Наш вклад"), 84. * s, true),
+            (
+                Some(PeerSort::Relevance),
+                L("Relevance", "Нужность"),
+                74. * s,
+                true,
+            ),
+            (
+                Some(PeerSort::Contribution),
+                L("Contribution", "Наш вклад"),
+                84. * s,
+                true,
+            ),
             (Some(PeerSort::Files), L("Files", "Файлы"), 150. * s, false),
             (None, L("Link", "Связь"), 64. * s, false),
         ]);

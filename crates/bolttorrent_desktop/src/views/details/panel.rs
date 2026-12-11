@@ -1085,18 +1085,9 @@ impl DetailsView {
                             .font_family(theme::font_mono())
                             .child(format!("· {kind}")),
                     )
-                })
-                .when(!x.flags.is_empty() && !narrow, |d| {
-                    d.child(
-                        div()
-                            .id(SharedString::from(format!("panel-flags-{i}")))
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .font_family(theme::font_mono())
-                            .child(format!("· {}", x.flags))
-                            .tooltip(ui::tip(super::peer_extra::flags_legend(&x.flags))),
-                    )
                 });
+            // The column has no room for the flags beside the address: they, the relevance,
+            // the contribution and the files are in the address's tooltip.
             let who = match &x.client {
                 Some(c) => div().truncate().text_color(p.text).child(c.clone()),
                 None => div()
@@ -1265,7 +1256,7 @@ impl DetailsView {
             body = body.child(
                 sec(L("Pieces", "Куски"), None, top(), p)
                     .child(piece_map(self.haves.as_ref(), self.haves_failed, p.k, p))
-                    .children(self.availability_block(&t, p)),
+                    .children(self.availability_block(t, p)),
             );
         }
         if !downloading {
@@ -1647,7 +1638,9 @@ impl DetailsView {
                 .into_any_element(),
             );
             if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
-                items.push(row(L("Time left", "Осталось"), crate::format::eta(eta), p).into_any_element());
+                items.push(
+                    row(L("Time left", "Осталось"), crate::format::eta(eta), p).into_any_element(),
+                );
             }
         }
         // qBittorrent's Availability: the copies the connected peers hold between them.
@@ -2010,22 +2003,6 @@ impl DetailsView {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn files_have_a_tab_only_when_there_are_several() {
-        assert!(!shown_tabs(None).contains(&DetailsTab::Files));
-        assert!(!shown_tabs(Some(1)).contains(&DetailsTab::Files));
-        assert!(shown_tabs(Some(3)).contains(&DetailsTab::Files));
-        assert_eq!(
-            shown_tabs(Some(1))[..2],
-            [DetailsTab::Overview, DetailsTab::Journal]
-        );
-    }
-}
-
 /// A peer's row tooltip in the narrow panel: its address and what the wide tables show in
 /// their own columns (relevance, contribution, files, flags).
 fn peer_tip(x: &crate::api::PeerDetail) -> String {
@@ -2042,7 +2019,10 @@ fn peer_tip(x: &crate::api::PeerDetail) -> String {
     }
     if x.uploaded_bytes > 0 {
         let c = pct1(f64::from(x.contribution));
-        lines.push(l2(format!("Our contribution {c}"), format!("Наш вклад {c}")));
+        lines.push(l2(
+            format!("Our contribution {c}"),
+            format!("Наш вклад {c}"),
+        ));
     }
     let files = files_text(x);
     if !files.is_empty() {
@@ -2052,4 +2032,20 @@ fn peer_tip(x: &crate::api::PeerDetail) -> String {
         lines.push(super::peer_extra::flags_legend(&x.flags));
     }
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_have_a_tab_only_when_there_are_several() {
+        assert!(!shown_tabs(None).contains(&DetailsTab::Files));
+        assert!(!shown_tabs(Some(1)).contains(&DetailsTab::Files));
+        assert!(shown_tabs(Some(3)).contains(&DetailsTab::Files));
+        assert_eq!(
+            shown_tabs(Some(1))[..2],
+            [DetailsTab::Overview, DetailsTab::Journal]
+        );
+    }
 }

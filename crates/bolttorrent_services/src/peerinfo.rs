@@ -153,11 +153,7 @@ impl GeoIp {
         if !(old || broken) {
             return;
         }
-        if self
-            .last_try
-            .lock()
-            .is_some_and(|t| t.elapsed() < RETRY)
-        {
+        if self.last_try.lock().is_some_and(|t| t.elapsed() < RETRY) {
             return;
         }
         if self.fetching.swap(true, Ordering::SeqCst) {
@@ -290,8 +286,8 @@ impl Rdns {
 #[cfg(windows)]
 fn reverse_lookup(ip: IpAddr) -> Option<String> {
     use windows_sys::Win32::Networking::WinSock::{
-        AF_INET, AF_INET6, GetNameInfoW, NI_NAMEREQD, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6,
-        WSADATA, WSAStartup,
+        AF_INET, AF_INET6, GetNameInfoW, NI_NAMEREQD, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, WSADATA,
+        WSAStartup,
     };
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
@@ -491,10 +487,15 @@ pub(crate) mod tests {
     #[test]
     fn addresses_and_monthly_urls() {
         assert_eq!(ip_of("1.2.3.4:5"), Some(IpAddr::from([1, 2, 3, 4])));
-        assert_eq!(ip_of("[::ffff:1.2.3.4]:5"), Some(IpAddr::from([1, 2, 3, 4])));
+        assert_eq!(
+            ip_of("[::ffff:1.2.3.4]:5"),
+            Some(IpAddr::from([1, 2, 3, 4]))
+        );
         assert_eq!(ip_of("nonsense"), None);
         use chrono::TimeZone as _;
-        let jan = chrono::Local.with_ymd_and_hms(2027, 1, 3, 12, 0, 0).unwrap();
+        let jan = chrono::Local
+            .with_ymd_and_hms(2027, 1, 3, 12, 0, 0)
+            .unwrap();
         let [a, b] = urls(jan);
         assert!(a.ends_with("dbip-country-lite-2027-01.mmdb.gz"));
         assert!(b.ends_with("dbip-country-lite-2026-12.mmdb.gz"));

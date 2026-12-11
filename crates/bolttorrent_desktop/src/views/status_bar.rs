@@ -434,7 +434,8 @@ impl Render for StatusBarView {
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     .active(move |s| s.bg(press).text_color(hover_fg))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.model.update(cx, |m, cx| m.open_session_stats(true, cx));
+                        this.model
+                            .update(cx, |m, cx| m.open_session_stats(true, cx));
                     }))
                     .child(session),
                 );

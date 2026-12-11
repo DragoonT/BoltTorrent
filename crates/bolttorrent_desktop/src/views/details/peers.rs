@@ -46,7 +46,7 @@ const W_SPEED: f32 = 72.;
 const W_TOTAL: f32 = 66.;
 const W_ACT: f32 = 34.;
 const W_CC: f32 = 40.;
-const W_FLAGS: f32 = 76.;
+const W_FLAGS: f32 = 100.;
 const W_PCT: f32 = 70.;
 const W_FILES: f32 = 150.;
 const PAD: f32 = 6.;
@@ -231,7 +231,13 @@ impl DetailsView {
             .text_size(theme::fs(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .when(countries, |d| {
-                d.child(th(PeerSort::Country, L("Country", "Страна"), W_CC, false, cx))
+                d.child(th(
+                    PeerSort::Country,
+                    L("Country", "Страна"),
+                    W_CC,
+                    false,
+                    cx,
+                ))
             })
             .child(th(PeerSort::Addr, L("Address", "Адрес"), W_ADDR, false, cx))
             .child(th(
@@ -276,7 +282,13 @@ impl DetailsView {
         let extra_w = W_FLAGS + W_PCT * 2. + 14. + W_FILES + if countries { W_CC } else { 0. };
 
         let mut table = div()
-            .w(px(W_ADDR + W_CLIENT + W_HAS + W_SPEED + W_TOTAL + W_ACT + extra_w))
+            .w(px(W_ADDR
+                + W_CLIENT
+                + W_HAS
+                + W_SPEED
+                + W_TOTAL
+                + W_ACT
+                + extra_w))
             .flex()
             .flex_col()
             .text_size(theme::fs(12.))
@@ -365,7 +377,11 @@ impl DetailsView {
                         .id(SharedString::from(format!("dt-flags-{i}")))
                         .font_family(theme::font_mono())
                         .text_color(p.text_2)
-                        .child(if flags.is_empty() { "—".to_owned() } else { flags.clone() })
+                        .child(if flags.is_empty() {
+                            "—".to_owned()
+                        } else {
+                            flags.clone()
+                        })
                         .when(!flags.is_empty(), |d| {
                             d.tooltip(ui::tip(super::peer_extra::flags_legend(&flags)))
                         }),
@@ -373,14 +389,19 @@ impl DetailsView {
             )
             .child(cell(W_PCT, true).child(pct(x.relevance)))
             .child(
-                cell(W_PCT + 14., true).child(pct((x.uploaded_bytes > 0).then_some(x.contribution))),
+                cell(W_PCT + 14., true)
+                    .child(pct((x.uploaded_bytes > 0).then_some(x.contribution))),
             )
             .child(
                 cell(W_FILES, false).overflow_hidden().child(
                     div()
                         .id(SharedString::from(format!("dt-files-{i}")))
                         .truncate()
-                        .child(if files.is_empty() { "—".to_owned() } else { files.clone() })
+                        .child(if files.is_empty() {
+                            "—".to_owned()
+                        } else {
+                            files.clone()
+                        })
                         .when(!files.is_empty(), |d| d.tooltip(ui::tip(files.clone()))),
                 ),
             );
@@ -398,15 +419,17 @@ impl DetailsView {
                 }),
             )
             .when(countries, |d| {
-                d.child(cell(W_CC, false).child(match &x.country {
-                    Some(c) => div()
-                        .id(SharedString::from(format!("dt-cc-{i}")))
-                        .font_family(theme::font_mono())
-                        .child(c.clone())
-                        .tooltip(ui::tip(super::peer_extra::country_tip(c)))
-                        .into_any_element(),
-                    None => div().text_color(p.text_3).child("—").into_any_element(),
-                }))
+                d.child(
+                    cell(W_CC, false).child(match &x.country {
+                        Some(c) => div()
+                            .id(SharedString::from(format!("dt-cc-{i}")))
+                            .font_family(theme::font_mono())
+                            .child(c.clone())
+                            .tooltip(ui::tip(super::peer_extra::country_tip(c)))
+                            .into_any_element(),
+                        None => div().text_color(p.text_3).child("—").into_any_element(),
+                    }),
+                )
             })
             .child(
                 cell(W_ADDR, false)
@@ -484,12 +507,17 @@ mod tests {
         b.country = Some("DE".into());
         let c = peer("3.3.3.3:3", "live", 0);
         let rows = vec![a, b, c];
-        let by = |k| -> Vec<String> {
-            sorted(&rows, k, true).into_iter().map(|p| p.addr).collect()
-        };
-        assert_eq!(by(PeerSort::Relevance), ["2.2.2.2:2", "1.1.1.1:1", "3.3.3.3:3"]);
+        let by =
+            |k| -> Vec<String> { sorted(&rows, k, true).into_iter().map(|p| p.addr).collect() };
+        assert_eq!(
+            by(PeerSort::Relevance),
+            ["2.2.2.2:2", "1.1.1.1:1", "3.3.3.3:3"]
+        );
         // A peer without a country goes last.
-        assert_eq!(by(PeerSort::Country), ["2.2.2.2:2", "1.1.1.1:1", "3.3.3.3:3"]);
+        assert_eq!(
+            by(PeerSort::Country),
+            ["2.2.2.2:2", "1.1.1.1:1", "3.3.3.3:3"]
+        );
     }
 
     #[test]

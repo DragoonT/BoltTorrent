@@ -2056,7 +2056,7 @@ impl PeerHandler {
                 match h.remove_inflight_request(&chunk_info) {
                     RemoveInflightRequestResult::Expected(waited) => {
                         self.state.on_session_counters(|c| {
-                            c.request_latency_ms(waited.as_millis().min(u64::MAX as u128) as u64);
+                            c.request_latency_ms(u64::try_from(waited.as_millis()).unwrap_or(u64::MAX));
                             c.requests_answered(1);
                         });
                         Ok(true)

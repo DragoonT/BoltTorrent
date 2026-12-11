@@ -60,7 +60,7 @@ impl IoCounters {
 
     fn started(&self, since: Instant) {
         self.started.fetch_add(1, Ordering::Relaxed);
-        let us = since.elapsed().as_micros().min(u64::MAX as u128) as u64;
+        let us = u64::try_from(since.elapsed().as_micros()).unwrap_or(u64::MAX);
         self.wait_us.fetch_add(us, Ordering::Relaxed);
     }
 }

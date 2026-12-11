@@ -186,9 +186,12 @@ async fn dht_and_utp_stay_on_the_adapter_and_close_with_it() {
         open.is_empty(),
         "sockets still open without the adapter: {open:?}"
     );
+    // The all-time totals come from the kept daily history, not from a session: they stay.
     assert_eq!(
         SessionStats {
             uptime_secs: 0,
+            all_time_up: 0,
+            all_time_down: 0,
             ..engine.session_stats()
         },
         SessionStats::default(),

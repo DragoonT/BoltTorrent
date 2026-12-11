@@ -1650,6 +1650,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_peer_and_eta_settings_are_found_by_search() {
+        for q in ["geoip", "country", "страна", "dns", "host"] {
+            assert!(section_matches(SettingsSection::Connections, q), "{q}");
+        }
+        for q in ["eta", "seconds", "секунд"] {
+            assert!(section_matches(SettingsSection::General, q), "{q}");
+        }
+    }
+
+    #[test]
     fn checks_of_typed_values() {
         let _g = crate::i18n::TEST_LOCK.lock();
         crate::i18n::set_lang(Lang::En);

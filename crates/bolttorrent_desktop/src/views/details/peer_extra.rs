@@ -4,8 +4,8 @@
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncApp, ClipboardItem, Context, Entity, Focusable as _,
-    Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point,
+    AnyElement, AppContext as _, AsyncApp, ClipboardItem, Context, Entity, Focusable as _, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, anchored,
     deferred, div, point, px,
 };
@@ -75,7 +75,10 @@ pub fn flags_legend(flags: &str) -> String {
                 "it would send, we need nothing from it",
                 "готов отдавать, но нам от него ничего не нужно",
             ),
-            "?" => L("it needs nothing from us now", "ему от нас сейчас ничего не нужно"),
+            "?" => L(
+                "it needs nothing from us now",
+                "ему от нас сейчас ничего не нужно",
+            ),
             "I" => L("it connected to us", "подключился к нам сам"),
             "E" => L("encrypted connection", "зашифрованное соединение"),
             "H" => L("found through DHT", "найден через DHT"),
@@ -112,10 +115,21 @@ pub fn availability_cells(counts: &[u32], cells: usize) -> Vec<f32> {
     (0..cells)
         .map(|c| {
             let a = c * counts.len() / cells;
-            let b = ((c + 1) * counts.len() / cells).max(a + 1).min(counts.len());
+            let b = ((c + 1) * counts.len() / cells)
+                .max(a + 1)
+                .min(counts.len());
             let sum: u64 = counts[a..b].iter().map(|&n| u64::from(n)).sum();
             (sum as f32 / (b - a) as f32 / max as f32).clamp(0., 1.)
         })
+        .collect()
+}
+
+/// Availability cells as the bars paint them: a cell at half strength or more is drawn solid,
+/// so the counts go to 0.15..0.49 and the rarer pieces read lighter; none at all stays empty.
+pub fn shade(cells: Vec<f32>) -> Vec<f32> {
+    cells
+        .into_iter()
+        .map(|v| if v <= 0. { 0. } else { 0.15 + 0.34 * v.min(1.) })
         .collect()
 }
 
@@ -134,7 +148,12 @@ impl DetailsView {
     // ---- the peer menu ------------------------------------------------------------------------
 
     /// Opens the menu of a peer row at the pointer.
-    pub(super) fn open_peer_menu(&mut self, at: Point<Pixels>, x: &PeerDetail, cx: &mut Context<Self>) {
+    pub(super) fn open_peer_menu(
+        &mut self,
+        at: Point<Pixels>,
+        x: &PeerDetail,
+        cx: &mut Context<Self>,
+    ) {
         self.extra.menu = Some(PeerMenu {
             at,
             addr: x.addr.clone(),
@@ -162,14 +181,20 @@ impl DetailsView {
         let vp = window.viewport_size();
         let addr = menu.addr.clone();
         let mut card = ui::popup_card("peer-menu", 200., true, p).child(
-            ui::popup_item("peer-menu-copy", L("Copy IP:port", "Копировать IP:порт"), false, true, p)
-                .on_click(cx.listener({
-                    let addr = addr.clone();
-                    move |this, _, _, cx| {
-                        let said = l2(format!("Copied {addr}"), format!("Скопировано: {addr}"));
-                        this.copy_and_say(addr.clone(), said, cx);
-                    }
-                })),
+            ui::popup_item(
+                "peer-menu-copy",
+                L("Copy IP:port", "Копировать IP:порт"),
+                false,
+                true,
+                p,
+            )
+            .on_click(cx.listener({
+                let addr = addr.clone();
+                move |this, _, _, cx| {
+                    let said = l2(format!("Copied {addr}"), format!("Скопировано: {addr}"));
+                    this.copy_and_say(addr.clone(), said, cx);
+                }
+            })),
         );
         if let Some(host) = menu.host.clone() {
             card = card.child(
@@ -187,21 +212,27 @@ impl DetailsView {
             );
         }
         card = card.child(
-            ui::popup_item("peer-menu-ban", L("Ban the peer", "Заблокировать пира"), false, true, p)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.extra.menu = None;
-                    let a = addr.clone();
-                    let ok = l2(
-                        format!("Banned {a}. Unban it in Settings → Privacy."),
-                        format!("{a} заблокирован. Снять блокировку — в настройках, «Приватность»."),
-                    );
-                    this.fire_then_toast(
-                        L("Couldn't ban the peer", "Не удалось заблокировать пира"),
-                        move |b| b.ban_peer(&a),
-                        ok,
-                        cx,
-                    );
-                })),
+            ui::popup_item(
+                "peer-menu-ban",
+                L("Ban the peer", "Заблокировать пира"),
+                false,
+                true,
+                p,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.extra.menu = None;
+                let a = addr.clone();
+                let ok = l2(
+                    format!("Banned {a}. Unban it in Settings → Privacy."),
+                    format!("{a} заблокирован. Снять блокировку — в настройках, «Приватность»."),
+                );
+                this.fire_then_toast(
+                    L("Couldn't ban the peer", "Не удалось заблокировать пира"),
+                    move |b| b.ban_peer(&a),
+                    ok,
+                    cx,
+                );
+            })),
         );
         let close = |this: &mut Self, cx: &mut Context<Self>| {
             this.extra.menu = None;
@@ -266,7 +297,12 @@ impl DetailsView {
                         .child(div().flex_1())
                         .child(copies_text(copies)),
                 )
-                .child(bar(availability_cells(counts, 180), p.blue, p.piece_miss, 6.))
+                .child(bar(
+                    shade(availability_cells(counts, 180)),
+                    p.blue,
+                    p.piece_miss,
+                    6.,
+                ))
                 .into_any_element(),
         )
     }
@@ -293,7 +329,10 @@ impl DetailsView {
 
     fn save_sources(&mut self, hash: String, list: Vec<String>, cx: &mut Context<Self>) {
         let task = self.call(
-            L("Couldn't save the HTTP sources", "Не удалось сохранить HTTP-источники"),
+            L(
+                "Couldn't save the HTTP sources",
+                "Не удалось сохранить HTTP-источники",
+            ),
             move |b| b.set_web_seeds(&hash, list),
             cx,
         );
@@ -426,7 +465,11 @@ impl DetailsView {
             "dt-src-go",
             Variant::Ghost,
             true,
-            Some(if editing.is_some() { glyph::CHECK } else { glyph::ADD }),
+            Some(if editing.is_some() {
+                glyph::CHECK
+            } else {
+                glyph::ADD
+            }),
             label,
             empty,
             p,
@@ -450,16 +493,29 @@ impl DetailsView {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(div().flex_1().min_w_0().child(ui::input(&state, focused, p)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(ui::input(&state, focused, p)),
+            )
             .child(go);
         if editing.is_some() {
             row = row.child(
-                button("dt-src-cancel", Variant::Quiet, true, None, L("Cancel", "Отмена"), false, p)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.extra.editing = None;
-                        this.extra.fill_box = Some(String::new());
-                        cx.notify();
-                    })),
+                button(
+                    "dt-src-cancel",
+                    Variant::Quiet,
+                    true,
+                    None,
+                    L("Cancel", "Отмена"),
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.extra.editing = None;
+                    this.extra.fill_box = Some(String::new());
+                    cx.notify();
+                })),
             );
         }
         body.child(ui::h4(L("HTTP sources", "HTTP-источники"), 0., p))

@@ -719,12 +719,10 @@ impl Engine {
     /// running.
     pub fn piece_availability(&self, hash: &str) -> anyhow::Result<Vec<u32>> {
         let kind = self.shared.seed(hash)?.kind;
-        Ok(
-            torrent_handle(self.shared.session(kind).as_ref(), hash)
-                .and_then(|h| h.live())
-                .map(|live| live.piece_availability())
-                .unwrap_or_default(),
-        )
+        Ok(torrent_handle(self.shared.session(kind).as_ref(), hash)
+            .and_then(|h| h.live())
+            .map(|live| live.piece_availability())
+            .unwrap_or_default())
     }
 
     /// The torrent's web seeds (BEP 19): the ones set from the window, else the .torrent's.
@@ -2908,11 +2906,7 @@ impl Shared {
             initial_peers,
             storage_factory: intake.then(|| FilesystemStorageFactory::default().boxed()),
             super_seeding: seed.super_seeding,
-            web_seeds: if intake {
-                seed.web_seeds.clone()
-            } else {
-                None
-            },
+            web_seeds: if intake { seed.web_seeds.clone() } else { None },
             ..Default::default()
         };
         let checking = !options.paused || !options.defer_initial_check;

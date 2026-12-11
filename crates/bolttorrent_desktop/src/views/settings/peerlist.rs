@@ -1,7 +1,9 @@
 //! The peer list's settings under Connections (qBittorrent's "Resolve peer countries" and
 //! "Resolve peer host names") and the time left with seconds under General.
 
-use gpui_kit::{Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div};
+use gpui_kit::{
+    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+};
 
 use super::{SettingsView, ui};
 use crate::{api::AppSettings, i18n::L, theme::Palette};
@@ -33,7 +35,12 @@ impl SettingsView {
     }
 
     /// Under Connections: what the peer tables show of each peer.
-    pub(super) fn peer_list(&mut self, app: &AppSettings, p: &Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn peer_list(
+        &mut self,
+        app: &AppSettings,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let rows: Vec<(&'static str, bool, &'static str, &'static str, Flag)> = vec![
             (
                 "set-peer-countries",
@@ -62,11 +69,19 @@ impl SettingsView {
     }
 
     /// Under General: how the time left reads.
-    pub(super) fn eta_setting(&mut self, app: &AppSettings, p: &Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn eta_setting(
+        &mut self,
+        app: &AppSettings,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let rows: Vec<(&'static str, bool, &'static str, &'static str, Flag)> = vec![(
             "set-eta-seconds",
             app.eta_seconds,
-            L("Show seconds in time left", "Показывать секунды в оставшемся времени"),
+            L(
+                "Show seconds in time left",
+                "Показывать секунды в оставшемся времени",
+            ),
             L(
                 "“1 min 20 s” instead of “1 min” in the lists and details.",
                 "«1 мин 20 с» вместо «1 мин» в списках и подробностях.",
