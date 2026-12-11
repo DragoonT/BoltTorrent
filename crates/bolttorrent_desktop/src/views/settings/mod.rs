@@ -22,6 +22,7 @@ mod i2p;
 mod peerlist;
 mod privacy;
 mod search;
+mod search_plugins;
 mod speed;
 mod ui;
 mod watch_opts;
@@ -170,8 +171,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Папки автодобавления торрентов и пути по категориям",
         ),
         SettingsSection::Search => L(
-            "Torznab tracker indexers for searching from Intake",
-            "Индексаторы Torznab для поиска раздач из Приёмной",
+            "Search plugins, Python, search tabs and Torznab indexers",
+            "Поисковые плагины, Python, вкладки поиска и индексаторы Torznab",
         ),
         SettingsSection::Access => L(
             "Local loopback HTTP API server for integrations and players",
@@ -226,7 +227,9 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Folders => {
             "watch folder categories move incomplete unfinished .!qb preallocate disk space автопапки категории недокачанные незавершённые место диск"
         }
-        SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы поиск",
+        SettingsSection::Search => {
+            "torznab jackett prowlarr indexers индексаторы поиск plugins python history tabs middle плагины питон история вкладки"
+        }
         SettingsSection::Access => "http api localhost loopback port доступ порт",
         SettingsSection::Logs => "log debug trace level журнал отладка",
         SettingsSection::Keys => "shortcuts hotkeys keyboard клавиши команды",
@@ -339,6 +342,8 @@ pub struct SettingsView {
     net: netx::NetPage,
     /// «Загрузки»: the box of excluded file names.
     dl_page: downloads::Page,
+    /// «Поиск»: search plugins, Python and the search tabs.
+    plug: search_plugins::Page,
     /// Intake's I2P (Network).
     i2p: i2p::I2pPage,
 }
@@ -374,6 +379,7 @@ impl SettingsView {
             row_drop: None,
             net: netx::NetPage::default(),
             dl_page: downloads::Page::default(),
+            plug: search_plugins::Page::default(),
             i2p: i2p::I2pPage::default(),
         }
     }
@@ -405,7 +411,10 @@ impl SettingsView {
             }
             SettingsSection::Privacy => self.load_net_extras(cx),
             SettingsSection::Windows => self.load_associations(cx),
-            SettingsSection::Search => self.load_indexers(window, cx),
+            SettingsSection::Search => {
+                self.load_plugin_settings(cx);
+                self.load_indexers(window, cx)
+            }
             SettingsSection::Folders => {
                 self.cat_folder = None;
                 self.cat_error = None;
@@ -1508,7 +1517,11 @@ impl Render for SettingsView {
             SettingsSection::Network => self.network(&app, &snap, &p, window, cx),
             SettingsSection::Privacy => self.privacy(s, &p, window, cx),
             SettingsSection::Folders => self.folders(&app, s, &p, window, cx),
-            SettingsSection::Search => self.indexers(&p, window, cx),
+            SettingsSection::Search => div()
+                .flex()
+                .flex_col()
+                .child(self.plugin_blocks(&p, window, cx))
+                .child(self.indexers(&p, window, cx)),
             SettingsSection::Access => self.access(&app, &p, window, cx),
             SettingsSection::Logs => self.logs(&app, &p, window, cx),
             SettingsSection::Keys => access::keys(&p),

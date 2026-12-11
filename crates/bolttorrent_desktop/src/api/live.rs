@@ -641,6 +641,60 @@ impl Backend for LiveBackend {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_auto_tmm(&hash, on).await)
     }
+
+    fn search_plugins(&self, fresh_python: bool) -> Call<PluginsView> {
+        self.call(async move |s| Ok(s.search_plugins(fresh_python).await))
+    }
+
+    fn set_plugin_settings(&self, settings: PluginSettings) -> Call<()> {
+        self.call(async move |s| s.set_plugin_settings(settings))
+    }
+
+    fn set_plugin_enabled(&self, id: &str, on: bool) -> Call<()> {
+        let id = id.to_owned();
+        self.call(async move |s| s.set_plugin_enabled(&id, on))
+    }
+
+    fn install_plugin(&self, source: String) -> Call<SearchPlugin> {
+        self.call(async move |s| s.install_plugin(&source).await)
+    }
+
+    fn uninstall_plugin(&self, id: &str) -> Call<()> {
+        let id = id.to_owned();
+        self.call(async move |s| s.uninstall_plugin(&id).await)
+    }
+
+    fn update_plugins(&self) -> Call<Vec<PluginUpdated>> {
+        self.call(async move |s| s.update_plugins().await)
+    }
+
+    fn plugin_search_start(&self, query: String, category: String) -> Call<u64> {
+        self.call(async move |s| s.plugin_search_start(&query, &category, None).await)
+    }
+
+    fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage> {
+        self.call(async move |s| s.plugin_search_poll(job, from))
+    }
+
+    fn plugin_search_stop(&self, job: u64) -> Call<()> {
+        self.call(async move |s| {
+            s.plugin_search_stop(job);
+            Ok(())
+        })
+    }
+
+    fn plugin_download(&self, plugin: &str, url: &str) -> Call<String> {
+        let (plugin, url) = (plugin.to_owned(), url.to_owned());
+        self.call(async move |s| s.plugin_download(&plugin, &url).await)
+    }
+
+    fn search_session(&self) -> Call<SearchSession> {
+        self.call(async move |s| Ok(s.search_session()))
+    }
+
+    fn set_search_session(&self, session: SearchSession) -> Call<()> {
+        self.call(async move |s| s.set_search_session(session))
+    }
 }
 
 fn indices(files: Vec<u32>) -> Vec<usize> {

@@ -46,6 +46,7 @@ mod superseed;
 mod webseed;
 mod i2p_pex;
 pub(crate) mod choke;
+mod upload_queue;
 
 use std::{
     borrow::Cow,
@@ -458,7 +459,22 @@ impl TorrentStateLive {
             ChunkInfo,
         )>,
     ) -> crate::Result<()> {
-        while let Some((tx, ci)) = rx.recv().await {
+        // BoltTorrent: the peers take turns (see upload_queue.rs), not first come first served.
+        let mut queue = upload_queue::UploadQueue::default();
+        loop {
+            while let Ok((tx, ci)) = rx.try_recv() {
+                queue.push(tx, ci);
+            }
+            if queue.is_empty() {
+                let Some((tx, ci)) = rx.recv().await else {
+                    return Ok(());
+                };
+                queue.push(tx, ci);
+                continue;
+            }
+            let Some((tx, ci)) = queue.pop() else {
+                continue;
+            };
             tokio::select! {
                 _ = tx.closed() => {
                     continue;
@@ -489,7 +505,6 @@ impl TorrentStateLive {
             }
             let _ = tx.send(WriterRequest::ReadChunkRequest(ci));
         }
-        Ok(())
     }
 
     async fn task_manage_incoming_peer(
