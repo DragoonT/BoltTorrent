@@ -23,6 +23,8 @@ mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
 #[path = "demo_limits.rs"]
 mod limits;
+#[path = "demo_search.rs"]
+mod search_plugins;
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MB: f64 = 1024.0 * 1024.0;
@@ -2454,6 +2456,7 @@ impl State {
                 .into(),
                 pub_unix: Some(self.now - (i as u64 + 1) * 86400 * 7),
                 info_url: None,
+                plugin: None,
             });
         }
         results.sort_by_key(|r| std::cmp::Reverse(r.seeders));
@@ -2713,6 +2716,8 @@ pub struct DemoBackend {
     rx: async_channel::Receiver<BackendEvent>,
     /// Intake's network extras with a made-up NAT-PMP and embedded tracker status.
     net: Arc<Mutex<NetExtrasView>>,
+    /// Search plugins, their searches and the saved search tabs.
+    plugins: Arc<Mutex<search_plugins::DemoPlugins>>,
 }
 
 /// The extras as a fresh install has them, with the router answering NAT-PMP.
@@ -2785,6 +2790,7 @@ impl DemoBackend {
             state: Arc::new(Mutex::new(State::new(opts, tx))),
             rx,
             net: Arc::new(Mutex::new(demo_net_extras())),
+            plugins: Arc::new(Mutex::new(search_plugins::DemoPlugins::new())),
         }
     }
 
@@ -3641,6 +3647,69 @@ impl Backend for DemoBackend {
             s.emit();
             Ok(())
         })
+    }
+
+    fn search_plugins(&self, _fresh_python: bool) -> Call<PluginsView> {
+        ready(Ok(self.plugins.lock().view()))
+    }
+
+    fn set_plugin_settings(&self, s: PluginSettings) -> Call<()> {
+        self.plugins.lock().settings = s;
+        ready(Ok(()))
+    }
+
+    fn set_plugin_enabled(&self, id: &str, on: bool) -> Call<()> {
+        ready(self.plugins.lock().set_enabled(id, on))
+    }
+
+    fn install_plugin(&self, source: String) -> Call<SearchPlugin> {
+        let plugins = self.plugins.clone();
+        Box::pin(async move {
+            Delay::new(Duration::from_millis(600)).await;
+            plugins.lock().install(&source)
+        })
+    }
+
+    fn uninstall_plugin(&self, id: &str) -> Call<()> {
+        ready(self.plugins.lock().uninstall(id))
+    }
+
+    fn update_plugins(&self) -> Call<Vec<PluginUpdated>> {
+        let plugins = self.plugins.clone();
+        Box::pin(async move {
+            Delay::new(Duration::from_millis(900)).await;
+            Ok(plugins.lock().update())
+        })
+    }
+
+    fn plugin_search_start(&self, query: String, category: String) -> Call<u64> {
+        ready(Ok(self.plugins.lock().start(&query, &category)))
+    }
+
+    fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage> {
+        ready(self.plugins.lock().poll(job, from))
+    }
+
+    fn plugin_search_stop(&self, job: u64) -> Call<()> {
+        self.plugins.lock().stop(job);
+        ready(Ok(()))
+    }
+
+    fn plugin_download(&self, plugin: &str, url: &str) -> Call<String> {
+        let r = self.plugins.lock().download(plugin, url);
+        Box::pin(async move {
+            Delay::new(Duration::from_millis(500)).await;
+            r
+        })
+    }
+
+    fn search_session(&self) -> Call<SearchSession> {
+        ready(Ok(self.plugins.lock().session.clone()))
+    }
+
+    fn set_search_session(&self, s: SearchSession) -> Call<()> {
+        self.plugins.lock().session = s;
+        ready(Ok(()))
     }
 
     fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()> {
