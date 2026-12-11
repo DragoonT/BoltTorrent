@@ -31,11 +31,17 @@ impl Engine {
         self.on_rt(async move { sh.pause_session(kind, paused).await })
     }
 
-    /// Whether the session of `kind` (or either) is paused: a torrent of it waits for it.
+    /// Whether the session of `kind` (or either) is paused, with or without torrents waiting
+    /// for it.
     pub fn session_paused(&self, kind: Option<Kind>) -> bool {
-        self.shared.store.lock().seeds.iter().any(|s| {
-            kind.is_none_or(|k| s.kind == k) && s.pause_reason == Some(PauseReason::Session)
-        })
+        let store = self.shared.store.lock();
+        store
+            .paused_sessions
+            .iter()
+            .any(|k| kind.is_none_or(|x| x == *k))
+            || store.seeds.iter().any(|s| {
+                kind.is_none_or(|k| s.kind == k) && s.pause_reason == Some(PauseReason::Session)
+            })
     }
 
     /// Saves the list now (before a shutdown that may be cut short).
@@ -71,7 +77,8 @@ impl Shared {
         let changed = {
             let mut store = self.store.lock();
             let n = mark_session(&mut store.seeds, kind, paused);
-            if n > 0 {
+            let flags = set_paused_sessions(&mut store.paused_sessions, kind, paused);
+            if n > 0 || flags {
                 store.save()?;
             }
             n
@@ -164,6 +171,30 @@ impl Shared {
             mark_session(seeds, None, true);
         }
     }
+
+    /// A torrent added while its network's session is paused waits for it, as the ones the
+    /// pause stopped (it starts with them on resume). Called with the store locked.
+    pub(super) fn added_while_session_paused(paused_sessions: &[Kind], seed: &mut Seed) {
+        if paused_sessions.contains(&seed.kind) && session_may_stop(seed) {
+            seed.set_pause_reason(Some(PauseReason::Session));
+        }
+    }
+}
+
+/// Notes the session of `kind` (or both) as paused or not. Returns whether it changed.
+pub(crate) fn set_paused_sessions(list: &mut Vec<Kind>, kind: Option<Kind>, paused: bool) -> bool {
+    let before = list.clone();
+    for k in [Kind::Air, Kind::Intake] {
+        if kind.is_some_and(|x| x != k) {
+            continue;
+        }
+        if paused && !list.contains(&k) {
+            list.push(k);
+        } else if !paused {
+            list.retain(|x| *x != k);
+        }
+    }
+    *list != before
 }
 
 /// The bookkeeping of the session's pause: pausing marks the torrents that run or wait in

@@ -83,6 +83,8 @@ pub trait PeerConnectionHandler {
     }
     /// BoltTorrent: a queued chunk request was dropped instead of sent.
     fn on_upload_dropped(&self) {}
+    /// BoltTorrent: a BEP 52 `hashes` or `hash reject` we queued was written.
+    fn on_bep52_reply_sent(&self) {}
 }
 
 /// BoltTorrent: how long a peer we choke may stay silent (libtorrent sends keep-alives every
@@ -209,6 +211,12 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                     .max(I2P_READ_WRITE_TIMEOUT),
             );
         }
+        // BoltTorrent: I2P peers see our I2P peer ID, never the one IP peers see.
+        let peer_id = if crate::i2p::is_i2p_addr(&addr) {
+            connector.i2p_peer_id().unwrap_or(peer_id)
+        } else {
+            peer_id
+        };
         PeerConnection {
             handler,
             addr,
@@ -552,6 +560,10 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                 tokio::task::yield_now().await;
 
                 let mut uploaded_add = None;
+                let bep52_reply = matches!(
+                    req,
+                    WriterRequest::Message(Message::Hashes(_) | Message::HashReject(_))
+                );
 
                 trace!("about to send: {:?}", &req);
                 let ext_msg_ids = &|| {
@@ -665,6 +677,9 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
 
                 if let Some(uploaded_add) = uploaded_add {
                     self.handler.on_uploaded_bytes(uploaded_add)
+                }
+                if bep52_reply {
+                    self.handler.on_bep52_reply_sent();
                 }
             }
 

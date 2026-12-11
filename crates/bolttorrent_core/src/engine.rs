@@ -389,6 +389,9 @@ impl Engine {
         // "Start paused": what would run waits for the session to be resumed.
         let settings = store.settings.clone();
         Shared::start_paused(&mut store.seeds, &settings);
+        if settings.behaviour.start_paused {
+            session_ctl::set_paused_sessions(&mut store.paused_sessions, None, true);
+        }
         let metadata: HashMap<_, _> = store
             .seeds
             .iter()
@@ -3023,6 +3026,8 @@ impl Shared {
                     .max()
                     .map_or(0, |p| p.saturating_add(1));
             }
+            // Added while its session is paused: it waits for the session, like the others.
+            Shared::added_while_session_paused(&store.paused_sessions, &mut seed);
             store.seeds.push(seed.clone());
             if let Err(e) = store.save() {
                 store.seeds.pop();

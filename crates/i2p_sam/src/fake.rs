@@ -399,6 +399,8 @@ pub struct SeenAnnounce {
     pub compact: bool,
     /// The request's header lines, lower-cased.
     pub headers: Vec<String>,
+    /// The `peer_id=` value, decoded.
+    pub peer_id: Vec<u8>,
 }
 
 /// An HTTP tracker for I2P peers, reached through `FakeSamBridge::add_server`. It keys peers
@@ -526,6 +528,7 @@ async fn tracker_request(
         port: params.get("port").cloned(),
         compact,
         headers,
+        peer_id: percent_decode(params.get("peer_id").map(String::as_str).unwrap_or("")),
     });
 
     let me = ip.as_deref().and_then(|ip| Destination::from_b64(ip).ok());

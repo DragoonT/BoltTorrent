@@ -122,3 +122,46 @@ async fn resuming_the_session_restores_only_the_torrents_that_ran() {
     .await;
     engine.shutdown().await;
 }
+
+/// The session's pause is a state of its own: pausing with nothing running still pauses it
+/// (and survives a restart), a torrent added meanwhile waits with the others, resuming
+/// starts it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_paused_session_holds_torrents_added_while_paused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let tor = make_single(tmp.path(), 13, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = start(&cfg).await;
+    assert_eq!(
+        engine
+            .pause_session(Some(Kind::Intake), true)
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(engine.session_paused(Some(Kind::Intake)));
+    assert!(!engine.session_paused(Some(Kind::Air)));
+    engine.shutdown().await;
+
+    let engine = start(&cfg).await;
+    assert!(engine.session_paused(Some(Kind::Intake)), "kept across a restart");
+    let hash = engine
+        .add_request(intake(
+            Source::File(tor.torrent_file.clone()),
+            tmp.path().join("intake"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(row(&engine, &hash).pause_reason, Some(PauseReason::Session));
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert_eq!(row(&engine, &hash).state, SeedState::Paused);
+
+    assert_eq!(engine.pause_session(None, false).await.unwrap(), 1);
+    assert!(!engine.session_paused(None));
+    wait_until("it runs once resumed", 15, || {
+        row(&engine, &hash).state == SeedState::Downloading
+    })
+    .await;
+    engine.shutdown().await;
+}

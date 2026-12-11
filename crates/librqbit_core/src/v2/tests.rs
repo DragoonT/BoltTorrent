@@ -244,3 +244,34 @@ fn v2_reserialize_info_keeps_hash() {
         assert_eq!(again, t.info.data);
     }
 }
+
+/// A pure v2 torrent can declare any number of pieces (no pieces string bounds it): one file
+/// of (2^31 - 1) * 16 KiB with 16 KiB pieces must be refused when validated, before anything
+/// is sized by its piece count (libtorrent's `max_pieces`).
+fn huge_v2(pieces: u64) -> Vec<u8> {
+    let length = pieces * 16384;
+    let mut b = format!("d4:infod9:file treed1:ad0:d6:lengthi{length}e11:pieces root32:").into_bytes();
+    b.extend_from_slice(&[7u8; 32]);
+    b.extend_from_slice(b"eee12:meta versioni2e4:name1:a12:piece lengthi16384eee");
+    b
+}
+
+#[test]
+fn v2_too_many_pieces_is_refused() {
+    let bytes = huge_v2((1 << 31) - 1);
+    assert!(bytes.len() < 200);
+    let t = torrent_from_bytes(&bytes).unwrap();
+    assert!(matches!(
+        t.info.data.clone().validate(),
+        Err(crate::Error::BadTorrentTooManyPieces)
+    ));
+    // libtorrent's limit itself is fine, one more piece is not.
+    let max = crate::torrent_metainfo::MAX_PIECES as u64;
+    let ok = huge_v2(max);
+    assert!(torrent_from_bytes(&ok).unwrap().info.data.clone().validate().is_ok());
+    let over = huge_v2(max + 1);
+    assert!(matches!(
+        torrent_from_bytes(&over).unwrap().info.data.clone().validate(),
+        Err(crate::Error::BadTorrentTooManyPieces)
+    ));
+}

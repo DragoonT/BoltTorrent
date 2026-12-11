@@ -154,6 +154,11 @@ pub(crate) struct StreamConnector {
 }
 
 impl StreamConnector {
+    /// BoltTorrent: our peer ID towards I2P peers, when I2P is on.
+    pub(crate) fn i2p_peer_id(&self) -> Option<librqbit_core::hash_id::Id20> {
+        self.i2p.as_ref().map(|rt| rt.peer_id)
+    }
+
     pub async fn new(config: StreamConnectorArgs) -> anyhow::Result<Self> {
         #[allow(clippy::single_match)]
         match (

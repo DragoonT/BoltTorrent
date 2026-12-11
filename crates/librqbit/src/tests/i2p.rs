@@ -153,10 +153,17 @@ async fn download_from_an_i2p_tracker_over_i2p_only() {
     let b32 = crate::i2p::b32_of(&seen[0].0).unwrap();
     assert_eq!(Some(b32), seeder.i2p_status().unwrap().b32);
 
-    // What the tracker saw: our destination as ip=, the fake port, no client name.
+    // What the tracker saw: our destination as ip=, the fake port, no client name, and a
+    // peer ID of our own for I2P (never the one IP trackers and peers see).
     let announces = tracker.seen();
     assert!(announces.len() >= 2);
+    let clearnet = [
+        seed_handle.live().unwrap().peer_id().0.to_vec(),
+        handle.live().unwrap().peer_id().0.to_vec(),
+    ];
     for a in &announces {
+        assert_eq!(a.peer_id.len(), 20);
+        assert!(!clearnet.contains(&a.peer_id), "the clearnet peer ID went to I2P");
         let ip = a.ip.as_deref().unwrap();
         assert!(ip.ends_with(".i2p"));
         assert!(i2p_sam::Destination::from_b64(ip).is_ok());
@@ -272,4 +279,51 @@ async fn i2p_pex_tells_leechers_about_each_other() {
     a.stop().await;
     b.stop().await;
     seeder.stop().await;
+}
+
+/// An I2P torrent (mixed mode off) never uses its web seeds over the clearnet, and a `.i2p`
+/// web seed is never asked (its name would go to DNS).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn i2p_torrents_never_use_web_seeds() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    crate::tests::test_util::setup_test_logging();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let app = axum::Router::new().route(
+        "/{*path}",
+        axum::routing::get({
+            let hits = hits.clone();
+            move || async move {
+                hits.fetch_add(1, Ordering::Relaxed);
+                axum::http::StatusCode::NOT_FOUND
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let bridge = FakeSamBridge::start().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("x.bin");
+    create_new_file_with_random_content(&file, 40_000);
+    let torrent = crate::create_torrent(
+        &file,
+        CreateTorrentOptions {
+            piece_length: Some(16384),
+            trackers: vec!["http://nobody.i2p/announce".into()],
+            web_seeds: vec![format!("http://127.0.0.1:{port}/")],
+            ..Default::default()
+        },
+        &crate::spawn_utils::BlockingSpawner::new(1),
+    )
+    .await
+    .unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let s = session(out.path(), &bridge, false).await;
+    let handle = leech(&s, torrent.as_bytes().unwrap(), out.path(), Vec::new()).await;
+    assert_eq!(handle.web_seeds().len(), 1);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(hits.load(Ordering::Relaxed), 0, "an I2P torrent asked a web seed");
+    s.stop().await;
+    server.abort();
 }
