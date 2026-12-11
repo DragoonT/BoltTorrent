@@ -222,6 +222,9 @@ pub struct TorrentStateLive {
     /// BoltTorrent: peers not connected to because "seeding outgoing connections" was off, queued
     /// again when it is turned back on.
     held_back_outgoing: Mutex<HashSet<SocketAddr>>,
+
+    /// BoltTorrent: BEP 52 trees of the files, built when a peer first asks for hashes.
+    piece_trees: v2_hashes::PieceTreeCache,
 }
 
 /// What a connected peer holds: a place under the torrent's cap and, when the session has
@@ -313,6 +316,7 @@ impl TorrentStateLive {
                 .collect(),
             ratelimit_upload_tx,
             held_back_outgoing: Default::default(),
+            piece_trees: Default::default(),
         });
 
         state.spawn(
@@ -551,6 +555,7 @@ impl TorrentStateLive {
             queued_uploads: AtomicUsize::new(0),
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
+            bep52_queued: AtomicUsize::new(0),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
         let options = PeerConnectionOptions {
@@ -620,6 +625,7 @@ impl TorrentStateLive {
             queued_uploads: AtomicUsize::new(0),
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
+            bep52_queued: AtomicUsize::new(0),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
 
@@ -1340,6 +1346,8 @@ struct PeerHandler {
     pex_started: AtomicBool,
     /// BoltTorrent: I2P PEX to this peer is running (same reason as `pex_started`).
     i2p_pex_started: AtomicBool,
+    /// BoltTorrent: BEP 52 replies queued to this peer and not written yet (`v2_hashes`).
+    bep52_queued: AtomicUsize,
 }
 
 impl PeerConnectionHandler for &'_ PeerHandler {
@@ -1401,7 +1409,7 @@ impl PeerConnectionHandler for &'_ PeerHandler {
                         })?;
                 }
             }
-            Message::HashRequest(req) => self.on_hash_request(req).context("on_hash_request")?,
+            Message::HashRequest(req) => self.on_hash_request(req).await.context("on_hash_request")?,
             Message::Hashes(_) | Message::HashReject(_) => {
                 trace!("BEP 52 hashes we did not ask for, ignoring")
             }
@@ -1665,6 +1673,10 @@ impl PeerConnectionHandler for &'_ PeerHandler {
 
     fn upload_still_wanted(&self, epoch: u32) -> bool {
         self.state.upload_still_wanted(self.addr, epoch)
+    }
+
+    fn on_bep52_reply_sent(&self) {
+        PeerHandler::on_bep52_reply_sent(self)
     }
 
     fn on_upload_dropped(&self) {
@@ -2657,6 +2669,7 @@ mod tests {
             queued_uploads: AtomicUsize::new(0),
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
+            bep52_queued: AtomicUsize::new(0),
         };
         let addr = addr.to_string();
         let progress = || state.per_peer_stats_snapshot(Default::default()).peers[&addr].progress;
@@ -2750,6 +2763,7 @@ mod tests {
             queued_uploads: AtomicUsize::new(0),
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
+            bep52_queued: AtomicUsize::new(0),
         };
         let piece = {
             let mut g = state.lock_write("test");
