@@ -608,6 +608,15 @@ impl SettingsView {
             window,
             cx,
         ));
+        let script_warning = [
+            a.run_on_added.as_deref().unwrap_or(""),
+            app.run_on_done.as_deref().unwrap_or(""),
+        ]
+        .into_iter()
+        .find_map(bolttorrent_services::program_warning);
+        if let Some(w) = script_warning {
+            body = body.child(ui::block_small(w, p.amber).mb(px(6.)));
+        }
         body = body.child(self.a_toggle(
             "set-al-console",
             a.console,
@@ -655,8 +664,8 @@ impl SettingsView {
         }
         help = help.child(grid).child(ui::block_small(
             L(
-                "Each value stays one argument even with spaces; quotes around a parameter (\"%N\") work too. The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd.exe and PowerShell themselves are refused as the program: point it at your own .exe, .cmd or .bat.",
-                "Каждое значение остаётся одним аргументом, даже с пробелами; кавычки вокруг параметра, например \"%N\", тоже работают. Значения приходят и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. Сами cmd.exe и PowerShell программой не принимаются: укажите свой .exe, .cmd или .bat.",
+                "Each value stays one argument even with spaces; quotes around a parameter (\"%N\") work too. The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd.exe, PowerShell and other shells are refused as the program: point it at your own .exe, .cmd or .bat. Script hosts (python, wscript, bash, node…) get no names or paths in their arguments, only in these variables, because they can run an argument as code.",
+                "Каждое значение остаётся одним аргументом, даже с пробелами; кавычки вокруг параметра, например \"%N\", тоже работают. Значения приходят и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. cmd.exe, PowerShell и другие оболочки программой не принимаются: укажите свой .exe, .cmd или .bat. Интерпретаторы скриптов (python, wscript, bash, node…) получают названия и пути только в этих переменных, не в аргументах: аргумент они могут выполнить как код.",
             ),
             p.text_3,
         ).mt(px(6.)));
