@@ -190,6 +190,19 @@ impl<'a> FileOps<'a> {
     /// BEP 52: the piece checked against its v2 (merkle) hash. None when the torrent is v1 or
     /// the hash is not known (a piece layer not fetched yet).
     pub fn check_piece_v2(&self, piece_index: ValidPieceIndex) -> anyhow::Result<Option<bool>> {
+        Ok(self
+            .read_piece_v2(piece_index, &mut |_| {})?
+            .map(|(matches, _)| matches))
+    }
+
+    /// Reads the piece's bytes in its v2 file and checks them against its v2 hash; every
+    /// block read also goes to `also`. The match and the bytes read, or None when the torrent
+    /// is v1 or the hash is not known.
+    fn read_piece_v2(
+        &self,
+        piece_index: ValidPieceIndex,
+        also: &mut dyn FnMut(&[u8]),
+    ) -> anyhow::Result<Option<(bool, u64)>> {
         let Some(v2) = self.torrent.v2() else {
             return Ok(None);
         };
@@ -204,7 +217,8 @@ impl<'a> FileOps<'a> {
             .get(f.file_index)
             .context("bug: v2 file index out of range")?;
         let in_file = self.torrent.lengths().piece_offset(piece_index) - fi.offset_in_torrent;
-        let mut left = (f.length - in_file).min(v2.piece_length as u64);
+        let total = (f.length - in_file).min(v2.piece_length as u64);
+        let mut left = total;
         let mut pos = in_file;
         let mut buf = [0u8; merkle::BLOCK_SIZE as usize];
         let mut leaves = Vec::with_capacity(merkle::blocks_per_piece(v2.piece_length) as usize);
@@ -220,6 +234,7 @@ impl<'a> FileOps<'a> {
                     )
                 })?;
             leaves.push(merkle::sha256(&buf[..n]));
+            also(&buf[..n]);
             pos += n as u64;
             left -= n as u64;
         }
@@ -227,9 +242,54 @@ impl<'a> FileOps<'a> {
         if got != expected {
             warn!("the piece={} v2 hash does not match", piece_index);
         }
-        Ok(Some(got == expected))
+        Ok(Some((got == expected, total)))
     }
 
+    /// A hybrid piece checked against both hashes from one read: its v1 bytes are its v2
+    /// file's bytes then padding (hybrid files start at piece boundaries). None when that
+    /// does not hold or the v2 hash is not known; the caller checks the v1 hash alone then.
+    fn check_piece_hybrid(&self, piece_index: ValidPieceIndex) -> anyhow::Result<Option<bool>> {
+        let Some(v2) = self.torrent.v2() else {
+            return Ok(None);
+        };
+        let Some(f) = v2.file_for_piece(piece_index.get()) else {
+            return Ok(None);
+        };
+        let v1_len = self.torrent.lengths().piece_length(piece_index) as u64;
+        let piece_end = self.torrent.lengths().piece_offset(piece_index) + v1_len;
+        // Past the file, only padding (or empty files) up to the piece's end.
+        let tail_is_padding = self.file_infos[f.file_index + 1..]
+            .iter()
+            .take_while(|fi| fi.offset_in_torrent < piece_end)
+            .all(|fi| fi.attrs.padding || fi.len == 0);
+        if !tail_is_padding {
+            return Ok(None);
+        }
+        let mut h = Sha1::new();
+        let Some((v2_ok, read)) = self.read_piece_v2(piece_index, &mut |b| h.update(b))? else {
+            return Ok(None);
+        };
+        if read > v1_len {
+            return Ok(None);
+        }
+        let zeros = [0u8; 16384];
+        let mut pad = v1_len - read;
+        while pad > 0 {
+            #[allow(clippy::cast_possible_truncation)]
+            let n = pad.min(zeros.len() as u64) as usize;
+            h.update(&zeros[..n]);
+            pad -= n as u64;
+        }
+        let v1_ok = self
+            .torrent
+            .info()
+            .compare_hash(piece_index.get(), h.finish())
+            .context("compare_hash() did not find the piece")?;
+        if !v1_ok {
+            warn!("the piece={} hash does not match", piece_index);
+        }
+        Ok(Some(v2_ok && v1_ok))
+    }
     /// The pieces of a torrent without v1 hashes, checked by their v2 hashes.
     fn initial_check_v2(
         &self,
@@ -256,14 +316,18 @@ impl<'a> FileOps<'a> {
         if cfg!(feature = "_disable_disk_write_net_benchmark") {
             return Ok(true);
         }
-        // BEP 52: a hybrid piece must match both hashes where both are known; a v2 piece
-        // its merkle hash.
-        let v2 = self.check_piece_v2(piece_index)?;
-        if v2 == Some(false) {
-            return Ok(false);
-        }
+        // BEP 52: a hybrid piece must match both hashes where both are known (read once);
+        // a v2 piece its merkle hash.
         if !self.torrent.has_v1_hashes() {
-            return v2.with_context(|| format!("the v2 hash of piece {piece_index} is not known"));
+            return self
+                .check_piece_v2(piece_index)?
+                .with_context(|| format!("the v2 hash of piece {piece_index} is not known"));
+        }
+        if let Some(both) = self.check_piece_hybrid(piece_index)? {
+            return Ok(both);
+        }
+        if self.check_piece_v2(piece_index)? == Some(false) {
+            return Ok(false);
         }
         self.check_piece_v1(piece_index)
     }
@@ -440,5 +504,128 @@ impl<'a> FileOps<'a> {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        path::Path,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    use parking_lot::RwLock;
+
+    use super::FileOps;
+    use crate::{
+        ManagedTorrentShared, TorrentFormat, TorrentMetadata, file_info::FileInfo,
+        storage::TorrentStorage,
+    };
+
+    /// Files in memory that count the bytes read from them.
+    struct MemFiles {
+        files: RwLock<Vec<Vec<u8>>>,
+        read: AtomicU64,
+    }
+
+    impl TorrentStorage for MemFiles {
+        fn init(&mut self, _: &ManagedTorrentShared, _: &TorrentMetadata) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn pread_exact(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
+            let files = self.files.read();
+            let o = offset as usize;
+            buf.copy_from_slice(&files[file_id][o..o + buf.len()]);
+            self.read.fetch_add(buf.len() as u64, Ordering::Relaxed);
+            Ok(())
+        }
+        fn pwrite_all(&self, _: usize, _: u64, _: &[u8]) -> anyhow::Result<()> {
+            unimplemented!()
+        }
+        fn remove_file(&self, _: usize, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn remove_directory_if_empty(&self, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn ensure_file_length(&self, _: usize, _: u64) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
+            unimplemented!()
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn hybrid_pieces_are_read_once_and_checked_against_both_hashes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("t");
+        std::fs::create_dir_all(&root).unwrap();
+        // Sizes that need pad files between them.
+        let a: Vec<u8> = (0..3 * 16384 + 100).map(|i| (i * 7) as u8).collect();
+        let b: Vec<u8> = (0..16384 + 5).map(|i| (i * 13) as u8).collect();
+        std::fs::write(root.join("a.bin"), &a).unwrap();
+        std::fs::write(root.join("b.bin"), &b).unwrap();
+        let created = crate::create_torrent(
+            &root,
+            crate::CreateTorrentOptions {
+                piece_length: Some(16384),
+                format: TorrentFormat::Hybrid,
+                ..Default::default()
+            },
+            &crate::spawn_utils::BlockingSpawner::new(1),
+        )
+        .await
+        .unwrap();
+        let meta = created.as_info();
+        let mut info = meta.info.data.clone().validate().unwrap();
+        info.attach_piece_layers(meta.piece_layers.as_ref()).unwrap();
+        let file_infos: Vec<FileInfo> = info
+            .iter_file_details_ext()
+            .map(|fd| FileInfo {
+                relative_filename: fd.details.filename.to_pathbuf(),
+                offset_in_torrent: fd.offset,
+                piece_range: fd.pieces,
+                len: fd.details.len,
+                attrs: fd.details.attrs(),
+            })
+            .collect();
+        assert!(file_infos.iter().any(|f| f.attrs.padding), "the layout has pad files");
+        let contents: Vec<Vec<u8>> = file_infos
+            .iter()
+            .map(|f| {
+                if f.attrs.padding {
+                    Vec::new()
+                } else if f.relative_filename.ends_with("a.bin") {
+                    a.clone()
+                } else {
+                    b.clone()
+                }
+            })
+            .collect();
+        let files = MemFiles {
+            files: RwLock::new(contents),
+            read: AtomicU64::new(0),
+        };
+        let ops = FileOps::new(&info, &files, &file_infos);
+        let pieces = info.lengths().total_pieces();
+        for p in 0..pieces {
+            let p = info.lengths().validate_piece_index(p).unwrap();
+            assert!(ops.check_piece(p).unwrap(), "piece {p}");
+        }
+        // Each byte of the files was read once.
+        assert_eq!(
+            files.read.load(Ordering::Relaxed),
+            (a.len() + b.len()) as u64
+        );
+        // A changed byte fails the piece.
+        let a_index = file_infos
+            .iter()
+            .position(|f| f.relative_filename.ends_with("a.bin"))
+            .unwrap();
+        files.files.write()[a_index][16384 + 3] ^= 1;
+        let piece = |i| info.lengths().validate_piece_index(i).unwrap();
+        assert!(!ops.check_piece(piece(1)).unwrap());
+        assert!(ops.check_piece(piece(0)).unwrap());
     }
 }
