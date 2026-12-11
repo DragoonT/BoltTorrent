@@ -124,8 +124,7 @@ impl Shared {
         tokio::spawn(async move {
             for (hash, files) in removals {
                 let due = sh.seed(&hash).is_ok_and(|s| {
-                    s.pause_reason == Some(PauseReason::Ratio)
-                        && (s.kind == Kind::Intake || !files)
+                    s.pause_reason == Some(PauseReason::Ratio) && (s.kind == Kind::Intake || !files)
                 });
                 if !due {
                     continue;

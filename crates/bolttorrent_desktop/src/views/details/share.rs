@@ -182,14 +182,19 @@ impl DetailsView {
             ),
             (
                 Which::Idle,
-                L("Inactive seeding time, minutes", "Раздача без отдачи, минут"),
+                L(
+                    "Inactive seeding time, minutes",
+                    "Раздача без отдачи, минут",
+                ),
                 global_idle,
                 idle_s,
                 t.inactive_limit_mins.unwrap_or(60) as f64,
             ),
         ];
         for (which, label, global, input, fallback) in rows {
-            body = body.child(self.limit_row(t, which, label, &global, &input, fallback, air, window, p, cx));
+            body = body.child(self.limit_row(
+                t, which, label, &global, &input, fallback, air, window, p, cx,
+            ));
         }
         if t.finished && t.idle_secs >= 60 {
             let m = t.idle_secs / 60;
@@ -252,7 +257,12 @@ impl DetailsView {
             let h = t.info_hash.clone();
             let input = input.clone();
             let on = c == current;
-            let mut b = ui::seg_button(SharedString::from(format!("to-share-{id}-{text}")), &text, on, p);
+            let mut b = ui::seg_button(
+                SharedString::from(format!("to-share-{id}-{text}")),
+                &text,
+                on,
+                p,
+            );
             if !on {
                 b = b.on_click(cx.listener(move |this, _, window, cx| {
                     if c == Choice::Own {
@@ -412,11 +422,14 @@ impl DetailsView {
             ),
             Some(a) => action_label(a).to_owned(),
         };
-        let choices: Vec<(String, bool)> = options.iter().map(|&a| (text(a), a == current)).collect();
+        let choices: Vec<(String, bool)> =
+            options.iter().map(|&a| (text(a), a == current)).collect();
         let h = t.info_hash.clone();
         let options = Rc::new(options);
         let pick: OnPick = Rc::new(move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
-            let Some(&action) = options.get(i) else { return };
+            let Some(&action) = options.get(i) else {
+                return;
+            };
             let h = h.clone();
             let next = SeedLimits { action, ..limits };
             this.fire(
@@ -428,10 +441,7 @@ impl DetailsView {
                 cx,
             );
         });
-        let width = self
-            .room
-            .map_or(300., |r| r.min(300.))
-            .max(200.);
+        let width = self.room.map_or(300., |r| r.min(300.)).max(200.);
         let select = self.select_with_popup(
             "to-share-action",
             &text(current),

@@ -43,10 +43,11 @@ pub(super) fn resolve(t: &mut Torrent, s: &EngineSettings) {
     t.ratio_limit = pick(air, t.share.ratio, s.default_ratio_limit);
     t.seed_time_limit_mins = pick(air, t.share.seed_time_mins, s.default_seed_time_mins);
     t.inactive_limit_mins = pick(air, t.share.inactive_mins, s.share.inactive_mins);
-    let action = t
-        .share
-        .action
-        .unwrap_or(if air { ShareAction::Stop } else { s.share.action });
+    let action = t.share.action.unwrap_or(if air {
+        ShareAction::Stop
+    } else {
+        s.share.action
+    });
     t.share_action = match action {
         ShareAction::Remove | ShareAction::RemoveWithFiles if air => ShareAction::Stop,
         a => a,

@@ -311,7 +311,11 @@ pub fn reached(seed: &Seed, selected_bytes: u64, r: &Resolved) -> Option<Hit> {
     let idle = r
         .inactive_mins
         .map(|m| seed.share.idle_secs >= u64::from(m) * 60);
-    let set = [(Hit::Ratio, ratio), (Hit::SeedTime, time), (Hit::Inactive, idle)];
+    let set = [
+        (Hit::Ratio, ratio),
+        (Hit::SeedTime, time),
+        (Hit::Inactive, idle),
+    ];
     let mut set = set.into_iter().filter_map(|(hit, on)| Some((hit, on?)));
     if r.match_all {
         let all: Vec<_> = set.collect();
@@ -423,7 +427,10 @@ mod tests {
         )
         .unwrap();
         let r = resolve(&old, &settings);
-        assert_eq!((r.ratio, r.seed_time_mins, r.inactive_mins), (Some(1.5), None, None));
+        assert_eq!(
+            (r.ratio, r.seed_time_mins, r.inactive_mins),
+            (Some(1.5), None, None)
+        );
         assert_eq!(r.action, ShareAction::Remove, "the global action");
     }
 
@@ -435,7 +442,10 @@ mod tests {
         let mut s = seed(Kind::Air);
         s.set_share_limits(SeedLimits::default());
         let r = resolve(&s, &settings);
-        assert_eq!((r.ratio, r.seed_time_mins, r.inactive_mins), (None, None, None));
+        assert_eq!(
+            (r.ratio, r.seed_time_mins, r.inactive_mins),
+            (None, None, None)
+        );
         assert_eq!(r.action, ShareAction::Stop);
         s.set_share_limits(SeedLimits {
             ratio: LimitChoice::Own(1.0),
@@ -544,11 +554,13 @@ mod tests {
         assert_eq!(json, "{}");
         let action: ShareAction = serde_json::from_str(r#""remove_with_files""#).unwrap();
         assert_eq!(action, ShareAction::RemoveWithFiles);
-        assert!(ShareSettings {
-            max_active_torrents: Some(0),
-            ..ShareSettings::default()
-        }
-        .validated()
-        .is_err());
+        assert!(
+            ShareSettings {
+                max_active_torrents: Some(0),
+                ..ShareSettings::default()
+            }
+            .validated()
+            .is_err()
+        );
     }
 }

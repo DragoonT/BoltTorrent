@@ -80,7 +80,10 @@ async fn each_share_action_stops_removes_or_super_seeds() {
         let hash = add_download(&engine, &tor.torrent_file, &dl).await;
         // Added with the default ratio: it follows the global limits.
         assert_eq!(row(&engine, &hash).share, SeedLimits::default());
-        engine.set_share_limits(&hash, at_once(action)).await.unwrap();
+        engine
+            .set_share_limits(&hash, at_once(action))
+            .await
+            .unwrap();
         hashes.push(hash);
     }
     let file = |i: usize| dl.join(format!("payload-{}.bin", i + 1));
@@ -95,7 +98,10 @@ async fn each_share_action_stops_removes_or_super_seeds() {
         Some("Seeding time limit reached")
     );
 
-    wait_until("remove: gone from the list", 30, || !has(&engine, &hashes[1])).await;
+    wait_until("remove: gone from the list", 30, || {
+        !has(&engine, &hashes[1])
+    })
+    .await;
     assert!(file(1).exists(), "remove keeps the files");
     assert!(
         event_text(&engine, &hashes[1], EventKind::RatioReached)

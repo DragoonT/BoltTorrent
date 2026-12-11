@@ -126,9 +126,7 @@ impl SettingsView {
             Key::SlowUp => {
                 self.save_share(cx, |x| x.slow_up_kib = v.unwrap_or(defaults.slow_up_kib))
             }
-            Key::SlowSecs => {
-                self.save_share(cx, |x| x.slow_secs = v.unwrap_or(defaults.slow_secs))
-            }
+            Key::SlowSecs => self.save_share(cx, |x| x.slow_secs = v.unwrap_or(defaults.slow_secs)),
             Key::Slots => self.save_rules(cx, |r| r.upload_slots = v),
             Key::SlotsTorrent => self.save_rules(cx, |r| r.upload_slots_per_torrent = v),
             Key::PeerRequests => self.save_rules(cx, |r| r.max_peer_requests = v),
@@ -202,9 +200,10 @@ impl SettingsView {
     ) -> Div {
         let file_value = speed(s.quiet_upload_bps);
         let up_empty = (s.quiet_upload_bps / 1024).to_string();
-        let down_empty = s
-            .download_limit_kib
-            .map_or_else(|| L("no limit", "без предела").to_owned(), |k| k.to_string());
+        let down_empty = s.download_limit_kib.map_or_else(
+            || L("no limit", "без предела").to_owned(),
+            |k| k.to_string(),
+        );
         let up_hint = SharedString::from(tr(
             format!(
                 "Quiet mode is the alternative speed: switch it in the status bar. Empty means the value from the settings file ({file_value})."
@@ -227,25 +226,32 @@ impl SettingsView {
                 window,
                 cx,
             ))
-            .child(self.number_row(
-                Key::AltDown,
-                L("Download in Quiet mode", "Загрузка в режиме «Тихо»"),
-                L(
-                    "Empty means the same as in Full mode.",
-                    "Пусто — как в режиме «Полная».",
-                )
-                .into(),
-                s.alt.down_kib,
-                L("KB/s", "КБ/с"),
-                &down_empty,
-                p,
-                window,
-                cx,
-            ))
+            .child(
+                self.number_row(
+                    Key::AltDown,
+                    L("Download in Quiet mode", "Загрузка в режиме «Тихо»"),
+                    L(
+                        "Empty means the same as in Full mode.",
+                        "Пусто — как в режиме «Полная».",
+                    )
+                    .into(),
+                    s.alt.down_kib,
+                    L("KB/s", "КБ/с"),
+                    &down_empty,
+                    p,
+                    window,
+                    cx,
+                ),
+            )
     }
 
     /// What the rate limits apply to (qBittorrent's "Rate Limits Settings").
-    pub(super) fn rate_rules(&mut self, s: &EngineSettings, p: &Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn rate_rules(
+        &mut self,
+        s: &EngineSettings,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let r = s.rules.clone();
         div()
             .flex()
@@ -401,8 +407,8 @@ impl SettingsView {
                 Key::MaxActive,
                 L("Torrents at once, in all", "Всего одновременно"),
                 L(
-                    "Downloads and seeding together, on top of the limits for each. Empty means no limit.",
-                    "Загрузки и раздачи вместе, поверх пределов для каждых. Пусто — без предела.",
+                    "Downloads and seeding together, in addition to the limits for each. Empty means no limit.",
+                    "Загрузки и раздачи вместе — в дополнение к отдельным пределам. Пусто — без предела.",
                 )
                 .into(),
                 share.max_active_torrents,
@@ -482,14 +488,20 @@ impl SettingsView {
         let mut seg = ui::seg(p);
         for (i, (a, label)) in actions.into_iter().enumerate() {
             let on = share.action == a;
-            seg = seg.child(
-                ui::seg_item(SharedString::from(format!("set-share-action-{i}")), label, on, p)
+            seg =
+                seg.child(
+                    ui::seg_item(
+                        SharedString::from(format!("set-share-action-{i}")),
+                        label,
+                        on,
+                        p,
+                    )
                     .when(!on, |b| {
                         b.on_click(cx.listener(move |this, _, _, cx| {
                             this.save_share(cx, move |x| x.action = a)
                         }))
                     }),
-            );
+                );
         }
         let outgoing = s.rules.seeding_outgoing;
         div()

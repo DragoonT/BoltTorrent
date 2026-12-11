@@ -4463,10 +4463,7 @@ fn torrent_handle(session: Option<&Arc<Session>>, hash: &str) -> Option<Arc<Mana
 fn live_rates(session: Option<&Arc<Session>>, hash: &str) -> Option<(u64, u64)> {
     let stats = torrent_handle(session, hash)?.stats();
     let live = stats.live.as_ref()?;
-    Some((
-        live.upload_speed.as_bytes(),
-        live.download_speed.as_bytes(),
-    ))
+    Some((live.upload_speed.as_bytes(), live.download_speed.as_bytes()))
 }
 
 fn read_seed_metainfo(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
@@ -4535,12 +4532,7 @@ fn selected_seed_bytes(seed: &Seed, metadata: &HashMap<String, Arc<Metainfo>>) -
 
 /// The torrent is due for its share limit action (`share`).
 fn seed_limit_reached(seed: &Seed, selected_bytes: u64, settings: &EngineSettings) -> bool {
-    crate::share::reached(
-        seed,
-        selected_bytes,
-        &crate::share::resolve(seed, settings),
-    )
-    .is_some()
+    crate::share::reached(seed, selected_bytes, &crate::share::resolve(seed, settings)).is_some()
 }
 
 /// The torrent's own speed limits for the library.
