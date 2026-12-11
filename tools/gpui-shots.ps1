@@ -56,12 +56,20 @@ $views = [ordered]@{
     # qBittorrent's adding and placing options («Загрузки»), in both looks.
     "settings-downloads"   = "open=settings&section=downloads&theme=dark"
     "settings-downloads-classic" = "look=classic&open=settings&section=downloads&theme=light"
+    # Notifications, programs, e-mail and the RSS options, in both looks.
+    "settings-notifications"     = "open=settings&section=notifications&theme=dark"
+    "settings-notifications-classic" = "look=classic&open=settings&section=notifications&theme=light"
+    "settings-rss"               = "open=settings&section=rss&theme=dark"
+    "rss-classic"                = "look=classic&mode=intake&open=rss&theme=light"
     "air-table"      = "mode=air&view=table"
     "intake-table"   = "mode=intake&view=table"
     "intake-bulk"    = "mode=intake&bulk=3"
     "intake-peers"   = "mode=intake&open=details&pick=arch&tab=3"
     "logs"           = "open=logs"
     "create"         = "open=create"
+    # BEP 52: the demo's Fedora image is a hybrid v1 + v2 torrent (format and v2 hash).
+    "intake-details-v2" = "mode=intake&open=details&pick=fedora&theme=dark"
+    "classic-v2"     = "mode=intake&look=classic&theme=light&pick=fedora&open=details-window"
     # The GPUI window has no player of its own (Play opens the owner's player): plain Intake.
     "player"         = "mode=intake&open=player&pick=sintel"
     "addpeers"       = "mode=intake&open=addpeers&pick=arch"
@@ -76,6 +84,10 @@ $views = [ordered]@{
     "rss-rules"      = "mode=intake&open=rss&rss=rules"
     "rss-test"       = "mode=intake&open=rss&rss=test"
     "search-noidx"   = "mode=intake&open=search&indexers=none"
+    # Search plugins (qBittorrent's format): the dialog, and search in both looks.
+    "search-plugins" = "mode=intake&open=plugins"
+    "search-light"   = "mode=intake&open=search&q=ubuntu&theme=light"
+    "search-classic" = "look=classic&mode=intake&open=search&q=sintel&theme=light"
     "palette"        = "open=palette"
     "mini"           = "mode=intake&open=mini"
     "mini-air"       = "open=mini"

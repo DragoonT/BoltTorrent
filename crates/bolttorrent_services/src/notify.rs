@@ -21,7 +21,7 @@ pub fn set_notification_localizer(translate: Translate) {
     let _ = TRANSLATE.set(translate);
 }
 
-fn localize(en: &'static str, ru: &'static str) -> &'static str {
+pub(crate) fn localize(en: &'static str, ru: &'static str) -> &'static str {
     TRANSLATE.get().map_or(en, |translate| translate(en, ru))
 }
 
@@ -120,51 +120,6 @@ pub fn split_command(line: &str) -> Vec<String> {
     args
 }
 
-/// `s` with %N, %F and %H replaced in one pass: a value that itself holds "%H" stays as it is.
-fn fill(s: &str, name: &str, folder: &str, hash: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(at) = rest.find('%') {
-        out.push_str(&rest[..at]);
-        let after = &rest[at + 1..];
-        let value = match after.as_bytes().first() {
-            Some(b'N') => Some(name),
-            Some(b'F') => Some(folder),
-            Some(b'H') => Some(hash),
-            _ => None,
-        };
-        match value {
-            Some(v) => {
-                out.push_str(v);
-                rest = &after[1..];
-            }
-            None => {
-                out.push('%');
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-/// The program and its arguments with %N (name), %F (folder) and %H (info hash) filled in.
-/// The line is split before the values go in, so a torrent's name stays one argument whatever
-/// it contains.
-pub fn build_command(
-    template: &str,
-    name: &str,
-    folder: &str,
-    hash: &str,
-) -> Option<(String, Vec<String>)> {
-    let mut parts = split_command(template.trim()).into_iter();
-    let program = parts.next().filter(|p| !p.is_empty())?;
-    Some((
-        fill(&program, name, folder, hash),
-        parts.map(|a| fill(&a, name, folder, hash)).collect(),
-    ))
-}
-
 /// Shells that would read a torrent's name as commands of their own.
 const SHELLS: [&str; 6] = [
     "cmd",
@@ -192,36 +147,22 @@ pub fn check_program(template: &str) -> Result<(), String> {
         return Err(format!(
             "BoltTorrent does not start {program} for you: it would read the torrent's name as commands. \
              Point it at an .exe or a .cmd/.bat file instead; that file gets the values as arguments \
-             and as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER and BOLTTORRENT_HASH"
+             and as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, \
+             BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS"
         ));
     }
     Ok(())
 }
 
-/// Starts the program and does not wait for it. A console program gets no window; a program
-/// with a window of its own shows it, as the user asked for. The values also come as the
-/// environment variables BOLTTORRENT_NAME, BOLTTORRENT_FOLDER and BOLTTORRENT_HASH.
-pub fn run_program(template: &str, name: &str, folder: &str, hash: &str) -> std::io::Result<()> {
-    check_program(template).map_err(std::io::Error::other)?;
-    let Some((program, args)) = build_command(template, name, folder, hash) else {
-        return Err(std::io::Error::other("The command line is empty"));
-    };
-    let mut cmd = std::process::Command::new(program);
-    cmd.args(args)
-        .env("BOLTTORRENT_NAME", name)
-        .env("BOLTTORRENT_FOLDER", folder)
-        .env("BOLTTORRENT_HASH", hash)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+/// A plain notification (the alerts of `alerts.rs`); nothing in background checks.
+pub(crate) fn show(state: &AppState, title: &'static str, text: String) {
+    if state.background || cfg!(test) {
+        return;
     }
-    cmd.spawn().map(drop)
+    let icon = icon_file(state.engine.data_dir());
+    state
+        .rt
+        .spawn_blocking(move || toast(title, &text, icon.exists().then_some(icon.as_path())));
 }
 
 /// The picture shown in notifications, written next to the data when notifications are turned on.
@@ -258,6 +199,9 @@ fn toast(_title: &str, _text: &str, _icon: Option<&Path>) {}
 
 #[cfg(windows)]
 pub fn on_disk_guard(state: &AppState, volume: &str) {
+    if !state.alerts.get().show {
+        return;
+    }
     let title = localize("Low disk space", "Мало места на диске");
     let text = format!(
         "{volume} · {}",
@@ -291,7 +235,11 @@ pub fn register_sender(state: &AppState, on: bool) {
 }
 
 pub fn on_adapter_lost(state: &AppState) {
-    if state.background || cfg!(test) || !state.settings.lock().notify_adapter {
+    if state.background
+        || cfg!(test)
+        || !state.settings.lock().notify_adapter
+        || !state.alerts.get().show
+    {
         return;
     }
     let adapter = &state.engine.config().interface;
@@ -302,9 +250,9 @@ pub fn on_adapter_lost(state: &AppState) {
         .spawn_blocking(move || toast("BoltTorrent", &text, icon.exists().then_some(icon.as_path())));
 }
 
-/// A download finished: tell the user and run their program, as the settings say. With a folder
-/// for finished downloads the engine reports the download once its move is over, so %F is the
-/// new folder; when the move failed it is the old one.
+/// A download finished: tell the user, run their program and send the e-mail, as the settings
+/// say. With a folder for finished downloads the engine reports the download once its move is
+/// over, so %D and %F are in the new folder; when the move failed, in the old one.
 pub fn on_done(state: &Arc<AppState>, e: &Event) {
     let name = e.name.clone().unwrap_or_default();
     let hash = e.info_hash.clone().unwrap_or_default();
@@ -313,6 +261,10 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
     let folder = row
         .map(|t| t.folder.display().to_string())
         .unwrap_or_default();
+    let alerts = state.alerts.get();
+    if let Some(row) = row {
+        crate::alerts::mail_done(state, row);
+    }
     let not_moved = match (row, snap.settings.move_completed_to.as_ref()) {
         (Some(t), Some(target)) if t.kind == Kind::Intake && !t.folder.starts_with(target) => {
             Some(target.clone())
@@ -324,7 +276,7 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
     }
     let (notify, program) = {
         let s = state.settings.lock();
-        (s.notify_done, s.run_on_done.clone())
+        (s.notify_done && alerts.show, s.run_on_done.clone())
     };
     if notify {
         if !crate::winint::notifications(&crate::winint::Root::user(), APP_ID) {
@@ -380,7 +332,19 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
                 target.display()
             );
         }
-        match run_program(&p, &name, &folder, &hash) {
+        let values = row.map_or_else(
+            || crate::programs::Values {
+                name: name.clone(),
+                save_path: folder.clone(),
+                content_path: folder.clone(),
+                id: hash.clone(),
+                hash_v1: hash.clone(),
+                hash_v2: "-".into(),
+                ..Default::default()
+            },
+            |row| crate::programs::Values::of(&state.engine, row),
+        );
+        match crate::programs::run(&p, &values, alerts.console) {
             Ok(()) => tracing::info!("Started the program for \"{name}\""),
             Err(e) => tracing::warn!("Could not start the program for \"{name}\": {e}"),
         }
@@ -441,30 +405,6 @@ mod tests {
     }
 
     #[test]
-    fn placeholders_stay_inside_their_argument() {
-        let (p, args) = build_command(
-            r#"notify.exe "%N" --dir=%F %H"#,
-            "Bad \" & del x",
-            "D:\\Down loads\\Bad",
-            "abc",
-        )
-        .unwrap();
-        assert_eq!(p, "notify.exe");
-        assert_eq!(args, ["Bad \" & del x", "--dir=D:\\Down loads\\Bad", "abc"]);
-        assert!(build_command("  ", "n", "f", "h").is_none());
-    }
-
-    #[test]
-    fn placeholders_are_filled_in_one_pass() {
-        let (_, args) =
-            build_command("x.exe %N %F %H 100% %%N %X", "Show %H %F", "D:\\%N", "abc").unwrap();
-        assert_eq!(
-            args,
-            ["Show %H %F", "D:\\%N", "abc", "100%", "%Show %H %F", "%X"]
-        );
-    }
-
-    #[test]
     fn shells_are_refused_as_the_program() {
         for bad in [
             "cmd /c echo %N",
@@ -480,7 +420,8 @@ mod tests {
                 err.contains(".exe") && err.contains(".cmd/.bat"),
                 "{bad}: {err}"
             );
-            assert!(run_program(bad, "n", "f", "h").is_err(), "{bad}");
+            let v = crate::programs::Values::default();
+            assert!(crate::programs::run(bad, &v, false).is_err(), "{bad}");
         }
         for fine in [
             "notify.exe %N",
@@ -508,7 +449,13 @@ mod tests {
         .unwrap();
         let file = dir.path().join("abc123.txt");
         let template = format!("\"{}\" %H", script.display());
-        run_program(&template, "My Film", "D:\\Down loads\\My Film", "abc123").unwrap();
+        let v = crate::programs::Values {
+            name: "My Film".into(),
+            save_path: "D:\\Down loads\\My Film".into(),
+            id: "abc123".into(),
+            ..Default::default()
+        };
+        crate::programs::run(&template, &v, false).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut text = String::new();
         while std::time::Instant::now() < deadline {
@@ -523,6 +470,6 @@ mod tests {
             ["My Film", "D:\\Down loads\\My Film", "abc123"],
             "the program ran with %H filled in and the values in its environment"
         );
-        assert!(run_program("", "n", "f", "h").is_err());
+        assert!(crate::programs::run("", &v, false).is_err());
     }
 }

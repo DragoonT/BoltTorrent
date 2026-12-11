@@ -1240,7 +1240,7 @@ impl Session {
             .read()
             .torrents
             .iter()
-            .find(|(_, t)| t.info_hash() == h.info_hash)
+            .find(|(_, t)| t.info_hash() == h.info_hash || t.alt_info_hash() == Some(h.info_hash))
             .map(|(id, t)| (*id, t.clone()))
             .with_context(|| format!("didn't find a matching torrent {:?}", h.info_hash))?;
 
@@ -1269,7 +1269,8 @@ impl Session {
             .read()
             .torrents
             .values()
-            .map(|t| t.info_hash())
+            .flat_map(|t| [Some(t.info_hash()), t.alt_info_hash()])
+            .flatten()
             .find(|hash| crate::mse::req2_hash(hash) == *req2)
     }
 
@@ -1412,9 +1413,12 @@ impl Session {
                 {
                     let magnet = Magnet::parse(&magnet)
                         .context("provided path is not a valid magnet URL")?;
+                    // BEP 52: a magnet with only a v2 hash (`btmh`) is known by it truncated
+                    // to 20 bytes; a hybrid one by its v1 hash.
                     let info_hash = magnet
                         .as_id20()
-                        .context("magnet link didn't contain a BTv1 infohash")?;
+                        .or_else(|| magnet.as_id32().map(|h| h.truncate_for_dht()))
+                        .context("magnet link has no info hash")?;
                     if let Some(so) = magnet.get_select_only() {
                         // Only overwrite opts.only_files if user didn't specify
                         if opts.only_files.is_none() {
@@ -1564,11 +1568,13 @@ impl Session {
                             .filter_map(|u| std::str::from_utf8(u.as_ref()).ok()),
                     );
 
+                    let mut info = torrent.meta.info.data.validate()?;
+                    info.attach_piece_layers(torrent.meta.piece_layers.as_ref())?;
                     InternalAddResult {
                         info_hash: torrent.meta.info_hash,
                         web_seeds,
                         metadata: Some(TorrentMetadata::new(
-                            torrent.meta.info.data.validate()?,
+                            info,
                             torrent.torrent_bytes,
                             torrent.meta.info.raw_bytes.0,
                         )?),
@@ -1659,7 +1665,7 @@ impl Session {
 
         let start = !opts.paused && !opts.list_only;
         let reannounce = Arc::new(Notify::new());
-        let make_peer_rx = |discovery, peers| {
+        let make_peer_rx = |discovery, peers, alt_info_hash| {
             self.make_peer_rx(
                 info_hash,
                 trackers.clone(),
@@ -1669,6 +1675,7 @@ impl Session {
                 discovery,
                 reannounce.clone(),
                 tracker_tiers.clone(),
+                alt_info_hash,
             )
         };
 
@@ -1676,10 +1683,40 @@ impl Session {
 
         let (metadata, peer_rx) = {
             match metadata {
+                // BEP 52: a v2 .torrent without (all) its piece layers gets them from peers
+                // first, the way a magnet gets its info dict.
+                Some(metadata) if crate::v2_layers::needs_piece_layers(&metadata) => {
+                    let private = metadata.info.info().private;
+                    let alt = metadata.alt_info_hash();
+                    let peer_rx = make_peer_rx(
+                        PeerDiscovery::for_torrent(private),
+                        opts.initial_peers.clone().unwrap_or_default(),
+                        alt,
+                    )
+                    .context("no peer discovery source available to fetch the v2 piece layers")?;
+                    let fetched = self
+                        .fetch_piece_layers(info_hash, metadata, peer_rx, opts.peer_opts)
+                        .await?;
+                    if !private {
+                        seen_peers = fetched.seen_peers;
+                    }
+                    let peer_rx = start.then(|| {
+                        merge_streams(
+                            fetched.peer_rx,
+                            futures::stream::iter(std::mem::take(&mut seen_peers)),
+                        )
+                        .boxed()
+                    });
+                    (fetched.metadata, peer_rx)
+                }
                 Some(metadata) => {
                     let discovery = PeerDiscovery::for_torrent(metadata.info.info().private);
                     let peer_rx = if start {
-                        make_peer_rx(discovery, opts.initial_peers.clone().unwrap_or_default())
+                        make_peer_rx(
+                            discovery,
+                            opts.initial_peers.clone().unwrap_or_default(),
+                            metadata.alt_info_hash(),
+                        )
                     } else {
                         None
                     };
@@ -1694,7 +1731,7 @@ impl Session {
                         PeerDiscovery::Public
                     };
                     let peer_rx =
-                        make_peer_rx(discovery, opts.initial_peers.clone().unwrap_or_default())
+                        make_peer_rx(discovery, opts.initial_peers.clone().unwrap_or_default(), None)
                             .context("no peer discovery source available to resolve the magnet")?;
                     let resolved_magnet = self
                         .resolve_magnet(info_hash, peer_rx, &trackers, &web_seeds, opts.peer_opts)
@@ -1708,12 +1745,20 @@ impl Session {
                         None
                     } else if private {
                         drop(resolved_magnet.peer_rx);
-                        make_peer_rx(PeerDiscovery::Private, Vec::new())
+                        make_peer_rx(
+                            PeerDiscovery::Private,
+                            Vec::new(),
+                            resolved_magnet.metadata.alt_info_hash(),
+                        )
                     } else if magnet_has_trackers {
                         drop(resolved_magnet.peer_rx);
                         let mut initial_peers = opts.initial_peers.clone().unwrap_or_default();
                         initial_peers.extend(seen_peers.iter().copied());
-                        make_peer_rx(PeerDiscovery::Public, initial_peers)
+                        make_peer_rx(
+                            PeerDiscovery::Public,
+                            initial_peers,
+                            resolved_magnet.metadata.alt_info_hash(),
+                        )
                     } else {
                         Some(
                             merge_streams(
@@ -2029,6 +2074,7 @@ impl Session {
             PeerDiscovery::for_torrent(is_private),
             t.shared().reannounce.clone(),
             t.shared().tracker_tiers.read().clone(),
+            t.alt_info_hash(),
         )
     }
 
@@ -2044,6 +2090,7 @@ impl Session {
         discovery: PeerDiscovery,
         reannounce: Arc<Notify>,
         tracker_tiers: HashMap<url::Url, usize>,
+        alt_info_hash: Option<Id20>,
     ) -> Option<PeerStream> {
         let public = discovery == PeerDiscovery::Public;
         let dht_rx = if public {
@@ -2052,6 +2099,15 @@ impl Session {
             })
         } else {
             None
+        };
+        // BEP 52: a hybrid torrent also joins its v2 swarm on the DHT (the v2 hash truncated
+        // to 20 bytes), as libtorrent does. Trackers are announced with the v1 hash only.
+        let dht_rx = match (public, alt_info_hash, self.dht.as_ref()) {
+            (true, Some(alt), Some(dht)) => merge_two_optional_streams(
+                dht_rx,
+                Some(dht.get_peers(alt, if announce { self.announce_port } else { None })),
+            ),
+            _ => dht_rx.map(|s| s.boxed()),
         };
 
         let lsd_rx = if public {
@@ -2343,6 +2399,7 @@ impl Session {
         match read_metainfo_from_peer_receiver(
             self.peer_id,
             info_hash,
+            None,
             Default::default(),
             peer_rx,
             Some(self.merge_peer_opts(peer_opts)),
@@ -2354,17 +2411,23 @@ impl Session {
             ReadMetainfoResult::Found {
                 info,
                 info_bytes,
+                piece_layers,
                 rx,
                 seen,
             } => {
                 trace!(?info, "received result from DHT");
                 let info = info.validate()?;
+                let mut metadata = TorrentMetadata::new(
+                    info,
+                    torrent_file_from_info_bytes(info_bytes.as_ref(), trackers, web_seeds)?,
+                    info_bytes.0,
+                )?;
+                // BEP 52: the layers a pure v2 torrent needs came with the info dict.
+                if !piece_layers.is_empty() {
+                    crate::v2_layers::apply_piece_layers(&mut metadata, piece_layers)?;
+                }
                 Ok(ResolveMagnetResult {
-                    metadata: TorrentMetadata::new(
-                        info,
-                        torrent_file_from_info_bytes(info_bytes.as_ref(), trackers, web_seeds)?,
-                        info_bytes.0,
-                    )?,
+                    metadata,
                     peer_rx: rx,
                     seen_peers: {
                         let seen = seen.into_iter().collect_vec();
@@ -2377,6 +2440,58 @@ impl Session {
             }
             ReadMetainfoResult::ChannelClosed { .. } => {
                 bail!("input address stream exhausted, no way to discover torrent metainfo")
+            }
+        }
+    }
+
+    /// BEP 52: gets the piece layers a v2 torrent lacks from its peers (hash requests),
+    /// checks them against the files' roots and puts them into the metadata and its
+    /// .torrent bytes.
+    async fn fetch_piece_layers(
+        self: &Arc<Self>,
+        info_hash: Id20,
+        mut metadata: TorrentMetadata,
+        peer_rx: PeerStream,
+        peer_opts: Option<PeerConnectionOptions>,
+    ) -> anyhow::Result<ResolveMagnetResult> {
+        use clone_to_owned::CloneToOwned;
+        let raw = bencode::from_bytes::<librqbit_core::torrent_metainfo::TorrentMetaV1Info<ByteBuf>>(
+            &metadata.info_bytes,
+        )
+        .map_err(|e| anyhow::anyhow!("{e}"))?
+        .clone_to_owned(Some(&metadata.info_bytes));
+        let known = (raw, ByteBufOwned(metadata.info_bytes.clone()));
+        match read_metainfo_from_peer_receiver(
+            self.peer_id,
+            info_hash,
+            Some(known),
+            Default::default(),
+            peer_rx,
+            Some(self.merge_peer_opts(peer_opts)),
+            self.connector.clone(),
+            self.client_name_and_version.clone(),
+        )
+        .await
+        {
+            ReadMetainfoResult::Found {
+                piece_layers,
+                rx,
+                seen,
+                ..
+            } => {
+                crate::v2_layers::apply_piece_layers(&mut metadata, piece_layers)?;
+                anyhow::ensure!(
+                    !crate::v2_layers::needs_piece_layers(&metadata),
+                    "the peers did not send all piece layers"
+                );
+                Ok(ResolveMagnetResult {
+                    metadata,
+                    peer_rx: rx,
+                    seen_peers: seen.into_iter().collect(),
+                })
+            }
+            ReadMetainfoResult::ChannelClosed { .. } => {
+                bail!("no peer sent the v2 piece layers of this torrent")
             }
         }
     }

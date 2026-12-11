@@ -54,4 +54,8 @@ pub enum Error {
     V2InvalidTorrent,
     #[error("v2 hybrid file list mismatch: {0}")]
     V2HybridFileListMismatch(String),
+    #[error("torrent has no piece hashes")]
+    BadTorrentMissingPieces,
+    #[error("torrent has too many pieces")]
+    BadTorrentTooManyPieces,
 }

@@ -130,6 +130,9 @@ pub(crate) struct PeerConnection<H> {
     options: PeerConnectionOptions,
     spawner: BlockingSpawner,
     connector: Arc<StreamConnector>,
+    /// BEP 52: a hybrid torrent also accepts incoming peers of its v2 swarm (the v2 hash
+    /// truncated to 20 bytes) and answers them with that hash.
+    alt_info_hash: Option<Id20>,
 }
 
 #[cfg(not(feature = "miri"))]
@@ -190,7 +193,14 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
             spawner,
             options: options.unwrap_or_default(),
             connector,
+            alt_info_hash: None,
         }
+    }
+
+    /// See `alt_info_hash`.
+    pub fn with_alt_info_hash(mut self, alt: Option<Id20>) -> Self {
+        self.alt_info_hash = alt;
+        self
     }
 
     // By the time this is called:
@@ -208,7 +218,8 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
             .read_write_timeout
             .unwrap_or_else(|| Duration::from_secs(10));
 
-        if incoming.handshake.info_hash != self.info_hash {
+        let their_hash = incoming.handshake.info_hash;
+        if their_hash != self.info_hash && Some(their_hash) != self.alt_info_hash {
             return Err(Error::WrongInfoHash);
         }
 
@@ -222,7 +233,7 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         );
 
         let mut write_buf = Box::new([0u8; MAX_MSG_LEN]);
-        let my_handshake = Handshake::new(self.info_hash, self.peer_id);
+        let my_handshake = Handshake::new(their_hash, self.peer_id);
         let hlen = my_handshake.serialize_unchecked_len(&mut *write_buf);
         with_timeout(
             "writing handshake",

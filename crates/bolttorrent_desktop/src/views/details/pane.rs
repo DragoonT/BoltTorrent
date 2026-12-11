@@ -691,6 +691,7 @@ impl DetailsView {
                 .to_owned(),
             ));
             comment = i.comment.clone().filter(|c| !c.trim().is_empty());
+            about.extend(super::v2::v2_facts(&t.info_hash, i));
         }
         if t.web_seeds > 0 {
             about.push((L("Web seeds", "Веб-сиды"), t.web_seeds.to_string()));

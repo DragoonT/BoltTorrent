@@ -23,6 +23,8 @@ mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
 #[path = "demo_limits.rs"]
 mod limits;
+#[path = "demo_search.rs"]
+mod search_plugins;
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MB: f64 = 1024.0 * 1024.0;
@@ -574,6 +576,15 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
     } else {
         None
     };
+    // BEP 52: the Fedora image is a hybrid v1 + v2 torrent in the demo.
+    let info_hash_v2 = s
+        .name
+        .contains("Fedora")
+        .then(|| {
+            // A hybrid's v2 hash is unrelated to its v1 hash (a pure v2 one starts with it).
+            let rev: String = info_hash.chars().rev().collect();
+            format!("{rev}{}", &info_hash[..24])
+        });
     let t = Torrent {
         info_hash,
         name: s.name.to_owned(),
@@ -651,6 +662,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         idle_secs: 0,
         share_action: ShareAction::Stop,
         auto_tmm: false,
+        info_hash_v2,
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the
@@ -874,6 +886,8 @@ struct State {
     sess_down: f64,
     log_lines: Vec<LogLine>,
     creating: Option<(u64, u64)>,
+    /// `cancel_create` was asked for while the made-up creation runs.
+    create_cancelled: bool,
     lost_since: Option<u64>,
     previews: HashMap<String, MockTorrent>,
     prio: HashMap<String, HashMap<u32, Priority>>,
@@ -884,6 +898,9 @@ struct State {
     rules: Vec<RssRule>,
     idx: Vec<Indexer>,
     tx: async_channel::Sender<BackendEvent>,
+    rss_options: RssOptions,
+    rss_folders: Vec<String>,
+    alerts: Alerts,
 }
 
 /// An event noted while the torrents are borrowed, logged right after.
@@ -1012,6 +1029,7 @@ impl State {
             sess_down: 9.8 * GB,
             log_lines: Vec::new(),
             creating: None,
+            create_cancelled: false,
             lost_since: None,
             previews: HashMap::new(),
             prio: HashMap::new(),
@@ -1029,6 +1047,9 @@ impl State {
                     last_unix: None,
                     error: None,
                     items: 0,
+                    folder: "Linux".into(),
+                    unread: 0,
+                    fails: 0,
                 },
                 RssFeed {
                     id: "f2".into(),
@@ -1038,20 +1059,66 @@ impl State {
                     last_unix: None,
                     error: None,
                     items: 0,
+                    folder: "Films".into(),
+                    unread: 0,
+                    fails: 0,
+                },
+                RssFeed {
+                    id: "f3".into(),
+                    url: "https://showrss.example/user/12345.rss".into(),
+                    name: "Open Movie series".into(),
+                    enabled: true,
+                    last_unix: None,
+                    error: None,
+                    items: 0,
+                    folder: "Films\\Series".into(),
+                    unread: 0,
+                    fails: 0,
+                },
+                RssFeed {
+                    id: "f4".into(),
+                    url: "https://tracker.example/rss/new".into(),
+                    name: "Tracker news".into(),
+                    enabled: true,
+                    last_unix: None,
+                    error: Some("could not connect to the server (connection refused)".into()),
+                    items: 0,
+                    folder: String::new(),
+                    unread: 0,
+                    fails: 3,
                 },
             ],
             rss_list: Vec::new(),
-            rules: vec![RssRule {
-                id: "r1".into(),
-                name: "Fedora releases".into(),
-                enabled: true,
-                feeds: vec!["f1".into()],
-                must_contain: "fedora".into(),
-                must_not_contain: "beta".into(),
-                category: Some("Linux".into()),
-                folder: None,
-                paused: false,
-            }],
+            rules: vec![
+                RssRule {
+                    id: "r1".into(),
+                    name: "Fedora releases".into(),
+                    enabled: true,
+                    feeds: vec!["f1".into()],
+                    must_contain: "fedora".into(),
+                    must_not_contain: "beta|rc".into(),
+                    category: Some("Linux".into()),
+                    syntax: 1,
+                    ..Default::default()
+                },
+                RssRule {
+                    id: "r2".into(),
+                    name: "Open Movie series, season 1".into(),
+                    enabled: true,
+                    feeds: vec!["f3".into()],
+                    must_contain: "open movie 1080p".into(),
+                    must_not_contain: "x265|hevc".into(),
+                    episode_filter: "1x1-;".into(),
+                    smart_filter: true,
+                    previously_matched: vec!["1x1".into(), "1x2".into()],
+                    ignore_days: 0,
+                    last_match: Some(now - 3 * 86_400),
+                    tags: vec!["series".into(), "hd".into()],
+                    content_layout: Some(ContentLayout::Subfolder),
+                    syntax: 1,
+                    ..Default::default()
+                },
+            ],
             idx: vec![Indexer {
                 name: "Jackett".into(),
                 url: "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab".into(),
@@ -1060,6 +1127,24 @@ impl State {
             }],
             tx,
             opts,
+            rss_options: RssOptions::default(),
+            rss_folders: vec!["Linux".into(), "Films".into(), "Films\\Series".into()],
+            alerts: Alerts {
+                added: true,
+                io_errors: true,
+                run_on_added: Some("\"C:\\Tools\\added.cmd\" \"%N\" \"%L\" \"%G\"".into()),
+                mail: Mail {
+                    enabled: true,
+                    from: "bolttorrent@example.org".into(),
+                    to: "me@example.org, family@example.org".into(),
+                    server: "smtp.example.org".into(),
+                    security: MailSecurity::StartTls,
+                    auth: true,
+                    username: "me@example.org".into(),
+                    password: Some(String::new()),
+                },
+                ..Default::default()
+            },
         };
 
         if scenario != Scenario::Empty {
@@ -1857,6 +1942,7 @@ impl State {
             already: None,
             air,
             select_only: None,
+            info_hash_v2: t.t.info_hash_v2.clone(),
         }
     }
 
@@ -2243,6 +2329,15 @@ impl State {
             piece_length: piece,
             pieces: total.div_ceil(piece) as u32,
             file: req.output.clone(),
+            // A pure v2 torrent's own hash is its v2 hash cut to 40 digits.
+            info_hash_v2: (req.format != TorrentFormat::V1).then(|| {
+                let more = make_hash(&mut self.r, &mut self.hash_n);
+                if req.format == TorrentFormat::V2 {
+                    format!("{info_hash}{}", &more[..24])
+                } else {
+                    format!("{more}{}", &info_hash[..24])
+                }
+            }),
         };
         if req.seed {
             let leaked: &'static str = Box::leak(name.into_boxed_str());
@@ -2340,6 +2435,14 @@ impl State {
             ("Nosferatu (1922), restored", 0.9, 26),
             ("Big Buck Bunny 4K", 0.8, 50),
         ];
+        let series = [
+            ("Open Movie S01E01 1080p WEB", 1.1, 100, true),
+            ("Open Movie S01E02 1080p WEB", 1.2, 76, true),
+            ("Open Movie S01E02 720p WEB", 0.7, 75, false),
+            ("Open Movie S01E03 1080p WEB", 1.2, 8, false),
+            ("Open Movie S01E03 1080p x265", 0.6, 7, false),
+            ("Open Movie S01E04 1080p WEB", 1.3, 1, false),
+        ];
         let mut list = Vec::new();
         for (i, (title, size, h)) in distros.into_iter().enumerate() {
             list.push(RssItem {
@@ -2350,13 +2453,48 @@ impl State {
                 size: Some((size * GB) as u64),
                 pub_unix: Some(at(h)),
                 downloaded: i == 0,
+                info_url: Some(format!(
+                    "https://distrowatch.com/table.php?distribution={i}"
+                )),
+                content_links: Vec::new(),
+                page_link: false,
+                read: i == 0 || h > 25,
             });
         }
         for (i, (title, size, h)) in films.into_iter().enumerate() {
             let hash = make_hash(&mut self.r, &mut self.hash_n);
+            // the first film's feed names only its page; the torrent is in the article's text
+            let magnet = format!(
+                "magnet:?xt=urn:btih:{hash}&dn={}",
+                encode_uri_component(title)
+            );
+            let page = format!("https://archive.org/details/film-{i}");
             list.push(RssItem {
                 id: format!("a{i}"),
                 feed_id: "f2".into(),
+                title: title.into(),
+                link: if i == 2 { page.clone() } else { magnet.clone() },
+                size: Some((size * GB) as u64),
+                pub_unix: Some(at(h)),
+                downloaded: false,
+                info_url: Some(page),
+                content_links: if i == 0 {
+                    vec![
+                        magnet,
+                        format!("https://archive.org/download/film-{i}/film-{i}_archive.torrent"),
+                    ]
+                } else {
+                    Vec::new()
+                },
+                page_link: i == 2,
+                read: i == 1,
+            });
+        }
+        for (i, (title, size, h, done)) in series.into_iter().enumerate() {
+            let hash = make_hash(&mut self.r, &mut self.hash_n);
+            list.push(RssItem {
+                id: format!("s{i}"),
+                feed_id: "f3".into(),
                 title: title.into(),
                 link: format!(
                     "magnet:?xt=urn:btih:{hash}&dn={}",
@@ -2364,17 +2502,35 @@ impl State {
                 ),
                 size: Some((size * GB) as u64),
                 pub_unix: Some(at(h)),
-                downloaded: false,
+                downloaded: done,
+                info_url: Some(format!("https://showrss.example/episode/{i}")),
+                content_links: Vec::new(),
+                page_link: false,
+                read: done,
             });
         }
         self.rss_list = list;
+        self.count_rss();
         for feed in &mut self.feeds {
-            feed.last_unix = Some(now - 600);
-            feed.items = self
-                .rss_list
-                .iter()
-                .filter(|x| x.feed_id == feed.id)
-                .count() as u32;
+            if feed.error.is_none() {
+                feed.last_unix = Some(now - 600);
+            } else {
+                feed.last_unix = Some(now - 1500);
+            }
+        }
+    }
+
+    /// Each feed's item and unread counts from the list.
+    fn count_rss(&mut self) {
+        for feed in &mut self.feeds {
+            let mine = self.rss_list.iter().filter(|x| x.feed_id == feed.id);
+            let (mut n, mut unread) = (0u32, 0u32);
+            for x in mine {
+                n += 1;
+                unread += u32::from(!x.read);
+            }
+            feed.items = n;
+            feed.unread = unread;
         }
     }
 
@@ -2382,37 +2538,20 @@ impl State {
         let _ = self.tx.try_send(BackendEvent::RssChanged);
     }
 
-    fn rss_test_rule(&mut self, rule: &RssRule) -> Vec<String> {
+    /// The services' own rule preview over the demo's items.
+    fn rss_test_rule(&mut self, rule: &RssRule) -> anyhow::Result<Vec<String>> {
         self.fill_rss();
-        // A /regex/ is matched as plain text here: the demo has no regex engine; the live
-        // backend applies real ones.
-        let test = |text: &str, pattern: &str, all: bool| -> bool {
-            let p = pattern.trim();
-            if p.is_empty() {
-                return all;
-            }
-            let text = text.to_lowercase();
-            if p.len() > 2 && p.starts_with('/') && p.ends_with('/') {
-                return text.contains(&p[1..p.len() - 1].to_lowercase());
-            }
-            let p = p.to_lowercase();
-            let mut words = p.split_whitespace();
-            if all {
-                words.all(|w| text.contains(w))
-            } else {
-                words.any(|w| text.contains(w))
-            }
-        };
-        self.rss_list
+        let items: Vec<bolttorrent_services::PreviewItem> = self
+            .rss_list
             .iter()
-            .filter(|x| rule.feeds.is_empty() || rule.feeds.contains(&x.feed_id))
-            .filter(|x| {
-                test(&x.title, &rule.must_contain, true)
-                    && !(!rule.must_not_contain.trim().is_empty()
-                        && test(&x.title, &rule.must_not_contain, false))
+            .map(|x| bolttorrent_services::PreviewItem {
+                id: &x.id,
+                feed_id: &x.feed_id,
+                title: &x.title,
+                when: x.pub_unix.unwrap_or(self.now),
             })
-            .map(|x| x.id.clone())
-            .collect()
+            .collect();
+        bolttorrent_services::rule_preview(rule, &self.rss_options, &items)
     }
 
     fn search(&mut self, query: &str) -> SearchResponse {
@@ -2454,6 +2593,7 @@ impl State {
                 .into(),
                 pub_unix: Some(self.now - (i as u64 + 1) * 86400 * 7),
                 info_url: None,
+                plugin: None,
             });
         }
         results.sort_by_key(|r| std::cmp::Reverse(r.seeders));
@@ -2713,6 +2853,8 @@ pub struct DemoBackend {
     rx: async_channel::Receiver<BackendEvent>,
     /// Intake's network extras with a made-up NAT-PMP and embedded tracker status.
     net: Arc<Mutex<NetExtrasView>>,
+    /// Search plugins, their searches and the saved search tabs.
+    plugins: Arc<Mutex<search_plugins::DemoPlugins>>,
 }
 
 /// The extras as a fresh install has them, with the router answering NAT-PMP.
@@ -2752,7 +2894,10 @@ fn demo_net_status(s: &NetExtras, mut status: NetExtrasStatus) -> NetExtrasStatu
         status.url_trackers = 0;
         status.url_fetched_unix = None;
     }
-    let mut mapped = vec!["TCP 51413 → 51413".to_owned(), "UDP 51413 → 51413".to_owned()];
+    let mut mapped = vec![
+        "TCP 51413 → 51413".to_owned(),
+        "UDP 51413 → 51413".to_owned(),
+    ];
     if s.tracker_enabled && s.tracker_port_forwarding {
         mapped.push(format!("TCP {0} → {0}", s.tracker_port));
     }
@@ -2785,6 +2930,7 @@ impl DemoBackend {
             state: Arc::new(Mutex::new(State::new(opts, tx))),
             rx,
             net: Arc::new(Mutex::new(demo_net_extras())),
+            plugins: Arc::new(Mutex::new(search_plugins::DemoPlugins::new())),
         }
     }
 
@@ -2978,7 +3124,12 @@ impl Backend for DemoBackend {
             state.lock().creating = Some((0, total));
             for i in 1..=25u64 {
                 Delay::new(Duration::from_millis(100)).await;
-                state.lock().creating = Some((total * i / 25, total));
+                let mut s = state.lock();
+                if std::mem::take(&mut s.create_cancelled) {
+                    s.creating = None;
+                    anyhow::bail!("Torrent creation cancelled");
+                }
+                s.creating = Some((total * i / 25, total));
             }
             Ok(state.lock().create_finish(&req, total))
         })
@@ -2986,6 +3137,13 @@ impl Backend for DemoBackend {
 
     fn create_progress(&self) -> Call<Option<(u64, u64)>> {
         self.now(|s| Ok(s.creating))
+    }
+
+    fn cancel_create(&self) -> Call<()> {
+        self.now(|s| {
+            s.create_cancelled = s.creating.is_some();
+            Ok(())
+        })
     }
 
     fn open_in_player(&self, _hash: &str, _file_index: Option<u32>) -> Call<()> {
@@ -3235,6 +3393,7 @@ impl Backend for DemoBackend {
                     }
                     .into(),
                 ),
+                info_hash_v2: t.t.info_hash_v2.clone(),
                 creation_unix: Some(t.t.added_unix.saturating_sub(86400 * 3)),
                 piece_length: if t.t.total_bytes as f64 > 8.0 * GB {
                     (16.0 * MB) as u64
@@ -3437,6 +3596,9 @@ impl Backend for DemoBackend {
                 last_unix: Some(s.now),
                 error: None,
                 items: 0,
+                folder: String::new(),
+                unread: 0,
+                fails: 0,
             });
             s.rss_changed();
             Ok(id)
@@ -3500,7 +3662,7 @@ impl Backend for DemoBackend {
     }
 
     fn rss_test_rule(&self, rule: RssRule) -> Call<Vec<String>> {
-        self.now(|s| Ok(s.rss_test_rule(&rule)))
+        self.now(|s| s.rss_test_rule(&rule))
     }
 
     fn indexers(&self) -> Call<Vec<Indexer>> {
@@ -3643,12 +3805,157 @@ impl Backend for DemoBackend {
         })
     }
 
+    fn alerts(&self) -> Call<Alerts> {
+        self.now(|s| Ok(s.alerts.clone()))
+    }
+
+    fn set_alerts(&self, alerts: Alerts, password: Option<String>) -> Call<()> {
+        self.now(move |s| {
+            let keep = s.alerts.mail.password.clone();
+            s.alerts = alerts;
+            s.alerts.mail.password = match password {
+                Some(p) if p.is_empty() => None,
+                Some(_) => Some(String::new()),
+                None => keep,
+            };
+            Ok(())
+        })
+    }
+
+    fn send_test_mail(&self, mail: Mail, _password: Option<String>) -> Call<String> {
+        self.later(900, move |_| {
+            if mail.server.trim().is_empty() {
+                bail!("Write the SMTP server, for example smtp.gmail.com");
+            }
+            Ok(mail
+                .to
+                .split([',', ';'])
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .collect::<Vec<_>>()
+                .join(", "))
+        })
+    }
+
+    fn rss_options(&self) -> Call<RssOptions> {
+        self.now(|s| Ok(s.rss_options.clone()))
+    }
+
+    fn set_rss_options(&self, options: RssOptions) -> Call<()> {
+        self.now(move |s| {
+            bolttorrent_services::validate_smart_filters(&options.smart_filters)?;
+            s.rss_options = options;
+            Ok(())
+        })
+    }
+
+    fn rss_folders(&self) -> Call<Vec<String>> {
+        self.now(|s| Ok(s.rss_folders.clone()))
+    }
+
+    fn rss_feed_op(&self, op: FeedOp) -> Call<()> {
+        self.now(move |s| {
+            s.fill_rss();
+            demo_feed_op(s, op)?;
+            s.count_rss();
+            s.rss_changed();
+            Ok(())
+        })
+    }
+
+    fn rss_rules_to_qb(&self, rules: Vec<RssRule>) -> Call<String> {
+        self.now(move |s| {
+            let feeds: Vec<(String, String)> = s
+                .feeds
+                .iter()
+                .map(|f| (f.id.clone(), f.url.clone()))
+                .collect();
+            bolttorrent_services::rules_to_qb(&rules, &feeds)
+        })
+    }
+
+    fn rss_rules_from_qb(&self, json: String) -> Call<Vec<RssRule>> {
+        self.now(move |s| {
+            let feeds: Vec<(String, String)> = s
+                .feeds
+                .iter()
+                .map(|f| (f.id.clone(), f.url.clone()))
+                .collect();
+            bolttorrent_services::rules_from_qb(&json, &feeds)
+        })
+    }
+
+    fn search_plugins(&self, _fresh_python: bool) -> Call<PluginsView> {
+        ready(Ok(self.plugins.lock().view()))
+    }
+
+    fn set_plugin_settings(&self, s: PluginSettings) -> Call<()> {
+        self.plugins.lock().settings = s;
+        ready(Ok(()))
+    }
+
+    fn set_plugin_enabled(&self, id: &str, on: bool) -> Call<()> {
+        ready(self.plugins.lock().set_enabled(id, on))
+    }
+
+    fn install_plugin(&self, source: String) -> Call<SearchPlugin> {
+        let plugins = self.plugins.clone();
+        Box::pin(async move {
+            Delay::new(Duration::from_millis(600)).await;
+            plugins.lock().install(&source)
+        })
+    }
+
+    fn uninstall_plugin(&self, id: &str) -> Call<()> {
+        ready(self.plugins.lock().uninstall(id))
+    }
+
+    fn update_plugins(&self) -> Call<Vec<PluginUpdated>> {
+        let plugins = self.plugins.clone();
+        Box::pin(async move {
+            Delay::new(Duration::from_millis(900)).await;
+            Ok(plugins.lock().update())
+        })
+    }
+
+    fn plugin_search_start(&self, query: String, category: String) -> Call<u64> {
+        ready(Ok(self.plugins.lock().start(&query, &category)))
+    }
+
+    fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage> {
+        ready(self.plugins.lock().poll(job, from))
+    }
+
+    fn plugin_search_stop(&self, job: u64) -> Call<()> {
+        self.plugins.lock().stop(job);
+        ready(Ok(()))
+    }
+
+    fn plugin_download(&self, plugin: &str, url: &str) -> Call<String> {
+        let r = self.plugins.lock().download(plugin, url);
+        Box::pin(async move {
+            Delay::new(Duration::from_millis(500)).await;
+            r
+        })
+    }
+
+    fn search_session(&self) -> Call<SearchSession> {
+        ready(Ok(self.plugins.lock().session.clone()))
+    }
+
+    fn set_search_session(&self, s: SearchSession) -> Call<()> {
+        self.plugins.lock().session = s;
+        ready(Ok(()))
+    }
+
     fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()> {
         self.now(|s| {
             bolttorrent_core::disk::validate_file_name(&new_name)?;
             let t = s.find(hash)?;
             if t.t.kind == Kind::Air {
-                bail!("Files seeded in Air are never renamed. Air seeds your originals as they are");
+                bail!(
+                    "Files seeded in Air are never renamed. Air seeds your originals as they are"
+                );
             }
             let depth = from.len();
             if depth == 0 {
@@ -3728,6 +4035,122 @@ impl<T> NowOrNever<T> for Call<T> {
     fn now_or_never_result(self) -> anyhow::Result<T> {
         futures::FutureExt::now_or_never(self).unwrap_or_else(|| Err(anyhow!("not ready")))
     }
+}
+
+/// The feed list's folders, order and read marks, as the services keep them.
+fn demo_feed_op(s: &mut State, op: FeedOp) -> anyhow::Result<()> {
+    const SEP: char = bolttorrent_services::FOLDER_SEP;
+    let within = |p: &str, f: &str| p == f || p.strip_prefix(f).is_some_and(|r| r.starts_with(SEP));
+    let parent = |p: &str| {
+        p.rsplit_once(SEP)
+            .map_or(String::new(), |(a, _)| a.to_owned())
+    };
+    match op {
+        FeedOp::AddFolder(path) => {
+            let path = bolttorrent_services::clean_folder(&path);
+            if path.is_empty() || s.rss_folders.contains(&path) {
+                bail!("There is a folder of this name already");
+            }
+            let mut at = String::new();
+            for part in path.split(SEP) {
+                if !at.is_empty() {
+                    at.push(SEP);
+                }
+                at.push_str(part);
+                if !s.rss_folders.contains(&at) {
+                    s.rss_folders.push(at.clone());
+                }
+            }
+        }
+        FeedOp::RenameFolder { path, name } => {
+            let up = parent(&path);
+            let new = if up.is_empty() {
+                name.trim().to_owned()
+            } else {
+                format!("{up}{SEP}{}", name.trim())
+            };
+            let swap = |p: &str| {
+                if within(p, &path) {
+                    format!("{new}{}", &p[path.len()..])
+                } else {
+                    p.to_owned()
+                }
+            };
+            s.rss_folders = s.rss_folders.iter().map(|p| swap(p)).collect();
+            for f in &mut s.feeds {
+                f.folder = swap(&f.folder);
+            }
+        }
+        FeedOp::RemoveFolder(path) => {
+            let up = parent(&path);
+            let lift = |p: &str| {
+                let rest = p[path.len()..].trim_start_matches(SEP);
+                [up.as_str(), rest]
+                    .into_iter()
+                    .filter(|x| !x.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(&SEP.to_string())
+            };
+            let mut folders = Vec::new();
+            for p in &s.rss_folders {
+                if *p != path {
+                    let n = if within(p, &path) { lift(p) } else { p.clone() };
+                    if !n.is_empty() && !folders.contains(&n) {
+                        folders.push(n);
+                    }
+                }
+            }
+            s.rss_folders = folders;
+            for f in &mut s.feeds {
+                if within(&f.folder, &path) {
+                    f.folder = lift(&f.folder);
+                }
+            }
+        }
+        FeedOp::MoveFeed { id, folder, before } => {
+            let at = s
+                .feeds
+                .iter()
+                .position(|f| f.id == id)
+                .ok_or_else(|| anyhow!("No such feed"))?;
+            let mut f = s.feeds.remove(at);
+            f.folder = bolttorrent_services::clean_folder(&folder);
+            let to = before
+                .and_then(|b| s.feeds.iter().position(|x| x.id == b))
+                .unwrap_or(s.feeds.len());
+            s.feeds.insert(to, f);
+        }
+        FeedOp::MoveFolder { path, before } => {
+            if let Some(at) = s.rss_folders.iter().position(|p| *p == path) {
+                let p = s.rss_folders.remove(at);
+                let to = before
+                    .and_then(|b| s.rss_folders.iter().position(|x| *x == b))
+                    .unwrap_or(s.rss_folders.len());
+                s.rss_folders.insert(to, p);
+            }
+        }
+        FeedOp::MarkRead { item, feed, folder } => {
+            let in_folder: Option<Vec<String>> = folder.map(|folder| {
+                s.feeds
+                    .iter()
+                    .filter(|f| within(&f.folder, &folder))
+                    .map(|f| f.id.clone())
+                    .collect()
+            });
+            for i in &mut s.rss_list {
+                let hit = match (&item, &feed, &in_folder) {
+                    (Some(id), _, _) => i.id == *id,
+                    (None, Some(f), _) => i.feed_id == *f,
+                    (None, None, Some(set)) => set.contains(&i.feed_id),
+                    (None, None, None) => true,
+                };
+                if hit {
+                    i.read = true;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

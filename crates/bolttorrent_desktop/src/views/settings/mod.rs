@@ -10,6 +10,7 @@
 //! `access` (Access, Log, Shortcuts); the pieces they share are in `ui`.
 
 mod access;
+mod alerts;
 mod appearance;
 mod disk;
 mod downloads;
@@ -21,6 +22,7 @@ mod netx;
 mod peerlist;
 mod privacy;
 mod search;
+mod search_plugins;
 mod speed;
 mod ui;
 mod watch_opts;
@@ -129,9 +131,12 @@ fn section_svg(s: SettingsSection) -> &'static str {
         SettingsSection::Appearance => "palette",
         SettingsSection::Layout => "layout-dashboard",
         SettingsSection::Downloads => "download",
+        SettingsSection::Notifications => "bell",
+        SettingsSection::Rss => "rss",
     }
 }
 
+pub use alerts::{ALERTS_KEYWORDS, RSS_KEYWORDS};
 pub use downloads::DOWNLOADS_KEYWORDS;
 
 fn section_desc(s: SettingsSection) -> &'static str {
@@ -169,8 +174,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Папки автодобавления торрентов и пути по категориям",
         ),
         SettingsSection::Search => L(
-            "Torznab tracker indexers for searching from Intake",
-            "Индексаторы Torznab для поиска раздач из Приёмной",
+            "Search plugins, Python, search tabs and Torznab indexers",
+            "Поисковые плагины, Python, вкладки поиска и индексаторы Torznab",
         ),
         SettingsSection::Access => L(
             "Local loopback HTTP API server for integrations and players",
@@ -195,6 +200,14 @@ fn section_desc(s: SettingsSection) -> &'static str {
         SettingsSection::Downloads => L(
             "Adding torrents, where their files go, excluded names and removal",
             "Добавление раздач, куда ложатся файлы, исключения и удаление",
+        ),
+        SettingsSection::Notifications => L(
+            "Windows notifications, programs to run, and e-mail when a download finishes",
+            "Уведомления Windows, запуск программ и письмо о готовой загрузке",
+        ),
+        SettingsSection::Rss => L(
+            "Checking feeds, how many items they keep, auto-download and the episode filter",
+            "Проверка лент, сколько записей хранить, автозагрузка и фильтр эпизодов",
         ),
     }
 }
@@ -225,7 +238,9 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Folders => {
             "watch folder categories move incomplete unfinished .!qb preallocate disk space автопапки категории недокачанные незавершённые место диск"
         }
-        SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы поиск",
+        SettingsSection::Search => {
+            "torznab jackett prowlarr indexers индексаторы поиск plugins python history tabs middle плагины питон история вкладки"
+        }
         SettingsSection::Access => "http api localhost loopback port доступ порт",
         SettingsSection::Logs => "log debug trace level журнал отладка",
         SettingsSection::Keys => "shortcuts hotkeys keyboard клавиши команды",
@@ -236,6 +251,8 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "tabs rename merge panels columns dock tiles move вкладки переименовать объединить панели колонки плитки раскладка"
         }
         SettingsSection::Downloads => DOWNLOADS_KEYWORDS,
+        SettingsSection::Notifications => ALERTS_KEYWORDS,
+        SettingsSection::Rss => RSS_KEYWORDS,
     }
 }
 
@@ -249,6 +266,7 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
                 SettingsSection::Appearance,
                 SettingsSection::Layout,
                 SettingsSection::Windows,
+                SettingsSection::Notifications,
                 SettingsSection::Folders,
             ],
         ),
@@ -269,6 +287,7 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
             L("System", "Система"),
             &[
                 SettingsSection::Search,
+                SettingsSection::Rss,
                 SettingsSection::Access,
                 SettingsSection::Logs,
                 SettingsSection::Keys,
@@ -338,6 +357,10 @@ pub struct SettingsView {
     net: netx::NetPage,
     /// «Загрузки»: the box of excluded file names.
     dl_page: downloads::Page,
+    /// «Уведомления» and «RSS».
+    alerts: alerts::AlertsPage,
+    /// «Поиск»: search plugins, Python and the search tabs.
+    plug: search_plugins::Page,
 }
 
 impl SettingsView {
@@ -371,6 +394,8 @@ impl SettingsView {
             row_drop: None,
             net: netx::NetPage::default(),
             dl_page: downloads::Page::default(),
+            alerts: alerts::AlertsPage::default(),
+            plug: search_plugins::Page::default(),
         }
     }
 
@@ -399,8 +424,12 @@ impl SettingsView {
                 self.load_net_extras(cx);
             }
             SettingsSection::Privacy => self.load_net_extras(cx),
+            SettingsSection::Notifications | SettingsSection::Rss => self.load_alerts(cx),
             SettingsSection::Windows => self.load_associations(cx),
-            SettingsSection::Search => self.load_indexers(window, cx),
+            SettingsSection::Search => {
+                self.load_plugin_settings(cx);
+                self.load_indexers(window, cx)
+            }
             SettingsSection::Folders => {
                 self.cat_folder = None;
                 self.cat_error = None;
@@ -1503,13 +1532,19 @@ impl Render for SettingsView {
             SettingsSection::Network => self.network(&app, &snap, &p, window, cx),
             SettingsSection::Privacy => self.privacy(s, &p, window, cx),
             SettingsSection::Folders => self.folders(&app, s, &p, window, cx),
-            SettingsSection::Search => self.indexers(&p, window, cx),
+            SettingsSection::Search => div()
+                .flex()
+                .flex_col()
+                .child(self.plugin_blocks(&p, window, cx))
+                .child(self.indexers(&p, window, cx)),
             SettingsSection::Access => self.access(&app, &p, window, cx),
             SettingsSection::Logs => self.logs(&app, &p, window, cx),
             SettingsSection::Keys => access::keys(&p),
             SettingsSection::Appearance => self.appearance(&app, &p, window, cx),
             SettingsSection::Layout => self.layout(&app, &p, window, cx),
             SettingsSection::Downloads => self.downloads(s, &p, window, cx),
+            SettingsSection::Notifications => self.notifications(&app, &p, window, cx),
+            SettingsSection::Rss => self.rss_settings(&app, &p, window, cx),
         };
         let nav = self.nav(section, &p, window, cx);
         self.frame(section, nav, body, at, &p, window, cx)

@@ -18,6 +18,8 @@ pub enum ReadMetainfoResult<Rx> {
     Found {
         info: TorrentMetaV1Info<ByteBufOwned>,
         info_bytes: ByteBufOwned,
+        /// BEP 52 piece layers fetched for a v2 torrent (pieces root, layer).
+        piece_layers: Vec<([u8; 32], Vec<[u8; 32]>)>,
         rx: Rx,
         seen: HashSet<SocketAddr>,
     },
@@ -27,9 +29,11 @@ pub enum ReadMetainfoResult<Rx> {
     },
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn read_metainfo_from_peer_receiver<A: Stream<Item = SocketAddr> + Unpin>(
     peer_id: Id20,
     info_hash: Id20,
+    known: Option<(TorrentMetaV1Info<ByteBufOwned>, ByteBufOwned)>,
     initial_addrs: Vec<SocketAddr>,
     addrs_stream: A,
     peer_connection_options: Option<PeerConnectionOptions>,
@@ -45,12 +49,14 @@ pub async fn read_metainfo_from_peer_receiver<A: Stream<Item = SocketAddr> + Unp
         let semaphore = &semaphore;
         let connector = connector.clone();
         let client_name_and_version = client_name_and_version.clone();
+        let known = known.clone();
         async move {
             let token = semaphore.acquire().await?;
             let ret = peer_info_reader::read_metainfo_from_peer(
                 addr,
                 peer_id,
                 info_hash,
+                known,
                 peer_connection_options,
                 // This shouldn't be called anyway as we aren't reading/writing to disk, so it's
                 // ok not to use a shared one.
@@ -83,7 +89,7 @@ pub async fn read_metainfo_from_peer_receiver<A: Stream<Item = SocketAddr> + Unp
         tokio::select! {
             done = unordered.next(), if !unordered.is_empty() => {
                 match done {
-                    Some(Ok((info, info_bytes))) => return ReadMetainfoResult::Found { info, info_bytes, seen, rx: addrs },
+                    Some(Ok(m)) => return ReadMetainfoResult::Found { info: m.info, info_bytes: m.info_bytes, piece_layers: m.piece_layers, seen, rx: addrs },
                     Some(Err(e)) => {
                         debug!("{:#}", e);
                     },
@@ -141,6 +147,7 @@ mod tests {
         match read_metainfo_from_peer_receiver(
             peer_id,
             info_hash,
+            None,
             Vec::new(),
             peer_rx,
             None,

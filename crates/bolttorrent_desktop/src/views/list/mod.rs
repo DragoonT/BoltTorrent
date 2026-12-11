@@ -451,7 +451,7 @@ impl ListView {
             .filter(|t| {
                 passes_in(scope, filter, t)
                     && self.cat.passes(t)
-                    && (q.is_empty() || t.name.to_lowercase().contains(&q))
+                    && (q.is_empty() || t.name.to_lowercase().contains(&q) || t.hash_matches(&q))
             })
             .cloned()
             .collect();

@@ -100,6 +100,8 @@ pub trait Backend: Send + Sync + 'static {
     fn create_torrent(&self, req: CreateRequest) -> Call<Created>;
     /// (done, total) bytes while a .torrent is being created.
     fn create_progress(&self) -> Call<Option<(u64, u64)>>;
+    /// Stops the torrent being created (it then fails with "cancelled").
+    fn cancel_create(&self) -> Call<()>;
     /// Opens the file (or, without an index, a playlist of the torrent) in the default player.
     fn open_in_player(&self, hash: &str, file_index: Option<u32>) -> Call<()>;
     fn logs(&self) -> Call<Vec<LogLine>>;
@@ -227,6 +229,43 @@ pub trait Backend: Send + Sync + 'static {
     fn set_adding(&self, adding: AddingSettings) -> Call<()>;
     /// Automatic torrent management of one download (Intake).
     fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()>;
+    // ---- notifications, e-mail, external programs and RSS (qBittorrent 5.3 / 5.4) -----------
+    /// The password of the e-mail settings only says whether one is saved (`Some("")`).
+    fn alerts(&self) -> Call<Alerts>;
+    /// `password`: Some(new) replaces the saved SMTP password (empty removes it), None keeps it.
+    fn set_alerts(&self, alerts: Alerts, password: Option<String>) -> Call<()>;
+    /// Sends a test e-mail with these settings (`password` as in `set_alerts`); returns to whom.
+    fn send_test_mail(&self, mail: Mail, password: Option<String>) -> Call<String>;
+    fn rss_options(&self) -> Call<RssOptions>;
+    fn set_rss_options(&self, options: RssOptions) -> Call<()>;
+    /// Every folder of the feed list in the user's order, the empty ones too.
+    fn rss_folders(&self) -> Call<Vec<String>>;
+    /// Folders, moving feeds and folders, read marks.
+    fn rss_feed_op(&self, op: FeedOp) -> Call<()>;
+    /// The rules as qBittorrent's `download_rules.json`.
+    fn rss_rules_to_qb(&self, rules: Vec<RssRule>) -> Call<String>;
+    /// Rules read from qBittorrent's JSON (not saved until the rules are).
+    fn rss_rules_from_qb(&self, json: String) -> Call<Vec<RssRule>>;
+    // ---- search plugins (qBittorrent's search engine) ----------------------------------------
+    /// Python, the installed plugins and the search settings (`fresh_python` looks for Python
+    /// again).
+    fn search_plugins(&self, fresh_python: bool) -> Call<PluginsView>;
+    fn set_plugin_settings(&self, s: PluginSettings) -> Call<()>;
+    fn set_plugin_enabled(&self, id: &str, on: bool) -> Call<()>;
+    /// A .py file's path or an http(s) link to one.
+    fn install_plugin(&self, source: String) -> Call<SearchPlugin>;
+    fn uninstall_plugin(&self, id: &str) -> Call<()>;
+    /// Installs newer versions from the official index; returns what was updated.
+    fn update_plugins(&self) -> Call<Vec<PluginUpdated>>;
+    /// Starts every enabled plugin that knows `category`; returns the search to poll.
+    fn plugin_search_start(&self, query: String, category: String) -> Call<u64>;
+    fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage>;
+    fn plugin_search_stop(&self, job: u64) -> Call<()>;
+    /// The plugin downloads its result itself; returns the saved .torrent's path.
+    fn plugin_download(&self, plugin: &str, url: &str) -> Call<String>;
+    /// The search tabs and query history kept between restarts.
+    fn search_session(&self) -> Call<SearchSession>;
+    fn set_search_session(&self, s: SearchSession) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.
