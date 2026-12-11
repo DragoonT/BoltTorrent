@@ -171,6 +171,7 @@ impl SettingsView {
     }
 
     /// A switch row that flips one thing.
+    #[allow(clippy::too_many_arguments)]
     fn switch_row(
         &mut self,
         id: &'static str,

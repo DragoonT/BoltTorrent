@@ -2767,7 +2767,9 @@ impl Backend for DemoBackend {
 
     fn set_ratio(&self, hash: &str, ratio: Option<f32>) -> Call<()> {
         self.now(|s| {
-            s.find(hash)?.t.ratio_limit = ratio;
+            let t = &mut s.find(hash)?.t;
+            t.ratio_limit = ratio;
+            t.share.ratio = limits::own_or_none(ratio);
             s.emit();
             Ok(())
         })
@@ -3035,6 +3037,8 @@ impl Backend for DemoBackend {
             let t = s.find(hash)?;
             t.t.ratio_limit = ratio;
             t.t.seed_time_limit_mins = seed_time_mins;
+            t.t.share.ratio = limits::own_or_none(ratio);
+            t.t.share.seed_time_mins = limits::own_or_none(seed_time_mins);
             s.emit();
             Ok(())
         })

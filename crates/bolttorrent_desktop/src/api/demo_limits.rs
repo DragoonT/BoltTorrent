@@ -28,6 +28,11 @@ pub(super) fn demo_share(intake: bool, ratio: Option<f32>) -> SeedLimits {
     }
 }
 
+/// A value set from the older calls (`set_ratio`, `set_seed_limits`): its own, or none.
+pub(super) fn own_or_none<T>(v: Option<T>) -> LimitChoice<T> {
+    v.map_or(LimitChoice::Unlimited, LimitChoice::Own)
+}
+
 /// The limits in effect of `t`, from its choices and the settings (Air takes no global one and
 /// never removes).
 pub(super) fn resolve(t: &mut Torrent, s: &EngineSettings) {
