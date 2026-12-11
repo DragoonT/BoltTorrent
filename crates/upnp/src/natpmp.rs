@@ -57,8 +57,12 @@ pub enum NatPmpError {
 impl std::fmt::Display for NatPmpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::UnsupportedVersion => f.write_str("the router does not speak this NAT-PMP version"),
-            Self::NotAuthorized => f.write_str("the router refused (port forwarding is turned off there)"),
+            Self::UnsupportedVersion => {
+                f.write_str("the router does not speak this NAT-PMP version")
+            }
+            Self::NotAuthorized => {
+                f.write_str("the router refused (port forwarding is turned off there)")
+            }
             Self::NetworkFailure => f.write_str("the router has no external address yet"),
             Self::OutOfResources => f.write_str("the router has no room for another forwarding"),
             Self::UnsupportedOpcode => f.write_str("the router does not support this request"),
@@ -87,7 +91,12 @@ pub fn encode_external_address_request() -> [u8; 2] {
 }
 
 /// A mapping request (§3.3). `lifetime` 0 with `external` 0 removes the mapping.
-pub fn encode_map_request(proto: Protocol, internal: u16, external: u16, lifetime: u32) -> [u8; 12] {
+pub fn encode_map_request(
+    proto: Protocol,
+    internal: u16,
+    external: u16,
+    lifetime: u32,
+) -> [u8; 12] {
     let mut b = [0u8; 12];
     b[1] = proto.opcode();
     b[4..6].copy_from_slice(&internal.to_be_bytes());
@@ -173,8 +182,7 @@ impl NatPmpClient {
                 .context("could not send to the router")?;
             let deadline = tokio::time::Instant::now() + Duration::from_millis(wait);
             loop {
-                let got =
-                    tokio::time::timeout_at(deadline, self.socket.recv_from(&mut buf)).await;
+                let got = tokio::time::timeout_at(deadline, self.socket.recv_from(&mut buf)).await;
                 let Ok(got) = got else { break };
                 // Windows reports an ICMP "port unreachable" as an error on the next read.
                 let (n, from) = match got {
@@ -205,7 +213,12 @@ impl NatPmpClient {
     }
 
     /// Asks for `internal` to be forwarded, preferably from the same external port.
-    pub async fn map(&self, proto: Protocol, internal: u16, lifetime: u32) -> anyhow::Result<Mapping> {
+    pub async fn map(
+        &self,
+        proto: Protocol,
+        internal: u16,
+        lifetime: u32,
+    ) -> anyhow::Result<Mapping> {
         let request = encode_map_request(proto, internal, internal, lifetime);
         self.ask(&request, |b| {
             let m = parse_map_response(b, proto)?;
@@ -357,7 +370,9 @@ mod tests {
                 ip: Ipv4Addr::new(203, 0, 113, 9)
             }
         );
-        let map = [0, 130, 0, 0, 0, 0, 0, 5, 0xc8, 0xd5, 0xc8, 0xd6, 0, 0, 0x1c, 0x20];
+        let map = [
+            0, 130, 0, 0, 0, 0, 0, 5, 0xc8, 0xd5, 0xc8, 0xd6, 0, 0, 0x1c, 0x20,
+        ];
         assert_eq!(
             parse_map_response(&map, Protocol::Tcp).unwrap(),
             Mapping {
@@ -372,7 +387,10 @@ mod tests {
         assert!(parse_map_response(&map, Protocol::Udp).is_err());
         let refused = [0, 130, 0, 2, 0, 0, 0, 5, 0xc8, 0xd5, 0, 0, 0, 0, 0, 0];
         let err = parse_map_response(&refused, Protocol::Tcp).unwrap_err();
-        assert_eq!(err.downcast_ref::<NatPmpError>(), Some(&NatPmpError::NotAuthorized));
+        assert_eq!(
+            err.downcast_ref::<NatPmpError>(),
+            Some(&NatPmpError::NotAuthorized)
+        );
         assert!(parse_external_address(&[0, 128, 0]).is_err());
     }
 

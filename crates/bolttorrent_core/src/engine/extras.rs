@@ -248,7 +248,9 @@ async fn keep<K: PartialEq + Clone>(
     want: Option<K>,
     start: impl FnOnce(K, CancellationToken) -> JoinHandle<()>,
 ) {
-    if slot.as_ref().map(|j| &j.key) == want.as_ref() && slot.as_ref().is_none_or(|j| !j.task.is_finished()) {
+    if slot.as_ref().map(|j| &j.key) == want.as_ref()
+        && slot.as_ref().is_none_or(|j| !j.task.is_finished())
+    {
         return;
     }
     if let Some(job) = slot.take() {
@@ -500,7 +502,9 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
                 && *before != address
                 && let Some(session) = &session
             {
-                tracing::info!("Intake's address or port changed: announcing to every tracker again");
+                tracing::info!(
+                    "Intake's address or port changed: announcing to every tracker again"
+                );
                 session.with_torrents(|all| {
                     for (_, handle) in all {
                         if handle.live().is_some() {

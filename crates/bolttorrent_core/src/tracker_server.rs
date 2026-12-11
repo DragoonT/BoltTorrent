@@ -97,7 +97,9 @@ impl TrackerState {
                 if event == Some("completed") {
                     swarm.downloaded += 1;
                 }
-                if swarm.peers.len() >= MAX_PEERS_PER_TORRENT && !swarm.peers.contains_key(&a.peer_id) {
+                if swarm.peers.len() >= MAX_PEERS_PER_TORRENT
+                    && !swarm.peers.contains_key(&a.peer_id)
+                {
                     return failure("too many peers in this torrent");
                 }
                 swarm.peers.insert(
@@ -243,16 +245,14 @@ fn unescape(v: &[u8]) -> Vec<u8> {
     let mut i = 0;
     while i < v.len() {
         match v[i] {
-            b'%' if i + 2 < v.len() => {
-                match (hex(v[i + 1]), hex(v[i + 2])) {
-                    (Some(h), Some(l)) => {
-                        out.push(h << 4 | l);
-                        i += 3;
-                        continue;
-                    }
-                    _ => out.push(b'%'),
+            b'%' if i + 2 < v.len() => match (hex(v[i + 1]), hex(v[i + 2])) {
+                (Some(h), Some(l)) => {
+                    out.push(h << 4 | l);
+                    i += 3;
+                    continue;
                 }
-            }
+                _ => out.push(b'%'),
+            },
             b'+' => out.push(b' '),
             c => out.push(c),
         }
@@ -271,7 +271,10 @@ fn query_pairs(query: &[u8]) -> Vec<(String, Vec<u8>)> {
                 Some(i) => (&p[..i], &p[i + 1..]),
                 None => (p, &p[p.len()..]),
             };
-            (String::from_utf8_lossy(&unescape(k)).into_owned(), unescape(v))
+            (
+                String::from_utf8_lossy(&unescape(k)).into_owned(),
+                unescape(v),
+            )
         })
         .collect()
 }
@@ -359,7 +362,11 @@ pub async fn serve(listener: TcpListener, state: Arc<TrackerState>, refuse_local
     }
 }
 
-async fn handle(mut stream: TcpStream, from: SocketAddr, state: &TrackerState) -> anyhow::Result<()> {
+async fn handle(
+    mut stream: TcpStream,
+    from: SocketAddr,
+    state: &TrackerState,
+) -> anyhow::Result<()> {
     let mut buf = Vec::with_capacity(1024);
     let read = async {
         let mut chunk = [0u8; 1024];
@@ -456,19 +463,34 @@ mod tests {
         let seeder: IpAddr = "10.0.0.1".parse().unwrap();
         let leecher: IpAddr = "2001:db8::2".parse().unwrap();
         st.announce(&parse_announce(&q(1, 1, 1111, 0, "")).unwrap(), seeder, t0);
-        let answer = st.announce(&parse_announce(&q(1, 2, 2222, 50, "")).unwrap(), leecher, t0);
+        let answer = st.announce(
+            &parse_announce(&q(1, 2, 2222, 50, "")).unwrap(),
+            leecher,
+            t0,
+        );
         // The leecher gets the seeder, not itself.
-        let mut want = b"d8:completei1e10:incompletei1e8:intervali1800e12:min intervali60e5:peers6:"
-            .to_vec();
+        let mut want =
+            b"d8:completei1e10:incompletei1e8:intervali1800e12:min intervali60e5:peers6:".to_vec();
         want.extend_from_slice(&[10, 0, 0, 1, 0x04, 0x57]);
         want.push(b'e');
         assert_eq!(answer, want);
 
-        let answer = st.announce(&parse_announce(&q(1, 1, 1111, 0, "&compact=0")).unwrap(), seeder, t0);
+        let answer = st.announce(
+            &parse_announce(&q(1, 1, 1111, 0, "&compact=0")).unwrap(),
+            seeder,
+            t0,
+        );
         let text = String::from_utf8_lossy(&answer);
-        assert!(text.contains("5:peersld2:ip11:2001:db8::27:peer id20:"), "{text}");
+        assert!(
+            text.contains("5:peersld2:ip11:2001:db8::27:peer id20:"),
+            "{text}"
+        );
         assert!(text.contains("4:porti2222e"), "{text}");
-        let answer = st.announce(&parse_announce(&q(1, 1, 1111, 0, "&compact=1")).unwrap(), seeder, t0);
+        let answer = st.announce(
+            &parse_announce(&q(1, 1, 1111, 0, "&compact=1")).unwrap(),
+            seeder,
+            t0,
+        );
         assert!(String::from_utf8_lossy(&answer).contains("5:peers0:6:peers618:"));
 
         let scrape = st.scrape(&[[1; 20]], t0);
@@ -480,10 +502,18 @@ mod tests {
         assert_eq!(st.counts(), (1, 2));
 
         // "stopped" leaves the swarm; silence for an hour does too.
-        st.announce(&parse_announce(&q(1, 2, 2222, 50, "&event=stopped")).unwrap(), leecher, t0);
+        st.announce(
+            &parse_announce(&q(1, 2, 2222, 50, "&event=stopped")).unwrap(),
+            leecher,
+            t0,
+        );
         assert_eq!(st.counts(), (1, 1));
         let later = t0 + EXPIRY + Duration::from_secs(1);
-        let answer = st.announce(&parse_announce(&q(2, 9, 9999, 5, "")).unwrap(), seeder, later);
+        let answer = st.announce(
+            &parse_announce(&q(2, 9, 9999, 5, "")).unwrap(),
+            seeder,
+            later,
+        );
         assert!(String::from_utf8_lossy(&answer).contains("8:completei0e10:incompletei1e"));
         let swarms = st.swarms.lock();
         assert!(!swarms.contains_key(&[1; 20]));

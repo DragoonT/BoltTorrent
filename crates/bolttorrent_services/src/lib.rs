@@ -7,6 +7,7 @@ mod content;
 mod feed;
 mod files;
 mod logs;
+mod netx;
 mod notify;
 #[cfg(windows)]
 mod power;

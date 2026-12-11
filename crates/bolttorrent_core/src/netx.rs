@@ -89,13 +89,19 @@ impl NetExtras {
         if !url.is_empty() {
             let ok = url::Url::parse(url)
                 .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host());
-            ensure!(ok, "The tracker list address must be an http:// or https:// link");
+            ensure!(
+                ok,
+                "The tracker list address must be an http:// or https:// link"
+            );
         }
         ensure!(
             !self.add_trackers_url_enabled || !url.is_empty(),
             "Enter the address of the tracker list"
         );
-        ensure!(self.tracker_port > 0, "The embedded tracker needs a port from 1 to 65535");
+        ensure!(
+            self.tracker_port > 0,
+            "The embedded tracker needs a port from 1 to 65535"
+        );
         if !self.announce_ip.trim().is_empty() {
             ensure!(
                 self.announce_ip.trim().parse::<IpAddr>().is_ok(),
@@ -153,6 +159,20 @@ fn tracker_url_ok(url: &str) -> bool {
         .is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "udp") && u.has_host())
 }
 
+/// The numbers (from 1) of the lines of a tracker list that are not tracker addresses.
+pub fn bad_tracker_lines(text: &str) -> Vec<usize> {
+    tracker_lines(text)
+        .filter(|(_, l)| !tracker_url_ok(l))
+        .map(|(n, _)| n)
+        .collect()
+}
+
+/// Whether `text` is an http(s) link (a tracker list's address).
+pub fn is_http_link(text: &str) -> bool {
+    url::Url::parse(text.trim())
+        .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+}
+
 /// The non-empty, non-comment lines with their numbers (from 1).
 fn tracker_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
     text.lines()
@@ -186,7 +206,10 @@ pub fn parse_tracker_list(text: &str) -> Vec<Vec<String>> {
 
 /// `list` with `extra` appended: each extra tier after the last one there, trackers already
 /// in it skipped. The second value tells whether anything was added.
-pub fn merge_trackers(mut list: Vec<TrackerEntry>, extra: &[Vec<String>]) -> (Vec<TrackerEntry>, bool) {
+pub fn merge_trackers(
+    mut list: Vec<TrackerEntry>,
+    extra: &[Vec<String>],
+) -> (Vec<TrackerEntry>, bool) {
     let mut tier = list.iter().map(|t| t.tier + 1).max().unwrap_or(0);
     let mut added = false;
     for group in extra {
@@ -224,7 +247,7 @@ impl BanRule {
         let t = text.trim();
         let bad = || {
             anyhow::anyhow!(
-                "\"{t}\" is not an address or a range. Use 1.2.3.4, 1.2.3.0/24 or 1.2.3.4-1.2.3.9"
+                "\"{t}\" is not an IP address or range. Use 1.2.3.4, 1.2.3.0/24 or 1.2.3.4-1.2.3.9"
             )
         };
         if let Some((ip, bits)) = t.split_once('/') {
@@ -241,8 +264,15 @@ impl BanRule {
                 from.is_ipv4() == to.is_ipv4(),
                 "Both ends of the range must be IPv4 or both IPv6"
             );
-            ensure!(from <= to, "The range must go from the lower address to the higher one");
-            return Ok(if from == to { Self::Ip(from) } else { Self::Range(from, to) });
+            ensure!(
+                from <= to,
+                "The range must go from the lower address to the higher one"
+            );
+            return Ok(if from == to {
+                Self::Ip(from)
+            } else {
+                Self::Range(from, to)
+            });
         }
         let ip = t
             .parse::<IpAddr>()
@@ -257,26 +287,40 @@ impl BanRule {
                 if bits > 32 {
                     bail!("An IPv4 prefix is from /0 to /32");
                 }
-                let mask = if bits == 0 { 0 } else { u32::MAX << (32 - bits) };
+                let mask = if bits == 0 {
+                    0
+                } else {
+                    u32::MAX << (32 - bits)
+                };
                 let from = ip.to_bits() & mask;
                 let to = from | !mask;
                 Ok(if bits == 32 {
                     Self::Ip(IpAddr::V4(ip))
                 } else {
-                    Self::Range(Ipv4Addr::from_bits(from).into(), Ipv4Addr::from_bits(to).into())
+                    Self::Range(
+                        Ipv4Addr::from_bits(from).into(),
+                        Ipv4Addr::from_bits(to).into(),
+                    )
                 })
             }
             IpAddr::V6(ip) => {
                 if bits > 128 {
                     bail!("An IPv6 prefix is from /0 to /128");
                 }
-                let mask = if bits == 0 { 0 } else { u128::MAX << (128 - bits) };
+                let mask = if bits == 0 {
+                    0
+                } else {
+                    u128::MAX << (128 - bits)
+                };
                 let from = ip.to_bits() & mask;
                 let to = from | !mask;
                 Ok(if bits == 128 {
                     Self::Ip(IpAddr::V6(ip))
                 } else {
-                    Self::Range(Ipv6Addr::from_bits(from).into(), Ipv6Addr::from_bits(to).into())
+                    Self::Range(
+                        Ipv6Addr::from_bits(from).into(),
+                        Ipv6Addr::from_bits(to).into(),
+                    )
                 })
             }
         }
@@ -352,20 +396,43 @@ mod tests {
     fn ban_rules_read_ips_cidrs_and_ranges() {
         let p = |s: &str| BanRule::parse(s).unwrap();
         assert_eq!(p("1.2.3.4"), BanRule::Ip("1.2.3.4".parse().unwrap()));
-        assert_eq!(p(" 1.2.3.4:51413 "), BanRule::Ip("1.2.3.4".parse().unwrap()));
-        assert_eq!(p("[::ffff:1.2.3.4]:80"), BanRule::Ip("1.2.3.4".parse().unwrap()));
+        assert_eq!(
+            p(" 1.2.3.4:51413 "),
+            BanRule::Ip("1.2.3.4".parse().unwrap())
+        );
+        assert_eq!(
+            p("[::ffff:1.2.3.4]:80"),
+            BanRule::Ip("1.2.3.4".parse().unwrap())
+        );
         assert_eq!(p("10.1.2.3/8").to_text(), "10.0.0.0/8");
         assert_eq!(p("1.2.3.4/32"), BanRule::Ip("1.2.3.4".parse().unwrap()));
-        assert_eq!(p("2001:db8::1/128"), BanRule::Ip("2001:db8::1".parse().unwrap()));
+        assert_eq!(
+            p("2001:db8::1/128"),
+            BanRule::Ip("2001:db8::1".parse().unwrap())
+        );
         assert_eq!(p("2001:db8::/32").to_text(), "2001:db8::/32");
         assert_eq!(p("1.2.3.0-1.2.3.255").to_text(), "1.2.3.0/24");
         assert_eq!(p("1.2.3.4-1.2.3.9").to_text(), "1.2.3.4-1.2.3.9");
-        assert_eq!(p("2001:db8::1-2001:db8::ff").to_text(), "2001:db8::1-2001:db8::ff");
+        assert_eq!(
+            p("2001:db8::1-2001:db8::ff").to_text(),
+            "2001:db8::1-2001:db8::ff"
+        );
         assert_eq!(p("0.0.0.0/0").to_text(), "0.0.0.0/0");
         assert_eq!(p("::/0").to_text(), "::/0");
-        assert_eq!(p("5.5.5.5-5.5.5.5"), BanRule::Ip("5.5.5.5".parse().unwrap()));
+        assert_eq!(
+            p("5.5.5.5-5.5.5.5"),
+            BanRule::Ip("5.5.5.5".parse().unwrap())
+        );
 
-        for bad in ["", "1.2.3", "1.2.3.4/33", "::/129", "1.2.3.9-1.2.3.4", "1.2.3.4-::1", "a-b"] {
+        for bad in [
+            "",
+            "1.2.3",
+            "1.2.3.4/33",
+            "::/129",
+            "1.2.3.9-1.2.3.4",
+            "1.2.3.4-::1",
+            "a-b",
+        ] {
             assert!(BanRule::parse(bad).is_err(), "{bad}");
         }
 
@@ -378,14 +445,25 @@ mod tests {
 
     #[test]
     fn ban_list_splits_into_ips_and_ranges() {
-        let list: Vec<String> = ["1.1.1.1", "10.0.0.0/8", "255.255.255.0/24", "2001:db8::/48", "junk"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let list: Vec<String> = [
+            "1.1.1.1",
+            "10.0.0.0/8",
+            "255.255.255.0/24",
+            "2001:db8::/48",
+            "junk",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let (ips, ranges) = split_bans(&list);
         assert_eq!(ips, vec!["1.1.1.1".parse::<IpAddr>().unwrap()]);
         assert_eq!(ranges.len(), 3);
-        for inside in ["10.255.255.255", "10.0.0.0", "255.255.255.254", "2001:db8:0:ffff::1"] {
+        for inside in [
+            "10.255.255.255",
+            "10.0.0.0",
+            "255.255.255.254",
+            "2001:db8:0:ffff::1",
+        ] {
             assert!(ranges.has(inside.parse().unwrap()), "{inside}");
         }
         for outside in ["11.0.0.0", "9.255.255.255", "2001:db8:1::1"] {
@@ -400,14 +478,23 @@ mod tests {
         assert_eq!(
             tiers,
             vec![
-                vec!["udp://a:1/announce".to_owned(), "http://b/announce".to_owned()],
+                vec![
+                    "udp://a:1/announce".to_owned(),
+                    "http://b/announce".to_owned()
+                ],
                 vec!["https://c/x".to_owned()]
             ]
         );
 
         let own = vec![
-            TrackerEntry { url: "http://b/announce".into(), tier: 0 },
-            TrackerEntry { url: "http://own/announce".into(), tier: 1 },
+            TrackerEntry {
+                url: "http://b/announce".into(),
+                tier: 0,
+            },
+            TrackerEntry {
+                url: "http://own/announce".into(),
+                tier: 1,
+            },
         ];
         let (merged, added) = merge_trackers(own.clone(), &tiers);
         assert!(added);

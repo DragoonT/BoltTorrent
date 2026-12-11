@@ -185,6 +185,12 @@ pub trait Backend: Send + Sync + 'static {
 
     /// Demo only: drop or bring back the adapter (Ctrl+Shift+L). The live engine ignores it.
     fn toggle_adapter(&self) {}
+
+    // ---- Intake's network extras (qBittorrent 5.3) ---------------------------------------------
+    /// Trackers added to new downloads, anonymous mode, the embedded tracker, tracker
+    /// behaviour, and what NAT-PMP and the embedded tracker are doing.
+    fn net_extras(&self) -> Call<NetExtrasView>;
+    fn set_net_extras(&self, settings: NetExtras) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.

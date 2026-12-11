@@ -533,6 +533,8 @@ pub struct Preview {
     /// Set when this torrent is already in one of the lists.
     pub already: Option<Kind>,
     pub air: Option<AirCheck>,
+    /// The files a magnet link's `so=` chooses; None: all of them.
+    pub select_only: Option<Vec<u32>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -655,6 +657,9 @@ pub use bolttorrent_services::{
 
 /// The achievements («Награды»): their catalogue and rules live in bolttorrent_services.
 pub use bolttorrent_services::{Award, AwardGroup, AwardState, Tier, Unit};
+
+/// Intake's network extras (qBittorrent 5.3), as the engine keeps them.
+pub use bolttorrent_core::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Associations {

@@ -47,7 +47,11 @@ fn free_port() -> u16 {
         .port()
 }
 
-async fn torrent_with_tracker(dir: &std::path::Path, url: String, private: bool) -> (Vec<u8>, String, Vec<u8>) {
+async fn torrent_with_tracker(
+    dir: &std::path::Path,
+    url: String,
+    private: bool,
+) -> (Vec<u8>, String, Vec<u8>) {
     std::fs::create_dir_all(dir).unwrap();
     let data = noise(77, 600_000);
     let file = dir.join("netx.bin");
@@ -174,7 +178,9 @@ async fn recording_tracker(peer: u16) -> (String, Arc<Mutex<Vec<String>>>) {
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 2048];
                 while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
-                    let Ok(n) = s.read(&mut chunk).await else { return };
+                    let Ok(n) = s.read(&mut chunk).await else {
+                        return;
+                    };
                     if n == 0 {
                         return;
                     }
@@ -253,7 +259,10 @@ async fn anonymous_mode_sends_no_client_name_or_prefix() {
     .expect("an extension handshake");
     let ext = String::from_utf8_lossy(&ext).into_owned();
     assert!(ext.starts_with('d') && ext.contains("1:m"), "{ext}");
-    assert!(!ext.contains("1:v"), "the client version is not sent: {ext}");
+    assert!(
+        !ext.contains("1:v"),
+        "the client version is not sent: {ext}"
+    );
 
     // The tracker got no User-Agent and the same prefix-less peer id.
     let heads = heads.lock().clone();
@@ -263,7 +272,10 @@ async fn anonymous_mode_sends_no_client_name_or_prefix() {
             !head.to_ascii_lowercase().contains("user-agent"),
             "no User-Agent: {head}"
         );
-        assert!(head.contains(&format!("peer_id={}", String::from_utf8_lossy(peer_id))), "{head}");
+        assert!(
+            head.contains(&format!("peer_id={}", String::from_utf8_lossy(peer_id))),
+            "{head}"
+        );
         assert!(!head.contains("&ip="), "{head}");
     }
     let _ = hash;
@@ -295,7 +307,11 @@ async fn trackers_are_added_to_new_public_downloads_only() {
         let rows = engine.trackers(&hash).unwrap();
         let got: Vec<(String, u32)> = rows.iter().map(|r| (r.url.clone(), r.tier)).collect();
         if private {
-            assert_eq!(got, vec![(tracker.url(), 0)], "a private torrent keeps its own");
+            assert_eq!(
+                got,
+                vec![(tracker.url(), 0)],
+                "a private torrent keeps its own"
+            );
         } else {
             assert_eq!(
                 got,

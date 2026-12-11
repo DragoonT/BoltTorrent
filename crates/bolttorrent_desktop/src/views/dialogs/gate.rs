@@ -276,7 +276,11 @@ impl GateView {
                         let same = this.last_hash.as_deref() == Some(p.info_hash.as_str());
                         this.last_hash = Some(p.info_hash.clone());
                         if !(same && !this.sel.is_empty()) {
-                            this.sel = p.files.iter().map(|f| f.index).collect();
+                            // A magnet's `so=` ticks only the files it names.
+                            this.sel = match &p.select_only {
+                                Some(so) => so.iter().copied().collect(),
+                                None => p.files.iter().map(|f| f.index).collect(),
+                            };
                         }
                         this.preview = Some(p);
                     }

@@ -435,7 +435,7 @@ impl SettingsView {
             (
                 "set-in-upnp",
                 s.intake_upnp,
-                L("UPnP port forwarding", "UPnP-проброс порта"),
+                L("UPnP / NAT-PMP port forwarding", "Проброс порта UPnP / NAT-PMP"),
                 L(
                     "Asks your router to open the port, so more peers can connect to you.",
                     "Просит роутер открыть порт, чтобы к вам подключалось больше пиров.",
@@ -678,6 +678,9 @@ impl SettingsView {
                 p,
             ));
         }
+        // Trackers, embedded tracker, NAT-PMP (`netx`).
+        let forwarding = s.intake_upnp && s.intake_proxy.is_none();
+        let extras = self.net_blocks(forwarding, p, window, cx);
         body.child(
             ui::row(p)
                 .child(ui::label(L("Encryption", "Шифрование"), Some((enc_hint.into(), p.text_3)), p))
@@ -691,6 +694,7 @@ impl SettingsView {
             false,
             p,
         ))
+        .child(extras)
     }
 
     /// "Set": fixes Air's port and empties the box, whatever the answer.

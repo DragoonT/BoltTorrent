@@ -647,6 +647,12 @@ fn is_supported_tracker(url: &url::Url) -> bool {
     matches!(url.scheme(), "http" | "https" | "udp") && url.has_host()
 }
 
+/// A WebTorrent tracker (`ws://`, `wss://`), as a magnet link writes it.
+fn is_webtorrent_tracker(t: &str) -> bool {
+    let t = t.trim().to_ascii_lowercase();
+    t.starts_with("ws://") || t.starts_with("wss://")
+}
+
 /// http(s) URLs from a list of strings, each once.
 fn http_urls<'a>(list: impl IntoIterator<Item = &'a str>) -> Vec<url::Url> {
     list.into_iter()
@@ -1390,6 +1396,10 @@ impl Session {
                             .extend(magnet.peer_addrs.iter().copied());
                     }
 
+                    // A magnet that names a tracker is resolved through its trackers only (it
+                    // may be private). WebTorrent trackers don't count: a magnet with only
+                    // those is a public one, and DHT can be asked instead.
+                    let named_trackers = magnet.trackers.iter().any(|t| !is_webtorrent_tracker(t));
                     let mut trackers: Vec<url::Url> = magnet
                         .trackers
                         .iter()
@@ -1397,8 +1407,6 @@ impl Session {
                         .unique()
                         .collect();
                     let before = trackers.len();
-                    // A WebTorrent tracker alone must not leave the magnet without a way to
-                    // find peers: it is left out, and DHT can be asked instead.
                     trackers.retain(is_supported_tracker);
                     if trackers.len() < before {
                         info!(
@@ -1414,7 +1422,7 @@ impl Session {
 
                     InternalAddResult {
                         info_hash,
-                        magnet_has_trackers: !trackers.is_empty(),
+                        magnet_has_trackers: named_trackers,
                         trackers,
                         metadata: None,
                         web_seeds: http_urls(magnet.web_seeds.iter().map(String::as_str)),

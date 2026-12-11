@@ -14,6 +14,7 @@ mod appearance;
 mod general;
 mod layout;
 mod network;
+mod netx;
 mod privacy;
 mod search;
 mod speed;
@@ -185,9 +186,11 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Schedule => "hours days calendar quiet расписание часы дни",
         SettingsSection::Connections => "peers queue ratio time slots очередь пиры порты предел",
         SettingsSection::Network => {
-            "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт"
+            "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт nat-pmp natpmp tracker trackers embedded announce tier webtorrent трекер трекеры встроенный анонс уровень роутер проброс"
         }
-        SettingsSection::Privacy => "blocklist proxy socks anonymous прокси приватность",
+        SettingsSection::Privacy => {
+            "blocklist proxy socks anonymous ban range cidr прокси приватность анонимный блокировка диапазон"
+        }
         SettingsSection::Folders => "watch folder categories move автопапки категории",
         SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы поиск",
         SettingsSection::Access => "http api localhost loopback port доступ порт",
@@ -296,6 +299,8 @@ pub struct SettingsView {
     look_page: appearance::Page,
     /// «Раскладка»: where a line dragged by its grip would land (list, line, after it).
     row_drop: Option<(&'static str, usize, bool)>,
+    /// Intake's network extras (Network and Privacy).
+    net: netx::NetPage,
 }
 
 impl SettingsView {
@@ -327,6 +332,7 @@ impl SettingsView {
             cat_error: None,
             look_page: appearance::Page::default(),
             row_drop: None,
+            net: netx::NetPage::default(),
         }
     }
 
@@ -350,7 +356,11 @@ impl SettingsView {
     fn enter(&mut self, s: SettingsSection, window: &mut Window, cx: &mut Context<Self>) {
         self.load_gen += 1;
         match s {
-            SettingsSection::Network => self.load_adapters(cx),
+            SettingsSection::Network => {
+                self.load_adapters(cx);
+                self.load_net_extras(cx);
+            }
+            SettingsSection::Privacy => self.load_net_extras(cx),
             SettingsSection::Windows => self.load_associations(cx),
             SettingsSection::Search => self.load_indexers(window, cx),
             SettingsSection::Folders => {
