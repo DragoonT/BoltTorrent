@@ -258,6 +258,70 @@ async fn one_upload_slot_serves_one_peer_at_a_time() {
     seed.stop().await;
 }
 
+/// A raw peer connected to `seed`'s torrent, past the BitTorrent handshake.
+async fn raw_peer(
+    seed: &Arc<Session>,
+) -> (
+    crate::read_buf::ReadBuf,
+    crate::type_aliases::BoxAsyncReadVectored,
+    tokio::net::tcp::OwnedWriteHalf,
+) {
+    use peer_binary_protocol::Handshake;
+    use tokio::io::AsyncWriteExt;
+    let info_hash = seed.with_torrents(|it| it.map(|(_, t)| t.info_hash()).next().unwrap());
+    let (r, mut w) = tokio::net::TcpStream::connect(seed.listen_addr().unwrap())
+        .await
+        .unwrap()
+        .into_split();
+    let mut buf = [0u8; 100];
+    let len = Handshake::new(info_hash, librqbit_core::hash_id::Id20::new([7; 20]))
+        .serialize_unchecked_len(&mut buf);
+    w.write_all(&buf[..len]).await.unwrap();
+    let mut r: crate::type_aliases::BoxAsyncReadVectored = Box::new(r);
+    let mut rb = crate::read_buf::ReadBuf::new();
+    rb.read_handshake(&mut r, Duration::from_secs(5))
+        .await
+        .unwrap();
+    (rb, r, w)
+}
+
+/// The `reqq` of the next extended handshake the raw peer reads.
+async fn next_reqq(
+    rb: &mut crate::read_buf::ReadBuf,
+    r: &mut crate::type_aliases::BoxAsyncReadVectored,
+) -> Option<u32> {
+    use peer_binary_protocol::{Message, extended::ExtendedMessage};
+    loop {
+        if let Message::Extended(ExtendedMessage::Handshake(h)) = rb
+            .read_message(r, Duration::from_secs(5))
+            .await
+            .unwrap()
+        {
+            return h.reqq;
+        }
+    }
+}
+
+/// A request cap changed while peers are connected is told to them at once, with the
+/// extended handshake sent again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_request_cap_is_told_to_connected_peers() {
+    let dir = tempfile::tempdir().unwrap();
+    let rules = PeerRulesConfig {
+        max_peer_requests: Some(50),
+        ..Default::default()
+    };
+    let (seed, _torrent) = seeder(&dir.path().join("s"), 4, false, rules, None).await;
+    let (mut rb, mut r, _w) = raw_peer(&seed).await;
+    assert_eq!(next_reqq(&mut rb, &mut r).await, Some(50));
+    seed.set_peer_rules(PeerRulesConfig {
+        max_peer_requests: Some(5),
+        ..rules
+    });
+    assert_eq!(next_reqq(&mut rb, &mut r).await, Some(5));
+    seed.stop().await;
+}
+
 /// A choke discards the peer's outstanding requests (BEP 3): what it asked for before the
 /// choke and still waits for the upload limit is not sent after it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

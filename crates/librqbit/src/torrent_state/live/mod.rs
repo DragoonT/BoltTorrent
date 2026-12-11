@@ -538,6 +538,7 @@ impl TorrentStateLive {
             client_name_and_version: self.shared.client_name_and_version().to_owned(),
             utp: AtomicBool::new(false),
             queued_uploads: AtomicUsize::new(0),
+            pex_started: AtomicBool::new(false),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
         let options = PeerConnectionOptions {
@@ -604,6 +605,7 @@ impl TorrentStateLive {
             client_name_and_version: state.shared.client_name_and_version().to_owned(),
             utp: AtomicBool::new(false),
             queued_uploads: AtomicUsize::new(0),
+            pex_started: AtomicBool::new(false),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
 
@@ -1295,6 +1297,9 @@ struct PeerHandler {
     utp: AtomicBool,
     /// BoltTorrent: blocks this peer requested that are not sent yet (for the request cap).
     queued_uploads: AtomicUsize,
+    /// BoltTorrent: PEX to this peer is running (an extended handshake sent again by the peer
+    /// does not start it twice).
+    pex_started: AtomicBool,
 }
 
 impl PeerConnectionHandler for &'_ PeerHandler {
@@ -1480,7 +1485,10 @@ impl PeerConnectionHandler for &'_ PeerHandler {
             }
         }
 
-        if !self.state.metadata.info.info().private && hs.m.ut_pex.is_some_and(|id| id != 0) {
+        if !self.state.metadata.info.info().private
+            && hs.m.ut_pex.is_some_and(|id| id != 0)
+            && !self.pex_started.swap(true, Ordering::Relaxed)
+        {
             spawn_with_cancel(
                 debug_span!(
                     parent: self.state.shared.span.clone(),
@@ -2572,6 +2580,7 @@ mod tests {
             client_name_and_version: String::new(),
             utp: AtomicBool::new(false),
             queued_uploads: AtomicUsize::new(0),
+            pex_started: AtomicBool::new(false),
         };
         let addr = addr.to_string();
         let progress = || state.per_peer_stats_snapshot(Default::default()).peers[&addr].progress;
@@ -2663,6 +2672,7 @@ mod tests {
             client_name_and_version: String::new(),
             utp: AtomicBool::new(false),
             queued_uploads: AtomicUsize::new(0),
+            pex_started: AtomicBool::new(false),
         };
         let piece = {
             let mut g = state.lock_write("test");

@@ -98,6 +98,8 @@ pub enum WriterRequest {
     UtPex(UtPex<ByteBufOwned>),
     /// A chunk to send, with the choke epoch the request was taken at (BoltTorrent).
     ReadChunkRequest(ChunkInfo, u32),
+    /// BoltTorrent: send our extended handshake again (a value in it, such as `reqq`, changed).
+    ExtendedHandshakeUpdate,
     Disconnect(anyhow::Result<()>),
 }
 
@@ -390,6 +392,22 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         })
     }
 
+    /// Our extended handshake (BEP 10), as sent when the connection starts and again when a
+    /// value in it changes (BoltTorrent: the request cap, `reqq`).
+    fn serialize_my_extended_handshake(&self, buf: &mut [u8]) -> Result<usize> {
+        let mut my_extended = ExtendedHandshake::new();
+        // An empty name (anonymous mode) is not sent at all.
+        let name = self.handler.client_name_and_version();
+        my_extended.v = (!name.is_empty()).then_some(ByteBuf(name.as_bytes()));
+        my_extended.yourip = Some(self.addr.ip().into());
+        self.handler
+            .update_my_extended_handshake(&mut my_extended)
+            .map_err(Error::Anyhow)?;
+        let my_extended = Message::Extended(ExtendedMessage::Handshake(my_extended));
+        trace!("sending extended handshake: {:?}", &my_extended);
+        Ok(my_extended.serialize(buf, &Default::default)?)
+    }
+
     async fn manage_peer(&self, args: ManagePeerArgs) -> Result<()> {
         let ManagePeerArgs {
             handshake_supports_extended,
@@ -413,17 +431,7 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         let supports_extended = handshake_supports_extended;
 
         if supports_extended {
-            let mut my_extended = ExtendedHandshake::new();
-            // An empty name (anonymous mode) is not sent at all.
-            let name = self.handler.client_name_and_version();
-            my_extended.v = (!name.is_empty()).then_some(ByteBuf(name.as_bytes()));
-            my_extended.yourip = Some(self.addr.ip().into());
-            self.handler
-                .update_my_extended_handshake(&mut my_extended)
-                .map_err(Error::Anyhow)?;
-            let my_extended = Message::Extended(ExtendedMessage::Handshake(my_extended));
-            trace!("sending extended handshake: {:?}", &my_extended);
-            let esz = my_extended.serialize(&mut *write_buf, &Default::default)?;
+            let esz = self.serialize_my_extended_handshake(&mut *write_buf)?;
             with_timeout(
                 "writing extended handshake",
                 rwtimeout,
@@ -576,6 +584,13 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
 
                         uploaded_add = Some(chunk.size);
                         full_len
+                    }
+                    WriterRequest::ExtendedHandshakeUpdate => {
+                        // BEP 10: a handshake may be sent again to update its values.
+                        if !supports_extended {
+                            continue;
+                        }
+                        self.serialize_my_extended_handshake(&mut *write_buf)?
                     }
                     WriterRequest::Disconnect(res) => {
                         trace!("disconnect requested, closing writer");

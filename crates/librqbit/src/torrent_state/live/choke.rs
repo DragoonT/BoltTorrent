@@ -95,6 +95,16 @@ impl TorrentStateLive {
             .unwrap_or(true)
     }
 
+    /// Sends every live peer our extended handshake again, so it learns a changed request cap
+    /// (`reqq`) without reconnecting.
+    pub(crate) fn readvertise_extended_handshake(&self) {
+        for e in self.peers.states.iter() {
+            if let Some(live) = e.value().get_live() {
+                let _ = live.tx.send(WriterRequest::ExtendedHandshakeUpdate);
+            }
+        }
+    }
+
     /// A peer said "interested" or "not interested".
     pub(crate) fn on_peer_interest(&self, addr: PeerHandle, interested: bool) {
         let changed = self
