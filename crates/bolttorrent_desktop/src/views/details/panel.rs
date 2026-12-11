@@ -1994,6 +1994,9 @@ impl DetailsView {
             )
             .into_any_element(),
         );
+        for (k, v) in super::v2::v2_facts(&t.info_hash, info) {
+            items.push(row(k, v, p).into_any_element());
+        }
         if let Some(c) = info.comment.as_ref().filter(|c| !c.trim().is_empty()) {
             items.push(row(L("Comment", "Комментарий"), c.clone(), p).into_any_element());
         }

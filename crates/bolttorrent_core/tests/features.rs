@@ -494,6 +494,7 @@ async fn private_torrent_is_created_and_seeded_in_air() {
         comment: Some("Сделано для теста".into()),
         output: output.clone(),
         seed: true,
+        ..Default::default()
     };
     assert!(
         engine
@@ -592,6 +593,7 @@ async fn private_torrent_is_created_and_seeded_in_air() {
             comment: None,
             output: tmp.path().join("out").join("single.torrent"),
             seed: true,
+            ..Default::default()
         })
         .await
         .unwrap_err();

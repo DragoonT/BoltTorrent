@@ -67,6 +67,9 @@ $views = [ordered]@{
     "intake-peers"   = "mode=intake&open=details&pick=arch&tab=3"
     "logs"           = "open=logs"
     "create"         = "open=create"
+    # BEP 52: the demo's Fedora image is a hybrid v1 + v2 torrent (format and v2 hash).
+    "intake-details-v2" = "mode=intake&open=details&pick=fedora&theme=dark"
+    "classic-v2"     = "mode=intake&look=classic&theme=light&pick=fedora&open=details-window"
     # The GPUI window has no player of its own (Play opens the owner's player): plain Intake.
     "player"         = "mode=intake&open=player&pick=sintel"
     "addpeers"       = "mode=intake&open=addpeers&pick=arch"

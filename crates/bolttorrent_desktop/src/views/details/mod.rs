@@ -19,6 +19,7 @@ mod rename;
 mod share;
 mod trackers;
 mod ui;
+mod v2;
 
 use std::{
     cell::Cell,

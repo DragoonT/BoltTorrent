@@ -98,6 +98,11 @@ impl CloneToOwned for ByteBuf<'_> {
     type Target = ByteBufOwned;
 
     fn clone_to_owned(&self, within_buffer: Option<&Bytes>) -> Self::Target {
+        // An empty value may be a default one (e.g. the missing `pieces` of a v2 torrent)
+        // that points nowhere near the buffer.
+        if self.0.is_empty() {
+            return ByteBufOwned(Bytes::new());
+        }
         // Try zero-copy from the provided buffer.
         if let Some(within_buffer) = within_buffer {
             let haystack = within_buffer.as_ptr() as usize;
@@ -170,6 +175,24 @@ impl From<Vec<u8>> for ByteBufOwned {
 impl From<Bytes> for ByteBufOwned {
     fn from(b: Bytes) -> Self {
         Self(b)
+    }
+}
+
+/// Bytes that live for the whole program. Either buffer type can be made from them, which
+/// lets generic code build a value (e.g. a BEP 47 pad file's attribute "p") without knowing
+/// whether it holds borrowed or owned buffers.
+#[derive(Clone, Copy, Debug)]
+pub struct StaticBytes(pub &'static [u8]);
+
+impl From<StaticBytes> for ByteBuf<'_> {
+    fn from(b: StaticBytes) -> Self {
+        Self(b.0)
+    }
+}
+
+impl From<StaticBytes> for ByteBufOwned {
+    fn from(b: StaticBytes) -> Self {
+        Self(Bytes::from_static(b.0))
     }
 }
 

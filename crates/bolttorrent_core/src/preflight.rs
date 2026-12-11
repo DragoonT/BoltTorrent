@@ -90,6 +90,10 @@ pub(crate) struct Metainfo {
     /// HTTP sources (http and https): BEP 19 web seeds in the file's `url-list` and BEP 17
     /// HTTP seeds in its `httpseeds`, together.
     pub web_seeds: u32,
+    /// BEP 52: the v2 info hash (lower-case hex, 64 digits) of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<String>,
+    /// BEP 52: a v2 torrent without v1 piece hashes (`info_hash` is the v2 hash truncated).
+    pub v2_only: bool,
     /// The BEP 19 web seeds, their URLs.
     pub web_seed_urls: Vec<String>,
     /// The BEP 17 HTTP seeds, their URLs.
@@ -102,7 +106,9 @@ impl Metainfo {
         Self::from_torrent(meta)
     }
 
-    pub fn from_torrent<B: AsRef<[u8]>>(meta: librqbit::TorrentMetaV1<B>) -> anyhow::Result<Self> {
+    pub fn from_torrent<B: AsRef<[u8]> + Clone + From<librqbit::StaticBytes>>(
+        meta: librqbit::TorrentMetaV1<B>,
+    ) -> anyhow::Result<Self> {
         let mut tracker_hosts: Vec<_> = meta
             .iter_announce()
             .filter_map(|t| std::str::from_utf8(t.as_ref()).ok())
@@ -194,6 +200,8 @@ impl Metainfo {
             piece_length: info.info().piece_length,
             pieces: info.lengths().total_pieces(),
             web_seeds: u32::try_from(web_seeds).unwrap_or(u32::MAX),
+            info_hash_v2: meta.info_hash_v2.map(|h| h.as_string()),
+            v2_only: info.v2().is_some() && !info.has_v1_hashes(),
             web_seed_urls,
             http_seed_urls,
         })

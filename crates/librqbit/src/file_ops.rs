@@ -7,6 +7,7 @@ use anyhow::{Context, bail};
 use buffers::{ByteBuf, ByteBufOwned};
 use librqbit_core::{
     lengths::{ChunkInfo, ValidPieceIndex},
+    merkle,
     torrent_metainfo::ValidatedTorrentMetaV1Info,
 };
 use peer_binary_protocol::{DoubleBufHelper, Piece};
@@ -75,6 +76,9 @@ impl<'a> FileOps<'a> {
         progress: &AtomicU64,
         pause_requested: &AtomicBool,
     ) -> anyhow::Result<BF> {
+        if !self.torrent.has_v1_hashes() {
+            return self.initial_check_v2(progress, pause_requested);
+        }
         let mut have_pieces =
             BF::from_boxed_slice(vec![0u8; self.torrent.lengths().piece_bitfield_bytes()].into());
         let mut piece_files = Vec::<usize>::new();
@@ -183,11 +187,88 @@ impl<'a> FileOps<'a> {
         Ok(have_pieces)
     }
 
+    /// BEP 52: the piece checked against its v2 (merkle) hash. None when the torrent is v1 or
+    /// the hash is not known (a piece layer not fetched yet).
+    pub fn check_piece_v2(&self, piece_index: ValidPieceIndex) -> anyhow::Result<Option<bool>> {
+        let Some(v2) = self.torrent.v2() else {
+            return Ok(None);
+        };
+        let Some(f) = v2.file_for_piece(piece_index.get()) else {
+            return Ok(None);
+        };
+        let Some(expected) = f.piece_hash(piece_index.get()) else {
+            return Ok(None);
+        };
+        let fi = self
+            .file_infos
+            .get(f.file_index)
+            .context("bug: v2 file index out of range")?;
+        let in_file = self.torrent.lengths().piece_offset(piece_index) - fi.offset_in_torrent;
+        let mut left = (f.length - in_file).min(v2.piece_length as u64);
+        let mut pos = in_file;
+        let mut buf = [0u8; merkle::BLOCK_SIZE as usize];
+        let mut leaves = Vec::with_capacity(merkle::blocks_per_piece(v2.piece_length) as usize);
+        while left > 0 {
+            #[allow(clippy::cast_possible_truncation)]
+            let n = left.min(merkle::BLOCK_SIZE as u64) as usize;
+            self.files
+                .pread_exact(f.file_index, pos, &mut buf[..n])
+                .with_context(|| {
+                    format!(
+                        "error reading {n} bytes at {pos}, file_id: {} (\"{:?}\")",
+                        f.file_index, fi.relative_filename
+                    )
+                })?;
+            leaves.push(merkle::sha256(&buf[..n]));
+            pos += n as u64;
+            left -= n as u64;
+        }
+        let got = merkle::piece_hash_from_leaves(&leaves, v2.piece_length, f.single_piece());
+        if got != expected {
+            warn!("the piece={} v2 hash does not match", piece_index);
+        }
+        Ok(Some(got == expected))
+    }
+
+    /// The pieces of a torrent without v1 hashes, checked by their v2 hashes.
+    fn initial_check_v2(
+        &self,
+        progress: &AtomicU64,
+        pause_requested: &AtomicBool,
+    ) -> anyhow::Result<BF> {
+        let mut have_pieces =
+            BF::from_boxed_slice(vec![0u8; self.torrent.lengths().piece_bitfield_bytes()].into());
+        for piece_info in self.torrent.lengths().iter_piece_infos() {
+            if pause_requested.load(Ordering::Relaxed) {
+                bail!("initial check paused");
+            }
+            progress.fetch_add(piece_info.len as u64, Ordering::Relaxed);
+            match self.check_piece_v2(piece_info.piece_index) {
+                Ok(Some(true)) => have_pieces.set(piece_info.piece_index.get() as usize, true),
+                Ok(_) => {}
+                Err(e) => trace!("piece {} not readable: {e:#}", piece_info.piece_index),
+            }
+        }
+        Ok(have_pieces)
+    }
+
     pub fn check_piece(&self, piece_index: ValidPieceIndex) -> anyhow::Result<bool> {
         if cfg!(feature = "_disable_disk_write_net_benchmark") {
             return Ok(true);
         }
+        // BEP 52: a hybrid piece must match both hashes where both are known; a v2 piece
+        // its merkle hash.
+        let v2 = self.check_piece_v2(piece_index)?;
+        if v2 == Some(false) {
+            return Ok(false);
+        }
+        if !self.torrent.has_v1_hashes() {
+            return v2.with_context(|| format!("the v2 hash of piece {piece_index} is not known"));
+        }
+        self.check_piece_v1(piece_index)
+    }
 
+    fn check_piece_v1(&self, piece_index: ValidPieceIndex) -> anyhow::Result<bool> {
         let mut h = Sha1::new();
         let piece_length = self.torrent.lengths().piece_length(piece_index);
         let mut absolute_offset = self.torrent.lengths().piece_offset(piece_index);

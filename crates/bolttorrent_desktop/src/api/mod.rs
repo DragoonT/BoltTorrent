@@ -100,6 +100,8 @@ pub trait Backend: Send + Sync + 'static {
     fn create_torrent(&self, req: CreateRequest) -> Call<Created>;
     /// (done, total) bytes while a .torrent is being created.
     fn create_progress(&self) -> Call<Option<(u64, u64)>>;
+    /// Stops the torrent being created (it then fails with "cancelled").
+    fn cancel_create(&self) -> Call<()>;
     /// Opens the file (or, without an index, a playlist of the torrent) in the default player.
     fn open_in_player(&self, hash: &str, file_index: Option<u32>) -> Call<()>;
     fn logs(&self) -> Call<Vec<LogLine>>;

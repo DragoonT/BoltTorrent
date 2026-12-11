@@ -139,6 +139,8 @@ pub struct TorrentMetadata {
     pub torrent_bytes: Bytes,
     pub info_bytes: Bytes,
     pub file_infos: FileInfos,
+    /// BEP 52: the v2 info hash (SHA-256 of the info dict) of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<librqbit_core::Id32>,
 }
 
 impl TorrentMetadata {
@@ -160,16 +162,30 @@ impl TorrentMetadata {
             })
             .collect::<anyhow::Result<Vec<FileInfo>>>()?;
 
+        let info_hash_v2 = info
+            .v2()
+            .map(|_| librqbit_core::Id32::new(librqbit_core::merkle::sha256(&info_bytes)));
         Ok(Self {
             info,
             torrent_bytes,
             info_bytes,
             file_infos,
+            info_hash_v2,
         })
     }
 
     pub fn lengths(&self) -> &Lengths {
         self.info.lengths()
+    }
+
+    /// BEP 52: the second swarm of a hybrid torrent, known by the v2 hash truncated to 20
+    /// bytes (its own info hash is the v1 one). None for v1 and pure v2 torrents.
+    pub fn alt_info_hash(&self) -> Option<Id20> {
+        if self.info.has_v1_hashes() {
+            self.info_hash_v2.map(|h| h.truncate_for_dht())
+        } else {
+            None
+        }
     }
 }
 
@@ -498,6 +514,17 @@ impl ManagedTorrent {
 
     pub fn info_hash(&self) -> Id20 {
         self.shared.info_hash
+    }
+
+    /// BEP 52: the hybrid torrent's v2 swarm hash (truncated), see
+    /// [`TorrentMetadata::alt_info_hash`].
+    pub fn alt_info_hash(&self) -> Option<Id20> {
+        self.metadata.load().as_ref().and_then(|m| m.alt_info_hash())
+    }
+
+    /// BEP 52: the full v2 info hash of a v2 or hybrid torrent.
+    pub fn info_hash_v2(&self) -> Option<librqbit_core::Id32> {
+        self.metadata.load().as_ref().and_then(|m| m.info_hash_v2)
     }
 
     pub fn only_files(&self) -> Option<Vec<usize>> {

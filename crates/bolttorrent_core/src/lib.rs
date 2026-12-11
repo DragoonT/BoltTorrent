@@ -26,6 +26,8 @@ pub use adding::{
     TorrentFileAfter, WatchFolder,
 };
 pub use config::{Config, DnsServer};
+/// BEP 52: the format of a torrent being created (v1, v2, hybrid).
+pub use librqbit::TorrentFormat;
 pub use engine::{
     AddRequest, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview, PreviewFile,
     Source, validate_proxy,
