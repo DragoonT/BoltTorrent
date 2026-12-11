@@ -3,9 +3,10 @@
 //! host names"). Both are off by default.
 //!
 //! Countries come from DB-IP's "IP to Country Lite" database (CC BY 4.0, https://db-ip.com),
-//! fetched once a month over the regular network with the app's own HTTP client, never through
-//! Air's adapter, and kept in `GeoIP\dbip-country-lite.mmdb` in the data folder. A file that is
-//! empty or does not read as a database is ignored (and fetched again).
+//! fetched once a month over Intake's network (its adapter when bound, its proxy when set: the
+//! engine's `fetch_over_intake`, like the tracker list), never through Air's adapter, and kept
+//! in `GeoIP\dbip-country-lite.mmdb` in the data folder. A file that is empty or does not read
+//! as a database is ignored (and fetched again).
 //!
 //! Host names are looked up with the system resolver, so only for Intake's peers: a lookup of
 //! an Air peer would leave the computer outside the adapter. Air's peers get no host name.
@@ -32,6 +33,8 @@ const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
 /// A failed fetch is tried again after this long.
 const RETRY: Duration = Duration::from_secs(6 * 3600);
 const FILE: &str = "dbip-country-lite.mmdb";
+/// Largest download taken for the database (it is about 5 MB packed).
+const MAX_DOWNLOAD: usize = 64 * 1024 * 1024;
 
 /// Fills `country` and `host` of the peers of torrent `hash` as the settings ask.
 pub(crate) fn enrich(state: &Arc<AppState>, hash: &str, rows: &mut [PeerDetail]) {
@@ -160,9 +163,10 @@ impl GeoIp {
             return;
         }
         *self.last_try.lock() = Some(Instant::now());
+        let rt = state.rt.clone();
         let state = state.clone();
-        state.rt.spawn(async move {
-            match fetch(&path).await {
+        rt.spawn(async move {
+            match fetch(&state, &path).await {
                 Ok(()) => info!("The country database is up to date"),
                 Err(e) => warn!("Could not fetch the country database: {e:#}"),
             }
@@ -185,28 +189,19 @@ fn urls(now: chrono::DateTime<chrono::Local>) -> [String; 2] {
 
 /// Downloads, unpacks and checks the database, then puts it in place (the old file stays
 /// until the new one is whole on disk).
-async fn fetch(path: &Path) -> anyhow::Result<()> {
-    // The regular network: a plain client of the app, never bound to Air's adapter.
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("BoltTorrent/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(300))
-        .build()?;
+async fn fetch(state: &AppState, path: &Path) -> anyhow::Result<()> {
+    // Intake's network, as Intake's own downloads go: never Air's adapter, and through
+    // Intake's adapter and proxy when they are set.
     let mut last = anyhow::anyhow!("no address answered");
     for url in urls(chrono::Local::now()) {
-        let resp = match client.get(&url).send().await {
-            Ok(r) => r,
+        let gz = match state.engine.fetch_over_intake(&url, MAX_DOWNLOAD).await {
+            Ok(gz) => gz,
             Err(e) => {
-                last = crate::feed::http_error(e);
+                debug!(%url, "country database not fetched: {e:#}");
+                last = e;
                 continue;
             }
         };
-        if !resp.status().is_success() {
-            last = anyhow::anyhow!("the server answered {}", resp.status());
-            debug!(%url, status = %resp.status(), "country database not there");
-            continue;
-        }
-        let gz = resp.bytes().await.map_err(crate::feed::http_error)?;
         let path = path.to_path_buf();
         return tokio::task::spawn_blocking(move || store(&path, &gz)).await?;
     }

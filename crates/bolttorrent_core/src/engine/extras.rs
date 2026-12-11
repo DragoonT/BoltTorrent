@@ -62,6 +62,27 @@ impl Engine {
         let sh = self.shared.clone();
         self.on_rt(async move { sh.set_net_extras(settings).await })
     }
+
+    /// Downloads `url` (http or https) for the app over Intake's network, as the tracker list
+    /// is: Intake's adapter when it is bound to one, its SOCKS proxy when one is set; never
+    /// Air's adapter. At most `max_bytes`, 5 redirects, 5 minutes. Fails while Intake is down.
+    pub fn fetch_over_intake(
+        &self,
+        url: &str,
+        max_bytes: usize,
+    ) -> impl Future<Output = anyhow::Result<Bytes>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let url = url.to_owned();
+        self.on_rt(async move {
+            let session = sh.require_session(Kind::Intake)?;
+            tokio::time::timeout(
+                Duration::from_secs(300),
+                session.fetch_torrent_url(&url, max_bytes, 5),
+            )
+            .await
+            .map_err(|_| anyhow!("the server did not answer within 5 minutes"))?
+        })
+    }
 }
 
 /// Whether Intake's session has to be built again for the change.

@@ -349,3 +349,38 @@ async fn a_download_held_at_its_limits_is_removed_later() {
     assert!(target.join(tor.source_file.file_name().unwrap()).exists(), "files kept");
     engine.shutdown().await;
 }
+/// The app's own downloads (the country database) go over Intake's network: straight while
+/// Intake has no proxy, through its proxy when it has one (a dead proxy: nothing arrives).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn app_downloads_go_over_intakes_network() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let http = FakeHttp::start(vec![("/geo.mmdb.gz", HttpReply::Body(b"data".to_vec()))]).await;
+    let engine = start(&test_config(tmp.path())).await;
+    let url = format!("http://{}/geo.mmdb.gz", http.addr);
+    let body = engine.fetch_over_intake(&url, 1024).await.unwrap();
+    assert_eq!(&body[..], b"data");
+    let missing = format!("http://{}/missing", http.addr);
+    assert!(engine.fetch_over_intake(&missing, 1024).await.is_err());
+    assert!(engine.fetch_over_intake(&url, 2).await.is_err(), "size limit");
+
+    let dead = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    engine
+        .set_engine_options(bolttorrent_core::EngineOptions {
+            intake_proxy: Some(format!("socks5://{dead}")),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    wait_until("Intake is up behind the proxy", 15, || {
+        engine.snapshot().intake_link.is_up()
+    })
+    .await;
+    let before = http.hits.lock().len();
+    assert!(engine.fetch_over_intake(&url, 1024).await.is_err());
+    assert_eq!(http.hits.lock().len(), before, "not around the proxy");
+    engine.shutdown().await;
+}
