@@ -503,13 +503,13 @@ impl ClassicView {
             .active(move |s| s.text_color(hover).bg(press_bg))
             .child(theme::svg_icon_inherit("plus", 12.))
             .tooltip(ui::tip(L(
-                "Categories are in Settings → Folders",
-                "Категории — в настройках, раздел «Папки»",
+                "Categories are in Settings → Downloads",
+                "Категории — в настройках, раздел «Загрузки»",
             )))
             .on_click(cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
                 this.model.update(cx, |m, cx| {
-                    m.open_settings(true, Some(SettingsSection::Folders), cx)
+                    m.open_settings(true, Some(SettingsSection::Downloads), cx)
                 });
             }))
             .into_any_element();

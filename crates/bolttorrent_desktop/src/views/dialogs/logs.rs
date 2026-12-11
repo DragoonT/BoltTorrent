@@ -601,7 +601,7 @@ impl Render for LogsView {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.model.update(cx, |m, cx| {
                                 m.open_logs(false, cx);
-                                m.open_settings(true, Some(SettingsSection::Logs), cx);
+                                m.open_settings(true, Some(SettingsSection::Advanced), cx);
                             });
                         }))
                         .into_any_element(),

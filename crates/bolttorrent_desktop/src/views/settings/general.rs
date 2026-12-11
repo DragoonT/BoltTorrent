@@ -1,14 +1,14 @@
-//! General (theme, language, download folder, data folder) and Windows (tray, start, notices,
-//! a program after each download, file associations).
+//! General: window look, language, ETA display, startup & tray, power (keep awake),
+//! confirmations & window lock, torrents behaviour, file associations, and BoltTorrent data folder.
 
 use gpui_kit::{
     AsyncApp, Context, Div, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, div, px,
 };
 
-use super::{Key, Load, SettingsView, ui};
+use super::{Load, SettingsView, ui};
 use crate::{
-    api::{AppSettings, Associations, ThemePref},
+    api::{AppSettings, Associations, EngineBehaviour, EngineSettings},
     i18n::{L, Lang, lang},
     prefs::Look,
     theme::{Palette, glyph},
@@ -19,13 +19,13 @@ impl SettingsView {
     pub(super) fn general(
         &mut self,
         app: &AppSettings,
+        s: &EngineSettings,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let look_now = self.model.read(cx).look();
-        // The three choices of the page share one width, the one the theme's three words need,
-        // so they start at one line; it grows with the text size.
-        let seg_w = px(330. * ui::text_scale());
+        let seg_w = px(280. * ui::text_scale());
         let mut look_seg = ui::seg(p).w(seg_w);
         for (l, svg, label) in [
             (Look::Tablo, "layout-grid", L("Tablo", "Табло")),
@@ -41,32 +41,6 @@ impl SettingsView {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.model.update(cx, |m, cx| m.set_look(l, cx));
-                })),
-            );
-        }
-        let theme_now = self.model.read(cx).prefs.theme;
-        let themes = [
-            (
-                ThemePref::System,
-                "monitor",
-                L("Match Windows", "Как в Windows"),
-            ),
-            (ThemePref::Dark, "moon", L("Dark", "Тёмная")),
-            (ThemePref::Light, "sun", L("Light", "Светлая")),
-        ];
-        let mut theme_seg = ui::seg(p).w(seg_w);
-        for (t, svg, label) in themes {
-            theme_seg = theme_seg.child(
-                ui::seg_item_icon(
-                    format!("set-theme-{}", t.as_str()),
-                    svg,
-                    label,
-                    t == theme_now,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.model.update(cx, |m, cx| m.set_theme(t, cx));
-                    this.edit_app(cx, |a| a.theme = t);
                 })),
             );
         }
@@ -92,93 +66,8 @@ impl SettingsView {
             )
         );
         let data_dir = app.data_dir.clone();
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Window look", "Вид окна"),
-                        Some((
-                            L(
-                                "Tablo: big figures and tiles over the list. Classic: a table of torrents with filters and details below.",
-                                "Табло: крупные цифры и плитки над списком. Классика: таблица раздач, фильтры слева, подробности снизу.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(look_seg),
-            )
-            .child(
-                ui::row(p)
-                    .child(ui::label(L("Theme", "Тема"), None, p))
-                    .child(theme_seg),
-            )
-            .child(
-                ui::row(p)
-                    .child(ui::label(L("Language", "Язык"), None, p))
-                    .child(lang_seg),
-            )
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Download folder", "Папка загрузок"),
-                        Some((app.download_dir.clone().into(), p.text_3)),
-                        p,
-                    ))
-                    .child(
-                        btn(
-                            "set-dl-dir",
-                            Btn::Ghost,
-                            Size::Sm,
-                            Some(glyph::FOLDER),
-                            L("Change…", "Изменить…"),
-                            false,
-                            p,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.pick_path(true, cx, |this, f, cx| {
-                                this.edit_app(cx, |a| a.download_dir = f)
-                            });
-                        })),
-                    ),
-            )
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("BoltTorrent data", "Данные BoltTorrent"),
-                        Some((data.into(), p.text_3)),
-                        p,
-                    ))
-                    .child(
-                        ui::icon_btn(
-                            "set-data-dir",
-                            glyph::FOLDER,
-                            L("Open data folder", "Открыть папку данных"),
-                            p,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let dir = data_dir.clone();
-                            this.call(
-                                L("Couldn't open the folder", "Не удалось открыть папку"),
-                                cx,
-                                move |b| b.reveal(&dir),
-                            );
-                        })),
-                    ),
-            )
-    }
 
-    pub(super) fn windows(
-        &mut self,
-        app: &AppSettings,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        type Flag = fn(&mut AppSettings) -> &mut bool;
+        type AppFlag = fn(&mut AppSettings) -> &mut bool;
         let tray_text = if app.tray {
             L(
                 "Only the tray icon shows; click it to open the window.",
@@ -190,7 +79,7 @@ impl SettingsView {
                 "Окно открывается свёрнутым на панель задач.",
             )
         };
-        let toggles: [(&str, bool, &str, &str, Flag); 5] = [
+        let startup_toggles: [(&str, bool, &str, &str, AppFlag); 3] = [
             (
                 "set-tray",
                 app.tray,
@@ -218,6 +107,10 @@ impl SettingsView {
                 tray_text,
                 |a| &mut a.start_minimized,
             ),
+        ];
+
+        let b = &app.behaviour;
+        let power_toggles: [(&str, bool, &str, &str, AppFlag); 2] = [
             (
                 "set-keep-awake",
                 app.keep_awake,
@@ -232,18 +125,170 @@ impl SettingsView {
                 |a| &mut a.keep_awake,
             ),
             (
-                "set-disk-guard",
-                app.disk_guard,
-                L("Low disk space guard", "Защита от нехватки места"),
+                "set-awake-seeding",
+                b.keep_awake_seeding,
                 L(
-                    "Pauses downloads on a drive when its free space falls below the minimum.",
-                    "Приостанавливает загрузки на диске, когда свободного места меньше минимума.",
+                    "Keep awake while seeding",
+                    "Не усыплять компьютер во время раздачи",
                 ),
-                |a| &mut a.disk_guard,
+                L(
+                    "Prevents automatic sleep while a torrent uploads. The display can still turn off.",
+                    "Не даёт компьютеру уснуть, пока идёт отдача. Экран может выключаться.",
+                ),
+                |a| &mut a.behaviour.keep_awake_seeding,
             ),
         ];
-        let mut body = div().flex().flex_col();
-        for (id, on, title, text, flag) in toggles {
+
+        let confirm_toggles: [(&str, bool, &str, &str, AppFlag); 4] = [
+            (
+                "set-confirm-remove",
+                b.confirm_remove,
+                L("Ask before removing torrents", "Спрашивать перед удалением"),
+                L(
+                    "Off: Del takes torrents off the list at once and keeps their files.",
+                    "Выключено: Del сразу убирает раздачи из списка, файлы остаются.",
+                ),
+                |a| &mut a.behaviour.confirm_remove,
+            ),
+            (
+                "set-confirm-exit",
+                b.confirm_exit,
+                L(
+                    "Ask before quitting with active torrents",
+                    "Спрашивать перед выходом, если раздачи работают",
+                ),
+                L(
+                    "Quit asks first while something downloads or seeds.",
+                    "Перед выходом спросит, пока что-то качается или раздаётся.",
+                ),
+                |a| &mut a.behaviour.confirm_exit,
+            ),
+            (
+                "set-confirm-recheck",
+                b.confirm_recheck,
+                L("Ask before checking files again", "Спрашивать перед перепроверкой"),
+                L(
+                    "A recheck reads every piece and stops a download while it runs.",
+                    "Перепроверка читает каждый кусок и останавливает загрузку на это время.",
+                ),
+                |a| &mut a.behaviour.confirm_recheck,
+            ),
+            (
+                "set-speed-title",
+                b.speed_in_title,
+                L("Speeds in the title bar", "Скорость в заголовке окна"),
+                L(
+                    "The window's title and taskbar button show the download and upload speed.",
+                    "Заголовок окна и кнопка на панели задач показывают скорость приёма и отдачи.",
+                ),
+                |a| &mut a.behaviour.speed_in_title,
+            ),
+        ];
+
+        let eb = &s.behaviour;
+        type EFlag = fn(&mut EngineBehaviour) -> &mut bool;
+        let engine_toggles: [(&str, bool, &str, &str, EFlag); 2] = [
+            (
+                "set-start-paused",
+                eb.start_paused,
+                L("Start the session paused", "Запускать сессию на паузе"),
+                L(
+                    "BoltTorrent starts with every torrent stopped; Edit → Pause the session resumes them.",
+                    "BoltTorrent запускается с остановленными раздачами; «Правка → Приостановить сессию» их продолжит.",
+                ),
+                |b| &mut b.start_paused,
+            ),
+            (
+                "set-motw",
+                eb.mark_of_the_web,
+                L(
+                    "Mark downloaded files as from the internet",
+                    "Помечать скачанные файлы как полученные из интернета",
+                ),
+                L(
+                    "Windows' Mark-of-the-Web on finished Intake files, so SmartScreen and Office check them. Air never writes it.",
+                    "Отметка Windows «из интернета» на готовых файлах Приёмной, чтобы их проверяли SmartScreen и Office. Эфир её не пишет.",
+                ),
+                |b| &mut b.mark_of_the_web,
+            ),
+        ];
+
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .child(ui::sub(L("Interface", "Интерфейс"), true, p))
+            .child(
+                ui::row(p)
+                    .child(ui::label(
+                        L("Window look", "Вид окна"),
+                        Some((
+                            L(
+                                "Tablo: big figures and tiles over the list. Classic: a table of torrents with filters and details below.",
+                                "Табло: крупные цифры и плитки над списком. Классика: таблица раздач, фильтры слева, подробности снизу.",
+                            )
+                            .into(),
+                            p.text_3,
+                        )),
+                        p,
+                    ))
+                    .child(look_seg),
+            )
+            .child(
+                ui::row(p)
+                    .child(ui::label(L("Language", "Язык"), None, p))
+                    .child(lang_seg),
+            )
+            .child(ui::toggle_row(
+                ui::check_label(
+                    "set-eta-seconds",
+                    app.eta_seconds,
+                    L(
+                        "Show seconds in time left",
+                        "Показывать секунды в оставшемся времени",
+                    ),
+                    Some(
+                        L(
+                            "“1 min 20 s” instead of “1 min” in the lists and details.",
+                            "«1 мин 20 с» вместо «1 мин» в списках и подробностях.",
+                        )
+                        .into(),
+                    ),
+                    p,
+                    window,
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.edit_app(cx, |a| a.eta_seconds = !a.eta_seconds)
+                })),
+                p,
+            ))
+            .child(
+                ui::row(p)
+                    .child(ui::label(
+                        L("BoltTorrent data", "Данные BoltTorrent"),
+                        Some((data.into(), p.text_3)),
+                        p,
+                    ))
+                    .child(
+                        ui::icon_btn(
+                            "set-data-dir",
+                            glyph::FOLDER,
+                            L("Open data folder", "Открыть папку данных"),
+                            p,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let dir = data_dir.clone();
+                            this.call(
+                                L("Couldn't open the folder", "Не удалось открыть папку"),
+                                cx,
+                                move |b| b.reveal(&dir),
+                            );
+                        })),
+                    ),
+            )
+            .child(ui::sub(L("Startup & Tray", "Запуск и трей"), false, p));
+
+        for (id, on, title, text, flag) in startup_toggles {
             body = body.child(ui::toggle_row(
                 ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -251,37 +296,87 @@ impl SettingsView {
                             let f = flag(a);
                             *f = !*f;
                         })
-                    }),
-                ),
+                    })),
                 p,
             ));
         }
-        if app.disk_guard {
-            body = body.child(self.number_row(
-                Key::DiskGuardMinGb,
-                L("Minimum free space", "Минимум свободного места"),
-                L(
-                    "Downloads resume once free space exceeds this minimum by 1 GB.",
-                    "Загрузки продолжатся, когда свободного места станет больше минимума на 1 ГБ.",
-                ).into(),
-                Some(app.disk_guard_min_gb),
-                L("GB", "ГБ"),
-                "2",
+
+        body = body.child(ui::sub(L("Power", "Питание"), false, p));
+        for (id, on, title, text, flag) in power_toggles {
+            body = body.child(ui::toggle_row(
+                ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.edit_app(cx, |a| {
+                            let f = flag(a);
+                            *f = !*f;
+                        })
+                    })),
                 p,
-                window,
-                cx,
             ));
         }
-        body = body.child(ui::cs(
-            L(
-                "Notifications, programs to run and e-mail are in Settings \u{2192} Notifications.",
-                "Уведомления, запуск программ и письма — в разделе «Уведомления».",
-            ),
+
+        body = body.child(ui::sub(
+            L("Confirmations & Window", "Подтверждения и окно"),
             false,
             p,
         ));
+        for (id, on, title, text, flag) in confirm_toggles {
+            body = body.child(ui::toggle_row(
+                ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.edit_app(cx, |a| {
+                            let f = flag(a);
+                            *f = !*f;
+                        })
+                    })),
+                p,
+            ));
+        }
+        body = body.child(self.lock_row(app, p, window, cx));
+
+        body = body.child(ui::sub(L("Torrents", "Раздачи"), false, p));
+        for (id, on, title, text, flag) in engine_toggles {
+            body = body.child(ui::toggle_row(
+                ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.edit_engine_behaviour(cx, |b| {
+                            let f = flag(b);
+                            *f = !*f;
+                        })
+                    })),
+                p,
+            ));
+        }
+
         body.child(ui::sub(L("File associations", "Связь с файлами"), false, p))
             .child(self.associations(p, window, cx))
+            .child(
+                ui::row(p)
+                    .child(ui::label(
+                        L("Windows default apps", "Приложения по умолчанию в Windows"),
+                        Some((
+                            L(
+                                "Windows' own page, to make BoltTorrent the app for .torrent files and magnet links.",
+                                "Страница Windows, где BoltTorrent назначается программой для .torrent и magnet-ссылок.",
+                            )
+                            .into(),
+                            p.text_3,
+                        )),
+                        p,
+                    ))
+                    .child(
+                        btn(
+                            "set-default-apps",
+                            Btn::Ghost,
+                            Size::Sm,
+                            Some(glyph::LINK),
+                            L("Open", "Открыть"),
+                            false,
+                            p,
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| cx.open_url("ms-settings:defaultapps"))),
+                    ),
+            )
     }
 
     pub(super) fn load_associations(&mut self, cx: &mut Context<Self>) {

@@ -380,21 +380,12 @@ impl SettingsView {
             ))
     }
 
-    /// Network page, after Intake's switches: the router's answer to NAT-PMP, trackers added
-    /// to new downloads, the embedded tracker, announcing to trackers.
-    pub(super) fn net_blocks(
-        &mut self,
-        forwarding: bool,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let Some(view) = self.net.view.clone() else {
-            return div().child(ui::cs(L("Loading…", "Загрузка…"), false, p));
+    /// Intake sub-tab: the router's answer to UPnP / NAT-PMP.
+    pub(super) fn net_router_row(&self, forwarding: bool, p: &Palette) -> Div {
+        let Some(view) = self.net.view.as_ref() else {
+            return div();
         };
-        let (s, st) = (&view.settings, &view.status);
-
-        // ---- NAT-PMP
+        let st = &view.status;
         let (router_text, router_color) = if !forwarding {
             (
                 L(
@@ -435,11 +426,25 @@ impl SettingsView {
                 p.text_3,
             )
         };
-        let router = ui::row(p).child(ui::label(
+        ui::row(p).child(ui::label(
             L("Port forwarding on the router", "Проброс порта на роутере"),
             Some((router_text.into(), router_color)),
             p,
-        ));
+        ))
+    }
+
+    /// Trackers & I2P sub-tab: trackers added to new downloads, the embedded tracker,
+    /// announcing to trackers.
+    pub(super) fn net_blocks(
+        &mut self,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let Some(view) = self.net.view.clone() else {
+            return div().child(ui::cs(L("Loading…", "Загрузка…"), false, p));
+        };
+        let (s, st) = (&view.settings, &view.status);
 
         // ---- Trackers for new downloads
         let list_t = self.net_toggle(
@@ -725,10 +730,9 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
-            .child(router)
             .child(ui::sub(
                 L("Intake · trackers for new downloads", "Приёмная · трекеры для новых загрузок"),
-                false,
+                true,
                 p,
             ))
             .child(list_t)

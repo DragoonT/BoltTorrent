@@ -11,9 +11,7 @@ use crate::{
     api::{AppSettings, EngineSettings},
     format::weekday_short,
     i18n::L,
-    model::SettingsSection,
-    theme::{Palette, glyph},
-    views::dialogs::{Btn, Size, btn},
+    theme::Palette,
 };
 
 impl SettingsView {
@@ -25,18 +23,10 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let sch = &app.schedule;
-        let sch_line = if sch.enabled {
-            tr(
-                format!("On: other limits from {} to {}.", sch.from, sch.to),
-                format!("Включены: другие пределы с {} до {}.", sch.from, sch.to),
-            )
-        } else {
-            L("Off.", "Выключены.").to_owned()
-        };
         div()
             .flex()
             .flex_col()
+            .child(ui::sub(L("Global limits", "Общие пределы"), true, p))
             .child(self.limit_row(
                 Key::Up,
                 L("Upload in Full mode", "Отдача в режиме «Полная»"),
@@ -62,33 +52,14 @@ impl SettingsView {
                 cx,
             ))
             // The Quiet mode's own limits (limits.rs).
+            .child(ui::sub(L("Quiet mode", "Тихий режим"), false, p))
             .child(self.quiet_rows(s, p, window, cx))
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Speed limits on a schedule", "Пределы по расписанию"),
-                        Some((sch_line.into(), p.text_3)),
-                        p,
-                    ))
-                    .child(
-                        btn(
-                            "set-sch-open",
-                            Btn::Ghost,
-                            Size::Sm,
-                            Some(glyph::CLOCK),
-                            L("Set up…", "Настроить…"),
-                            false,
-                            p,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.go(SettingsSection::Schedule, window, cx)
-                        })),
-                    ),
-            )
+            .child(ui::sub(L("Schedule", "Расписание"), false, p))
+            .child(self.schedule_block(app, p, window, cx))
             .child(self.rate_rules(s, p, window, cx))
     }
 
-    pub(super) fn schedule(
+    fn schedule_block(
         &mut self,
         app: &AppSettings,
         p: &Palette,
@@ -125,6 +96,34 @@ impl SettingsView {
                 p.text_3,
             )
         };
+        let mut block = div().flex().flex_col().child(ui::toggle_row(
+            ui::check_label(
+                "set-sch-on",
+                s.enabled,
+                L(
+                    "Other speed limits on a schedule",
+                    "Другие пределы скорости по расписанию",
+                ),
+                Some(
+                    L(
+                        "At the time below, these limits replace the full-mode limits. Quiet mode in Air still caps upload at its own value.",
+                        "В это время пределы ниже заменяют обычные пределы. Режим «Тихо» в Эфире по-прежнему ограничивает отдачу своим значением.",
+                    )
+                    .to_owned()
+                    .into(),
+                ),
+                p,
+                window,
+                cx,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.edit_app(cx, |a| a.schedule.enabled = !a.schedule.enabled)
+            })),
+            p,
+        ));
+        if !s.enabled {
+            return block;
+        }
         let from = self.time_field(Key::SchFrom, L("from", "с"), &s.from, p, window, cx);
         let to = self.time_field(Key::SchTo, L("to", "до"), &s.to, p, window, cx);
         // The week starts on Monday in both languages; 0 is Sunday.
@@ -147,10 +146,7 @@ impl SettingsView {
                 ),
             );
         }
-        let rows = div()
-            .flex()
-            .flex_col()
-            .when(!s.enabled, |this| this.opacity(0.6))
+        block = block
             .child(
                 ui::row(p)
                     .child(ui::label(
@@ -192,35 +188,7 @@ impl SettingsView {
                 window,
                 cx,
             ));
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::toggle_row(
-                ui::check_label(
-                    "set-sch-on",
-                    s.enabled,
-                    L(
-                        "Other speed limits on a schedule",
-                        "Другие пределы скорости по расписанию",
-                    ),
-                    Some(
-                        L(
-                            "At the time below, these limits replace the ones in Speed. Quiet mode in Air still caps upload at its own value.",
-                            "В это время пределы ниже заменяют заданные в разделе «Скорость». Режим «Тихо» в Эфире по-прежнему ограничивает отдачу своим значением.",
-                        )
-                        .to_owned()
-                        .into(),
-                    ),
-                    p,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_app(cx, |a| a.schedule.enabled = !a.schedule.enabled)
-                })),
-                p,
-            ))
-            .child(rows)
+        block
     }
 
     /// `TimeField`: "HH:MM" next to its label, saved when the box loses the focus.
@@ -321,6 +289,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
+            .child(ui::sub(L("Peers & Slots", "Пиры и слоты"), true, p))
             .child(self.number_row(
                 Key::PeersGlobal,
                 L("Peers at once, all torrents", "Пиров одновременно на все раздачи"),

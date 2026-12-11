@@ -160,111 +160,90 @@ impl PaneTab {
     }
 }
 
-/// The sections of Settings, in their order.
+/// The sections of Settings, in their canonical order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SettingsSection {
     #[default]
     General,
-    Windows,
+    Appearance,
+    Layout,
+    Notifications,
+    Downloads,
     Speed,
-    Schedule,
     Connections,
     Network,
     Privacy,
-    Folders,
     Search,
-    Access,
-    Logs,
-    Keys,
-    /// Theme presets, accent, fonts, sizes (`appearance.rs`).
-    Appearance,
-    /// Panels, docks, columns, tiles (`layout.rs`).
-    Layout,
-    /// qBittorrent's adding and placing options (`downloads.rs`).
-    Downloads,
-    /// qBittorrent's Behaviour: confirmations, the lock, the title and the status bar, power,
-    /// the session (`settings/behaviour.rs`).
-    Behaviour,
-    /// qBittorrent's Advanced: only what the engine honours (`settings/advanced.rs`).
-    Advanced,
-    /// Notifications, e-mail on completion and external programs (`alerts.rs`).
-    Notifications,
-    /// RSS fetching, auto-download and the smart episode filter (`rss_opts.rs`).
     Rss,
+    Access,
+    Advanced,
+    Keys,
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 19] = [
+    pub const ALL: [SettingsSection; 14] = [
         SettingsSection::General,
         SettingsSection::Appearance,
         SettingsSection::Layout,
-        SettingsSection::Windows,
+        SettingsSection::Notifications,
+        SettingsSection::Downloads,
         SettingsSection::Speed,
-        SettingsSection::Schedule,
         SettingsSection::Connections,
         SettingsSection::Network,
         SettingsSection::Privacy,
-        SettingsSection::Folders,
         SettingsSection::Search,
-        SettingsSection::Access,
-        SettingsSection::Logs,
-        SettingsSection::Keys,
-        SettingsSection::Downloads,
-        SettingsSection::Behaviour,
-        SettingsSection::Advanced,
-        SettingsSection::Notifications,
         SettingsSection::Rss,
+        SettingsSection::Access,
+        SettingsSection::Advanced,
+        SettingsSection::Keys,
     ];
 
     pub fn key(self) -> &'static str {
         match self {
             SettingsSection::General => "general",
-            SettingsSection::Windows => "windows",
+            SettingsSection::Appearance => "appearance",
+            SettingsSection::Layout => "layout",
+            SettingsSection::Notifications => "notifications",
+            SettingsSection::Downloads => "downloads",
             SettingsSection::Speed => "speed",
-            SettingsSection::Schedule => "schedule",
             SettingsSection::Connections => "connections",
             SettingsSection::Network => "network",
             SettingsSection::Privacy => "privacy",
-            SettingsSection::Folders => "folders",
             SettingsSection::Search => "search",
-            SettingsSection::Access => "access",
-            SettingsSection::Logs => "logs",
-            SettingsSection::Keys => "keys",
-            SettingsSection::Appearance => "appearance",
-            SettingsSection::Layout => "layout",
-            SettingsSection::Downloads => "downloads",
-            SettingsSection::Behaviour => "behaviour",
-            SettingsSection::Advanced => "advanced",
-            SettingsSection::Notifications => "notifications",
             SettingsSection::Rss => "rss",
+            SettingsSection::Access => "access",
+            SettingsSection::Advanced => "advanced",
+            SettingsSection::Keys => "keys",
         }
     }
 
     pub fn parse(s: &str) -> Option<SettingsSection> {
-        Self::ALL.into_iter().find(|x| x.key() == s)
+        let lower = s.trim().to_ascii_lowercase();
+        match lower.as_str() {
+            "windows" | "behaviour" | "behavior" => Some(SettingsSection::General),
+            "folders" => Some(SettingsSection::Downloads),
+            "schedule" => Some(SettingsSection::Speed),
+            "logs" | "log" => Some(SettingsSection::Advanced),
+            other => Self::ALL.into_iter().find(|x| x.key() == other),
+        }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             SettingsSection::General => L("General", "Общие"),
-            SettingsSection::Windows => L("Windows", "Windows"),
+            SettingsSection::Appearance => L("Appearance", "Оформление"),
+            SettingsSection::Layout => L("Layout", "Раскладка"),
+            SettingsSection::Notifications => L("Notifications", "Уведомления"),
+            SettingsSection::Downloads => L("Downloads", "Загрузки"),
             SettingsSection::Speed => L("Speed", "Скорость"),
-            SettingsSection::Schedule => L("Schedule", "Расписание"),
             SettingsSection::Connections => L("Connections", "Соединения"),
             SettingsSection::Network => L("Network", "Сеть"),
             SettingsSection::Privacy => L("Privacy", "Приватность"),
-            SettingsSection::Folders => L("Folders", "Папки"),
             SettingsSection::Search => L("Search", "Поиск"),
-            SettingsSection::Access => L("Access", "Доступ"),
-            SettingsSection::Logs => L("Log", "Журнал"),
-            SettingsSection::Keys => L("Shortcuts", "Клавиши"),
-            SettingsSection::Appearance => L("Appearance", "Оформление"),
-            SettingsSection::Layout => L("Layout", "Раскладка"),
-            SettingsSection::Downloads => L("Downloads", "Загрузки"),
-            SettingsSection::Behaviour => L("Behaviour", "Поведение"),
-            SettingsSection::Advanced => L("Advanced", "Дополнительно"),
-            SettingsSection::Notifications => L("Notifications", "Уведомления"),
             SettingsSection::Rss => L("RSS", "RSS"),
+            SettingsSection::Access => L("Access", "Доступ"),
+            SettingsSection::Advanced => L("Advanced", "Дополнительно"),
+            SettingsSection::Keys => L("Shortcuts", "Клавиши"),
         }
     }
 }

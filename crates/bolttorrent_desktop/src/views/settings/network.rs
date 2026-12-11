@@ -24,6 +24,14 @@ const ENC: [Encryption; 4] = [
     Encryption::Off,
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(super) enum NetTab {
+    #[default]
+    Air,
+    Intake,
+    TrackersI2p,
+}
+
 fn enc_label(e: Encryption) -> &'static str {
     match e {
         Encryption::Prefer => L("Prefer encrypted", "Лучше с шифрованием"),
@@ -551,14 +559,57 @@ impl SettingsView {
                 )
             });
 
-        let mut body = div()
+        let tab_bar = ui::seg(p)
+            .w_full()
+            .mb(px(14.))
+            .child(
+                ui::seg_item_icon(
+                    "set-net-tab-air",
+                    "shield-check",
+                    L("Air · VPN", "Эфир · VPN"),
+                    self.net_tab == NetTab::Air,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.net_tab = NetTab::Air;
+                    cx.notify();
+                })),
+            )
+            .child(
+                ui::seg_item_icon(
+                    "set-net-tab-intake",
+                    "globe",
+                    L("Intake · Regular", "Приёмная · Сеть"),
+                    self.net_tab == NetTab::Intake,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.net_tab = NetTab::Intake;
+                    cx.notify();
+                })),
+            )
+            .child(
+                ui::seg_item_icon(
+                    "set-net-tab-i2p",
+                    "waypoints",
+                    L("Trackers & I2P", "Трекеры и I2P"),
+                    self.net_tab == NetTab::TrackersI2p,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.net_tab = NetTab::TrackersI2p;
+                    cx.notify();
+                })),
+            );
+
+        let air_pane = div()
             .flex()
             .flex_col()
-            .child(ui::sub(L("Air · only through the adapter", "Эфир · только через адаптер"), true, p))
             .child(air_card)
             .child(
                 ui::row(p)
                     .child(ui::label(L("Adapter", "Адаптер"), Some((adapter_line.into(), p.text_3)), p))
+                    .child(ui::badge_restart(p))
                     .child(
                         btn("set-config", Btn::Ghost, Size::Sm, Some(glyph::DOCUMENT), "config.toml", false, p)
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -608,6 +659,7 @@ impl SettingsView {
                 false,
                 p,
             ));
+
         let intake_up = matches!(snap.intake_link, IntakeLink::Up { .. });
         let intake_card_color = if intake_up {
             p.blue
@@ -652,12 +704,10 @@ impl SettingsView {
                     .text_color(p.text)
                     .child(intake_status_label),
             );
-        body = body
-            .child(ui::sub(
-                L("Intake · regular internet", "Приёмная · обычный интернет"),
-                false,
-                p,
-            ))
+        let forwarding = s.intake_upnp && s.intake_proxy.is_none();
+        let mut intake_pane = div()
+            .flex()
+            .flex_col()
             .child(intake_card)
             .child(ui::row(p).child(ui::label(
                 L("Download session", "Сессия загрузок"),
@@ -674,7 +724,7 @@ impl SettingsView {
                     .child(adapter_select),
             );
         for (id, on, title, text, next) in intake_switches {
-            body = body.child(ui::toggle_row(
+            intake_pane = intake_pane.child(ui::toggle_row(
                 ui::check_label(
                     id,
                     on,
@@ -685,38 +735,53 @@ impl SettingsView {
                     cx,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                        this.call(
-                            L(
-                                "Couldn't change the download network",
-                                "Не удалось изменить сеть загрузок",
-                            ),
-                            cx,
-                            move |b| b.set_network(Kind::Intake, next),
-                        );
-                    })),
+                    this.call(
+                        L(
+                            "Couldn't change the download network",
+                            "Не удалось изменить сеть загрузок",
+                        ),
+                        cx,
+                        move |b| b.set_network(Kind::Intake, next),
+                    );
+                })),
                 p,
             ));
         }
-        // Trackers, embedded tracker, NAT-PMP (`netx`).
-        let forwarding = s.intake_upnp && s.intake_proxy.is_none();
-        let extras = self.net_blocks(forwarding, p, window, cx);
-        // I2P (`i2p.rs`).
-        let i2p = self.i2p_block(p, window, cx);
-        body.child(
-            ui::row(p)
-                .child(ui::label(L("Encryption", "Шифрование"), Some((enc_hint.into(), p.text_3)), p))
-                .child(intake_enc),
-        )
-        .child(ui::cs(
-            L(
-                "Each switch restarts the download session; downloads pick up where they were.",
-                "Каждый переключатель перезапускает сессию загрузок; загрузки продолжатся с того же места.",
-            ),
-            false,
-            p,
-        ))
-        .child(extras)
-        .child(i2p)
+        intake_pane = intake_pane
+            .child(self.net_router_row(forwarding, p))
+            .child(
+                ui::row(p)
+                    .child(ui::label(
+                        L("Encryption", "Шифрование"),
+                        Some((enc_hint.into(), p.text_3)),
+                        p,
+                    ))
+                    .child(intake_enc),
+            )
+            .child(ui::cs(
+                L(
+                    "Each switch restarts the download session; downloads pick up where they were.",
+                    "Каждый переключатель перезапускает сессию загрузок; загрузки продолжатся с того же места.",
+                ),
+                false,
+                p,
+            ));
+
+        let trackers_i2p_pane = div()
+            .flex()
+            .flex_col()
+            .child(self.net_blocks(p, window, cx))
+            .child(self.i2p_block(p, window, cx));
+
+        div()
+            .flex()
+            .flex_col()
+            .child(tab_bar)
+            .child(match self.net_tab {
+                NetTab::Air => air_pane,
+                NetTab::Intake => intake_pane,
+                NetTab::TrackersI2p => trackers_i2p_pane,
+            })
     }
 
     /// "Set": fixes Air's port and empties the box, whatever the answer.

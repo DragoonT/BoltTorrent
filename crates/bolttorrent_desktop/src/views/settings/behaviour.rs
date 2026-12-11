@@ -17,7 +17,7 @@ use super::{Key, SettingsView, fmt_num, tr, ui};
 use crate::{
     api::{AppSettings, EngineBehaviour, EngineSettings},
     i18n::{L, Lang, lang, plural},
-    model::{SettingsSection, ToastTone},
+    model::ToastTone,
     theme::{Palette, glyph},
     views::dialogs::{Btn, OnPick, Size, btn, select},
 };
@@ -191,111 +191,15 @@ impl SettingsView {
         });
     }
 
-    /// A row with a button that opens another section of Settings.
-    pub(super) fn link_row(
-        &mut self,
-        id: &'static str,
-        title: &str,
-        text: &str,
-        to: SettingsSection,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        ui::row(p)
-            .child(ui::label(
-                title.to_owned(),
-                Some((SharedString::from(text.to_owned()), p.text_3)),
-                p,
-            ))
-            .child(
-                btn(id, Btn::Ghost, Size::Sm, None, to.label(), false, p).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.model
-                            .update(cx, |m, cx| m.open_settings(true, Some(to), cx))
-                    },
-                )),
-            )
-    }
-
-    pub(super) fn behaviour(
+    /// Lock password row (General → Confirmations & Window).
+    pub(super) fn lock_row(
         &mut self,
         app: &AppSettings,
-        s: &EngineSettings,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        type Flag = fn(&mut AppSettings) -> &mut bool;
         let b = &app.behaviour;
-        let app_toggles: [(&str, bool, &str, &str, Flag); 4] = [
-            (
-                "set-confirm-remove",
-                b.confirm_remove,
-                L("Ask before removing torrents", "Спрашивать перед удалением"),
-                L(
-                    "Off: Del takes torrents off the list at once and keeps their files.",
-                    "Выключено: Del сразу убирает раздачи из списка, файлы остаются.",
-                ),
-                |a| &mut a.behaviour.confirm_remove,
-            ),
-            (
-                "set-confirm-exit",
-                b.confirm_exit,
-                L(
-                    "Ask before quitting with active torrents",
-                    "Спрашивать перед выходом, если раздачи работают",
-                ),
-                L(
-                    "Quit asks first while something downloads or seeds.",
-                    "Перед выходом спросит, пока что-то качается или раздаётся.",
-                ),
-                |a| &mut a.behaviour.confirm_exit,
-            ),
-            (
-                "set-speed-title",
-                b.speed_in_title,
-                L("Speeds in the title bar", "Скорость в заголовке окна"),
-                L(
-                    "The window's title and taskbar button show the download and upload speed.",
-                    "Заголовок окна и кнопка на панели задач показывают скорость приёма и отдачи.",
-                ),
-                |a| &mut a.behaviour.speed_in_title,
-            ),
-            (
-                "set-awake-seeding",
-                b.keep_awake_seeding,
-                L(
-                    "Keep awake while seeding",
-                    "Не усыплять компьютер во время раздачи",
-                ),
-                L(
-                    "Prevents automatic sleep while a torrent uploads. The display can still turn off.",
-                    "Не даёт компьютеру уснуть, пока идёт отдача. Экран может выключаться.",
-                ),
-                |a| &mut a.behaviour.keep_awake_seeding,
-            ),
-        ];
-        let mut body = div().flex().flex_col().child(ui::sub(
-            L("Questions and the window", "Вопросы и окно"),
-            true,
-            p,
-        ));
-        for (id, on, title, text, flag) in app_toggles {
-            body = body.child(ui::toggle_row(
-                ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.edit_app(cx, |a| {
-                            let f = flag(a);
-                            *f = !*f;
-                        })
-                    }),
-                ),
-                p,
-            ));
-        }
-
-        // The lock.
-        body = body.child(ui::sub(L("Lock", "Блокировка"), false, p));
         let has = b.lock_hash.is_some();
         let placeholder = if has {
             L("New password", "Новый пароль")
@@ -339,131 +243,28 @@ impl SettingsView {
         };
         let mut lock_row = div().flex().items_center().gap(px(8.)).child(boxed);
         if has {
-            lock_row =
-                lock_row.child(
-                    btn(
-                        "set-lock-clear",
-                        Btn::Caution,
-                        Size::Sm,
-                        None,
-                        L("Remove", "Убрать"),
-                        false,
-                        p,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.edit_app(cx, |a| a.behaviour.lock_hash = None)
-                    })),
-                );
-        }
-        body = body.child(
-            ui::row(p)
-                .child(ui::label(
-                    L("Lock password", "Пароль блокировки"),
-                    Some(hint),
+            lock_row = lock_row.child(
+                btn(
+                    "set-lock-clear",
+                    Btn::Caution,
+                    Size::Sm,
+                    None,
+                    L("Remove", "Убрать"),
+                    false,
                     p,
-                ))
-                .child(lock_row),
-        );
-
-        // The engine's.
-        body = body.child(ui::sub(L("Torrents", "Раздачи"), false, p));
-        let eb = &s.behaviour;
-        type EFlag = fn(&mut EngineBehaviour) -> &mut bool;
-        let engine_toggles: [(&str, bool, &str, &str, EFlag); 2] = [
-            (
-                "set-start-paused",
-                eb.start_paused,
-                L("Start the session paused", "Запускать сессию на паузе"),
-                L(
-                    "BoltTorrent starts with every torrent stopped; Edit → Pause the session resumes them.",
-                    "BoltTorrent запускается с остановленными раздачами; «Правка → Приостановить сессию» их продолжит.",
-                ),
-                |b| &mut b.start_paused,
-            ),
-            (
-                "set-motw",
-                eb.mark_of_the_web,
-                L(
-                    "Mark downloaded files as from the internet",
-                    "Помечать скачанные файлы как полученные из интернета",
-                ),
-                L(
-                    "Windows' Mark-of-the-Web on finished Intake files, so SmartScreen and Office check them. Air never writes it.",
-                    "Отметка Windows «из интернета» на готовых файлах Приёмной, чтобы их проверяли SmartScreen и Office. Эфир её не пишет.",
-                ),
-                |b| &mut b.mark_of_the_web,
-            ),
-        ];
-        for (id, on, title, text, flag) in engine_toggles {
-            body = body.child(ui::toggle_row(
-                ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.edit_engine_behaviour(cx, |b| {
-                            let f = flag(b);
-                            *f = !*f;
-                        })
-                    }),
-                ),
-                p,
-            ));
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.edit_app(cx, |a| a.behaviour.lock_hash = None)
+                })),
+            );
         }
-
-        // Elsewhere already.
-        body = body
-            .child(ui::sub(L("Elsewhere", "В других разделах"), false, p))
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Default apps", "Приложения по умолчанию"),
-                        Some((
-                            L(
-                                "Windows' own page, to make BoltTorrent the app for .torrent files and magnet links.",
-                                "Страница Windows, где BoltTorrent назначается программой для .torrent и magnet-ссылок.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(
-                        btn(
-                            "set-default-apps",
-                            Btn::Ghost,
-                            Size::Sm,
-                            Some(glyph::LINK),
-                            L("Open", "Открыть"),
-                            false,
-                            p,
-                        )
-                        .on_click(cx.listener(|_, _, _, cx| cx.open_url("ms-settings:defaultapps"))),
-                    ),
-            )
-            .child(self.link_row(
-                "set-go-windows",
-                L(
-                    "Tray, start minimized, keep awake while downloading",
-                    "Трей, запуск свёрнутым, без сна при загрузке",
-                ),
-                L(
-                    "Where they have always been.",
-                    "Там же, где и были.",
-                ),
-                SettingsSection::Windows,
+        ui::row(p)
+            .child(ui::label(
+                L("Lock password", "Пароль блокировки"),
+                Some(hint),
                 p,
-                cx,
             ))
-            .child(self.link_row(
-                "set-go-layout",
-                L("Status bar", "Строка состояния"),
-                L(
-                    "What the Classic status bar shows.",
-                    "Что показывает строка состояния Классики.",
-                ),
-                SettingsSection::Layout,
-                p,
-                cx,
-            ));
-        body
+            .child(lock_row)
     }
 
     /// Log → "Log file": qBittorrent's file with its backups and their age.

@@ -2,9 +2,9 @@
 //! where finished downloads move, categories).
 
 use gpui_kit::{
-    AnyElement, AsyncWindowContext, Context, Div, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, AsyncWindowContext, Context, Div, InteractiveElement as _, IntoElement as _,
+    MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use super::{Key, SettingsView, fmt_num, same_path, tr, ui};
@@ -171,92 +171,10 @@ impl SettingsView {
             .child(anon)
     }
 
-    pub(super) fn folders(
-        &mut self,
-        app: &AppSettings,
-        s: &EngineSettings,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let move_line = s.move_completed_to.clone().unwrap_or_else(|| {
-            L(
-                "Off: files stay where they were downloaded. Air's files are never moved.",
-                "Выключено: файлы остаются там, куда скачались. Файлы Эфира не переносятся никогда.",
-            )
-            .to_owned()
-        });
-        let move_what = L(
-            "Couldn't change where finished downloads go",
-            "Не удалось сменить папку готовых загрузок",
-        );
-        let mut acts = div()
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(
-                btn(
-                    "set-move-pick",
-                    Btn::Ghost,
-                    Size::Sm,
-                    Some(glyph::FOLDER),
-                    L("Choose…", "Выбрать…"),
-                    false,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.pick_path(true, cx, move |this, f, cx| {
-                        this.save_engine(move_what, cx, |o| o.move_completed_to = Some(f))
-                    });
-                })),
-            );
-        if s.move_completed_to.is_some() {
-            acts = acts.child(
-                ui::icon_btn(
-                    "set-move-off",
-                    glyph::CANCEL,
-                    L(
-                        "Don't move finished downloads",
-                        "Не переносить готовые загрузки",
-                    ),
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.save_engine(move_what, cx, |o| o.move_completed_to = None)
-                })),
-            );
-        }
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(L("Watch folders", "Папки слежения"), true, p))
-            .child(self.watch_folders(app, s, p, window, cx))
-            .child(ui::sub(
-                L("Intake · finished downloads", "Приёмная · готовые загрузки"),
-                false,
-                p,
-            ))
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L(
-                            "Move finished downloads to",
-                            "Переносить готовые загрузки в",
-                        ),
-                        Some((move_line.into(), p.text_3)),
-                        p,
-                    ))
-                    .child(acts),
-            )
-            .child(self.disk_options(s, p, window, cx))
-            .child(self.categories(&s.categories, p, window, cx))
-    }
-
     /// `WatchFolders`. The app keeps the folders in `watch_dirs` with the first also in
     /// `watch_dir` (the demo keeps the first apart): the list is both, without repeats, and a
     /// change saves the whole list both ways.
-    fn watch_folders(
+    pub(super) fn watch_folders(
         &mut self,
         app: &AppSettings,
         s: &EngineSettings,
@@ -317,28 +235,34 @@ impl SettingsView {
         }
         ui::group(p)
             .child(
-                ui::check_label(
-                    "set-watch-on",
-                    app.watch_enabled,
-                    L(
-                        "Add .torrent files from watched folders",
-                        "Добавлять .torrent из папок слежения",
-                    ),
-                    Some(
+                div()
+                    .id("set-watch-on")
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.))
+                    .cursor_pointer()
+                    .child(ui::label(
                         L(
-                            "Each new .torrent in these folders is added to Intake and starts downloading to the download folder, or as a folder's own options below say.",
-                            "Каждый новый .torrent в этих папках сам добавится в Приёмную и начнёт качаться в папку загрузок — или как скажут настройки папки ниже.",
-                        )
-                        .to_owned()
-                        .into(),
-                    ),
-                    p,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_app(cx, |a| a.watch_enabled = !a.watch_enabled)
-                })),
+                            "Add .torrent files from watched folders",
+                            "Добавлять .torrent из папок слежения",
+                        ),
+                        Some((
+                            L(
+                                "Each new .torrent in these folders is added to Intake and starts downloading to the download folder, or as a folder's own options below say.",
+                                "Каждый новый .torrent в этих папках сам добавится в Приёмную и начнёт качаться в папку загрузок — или как скажут настройки папки ниже.",
+                            )
+                            .into(),
+                            p.text_3,
+                        )),
+                        p,
+                    ))
+                    .child(ui::switch_at("set-watch-on", app.watch_enabled, p, window, cx))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.edit_app(cx, |a| a.watch_enabled = !a.watch_enabled)
+                    })),
             )
             .child(list)
             .child(div().ml(px(28.)).child(self.watch_after(s, p, cx)))
@@ -373,7 +297,7 @@ impl SettingsView {
     }
 
     /// `Categories`: the list with a folder each, and a line to add one.
-    fn categories(
+    pub(super) fn categories(
         &mut self,
         list: &[Category],
         p: &Palette,

@@ -333,54 +333,58 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
 fn section_svg(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => "sliders-horizontal",
-        SettingsSection::Windows => "monitor",
+        SettingsSection::Appearance => "palette",
+        SettingsSection::Layout => "layout-dashboard",
+        SettingsSection::Notifications => "bell",
+        SettingsSection::Downloads => "download",
         SettingsSection::Speed => "gauge",
-        SettingsSection::Schedule => "clock",
         SettingsSection::Connections => "users",
         SettingsSection::Network => "shield-check",
         SettingsSection::Privacy => "lock",
-        SettingsSection::Folders => "folder",
         SettingsSection::Search => "search",
-        SettingsSection::Access => "terminal",
-        SettingsSection::Logs => "scroll-text",
-        SettingsSection::Keys => "keyboard",
-        SettingsSection::Appearance => "palette",
-        SettingsSection::Layout => "layout-dashboard",
-        SettingsSection::Downloads => "download",
-        SettingsSection::Behaviour => "mouse-pointer-click",
-        SettingsSection::Advanced => "wrench",
-        SettingsSection::Notifications => "bell",
         SettingsSection::Rss => "rss",
+        SettingsSection::Access => "terminal",
+        SettingsSection::Advanced => "wrench",
+        SettingsSection::Keys => "keyboard",
     }
 }
 
 fn section_keywords(s: SettingsSection) -> &'static str {
     match s {
-        SettingsSection::General => "theme language dark light folder data тема язык папка",
-        SettingsSection::Windows => "tray startup launch associations трей автозапуск",
-        SettingsSection::Speed => "limit upload download quiet bandwidth скорость лимит тихо",
-        SettingsSection::Schedule => "hours calendar quiet расписание часы",
-        SettingsSection::Connections => "peers slots ratio очереди пиры порты",
+        SettingsSection::General => {
+            "language folder data eta seconds tray startup launch awake lock password confirm remove exit recheck title session paused mark of the web motw smartscreen default apps magnet associations язык папка секунды трей автозапуск блокировка пароль подтверждение удаление выход заголовок"
+        }
+        SettingsSection::Appearance => {
+            "theme colors accent font size density dark light corners mica motion smooth scroll тема цвет шрифт размер оформление тёмная светлая углы анимация прокрутка"
+        }
+        SettingsSection::Layout => {
+            "tabs panels columns dock tiles move status bar вкладки панели колонки плитки раскладка строка состояния"
+        }
+        SettingsSection::Notifications => super::settings::ALERTS_KEYWORDS,
+        SettingsSection::Downloads => {
+            "add dialog paused stopped stop condition queue top duplicate merge trackers content layout subfolder excluded names extension tmm category watch folders move incomplete unfinished .!qb preallocate disk space guard recycle bin delete добавление папки категории автопапки перенос недокачанные место корзина"
+        }
+        SettingsSection::Speed => {
+            "limit upload download quiet bandwidth schedule hours days weekdays weekends utp lan overhead скорость лимит тихо расписание часы дни будни выходные"
+        }
+        SettingsSection::Connections => {
+            "peers slots ratio queue slow inactive idle share action super seeding requests country geoip host dns очередь пиры порты предел слоты страна хост"
+        }
         SettingsSection::Network => {
-            "vpn adapter kill switch dht utp encryption адаптер сеть upnp nat-pmp tracker announce трекер анонс"
+            "vpn adapter kill switch dht utp encryption port upnp nat-pmp lsd tracker announce tier embedded i2p sam b32 mixed tunnels pex адаптер сеть шифрование порт роутер трекер туннели"
         }
         SettingsSection::Privacy => {
-            "blocklist proxy anonymous прокси приватность ban cidr range блокировка диапазон анонимный"
+            "blocklist proxy socks anonymous ban cidr range прокси приватность блокировка диапазон анонимный"
         }
-        SettingsSection::Folders => "watch folders move автопапки перенос",
-        SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы",
-        SettingsSection::Access => "webui web ui qbittorrent vuetorrent sonarr api remote https dyndns доступ порт веб-интерфейс",
-        SettingsSection::Logs => "diagnostics debug trace журнал отладка",
-        SettingsSection::Keys => "hotkeys keyboard shortcuts клавиши",
-        SettingsSection::Appearance => {
-            "theme colors accent font size density тема цвет шрифт размер оформление"
-        }
-        SettingsSection::Layout => "panels columns dock tiles move панели колонки плитки раскладка",
-        SettingsSection::Downloads => super::settings::DOWNLOADS_KEYWORDS,
-        SettingsSection::Behaviour => super::settings::BEHAVIOUR_KEYWORDS,
-        SettingsSection::Advanced => super::settings::ADVANCED_KEYWORDS,
-        SettingsSection::Notifications => super::settings::ALERTS_KEYWORDS,
+        SettingsSection::Search => "torznab jackett prowlarr indexers plugins python tabs индексаторы поиск плагины",
         SettingsSection::Rss => super::settings::RSS_KEYWORDS,
+        SettingsSection::Access => {
+            "http api localhost loopback port webui web ui qbittorrent vuetorrent sonarr radarr remote https dyndns доступ порт веб-интерфейс"
+        }
+        SettingsSection::Advanced => {
+            "log level file backup rotate diagnostics debug trace timeout connect read write dht bootstrap refresh interval shutdown quit журнал файл копия таймаут узлы обновление выход"
+        }
+        SettingsSection::Keys => "hotkeys keyboard shortcuts клавиши команды",
     }
 }
 

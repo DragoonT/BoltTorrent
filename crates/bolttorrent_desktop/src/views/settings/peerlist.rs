@@ -68,30 +68,4 @@ impl SettingsView {
             .child(ui::sub(L("Peer list", "Список пиров"), false, p))
             .child(self.flag_rows(rows, p, window, cx))
     }
-
-    /// Under General: how the time left reads.
-    pub(super) fn eta_setting(
-        &mut self,
-        app: &AppSettings,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let rows: Vec<(&'static str, bool, &'static str, &'static str, Flag)> = vec![(
-            "set-eta-seconds",
-            app.eta_seconds,
-            L(
-                "Show seconds in time left",
-                "Показывать секунды в оставшемся времени",
-            ),
-            L(
-                "“1 min 20 s” instead of “1 min” in the lists and details.",
-                "«1 мин 20 с» вместо «1 мин» в списках и подробностях.",
-            ),
-            |a| &mut a.eta_seconds,
-        )];
-        div()
-            .child(ui::sub(L("Time left", "Оставшееся время"), false, p))
-            .child(self.flag_rows(rows, p, window, cx))
-    }
 }

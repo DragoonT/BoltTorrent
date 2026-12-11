@@ -113,7 +113,7 @@ pub fn lock_in(m: &mut AppModel, cx: &mut Context<AppModel>) {
         if has {
             set_locked(m, true, cx);
         } else {
-            m.open_settings(true, Some(SettingsSection::Behaviour), cx);
+            m.open_settings(true, Some(SettingsSection::General), cx);
             m.toast(
                 L(
                     "Set a password for the lock first",

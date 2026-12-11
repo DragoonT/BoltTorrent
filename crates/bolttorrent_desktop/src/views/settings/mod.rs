@@ -52,7 +52,7 @@ use crate::{
     views::{
         dialogs::{
             At, DIALOG_EDGE, DIALOG_TOP, DialogFocus, Menus, Shown, card_at, close_button,
-            icon_button, inert_cover, press_shade, scroll_fade, scroll_thumb, smoke_still, tip,
+            icon_button, inert_cover, press_shade, scroll_thumb, smoke_still, tip,
         },
         smoke,
     },
@@ -133,76 +133,29 @@ struct IdxRow {
 fn section_svg(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => "sliders-horizontal",
-        SettingsSection::Windows => "monitor",
+        SettingsSection::Appearance => "palette",
+        SettingsSection::Layout => "layout-dashboard",
+        SettingsSection::Notifications => "bell",
+        SettingsSection::Downloads => "download",
         SettingsSection::Speed => "gauge",
-        SettingsSection::Schedule => "clock",
         SettingsSection::Connections => "users",
         SettingsSection::Network => "shield-check",
         SettingsSection::Privacy => "lock",
-        SettingsSection::Folders => "folder",
         SettingsSection::Search => "search",
-        SettingsSection::Access => "terminal",
-        SettingsSection::Logs => "scroll-text",
-        SettingsSection::Keys => "keyboard",
-        SettingsSection::Appearance => "palette",
-        SettingsSection::Layout => "layout-dashboard",
-        SettingsSection::Downloads => "download",
-        SettingsSection::Behaviour => "mouse-pointer-click",
-        SettingsSection::Advanced => "wrench",
-        SettingsSection::Notifications => "bell",
         SettingsSection::Rss => "rss",
+        SettingsSection::Access => "terminal",
+        SettingsSection::Advanced => "wrench",
+        SettingsSection::Keys => "keyboard",
     }
 }
 
-pub use advanced::{ADVANCED_KEYWORDS, BEHAVIOUR_KEYWORDS};
 pub use alerts::{ALERTS_KEYWORDS, RSS_KEYWORDS};
-pub use downloads::DOWNLOADS_KEYWORDS;
 
 fn section_desc(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => L(
-            "Appearance, display language, and storage locations",
-            "Внешний вид, язык интерфейса и папки хранения",
-        ),
-        SettingsSection::Windows => L(
-            "Startup, system tray and magnet associations",
-            "Автозапуск, трей и привязка ссылок",
-        ),
-        SettingsSection::Speed => L(
-            "Global bandwidth caps and reduced Quiet mode speed",
-            "Ограничения скорости и параметры тихого режима",
-        ),
-        SettingsSection::Schedule => L(
-            "Automatic speed limits by hours and days of the week",
-            "Пределы скорости по часам и дням недели",
-        ),
-        SettingsSection::Connections => L(
-            "Concurrent downloads, peer slots, and default seeding limits",
-            "Очередь загрузок, пределы пиров и правила раздачи",
-        ),
-        SettingsSection::Network => L(
-            "Strict Air VPN adapter binding, Intake routing, ports, and encryption",
-            "Привязка Эфира к адаптеру, сеть Приёмной, порты и шифрование",
-        ),
-        SettingsSection::Privacy => L(
-            "IP blocklists, anonymous peer mode, and SOCKS5 proxy settings",
-            "Чёрные списки IP, анонимность и прокси SOCKS5",
-        ),
-        SettingsSection::Folders => L(
-            "Auto-import watch folders and category save paths",
-            "Папки автодобавления торрентов и пути по категориям",
-        ),
-        SettingsSection::Search => L(
-            "Search plugins, Python, search tabs and Torznab indexers",
-            "Поисковые плагины, Python, вкладки поиска и индексаторы Torznab",
-        ),
-        SettingsSection::Access => L(
-            "The local HTTP API, and the qBittorrent-compatible Web UI",
-            "Локальный HTTP API и веб-интерфейс, совместимый с qBittorrent",
-        ),
-        SettingsSection::Logs => L(
-            "Log detail, the log file and the way to the live stream of engine messages",
-            "Подробность журнала, файл журнала и переход к живому потоку событий",
+            "Look, language, startup, tray, confirmations, and associations",
+            "Оформление, язык, автозапуск, трей, подтверждения и ссылки",
         ),
         SettingsSection::Appearance => L(
             "Theme presets, accent colour, fonts, text size and density",
@@ -212,29 +165,49 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Tabs, panels and where they dock, table columns and tiles",
             "Вкладки, панели и где они стоят, колонки таблицы и плитки",
         ),
-        SettingsSection::Keys => L(
-            "Keyboard shortcuts across navigation, queue, and speed chart",
-            "Горячие клавиши для навигации, очереди и графика скорости",
-        ),
-        SettingsSection::Downloads => L(
-            "Adding torrents, where their files go, excluded names and removal",
-            "Добавление раздач, куда ложатся файлы, исключения и удаление",
-        ),
-        SettingsSection::Behaviour => L(
-            "Questions before removing and quitting, the lock, the title, the session",
-            "Вопросы перед удалением и выходом, блокировка, заголовок, сессия",
-        ),
-        SettingsSection::Advanced => L(
-            "Peer timeouts, DHT nodes, refresh interval and quitting",
-            "Тайм-ауты пиров, узлы DHT, обновление окна и выход",
-        ),
         SettingsSection::Notifications => L(
             "Windows notifications, programs to run, and e-mail when a download finishes",
             "Уведомления Windows, запуск программ и письмо о готовой загрузке",
         ),
+        SettingsSection::Downloads => L(
+            "Save paths, categories, watch folders, disk guard and naming rules",
+            "Папки загрузки, категории, автодобавление, контроль диска и правила",
+        ),
+        SettingsSection::Speed => L(
+            "Global bandwidth caps, Quiet mode, schedule and uTP rate rules",
+            "Пределы скорости, тихий режим, расписание и правила для uTP",
+        ),
+        SettingsSection::Connections => L(
+            "Concurrent downloads, peer slots, and default seeding limits",
+            "Очередь загрузок, пределы пиров и правила раздачи",
+        ),
+        SettingsSection::Network => L(
+            "Strict Air VPN adapter binding, Intake routing, ports, trackers and I2P",
+            "Привязка Эфира к VPN, сеть Приёмной, порты, трекеры и I2P",
+        ),
+        SettingsSection::Privacy => L(
+            "IP blocklists, anonymous peer mode, and SOCKS5 proxy settings",
+            "Чёрные списки IP, анонимность и прокси SOCKS5",
+        ),
+        SettingsSection::Search => L(
+            "Search plugins, Python, search tabs and Torznab indexers",
+            "Поисковые плагины, Python, вкладки поиска и индексаторы Torznab",
+        ),
         SettingsSection::Rss => L(
             "Checking feeds, how many items they keep, auto-download and the episode filter",
             "Проверка лент, сколько записей хранить, автозагрузка и фильтр эпизодов",
+        ),
+        SettingsSection::Access => L(
+            "The local HTTP API, and the qBittorrent-compatible Web UI",
+            "Локальный HTTP API и веб-интерфейс, совместимый с qBittorrent",
+        ),
+        SettingsSection::Advanced => L(
+            "Log level, log file, peer timeouts, DHT nodes, refresh interval and quitting",
+            "Журнал и файл лога, тайм-ауты пиров, узлы DHT, обновление окна и выход",
+        ),
+        SettingsSection::Keys => L(
+            "Keyboard shortcuts across navigation, queue, and speed chart",
+            "Горячие клавиши для навигации, очереди и графика скорости",
         ),
     }
 }
@@ -242,16 +215,18 @@ fn section_desc(s: SettingsSection) -> &'static str {
 fn section_keywords(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => {
-            "theme language dark light folder data eta seconds time left тема язык папка секунды осталось"
+            "theme language dark light look eta seconds time left tray startup launch notifications magnet associations window confirm exit remove lock password recheck speed title paused motw wake sleep защита экран сон тема язык папка секунды осталось трей автозапуск уведомления ссылки подтверждение выход удаление блокировка пароль заголовок"
         }
-        SettingsSection::Windows => {
-            "tray startup launch notifications magnet associations трей автозапуск уведомления"
+        SettingsSection::Appearance => {
+            "theme colors accent font size density тема цвет шрифт размер оформление"
         }
+        SettingsSection::Layout => {
+            "tabs rename merge panels columns dock tiles move вкладки переименовать объединить панели колонки плитки раскладка"
+        }
+        SettingsSection::Notifications => alerts::ALERTS_KEYWORDS,
+        SettingsSection::Downloads => downloads::DOWNLOADS_KEYWORDS,
         SettingsSection::Speed => {
-            "limit upload download quiet bandwidth alternative utp lan overhead скорость лимит тихо запасная локальная служебные"
-        }
-        SettingsSection::Schedule => {
-            "hours days calendar quiet weekdays weekends расписание часы дни будни выходные"
+            "limit upload download quiet bandwidth alternative utp lan overhead schedule hours days calendar weekdays weekends скорость лимит тихо запасная локальная служебные расписание часы дни будни выходные"
         }
         SettingsSection::Connections => {
             "peers queue ratio time slots slow inactive idle share action remove super seeding requests outgoing country countries geoip flag host dns resolve очередь пиры порты предел слоты медленные простой суперсид запросы страна страны хост имена"
@@ -262,32 +237,17 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Privacy => {
             "blocklist proxy socks anonymous ban range cidr прокси приватность анонимный блокировка диапазон"
         }
-        SettingsSection::Folders => {
-            "watch folder categories move incomplete unfinished .!qb preallocate disk space автопапки категории недокачанные незавершённые место диск"
-        }
         SettingsSection::Search => {
             "torznab jackett prowlarr indexers индексаторы поиск plugins python history tabs middle плагины питон история вкладки"
         }
+        SettingsSection::Rss => alerts::RSS_KEYWORDS,
         SettingsSection::Access => "http api localhost loopback port webui web ui qbittorrent vuetorrent sonarr radarr remote https password dyndns доступ порт веб-интерфейс пароль удалённый",
-        SettingsSection::Logs => {
-            "log debug trace level file backup rotate delete old журнал отладка файл копия удалять"
-        }
-        SettingsSection::Keys => "shortcuts hotkeys keyboard клавиши команды",
-        SettingsSection::Appearance => {
-            "theme colors accent font size density тема цвет шрифт размер оформление"
-        }
-        SettingsSection::Layout => {
-            "tabs rename merge panels columns dock tiles move вкладки переименовать объединить панели колонки плитки раскладка"
-        }
-        SettingsSection::Downloads => DOWNLOADS_KEYWORDS,
-        SettingsSection::Behaviour => advanced::BEHAVIOUR_KEYWORDS,
         SettingsSection::Advanced => advanced::ADVANCED_KEYWORDS,
-        SettingsSection::Notifications => ALERTS_KEYWORDS,
-        SettingsSection::Rss => RSS_KEYWORDS,
+        SettingsSection::Keys => "shortcuts hotkeys keyboard клавиши команды",
     }
 }
 
-/// The sidebar's groups of sections, in order.
+/// The sidebar's groups of sections, in order (`Keys` is pinned to the sidebar footer).
 fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
     [
         (
@@ -296,10 +256,7 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
                 SettingsSection::General,
                 SettingsSection::Appearance,
                 SettingsSection::Layout,
-                SettingsSection::Windows,
-                SettingsSection::Behaviour,
                 SettingsSection::Notifications,
-                SettingsSection::Folders,
             ],
         ),
         (
@@ -307,7 +264,6 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
             &[
                 SettingsSection::Downloads,
                 SettingsSection::Speed,
-                SettingsSection::Schedule,
                 SettingsSection::Connections,
             ],
         ),
@@ -321,28 +277,26 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
                 SettingsSection::Search,
                 SettingsSection::Rss,
                 SettingsSection::Access,
-                SettingsSection::Logs,
-                SettingsSection::Keys,
                 SettingsSection::Advanced,
             ],
         ),
     ]
 }
 
-/// The height the list of sections needs under the title and the search (the sizes `nav`
-/// draws them with), border included: the card grows to it with a bigger text, so the list fits
-/// wherever the window allows and scrolls where it does not.
+/// The height the list of sections + pinned Shortcuts footer needs, border included: the card
+/// grows with larger text so every group fits without scrolling at default scale (`<= 640`).
 fn nav_height() -> f32 {
     let fs = |v: f32| f32::from(theme::fs(v));
-    let head = 14. + fs(24.) + 8. + 32. + 10.;
+    let head = 14. + fs(24.) + 8. + 32. + 8.;
     let groups = nav_groups();
     let rows: usize = groups.iter().map(|(_, s)| s.len()).sum();
     let captions = groups.len();
-    // A caption: 2 px above the first, 8 above the others, 2 under each.
-    let caption_room = 2. + 8. * (captions - 1) as f32 + (fs(14.) + 2.) * captions as f32;
-    let row = 2. + 11. + fs(18.);
+    // A caption: 2 px above the first, 6 above the others, 2 under each.
+    let caption_room = 2. + 6. * (captions - 1) as f32 + (fs(14.) + 2.) * captions as f32;
+    let row = 2. + 9. + fs(18.);
     let gaps = (rows + captions - 1) as f32;
-    head + caption_room + row * rows as f32 + gaps + 10. + 2.
+    let footer = 1. + 12. + row;
+    head + caption_room + row * rows as f32 + gaps + 8. + footer + 2.
 }
 
 /// Whether a section answers the search `q` (lowercase; empty: every one).
@@ -397,6 +351,8 @@ pub struct SettingsView {
     plug: search_plugins::Page,
     /// Intake's I2P (Network).
     i2p: i2p::I2pPage,
+    /// Active sub-tab in Settings -> Network.
+    net_tab: network::NetTab,
     /// Last section change was keyboard Up/Down (0ms instant).
     nav_kbd: bool,
     /// Incremented on mouse-driven section switch to drive a subtle opacity fade.
@@ -439,6 +395,7 @@ impl SettingsView {
             alerts: alerts::AlertsPage::default(),
             plug: search_plugins::Page::default(),
             i2p: i2p::I2pPage::default(),
+            net_tab: network::NetTab::default(),
             nav_kbd: false,
             section_turn: 0,
             section_fade: false,
@@ -465,6 +422,7 @@ impl SettingsView {
     fn enter(&mut self, s: SettingsSection, window: &mut Window, cx: &mut Context<Self>) {
         self.load_gen += 1;
         match s {
+            SettingsSection::General => self.load_associations(cx),
             SettingsSection::Network => {
                 self.load_adapters(cx);
                 self.load_net_extras(cx);
@@ -473,12 +431,11 @@ impl SettingsView {
             SettingsSection::Privacy => self.load_net_extras(cx),
             SettingsSection::Access => self.load_webui(cx),
             SettingsSection::Notifications | SettingsSection::Rss => self.load_alerts(cx),
-            SettingsSection::Windows => self.load_associations(cx),
             SettingsSection::Search => {
                 self.load_plugin_settings(cx);
                 self.load_indexers(window, cx)
             }
-            SettingsSection::Folders => {
+            SettingsSection::Downloads => {
                 self.cat_folder = None;
                 self.cat_error = None;
                 if let Some(f) = self.fields.get(&Key::CatName) {
@@ -958,6 +915,71 @@ impl SettingsView {
             |this, st, ev: &InputEvent, window, cx| match ev {
                 InputEvent::Change => {
                     this.search_query = st.read(cx).value().to_string();
+                    let q = this.search_query.trim().to_lowercase();
+                    if !q.is_empty() {
+                        let cur = this.model.read(cx).settings_section;
+                        let target = if section_matches(cur, &q) {
+                            Some(cur)
+                        } else {
+                            let found = nav_groups()
+                                .into_iter()
+                                .flat_map(|(_, secs)| secs.iter().copied())
+                                .chain(std::iter::once(SettingsSection::Keys))
+                                .find(|s| section_matches(*s, &q));
+                            if let Some(next) = found {
+                                this.nav_kbd = true;
+                                this.model
+                                    .update(cx, |m, cx| m.open_settings(true, Some(next), cx));
+                            }
+                            found
+                        };
+                        if target == Some(SettingsSection::Network) {
+                            if [
+                                "tracker",
+                                "announce",
+                                "tier",
+                                "webtorrent",
+                                "i2p",
+                                "sam",
+                                "b32",
+                                "tunnel",
+                                "mixed",
+                                "трекер",
+                                "анонс",
+                                "туннел",
+                                "смешан",
+                            ]
+                            .iter()
+                            .any(|k| q.contains(k))
+                            {
+                                this.net_tab = network::NetTab::TrackersI2p;
+                            } else if [
+                                "upnp",
+                                "nat-pmp",
+                                "natpmp",
+                                "port",
+                                "lsd",
+                                "pex",
+                                "encryption",
+                                "router",
+                                "порт",
+                                "роутер",
+                                "проброс",
+                                "шифр",
+                                "маршрут",
+                            ]
+                            .iter()
+                            .any(|k| q.contains(k))
+                            {
+                                this.net_tab = network::NetTab::Intake;
+                            } else if ["vpn", "adapter", "kill switch", "адаптер"]
+                                .iter()
+                                .any(|k| q.contains(k))
+                            {
+                                this.net_tab = network::NetTab::Air;
+                            }
+                        }
+                    }
                     cx.notify();
                 }
                 // Enter opens the first section found.
@@ -966,6 +988,7 @@ impl SettingsView {
                     if let Some(s) = nav_groups()
                         .into_iter()
                         .flat_map(|(_, secs)| secs.iter().copied())
+                        .chain(std::iter::once(SettingsSection::Keys))
                         .find(|s| section_matches(*s, &q))
                     {
                         this.go(s, window, cx);
@@ -1005,6 +1028,60 @@ impl SettingsView {
             window.request_animation_frame();
         }
 
+        let nav_row = |s: SettingsSection, cx: &mut Context<Self>| {
+            let on = s == section;
+            let (hover_bg, hover_fg) = (p.raise_2, p.text);
+            let press_bg = press_shade(gpui_kit::transparent_black(), hover_bg, p);
+            div()
+                .id(SharedString::from(format!("set-nav-{}", s.key())))
+                .relative()
+                .py(px(4.5))
+                .px(px(10.))
+                .rounded(theme::r(8.))
+                .border_1()
+                .flex()
+                .items_center()
+                .gap(px(9.))
+                .text_size(theme::fs(13.))
+                .line_height(theme::fs(18.))
+                .cursor_pointer()
+                .map(|this| {
+                    if on {
+                        this.bg(p.menu)
+                            .border_color(p.line_2)
+                            .text_color(p.text)
+                            .font_weight(FontWeight::MEDIUM)
+                    } else {
+                        this.border_color(gpui_kit::transparent_black())
+                            .text_color(p.text_2)
+                            .hover(move |st| st.bg(hover_bg).text_color(hover_fg))
+                            .active(move |st| st.bg(press_bg).text_color(hover_fg))
+                    }
+                })
+                .when(on, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left(px(3.))
+                            .top(px(7.))
+                            .bottom(px(7.))
+                            .w(px(2.5))
+                            .rounded_full()
+                            .bg(p.k),
+                    )
+                })
+                .child(
+                    div()
+                        .text_color(if on { p.k } else { p.text_3 })
+                        .child(theme::svg_icon_inherit(section_svg(s), 14.)),
+                )
+                .child(s.label())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.nav_kbd = false;
+                    this.go(s, window, cx);
+                }))
+        };
+
         let mut list = div()
             .id("set-nav-scroll")
             .track_scroll(&self.nav_scroll)
@@ -1012,11 +1089,12 @@ impl SettingsView {
             .min_h_0()
             .overflow_y_scroll()
             .px(px(10.))
-            .pb(px(10.))
+            .pb(px(8.))
             .flex()
             .flex_col()
             .gap(px(1.));
-        let mut any = false;
+        let keys_match = section_matches(SettingsSection::Keys, &q);
+        let mut any = !q.is_empty() && keys_match;
         for (gi, (g_title, secs)) in groups.into_iter().enumerate() {
             let matching: Vec<SettingsSection> = secs
                 .iter()
@@ -1029,50 +1107,12 @@ impl SettingsView {
             any = true;
             list = list.child(
                 theme::caps(g_title, p)
-                    .mt(px(if gi == 0 { 2. } else { 8. }))
+                    .mt(px(if gi == 0 { 2. } else { 6. }))
                     .mb(px(2.))
                     .px(px(10.)),
             );
             for s in matching {
-                let on = s == section;
-                let (hover_bg, hover_fg) = (p.raise_2, p.text);
-                let press_bg = press_shade(gpui_kit::transparent_black(), hover_bg, p);
-                list = list.child(
-                    div()
-                        .id(SharedString::from(format!("set-nav-{}", s.key())))
-                        .py(px(5.5))
-                        .px(px(10.))
-                        .rounded(theme::r(8.))
-                        .border_1()
-                        .flex()
-                        .items_center()
-                        .gap(px(9.))
-                        .text_size(theme::fs(13.))
-                        .line_height(theme::fs(18.))
-                        .cursor_pointer()
-                        // The open section is told by its panel, text and icon colour; the
-                        // weight stays, so the label does not reflow when it is picked.
-                        .map(|this| {
-                            if on {
-                                this.bg(p.menu).border_color(p.line_2).text_color(p.text)
-                            } else {
-                                this.border_color(gpui_kit::transparent_black())
-                                    .text_color(p.text_2)
-                                    .hover(move |st| st.bg(hover_bg).text_color(hover_fg))
-                                    .active(move |st| st.bg(press_bg).text_color(hover_fg))
-                            }
-                        })
-                        .child(
-                            div()
-                                .text_color(if on { p.k } else { p.text_3 })
-                                .child(theme::svg_icon_inherit(section_svg(s), 14.)),
-                        )
-                        .child(s.label())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.nav_kbd = false;
-                            this.go(s, window, cx);
-                        })),
-                );
+                list = list.child(nav_row(s, cx));
             }
         }
         if !any {
@@ -1109,18 +1149,23 @@ impl SettingsView {
             );
         }
 
+        let search_focused = search_state.read(cx).focus_handle(cx).is_focused(window);
         let search_box = div()
             .h(px(32.))
             .px(px(9.))
             .rounded(theme::r(8.))
             .bg(p.raise_2)
             .border_1()
-            .border_color(p.line)
+            .border_color(if search_focused { p.k } else { p.line })
             .flex()
             .items_center()
             .gap(px(6.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(theme::svg_icon("search", 13., p.text_3))
+            .child(theme::svg_icon(
+                "search",
+                13.,
+                if search_focused { p.k } else { p.text_3 },
+            ))
             .child(
                 div().flex_1().min_w_0().child(
                     Input::new(&search_state)
@@ -1149,6 +1194,7 @@ impl SettingsView {
                 )
             });
 
+        let keys_item = nav_row(SettingsSection::Keys, cx);
         div()
             .flex_shrink_0()
             .w(px(236.))
@@ -1162,7 +1208,7 @@ impl SettingsView {
                 div()
                     .px(px(16.))
                     .pt(px(14.))
-                    .pb(px(10.))
+                    .pb(px(8.))
                     .flex()
                     .flex_col()
                     .gap(px(8.))
@@ -1178,8 +1224,6 @@ impl SettingsView {
                     .child(search_box),
             )
             .child(
-                // A window too short for the whole list: it scrolls, a soft edge at its foot and
-                // a thin bar at its side say there is more of it.
                 div()
                     .relative()
                     .flex_1()
@@ -1187,9 +1231,19 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .child(list)
-                    .children(scroll_fade(&self.nav_scroll, p.bg_2))
                     .children(scroll_thumb(&self.nav_scroll, p.line_2)),
             )
+            .when(q.is_empty() || keys_match, |this| {
+                this.child(
+                    div()
+                        .flex_shrink_0()
+                        .px(px(10.))
+                        .py(px(6.))
+                        .border_t_1()
+                        .border_color(p.line)
+                        .child(keys_item),
+                )
+            })
     }
 
     /// Two-pane Settings Studio card (`920×640` clamped to viewport) with sticky header banner.
@@ -1281,14 +1335,23 @@ impl SettingsView {
             .child(right_header)
             .child(
                 div()
-                    .id("set-body")
-                    .track_scroll(&self.scroll)
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .px(px(26.))
-                    .py(px(18.))
-                    .child(div().flex().flex_col().pb(px(12.)).child(body)),
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("set-body")
+                            .track_scroll(&self.scroll)
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .px(px(26.))
+                            .py(px(18.))
+                            .child(div().flex().flex_col().pb(px(12.)).child(body)),
+                    )
+                    .children(scroll_thumb(&self.scroll, p.line_2)),
             );
 
         // On its way out the card keeps its look but takes no keys (no focus, no actions) and,
@@ -1297,9 +1360,19 @@ impl SettingsView {
         let card = if leaving {
             card
         } else {
-            card.track_focus(&focus).on_action(
-                cx.listener(|this, _: &crate::app::CloseTop, window, cx| this.close(window, cx)),
-            )
+            card.track_focus(&focus)
+                .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
+                    if !this.search_query.is_empty() {
+                        this.clear_search(window, cx);
+                    } else {
+                        this.close(window, cx);
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &crate::app::FindTorrent, window, cx| {
+                    let s = this.ensure_search(window, cx);
+                    let f = s.read(cx).focus_handle(cx);
+                    window.focus(&f, cx);
+                }))
         };
         let card = card
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
@@ -1588,38 +1661,27 @@ impl Render for SettingsView {
         };
         let s = &snap.settings;
         let body = match section {
-            SettingsSection::General => {
-                let eta = self.eta_setting(&app, &p, window, cx);
-                self.general(&app, &p, cx).child(eta)
-            }
-            SettingsSection::Windows => self.windows(&app, &p, window, cx),
+            SettingsSection::General => self.general(&app, s, &p, window, cx),
+            SettingsSection::Appearance => self.appearance(&app, &p, window, cx),
+            SettingsSection::Layout => self.layout(&app, &p, window, cx),
+            SettingsSection::Notifications => self.notifications(&app, &p, window, cx),
+            SettingsSection::Downloads => self.downloads(&app, s, &p, window, cx),
             SettingsSection::Speed => self.speed(&app, s, &p, window, cx),
-            SettingsSection::Schedule => self.schedule(&app, &p, window, cx),
             SettingsSection::Connections => {
                 let peers = self.peer_list(&app, &p, window, cx);
                 self.connections(s, &p, window, cx).child(peers)
             }
             SettingsSection::Network => self.network(&app, &snap, &p, window, cx),
             SettingsSection::Privacy => self.privacy(s, &p, window, cx),
-            SettingsSection::Folders => self.folders(&app, s, &p, window, cx),
             SettingsSection::Search => div()
                 .flex()
                 .flex_col()
                 .child(self.plugin_blocks(&p, window, cx))
                 .child(self.indexers(&p, window, cx)),
-            SettingsSection::Access => self.access(&app, &p, window, cx),
-            SettingsSection::Logs => {
-                let file = self.log_file(&app, &p, window, cx);
-                self.logs(&app, &p, window, cx).child(file)
-            }
-            SettingsSection::Keys => access::keys(&p),
-            SettingsSection::Appearance => self.appearance(&app, &p, window, cx),
-            SettingsSection::Layout => self.layout(&app, &p, window, cx),
-            SettingsSection::Downloads => self.downloads(s, &p, window, cx),
-            SettingsSection::Behaviour => self.behaviour(&app, s, &p, window, cx),
-            SettingsSection::Advanced => self.advanced(&app, s, &p, window, cx),
-            SettingsSection::Notifications => self.notifications(&app, &p, window, cx),
             SettingsSection::Rss => self.rss_settings(&app, &p, window, cx),
+            SettingsSection::Access => self.access(&app, &p, window, cx),
+            SettingsSection::Advanced => self.advanced(&app, s, &p, window, cx),
+            SettingsSection::Keys => access::keys(&p),
         };
         let body = if self.section_fade && self.section_turn > 0 {
             motion::enter_fade(body, ("set-sec-in", self.section_turn), motion::HOVER)
@@ -1822,6 +1884,36 @@ mod tests {
         for q in ["eta", "seconds", "секунд"] {
             assert!(section_matches(SettingsSection::General, q), "{q}");
         }
+        for q in ["schedule", "расписание"] {
+            assert!(section_matches(SettingsSection::Speed, q), "{q}");
+        }
+        for q in ["watch", "категории", "log", "журнал"] {
+            assert!(
+                section_matches(SettingsSection::Downloads, q)
+                    || section_matches(SettingsSection::Advanced, q),
+                "{q}"
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_section_aliases_and_nav_height() {
+        for (alias, want) in [
+            ("windows", SettingsSection::General),
+            ("behaviour", SettingsSection::General),
+            ("behavior", SettingsSection::General),
+            ("folders", SettingsSection::Downloads),
+            ("schedule", SettingsSection::Speed),
+            ("logs", SettingsSection::Advanced),
+            ("log", SettingsSection::Advanced),
+        ] {
+            assert_eq!(SettingsSection::parse(alias), Some(want), "{alias}");
+        }
+        assert!(
+            nav_height() <= 640.,
+            "nav_height()={} exceeded 640px card height",
+            nav_height()
+        );
     }
 
     #[test]

@@ -10,16 +10,19 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
-use super::{SettingsView, ui};
+use super::{Key, SettingsView, ui};
 use crate::{
-    api::{AddingSettings, ContentLayout, EngineSettings, RemoveMode, StopCondition, TmmChange},
+    api::{
+        AddingSettings, AppSettings, ContentLayout, EngineSettings, RemoveMode, StopCondition,
+        TmmChange,
+    },
     i18n::L,
     theme::{self, Palette, glyph},
     views::dialogs::{Btn, Size, btn, input_frame},
 };
 
 /// What the settings search finds this section by.
-pub const DOWNLOADS_KEYWORDS: &str = "add dialog paused stopped stop condition queue top duplicate merge trackers content layout subfolder excluded names extension automatic torrent management tmm category relocate recheck completion copy torrent recycle bin trash delete remove добавление окно пауза остановить очередь первой повторное трекеры объединить раскладка подпапка исключённые имена расширение автоуправление категория перенос проверка завершение копия корзина удаление";
+pub(super) const DOWNLOADS_KEYWORDS: &str = "add dialog paused stopped stop condition queue top duplicate merge trackers content layout subfolder excluded names extension automatic torrent management tmm category relocate recheck completion copy torrent recycle bin trash delete remove folder folders watch categories move incomplete unfinished .!qb preallocate disk space добавление окно пауза остановить очередь первой повторное трекеры объединить раскладка подпапка исключённые имена расширение автоуправление категория перенос проверка завершение копия корзина удаление папка автопапки категории недокачанные незавершённые место диск";
 
 /// The box of excluded names, made the first time the section is drawn.
 #[derive(Default)]
@@ -57,16 +60,7 @@ fn seg<T: Copy + PartialEq + 'static>(
 
 /// A setting with a choice under its title: the title, its line, then the seg the whole width.
 fn choice(title: &str, line: &str, seg: Div, p: &Palette) -> Div {
-    div()
-        .mb(px(8.))
-        .px(px(16.))
-        .py(px(13.))
-        .rounded(theme::r(10.))
-        .bg(p.raise)
-        .border_1()
-        .border_color(p.line)
-        .flex()
-        .flex_col()
+    ui::block(p)
         .gap(px(8.))
         .child(ui::label(
             title.to_owned(),
@@ -190,6 +184,7 @@ impl SettingsView {
 
     pub(super) fn downloads(
         &mut self,
+        app: &AppSettings,
         s: &EngineSettings,
         p: &Palette,
         window: &mut Window,
@@ -197,10 +192,145 @@ impl SettingsView {
     ) -> Div {
         let a = s.adding.clone();
         type Flag = fn(&mut AddingSettings) -> &mut bool;
-        let mut body = div().flex().flex_col();
+
+        let move_line = s.move_completed_to.clone().unwrap_or_else(|| {
+            L(
+                "Off: files stay where they were downloaded. Air's files are never moved.",
+                "Выключено: файлы остаются там, куда скачались. Файлы Эфира не переносятся никогда.",
+            )
+            .to_owned()
+        });
+        let move_what = L(
+            "Couldn't change where finished downloads go",
+            "Не удалось сменить папку готовых загрузок",
+        );
+        let mut move_acts = div()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                btn(
+                    "set-move-pick",
+                    Btn::Ghost,
+                    Size::Sm,
+                    Some(glyph::FOLDER),
+                    L("Choose…", "Выбрать…"),
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pick_path(true, cx, move |this, f, cx| {
+                        this.save_engine(move_what, cx, |o| o.move_completed_to = Some(f))
+                    });
+                })),
+            );
+        if s.move_completed_to.is_some() {
+            move_acts = move_acts.child(
+                ui::icon_btn(
+                    "set-move-off",
+                    glyph::CANCEL,
+                    L(
+                        "Don't move finished downloads",
+                        "Не переносить готовые загрузки",
+                    ),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.save_engine(move_what, cx, |o| o.move_completed_to = None)
+                })),
+            );
+        }
+
+        let mut body = div()
+            .flex()
+            .flex_col()
+            // ---- folders & storage -----------------------------------------------------------
+            .child(ui::sub(
+                L("Folders & Storage", "Папки и хранение"),
+                true,
+                p,
+            ))
+            .child(
+                ui::row(p)
+                    .child(ui::label(
+                        L("Download folder", "Папка загрузок"),
+                        Some((app.download_dir.clone().into(), p.text_3)),
+                        p,
+                    ))
+                    .child(
+                        btn(
+                            "set-dl-dir",
+                            Btn::Ghost,
+                            Size::Sm,
+                            Some(glyph::FOLDER),
+                            L("Change…", "Изменить…"),
+                            false,
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pick_path(true, cx, |this, f, cx| {
+                                this.edit_app(cx, |a| a.download_dir = f)
+                            });
+                        })),
+                    ),
+            )
+            .child(
+                ui::row(p)
+                    .child(ui::label(
+                        L(
+                            "Move finished downloads to",
+                            "Переносить готовые загрузки в",
+                        ),
+                        Some((move_line.into(), p.text_3)),
+                        p,
+                    ))
+                    .child(move_acts),
+            )
+            .child(ui::toggle_row(
+                ui::check_label(
+                    "set-disk-guard",
+                    app.disk_guard,
+                    L("Low disk space guard", "Защита от нехватки места"),
+                    Some(
+                        L(
+                            "Pauses downloads on a drive when its free space falls below the minimum.",
+                            "Приостанавливает загрузки на диске, когда свободного места меньше минимума.",
+                        )
+                        .into(),
+                    ),
+                    p,
+                    window,
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.edit_app(cx, |a| a.disk_guard = !a.disk_guard)
+                })),
+                p,
+            ));
+
+        if app.disk_guard {
+            body = body.child(self.number_row(
+                Key::DiskGuardMinGb,
+                L("Minimum free space", "Минимум свободного места"),
+                L(
+                    "Downloads resume once free space exceeds this minimum by 1 GB.",
+                    "Загрузки продолжатся, когда свободного места станет больше минимума на 1 ГБ.",
+                )
+                .into(),
+                Some(app.disk_guard_min_gb),
+                L("GB", "ГБ"),
+                "2",
+                p,
+                window,
+                cx,
+            ));
+        }
+
+        body = body.child(self.disk_options(s, p, window, cx));
 
         // ---- adding ----------------------------------------------------------------------
-        body = body.child(ui::sub(L("When adding", "При добавлении"), true, p));
+        body = body.child(ui::sub(L("When adding", "При добавлении"), false, p));
         let toggles: [(&'static str, bool, &str, &str, Flag); 3] = [
             (
                 "set-dl-dialog",
@@ -463,6 +593,16 @@ impl SettingsView {
             ),
             p,
         ));
+
+        // ---- categories & watch folders --------------------------------------------------
+        body = body
+            .child(ui::sub(
+                L("Categories & Watch folders", "Категории и папки слежения"),
+                false,
+                p,
+            ))
+            .child(self.categories(&s.categories, p, window, cx))
+            .child(self.watch_folders(app, s, p, window, cx));
 
         // ---- completion --------------------------------------------------------------------
         body = body.child(ui::sub(

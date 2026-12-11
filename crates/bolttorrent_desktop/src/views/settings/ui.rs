@@ -35,28 +35,64 @@ pub fn sub(text: &str, first: bool, p: &Palette) -> Div {
         )
 }
 
-/// `.set-row`: an elevated rounded setting card (`p.raise` + hairline border).
-pub fn row(p: &Palette) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(16.))
-        .px(px(16.))
-        .py(px(13.))
-        .mb(px(8.))
-        .rounded(theme::r(10.))
+fn card_surface(d: Div, p: &Palette) -> Div {
+    let d = d
+        .rounded(theme::r(12.))
         .bg(p.raise)
         .border_1()
-        .border_color(p.line)
+        .border_color(p.line);
+    if p.dark {
+        d
+    } else {
+        d.shadow(vec![gpui_kit::BoxShadow {
+            color: gpui_kit::black().opacity(0.035),
+            offset: gpui_kit::point(px(0.), px(1.)),
+            blur_radius: px(3.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+    }
+}
+
+/// Subtle pill badge indicating a setting takes effect after restart.
+pub fn badge_restart(p: &Palette) -> Div {
+    div()
+        .flex_shrink_0()
+        .px(px(7.))
+        .py(px(2.))
+        .rounded(theme::r(5.))
+        .bg(p.amber.opacity(if p.dark { 0.14 } else { 0.12 }))
+        .border_1()
+        .border_color(p.amber.opacity(0.30))
+        .text_size(theme::fs(10.5))
+        .line_height(theme::fs(13.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.amber)
+        .whitespace_nowrap()
+        .child(crate::i18n::L("Restart", "Перезапуск"))
+}
+
+/// `.set-row`: an elevated rounded setting card (`p.raise` + hairline border).
+pub fn row(p: &Palette) -> Div {
+    card_surface(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.))
+            .px(px(16.))
+            .py(px(13.))
+            .mb(px(8.)),
+        p,
+    )
 }
 
 /// `<b>` of a settings row.
 pub fn title(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
-        .text_size(theme::fs(14.))
-        .line_height(theme::fs(20.))
-        .font_weight(FontWeight::BOLD)
+        .text_size(theme::fs(13.5))
+        .line_height(theme::fs(19.))
+        .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
         .child(text.into())
 }
@@ -162,10 +198,19 @@ pub fn check_label(
         .gap(px(16.))
         .px(px(16.))
         .py(px(13.))
-        .rounded(theme::r(10.))
+        .rounded(theme::r(12.))
         .bg(p.raise)
         .border_1()
         .border_color(p.line)
+        .when(!p.dark, |d| {
+            d.shadow(vec![gpui_kit::BoxShadow {
+                color: gpui_kit::black().opacity(0.035),
+                offset: gpui_kit::point(px(0.), px(1.)),
+                blur_radius: px(3.),
+                spread_radius: px(0.),
+                inset: false,
+            }])
+        })
         .cursor_pointer()
         .hover(move |s| s.border_color(hover))
         .active(move |s| s.border_color(press))
@@ -253,7 +298,7 @@ fn seg_item_inner(
         .gap(px(6.))
         .py(px(5.))
         .px(px(8.))
-        .rounded(theme::r(6.))
+        .rounded(theme::r(5.))
         .whitespace_nowrap()
         .text_size(theme::fs(13.))
         .line_height(theme::fs(18.))
@@ -309,7 +354,7 @@ pub fn input_box(
             None => this.flex_1().min_w_0(),
         })
         .h(px(height))
-        .rounded(theme::r(6.))
+        .rounded(theme::r(7.))
         .bg(p.raise_2)
         .border_1()
         .border_color(if bad {
@@ -438,15 +483,18 @@ pub fn cs(text: impl Into<SharedString>, lead: bool, p: &Palette) -> Div {
         .child(text.into())
 }
 
-/// `.set-block`: a label, a full-width line of controls and a line of explanation.
+/// `.set-block`: an elevated card containing a label, controls, and explanation.
 pub fn block(p: &Palette) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(6.))
-        .py(px(12.))
-        .border_b_1()
-        .border_color(p.line)
+    card_surface(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .px(px(16.))
+            .py(px(13.))
+            .mb(px(8.)),
+        p,
+    )
 }
 
 /// `.set-block small`.
@@ -458,14 +506,17 @@ pub fn block_small(text: impl Into<SharedString>, color: Hsla) -> Div {
         .child(text.into())
 }
 
-/// `.set-group`: a block with a list of its own.
+/// `.set-group`: an elevated card holding a list of its own.
 pub fn group(p: &Palette) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .py(px(12.))
-        .border_b_1()
-        .border_color(p.line)
+    card_surface(
+        div()
+            .flex()
+            .flex_col()
+            .px(px(16.))
+            .py(px(13.))
+            .mb(px(8.)),
+        p,
+    )
 }
 
 /// `.set-list` (`indent`: `.set-group > .set-list`, 28 px in, under a tick box).
