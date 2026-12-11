@@ -85,7 +85,7 @@ impl SettingsView {
                         })),
                     ),
             )
-            .child(self.rate_rules(s, p, cx))
+            .child(self.rate_rules(s, p, window, cx))
     }
 
     pub(super) fn schedule(
@@ -212,6 +212,8 @@ impl SettingsView {
                         .into(),
                     ),
                     p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.edit_app(cx, |a| a.schedule.enabled = !a.schedule.enabled)

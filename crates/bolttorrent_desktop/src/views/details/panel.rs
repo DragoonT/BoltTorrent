@@ -379,6 +379,36 @@ impl DetailsView {
         let files_apply = (self.tab == DetailsTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
             .flatten();
+        let turn = window.use_keyed_state("panel-tab-turn", cx, |_, _| {
+            (t.info_hash.clone(), self.tab, 0usize, false)
+        });
+        let kbd = std::mem::take(&mut self.panel_tab_kbd);
+        let (fade_n, play_fade) = turn.update(cx, |(last_hash, last_tab, n, play), _| {
+            if *last_hash != t.info_hash {
+                *last_hash = t.info_hash.clone();
+                *last_tab = self.tab;
+                *play = false;
+            } else if *last_tab != self.tab {
+                *last_tab = self.tab;
+                if !kbd {
+                    *n += 1;
+                    *play = true;
+                } else {
+                    *play = false;
+                }
+            }
+            (*n, *play)
+        });
+        let body = if play_fade && fade_n > 0 {
+            crate::motion::enter_fade(
+                div().child(body),
+                ("panel-tab-in", fade_n),
+                crate::motion::HOVER,
+            )
+            .into_any_element()
+        } else {
+            body
+        };
 
         div()
             .id("panel")
@@ -722,6 +752,7 @@ impl DetailsView {
                 };
                 cx.stop_propagation();
                 let next = super::step_tab(&shown, this.tab, right);
+                this.panel_tab_kbd = true;
                 this.panel_to(next, cx);
             }))
             .flex_shrink_0()
@@ -794,6 +825,7 @@ impl DetailsView {
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.tabs_focus, cx);
+                        this.panel_tab_kbd = false;
                         this.panel_to(k, cx);
                     })),
             );

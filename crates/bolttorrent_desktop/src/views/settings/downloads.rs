@@ -238,8 +238,8 @@ impl SettingsView {
         ];
         for (id, on, title, text, flag) in toggles {
             body = body.child(ui::toggle_row(
-                ui::check_label(id, on, title, Some(text.to_owned().into()), p).on_click(
-                    cx.listener(move |this, _, _, cx| {
+                ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.save_adding(cx, |a| {
                             let f = flag(a);
                             *f = !*f;
@@ -289,6 +289,8 @@ impl SettingsView {
                     .into(),
                 ),
                 p,
+                window,
+                cx,
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.save_adding(cx, |a| a.merge_trackers = !a.merge_trackers)
@@ -363,6 +365,8 @@ impl SettingsView {
                     .into(),
                 ),
                 p,
+                window,
+                cx,
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.save_adding(cx, |a| a.exclude_no_extension = !a.exclude_no_extension)
@@ -483,6 +487,8 @@ impl SettingsView {
                     .into(),
                 ),
                 p,
+                window,
+                cx,
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.save_adding(cx, |a| a.recheck_on_completion = !a.recheck_on_completion)

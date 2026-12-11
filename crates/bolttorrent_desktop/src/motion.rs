@@ -16,7 +16,7 @@
 //! (`tools/gpui-film.ps1`).
 
 use std::{
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 
@@ -33,22 +33,24 @@ const fn ms(n: u64) -> Duration {
 
 /// Hover and colour changes.
 pub const HOVER: Duration = ms(120);
+/// Toggle switches and segmented controls.
+pub const TOGGLE: Duration = ms(160);
 /// Menus, popovers and tooltips coming in, and going.
-pub const POP_IN: Duration = ms(160);
-pub const POP_OUT: Duration = ms(110);
+pub const POP_IN: Duration = ms(140);
+pub const POP_OUT: Duration = ms(100);
 /// A dialog and its smoke.
-pub const DIALOG_IN: Duration = ms(220);
-pub const DIALOG_OUT: Duration = ms(150);
+pub const DIALOG_IN: Duration = ms(190);
+pub const DIALOG_OUT: Duration = ms(130);
 /// A drawer from the window's edge (Tablo's details).
-pub const DRAWER_IN: Duration = ms(260);
-pub const DRAWER_OUT: Duration = ms(190);
+pub const DRAWER_IN: Duration = ms(220);
+pub const DRAWER_OUT: Duration = ms(160);
 /// A toast from the bottom edge.
-pub const TOAST_IN: Duration = ms(240);
-pub const TOAST_OUT: Duration = ms(170);
+pub const TOAST_IN: Duration = ms(210);
+pub const TOAST_OUT: Duration = ms(140);
 /// Things on screen that move or resize (a highlight sliding to another tab, a panel opening).
-pub const MOVE: Duration = ms(220);
+pub const MOVE: Duration = ms(190);
 /// A section or a page coming in.
-pub const PAGE: Duration = ms(260);
+pub const PAGE: Duration = ms(200);
 /// The Statistics chart growing when it opens or changes its period. Live data never glides:
 /// it changes twice a second, and gliding after it kept the window moving all the time (the
 /// owner, 2026-12-11: «анимации частые, некрасивые и иногда лишние»).
@@ -81,6 +83,12 @@ pub fn d(dur: Duration) -> Duration {
 
 // ---- reduced motion -------------------------------------------------------------------------------
 
+static REDUCE_MOTION: AtomicBool = AtomicBool::new(false);
+
+pub fn reduced() -> bool {
+    REDUCE_MOTION.load(Ordering::Relaxed)
+}
+
 /// Settings → «Оформление» → «Анимация»: follow Windows, all of it, or the reduced set.
 pub fn sync_reduce(cx: &mut App, pref: crate::appearance::MotionPref) {
     use crate::appearance::MotionPref;
@@ -89,6 +97,7 @@ pub fn sync_reduce(cx: &mut App, pref: crate::appearance::MotionPref) {
         MotionPref::Reduced => true,
         MotionPref::System => !crate::sys::animations_enabled(),
     };
+    REDUCE_MOTION.store(reduce, Ordering::Relaxed);
     if cx.reduce_motion() != reduce {
         cx.set_reduce_motion(reduce);
     }
@@ -381,6 +390,19 @@ pub fn slide_in_right<E: Styled>(el: E, v: f32, by: f32) -> E {
 
 // ---- one-shot entrances -------------------------------------------------------------------------
 
+/// Fades in without shifting margins: safe for full-window looks, tabs, and headers.
+pub fn enter_fade<E: Styled + IntoElement + 'static>(
+    el: E,
+    id: impl Into<ElementId>,
+    duration: Duration,
+) -> impl IntoElement {
+    el.with_animation(
+        id,
+        Animation::new(d(duration)).with_easing(ease_out),
+        move |this, delta| this.opacity(delta),
+    )
+}
+
 /// Fades in while gliding upward by `offset_px` over `duration`.
 pub fn enter_fade_slide_y<E: Styled + IntoElement + 'static>(
     el: E,
@@ -450,17 +472,33 @@ pub fn status_dot(size_px: f32, color: Hsla, active: bool) -> impl IntoElement {
         .child(core)
 }
 
-/// Continuously rotating Lucide `loader-circle` spinner.
-pub fn spinner(id: impl Into<ElementId>, size_px: f32, color: Hsla) -> impl IntoElement {
+/// Continuously rotating Lucide `loader-circle` spinner (or static icon when `reduced` motion
+/// is active).
+pub fn spinner_in(
+    id: impl Into<ElementId>,
+    size_px: f32,
+    color: Hsla,
+    reduced: bool,
+) -> gpui_kit::AnyElement {
     let _ = id.into();
-    gpui_kit::svg()
+    let icon = gpui_kit::svg()
         .path("icons/loader-circle.svg")
         .size(px(size_px))
         .flex_shrink_0()
-        .text_color(color)
-        .with_timed_transformation(
+        .text_color(color);
+    if reduced {
+        icon.into_any_element()
+    } else {
+        icon.with_timed_transformation(
             TimedTransformation::rotation(d(SPIN), Transformation::default()).with_max_fps(40.),
         )
+        .into_any_element()
+    }
+}
+
+/// Continuously rotating Lucide `loader-circle` spinner (respects reduced motion).
+pub fn spinner(id: impl Into<ElementId>, size_px: f32, color: Hsla) -> impl IntoElement {
+    spinner_in(id, size_px, color, reduced())
 }
 
 #[cfg(test)]

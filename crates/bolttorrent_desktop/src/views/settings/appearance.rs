@@ -124,7 +124,7 @@ impl SettingsView {
             false,
             p,
         ))
-        .child(self.sizes(&a, p, cx))
+        .child(self.sizes(&a, p, window, cx))
         .child(
             ui::bar(false)
                 .pt(px(16.))
@@ -931,7 +931,13 @@ impl SettingsView {
 
     // ---- sizes ---------------------------------------------------------------------------------
 
-    fn sizes(&mut self, a: &Appearance, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn sizes(
+        &mut self,
+        a: &Appearance,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut text = ui::seg(p);
         for n in TEXT_SIZES {
             text =
@@ -1078,6 +1084,8 @@ impl SettingsView {
                         .into(),
                     ),
                     p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.edit_appearance(cx, |a| a.smooth_scroll = !a.smooth_scroll)
@@ -1091,6 +1099,8 @@ impl SettingsView {
                     L("Mica backdrop", "Фон Mica"),
                     Some(mica_text.into()),
                     p,
+                    window,
+                    cx,
                 )
                 .when(has_mica, |d| {
                     d.on_click(

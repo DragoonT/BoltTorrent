@@ -198,12 +198,21 @@ impl SettingsView {
         title: &str,
         hint: &str,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
         flip: fn(&mut PluginSettings),
     ) -> Div {
         ui::toggle_row(
-            ui::check_label(id, on, title.to_owned(), Some(hint.to_owned().into()), p)
-                .on_click(cx.listener(move |this, _, _, cx| this.save_plugin_settings(cx, flip))),
+            ui::check_label(
+                id,
+                on,
+                title.to_owned(),
+                Some(hint.to_owned().into()),
+                p,
+                window,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.save_plugin_settings(cx, flip))),
             p,
         )
     }
@@ -341,6 +350,7 @@ impl SettingsView {
                 "Запросы и фильтры открытых вкладок вернутся.",
             ),
             p,
+            window,
             cx,
             |s| s.keep_tabs = !s.keep_tabs,
         );
@@ -354,6 +364,7 @@ impl SettingsView {
                     "Хранится до 500 результатов на вкладку; иначе вкладка предложит искать снова.",
                 ),
                 p,
+                window,
                 cx,
                 |s| s.keep_results = !s.keep_results,
             ))
@@ -369,6 +380,7 @@ impl SettingsView {
             ),
             L("As in a web browser.", "Как в браузере."),
             p,
+            window,
             cx,
             |s| s.middle_click_closes = !s.middle_click_closes,
         );

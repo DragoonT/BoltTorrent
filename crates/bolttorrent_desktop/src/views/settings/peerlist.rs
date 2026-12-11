@@ -2,7 +2,7 @@
 //! "Resolve peer host names") and the time left with seconds under General.
 
 use gpui_kit::{
-    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
 use super::{SettingsView, ui};
@@ -15,19 +15,19 @@ impl SettingsView {
         &mut self,
         rows: Vec<(&'static str, bool, &'static str, &'static str, Flag)>,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let mut body = div().flex().flex_col();
         for (id, on, title, text, flag) in rows {
             body = body.child(ui::toggle_row(
-                ui::check_label(id, on, title, Some(text.to_owned().into()), p).on_click(
-                    cx.listener(move |this, _, _, cx| {
+                ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_app(cx, |a| {
                             let f = flag(a);
                             *f = !*f;
                         })
-                    }),
-                ),
+                    })),
                 p,
             ));
         }
@@ -39,6 +39,7 @@ impl SettingsView {
         &mut self,
         app: &AppSettings,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let rows: Vec<(&'static str, bool, &'static str, &'static str, Flag)> = vec![
@@ -65,7 +66,7 @@ impl SettingsView {
         ];
         div()
             .child(ui::sub(L("Peer list", "Список пиров"), false, p))
-            .child(self.flag_rows(rows, p, cx))
+            .child(self.flag_rows(rows, p, window, cx))
     }
 
     /// Under General: how the time left reads.
@@ -73,6 +74,7 @@ impl SettingsView {
         &mut self,
         app: &AppSettings,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let rows: Vec<(&'static str, bool, &'static str, &'static str, Flag)> = vec![(
@@ -90,6 +92,6 @@ impl SettingsView {
         )];
         div()
             .child(ui::sub(L("Time left", "Оставшееся время"), false, p))
-            .child(self.flag_rows(rows, p, cx))
+            .child(self.flag_rows(rows, p, window, cx))
     }
 }

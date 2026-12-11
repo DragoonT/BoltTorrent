@@ -46,6 +46,7 @@ use crate::{
     api::{AdapterInfo, AppSettings, Associations, EngineOptions, EngineSettings, Indexer},
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection, ToastTone},
+    motion,
     tabs::TabId,
     theme::{self, Palette, glyph, size as sz},
     views::{
@@ -396,6 +397,11 @@ pub struct SettingsView {
     plug: search_plugins::Page,
     /// Intake's I2P (Network).
     i2p: i2p::I2pPage,
+    /// Last section change was keyboard Up/Down (0ms instant).
+    nav_kbd: bool,
+    /// Incremented on mouse-driven section switch to drive a subtle opacity fade.
+    section_turn: usize,
+    section_fade: bool,
 }
 
 impl SettingsView {
@@ -433,6 +439,9 @@ impl SettingsView {
             alerts: alerts::AlertsPage::default(),
             plug: search_plugins::Page::default(),
             i2p: i2p::I2pPage::default(),
+            nav_kbd: false,
+            section_turn: 0,
+            section_fade: false,
         }
     }
 
@@ -1059,7 +1068,10 @@ impl SettingsView {
                                 .child(theme::svg_icon_inherit(section_svg(s), 14.)),
                         )
                         .child(s.label())
-                        .on_click(cx.listener(move |this, _, window, cx| this.go(s, window, cx))),
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.nav_kbd = false;
+                            this.go(s, window, cx);
+                        })),
                 );
             }
         }
@@ -1305,6 +1317,7 @@ impl SettingsView {
                 let i = all.iter().position(|s| *s == cur).unwrap_or(0) as i32;
                 let next = (i + step).clamp(0, all.len() as i32 - 1) as usize;
                 if all[next] != cur {
+                    this.nav_kbd = true;
                     this.go(all[next], window, cx);
                 }
                 cx.stop_propagation();
@@ -1540,6 +1553,8 @@ impl Render for SettingsView {
             if self.shown.take().is_some() {
                 self.menus.close();
                 self.search_query.clear();
+                self.nav_kbd = false;
+                self.section_fade = false;
                 if let Some(s) = &self.search {
                     s.update(cx, |st, cx| st.set_value("", window, cx));
                 }
@@ -1549,7 +1564,14 @@ impl Render for SettingsView {
         if !ready {
             self.menus.close();
         } else if self.shown != Some(section) {
-            self.shown = Some(section);
+            let had_prev = self.shown.replace(section).is_some();
+            let kbd = std::mem::take(&mut self.nav_kbd);
+            if had_prev && !kbd {
+                self.section_turn += 1;
+                self.section_fade = true;
+            } else {
+                self.section_fade = false;
+            }
             self.menus.close();
             self.scroll.set_offset(point(px(0.), px(0.)));
             // A section opened again starts from the saved values (React mounts it anew).
@@ -1567,14 +1589,14 @@ impl Render for SettingsView {
         let s = &snap.settings;
         let body = match section {
             SettingsSection::General => {
-                let eta = self.eta_setting(&app, &p, cx);
+                let eta = self.eta_setting(&app, &p, window, cx);
                 self.general(&app, &p, cx).child(eta)
             }
             SettingsSection::Windows => self.windows(&app, &p, window, cx),
             SettingsSection::Speed => self.speed(&app, s, &p, window, cx),
             SettingsSection::Schedule => self.schedule(&app, &p, window, cx),
             SettingsSection::Connections => {
-                let peers = self.peer_list(&app, &p, cx);
+                let peers = self.peer_list(&app, &p, window, cx);
                 self.connections(s, &p, window, cx).child(peers)
             }
             SettingsSection::Network => self.network(&app, &snap, &p, window, cx),
@@ -1599,8 +1621,14 @@ impl Render for SettingsView {
             SettingsSection::Notifications => self.notifications(&app, &p, window, cx),
             SettingsSection::Rss => self.rss_settings(&app, &p, window, cx),
         };
+        let body = if self.section_fade && self.section_turn > 0 {
+            motion::enter_fade(body, ("set-sec-in", self.section_turn), motion::HOVER)
+                .into_any_element()
+        } else {
+            body.into_any_element()
+        };
         let nav = self.nav(section, &p, window, cx);
-        self.frame(section, nav, body, at, &p, window, cx)
+        self.frame(section, nav, div().child(body), at, &p, window, cx)
     }
 }
 

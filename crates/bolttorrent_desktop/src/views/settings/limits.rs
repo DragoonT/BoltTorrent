@@ -179,12 +179,21 @@ impl SettingsView {
         title: &str,
         text: &str,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
         flip: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> Div {
         ui::toggle_row(
-            ui::check_label(id, on, title.to_owned(), Some(text.to_owned().into()), p)
-                .on_click(cx.listener(move |this, _, _, cx| flip(this, cx))),
+            ui::check_label(
+                id,
+                on,
+                title.to_owned(),
+                Some(text.to_owned().into()),
+                p,
+                window,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| flip(this, cx))),
             p,
         )
     }
@@ -251,6 +260,7 @@ impl SettingsView {
         &mut self,
         s: &EngineSettings,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let r = s.rules.clone();
@@ -267,6 +277,7 @@ impl SettingsView {
                     "Выключено — пиры по uTP не ограничиваются.",
                 ),
                 p,
+                window,
                 cx,
                 |this, cx| this.save_rules(cx, |r| r.limit_utp = !r.limit_utp),
             ))
@@ -279,6 +290,7 @@ impl SettingsView {
                     "Выключено — пиры с локальными адресами (192.168.x.x, 10.x.x.x и подобными) не ограничиваются. В Эфире пределы действуют всегда: его пиры приходят через VPN и могут выглядеть локальными.",
                 ),
                 p,
+                window,
                 cx,
                 |this, cx| this.save_rules(cx, |r| r.limit_lan = !r.limit_lan),
             ))
@@ -291,6 +303,7 @@ impl SettingsView {
                     "Включено — заголовки блоков и запросов тоже идут в счёт пределов.",
                 ),
                 p,
+                window,
                 cx,
                 |this, cx| this.save_rules(cx, |r| r.limit_overhead = !r.limit_overhead),
             ))
@@ -428,6 +441,7 @@ impl SettingsView {
                     "Раздача медленнее обоих порогов ниже дольше заданного времени не занимает место в очереди — запускается следующая.",
                 ),
                 p,
+                window,
                 cx,
                 |this, cx| this.save_share(cx, |x| x.skip_slow = !x.skip_slow),
             ));
@@ -551,6 +565,7 @@ impl SettingsView {
                     "Выключено — хватает первого достигнутого предела. Включено — нужны все заданные: рейтинг, время раздачи и простой.",
                 ),
                 p,
+                window,
                 cx,
                 |this, cx| this.save_share(cx, |x| x.match_all = !x.match_all),
             ))
@@ -566,6 +581,7 @@ impl SettingsView {
                     "Выключено — готовые загрузки Приёмной только принимают входящие соединения. Эфир подключается всегда: за своим адаптером он иначе почти не найдёт пиров.",
                 ),
                 p,
+                window,
                 cx,
                 |this, cx| this.save_rules(cx, |r| r.seeding_outgoing = !r.seeding_outgoing),
             ))

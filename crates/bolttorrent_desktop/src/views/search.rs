@@ -1506,10 +1506,11 @@ impl SearchView {
                 .child(sf::tab_label(&t.query, 28))
                 .child(if t.busy() {
                     div()
-                        .child(crate::motion::spinner(
+                        .child(crate::motion::spinner_in(
                             SharedString::from(format!("sx-tab-spin-{}", t.id)),
                             12.,
                             p.k,
+                            cx.reduce_motion(),
                         ))
                         .into_any_element()
                 } else {

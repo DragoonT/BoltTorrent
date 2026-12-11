@@ -4,12 +4,13 @@
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    Div, Entity, FontWeight, Hsla, InteractiveElement as _, MouseButton, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    App, Div, Entity, FontWeight, Hsla, InteractiveElement as _, MouseButton, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
 use crate::{
+    motion,
     theme::{self, Palette},
     views::dialogs::{glyph_el, tip},
 };
@@ -90,22 +91,27 @@ pub fn check_box(on: bool, p: &Palette) -> Div {
     theme::check_box(on, false, p)
 }
 
-/// Modern 38×22 pill toggle switch (`Fluent 2` / `Linear` style).
-pub fn switch(on: bool, p: &Palette) -> Div {
-    let knob = if on {
-        p.k_ink
-    } else if p.dark {
-        p.text_2
-    } else {
-        gpui_kit::white()
-    };
-    let track = if on {
-        p.k
-    } else if p.dark {
-        p.raise_3
-    } else {
-        p.line_2
-    };
+/// Animated 38×22 pill toggle switch keyed by `id`: slides smoothly over `motion::TOGGLE`
+/// (160ms ease-out) and jumps under reduced motion.
+pub fn switch_at(
+    id: impl Into<SharedString>,
+    on: bool,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let key = SharedString::from(format!("sw-{}", id.into()));
+    let t = motion::tween(window, cx, key, if on { 1. } else { 0. }, motion::TOGGLE);
+    switch_with_t(t, p)
+}
+
+fn switch_with_t(t: f32, p: &Palette) -> Div {
+    let t = t.clamp(0., 1.);
+    let off_knob = if p.dark { p.text_2 } else { gpui_kit::white() };
+    let off_track = if p.dark { p.raise_3 } else { p.line_2 };
+    let knob = theme::mix(p.k_ink, off_knob, t);
+    let track = theme::mix(p.k, off_track, t);
+    let border = theme::mix(p.k, p.line_2, t);
     div()
         .flex_shrink_0()
         .w(px(38.))
@@ -114,13 +120,12 @@ pub fn switch(on: bool, p: &Palette) -> Div {
         .rounded_full()
         .bg(track)
         .border_1()
-        .border_color(if on { p.k } else { p.line_2 })
+        .border_color(border)
         .flex()
         .items_center()
-        .when(on, |d| d.justify_end())
-        .when(!on, |d| d.justify_start())
         .child(
             div()
+                .ml(px(t * 16.))
                 .size(px(14.))
                 .rounded_full()
                 .bg(knob)
@@ -134,18 +139,21 @@ pub fn switch(on: bool, p: &Palette) -> Div {
         )
 }
 
-/// Full-width clickable switch row label: title & explanation on the left, pill switch on right.
+/// Full-width clickable switch row label: title & explanation on the left, animated pill switch on right.
 pub fn check_label(
     id: impl Into<SharedString>,
     on: bool,
     title_text: impl Into<SharedString>,
     text: Option<SharedString>,
     p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
 ) -> Stateful<Div> {
+    let id: SharedString = id.into();
     // Hover and press darken the border a step each.
     let (hover, press) = (p.line_2, p.text_3);
     div()
-        .id(id.into())
+        .id(id.clone())
         .min_w_0()
         .w_full()
         .flex()
@@ -179,7 +187,7 @@ pub fn check_label(
                     )
                 }),
         )
-        .child(switch(on, p))
+        .child(switch_at(id, on, p, window, cx))
 }
 
 /// `Toggle` of Settings.tsx: spacing wrapper around the elevated interactive switch card.

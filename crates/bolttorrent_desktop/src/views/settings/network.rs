@@ -142,13 +142,22 @@ impl SettingsView {
                           text: &str,
                           next: NetworkSettings,
                           what: &'static str,
+                          window: &mut Window,
                           cx: &mut Context<Self>,
                           p: &Palette| {
             ui::toggle_row(
-                ui::check_label(id, on, title.to_owned(), Some(text.to_owned().into()), p)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.call(what, cx, move |b| b.set_network(Kind::Air, next));
-                    })),
+                ui::check_label(
+                    id,
+                    on,
+                    title.to_owned(),
+                    Some(text.to_owned().into()),
+                    p,
+                    window,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.call(what, cx, move |b| b.set_network(Kind::Air, next));
+                })),
                 p,
             )
         };
@@ -170,6 +179,7 @@ impl SettingsView {
                 "Couldn't switch DHT on or off",
                 "Не удалось переключить DHT",
             ),
+            window,
             cx,
             p,
         );
@@ -191,6 +201,7 @@ impl SettingsView {
                 "Couldn't switch uTP on or off",
                 "Не удалось переключить uTP",
             ),
+            window,
             cx,
             p,
         );
@@ -664,8 +675,16 @@ impl SettingsView {
             );
         for (id, on, title, text, next) in intake_switches {
             body = body.child(ui::toggle_row(
-                ui::check_label(id, on, title.to_owned(), Some(text.to_owned().into()), p)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                ui::check_label(
+                    id,
+                    on,
+                    title.to_owned(),
+                    Some(text.to_owned().into()),
+                    p,
+                    window,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
                         this.call(
                             L(
                                 "Couldn't change the download network",

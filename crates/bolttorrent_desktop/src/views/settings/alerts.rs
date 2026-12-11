@@ -417,12 +417,21 @@ impl SettingsView {
         title: &str,
         hint: &str,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
         flip: fn(&mut Alerts),
     ) -> Div {
         ui::toggle_row(
-            ui::check_label(id, on, title.to_owned(), Some(hint.to_owned().into()), p)
-                .on_click(cx.listener(move |this, _, _, cx| this.save_alerts(cx, None, flip))),
+            ui::check_label(
+                id,
+                on,
+                title.to_owned(),
+                Some(hint.to_owned().into()),
+                p,
+                window,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.save_alerts(cx, None, flip))),
             p,
         )
     }
@@ -481,6 +490,7 @@ impl SettingsView {
                 "Выключено: BoltTorrent совсем не показывает уведомлений Windows; переключатели ниже ждут.",
             ),
             p,
+            window,
             cx,
             |a| a.show = !a.show,
         ));
@@ -517,6 +527,7 @@ impl SettingsView {
                     "О каждой раздаче, добавленной в Приёмную или Эфир, в том числе из RSS, папок слежения и по ссылкам.",
                 ),
                 p,
+                window,
                 cx,
                 |a| a.added = !a.added,
             )
@@ -525,8 +536,8 @@ impl SettingsView {
         for (id, on, title, text, flag) in app_toggles {
             body = body.child(
                 ui::toggle_row(
-                    ui::check_label(id, on, title, Some(text.to_owned().into()), p).on_click(
-                        cx.listener(move |this, _, _, cx| {
+                    ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             this.edit_app(cx, |a| {
                                 let f = flag(a);
                                 *f = !*f;
@@ -548,6 +559,7 @@ impl SettingsView {
                     "Когда раздача встала из-за ошибки файлов или диска (чтение, запись, нет файлов).",
                 ),
                 p,
+                window,
                 cx,
                 |a| a.io_errors = !a.io_errors,
             )
@@ -563,6 +575,7 @@ impl SettingsView {
                     "Когда трекер ответил ошибкой; не чаще раза в час для одной раздачи.",
                 ),
                 p,
+                window,
                 cx,
                 |a| a.tracker_errors = !a.tracker_errors,
             )
@@ -626,6 +639,7 @@ impl SettingsView {
                 "Для .cmd, .bat и других консольных программ. Выключено: они работают без окна.",
             ),
             p,
+            window,
             cx,
             |a| a.console = !a.console,
         ));
@@ -696,6 +710,7 @@ impl SettingsView {
                 "Название, размер, папка и сколько качалось. Уходит через обычную сеть, никогда через адаптер Эфира.",
             ),
             p,
+            window,
             cx,
             |a| a.mail.enabled = !a.mail.enabled,
         ));
@@ -788,6 +803,7 @@ impl SettingsView {
                 "Пароль хранится зашифрованным для вашей учётной записи Windows (DPAPI), а не открытым текстом.",
             ),
             p,
+            window,
             cx,
             |a| a.mail.auth = !a.mail.auth,
         ));
@@ -964,6 +980,8 @@ impl SettingsView {
                     .into(),
                 ),
                 p,
+                window,
+                cx,
             )
             .on_click(cx.listener(|this, _, _, cx| this.save_rss(cx, |r| r.fetching = !r.fetching))),
             p,
@@ -1021,6 +1039,8 @@ impl SettingsView {
                     .into(),
                 ),
                 p,
+                window,
+                cx,
             )
             .on_click(
                 cx.listener(|this, _, _, cx| this.save_rss(cx, |r| r.auto_download = !r.auto_download)),
@@ -1043,6 +1063,8 @@ impl SettingsView {
                     .into(),
                 ),
                 p,
+                window,
+                cx,
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.save_rss(cx, |r| r.download_repacks = !r.download_repacks)

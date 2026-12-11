@@ -9,12 +9,12 @@
 //! place (`MOVE`, in and out). The stack is laid out by hand from each toast's measured height,
 //! so the moves are offsets and nothing jumps.
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
-    prelude::FluentBuilder as _, px,
+    AsyncApp, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Task, WeakEntity, Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -48,6 +48,8 @@ pub struct ToastsView {
     shown: Vec<Entry>,
     /// Each toast's height as last laid out.
     heights: Rc<RefCell<HashMap<u64, f32>>>,
+    /// Low-rate (~16 FPS) timer for the TTL bar while a toast sits resting.
+    bar_tick: Option<Task<()>>,
 }
 
 impl ToastsView {
@@ -57,7 +59,28 @@ impl ToastsView {
             model,
             shown: Vec::new(),
             heights: Rc::new(RefCell::new(HashMap::new())),
+            bar_tick: None,
         }
+    }
+
+    fn sync_bar_tick(&mut self, active: bool, cx: &mut Context<Self>) {
+        if !active {
+            self.bar_tick = None;
+            return;
+        }
+        if self.bar_tick.is_some() {
+            return;
+        }
+        self.bar_tick = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(60))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        }));
     }
 
     /// Takes in the model's list: new toasts join at the end, gone ones start leaving.
@@ -262,9 +285,7 @@ impl Render for ToastsView {
             keep.push(e);
         }
         self.shown = keep;
-        if ticking && !still {
-            window.request_animation_frame();
-        }
+        self.sync_bar_tick(ticking && !still, cx);
 
         // Bottom right, just over the status bar, above everything. The leaving ones are drawn
         // first, so the others slide over them.

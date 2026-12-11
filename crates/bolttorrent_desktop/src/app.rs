@@ -526,7 +526,12 @@ impl Render for AppView {
                         .items_center()
                         .gap_2()
                         .text_color(p.text_2)
-                        .child(motion::spinner("app-boot-spin", 14., p.k))
+                        .child(motion::spinner_in(
+                            "app-boot-spin",
+                            14.,
+                            p.k,
+                            cx.reduce_motion(),
+                        ))
                         .child(L("Starting BoltTorrent…", "Запуск BoltTorrent…")),
                 )
         };
@@ -562,10 +567,9 @@ impl Render for AppView {
                 .child(body),
         };
         let layout = if switched {
-            motion::enter_fade_slide_y(
+            motion::enter_fade(
                 layout,
                 gpui_kit::SharedString::from(format!("look-in-{}", look.as_str())),
-                motion::RISE,
                 motion::PAGE,
             )
             .into_any_element()

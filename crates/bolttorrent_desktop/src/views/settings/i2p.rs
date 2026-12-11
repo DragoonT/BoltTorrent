@@ -222,12 +222,21 @@ impl SettingsView {
         title: &str,
         hint: &str,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
         flip: fn(&mut I2pSettings),
     ) -> Div {
         ui::toggle_row(
-            ui::check_label(id, on, title.to_owned(), Some(hint.to_owned().into()), p)
-                .on_click(cx.listener(move |this, _, _, cx| this.save_i2p(cx, flip))),
+            ui::check_label(
+                id,
+                on,
+                title.to_owned(),
+                Some(hint.to_owned().into()),
+                p,
+                window,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.save_i2p(cx, flip))),
             p,
         )
     }
@@ -286,6 +295,7 @@ impl SettingsView {
                 "Загрузки находят пиров в сети I2P через маршрутизатор I2P (i2pd или Java I2P с включённым SAM). Эфир I2P не использует.",
             ),
             p,
+            window,
             cx,
             |s| s.enabled = !s.enabled,
         );
@@ -386,6 +396,7 @@ impl SettingsView {
                 "I2P и обычные пиры для всех загрузок. Если выключить, загрузка только с трекерами .i2p идёт лишь через I2P, остальные его не используют.",
             ),
             p,
+            window,
             cx,
             |s| s.mixed_mode = !s.mixed_mode,
         );
@@ -398,6 +409,7 @@ impl SettingsView {
                 "Узнавать о пирах I2P от подключённых пиров I2P.",
             ),
             p,
+            window,
             cx,
             |s| s.pex = !s.pex,
         );

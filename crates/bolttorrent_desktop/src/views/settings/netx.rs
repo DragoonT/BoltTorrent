@@ -327,12 +327,21 @@ impl SettingsView {
         title: &str,
         hint: &str,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
         flip: fn(&mut NetExtras),
     ) -> Div {
         ui::toggle_row(
-            ui::check_label(id, on, title.to_owned(), Some(hint.to_owned().into()), p)
-                .on_click(cx.listener(move |this, _, _, cx| this.save_net(cx, flip))),
+            ui::check_label(
+                id,
+                on,
+                title.to_owned(),
+                Some(hint.to_owned().into()),
+                p,
+                window,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.save_net(cx, flip))),
             p,
         )
     }
@@ -445,6 +454,7 @@ impl SettingsView {
                 "По адресу в строке, пустая строка начинает следующий уровень. Закрытые раздачи остаются только со своими трекерами.",
             ),
             p,
+            window,
             cx,
             |s| s.add_trackers_enabled = !s.add_trackers_enabled,
         );
@@ -484,6 +494,7 @@ impl SettingsView {
                 "Список скачивается через сеть Приёмной и обновляется раз в 6 часов.",
             ),
             p,
+            window,
             cx,
             |s| s.add_trackers_url_enabled = !s.add_trackers_url_enabled,
         );
@@ -534,6 +545,7 @@ impl SettingsView {
                 "Трекер на этом компьютере для ваших раздач: укажите в них http://ваш-адрес:порт/announce. На адаптере Эфира он не отвечает.",
             ),
             p,
+            window,
             cx,
             |s| s.tracker_enabled = !s.tracker_enabled,
         );
@@ -579,6 +591,7 @@ impl SettingsView {
                 "Через UPnP / NAT-PMP, пока он включён у Приёмной.",
             ),
             p,
+            window,
             cx,
             |s| s.tracker_port_forwarding = !s.tracker_port_forwarding,
         );
@@ -596,6 +609,7 @@ impl SettingsView {
                 "Если выключить — только первому ответившему, следующему — когда тот перестанет отвечать.",
             ),
             p,
+            window,
             cx,
             |s| s.announce_all_in_tier = !s.announce_all_in_tier,
         );
@@ -608,6 +622,7 @@ impl SettingsView {
                 "Если выключить — только первому уровню, где есть рабочий трекер.",
             ),
             p,
+            window,
             cx,
             |s| s.announce_all_tiers = !s.announce_all_tiers,
         );
@@ -686,6 +701,7 @@ impl SettingsView {
                 "Каждая запущенная загрузка сразу сообщит трекерам новый адрес.",
             ),
             p,
+            window,
             cx,
             |s| s.reannounce_on_address_change = !s.reannounce_on_address_change,
         );
@@ -701,6 +717,7 @@ impl SettingsView {
                 "Если выключить, подойдёт трекер с самоподписанным или просроченным сертификатом.",
             ),
             p,
+            window,
             cx,
             |s| s.validate_https_trackers = !s.validate_https_trackers,
         );
@@ -758,7 +775,12 @@ impl SettingsView {
     }
 
     /// Privacy page: anonymous mode for Intake.
-    pub(super) fn anon_block(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn anon_block(
+        &mut self,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let on = self.net.view.as_ref().is_some_and(|v| v.settings.anonymous);
         div()
             .flex()
@@ -777,6 +799,7 @@ impl SettingsView {
                     "Трекеры и пиры не узнают название и версию клиента, в идентификаторе пира нет его префикса, LSD выключен, IP-адрес трекерам не сообщается. Некоторые закрытые трекеры не пускают неизвестные клиенты. Сессия загрузок перезапустится.",
                 ),
                 p,
+                window,
                 cx,
                 |s| s.anonymous = !s.anonymous,
             ))

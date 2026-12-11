@@ -153,7 +153,7 @@ impl SettingsView {
 
         // Bans by range and anonymous mode (`netx`).
         let ban_box = self.ban_box(p, window, cx);
-        let anon = self.anon_block(p, cx);
+        let anon = self.anon_block(p, window, cx);
         div()
             .flex()
             .flex_col()
@@ -249,7 +249,7 @@ impl SettingsView {
                     ))
                     .child(acts),
             )
-            .child(self.disk_options(s, p, cx))
+            .child(self.disk_options(s, p, window, cx))
             .child(self.categories(&s.categories, p, window, cx))
     }
 
@@ -333,6 +333,8 @@ impl SettingsView {
                         .into(),
                     ),
                     p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.edit_app(cx, |a| a.watch_enabled = !a.watch_enabled)

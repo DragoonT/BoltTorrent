@@ -206,7 +206,7 @@ impl ClassicView {
             },
         };
         let dot: AnyElement = if wait {
-            motion::spinner("cl-sb-spin", 10., p.text_3).into_any_element()
+            motion::spinner_in("cl-sb-spin", 10., p.text_3, cx.reduce_motion())
         } else {
             div()
                 .flex_shrink_0()

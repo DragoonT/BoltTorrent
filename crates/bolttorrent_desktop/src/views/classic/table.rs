@@ -1396,7 +1396,7 @@ impl ClassicView {
                 .justify_center()
                 .gap(px(8.))
                 .text_color(p.text_2)
-                .child(motion::spinner("cl-boot-spin", 14., p.k))
+                .child(motion::spinner_in("cl-boot-spin", 14., p.k, cx.reduce_motion()))
                 .child(L("Starting BoltTorrent…", "Запуск BoltTorrent…"))
                 .into_any_element()
         } else if f.all.is_empty() {

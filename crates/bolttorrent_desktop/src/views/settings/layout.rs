@@ -446,6 +446,8 @@ impl SettingsView {
                         .into(),
                     ),
                     p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.model
@@ -481,7 +483,13 @@ impl SettingsView {
             })
     }
 
-    fn tablo_part(&self, t: &TabloLayout, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn tablo_part(
+        &self,
+        t: &TabloLayout,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut dock = ui::seg(p);
         for (d, icon, label) in [
             (InspectorDock::Left, "panel-left", L("Left", "Слева")),
@@ -544,6 +552,8 @@ impl SettingsView {
                         .into(),
                     ),
                     p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.edit_arrangement(cx, |l| l.tablo.hero = !l.tablo.hero);
@@ -588,7 +598,13 @@ impl SettingsView {
             })
     }
 
-    fn classic_part(&self, c: &ClassicLayout, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn classic_part(
+        &self,
+        c: &ClassicLayout,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut dock = ui::seg(p);
         for (d, icon, label) in [
             (PaneDock::Bottom, "panel-bottom", L("Below", "Снизу")),
@@ -734,6 +750,8 @@ impl SettingsView {
                     L("Sidebar", "Боковая панель"),
                     Some(side_line),
                     p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.edit_arrangement(cx, |l| l.classic.side = !l.classic.side);
@@ -790,6 +808,8 @@ impl SettingsView {
                         .into(),
                     ),
                     p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.edit_arrangement(cx, |l| l.classic.labels = !l.classic.labels);
@@ -809,6 +829,8 @@ impl SettingsView {
                         .into(),
                     ),
                     p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.edit_arrangement(cx, |l| l.classic.menu_bar = !l.classic.menu_bar);
@@ -873,8 +895,16 @@ impl SettingsView {
             ),
         ] {
             windows = windows.child(ui::toggle_row(
-                ui::check_label(id, popout::is_open(cx, panel), name, Some(line.into()), p)
-                    .on_click(move |_, _, cx| cx.defer(move |cx| popout::toggle(cx, panel))),
+                ui::check_label(
+                    id,
+                    popout::is_open(cx, panel),
+                    name,
+                    Some(line.into()),
+                    p,
+                    window,
+                    cx,
+                )
+                .on_click(move |_, _, cx| cx.defer(move |cx| popout::toggle(cx, panel))),
                 p,
             ));
         }
@@ -882,8 +912,8 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(self.tabs_part(&l.tabs, p, window, cx))
-            .child(self.tablo_part(&l.tablo, p, cx))
-            .child(self.classic_part(&l.classic, p, cx))
+            .child(self.tablo_part(&l.tablo, p, window, cx))
+            .child(self.classic_part(&l.classic, p, window, cx))
             .child(windows)
             .child(ui::sub(L("Everything", "Всё сразу"), false, p))
             .child(

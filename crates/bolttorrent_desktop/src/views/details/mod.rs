@@ -160,6 +160,8 @@ pub struct DetailsView {
     extra: peer_extra::Extra,
     /// A file or folder being renamed in place (`rename.rs`).
     renaming: Option<rename::Renaming>,
+    /// Last panel tab switch came from keyboard ←/→ (keep 0ms instant).
+    panel_tab_kbd: bool,
 }
 
 fn unix_now() -> u64 {
@@ -302,6 +304,7 @@ impl DetailsView {
             always_docked: false,
             extra: Default::default(),
             renaming: None,
+            panel_tab_kbd: false,
         }
     }
 

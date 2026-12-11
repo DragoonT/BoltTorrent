@@ -3,7 +3,7 @@
 //! downloads, so none of these touch its files.
 
 use gpui_kit::{
-    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
+    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use super::{SettingsView, ui};
@@ -23,7 +23,13 @@ struct Disk {
 }
 
 impl SettingsView {
-    pub(super) fn disk_options(&mut self, s: &EngineSettings, p: &Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn disk_options(
+        &mut self,
+        s: &EngineSettings,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let now = Disk {
             preallocate: s.preallocate,
             folder: s.incomplete_folder.clone(),
@@ -102,6 +108,8 @@ impl SettingsView {
                     .into(),
                 ),
                 p,
+                window,
+                cx,
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 let d = d.clone();
@@ -127,6 +135,8 @@ impl SettingsView {
                     .into(),
                 ),
                 p,
+                window,
+                cx,
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 let d = d.clone();

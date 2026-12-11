@@ -950,7 +950,7 @@ impl Render for TitleBarView {
             .hover(move |s| s.text_color(p.text))
             .active(move |s| s.text_color(p.text).bg(p.raise_2))
             .child(div().flex_shrink_0().child(if pill.spin {
-                motion::spinner("tb-pill-spin", 10., p.text_2).into_any_element()
+                motion::spinner_in("tb-pill-spin", 10., p.text_2, cx.reduce_motion())
             } else {
                 motion::status_dot(6., if ok { p.k } else { p.red }, ok).into_any_element()
             }))

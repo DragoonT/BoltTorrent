@@ -132,6 +132,8 @@ impl SettingsView {
                         .into(),
                     ),
                     p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.edit_app(cx, |a| {

@@ -245,8 +245,8 @@ impl SettingsView {
         let mut body = div().flex().flex_col();
         for (id, on, title, text, flag) in toggles {
             body = body.child(ui::toggle_row(
-                ui::check_label(id, on, title, Some(text.to_owned().into()), p).on_click(
-                    cx.listener(move |this, _, _, cx| {
+                ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_app(cx, |a| {
                             let f = flag(a);
                             *f = !*f;
@@ -281,7 +281,7 @@ impl SettingsView {
             p,
         ));
         body.child(ui::sub(L("File associations", "Связь с файлами"), false, p))
-            .child(self.associations(p, cx))
+            .child(self.associations(p, window, cx))
     }
 
     pub(super) fn load_associations(&mut self, cx: &mut Context<Self>) {
@@ -317,7 +317,7 @@ impl SettingsView {
     }
 
     /// `FileAssociations`: two switches, shown at once and put back if Windows refuses.
-    fn associations(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn associations(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let a = match &self.assoc {
             Some(Load::Ready(a)) => *a,
             Some(Load::Failed) => {
@@ -384,8 +384,16 @@ impl SettingsView {
         let mut out = div().flex().flex_col();
         for (id, on, title, text, torrent) in rows {
             out = out.child(ui::toggle_row(
-                ui::check_label(id, on, title, Some(SharedString::from(text.to_owned())), p)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                ui::check_label(
+                    id,
+                    on,
+                    title,
+                    Some(SharedString::from(text.to_owned())),
+                    p,
+                    window,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
                         let next = if torrent {
                             Associations {
                                 torrent: !a.torrent,

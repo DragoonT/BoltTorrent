@@ -282,8 +282,8 @@ impl SettingsView {
         ));
         for (id, on, title, text, flag) in app_toggles {
             body = body.child(ui::toggle_row(
-                ui::check_label(id, on, title, Some(text.to_owned().into()), p).on_click(
-                    cx.listener(move |this, _, _, cx| {
+                ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_app(cx, |a| {
                             let f = flag(a);
                             *f = !*f;
@@ -396,8 +396,8 @@ impl SettingsView {
         ];
         for (id, on, title, text, flag) in engine_toggles {
             body = body.child(ui::toggle_row(
-                ui::check_label(id, on, title, Some(text.to_owned().into()), p).on_click(
-                    cx.listener(move |this, _, _, cx| {
+                ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_engine_behaviour(cx, |b| {
                             let f = flag(b);
                             *f = !*f;
@@ -488,6 +488,8 @@ impl SettingsView {
                     L("Write the log to a file", "Записывать журнал в файл"),
                     Some(dir_text.display().to_string().into()),
                     p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.edit_app(cx, |a| {
@@ -541,6 +543,8 @@ impl SettingsView {
                         .into(),
                     ),
                     p,
+                    window,
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.edit_app(cx, |a| {
@@ -581,6 +585,8 @@ impl SettingsView {
                     .into(),
                 ),
                 p,
+                window,
+                cx,
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.edit_app(cx, |a| {

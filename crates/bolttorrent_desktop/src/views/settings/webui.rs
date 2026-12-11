@@ -352,12 +352,21 @@ impl SettingsView {
         title: &str,
         hint: &str,
         p: &Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
         flip: fn(&mut WebUiSettings),
     ) -> Div {
         ui::toggle_row(
-            ui::check_label(id, on, title.to_owned(), Some(hint.to_owned().into()), p)
-                .on_click(cx.listener(move |this, _, _, cx| this.save_web(cx, None, flip))),
+            ui::check_label(
+                id,
+                on,
+                title.to_owned(),
+                Some(hint.to_owned().into()),
+                p,
+                window,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.save_web(cx, None, flip))),
             p,
         )
     }
@@ -457,6 +466,7 @@ impl SettingsView {
                 "Управление BoltTorrent из браузера или другой программы, как через веб-интерфейс qBittorrent. Добавленное через него идёт в Приёмную; раздачи Эфира видны, и правила Эфира действуют.",
             ),
             p,
+            window,
             cx,
             |s| s.enabled = !s.enabled,
         );
@@ -608,6 +618,7 @@ impl SettingsView {
                 "UPnP / NAT-PMP, пока проброс портов включён у Приёмной (Настройки → Сеть). Никогда через адаптер Эфира.",
             ),
             p,
+            window,
             cx,
             |s| s.upnp = !s.upnp,
         );
@@ -622,6 +633,7 @@ impl SettingsView {
                 "Сертификат и ключ в файлах PEM (например, от Let's Encrypt).",
             ),
             p,
+            window,
             cx,
             |s| s.https = !s.https,
         );
@@ -695,6 +707,7 @@ impl SettingsView {
                 "Запросы с 127.0.0.1 обходятся без пароля. Полный доступ получит любая программа на этом компьютере.",
             ),
             p,
+            window,
             cx,
             |s| s.bypass_local_auth = !s.bypass_local_auth,
         );
@@ -710,6 +723,7 @@ impl SettingsView {
                 "Например, домашняя сеть. За обратным прокси клиента определяет только список доверенных прокси.",
             ),
             p,
+            window,
             cx,
             |s| s.bypass_whitelist_enabled = !s.bypass_whitelist_enabled,
         );
@@ -794,6 +808,7 @@ impl SettingsView {
                 "Другие сайты не смогут показать веб-интерфейс во фрейме.",
             ),
             p,
+            window,
             cx,
             |s| s.clickjacking = !s.clickjacking,
         );
@@ -809,6 +824,7 @@ impl SettingsView {
                 "Страница другого сайта не сможет отправлять команды через ваш браузер.",
             ),
             p,
+            window,
             cx,
             |s| s.csrf = !s.csrf,
         );
@@ -821,6 +837,7 @@ impl SettingsView {
                 "Cookie сеанса никогда не уходит по обычному HTTP.",
             ),
             p,
+            window,
             cx,
             |s| s.secure_cookie = !s.secure_cookie,
         );
@@ -833,6 +850,7 @@ impl SettingsView {
                 "Ответ идёт только на адрес этого компьютера и на домены ниже.",
             ),
             p,
+            window,
             cx,
             |s| s.host_validation = !s.host_validation,
         );
@@ -860,6 +878,7 @@ impl SettingsView {
                 "Отправляются с каждым ответом, по «Имя: значение» в строке.",
             ),
             p,
+            window,
             cx,
             |s| s.custom_headers_enabled = !s.custom_headers_enabled,
         );
@@ -886,6 +905,7 @@ impl SettingsView {
                 "Адрес клиента берётся из X-Forwarded-For, но только от прокси из списка ниже.",
             ),
             p,
+            window,
             cx,
             |s| s.reverse_proxy = !s.reverse_proxy,
         );
@@ -910,6 +930,7 @@ impl SettingsView {
                 "Папка с веб-интерфейсом для qBittorrent, например VueTorrent; он открывается вместо страницы BoltTorrent.",
             ),
             p,
+            window,
             cx,
             |s| s.alt_webui_enabled = !s.alt_webui_enabled,
         );
@@ -939,6 +960,7 @@ impl SettingsView {
                 "Раз в 30 минут проверяется внешний адрес и отправляется, если сменился. Через обычную сеть, никогда через Эфир.",
             ),
             p,
+            window,
             cx,
             |s| s.dyndns_enabled = !s.dyndns_enabled,
         );
