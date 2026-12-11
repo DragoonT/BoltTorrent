@@ -49,6 +49,7 @@ use crate::{
         palette::PaletteView,
         rss::RssView,
         search::SearchView,
+        search_plugins::PluginsDialog,
         settings::SettingsView,
         side::SideView,
         stats::StatsView,
@@ -153,12 +154,14 @@ pub struct AppView {
     create: Entity<CreateView>,
     remove: Entity<RemoveView>,
     add_peers: Entity<AddPeersView>,
+    session_stats: Entity<crate::views::dialogs::session_stats::SessionStatsView>,
     links: Entity<LinksView>,
     edit: Entity<EditView>,
     logs: Entity<LogsView>,
     settings: Entity<SettingsView>,
     rss: Entity<RssView>,
     search: Entity<SearchView>,
+    plugins: Entity<PluginsDialog>,
     palette: Entity<PaletteView>,
     achievements: Entity<AchievementsView>,
     toasts: Entity<ToastsView>,
@@ -213,12 +216,16 @@ impl AppView {
             create: cx.new(|cx| CreateView::new(m.clone(), cx)),
             remove: cx.new(|cx| RemoveView::new(m.clone(), cx)),
             add_peers: cx.new(|cx| AddPeersView::new(m.clone(), cx)),
+            session_stats: cx.new(|cx| {
+                crate::views::dialogs::session_stats::SessionStatsView::new(m.clone(), cx)
+            }),
             links: cx.new(|cx| LinksView::new(m.clone(), cx)),
             edit: cx.new(|cx| EditView::new(m.clone(), cx)),
             logs: cx.new(|cx| LogsView::new(m.clone(), cx)),
             settings: cx.new(|cx| SettingsView::new(m.clone(), cx)),
             rss: cx.new(|cx| RssView::new(m.clone(), cx)),
             search: cx.new(|cx| SearchView::new(m.clone(), cx)),
+            plugins: cx.new(|cx| PluginsDialog::new(m.clone(), cx)),
             palette: cx.new(|cx| PaletteView::new(m.clone(), cx)),
             achievements: cx.new(|cx| AchievementsView::new(m.clone(), cx)),
             toasts: cx.new(|cx| ToastsView::new(m.clone(), cx)),
@@ -688,6 +695,7 @@ impl Render for AppView {
             )
             .child(self.remove.clone())
             .child(self.add_peers.clone())
+            .child(self.session_stats.clone())
             .child(self.links.clone())
             .child(self.edit.clone())
             .child(self.gate.clone())
@@ -696,6 +704,7 @@ impl Render for AppView {
             .child(self.logs.clone())
             .child(self.rss.clone())
             .child(self.search.clone())
+            .child(self.plugins.clone())
             .child(self.achievements.clone())
             .child(self.palette.clone())
             .child(self.toasts.clone())

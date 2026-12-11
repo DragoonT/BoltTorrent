@@ -87,12 +87,17 @@ pub(crate) struct Metainfo {
     pub creation_unix: Option<u64>,
     pub piece_length: u32,
     pub pieces: u32,
-    /// BEP 19 web seeds (http and https) in the file's `url-list`.
+    /// HTTP sources (http and https): BEP 19 web seeds in the file's `url-list` and BEP 17
+    /// HTTP seeds in its `httpseeds`, together.
     pub web_seeds: u32,
     /// BEP 52: the v2 info hash (lower-case hex, 64 digits) of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
     /// BEP 52: a v2 torrent without v1 piece hashes (`info_hash` is the v2 hash truncated).
     pub v2_only: bool,
+    /// The BEP 19 web seeds, their URLs.
+    pub web_seed_urls: Vec<String>,
+    /// The BEP 17 HTTP seeds, their URLs.
+    pub http_seed_urls: Vec<String>,
 }
 
 impl Metainfo {
@@ -131,15 +136,19 @@ impl Metainfo {
                 }
             }
         }
-        let web_seeds = meta
-            .url_list
-            .iter()
-            .filter_map(|u| std::str::from_utf8(u.as_ref()).ok())
-            .filter(|u| {
-                url::Url::parse(u.trim())
-                    .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
-            })
-            .count();
+        fn http_only<B: AsRef<[u8]>>(list: &[B]) -> Vec<String> {
+            list.iter()
+                .filter_map(|u| std::str::from_utf8(u.as_ref()).ok())
+                .filter(|u| {
+                    url::Url::parse(u.trim())
+                        .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+                })
+                .map(|u| u.trim().to_owned())
+                .collect()
+        }
+        let web_seed_urls = http_only(&meta.url_list);
+        let http_seed_urls = http_only(&meta.httpseeds);
+        let web_seeds = web_seed_urls.len() + http_seed_urls.len();
         let comment = meta.comment.as_ref().map(text);
         let created_by = meta.created_by.as_ref().map(text);
         let creation_unix = meta.creation_date.map(|d| d as u64);
@@ -193,6 +202,8 @@ impl Metainfo {
             web_seeds: u32::try_from(web_seeds).unwrap_or(u32::MAX),
             info_hash_v2: meta.info_hash_v2.map(|h| h.as_string()),
             v2_only: info.v2().is_some() && !info.has_v1_hashes(),
+            web_seed_urls,
+            http_seed_urls,
         })
     }
 

@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Kind, Torrent},
-    format::{ago, bytes, count, day, duration, local, percent, ratio, speed},
+    format::{ago, bytes, count, day, local, percent, ratio, speed},
     i18n::L,
     present::{copies, line, state_word, tone},
     theme::{Palette, glyph},
@@ -47,7 +47,7 @@ pub fn kv_rows(t: &Torrent, now: u64) -> Vec<(String, String)> {
         ));
         kv.push((L("Download speed", "Приём").into(), speed(t.down_bps)));
         if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
-            kv.push((L("Time left", "Осталось").into(), duration(eta)));
+            kv.push((L("Time left", "Осталось").into(), crate::format::eta(eta)));
         }
     }
     kv.push((
@@ -138,7 +138,8 @@ impl DetailsView {
                     .child(line(t, None)),
             )
             .child(ui::h4(L("Pieces", "Куски"), 14., p))
-            .child(piece_map(self.haves.as_ref(), self.haves_failed, p.k, p));
+            .child(piece_map(self.haves.as_ref(), self.haves_failed, p.k, p))
+            .children(self.availability_block(t, p));
 
         let size_val = if t.selected_bytes != t.total_bytes {
             let (a, b) = (bytes(t.selected_bytes), bytes(t.total_bytes));

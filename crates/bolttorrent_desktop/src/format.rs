@@ -160,6 +160,40 @@ pub fn duration(secs: u64) -> String {
     }
 }
 
+/// "Display seconds in ETA" (qBittorrent 5.4), from the app settings.
+static ETA_SECONDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_eta_seconds(on: bool) {
+    ETA_SECONDS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A time left: like `duration`, or with its seconds when the setting asks ("1 min 20 s").
+pub fn eta(secs: u64) -> String {
+    if ETA_SECONDS.load(std::sync::atomic::Ordering::Relaxed) {
+        eta_with_seconds(secs)
+    } else {
+        duration(secs)
+    }
+}
+
+fn eta_with_seconds(secs: u64) -> String {
+    let [s_, m_, h_] = match lang() {
+        Lang::En => ["s", "min", "h"],
+        Lang::Ru => ["с", "мин", "ч"],
+    };
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if secs < 60 {
+        format!("{s}{NB}{s_}")
+    } else if h == 0 {
+        format!("{m}{NB}{m_} {s}{NB}{s_}")
+    } else if h < 24 {
+        format!("{h}{NB}{h_} {m}{NB}{m_} {s}{NB}{s_}")
+    } else {
+        // Days away, seconds say nothing.
+        duration(secs)
+    }
+}
+
 /// A unix time as the local date and time.
 pub fn local(unix: u64) -> DateTime<Local> {
     Local
@@ -360,5 +394,26 @@ mod tests {
         assert_eq!(day(date), "вт, 8 дек");
         assert_eq!(ago(at(2026, 12, 6, 14, 2), now), "вчера в 14:02");
         set_lang(Lang::En);
+    }
+}
+
+#[cfg(test)]
+mod eta_tests {
+    use super::*;
+    use crate::i18n::{TEST_LOCK, set_lang};
+
+    #[test]
+    fn eta_shows_seconds_only_when_asked() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        assert_eq!(eta_with_seconds(42), "42\u{a0}s");
+        assert_eq!(eta_with_seconds(80), "1\u{a0}min 20\u{a0}s");
+        assert_eq!(eta_with_seconds(3600 + 65), "1\u{a0}h 1\u{a0}min 5\u{a0}s");
+        assert_eq!(eta_with_seconds(2 * 86400 + 5), duration(2 * 86400 + 5));
+        set_lang(Lang::Ru);
+        assert_eq!(eta_with_seconds(80), "1\u{a0}мин 20\u{a0}с");
+        set_lang(Lang::En);
+        set_eta_seconds(false);
+        assert_eq!(eta(80), duration(80));
     }
 }

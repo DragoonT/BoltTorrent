@@ -74,6 +74,17 @@ pub struct AppSettings {
     pub schedule: Schedule,
     #[serde(default = "default_rss_mins")]
     pub rss_refresh_mins: u32,
+    /// Show each peer's country: the DB-IP country database is fetched monthly over the
+    /// regular network (off by default, as in qBittorrent 5.3).
+    #[serde(default)]
+    pub resolve_peer_countries: bool,
+    /// Show the host names of Intake's peers (reverse DNS through the system resolver; never
+    /// for Air's peers, whose lookups would leave the adapter).
+    #[serde(default)]
+    pub resolve_peer_hosts: bool,
+    /// Times left with seconds ("1 min 20 s") instead of whole minutes.
+    #[serde(default)]
+    pub eta_seconds: bool,
 }
 
 fn enabled() -> bool {
@@ -160,6 +171,9 @@ struct Saved {
     watch_dirs: Option<Vec<String>>,
     schedule: Option<Schedule>,
     rss_refresh_mins: Option<u32>,
+    resolve_peer_countries: bool,
+    resolve_peer_hosts: bool,
+    eta_seconds: bool,
 }
 
 /// Serialises every read-modify-write of `window.json` across `AppState` and `Prefs`.
@@ -239,6 +253,8 @@ pub struct AppState {
     pub schedule: crate::schedule::Scheduler,
     pub achievements: crate::achievements::Achievements,
     settings_file: PathBuf,
+    /// Search plugins in qBittorrent's format (`plugins`).
+    pub plugins: crate::plugins::Plugins,
 }
 
 fn default_download_dir() -> String {
@@ -300,6 +316,9 @@ impl AppState {
                 .rss_refresh_mins
                 .unwrap_or_else(default_rss_mins)
                 .clamp(1, MAX_RSS_MINS),
+            resolve_peer_countries: saved.resolve_peer_countries,
+            resolve_peer_hosts: saved.resolve_peer_hosts,
+            eta_seconds: saved.eta_seconds,
         };
         let quiet_upload_bps = u64::from(cfg.quiet_upload_kib) * 1024;
         Self {
@@ -330,6 +349,7 @@ impl AppState {
             schedule: crate::schedule::Scheduler::load(&data_dir),
             achievements: crate::achievements::Achievements::load(&data_dir),
             settings_file,
+            plugins: crate::plugins::Plugins::load(&data_dir),
         }
     }
 
@@ -383,6 +403,9 @@ impl AppState {
         cur.schedule = schedule;
         cur.rss_refresh_mins = next.rss_refresh_mins.clamp(1, MAX_RSS_MINS);
         cur.api_enabled = next.api_enabled;
+        cur.resolve_peer_countries = next.resolve_peer_countries;
+        cur.resolve_peer_hosts = next.resolve_peer_hosts;
+        cur.eta_seconds = next.eta_seconds;
         if next.api_port >= 1024 {
             cur.api_port = next.api_port;
         }
@@ -409,6 +432,9 @@ impl AppState {
             watch_dirs: Some(cur.watch_dirs.clone()),
             schedule: Some(cur.schedule.clone()),
             rss_refresh_mins: Some(cur.rss_refresh_mins),
+            resolve_peer_countries: cur.resolve_peer_countries,
+            resolve_peer_hosts: cur.resolve_peer_hosts,
+            eta_seconds: cur.eta_seconds,
         };
         let value = serde_json::to_value(&saved)?;
         let serde_json::Value::Object(fields) = value else {

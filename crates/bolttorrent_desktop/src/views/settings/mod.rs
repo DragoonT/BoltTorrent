@@ -18,8 +18,10 @@ mod layout;
 mod limits;
 mod network;
 mod netx;
+mod peerlist;
 mod privacy;
 mod search;
+mod search_plugins;
 mod speed;
 mod ui;
 mod watch_opts;
@@ -168,8 +170,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Папки автодобавления торрентов и пути по категориям",
         ),
         SettingsSection::Search => L(
-            "Torznab tracker indexers for searching from Intake",
-            "Индексаторы Torznab для поиска раздач из Приёмной",
+            "Search plugins, Python, search tabs and Torznab indexers",
+            "Поисковые плагины, Python, вкладки поиска и индексаторы Torznab",
         ),
         SettingsSection::Access => L(
             "Local loopback HTTP API server for integrations and players",
@@ -200,7 +202,9 @@ fn section_desc(s: SettingsSection) -> &'static str {
 
 fn section_keywords(s: SettingsSection) -> &'static str {
     match s {
-        SettingsSection::General => "theme language dark light folder data тема язык папка",
+        SettingsSection::General => {
+            "theme language dark light folder data eta seconds time left тема язык папка секунды осталось"
+        }
         SettingsSection::Windows => {
             "tray startup launch notifications magnet associations трей автозапуск уведомления"
         }
@@ -211,7 +215,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "hours days calendar quiet weekdays weekends расписание часы дни будни выходные"
         }
         SettingsSection::Connections => {
-            "peers queue ratio time slots slow inactive idle share action remove super seeding requests outgoing очередь пиры порты предел слоты медленные простой суперсид запросы"
+            "peers queue ratio time slots slow inactive idle share action remove super seeding requests outgoing country countries geoip flag host dns resolve очередь пиры порты предел слоты медленные простой суперсид запросы страна страны хост имена"
         }
         SettingsSection::Network => {
             "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт nat-pmp natpmp tracker trackers embedded announce tier webtorrent трекер трекеры встроенный анонс уровень роутер проброс"
@@ -222,7 +226,9 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Folders => {
             "watch folder categories move incomplete unfinished .!qb preallocate disk space автопапки категории недокачанные незавершённые место диск"
         }
-        SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы поиск",
+        SettingsSection::Search => {
+            "torznab jackett prowlarr indexers индексаторы поиск plugins python history tabs middle плагины питон история вкладки"
+        }
         SettingsSection::Access => "http api localhost loopback port доступ порт",
         SettingsSection::Logs => "log debug trace level журнал отладка",
         SettingsSection::Keys => "shortcuts hotkeys keyboard клавиши команды",
@@ -335,6 +341,8 @@ pub struct SettingsView {
     net: netx::NetPage,
     /// «Загрузки»: the box of excluded file names.
     dl_page: downloads::Page,
+    /// «Поиск»: search plugins, Python and the search tabs.
+    plug: search_plugins::Page,
 }
 
 impl SettingsView {
@@ -368,6 +376,7 @@ impl SettingsView {
             row_drop: None,
             net: netx::NetPage::default(),
             dl_page: downloads::Page::default(),
+            plug: search_plugins::Page::default(),
         }
     }
 
@@ -397,7 +406,10 @@ impl SettingsView {
             }
             SettingsSection::Privacy => self.load_net_extras(cx),
             SettingsSection::Windows => self.load_associations(cx),
-            SettingsSection::Search => self.load_indexers(window, cx),
+            SettingsSection::Search => {
+                self.load_plugin_settings(cx);
+                self.load_indexers(window, cx)
+            }
             SettingsSection::Folders => {
                 self.cat_folder = None;
                 self.cat_error = None;
@@ -1486,15 +1498,25 @@ impl Render for SettingsView {
         };
         let s = &snap.settings;
         let body = match section {
-            SettingsSection::General => self.general(&app, &p, cx),
+            SettingsSection::General => {
+                let eta = self.eta_setting(&app, &p, cx);
+                self.general(&app, &p, cx).child(eta)
+            }
             SettingsSection::Windows => self.windows(&app, &p, window, cx),
             SettingsSection::Speed => self.speed(&app, s, &p, window, cx),
             SettingsSection::Schedule => self.schedule(&app, &p, window, cx),
-            SettingsSection::Connections => self.connections(s, &p, window, cx),
+            SettingsSection::Connections => {
+                let peers = self.peer_list(&app, &p, cx);
+                self.connections(s, &p, window, cx).child(peers)
+            }
             SettingsSection::Network => self.network(&app, &snap, &p, window, cx),
             SettingsSection::Privacy => self.privacy(s, &p, window, cx),
             SettingsSection::Folders => self.folders(&app, s, &p, window, cx),
-            SettingsSection::Search => self.indexers(&p, window, cx),
+            SettingsSection::Search => div()
+                .flex()
+                .flex_col()
+                .child(self.plugin_blocks(&p, window, cx))
+                .child(self.indexers(&p, window, cx)),
             SettingsSection::Access => self.access(&app, &p, window, cx),
             SettingsSection::Logs => self.logs(&app, &p, window, cx),
             SettingsSection::Keys => access::keys(&p),
@@ -1686,6 +1708,16 @@ fn same_path(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_peer_and_eta_settings_are_found_by_search() {
+        for q in ["geoip", "country", "страна", "dns", "host"] {
+            assert!(section_matches(SettingsSection::Connections, q), "{q}");
+        }
+        for q in ["eta", "seconds", "секунд"] {
+            assert!(section_matches(SettingsSection::General, q), "{q}");
+        }
+    }
 
     #[test]
     fn checks_of_typed_values() {

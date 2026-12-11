@@ -619,6 +619,8 @@ mod tests {
             web_seeds: 0,
             info_hash_v2: None,
             v2_only: false,
+            web_seed_urls: Vec::new(),
+            http_seed_urls: Vec::new(),
         }
     }
 

@@ -188,6 +188,13 @@ pub trait Backend: Send + Sync + 'static {
     /// Demo only: drop or bring back the adapter (Ctrl+Shift+L). The live engine ignores it.
     fn toggle_adapter(&self) {}
 
+    // ---- peers, sources, availability (qBittorrent parity) -----------------------------------
+    /// How many connected peers have each piece; empty while the torrent is not running.
+    fn piece_availability(&self, hash: &str) -> Call<Vec<u32>>;
+    /// The torrent's HTTP sources: BEP 19 web seeds and BEP 17 HTTP seeds in one list.
+    fn web_seeds(&self, hash: &str) -> Call<Vec<HttpSource>>;
+    /// Replaces them (Intake only); each keeps its kind.
+    fn set_web_seeds(&self, hash: &str, urls: Vec<HttpSource>) -> Call<()>;
     // ---- Intake's network extras (qBittorrent 5.3) ---------------------------------------------
     /// Trackers added to new downloads, anonymous mode, the embedded tracker, tracker
     /// behaviour, and what NAT-PMP and the embedded tracker are doing.
@@ -222,6 +229,26 @@ pub trait Backend: Send + Sync + 'static {
     fn set_adding(&self, adding: AddingSettings) -> Call<()>;
     /// Automatic torrent management of one download (Intake).
     fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()>;
+    // ---- search plugins (qBittorrent's search engine) ----------------------------------------
+    /// Python, the installed plugins and the search settings (`fresh_python` looks for Python
+    /// again).
+    fn search_plugins(&self, fresh_python: bool) -> Call<PluginsView>;
+    fn set_plugin_settings(&self, s: PluginSettings) -> Call<()>;
+    fn set_plugin_enabled(&self, id: &str, on: bool) -> Call<()>;
+    /// A .py file's path or an http(s) link to one.
+    fn install_plugin(&self, source: String) -> Call<SearchPlugin>;
+    fn uninstall_plugin(&self, id: &str) -> Call<()>;
+    /// Installs newer versions from the official index; returns what was updated.
+    fn update_plugins(&self) -> Call<Vec<PluginUpdated>>;
+    /// Starts every enabled plugin that knows `category`; returns the search to poll.
+    fn plugin_search_start(&self, query: String, category: String) -> Call<u64>;
+    fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage>;
+    fn plugin_search_stop(&self, job: u64) -> Call<()>;
+    /// The plugin downloads its result itself; returns the saved .torrent's path.
+    fn plugin_download(&self, plugin: &str, url: &str) -> Call<String>;
+    /// The search tabs and query history kept between restarts.
+    fn search_session(&self) -> Call<SearchSession>;
+    fn set_search_session(&self, s: SearchSession) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.

@@ -79,6 +79,10 @@ $views = [ordered]@{
     "rss-rules"      = "mode=intake&open=rss&rss=rules"
     "rss-test"       = "mode=intake&open=rss&rss=test"
     "search-noidx"   = "mode=intake&open=search&indexers=none"
+    # Search plugins (qBittorrent's format): the dialog, and search in both looks.
+    "search-plugins" = "mode=intake&open=plugins"
+    "search-light"   = "mode=intake&open=search&q=ubuntu&theme=light"
+    "search-classic" = "look=classic&mode=intake&open=search&q=sintel&theme=light"
     "palette"        = "open=palette"
     "mini"           = "mode=intake&open=mini"
     "mini-air"       = "open=mini"
@@ -207,6 +211,18 @@ $views = [ordered]@{
     # A download's piece order (on for the Kdenlive lessons in the demo), both looks.
     "intake-order"   = "mode=intake&open=details&pick=kdenlive&tab=5"
     "classic-order"  = "mode=intake&look=classic&theme=dark&open=details&pick=kdenlive&tab=5"
+    # qBittorrent parity of peers: the peer tables with country, flags, relevance, files and
+    # contribution (Classic's pane, Tablo's panel, the drawer), HTTP sources, the session's
+    # Statistics. classic-peers-qb is also meant for a run with -Width 960 -Height 640.
+    "classic-peers-qb"    = "mode=intake&look=classic&theme=dark&open=details&pick=arch&tab=3"
+    "classic-peers-air"   = "mode=air&look=classic&theme=light&open=details&pick=blender&tab=3"
+    "classic-general-qb"  = "mode=intake&look=classic&theme=dark&pick=arch"
+    "classic-sources"     = "mode=intake&look=classic&theme=dark&open=details&pick=arch&tab=7"
+    "intake-peers-panel"  = "mode=intake&pick=arch&open=details&tab=3&theme=dark"
+    "intake-sources"      = "mode=intake&open=details&pick=arch&tab=7&theme=dark"
+    "air-sources"         = "look=classic&mode=air&open=details&pick=blender&tab=7&theme=dark"
+    "session-stats"       = "mode=intake&open=sessionstats&theme=dark"
+    "classic-session-stats" = "look=classic&mode=intake&open=sessionstats&theme=light"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

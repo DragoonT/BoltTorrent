@@ -575,6 +575,21 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.achievements_seen(&awards))
     }
 
+    fn piece_availability(&self, hash: &str) -> Call<Vec<u32>> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.piece_availability(&hash))
+    }
+
+    fn web_seeds(&self, hash: &str) -> Call<Vec<HttpSource>> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.web_seeds(&hash))
+    }
+
+    fn set_web_seeds(&self, hash: &str, urls: Vec<HttpSource>) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_web_seeds(&hash, urls).await)
+    }
+
     fn net_extras(&self) -> Call<NetExtrasView> {
         self.call(async move |s| Ok(s.net_extras()))
     }
@@ -634,6 +649,60 @@ impl Backend for LiveBackend {
     fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_auto_tmm(&hash, on).await)
+    }
+
+    fn search_plugins(&self, fresh_python: bool) -> Call<PluginsView> {
+        self.call(async move |s| Ok(s.search_plugins(fresh_python).await))
+    }
+
+    fn set_plugin_settings(&self, settings: PluginSettings) -> Call<()> {
+        self.call(async move |s| s.set_plugin_settings(settings))
+    }
+
+    fn set_plugin_enabled(&self, id: &str, on: bool) -> Call<()> {
+        let id = id.to_owned();
+        self.call(async move |s| s.set_plugin_enabled(&id, on))
+    }
+
+    fn install_plugin(&self, source: String) -> Call<SearchPlugin> {
+        self.call(async move |s| s.install_plugin(&source).await)
+    }
+
+    fn uninstall_plugin(&self, id: &str) -> Call<()> {
+        let id = id.to_owned();
+        self.call(async move |s| s.uninstall_plugin(&id).await)
+    }
+
+    fn update_plugins(&self) -> Call<Vec<PluginUpdated>> {
+        self.call(async move |s| s.update_plugins().await)
+    }
+
+    fn plugin_search_start(&self, query: String, category: String) -> Call<u64> {
+        self.call(async move |s| s.plugin_search_start(&query, &category, None).await)
+    }
+
+    fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage> {
+        self.call(async move |s| s.plugin_search_poll(job, from))
+    }
+
+    fn plugin_search_stop(&self, job: u64) -> Call<()> {
+        self.call(async move |s| {
+            s.plugin_search_stop(job);
+            Ok(())
+        })
+    }
+
+    fn plugin_download(&self, plugin: &str, url: &str) -> Call<String> {
+        let (plugin, url) = (plugin.to_owned(), url.to_owned());
+        self.call(async move |s| s.plugin_download(&plugin, &url).await)
+    }
+
+    fn search_session(&self) -> Call<SearchSession> {
+        self.call(async move |s| Ok(s.search_session()))
+    }
+
+    fn set_search_session(&self, session: SearchSession) -> Call<()> {
+        self.call(async move |s| s.set_search_session(session))
     }
 }
 
@@ -819,6 +888,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
             })
             .collect(),
         up_hours: t.up_hours.clone(),
+        availability: t.availability,
         sequential: t.sequential,
         first_last_pieces: t.first_last_pieces,
         final_folder: t.final_folder.as_ref().map(|p| p.display().to_string()),
@@ -1102,6 +1172,12 @@ impl From<core::PeerDetail> for PeerDetail {
             uploaded_bytes: v.uploaded_bytes,
             down_bps: v.down_bps,
             up_bps: v.up_bps,
+            flags: v.flags,
+            relevance: v.relevance,
+            files: v.files,
+            contribution: v.contribution,
+            country: v.country,
+            host: v.host,
         }
     }
 }
@@ -1126,6 +1202,16 @@ impl From<core::SessionStats> for SessionStats {
                 nodes: d.nodes,
                 outstanding_requests: d.outstanding_requests,
             }),
+            wasted_bytes: v.wasted_bytes,
+            requests_answered: v.requests_answered,
+            request_latency_ms_total: v.request_latency_ms_total,
+            io_queued_jobs: v.io_queued_jobs,
+            io_queued_bytes: v.io_queued_bytes,
+            io_started_jobs: v.io_started_jobs,
+            io_wait_us_total: v.io_wait_us_total,
+            announces_in_flight: v.announces_in_flight,
+            all_time_up: v.all_time_up,
+            all_time_down: v.all_time_down,
         }
     }
 }
@@ -1277,6 +1363,9 @@ impl From<service::AppSettings> for AppSettings {
             watch_dirs: v.watch_dirs,
             rss_refresh_mins: v.rss_refresh_mins,
             notify_adapter: v.notify_adapter,
+            resolve_peer_countries: v.resolve_peer_countries,
+            resolve_peer_hosts: v.resolve_peer_hosts,
+            eta_seconds: v.eta_seconds,
             theme: ThemePref::parse(&v.theme).unwrap_or_default(),
             after_done: v.after_done.into(),
             schedule: v.schedule.into(),
@@ -1307,6 +1396,9 @@ impl From<AppSettings> for service::AppSettings {
             watch_dirs: v.watch_dirs,
             rss_refresh_mins: v.rss_refresh_mins,
             notify_adapter: v.notify_adapter,
+            resolve_peer_countries: v.resolve_peer_countries,
+            resolve_peer_hosts: v.resolve_peer_hosts,
+            eta_seconds: v.eta_seconds,
             theme: v.theme.as_str().to_owned(),
             after_done: v.after_done.into(),
             schedule: v.schedule.into(),
