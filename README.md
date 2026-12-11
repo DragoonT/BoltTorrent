@@ -52,8 +52,8 @@ It keeps two jobs apart, each in its own rqbit session:
 - The peer table also shows qBittorrent's flags (with a legend), relevance, the files a peer has, our
   contribution and, when switched on, the peer's country (DB-IP Lite, downloaded monthly over the regular
   network) and Intake peers' host names (reverse DNS, never for Air); "Copy IP:port" in its menu. Per torrent:
-  availability (distributed copies) with a pieces availability bar, HTTP sources (web seeds) to add, edit and
-  remove for Intake. A Statistics dialog (all-time traffic and ratio, waste, disk queue, request latency,
+  availability (distributed copies) with a pieces availability bar, HTTP sources (web seeds, a magnet's
+  `ws=` and BEP 17 HTTP seeds in one list) to add, edit and remove for Intake. A Statistics dialog (all-time traffic and ratio, waste, disk queue, request latency,
   announces waiting) opens from the status bar. "Display seconds in ETA" in General settings
 - Add by `.torrent`, magnet or http(s) link; save the `.torrent` of any item; create a `.torrent` from a file
   or folder (private flag, trackers, web seeds)

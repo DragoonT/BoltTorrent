@@ -42,8 +42,11 @@ struct WebSeed {
     /// Stands for the web seed where the piece tracker expects a peer. Port 0 in the
     /// discard prefix (100::/64): no real peer has it.
     addr: PeerHandle,
-    /// The URL of every file of the torrent; None for padding files.
+    /// The URL of every file of the torrent; None for padding files. Empty for a BEP 17
+    /// HTTP seed, which is asked for whole pieces by number instead.
     file_urls: Vec<Option<url::Url>>,
+    /// A BEP 17 HTTP seed (`httpseeds`), not a BEP 19 web seed.
+    bep17: bool,
     client: reqwest::Client,
     backoff: Mutex<Backoff>,
 }
@@ -104,7 +107,8 @@ fn file_url(base: &url::Url, multi_file: bool, name: &str, path: &[String]) -> O
 impl TorrentStateLive {
     pub(crate) fn start_web_seeds(self: &Arc<Self>) {
         let web_seeds = self.shared.web_seeds.read().clone();
-        if web_seeds.is_empty() || self.shared.options.seed_only {
+        let http_seeds = self.shared.http_seeds.read().clone();
+        if (web_seeds.is_empty() && http_seeds.is_empty()) || self.shared.options.seed_only {
             return;
         }
         let Some(session) = self.shared.session.upgrade() else {
@@ -122,16 +126,21 @@ impl TorrentStateLive {
         let info = &self.metadata.info;
         let multi_file = info.info().files.is_some();
         let name = info.name().map(|n| n.into_owned()).unwrap_or_default();
-        for (idx, base) in web_seeds.iter().enumerate() {
-            let file_urls = info
-                .iter_file_details()
-                .map(|fd| {
-                    if fd.attrs().padding {
-                        return None;
-                    }
-                    file_url(base, multi_file, &name, &fd.filename.to_vec())
-                })
-                .collect();
+        let bep19 = web_seeds.iter().map(|base| (base, false));
+        let bep17 = http_seeds.iter().map(|base| (base, true));
+        for (idx, (base, bep17)) in bep19.chain(bep17).enumerate() {
+            let file_urls = if bep17 {
+                Vec::new()
+            } else {
+                info.iter_file_details()
+                    .map(|fd| {
+                        if fd.attrs().padding {
+                            return None;
+                        }
+                        file_url(base, multi_file, &name, &fd.filename.to_vec())
+                    })
+                    .collect()
+            };
             let ws = Arc::new(WebSeed {
                 url: base.clone(),
                 addr: SocketAddr::new(
@@ -148,6 +157,7 @@ impl TorrentStateLive {
                     0,
                 ),
                 file_urls,
+                bep17,
                 client: client.clone(),
                 backoff: Default::default(),
             });
@@ -246,6 +256,21 @@ impl TorrentStateLive {
 
         let piece_len = self.lengths.piece_length(piece) as usize;
         let mut data = vec![0u8; piece_len];
+        if ws.bep17 {
+            tokio::time::timeout(
+                REQUEST_TIMEOUT,
+                fetch_piece_bep17(&ws.client, &ws.url, self.shared.info_hash, piece.get(), &mut data),
+            )
+            .await
+            .context("the HTTP seed did not answer in time")??;
+            self.add_fetched_bytes(piece_len as u64);
+            let addr = ws.addr;
+            return self
+                .shared
+                .spawner
+                .block_in_place_with_semaphore(|| self.webseed_store(addr, piece, &data))
+                .await;
+        }
         let mut absolute = self.lengths.piece_offset(piece);
         let mut filled = 0usize;
         for (file_idx, fi) in self.metadata.file_infos.iter().enumerate() {
@@ -391,9 +416,77 @@ async fn fetch_range(
     Ok(())
 }
 
+/// The address of one piece on a BEP 17 HTTP seed: `info_hash` and `piece` are added to the
+/// seed's own query.
+fn bep17_url(base: &url::Url, info_hash: librqbit_core::hash_id::Id20, piece: u32) -> url::Url {
+    let mut url = base.clone();
+    let mut query = url.query().map(|q| format!("{q}&")).unwrap_or_default();
+    query.push_str("info_hash=");
+    query.push_str(&urlencoding::encode_binary(&info_hash.0));
+    query.push_str(&format!("&piece={piece}"));
+    url.set_query(Some(&query));
+    url
+}
+
+/// Fills `out` with one whole piece from a BEP 17 HTTP seed. A seed that is busy answers 503
+/// with the seconds to wait in the body; that is an error here, so the usual back-off applies.
+async fn fetch_piece_bep17(
+    client: &reqwest::Client,
+    base: &url::Url,
+    info_hash: librqbit_core::hash_id::Id20,
+    piece: u32,
+    out: &mut [u8],
+) -> anyhow::Result<()> {
+    let mut response = client
+        .get(bep17_url(base, info_hash, piece))
+        .send()
+        .await
+        .map_err(|e| e.without_url())
+        .context("request failed")?;
+    let status = response.status();
+    if status == http::StatusCode::SERVICE_UNAVAILABLE {
+        let body = response.text().await.unwrap_or_default();
+        bail!("the HTTP seed is busy, it asks to wait {} s", body.trim());
+    }
+    if status != http::StatusCode::OK {
+        bail!("the HTTP seed answered {status}");
+    }
+    let mut filled = 0;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| e.without_url())
+        .context("error reading the answer")?
+    {
+        if filled + chunk.len() > out.len() {
+            bail!("the HTTP seed sent more than the piece");
+        }
+        out[filled..filled + chunk.len()].copy_from_slice(&chunk);
+        filled += chunk.len();
+    }
+    if filled != out.len() {
+        bail!("the HTTP seed sent {filled} of {} bytes", out.len());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::file_url;
+    use super::{bep17_url, file_url};
+
+    #[test]
+    fn bep17_piece_urls() {
+        let hash = librqbit_core::hash_id::Id20::new([0xab; 20]);
+        let u = |s: &str| url::Url::parse(s).unwrap();
+        assert_eq!(
+            bep17_url(&u("http://h/seed.php"), hash, 7).as_str(),
+            format!("http://h/seed.php?info_hash={}&piece=7", "%AB".repeat(20))
+        );
+        assert_eq!(
+            bep17_url(&u("http://h/seed?k=1"), hash, 0).as_str(),
+            format!("http://h/seed?k=1&info_hash={}&piece=0", "%AB".repeat(20))
+        );
+    }
 
     #[test]
     fn urls_per_bep19() {

@@ -38,20 +38,35 @@ pub(crate) struct BoundTrackerNet {
     dns_servers: Vec<SocketAddr>,
     user_agent: String,
     proxy: Option<SocksProxyConfig>,
+    /// Announces (`TrackerNet::http_get`) accept an HTTPS certificate that does not check out.
+    /// Other requests (a .torrent link, UPnP) always check it.
+    insecure_tracker_tls: bool,
 }
 
 impl BoundTrackerNet {
+    #[allow(dead_code)]
     pub fn new(
         device: BindDevice,
         dns_servers: Vec<SocketAddr>,
         user_agent: String,
         proxy: Option<SocksProxyConfig>,
     ) -> Arc<Self> {
+        Self::new_with_tracker_tls(device, dns_servers, user_agent, proxy, false)
+    }
+
+    pub fn new_with_tracker_tls(
+        device: BindDevice,
+        dns_servers: Vec<SocketAddr>,
+        user_agent: String,
+        proxy: Option<SocksProxyConfig>,
+        insecure_tracker_tls: bool,
+    ) -> Arc<Self> {
         Arc::new(Self {
             device,
             dns_servers,
             user_agent,
             proxy,
+            insecure_tracker_tls,
         })
     }
 }
@@ -64,6 +79,17 @@ impl BoundTrackerNet {
         max_body: usize,
         max_redirects: usize,
     ) -> anyhow::Result<HttpResponse> {
+        self.get_limited_tls(url, max_body, max_redirects, false)
+            .await
+    }
+
+    async fn get_limited_tls(
+        &self,
+        url: Url,
+        max_body: usize,
+        max_redirects: usize,
+        insecure_tls: bool,
+    ) -> anyhow::Result<HttpResponse> {
         let mut url = url;
         for _ in 0..=max_redirects {
             let (status, location, body) = self
@@ -73,6 +99,7 @@ impl BoundTrackerNet {
                     http::HeaderMap::new(),
                     Bytes::new(),
                     max_body,
+                    insecure_tls,
                 )
                 .await?;
             if matches!(status, 301 | 302 | 303 | 307 | 308)
@@ -119,6 +146,7 @@ impl BoundTrackerNet {
         headers: http::HeaderMap,
         body: Bytes,
         max_body: usize,
+        insecure_tls: bool,
     ) -> anyhow::Result<(u16, Option<String>, Vec<u8>)> {
         let https = match url.scheme() {
             "http" => false,
@@ -172,8 +200,12 @@ impl BoundTrackerNet {
         let mut req = http::Request::builder()
             .method(method)
             .uri(path_and_query)
-            .header(http::header::HOST, host_header)
-            .header(http::header::USER_AGENT, self.user_agent.as_str())
+            .header(http::header::HOST, host_header);
+        // An empty name (anonymous mode) sends no User-Agent at all.
+        if !self.user_agent.is_empty() {
+            req = req.header(http::header::USER_AGENT, self.user_agent.as_str());
+        }
+        let mut req = req
             .header(http::header::ACCEPT, "*/*")
             .header(http::header::CONNECTION, "close")
             .body(Full::new(body))?;
@@ -215,7 +247,10 @@ impl BoundTrackerNet {
 
         if https {
             let connector = tokio_native_tls::TlsConnector::from(
-                native_tls::TlsConnector::new().context("error creating TLS connector")?,
+                native_tls::TlsConnector::builder()
+                    .danger_accept_invalid_certs(insecure_tls)
+                    .build()
+                    .context("error creating TLS connector")?,
             );
             let tls = timeout(CONNECT_TIMEOUT, connector.connect(tls_host, stream))
                 .await
@@ -246,6 +281,7 @@ impl librqbit_upnp::UpnpHttp for BoundTrackerNet {
                     request.headers().clone(),
                     Bytes::copy_from_slice(body),
                     MAX_BODY,
+                    false,
                 )
                 .await?;
             Ok((status, String::from_utf8_lossy(&response).into_owned()))
@@ -256,7 +292,10 @@ impl librqbit_upnp::UpnpHttp for BoundTrackerNet {
 impl TrackerNet for BoundTrackerNet {
     fn http_get(&self, url: Url) -> BoxFuture<'static, anyhow::Result<HttpResponse>> {
         let net = self.clone();
-        Box::pin(async move { net.get_limited(url, MAX_BODY, MAX_REDIRECTS).await })
+        Box::pin(async move {
+            net.get_limited_tls(url, MAX_BODY, MAX_REDIRECTS, net.insecure_tracker_tls)
+                .await
+        })
     }
 
     fn resolve(&self, host: String) -> BoxFuture<'static, anyhow::Result<Vec<IpAddr>>> {

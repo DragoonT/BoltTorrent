@@ -189,10 +189,15 @@ pub trait Backend: Send + Sync + 'static {
     // ---- peers, sources, availability (qBittorrent parity) -----------------------------------
     /// How many connected peers have each piece; empty while the torrent is not running.
     fn piece_availability(&self, hash: &str) -> Call<Vec<u32>>;
-    /// The torrent's HTTP sources (web seeds).
-    fn web_seeds(&self, hash: &str) -> Call<Vec<String>>;
-    /// Replaces them (Intake only).
-    fn set_web_seeds(&self, hash: &str, urls: Vec<String>) -> Call<()>;
+    /// The torrent's HTTP sources: BEP 19 web seeds and BEP 17 HTTP seeds in one list.
+    fn web_seeds(&self, hash: &str) -> Call<Vec<HttpSource>>;
+    /// Replaces them (Intake only); each keeps its kind.
+    fn set_web_seeds(&self, hash: &str, urls: Vec<HttpSource>) -> Call<()>;
+    // ---- Intake's network extras (qBittorrent 5.3) ---------------------------------------------
+    /// Trackers added to new downloads, anonymous mode, the embedded tracker, tracker
+    /// behaviour, and what NAT-PMP and the embedded tracker are doing.
+    fn net_extras(&self) -> Call<NetExtrasView>;
+    fn set_net_extras(&self, settings: NetExtras) -> Call<()>;
     // ---- how a download fetches and stores its data (Intake) -------------------------------
     /// Pieces in the torrent's order (qBittorrent's "Download in sequential order").
     fn set_sequential(&self, hash: &str, on: bool) -> Call<()>;

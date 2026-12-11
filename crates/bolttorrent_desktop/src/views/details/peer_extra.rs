@@ -7,11 +7,11 @@ use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, ClipboardItem, Context, Entity, Focusable as _, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, anchored,
-    deferred, div, point, px,
+    deferred, div, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
-    api::{Kind, PeerDetail, Torrent},
+    api::{HttpSource, Kind, PeerDetail, Torrent},
     i18n::{L, Lang, lang},
     model::ToastTone,
     theme::{self, Palette, glyph},
@@ -33,7 +33,7 @@ pub struct Extra {
     /// How many connected peers have each piece (Overview and General).
     pub avail: Option<Vec<u32>>,
     /// The HTTP sources of the torrent, once loaded.
-    sources: Option<Vec<String>>,
+    sources: Option<Vec<HttpSource>>,
     source_box: Option<Entity<InputState>>,
     /// The source being edited (its place in the list): Save puts the box's address there.
     editing: Option<usize>,
@@ -327,7 +327,7 @@ impl DetailsView {
         .detach();
     }
 
-    fn save_sources(&mut self, hash: String, list: Vec<String>, cx: &mut Context<Self>) {
+    fn save_sources(&mut self, hash: String, list: Vec<HttpSource>, cx: &mut Context<Self>) {
         let task = self.call(
             L(
                 "Couldn't save the HTTP sources",
@@ -400,7 +400,8 @@ impl DetailsView {
                 p,
             ));
         }
-        for (i, url) in list.iter().enumerate() {
+        for (i, src) in list.iter().enumerate() {
+            let url = &src.url;
             let editing = self.extra.editing == Some(i);
             let (url_e, url_r) = (url.clone(), url.clone());
             let (h_r, list_r) = (h.clone(), list.clone());
@@ -421,8 +422,28 @@ impl DetailsView {
                             .text_size(theme::fs(12.))
                             .text_color(if editing { p.k } else { p.text })
                             .child(url.clone())
-                            .tooltip(ui::tip(url.clone())),
+                            .tooltip(ui::tip(if src.bep17 {
+                                l2(
+                                    format!(
+                                        "{url}\nBEP 17 HTTP seed: asked for whole pieces by number"
+                                    ),
+                                    format!(
+                                        "{url}\nHTTP-сид BEP 17: отдаёт куски целиком по номеру"
+                                    ),
+                                )
+                            } else {
+                                url.clone()
+                            })),
                     )
+                    .when(src.bep17, |d| {
+                        d.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_size(theme::fs(11.))
+                                .text_color(p.text_3)
+                                .child("BEP 17"),
+                        )
+                    })
                     .child(
                         icon_button(
                             SharedString::from(format!("dt-src-edit-{i}")),
@@ -446,7 +467,7 @@ impl DetailsView {
                             p,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            let next = bolttorrent_core::web_seeds::edit(&list_r, i, "");
+                            let next = bolttorrent_core::web_seeds::edit_source(&list_r, i, "");
                             this.save_sources(h_r.clone(), next, cx);
                         })),
                     ),
@@ -479,10 +500,10 @@ impl DetailsView {
             go = go.on_click(cx.listener(move |this, _, _, cx| {
                 let next = match editing {
                     // The others stay as they are (qBittorrent 5.3 lost them on edit).
-                    Some(i) => bolttorrent_core::web_seeds::edit(&list, i, &text),
+                    Some(i) => bolttorrent_core::web_seeds::edit_source(&list, i, &text),
                     None => {
                         let mut next = list.clone();
-                        next.push(text.clone());
+                        next.push(HttpSource::web(text.clone()));
                         next
                     }
                 };
@@ -523,8 +544,8 @@ impl DetailsView {
             .child(row)
             .child(ui::note(
                 L(
-                    "Web seeds: missing pieces are also fetched from these servers over HTTP, on the regular network.",
-                    "Веб-сиды: недостающие куски качаются и с этих серверов по HTTP, по обычной сети.",
+                    "Web seeds (and BEP 17 HTTP seeds from the .torrent): missing pieces are also fetched from these servers over HTTP, on the regular network. A new address is added as a web seed.",
+                    "Веб-сиды (и HTTP-сиды BEP 17 из .torrent): недостающие куски качаются и с этих серверов по HTTP, по обычной сети. Новый адрес добавляется как веб-сид.",
                 ),
                 p,
             ))

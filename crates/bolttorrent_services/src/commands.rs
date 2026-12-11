@@ -129,11 +129,15 @@ impl Services {
     }
 
     /// The torrent's HTTP sources (web seeds).
-    pub fn web_seeds(&self, hash: &str) -> Result<Vec<String>> {
+    pub fn web_seeds(&self, hash: &str) -> Result<Vec<bolttorrent_core::web_seeds::HttpSource>> {
         self.state.engine.web_seeds(hash)
     }
 
-    pub async fn set_web_seeds(&self, hash: &str, urls: Vec<String>) -> Result<()> {
+    pub async fn set_web_seeds(
+        &self,
+        hash: &str,
+        urls: Vec<bolttorrent_core::web_seeds::HttpSource>,
+    ) -> Result<()> {
         self.state.engine.set_web_seeds(hash, urls).await
     }
 

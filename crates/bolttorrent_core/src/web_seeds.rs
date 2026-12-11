@@ -1,6 +1,48 @@
-//! HTTP sources (BEP 19 web seeds) of an Intake torrent, as edited in the window.
+//! HTTP sources of an Intake torrent, as edited in the window: BEP 19 web seeds (the
+//! .torrent's `url-list`, a magnet's `ws=`) and BEP 17 HTTP seeds (`httpseeds`) in one list.
 
 use anyhow::bail;
+use serde::{Deserialize, Serialize};
+
+/// One HTTP source of a torrent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HttpSource {
+    pub url: String,
+    /// A BEP 17 HTTP seed (asked for whole pieces by number), not a BEP 19 web seed.
+    #[serde(default)]
+    pub bep17: bool,
+}
+
+impl HttpSource {
+    pub fn web(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            bep17: false,
+        }
+    }
+}
+
+/// Both lists as one, web seeds first.
+pub fn join(web_seeds: &[String], http_seeds: &[String]) -> Vec<HttpSource> {
+    web_seeds
+        .iter()
+        .map(|u| HttpSource::web(u.clone()))
+        .chain(http_seeds.iter().map(|u| HttpSource {
+            url: u.clone(),
+            bep17: true,
+        }))
+        .collect()
+}
+
+/// The list as saved, split back into web seeds and HTTP seeds, each cleaned as by
+/// `clean_list` (the same address may be both kinds: they are asked differently).
+pub fn clean_sources(list: Vec<HttpSource>) -> anyhow::Result<(Vec<String>, Vec<String>)> {
+    let (http, web): (Vec<_>, Vec<_>) = list.into_iter().partition(|s| s.bep17);
+    Ok((
+        clean_list(web.into_iter().map(|s| s.url).collect())?,
+        clean_list(http.into_iter().map(|s| s.url).collect())?,
+    ))
+}
 
 /// The list as saved: each URL trimmed, http or https with a host, each once, in the order
 /// given. Editing one address keeps the others (qBittorrent 5.3 lost them).
@@ -37,6 +79,20 @@ pub fn edit(list: &[String], index: usize, url: &str) -> Vec<String> {
     out
 }
 
+/// `edit` for the joined list: the source at `index` gets `url` and keeps its kind (an empty
+/// `url` removes it); the others stay where they were.
+pub fn edit_source(list: &[HttpSource], index: usize, url: &str) -> Vec<HttpSource> {
+    let mut out = list.to_vec();
+    if index < out.len() {
+        if url.trim().is_empty() {
+            out.remove(index);
+        } else {
+            out[index].url = url.trim().to_owned();
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,5 +124,29 @@ mod tests {
         );
         assert_eq!(edit(&list, 0, " "), vec!["http://b/", "http://c/"]);
         assert_eq!(edit(&list, 9, "http://x/"), list);
+    }
+
+    #[test]
+    fn both_kinds_make_one_list_and_split_back() {
+        let web = vec!["http://a/".to_owned()];
+        let http = vec!["http://h/seed.php".to_owned()];
+        let list = join(&web, &http);
+        assert_eq!(list.len(), 2);
+        assert!(!list[0].bep17 && list[1].bep17);
+        let mut edited = list.clone();
+        edited[1].url = " http://h2/seed.php ".into();
+        edited.push(HttpSource::web("http://b/"));
+        assert_eq!(
+            clean_sources(edited).unwrap(),
+            (
+                vec!["http://a/".to_owned(), "http://b/".into()],
+                vec!["http://h2/seed.php".to_owned()]
+            )
+        );
+        assert!(clean_sources(vec![HttpSource::web("ftp://x/")]).is_err());
+        // Editing keeps the kind; an empty address removes the source.
+        let e = edit_source(&list, 1, "http://h3/s");
+        assert!(e[1].bep17 && e[1].url == "http://h3/s");
+        assert_eq!(edit_source(&list, 0, ""), vec![list[1].clone()]);
     }
 }

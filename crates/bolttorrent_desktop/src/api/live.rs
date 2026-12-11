@@ -563,14 +563,22 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.piece_availability(&hash))
     }
 
-    fn web_seeds(&self, hash: &str) -> Call<Vec<String>> {
+    fn web_seeds(&self, hash: &str) -> Call<Vec<HttpSource>> {
         let hash = hash.to_owned();
         self.call(async move |s| s.web_seeds(&hash))
     }
 
-    fn set_web_seeds(&self, hash: &str, urls: Vec<String>) -> Call<()> {
+    fn set_web_seeds(&self, hash: &str, urls: Vec<HttpSource>) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_web_seeds(&hash, urls).await)
+    }
+
+    fn net_extras(&self) -> Call<NetExtrasView> {
+        self.call(async move |s| Ok(s.net_extras()))
+    }
+
+    fn set_net_extras(&self, settings: NetExtras) -> Call<()> {
+        self.call(async move |s| s.set_net_extras(settings).await)
     }
 
     fn set_sequential(&self, hash: &str, on: bool) -> Call<()> {
@@ -1071,6 +1079,9 @@ impl From<core::Preview> for Preview {
                 missing: a.missing,
                 wrong_size: a.wrong_size,
             }),
+            select_only: v
+                .select_only
+                .map(|so| so.into_iter().map(|i| i as u32).collect()),
         }
     }
 }

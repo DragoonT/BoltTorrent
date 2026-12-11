@@ -1,4 +1,4 @@
-use std::str::FromStr;
+use std::{net::SocketAddr, str::FromStr};
 
 use anyhow::Context;
 
@@ -11,6 +11,11 @@ pub struct Magnet {
     pub trackers: Vec<String>,
     pub name: Option<String>,
     select_only: Option<Vec<usize>>,
+    /// `ws=`: web seed URLs (BEP 19), as given.
+    pub web_seeds: Vec<String>,
+    /// `x.pe=`: peer addresses to try first. Only `ip:port` and `[ipv6]:port` are kept; host
+    /// names are left out (resolving them would tell a DNS server about the torrent).
+    pub peer_addrs: Vec<SocketAddr>,
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -38,6 +43,8 @@ impl Magnet {
             trackers,
             name: None,
             select_only,
+            web_seeds: Vec::new(),
+            peer_addrs: Vec::new(),
         }
     }
 
@@ -56,6 +63,8 @@ impl Magnet {
             trackers,
             name: None,
             select_only,
+            web_seeds: Vec::new(),
+            peer_addrs: Vec::new(),
         })
     }
 
@@ -70,6 +79,8 @@ impl Magnet {
                 name: None,
                 trackers: vec![],
                 select_only: None,
+                web_seeds: Vec::new(),
+                peer_addrs: Vec::new(),
             });
         }
         let url = url::Url::parse(url).context("magnet link must be a valid URL")?;
@@ -82,6 +93,8 @@ impl Magnet {
         let mut name: Option<String> = None;
         let mut trackers = Vec::<String>::new();
         let mut files = Vec::<usize>::new();
+        let mut web_seeds = Vec::<String>::new();
+        let mut peer_addrs = Vec::<SocketAddr>::new();
         for (key, value) in url.query_pairs() {
             match key.as_ref() {
                 "xt" => {
@@ -97,7 +110,22 @@ impl Magnet {
                         anyhow::bail!("expected xt to start with btih or btmh");
                     }
                 }
-                "tr" => trackers.push(value.into()),
+                // `tr.1`, `tr.2`, ... number the trackers in some links.
+                k if k == "tr" || k.starts_with("tr.") => trackers.push(value.into()),
+                k if k == "ws" || k.starts_with("ws.") => {
+                    let ws = value.trim();
+                    if !ws.is_empty() && !web_seeds.iter().any(|w| w == ws) {
+                        web_seeds.push(ws.to_owned());
+                    }
+                }
+                k if k == "x.pe" || k.starts_with("x.pe.") => {
+                    if let Ok(addr) = value.trim().parse::<SocketAddr>()
+                        && addr.port() != 0
+                        && !peer_addrs.contains(&addr)
+                    {
+                        peer_addrs.push(addr);
+                    }
+                }
                 "dn" if !value.is_empty() => name = Some(value.into_owned()),
                 "dn" => {}
                 "so" => {
@@ -132,6 +160,8 @@ impl Magnet {
                 trackers,
                 name,
                 select_only: if files.is_empty() { None } else { Some(files) },
+                web_seeds,
+                peer_addrs,
             }),
             false => {
                 anyhow::bail!("did not find infohash")
@@ -179,6 +209,15 @@ impl std::fmt::Display for Magnet {
                 write!(f, "{file}")?;
             }
         }
+        for ws in self.web_seeds.iter() {
+            write_ampersand(f)?;
+            let ws: String = url::form_urlencoded::byte_serialize(ws.as_bytes()).collect();
+            write!(f, "ws={ws}")?;
+        }
+        for peer in self.peer_addrs.iter() {
+            write_ampersand(f)?;
+            write!(f, "x.pe={peer}")?;
+        }
         Ok(())
     }
 }
@@ -209,6 +248,37 @@ mod tests {
                 .unwrap();
         let m = Magnet::parse(magnet).unwrap();
         assert!(m.as_id32() == Some(info_hash));
+    }
+
+    #[test]
+    fn select_only_web_seeds_and_peers() {
+        let m = Magnet::parse(
+            "magnet:?xt=urn:btih:a621779b5e3d486e127c3efbca9b6f8d135f52e5\
+             &so=0,2,4-6&ws=http%3A%2F%2Fmirror.example%2Ffiles%2F&ws=https://m2.example/x.iso\
+             &x.pe=10.0.0.5:6881&x.pe=[2001:db8::1]:51413&x.pe=tracker.example:80&x.pe=1.2.3.4:0\
+             &tr=wss%3A%2F%2Ftracker.webtorrent.dev&tr.1=udp://t:1337",
+        )
+        .unwrap();
+        assert_eq!(m.get_select_only(), Some(vec![0, 2, 4, 5, 6]));
+        assert_eq!(
+            m.web_seeds,
+            vec!["http://mirror.example/files/", "https://m2.example/x.iso"]
+        );
+        assert_eq!(
+            m.peer_addrs,
+            vec![
+                "10.0.0.5:6881".parse().unwrap(),
+                "[2001:db8::1]:51413".parse().unwrap()
+            ]
+        );
+        // WebTorrent trackers stay text here; the session leaves them out.
+        assert_eq!(
+            m.trackers,
+            vec!["wss://tracker.webtorrent.dev", "udp://t:1337"]
+        );
+        let again = Magnet::parse(&m.to_string()).unwrap();
+        assert_eq!(again.web_seeds, m.web_seeds);
+        assert_eq!(again.peer_addrs, m.peer_addrs);
     }
 
     #[test]

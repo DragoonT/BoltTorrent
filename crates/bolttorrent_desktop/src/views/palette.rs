@@ -309,8 +309,12 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Speed => "limit upload download quiet bandwidth скорость лимит тихо",
         SettingsSection::Schedule => "hours calendar quiet расписание часы",
         SettingsSection::Connections => "peers slots ratio очереди пиры порты",
-        SettingsSection::Network => "vpn adapter kill switch dht utp encryption адаптер сеть",
-        SettingsSection::Privacy => "blocklist proxy anonymous прокси приватность",
+        SettingsSection::Network => {
+            "vpn adapter kill switch dht utp encryption адаптер сеть upnp nat-pmp tracker announce трекер анонс"
+        }
+        SettingsSection::Privacy => {
+            "blocklist proxy anonymous прокси приватность ban cidr range блокировка диапазон анонимный"
+        }
         SettingsSection::Folders => "watch folders move автопапки перенос",
         SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы",
         SettingsSection::Access => "webui api remote доступ порт",

@@ -93,8 +93,8 @@ impl SettingsView {
         let banned: AnyElement = if s.banned.is_empty() {
             ui::cs(
                 L(
-                    "No one is banned. To ban a peer, open a torrent's details, Peers tab.",
-                    "Заблокированных нет. Заблокировать пира можно в подробностях раздачи, вкладка «Пиры».",
+                    "No one is banned. Ban a peer below or in a torrent's details, Peers tab.",
+                    "Заблокированных нет. Заблокировать можно ниже или в подробностях раздачи, вкладка «Пиры».",
                 ),
                 true,
                 p,
@@ -151,6 +151,9 @@ impl SettingsView {
             cx,
         );
 
+        // Bans by range and anonymous mode (`netx`).
+        let ban_box = self.ban_box(p, window, cx);
+        let anon = self.anon_block(p, cx);
         div()
             .flex()
             .flex_col()
@@ -158,12 +161,14 @@ impl SettingsView {
             .child(blocklist)
             .child(ui::sub(L("Banned peers", "Заблокированные пиры"), false, p))
             .child(banned)
+            .child(ban_box)
             .child(ui::sub(
                 L("Proxy · Intake only", "Прокси · только Приёмная"),
                 false,
                 p,
             ))
             .child(proxy)
+            .child(anon)
     }
 
     pub(super) fn folders(

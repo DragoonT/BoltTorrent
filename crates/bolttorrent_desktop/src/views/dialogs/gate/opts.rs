@@ -267,6 +267,7 @@ mod tests {
             ],
             already: None,
             air: None,
+            select_only: None,
         };
         let a = AddingSettings {
             excluded_names: vec!["*.txt".into()],

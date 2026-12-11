@@ -1856,6 +1856,7 @@ impl State {
             files,
             already: None,
             air,
+            select_only: None,
         }
     }
 
@@ -2710,6 +2711,53 @@ impl State {
 pub struct DemoBackend {
     state: Arc<Mutex<State>>,
     rx: async_channel::Receiver<BackendEvent>,
+    /// Intake's network extras with a made-up NAT-PMP and embedded tracker status.
+    net: Arc<Mutex<NetExtrasView>>,
+}
+
+/// The extras as a fresh install has them, with the router answering NAT-PMP.
+fn demo_net_extras() -> NetExtrasView {
+    NetExtrasView {
+        settings: NetExtras {
+            add_trackers_enabled: true,
+            add_trackers: "udp://tracker.opentrackr.org:1337/announce\nudp://open.demonii.com:1337/announce\n\nhttps://tracker.gbitt.info:443/announce".to_owned(),
+            ..Default::default()
+        },
+        status: NetExtrasStatus {
+            natpmp_external_ip: Some("203.0.113.24".to_owned()),
+            natpmp_mapped: vec!["TCP 51413 → 51413".to_owned(), "UDP 51413 → 51413".to_owned()],
+            ..Default::default()
+        },
+    }
+}
+
+/// What the demo's embedded tracker and tracker list say after a change of the settings.
+fn demo_net_status(s: &NetExtras, mut status: NetExtrasStatus) -> NetExtrasStatus {
+    if s.tracker_enabled {
+        status.tracker_listening = Some(s.tracker_port);
+        status.tracker_torrents = 2;
+        status.tracker_peers = 5;
+    } else {
+        status.tracker_listening = None;
+        (status.tracker_torrents, status.tracker_peers) = (0, 0);
+    }
+    if s.add_trackers_url_enabled && !s.add_trackers_url.is_empty() {
+        status.url_trackers = 42;
+        status.url_fetched_unix = Some(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
+        );
+    } else {
+        status.url_trackers = 0;
+        status.url_fetched_unix = None;
+    }
+    let mut mapped = vec!["TCP 51413 → 51413".to_owned(), "UDP 51413 → 51413".to_owned()];
+    if s.tracker_enabled && s.tracker_port_forwarding {
+        mapped.push(format!("TCP {0} → {0}", s.tracker_port));
+    }
+    status.natpmp_mapped = mapped;
+    status
 }
 
 impl DemoBackend {
@@ -2736,6 +2784,7 @@ impl DemoBackend {
         DemoBackend {
             state: Arc::new(Mutex::new(State::new(opts, tx))),
             rx,
+            net: Arc::new(Mutex::new(demo_net_extras())),
         }
     }
 
@@ -3229,7 +3278,11 @@ impl Backend for DemoBackend {
 
     fn ban_peer(&self, addr: &str) -> Call<()> {
         self.now(|s| {
-            let ip = ip_of(addr);
+            // A range or CIDR as the engine keeps it; a peer's address as before.
+            let ip = match BanRule::parse(addr) {
+                Ok(rule @ BanRule::Range(..)) => rule.to_text(),
+                _ => ip_of(addr),
+            };
             if !s.settings.banned.contains(&ip) {
                 s.settings.banned.push(ip);
             }
@@ -3495,24 +3548,41 @@ impl Backend for DemoBackend {
         })
     }
 
-    fn web_seeds(&self, hash: &str) -> Call<Vec<String>> {
+    fn web_seeds(&self, hash: &str) -> Call<Vec<HttpSource>> {
         self.now(|s| Ok(qb::demo_web_seeds(&s.find(hash)?.t)))
     }
 
-    fn set_web_seeds(&self, hash: &str, urls: Vec<String>) -> Call<()> {
+    fn set_web_seeds(&self, hash: &str, urls: Vec<HttpSource>) -> Call<()> {
         self.now(|s| {
             anyhow::ensure!(
                 s.find(hash)?.t.kind == Kind::Intake,
                 "Air does not use web seeds: they would go around the adapter"
             );
-            let list = bolttorrent_core::web_seeds::clean_list(urls)?;
-            let n = list.len() as u32;
-            qb::demo_set_web_seeds(hash, list);
+            let (web, http) = bolttorrent_core::web_seeds::clean_sources(urls)?;
+            let n = (web.len() + http.len()) as u32;
+            qb::demo_set_web_seeds(hash, bolttorrent_core::web_seeds::join(&web, &http));
             if let Ok(t) = s.find(hash) {
                 t.t.web_seeds = n;
             }
             Ok(())
         })
+    }
+
+    fn net_extras(&self) -> Call<NetExtrasView> {
+        ready(Ok(self.net.lock().clone()))
+    }
+
+    fn set_net_extras(&self, settings: NetExtras) -> Call<()> {
+        let net = self.net.clone();
+        let mut settings = settings;
+        settings.add_trackers_url = settings.add_trackers_url.trim().to_owned();
+        settings.announce_ip = settings.announce_ip.trim().to_owned();
+        let checked = settings.validate();
+        ready(checked.map(|()| {
+            let mut view = net.lock();
+            view.status = demo_net_status(&settings, view.status.clone());
+            view.settings = settings;
+        }))
     }
 
     fn set_sequential(&self, hash: &str, on: bool) -> Call<()> {

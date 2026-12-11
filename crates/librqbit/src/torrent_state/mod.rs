@@ -215,6 +215,11 @@ pub struct ManagedTorrentShared {
     /// BEP 19 web seeds (http and https only), from the .torrent's `url-list` or set with
     /// `Session::update_web_seeds`.
     pub(crate) web_seeds: parking_lot::RwLock<Vec<url::Url>>,
+    /// BEP 17 HTTP seeds (http and https only), from the .torrent's `httpseeds` or set with
+    /// `Session::update_web_seeds`.
+    pub(crate) http_seeds: parking_lot::RwLock<Vec<url::Url>>,
+    /// The tier of each tracker, where it is known (see `TrackerOptions`).
+    pub(crate) tracker_tiers: RwLock<std::collections::HashMap<url::Url, usize>>,
     /// `PieceOrder` bits: sequential, first and last pieces first. Kept across pause.
     pub(crate) piece_order: std::sync::atomic::AtomicU8,
 }
@@ -437,6 +442,11 @@ impl ManagedTorrent {
     /// seed-only torrent or a session bound to a network adapter.
     pub fn web_seeds(&self) -> Vec<url::Url> {
         self.shared.web_seeds.read().clone()
+    }
+
+    /// BEP 17 HTTP seeds.
+    pub fn http_seeds(&self) -> Vec<url::Url> {
+        self.shared.http_seeds.read().clone()
     }
 
     /// Files whose pieces are fetched first.

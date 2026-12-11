@@ -62,6 +62,7 @@ use crate::{
     telemetry::{Telemetry, unix_now},
 };
 
+mod extras;
 mod qb_disk;
 use qb_disk::piece_order;
 /// Content layout, excluded names, stop conditions, automatic management and the rest of
@@ -155,6 +156,8 @@ pub struct Preview {
     pub files: Vec<PreviewFile>,
     pub already: Option<Kind>,
     pub air: Option<Analysis>,
+    /// The files a magnet link's `so=` chooses; None: all.
+    pub select_only: Option<Vec<usize>>,
 }
 
 #[derive(Debug, Clone)]
@@ -302,6 +305,8 @@ struct Shared {
     /// Downloads already told that their udp:// trackers are skipped behind Intake's proxy.
     udp_skipped: Mutex<HashSet<String>>,
     retracker_skipped: Mutex<HashSet<String>>,
+    /// Intake's network extras (`extras.rs`).
+    extras: extras::Extras,
     /// Where the files of each download open in the Intake session are (`disk`).
     layouts: Mutex<HashMap<String, Arc<crate::disk::DiskLayout>>>,
     /// Slow torrents and share-limit removals between ticks (`share`).
@@ -415,6 +420,7 @@ impl Engine {
             options_lock: tokio::sync::Mutex::new(()),
             udp_skipped: Mutex::new(HashSet::new()),
             retracker_skipped: Mutex::new(HashSet::new()),
+            extras: Default::default(),
             layouts: Mutex::new(HashMap::new()),
             share_watch: Mutex::new(Default::default()),
             placing: Default::default(),
@@ -424,6 +430,7 @@ impl Engine {
         if start_network {
             let task = handle.spawn(supervise(shared.clone()));
             *shared.supervisor.lock() = Some(task);
+            Self::start_extras(&shared, &handle);
         }
         Ok(Self { shared, handle })
     }
@@ -748,13 +755,35 @@ impl Engine {
             .unwrap_or_default())
     }
 
-    /// The torrent's web seeds (BEP 19): the ones set from the window, else the .torrent's.
-    pub fn web_seeds(&self, hash: &str) -> anyhow::Result<Vec<String>> {
+    /// The torrent's HTTP sources, BEP 19 web seeds and BEP 17 HTTP seeds in one list: the
+    /// ones set from the window, else the .torrent's (a magnet's `ws=` are kept in it).
+    pub fn web_seeds(&self, hash: &str) -> anyhow::Result<Vec<crate::web_seeds::HttpSource>> {
         let seed = self.shared.seed(hash)?;
-        if let Some(list) = seed.web_seeds {
-            return Ok(list);
+        // In a session the torrent's own lists are the ones it uses (a magnet's ws= too, before
+        // its metadata is known).
+        if let Some(h) = torrent_handle(self.shared.session(seed.kind).as_ref(), hash) {
+            let text = |l: Vec<url::Url>| l.into_iter().map(String::from).collect::<Vec<_>>();
+            return Ok(crate::web_seeds::join(
+                &text(h.web_seeds()),
+                &text(h.http_seeds()),
+            ));
         }
-        Ok(self.shared.metainfo(hash)?.web_seed_urls.clone())
+        let meta = if seed.web_seeds.is_none() || seed.http_seeds.is_none() {
+            self.shared.metainfo(hash).ok()
+        } else {
+            None
+        };
+        let web = match (&seed.web_seeds, &meta) {
+            (Some(list), _) => list.clone(),
+            (None, Some(m)) => m.web_seed_urls.clone(),
+            (None, None) => Vec::new(),
+        };
+        let http = match (&seed.http_seeds, &meta) {
+            (Some(list), _) => list.clone(),
+            (None, Some(m)) => m.http_seed_urls.clone(),
+            (None, None) => Vec::new(),
+        };
+        Ok(crate::web_seeds::join(&web, &http))
     }
 
     /// Replaces the web seeds of an Intake torrent (Air never uses web seeds: they are HTTP
@@ -762,7 +791,7 @@ impl Engine {
     pub fn set_web_seeds(
         &self,
         hash: &str,
-        urls: Vec<String>,
+        urls: Vec<crate::web_seeds::HttpSource>,
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
         let sh = self.shared.clone();
         let hash = hash.to_owned();
@@ -1237,6 +1266,7 @@ impl Engine {
         if let Some(task) = task {
             let _ = task.await;
         }
+        self.stop_extras().await;
     }
 }
 
@@ -2119,7 +2149,7 @@ impl Shared {
             listen.require_utp = true;
         }
         listen.enable_upnp_port_forwarding = net.upnp;
-        SessionOptions {
+        let mut opts = SessionOptions {
             dht: net.dht.then(|| DhtSessionConfig {
                 persistence: Some(DhtPersistenceConfig {
                     config_filename: Some(self.data_dir.join("dht-intake.json")),
@@ -2156,7 +2186,10 @@ impl Shared {
                 }),
             encryption: settings.intake_encryption,
             ..Default::default()
-        }
+        };
+        // Anonymous mode, tracker behaviour (`extras.rs`).
+        self.intake_extras(&mut opts, &settings);
+        opts
     }
 
     fn intake_binding(&self) -> anyhow::Result<Option<IntakeBinding>> {
@@ -2207,8 +2240,9 @@ impl Shared {
             .as_ref()
             .map_or_else(|| Arc::new(IpRanges::default()), |(_, list)| list.clone());
         session.set_blocklist(list);
-        let banned = banned_ips(&self.store.lock().settings.banned);
+        let (banned, ranges) = crate::netx::split_bans(&self.store.lock().settings.banned);
         session.set_banned(banned);
+        session.set_banned_ranges(Arc::new(ranges));
     }
 
     fn apply_filters_to_sessions(&self) {
@@ -2716,6 +2750,7 @@ impl Shared {
         air_folder: Option<PathBuf>,
     ) -> anyhow::Result<Preview> {
         let bytes = self.load_source(kind, &source, true).await?.bytes;
+        let source_for_so = source.clone();
         let (meta, air) = tokio::task::spawn_blocking(move || {
             let meta = Metainfo::parse(&bytes)?;
             let air = air_folder
@@ -2726,7 +2761,11 @@ impl Shared {
         })
         .await??;
         let already = self.store.lock().find(&meta.info_hash).map(|s| s.kind);
+        let select_only = (kind == Kind::Intake)
+            .then(|| magnet_select_only(&source_for_so, meta.files.len()))
+            .flatten();
         Ok(Preview {
+            select_only,
             info_hash: meta.info_hash,
             name: meta.name,
             total_bytes: meta.total_bytes,
@@ -2748,9 +2787,25 @@ impl Shared {
         if let Some(hash) = self.merge_duplicate(&req, &meta).await? {
             return Ok((hash, None));
         }
+        // A magnet's `so=` chooses the files when the caller did not (read before the excluded
+        // names fill `only_files`).
+        let so = (req.kind == Kind::Intake && req.only_files.is_none() && !req.opts.files_chosen)
+            .then(|| magnet_select_only(&req.source, meta.files.len()))
+            .flatten();
         let plan = self.plan_add(&mut req, &meta)?;
         if req.kind == Kind::Intake {
             validate_ratio(req.ratio_limit)?;
+            if let Some(so) = so {
+                // The excluded names still leave their files out of the chosen ones.
+                let mut files: Vec<usize> = match &req.only_files {
+                    Some(keep) => so.iter().copied().filter(|i| keep.contains(i)).collect(),
+                    None => so.clone(),
+                };
+                if files.is_empty() {
+                    files = so;
+                }
+                req.only_files = Some(files);
+            }
             if let Some(files) = &mut req.only_files {
                 meta.validate_selection(files)?;
             }
@@ -2849,6 +2904,8 @@ impl Shared {
             stop_when_checked: plan.stop_when_checked,
             ..Seed::default()
         };
+        // "Automatically add these trackers to new downloads" (`extras.rs`).
+        self.add_auto_trackers(&mut seed, &meta);
         // A download added with the default limits follows the global ones (qBittorrent).
         crate::share::follow_defaults(&mut seed, default_ratio);
         {
@@ -2942,6 +2999,9 @@ impl Shared {
                 .as_ref()
                 .map(|list| list.iter().map(|t| t.url.clone()).collect::<Vec<_>>())
         };
+        let tracker_tiers = trackers
+            .as_ref()
+            .map(|urls| Shared::tracker_tiers_of(seed, &meta, urls));
         let layout = intake.then(|| self.disk_layout(seed, &meta));
         self.metadata
             .lock()
@@ -2951,6 +3011,7 @@ impl Shared {
             peer_limit: seed.peer_limit.map(|n| n as usize),
             replace_trackers: trackers.is_some(),
             trackers,
+            tracker_tiers,
             output_folder: Some(
                 seed.folder
                     .to_str()
@@ -2971,6 +3032,11 @@ impl Shared {
             storage_factory: layout.map(|l| crate::disk::DiskStorageFactory::new(l).boxed()),
             super_seeding: seed.super_seeding,
             web_seeds: if intake { seed.web_seeds.clone() } else { None },
+            http_seeds: if intake {
+                seed.http_seeds.clone()
+            } else {
+                None
+            },
             piece_order: piece_order(seed),
             ..Default::default()
         };
@@ -3492,10 +3558,14 @@ impl Shared {
     /// Saves the tracker list and gives it to the torrent in its session (a live torrent
     /// restarts its announces). Call with `op_lock` held.
     async fn apply_trackers(&self, seed: &Seed, list: Vec<TrackerEntry>) -> anyhow::Result<()> {
-        let urls: Vec<url::Url> = self
+        let tiers: HashMap<&str, u32> = list.iter().map(|t| (t.url.as_str(), t.tier)).collect();
+        let urls: Vec<(url::Url, usize)> = self
             .session_trackers(seed, list.iter().map(|t| t.url.clone()).collect())
             .iter()
-            .filter_map(|url| parse_tracker_url(url))
+            .filter_map(|url| {
+                let tier = tiers.get(url.as_str()).copied().unwrap_or(u32::MAX / 2) as usize;
+                parse_tracker_url(url).map(|u| (u, tier))
+            })
             .collect();
         self.edit_seed(&seed.info_hash, |s| {
             s.trackers = Some(list);
@@ -3506,23 +3576,28 @@ impl Shared {
             (&session, torrent_handle(session.as_ref(), &seed.info_hash))
         {
             self.collect(seed.kind, session);
-            session.update_trackers(&handle, urls).await.context(
+            session.update_trackers_tiered(&handle, urls).await.context(
                 "Saved, but the torrent could not switch to the new trackers. Pause and resume it",
             )?;
         }
         self.finish_action(seed.kind, session.as_ref()).await
     }
 
-    async fn set_web_seeds(&self, hash: &str, urls: Vec<String>) -> anyhow::Result<()> {
+    async fn set_web_seeds(
+        &self,
+        hash: &str,
+        urls: Vec<crate::web_seeds::HttpSource>,
+    ) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
         let seed = self.seed(hash)?;
         ensure!(
             seed.kind == Kind::Intake,
             "Air does not use web seeds: they would go around the adapter"
         );
-        let list = crate::web_seeds::clean_list(urls)?;
+        let (web, http) = crate::web_seeds::clean_sources(urls)?;
         self.edit_seed(&seed.info_hash, |s| {
-            s.web_seeds = Some(list.clone());
+            s.web_seeds = Some(web.clone());
+            s.http_seeds = Some(http.clone());
             Ok(())
         })?;
         let session = self.session(seed.kind);
@@ -3530,7 +3605,7 @@ impl Shared {
             (&session, torrent_handle(session.as_ref(), &seed.info_hash))
         {
             self.collect(seed.kind, session);
-            session.update_web_seeds(&handle, list).await.context(
+            session.update_web_seeds(&handle, web, http).await.context(
                 "Saved, but the torrent could not switch to the new web seeds. Pause and resume it",
             )?;
         }
@@ -3706,15 +3781,17 @@ impl Shared {
     }
 
     async fn set_ban(&self, addr: &str, banned: bool) -> anyhow::Result<()> {
-        let ip = parse_peer_ip(addr)?;
+        // An address, a CIDR block or a from-to range (qBittorrent 5.3).
+        let rule = crate::netx::BanRule::parse(addr)?;
         let _guard = self.op_lock.lock().await;
         {
             let mut store = self.store.lock();
             let before = store.settings.banned.clone();
             let list = &mut store.settings.banned;
-            list.retain(|known| parse_peer_ip(known).ok() != Some(ip));
+            list.retain(|known| crate::netx::BanRule::parse(known).ok() != Some(rule));
             if banned {
-                list.push(ip.to_string());
+                list.push(rule.to_text());
+                tracing::info!("Banned {} in both sessions", rule.to_text());
             }
             if *list == before {
                 return Ok(());
@@ -4519,9 +4596,11 @@ impl Shared {
                 ratio_limit: limits.ratio,
                 pause_reason: seed.pause_reason,
                 super_seeding: seed.super_seeding,
-                web_seeds: match &seed.web_seeds {
-                    Some(list) => u32::try_from(list.len()).unwrap_or(u32::MAX),
-                    None => metadata
+                web_seeds: match (&seed.web_seeds, &seed.http_seeds) {
+                    (Some(web), Some(http)) => {
+                        u32::try_from(web.len() + http.len()).unwrap_or(u32::MAX)
+                    }
+                    _ => metadata
                         .get(&seed.info_hash)
                         .map_or(0, |meta| meta.web_seeds),
                 },
@@ -4965,18 +5044,22 @@ async fn fetch_blocklist(source: &str) -> anyhow::Result<IpRanges> {
         })
 }
 
-/// The IP of "1.2.3.4", "1.2.3.4:51413", "::1" or "[::1]:51413".
-fn parse_peer_ip(addr: &str) -> anyhow::Result<IpAddr> {
-    let addr = addr.trim();
-    addr.parse::<IpAddr>()
-        .or_else(|_| addr.parse::<SocketAddr>().map(|a| a.ip()))
-        .map_err(|_| {
-            anyhow!("\"{addr}\" is not an IP address. Use an address like 1.2.3.4 or 1.2.3.4:51413")
-        })
-}
-
-fn banned_ips(list: &[String]) -> Vec<IpAddr> {
-    list.iter().filter_map(|a| parse_peer_ip(a).ok()).collect()
+/// The `so=` file selection of a magnet link, indices in range only.
+fn magnet_select_only(source: &Source, files: usize) -> Option<Vec<usize>> {
+    let link = match source {
+        Source::Magnet(link) => link.as_str(),
+        Source::File(path) => path.to_str()?,
+        Source::Url(_) => return None,
+    };
+    let link = link.trim();
+    if !link.starts_with("magnet:") {
+        return None;
+    }
+    let mut so = Magnet::parse(link).ok()?.get_select_only()?;
+    so.retain(|&i| i < files);
+    so.sort_unstable();
+    so.dedup();
+    (!so.is_empty()).then_some(so)
 }
 
 /// Moves the files of a torrent from one folder to another, one by one; across drives a

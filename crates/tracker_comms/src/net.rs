@@ -21,6 +21,37 @@ pub trait TrackerNet: Send + Sync + 'static {
     fn resolve(&self, host: String) -> BoxFuture<'static, anyhow::Result<Vec<IpAddr>>>;
 }
 
+/// Lets at most `limit` HTTP announces of a session run at once (libtorrent's
+/// `max_concurrent_http_announces`); the others wait their turn. Lookups are not limited.
+pub struct LimitedTrackerNet {
+    inner: std::sync::Arc<dyn TrackerNet>,
+    permits: std::sync::Arc<tokio::sync::Semaphore>,
+}
+
+impl LimitedTrackerNet {
+    pub fn new(inner: std::sync::Arc<dyn TrackerNet>, limit: usize) -> Self {
+        Self {
+            inner,
+            permits: std::sync::Arc::new(tokio::sync::Semaphore::new(limit.max(1))),
+        }
+    }
+}
+
+impl TrackerNet for LimitedTrackerNet {
+    fn http_get(&self, url: Url) -> BoxFuture<'static, anyhow::Result<HttpResponse>> {
+        let inner = self.inner.clone();
+        let permits = self.permits.clone();
+        Box::pin(async move {
+            let _permit = permits.acquire_owned().await?;
+            inner.http_get(url).await
+        })
+    }
+
+    fn resolve(&self, host: String) -> BoxFuture<'static, anyhow::Result<Vec<IpAddr>>> {
+        self.inner.resolve(host)
+    }
+}
+
 /// Default: reqwest plus the system resolver.
 pub struct SystemTrackerNet {
     client: reqwest::Client,

@@ -406,7 +406,9 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
 
         if supports_extended {
             let mut my_extended = ExtendedHandshake::new();
-            my_extended.v = Some(ByteBuf(self.handler.client_name_and_version().as_bytes()));
+            // An empty name (anonymous mode) is not sent at all.
+            let name = self.handler.client_name_and_version();
+            my_extended.v = (!name.is_empty()).then_some(ByteBuf(name.as_bytes()));
             my_extended.yourip = Some(self.addr.ip().into());
             self.handler
                 .update_my_extended_handshake(&mut my_extended)

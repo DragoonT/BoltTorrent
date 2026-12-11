@@ -105,6 +105,8 @@ pub struct EngineSettings {
     /// Protocol encryption (MSE) of each session's peer connections.
     pub air_encryption: EncryptionMode,
     pub intake_encryption: EncryptionMode,
+    /// Intake's trackers, NAT-PMP, anonymous mode, embedded tracker (`netx`).
+    pub net: crate::netx::NetExtras,
     /// Intake: reserve the full size of each wanted file on disk once it is checked.
     pub preallocate: bool,
     /// Intake: new downloads go here until finished, then move to their own folder.
@@ -150,6 +152,7 @@ impl Default for EngineSettings {
             intake_proxy: None,
             air_encryption: EncryptionMode::Prefer,
             intake_encryption: EncryptionMode::Prefer,
+            net: Default::default(),
             preallocate: false,
             incomplete_folder: None,
             incomplete_ext: false,
@@ -461,10 +464,14 @@ pub struct Seed {
     /// BEP 16 super seeding while this torrent has every piece.
     #[serde(default)]
     pub super_seeding: bool,
-    /// The web seeds (HTTP sources) as changed from the window (Intake). None = the .torrent
-    /// file's.
+    /// The web seeds (HTTP sources, BEP 19) as changed from the window (Intake). None = the
+    /// .torrent file's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web_seeds: Option<Vec<String>>,
+    /// The BEP 17 HTTP seeds as changed from the window, saved with `web_seeds`. None = the
+    /// .torrent file's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http_seeds: Option<Vec<String>>,
     /// Intake: pieces in the torrent's order (qBittorrent's "Download in sequential order").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sequential: bool,

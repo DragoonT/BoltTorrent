@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use parking_lot::Mutex;
 use bolttorrent_core::peer_facts::{FlagInput, contribution, flags};
 
-use super::{AppSettings, Kind, Rng, Torrent};
+use super::{AppSettings, HttpSource, Kind, Rng, Torrent};
 
 pub(super) struct Extra {
     pub flags: String,
@@ -98,26 +98,30 @@ pub(super) fn demo_piece_availability(t: &Torrent, pieces: u32) -> Vec<u32> {
         .collect()
 }
 
-/// Web seeds edited in the demo, by torrent.
-static WEB_SEEDS: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
+/// HTTP sources edited in the demo, by torrent.
+static WEB_SEEDS: Mutex<Option<HashMap<String, Vec<HttpSource>>>> = Mutex::new(None);
 
-/// The demo torrent's HTTP sources: the edited list, else one or two mirrors for the Linux
-/// images (the torrents the demo says have web seeds).
-pub(super) fn demo_web_seeds(t: &Torrent) -> Vec<String> {
+/// The demo torrent's HTTP sources: the edited list, else a mirror for the Linux images (the
+/// torrents the demo says have web seeds) and, for those with two, a BEP 17 HTTP seed.
+pub(super) fn demo_web_seeds(t: &Torrent) -> Vec<HttpSource> {
     if let Some(list) = WEB_SEEDS.lock().as_ref().and_then(|m| m.get(&t.info_hash)) {
         return list.clone();
     }
+    let mirror = HttpSource::web("https://mirror.example.org/pub/images/");
     match t.web_seeds {
         0 => Vec::new(),
-        1 => vec!["https://mirror.example.org/pub/images/".to_owned()],
+        1 => vec![mirror],
         _ => vec![
-            "https://mirror.example.org/pub/images/".to_owned(),
-            "http://ftp.example.net/releases/".to_owned(),
+            mirror,
+            HttpSource {
+                url: "http://seed.example.net/seed.php".to_owned(),
+                bep17: true,
+            },
         ],
     }
 }
 
-pub(super) fn demo_set_web_seeds(hash: &str, urls: Vec<String>) {
+pub(super) fn demo_set_web_seeds(hash: &str, urls: Vec<HttpSource>) {
     WEB_SEEDS
         .lock()
         .get_or_insert_with(HashMap::new)
