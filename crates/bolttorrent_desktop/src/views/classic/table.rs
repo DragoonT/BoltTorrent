@@ -23,12 +23,12 @@ use gpui_kit::{
 
 use crate::{
     api::{ContentHint, Kind, StateName, Torrent},
-    format::{bytes, speed},
+    format::{bytes, duration, speed},
     i18n::{L, Lang, lang},
     layout::{self, COL_GAP as GAP, COL_PAD as PAD, ClassicLayout, NAME_MIN, Panel},
     model::{Gate, SettingsSection, SortKey},
     motion,
-    theme::{self, Palette},
+    theme::{self, Palette, mix},
     views::{
         drag,
         list::{
@@ -41,7 +41,7 @@ use crate::{
 
 use super::{
     ClassicView, Frame, LIST, Pop, anim, pop, row_actions,
-    ui::{self, cat_color, look_of, short_eta, tok, two},
+    ui::{self, cat_color, look_of, tok, two},
 };
 
 pub use crate::layout::Column as Col;
@@ -155,6 +155,34 @@ fn eta(t: &Torrent) -> Option<u64> {
         .filter(|_| t.state == StateName::Downloading && t.down_bps > 0)
 }
 
+/// The time-left cell without an estimate, as the details pane says it: nothing left for a
+/// finished torrent or an Air one, no estimate while it is checked or broken, never at this
+/// rate for a download standing still.
+fn no_eta(t: &Torrent) -> &'static str {
+    if t.finished
+        || t.kind == Kind::Air
+        || matches!(t.state, StateName::Checking | StateName::Error)
+    {
+        "—"
+    } else {
+        "∞"
+    }
+}
+
+/// A time left in its larger unit alone ("12 h", "3 d"), for a column too narrow for two.
+fn coarse_duration(secs: u64) -> String {
+    let (m, h) = (secs / 60, secs / 3600);
+    if secs < 60 {
+        duration(secs)
+    } else if h < 1 {
+        duration(m * 60)
+    } else if h < 24 {
+        duration(h * 3600)
+    } else {
+        duration(h / 24 * 86400)
+    }
+}
+
 /// Where a state stands when the table is sorted by status: busy first, trouble last.
 fn rank(t: &Torrent) -> u8 {
     match t.state {
@@ -255,7 +283,7 @@ fn cell_text_of(
         Col::Down if running => (speed(t.down_bps), 0.),
         Col::Up if running => (speed(t.up_bps), 0.),
         Col::Down | Col::Up => ("—".to_owned(), 0.),
-        Col::Eta => (eta(t).map(short_eta).unwrap_or_else(|| "∞".into()), 0.),
+        Col::Eta => (eta(t).map_or_else(|| no_eta(t).to_owned(), duration), 0.),
         Col::Ratio => (two(crate::present::copies(t)), 0.),
     }
 }
@@ -959,12 +987,21 @@ impl ClassicView {
                 }
                 Col::Size => div().child(bytes(size_of(t))).into_any_element(),
                 Col::Progress => {
-                    let color = if lk.dim {
-                        lk.color.opacity(0.55)
+                    // A finished, stopped torrent's bar is paler: the fill as it shows over the
+                    // track, so its figure's ink is chosen against what is really there.
+                    let fill = if lk.dim {
+                        mix(lk.color, tk.track, 0.55)
                     } else {
                         lk.color
                     };
-                    ui::progress(shown, pct(share), color, w, p).into_any_element()
+                    let text = pct(share);
+                    let label_w = ui::text_w_in(
+                        window,
+                        &text,
+                        theme::fs(10.5).as_f32(),
+                        FontWeight::SEMIBOLD,
+                    );
+                    ui::progress(shown, text, fill, w, label_w, p).into_any_element()
                 }
                 Col::Status => div()
                     .flex()
@@ -1007,11 +1044,18 @@ impl ClassicView {
                 )
                 .into_any_element(),
                 Col::Eta => match eta(t) {
-                    Some(s) => div().child(short_eta(s)).into_any_element(),
-                    None if matches!(t.state, StateName::Checking | StateName::Error) => {
-                        muted("—".into()).into_any_element()
+                    Some(s) => {
+                        // As the details pane says it; a column too narrow for both units
+                        // keeps the larger one.
+                        let full = duration(s);
+                        let size = theme::fs(12.5).as_f32();
+                        if ui::text_w(window, &full, size) <= w {
+                            div().child(full).into_any_element()
+                        } else {
+                            div().child(coarse_duration(s)).into_any_element()
+                        }
                     }
-                    None => muted("∞".into()).into_any_element(),
+                    None => muted(no_eta(t).into()).into_any_element(),
                 },
                 Col::Ratio => div()
                     .child(two(crate::present::copies(t)))
@@ -1388,7 +1432,13 @@ mod tests {
             assert!(!text.is_empty(), "{c:?}");
         }
         assert_eq!(cell_text_of(&numbers, Col::Num, &t, "").0, "7");
-        assert_eq!(cell_text_of(&numbers, Col::Eta, &t, "").0, "1 m");
+        assert_eq!(cell_text_of(&numbers, Col::Eta, &t, "").0, "1\u{a0}min");
+        // As the details pane: nothing left of a finished torrent, never for a stalled one.
+        t.eta_secs = None;
+        assert_eq!(cell_text_of(&numbers, Col::Eta, &t, "").0, "∞");
+        t.finished = true;
+        assert_eq!(cell_text_of(&numbers, Col::Eta, &t, "").0, "—");
+        assert_eq!(coarse_duration(12 * 3600 + 34 * 60), "12\u{a0}h");
         assert_eq!(
             cell_text_of(&numbers, Col::Status, &t, "Downloading"),
             ("Downloading".to_owned(), 19.)

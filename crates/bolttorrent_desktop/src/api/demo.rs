@@ -25,6 +25,15 @@ const MB: f64 = 1024.0 * 1024.0;
 const SPAN: usize = 1800;
 const DL: &str = "D:\\Downloads";
 
+// What the real engine says, word for word (bolttorrent_core, librqbit), so the window shows the
+// demo's texts the way it shows the engine's.
+/// `AdapterProbe::probe` when the adapter is gone.
+const NO_ADAPTER: &str = "Adapter \"TorrentVPN\" not found";
+/// `build_session` when the saved port is taken.
+const PORT_MOVED: &str = "Air port 51413 is reserved or in use. Using port 50122.";
+/// librqbit, an Air torrent whose files were moved or deleted (2.0 of 2.4 GB still match).
+const FILES_GONE: &str = "The files do not match the torrent: verified 2147483648 of 2576980377 bytes (83.3%). This torrent is set to seed only. Choose the folder with the complete original files and check again";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Scenario {
     #[default]
@@ -172,7 +181,9 @@ fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Track
                     last_ok_secs: None,
                     next_announce_secs: Some((900.0 - r.below(600.0)) as u64),
                     error: Some(if host == "retracker.local" {
-                        "retracker.local: no such host (normal outside the ISP's network)"
+                        // Normal outside the ISP's network.
+                        "error looking up hostname retracker.local: No such host is known. \
+                         (os error 11001)"
                             .to_owned()
                     } else {
                         "tracker timed out after 20 s".to_owned()
@@ -442,7 +453,7 @@ fn seeds() -> Vec<Seed> {
         },
         Seed {
             state: Some(S::Error),
-            error: Some("3 files are missing in E:\\Games\\DOS: KEEN4.EXE, KEEN4.CK4, …"),
+            error: Some(FILES_GONE),
             ..air(
                 "Shareware games",
                 2.4 * GB,
@@ -639,18 +650,29 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         .filter(|&m| copies >= f64::from(m))
         .collect();
     let span = now.saturating_sub(t.added_unix).max(3600);
+    let spread = |i: usize| t.added_unix + span * (i as u64 + 1) / (reached.len() as u64 + 1);
+    // The first copy keeps the torrent's own date only while it comes before the next mark:
+    // the milestones read in the order they were passed.
+    let next_mark = if reached.len() > 1 { spread(1) } else { now };
+    let first = t
+        .first_copy_unix
+        .filter(|&at| at < next_mark)
+        .unwrap_or_else(|| spread(0));
+    if t.first_copy_unix.is_some() && reached.first() == Some(&1) {
+        // As the engine keeps them: the torrent's date and its first mark are one moment.
+        t.first_copy_unix = Some(first);
+    }
     t.copy_marks = reached
         .iter()
         .enumerate()
         .map(|(i, &m)| CopyMark {
             copies: m,
             at_unix: if m == 1 {
-                t.first_copy_unix
-                    .or(Some(t.added_unix + span / (reached.len() as u64 + 1)))
+                Some(first)
             } else if i == 1 && reached.len() > 3 {
                 None
             } else {
-                Some(t.added_unix + span * (i as u64 + 1) / (reached.len() as u64 + 1))
+                Some(spread(i))
             },
         })
         .collect();
@@ -1017,13 +1039,13 @@ impl State {
         match scenario {
             Scenario::Lost => {
                 st.link = Link::Waiting {
-                    reason: "TorrentVPN adapter not found".into(),
+                    reason: NO_ADAPTER.into(),
                 };
                 st.lost_since = Some(now - 95);
             }
             Scenario::Starting => {
                 st.link = Link::Starting {
-                    reason: "Checking the adapter…".into(),
+                    reason: "Starting session…".into(),
                 };
             }
             _ => {}
@@ -1131,13 +1153,7 @@ impl State {
                 "Uploaded one full copy",
                 t,
             );
-            ev(
-                &mut st,
-                840,
-                EventKind::AdapterLost,
-                "TorrentVPN adapter disappeared, all traffic stopped",
-                None,
-            );
+            ev(&mut st, 840, EventKind::AdapterLost, NO_ADAPTER, None);
             ev(
                 &mut st,
                 800,
@@ -1145,13 +1161,7 @@ impl State {
                 "Adapter available again",
                 None,
             );
-            ev(
-                &mut st,
-                799,
-                EventKind::PortFallback,
-                "Port 51413 is reserved by Windows or in use; using 50122 until the next restart",
-                None,
-            );
+            ev(&mut st, 799, EventKind::PortFallback, PORT_MOVED, None);
             let t = find(&st, "MIT");
             ev(
                 &mut st,
@@ -1177,7 +1187,7 @@ impl State {
                 t,
             );
             let t = find(&st, "Live recordings");
-            ev(&mut st, 40, EventKind::CheckDone, "File check started", t);
+            ev(&mut st, 40, EventKind::CheckDone, "File check complete", t);
             // Copy milestones and spells of uploading, for the details' journal.
             let t = find(&st, "Blender");
             ev(&mut st, 86400 * 9 + 3000, EventKind::Copies, "2", t.clone());
@@ -1235,13 +1245,7 @@ impl State {
                 t,
             );
             if scenario == Scenario::Lost {
-                ev(
-                    &mut st,
-                    95,
-                    EventKind::AdapterLost,
-                    "TorrentVPN adapter disappeared, all traffic stopped",
-                    None,
-                );
+                ev(&mut st, 95, EventKind::AdapterLost, NO_ADAPTER, None);
             }
             st.log.sort_by_key(|e| std::cmp::Reverse(e.at_unix));
         }
@@ -1322,6 +1326,7 @@ impl State {
         }
 
         let t0 = unix_ms().saturating_sub(60_000);
+        let dos = format!("Shareware games: {FILES_GONE}");
         let lines = [
             (
                 LogLevel::Info,
@@ -1341,7 +1346,8 @@ impl State {
             (
                 LogLevel::Warn,
                 "bolttorrent_core::engine",
-                "Port 51413 is reserved by Windows or in use; using 50122 until the next restart",
+                "Air port 51413 is unavailable: Only one usage of each socket address \
+                 (protocol/network address/port) is normally permitted. (os error 10048)",
             ),
             (
                 LogLevel::Info,
@@ -1358,11 +1364,7 @@ impl State {
                 "tracker_comms",
                 "bt.t-example.org: tracker timed out after 20 s",
             ),
-            (
-                LogLevel::Error,
-                "bolttorrent_core::engine",
-                "Shareware games: 3 files are missing in E:\\Games\\DOS",
-            ),
+            (LogLevel::Error, "bolttorrent_core::engine", &dos),
         ];
         for (i, (level, target, text)) in lines.into_iter().enumerate() {
             st.log_lines.push(LogLine {
@@ -1620,10 +1622,8 @@ impl State {
                 .collect(),
             up_bps: self.torrents.iter().map(|t| t.t.up_bps).sum(),
             down_bps: self.torrents.iter().map(|t| t.t.down_bps).sum(),
-            notice: (self.up() && self.opts.scenario != Scenario::Empty).then(|| {
-                "Port 51413 is reserved by Windows or in use; using 50122 until the next restart"
-                    .to_owned()
-            }),
+            notice: (self.up() && self.opts.scenario != Scenario::Empty)
+                .then(|| PORT_MOVED.to_owned()),
             settings: self.settings.clone(),
             sample: Some(Sample {
                 at_unix: self.hist.end_unix,
@@ -2372,15 +2372,10 @@ impl State {
     fn toggle_adapter(&mut self) {
         if self.up() {
             self.link = Link::Waiting {
-                reason: "TorrentVPN adapter not found".into(),
+                reason: NO_ADAPTER.into(),
             };
             self.lost_since = Some(self.now);
-            self.event_raw(
-                EventKind::AdapterLost,
-                "TorrentVPN adapter disappeared, all traffic stopped",
-                None,
-                None,
-            );
+            self.event_raw(EventKind::AdapterLost, NO_ADAPTER, None, None);
         } else {
             self.link = Link::Up {
                 adapter: "TorrentVPN".into(),
