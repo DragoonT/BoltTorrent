@@ -373,7 +373,7 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
 
         // ---- The embedded tracker: never listening on Air's adapter.
         let want_tracker = net.tracker_enabled.then(|| TrackerKey {
-            binds: tracker_binds(&binding, air.as_ref(), &shared.cfg.interface),
+            binds: tracker_binds(&binding, air.as_ref()),
             port: net.tracker_port,
         });
         let refuse = refuse_air(shared.probe.clone(), air_ips.clone());
@@ -644,11 +644,7 @@ fn natpmp_route(
 /// included), so a connection on Air's adapter is never even accepted; the loop recomputes it
 /// every few seconds and a new set restarts the tracker. Where adapters cannot be listed, every
 /// address, and `refuse_air` turns away what arrives on Air's.
-fn tracker_binds(
-    binding: &Option<IntakeBinding>,
-    air: Option<&AdapterInfo>,
-    air_name: &str,
-) -> Vec<Ipv4Addr> {
+fn tracker_binds(binding: &Option<IntakeBinding>, air: Option<&AdapterInfo>) -> Vec<Ipv4Addr> {
     if let Some(b) = binding {
         return b.adapter.ipv4.into_iter().collect();
     }
@@ -658,30 +654,25 @@ fn tracker_binds(
             adapters
                 .iter()
                 .filter(|a| a.up)
-                .map(|a| (a.index, a.name.as_str(), a.ipv4.as_slice())),
+                .map(|a| (a.index, a.ipv4.as_slice())),
             air,
-            air_name,
         );
     }
-    let _ = (air, air_name);
+    let _ = air;
     vec![Ipv4Addr::UNSPECIFIED]
 }
 
-/// The IPv4 addresses of `adapters` (index, name, addresses) without Air's adapter, found by
-/// its index, its name or its address.
+/// The IPv4 addresses of `adapters` (index, addresses) without Air's adapter as the probe
+/// sees it now, found by its index or its address. While Air's adapter is down Air carries
+/// nothing; once it is up the loop sees it and the tracker leaves it.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn addresses_but_air<'a>(
-    adapters: impl Iterator<Item = (u32, &'a str, &'a [Ipv4Addr])>,
+    adapters: impl Iterator<Item = (u32, &'a [Ipv4Addr])>,
     air: Option<&AdapterInfo>,
-    air_name: &str,
 ) -> Vec<Ipv4Addr> {
-    let air_name = air_name.trim();
     let mut out: Vec<Ipv4Addr> = adapters
-        .filter(|(index, name, _)| {
-            !(air.is_some_and(|a| a.index == *index)
-                || (!air_name.is_empty() && name.eq_ignore_ascii_case(air_name)))
-        })
-        .flat_map(|(_, _, ips)| ips.iter().copied())
+        .filter(|(index, _)| !air.is_some_and(|a| a.index == *index))
+        .flat_map(|(_, ips)| ips.iter().copied())
         .filter(|ip| !ip.is_unspecified() && air.and_then(|a| a.ipv4) != Some(*ip))
         .collect();
     out.sort();
@@ -749,25 +740,25 @@ mod tests {
         let other = [Ipv4Addr::new(10, 9, 0, 7)];
         let adapters = || {
             vec![
-                (1, "Ethernet", &lan[..]),
-                (2, "Loopback Pseudo-Interface 1", &lo[..]),
-                (7, "Air VPN", &vpn[..]),
-                (9, "Other", &other[..]),
+                (1, &lan[..]),
+                (2, &lo[..]),
+                (7, &vpn[..]),
+                (9, &other[..]),
             ]
             .into_iter()
         };
-        let expect = vec![other[0], lan[0], lo[0]];
-        let mut sorted = expect.clone();
+        let mut sorted = vec![other[0], lan[0], lo[0]];
         sorted.sort();
-        // By index, by name (Air down: no probe), by address.
-        assert_eq!(addresses_but_air(adapters(), Some(&air(7, [10, 8, 0, 2])), ""), sorted);
-        assert_eq!(addresses_but_air(adapters(), None, " air vpn "), sorted);
+        // By index, and by address (the probe saw another index).
+        assert_eq!(addresses_but_air(adapters(), Some(&air(7, [10, 8, 0, 2]))), sorted);
         let renamed = AdapterInfo {
             index: 99,
             name: "x".into(),
             ..air(0, [10, 8, 0, 2])
         };
-        assert_eq!(addresses_but_air(adapters(), Some(&renamed), ""), sorted);
+        assert_eq!(addresses_but_air(adapters(), Some(&renamed)), sorted);
+        // Air down: it carries nothing, every address is listened on.
+        assert_eq!(addresses_but_air(adapters(), None).len(), 4);
         // Intake bound to an adapter: only its address.
         let binding = Some(IntakeBinding {
             adapter: AdapterInfo {
@@ -778,7 +769,7 @@ mod tests {
             },
             dns: Vec::new(),
         });
-        assert_eq!(tracker_binds(&binding, None, "Air VPN"), vec![lan[0]]);
+        assert_eq!(tracker_binds(&binding, None), vec![lan[0]]);
     }
 
     struct FixedProbe(Mutex<Option<AdapterInfo>>);
