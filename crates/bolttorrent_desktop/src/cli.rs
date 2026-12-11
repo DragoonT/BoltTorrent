@@ -87,9 +87,10 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | mini | stats | look |
                              stats-window | details-window | links | edit | events |
-                             achievements | plugins
+                             achievements | sessionstats | plugins
   --pick <text>              the torrent whose name contains this text
-  --tab <1-6>                the details tab: overview, files, peers, trackers, options, journal
+  --tab <1-7>                the details tab: overview, files, peers, trackers, options, journal,
+                             http sources
   --view rows|table          the list view
   --section <name>           the Settings section (general, speed, network, access, …)
   --brush <a>-<b>            pick the graph from a to b minutes ago
@@ -212,7 +213,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 21] = [
+                const OPEN: [&str; 22] = [
                     "details",
                     "gate",
                     "settings",
@@ -233,6 +234,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "edit",
                     "events",
                     "achievements",
+                    "sessionstats",
                     "plugins",
                 ];
                 let v = value("what to open")?;
@@ -243,9 +245,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             }
             "--pick" => out.start.pick = Some(value("a part of a name")?),
             "--tab" => {
-                let n: usize = value("1 to 6")?.parse().map_err(|_| bad(&key, "1 to 6"))?;
-                if !(1..=6).contains(&n) {
-                    return Err(bad(&key, "1 to 6"));
+                let n: usize = value("1 to 7")?.parse().map_err(|_| bad(&key, "1 to 7"))?;
+                if !(1..=7).contains(&n) {
+                    return Err(bad(&key, "1 to 7"));
                 }
                 out.start.tab = Some(n);
             }

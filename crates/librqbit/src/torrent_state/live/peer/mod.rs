@@ -1,8 +1,9 @@
 pub mod stats;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::{Arc, atomic::Ordering};
+use std::time::{Duration, Instant};
 
 use librqbit_core::hash_id::Id20;
 use librqbit_core::lengths::{ChunkInfo, ValidPieceIndex};
@@ -30,7 +31,16 @@ pub(crate) struct Peer {
     state: PeerState,
     pub stats: stats::atomic::PeerStats,
     pub outgoing_address: Option<SocketAddr>,
+    /// Where we learned of this peer outside the session's peer stream (PEX); the stream's
+    /// sources are kept by the session (`Session::peer_sources`). A mask of `PEER_SOURCE_*`.
+    pub sources: u8,
 }
+
+/// Where a peer came from, as a bit mask (qBittorrent's H, X, L flags and the tracker).
+pub const PEER_SOURCE_TRACKER: u8 = 1;
+pub const PEER_SOURCE_DHT: u8 = 2;
+pub const PEER_SOURCE_PEX: u8 = 4;
+pub const PEER_SOURCE_LSD: u8 = 8;
 
 impl Peer {
     pub fn new_live_for_incoming_connection(
@@ -49,6 +59,7 @@ impl Peer {
             state,
             stats: Default::default(),
             outgoing_address: None,
+            sources: 0,
         }
     }
 
@@ -58,6 +69,7 @@ impl Peer {
             outgoing_address: Some(addr),
             stats: Default::default(),
             state: Default::default(),
+            sources: 0,
         }
     }
 
@@ -267,8 +279,9 @@ pub(crate) struct LivePeerState {
     // with the bitfield by PeerStates::update_seeder_flag.
     pub seeder: bool,
 
-    // When the peer sends us data this is used to track if we asked for it.
-    inflight_requests: HashSet<InflightRequest>,
+    // When the peer sends us data this is used to track if we asked for it; with the time the
+    // request went out (the request latency of the statistics).
+    inflight_requests: HashMap<InflightRequest, Instant>,
 
     // Bounded tolerance for chunks that arrive after we cancel requests.
     // This is intentionally approximate: we track a count instead of storing every
@@ -292,6 +305,14 @@ pub(crate) struct LivePeerState {
     /// Super seeding: every piece we announced to this peer with HAVE.
     pub superseed_announced: HashSet<u32>,
 
+    /// The peer connected to us.
+    pub incoming: bool,
+    /// We told the peer we are interested (we want pieces it has).
+    pub am_interested: bool,
+    /// The peer chokes us: it does not answer our requests now.
+    pub peer_choking: bool,
+    /// The piece the peer last asked us for.
+    pub last_requested_piece: Option<u32>,
     /// BoltTorrent upload slots: we choke this peer (its requests are not served).
     pub am_choking: bool,
     /// BoltTorrent upload slots: the peer said "interested" and not "not interested" since.
@@ -321,6 +342,11 @@ impl LivePeerState {
             superseed_hidden: false,
             superseed_offer: None,
             superseed_announced: HashSet::new(),
+            // An incoming peer is the one that starts as interested (see the callers).
+            incoming: initial_interested,
+            am_interested: false,
+            peer_choking: true,
+            last_requested_piece: None,
             am_choking: false,
             interested_msg: false,
         }
@@ -349,13 +375,17 @@ impl LivePeerState {
     }
 
     pub fn add_inflight_request(&mut self, chunk: ChunkInfo) -> bool {
-        self.inflight_requests.insert(chunk)
+        if self.inflight_requests.contains_key(&chunk) {
+            return false;
+        }
+        self.inflight_requests.insert(chunk, Instant::now());
+        true
     }
 
     pub fn remove_inflight_request(&mut self, chunk: &ChunkInfo) -> RemoveInflightRequestResult {
-        if self.inflight_requests.remove(chunk) {
+        if let Some(sent) = self.inflight_requests.remove(chunk) {
             self.request_slots_changed.notify_waiters();
-            return RemoveInflightRequestResult::Expected;
+            return RemoveInflightRequestResult::Expected(sent.elapsed());
         }
 
         if self.late_cancelled_request_tolerance > 0 {
@@ -372,7 +402,7 @@ impl LivePeerState {
         let tx = &self.tx;
         let late_cancelled_request_tolerance = &mut self.late_cancelled_request_tolerance;
         let before = self.inflight_requests.len();
-        self.inflight_requests.retain(|req| {
+        self.inflight_requests.retain(|req, _| {
             if req.piece_index == piece {
                 let _ = tx.send(WriterRequest::Message(Message::Cancel(Request {
                     index: piece.get(),
@@ -392,16 +422,17 @@ impl LivePeerState {
     }
 
     pub fn inflight_requests(&self) -> impl Iterator<Item = &InflightRequest> {
-        self.inflight_requests.iter()
+        self.inflight_requests.keys()
     }
 
-    pub fn inflight_requests_debug(&self) -> &HashSet<InflightRequest> {
-        &self.inflight_requests
+    pub fn inflight_requests_debug(&self) -> Vec<&InflightRequest> {
+        self.inflight_requests.keys().collect()
     }
 }
 
 pub(crate) enum RemoveInflightRequestResult {
-    Expected,
+    /// With how long the request waited for its answer.
+    Expected(Duration),
     LateCanceled,
     Unexpected,
 }

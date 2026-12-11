@@ -10,6 +10,7 @@ pub mod config;
 pub mod disk;
 pub mod engine;
 pub mod netx;
+pub mod peer_facts;
 pub mod preflight;
 pub mod share;
 pub mod speed_rules;
@@ -17,6 +18,7 @@ pub mod status;
 pub mod store;
 mod telemetry;
 pub mod tracker_server;
+pub mod web_seeds;
 
 pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};
 pub use adding::{

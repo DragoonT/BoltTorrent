@@ -90,32 +90,35 @@ pub enum DetailsTab {
     Options,
     /// The torrent's story by day: copies, adapter drops, tracker errors, spells of uploading.
     Journal,
+    /// HTTP sources (web seeds), Intake only.
+    Sources,
 }
 
 impl DetailsTab {
     /// The order of `--tab` (Journal came last, so the old numbers still mean the same tabs).
-    pub const ALL: [DetailsTab; 6] = [
+    pub const ALL: [DetailsTab; 7] = [
         DetailsTab::Overview,
         DetailsTab::Files,
         DetailsTab::Peers,
         DetailsTab::Trackers,
         DetailsTab::Options,
         DetailsTab::Journal,
+        DetailsTab::Sources,
     ];
     /// The order on screen.
-    pub const SHOWN: [DetailsTab; 6] = [
+    pub const SHOWN: [DetailsTab; 7] = [
         DetailsTab::Overview,
         DetailsTab::Journal,
         DetailsTab::Peers,
         DetailsTab::Trackers,
+        DetailsTab::Sources,
         DetailsTab::Files,
         DetailsTab::Options,
     ];
 }
 
-/// The tabs of Classic's bottom pane, in their order. HTTP sources are left out: the engine
-/// tells how many web seeds a torrent has, not their addresses. The last one is kept in the
-/// layout (`layout.rs`).
+/// The tabs of Classic's bottom pane, in their order. The last one is kept in the layout
+/// (`layout.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PaneTab {
@@ -127,14 +130,17 @@ pub enum PaneTab {
     Speed,
     Options,
     Journal,
+    /// HTTP sources (web seeds).
+    Sources,
 }
 
 impl PaneTab {
-    pub const ALL: [PaneTab; 7] = [
+    pub const ALL: [PaneTab; 8] = [
         PaneTab::General,
         PaneTab::Journal,
         PaneTab::Trackers,
         PaneTab::Peers,
+        PaneTab::Sources,
         PaneTab::Files,
         PaneTab::Speed,
         PaneTab::Options,
@@ -149,6 +155,7 @@ impl PaneTab {
             DetailsTab::Trackers => PaneTab::Trackers,
             DetailsTab::Options => PaneTab::Options,
             DetailsTab::Journal => PaneTab::Journal,
+            DetailsTab::Sources => PaneTab::Sources,
         }
     }
 }
@@ -402,6 +409,8 @@ pub struct AppModel {
     /// The search plugins dialog (qBittorrent's "Search plugins…").
     pub plugins_open: bool,
     pub add_peers_for: Option<String>,
+    /// qBittorrent's Statistics: the session's numbers (`dialogs::session_stats`).
+    pub session_stats_open: bool,
     /// "Add links": several magnet or http(s) links at once; the text it opens with.
     pub links: Option<String>,
     /// "Category, tags, limits" of these torrents.
@@ -503,6 +512,7 @@ impl AppModel {
             create_open: false,
             plugins_open: false,
             add_peers_for: None,
+            session_stats_open: false,
             links: None,
             editing: None,
             logs_events: false,
@@ -756,6 +766,7 @@ impl AppModel {
         self.snap = Some(Arc::new(snap));
         self.snap_gen += 1;
         self.history = Some(history);
+        crate::format::set_eta_seconds(app.eta_seconds);
         self.app = Some(app.clone());
         self.confirmed_app = Some(app);
         self.log_lines = logs;
@@ -782,6 +793,7 @@ impl AppModel {
     fn on_event(&mut self, ev: BackendEvent, cx: &mut Context<Self>) {
         match ev {
             BackendEvent::Snapshot(s) => {
+                crate::format::set_eta_seconds(self.app.as_ref().is_some_and(|a| a.eta_seconds));
                 self.history = with_sample(self.history.take(), &s);
                 if self.events_rev != Some(s.events_rev) {
                     self.refresh_events(s.events_rev, cx);
@@ -1286,6 +1298,12 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Opens or closes the session's Statistics.
+    pub fn open_session_stats(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.session_stats_open = open;
+        cx.notify();
+    }
+
     /// Opens "Add links" with this text in it, or closes it (None).
     pub fn open_links(&mut self, text: Option<String>, cx: &mut Context<Self>) {
         self.links = text;
@@ -1334,6 +1352,7 @@ impl AppModel {
             || self.search_open
             || self.create_open
             || self.add_peers_for.is_some()
+            || self.session_stats_open
             || self.links.is_some()
             || self.editing.is_some()
             || self.achievements_open
@@ -1346,6 +1365,7 @@ impl AppModel {
         if std::mem::take(&mut self.palette_open)
             || self.removing.take().is_some()
             || self.add_peers_for.take().is_some()
+            || std::mem::take(&mut self.session_stats_open)
             || self.editing.take().is_some()
             || self.links.take().is_some()
             || std::mem::take(&mut self.plugins_open)
@@ -1555,6 +1575,7 @@ impl AppModel {
             return;
         };
         edit(&mut next);
+        crate::format::set_eta_seconds(next.eta_seconds);
         self.app = Some(next);
         self.app_dirty = true;
         self.pending_app_what = what.into();
@@ -1822,6 +1843,7 @@ impl AppModel {
             Some("create") => self.create_open = true,
             Some("plugins") => self.plugins_open = true,
             Some("addpeers") => self.add_peers_for = pick.clone(),
+            Some("sessionstats") => self.session_stats_open = true,
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
             Some("links") => self.links = Some(
                 "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=Big+Buck+Bunny\n\

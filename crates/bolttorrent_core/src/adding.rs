@@ -617,6 +617,8 @@ mod tests {
             piece_length: 16384,
             pieces: 1,
             web_seeds: 0,
+            web_seed_urls: Vec::new(),
+            http_seed_urls: Vec::new(),
         }
     }
 

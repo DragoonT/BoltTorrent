@@ -212,10 +212,12 @@ pub struct ManagedTorrentShared {
     pub(crate) traffic: TrafficCounters,
     /// BEP 16. Kept across pause and resume; takes effect while we have every piece.
     pub(crate) super_seeding: AtomicBool,
-    /// BEP 19 web seeds (http and https only), from the .torrent's `url-list`.
-    pub(crate) web_seeds: Vec<url::Url>,
-    /// BEP 17 HTTP seeds (http and https only), from the .torrent's `httpseeds`.
-    pub(crate) http_seeds: Vec<url::Url>,
+    /// BEP 19 web seeds (http and https only), from the .torrent's `url-list` or set with
+    /// `Session::update_web_seeds`.
+    pub(crate) web_seeds: parking_lot::RwLock<Vec<url::Url>>,
+    /// BEP 17 HTTP seeds (http and https only), from the .torrent's `httpseeds` or set with
+    /// `Session::update_web_seeds`.
+    pub(crate) http_seeds: parking_lot::RwLock<Vec<url::Url>>,
     /// The tier of each tracker, where it is known (see `TrackerOptions`).
     pub(crate) tracker_tiers: RwLock<std::collections::HashMap<url::Url, usize>>,
     /// `PieceOrder` bits: sequential, first and last pieces first. Kept across pause.
@@ -438,13 +440,13 @@ impl ManagedTorrent {
 
     /// The web seeds (BEP 19) of the torrent. They are used while downloading, never in a
     /// seed-only torrent or a session bound to a network adapter.
-    pub fn web_seeds(&self) -> &[url::Url] {
-        &self.shared.web_seeds
+    pub fn web_seeds(&self) -> Vec<url::Url> {
+        self.shared.web_seeds.read().clone()
     }
 
     /// BEP 17 HTTP seeds.
-    pub fn http_seeds(&self) -> &[url::Url] {
-        &self.shared.http_seeds
+    pub fn http_seeds(&self) -> Vec<url::Url> {
+        self.shared.http_seeds.read().clone()
     }
 
     /// Files whose pieces are fetched first.
