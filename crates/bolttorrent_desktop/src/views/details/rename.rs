@@ -19,6 +19,8 @@ pub(super) struct Renaming {
     path: Vec<String>,
     input: Entity<InputState>,
     error: Option<String>,
+    /// The name `error` is about.
+    refused: String,
     /// The engine is renaming it: a blur no longer cancels.
     busy: bool,
     _sub: Subscription,
@@ -42,9 +44,13 @@ impl DetailsView {
                 }
             }
             InputEvent::Change => {
+                // The reason goes as soon as the name is another one (an event without a
+                // change of text keeps it).
                 if let Some(r) = &mut this.renaming
-                    && r.error.take().is_some()
+                    && r.error.is_some()
+                    && r.input.read(cx).value() != r.refused.as_str()
                 {
+                    r.error = None;
                     cx.notify();
                 }
             }
@@ -58,6 +64,7 @@ impl DetailsView {
             path,
             input,
             error: None,
+            refused: String::new(),
             busy: false,
             _sub: sub,
         });
@@ -88,6 +95,7 @@ impl DetailsView {
         // The engine checks again; this says it at once, without a round trip.
         if let Err(e) = bolttorrent_core::disk::validate_file_name(&name) {
             r.error = Some(engine_text(&format!("{e:#}")));
+            r.refused = name;
             cx.notify();
             return;
         }
@@ -96,7 +104,7 @@ impl DetailsView {
             .model
             .read(cx)
             .backend()
-            .rename_path(&hash, r.path.clone(), name);
+            .rename_path(&hash, r.path.clone(), name.clone());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
@@ -109,6 +117,7 @@ impl DetailsView {
                         if let Some(r) = &mut this.renaming {
                             r.busy = false;
                             r.error = Some(engine_text(&format!("{e:#}")));
+                            r.refused = name;
                         }
                     }
                 }

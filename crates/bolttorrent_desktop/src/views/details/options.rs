@@ -625,7 +625,7 @@ impl DetailsView {
                     crate::views::list::menu::sequential_label(),
                     L(
                         "Pieces come in order, from the start of each file to its end: you can watch while it downloads. Pieces a player waits for still come first.",
-                        "Куски приходят по порядку, от начала файла к концу, — можно смотреть, пока качается. Куски, которых ждёт плеер, всё равно идут первыми.",
+                        "Куски приходят по порядку, от начала файла к концу: можно смотреть, пока качается. Куски, которых ждёт плеер, всё равно идут первыми.",
                     ),
                     p,
                 )

@@ -526,7 +526,11 @@ impl ClassicView {
                     Entry::Item(it) if it.pick == Pick::Row(RowAct::PieceOrder) => {
                         // "Download order ›": its two toggles, ticked when on.
                         let (h, view, order) = (hash.clone(), view.clone(), order.clone());
-                        menu = menu.submenu(it.label, window, cx, move |mut sub, _, _| {
+                        let icon = it
+                            .glyph
+                            .and_then(theme::svg_for_glyph)
+                            .map(|path| Icon::empty().path(path));
+                        menu = menu.submenu_with_icon(icon, it.label, window, cx, move |mut sub, _, _| {
                             for e in &order {
                                 let Entry::Item(o) = e else { continue };
                                 let Pick::Row(act) = o.pick else { continue };

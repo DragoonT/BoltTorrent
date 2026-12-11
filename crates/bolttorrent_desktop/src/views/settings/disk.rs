@@ -155,11 +155,6 @@ impl SettingsView {
                     ))
                     .child(acts),
             )
-            .child(
-                ui::group(p)
-                    .mt(px(8.))
-                    .child(ext)
-                    .child(prealloc),
-            )
+            .child(ui::group(p).child(ext).child(prealloc))
     }
 }
