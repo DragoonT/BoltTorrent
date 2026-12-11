@@ -197,6 +197,11 @@ impl Services {
         self.state.engine.create_progress()
     }
 
+    /// Stops the torrent being created.
+    pub fn cancel_create(&self) {
+        self.state.engine.cancel_create()
+    }
+
     pub async fn set_torrent_limits(
         &self,
         hash: &str,

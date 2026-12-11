@@ -18,7 +18,7 @@ use super::{
     password,
     settings::{DynDnsService, WebUiSettings},
 };
-use crate::state::AppState;
+use crate::{MailSecurity, RssOptions, state::AppState};
 
 pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
     match name {
@@ -84,9 +84,16 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 _ => Err(bad("Request was not a valid json array of cookie objects")),
             }
         }
-        "sendTestEmail" => Err(super::api::conflict(
-            "BoltTorrent sends no e-mail notifications",
-        )),
+        // qBittorrent 5.3: a test message with the saved settings.
+        "sendTestEmail" => {
+            let services = ctx.services();
+            let mail = services.alerts().mail;
+            services
+                .send_test_mail(mail, None)
+                .await
+                .map_err(|e| super::api::conflict(format!("{e:#}")))?;
+            Ok(Reply::ok())
+        }
         _ => Err(not_found("Endpoint does not exist")),
     }
 }
@@ -195,6 +202,8 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
     let snap = state.engine.snapshot();
     let s = &snap.settings;
     let app = state.settings.lock().clone();
+    let alerts = state.alerts.for_window();
+    let rss = state.rss.options();
     let web = state.webui.settings.lock().clone();
     let net = &s.net;
     let ad = &s.adding;
@@ -266,16 +275,17 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         "excluded_file_names": ad.excluded_names.join("\n"),
         "exclude_files_without_extension": ad.exclude_no_extension,
         "recheck_completed_torrents": ad.recheck_on_completion,
-        "mail_notification_enabled": false,
-        "mail_notification_sender": "",
-        "mail_notification_email": "",
-        "mail_notification_smtp": "",
-        "mail_notification_encryption_type": 0,
-        "mail_notification_auth_enabled": false,
-        "mail_notification_username": "",
+        "mail_notification_enabled": alerts.mail.enabled,
+        "mail_notification_sender": alerts.mail.from,
+        "mail_notification_email": alerts.mail.to,
+        "mail_notification_smtp": alerts.mail.server,
+        "mail_notification_ssl_enabled": alerts.mail.security != MailSecurity::None,
+        "mail_notification_auth_enabled": alerts.mail.auth,
+        "mail_notification_username": alerts.mail.username,
+        // never sent back, as in qBittorrent
         "mail_notification_password": "",
-        "autorun_on_torrent_added_enabled": false,
-        "autorun_on_torrent_added_program": "",
+        "autorun_on_torrent_added_enabled": alerts.run_on_added.is_some(),
+        "autorun_on_torrent_added_program": alerts.run_on_added.clone().unwrap_or_default(),
         "autorun_enabled": app.run_on_done.is_some(),
         "autorun_program": app.run_on_done.clone().unwrap_or_default(),
     })));
@@ -365,11 +375,11 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         // RSS
         "rss_refresh_interval": app.rss_refresh_mins,
         "rss_fetch_delay": 2,
-        "rss_max_articles_per_feed": 50,
-        "rss_processing_enabled": true,
-        "rss_auto_downloading_enabled": true,
-        "rss_download_repack_proper_episodes": false,
-        "rss_smart_episode_filters": "",
+        "rss_max_articles_per_feed": rss.max_articles,
+        "rss_processing_enabled": rss.fetching,
+        "rss_auto_downloading_enabled": rss.auto_download,
+        "rss_download_repack_proper_episodes": rss.download_repacks,
+        "rss_smart_episode_filters": rss.smart_filters.join("\n"),
     })));
     m.extend(obj(json!({
         // Web UI
@@ -584,6 +594,98 @@ async fn set_preferences(ctx: &mut Ctx<'_>) -> ApiResult {
             })
             .await
             .map_err(|e| bad(format!("{e:#}")))?;
+    }
+
+    // ---- e-mail and the program run when a torrent is added (`alerts`)
+    if j.any(&[
+        "mail_notification_enabled",
+        "mail_notification_sender",
+        "mail_notification_email",
+        "mail_notification_smtp",
+        "mail_notification_ssl_enabled",
+        "mail_notification_auth_enabled",
+        "mail_notification_username",
+        "mail_notification_password",
+        "autorun_on_torrent_added_enabled",
+        "autorun_on_torrent_added_program",
+    ]) {
+        let mut a = services.alerts();
+        let m = &mut a.mail;
+        if let Some(v) = j.bool("mail_notification_enabled") {
+            m.enabled = v;
+        }
+        if let Some(v) = j.str("mail_notification_sender") {
+            m.from = v.trim().to_owned();
+        }
+        if let Some(v) = j.str("mail_notification_email") {
+            m.to = v.trim().to_owned();
+        }
+        if let Some(v) = j.str("mail_notification_smtp") {
+            m.server = v.trim().to_owned();
+        }
+        match j.bool("mail_notification_ssl_enabled") {
+            Some(false) => m.security = MailSecurity::None,
+            // qBittorrent's one "requires a secure connection" box: TLS on 465, else STARTTLS
+            Some(true) if m.security == MailSecurity::None => {
+                m.security = if m.server.ends_with(":465") {
+                    MailSecurity::Tls
+                } else {
+                    MailSecurity::StartTls
+                };
+            }
+            _ => {}
+        }
+        if let Some(v) = j.bool("mail_notification_auth_enabled") {
+            m.auth = v;
+        }
+        if let Some(v) = j.str("mail_notification_username") {
+            m.username = v.trim().to_owned();
+        }
+        // An empty password from a form that never shows it keeps the saved one.
+        let password = j
+            .str("mail_notification_password")
+            .filter(|p| !p.is_empty());
+        match (
+            j.bool("autorun_on_torrent_added_enabled"),
+            j.str("autorun_on_torrent_added_program"),
+        ) {
+            (Some(false), _) => a.run_on_added = None,
+            (_, Some(p)) if !p.trim().is_empty() => a.run_on_added = Some(p.trim().to_owned()),
+            (_, Some(_)) => a.run_on_added = None,
+            _ => {}
+        }
+        services.set_alerts(a, password).map_err(err)?;
+    }
+
+    // ---- RSS options (the refresh interval is one of the window's settings, above)
+    if j.any(&[
+        "rss_processing_enabled",
+        "rss_max_articles_per_feed",
+        "rss_auto_downloading_enabled",
+        "rss_download_repack_proper_episodes",
+        "rss_smart_episode_filters",
+    ]) {
+        let cur = services.rss_options();
+        let next = RssOptions {
+            fetching: j.bool("rss_processing_enabled").unwrap_or(cur.fetching),
+            max_articles: j
+                .i64("rss_max_articles_per_feed")
+                .map_or(cur.max_articles, |n| u32::try_from(n.max(0)).unwrap_or(u32::MAX)),
+            auto_download: j
+                .bool("rss_auto_downloading_enabled")
+                .unwrap_or(cur.auto_download),
+            download_repacks: j
+                .bool("rss_download_repack_proper_episodes")
+                .unwrap_or(cur.download_repacks),
+            smart_filters: j.str("rss_smart_episode_filters").map_or(cur.smart_filters, |s| {
+                s.lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            }),
+        };
+        services.rss_set_options(next).map_err(err)?;
     }
 
     // ---- speed

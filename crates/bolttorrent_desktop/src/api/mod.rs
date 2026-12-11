@@ -100,6 +100,8 @@ pub trait Backend: Send + Sync + 'static {
     fn create_torrent(&self, req: CreateRequest) -> Call<Created>;
     /// (done, total) bytes while a .torrent is being created.
     fn create_progress(&self) -> Call<Option<(u64, u64)>>;
+    /// Stops the torrent being created (it then fails with "cancelled").
+    fn cancel_create(&self) -> Call<()>;
     /// Opens the file (or, without an index, a playlist of the torrent) in the default player.
     fn open_in_player(&self, hash: &str, file_index: Option<u32>) -> Call<()>;
     fn logs(&self) -> Call<Vec<LogLine>>;
@@ -232,6 +234,23 @@ pub trait Backend: Send + Sync + 'static {
     fn webui(&self) -> Call<WebUiView>;
     /// Saves its settings; `password`: a new one (kept only as a hash), None keeps the old.
     fn set_webui(&self, settings: WebUiSettings, password: Option<String>) -> Call<()>;
+    // ---- notifications, e-mail, external programs and RSS (qBittorrent 5.3 / 5.4) -----------
+    /// The password of the e-mail settings only says whether one is saved (`Some("")`).
+    fn alerts(&self) -> Call<Alerts>;
+    /// `password`: Some(new) replaces the saved SMTP password (empty removes it), None keeps it.
+    fn set_alerts(&self, alerts: Alerts, password: Option<String>) -> Call<()>;
+    /// Sends a test e-mail with these settings (`password` as in `set_alerts`); returns to whom.
+    fn send_test_mail(&self, mail: Mail, password: Option<String>) -> Call<String>;
+    fn rss_options(&self) -> Call<RssOptions>;
+    fn set_rss_options(&self, options: RssOptions) -> Call<()>;
+    /// Every folder of the feed list in the user's order, the empty ones too.
+    fn rss_folders(&self) -> Call<Vec<String>>;
+    /// Folders, moving feeds and folders, read marks.
+    fn rss_feed_op(&self, op: FeedOp) -> Call<()>;
+    /// The rules as qBittorrent's `download_rules.json`.
+    fn rss_rules_to_qb(&self, rules: Vec<RssRule>) -> Call<String>;
+    /// Rules read from qBittorrent's JSON (not saved until the rules are).
+    fn rss_rules_from_qb(&self, json: String) -> Call<Vec<RssRule>>;
     // ---- search plugins (qBittorrent's search engine) ----------------------------------------
     /// Python, the installed plugins and the search settings (`fresh_python` looks for Python
     /// again).

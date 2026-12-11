@@ -142,6 +142,7 @@ const POST_ONLY: &[&str] = &[
     "app/shutdown",
     "app/setPreferences",
     "app/setCookies",
+    "app/sendTestEmail",
     "transfer/toggleSpeedLimitsMode",
     "transfer/setDownloadLimit",
     "transfer/setUploadLimit",

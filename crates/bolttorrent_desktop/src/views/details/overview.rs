@@ -446,6 +446,16 @@ impl DetailsView {
         if let Some(c) = &info.comment {
             rows.push((L("Comment", "Комментарий").into(), text(c.clone())));
         }
+        for (k, v) in super::v2::v2_facts(&t.info_hash, info) {
+            rows.push((
+                k.into(),
+                div()
+                    .font_family(crate::theme::font_mono())
+                    .text_size(crate::theme::fs(12.))
+                    .child(v)
+                    .into_any_element(),
+            ));
+        }
         let h = t.info_hash.clone();
         let copied = self.magnet_copied;
         Some(

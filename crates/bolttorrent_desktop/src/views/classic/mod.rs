@@ -494,7 +494,10 @@ impl ClassicView {
             .order
             .iter()
             .filter_map(|h| by_hash.get(h.as_str()).copied())
-            .filter(|t| self.passes(t) && (q.is_empty() || t.name.to_lowercase().contains(&q)))
+            .filter(|t| {
+                self.passes(t)
+                    && (q.is_empty() || t.name.to_lowercase().contains(&q) || t.hash_matches(&q))
+            })
             .cloned()
             .collect();
         self.rows = f.rows.iter().map(|t| t.info_hash.clone()).collect();

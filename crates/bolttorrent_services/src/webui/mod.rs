@@ -33,7 +33,7 @@ mod settings;
 mod tests;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     net::IpAddr,
     path::{Path, PathBuf},
     sync::Arc,
@@ -80,8 +80,6 @@ pub struct WebUi {
     pub(crate) info: Mutex<HashMap<String, qb::StaticInfo>>,
     /// When each torrent last moved data, by info hash (qBittorrent's `last_activity`).
     pub(crate) activity: Mutex<HashMap<String, u64>>,
-    /// RSS articles read through the WebAPI.
-    pub(crate) rss_read: Mutex<HashSet<String>>,
     pub(crate) search: Mutex<Arc<dyn SearchProvider>>,
     pub(crate) searches: Mutex<api_extra::SearchJobs>,
     pub(crate) creator: Arc<Mutex<api_extra::CreatorTasks>>,
@@ -106,7 +104,6 @@ impl WebUi {
             turn: tokio::sync::Mutex::new(()),
             info: Mutex::new(HashMap::new()),
             activity: Mutex::new(HashMap::new()),
-            rss_read: Mutex::new(HashSet::new()),
             search: Mutex::new(Arc::new(search::BoltTorrent)),
             searches: Mutex::new(Default::default()),
             creator: Arc::new(Mutex::new(Default::default())),

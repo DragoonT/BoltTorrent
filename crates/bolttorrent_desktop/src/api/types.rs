@@ -157,6 +157,8 @@ pub struct Torrent {
     pub share_action: ShareAction,
     /// Automatic torrent management (Intake): the folder follows the category.
     pub auto_tmm: bool,
+    /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<String>,
 }
 
 /// Share limits, queue extras and rate-limit rules: the engine's own types.
@@ -188,6 +190,8 @@ pub struct TorrentInfo {
     pub piece_length: u64,
     pub pieces: u32,
     pub private: bool,
+    /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<String>,
 }
 
 /// A tracker of a torrent; a personal key in the URL is masked.
@@ -577,6 +581,8 @@ pub struct Preview {
     pub air: Option<AirCheck>,
     /// The files a magnet link's `so=` chooses; None: all of them.
     pub select_only: Option<Vec<u32>>,
+    /// BEP 52: the v2 info hash of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -688,6 +694,11 @@ pub struct RssFeed {
     pub last_unix: Option<u64>,
     pub error: Option<String>,
     pub items: u32,
+    /// The folder it is in ("" = the top; levels joined by `\`).
+    pub folder: String,
+    pub unread: u32,
+    /// Fetches that failed in a row (each waits longer).
+    pub fails: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -699,7 +710,18 @@ pub struct RssItem {
     pub size: Option<u64>,
     pub pub_unix: Option<u64>,
     pub downloaded: bool,
+    /// The article's own page.
+    pub info_url: Option<String>,
+    /// Magnet and .torrent links in the article's text.
+    pub content_links: Vec<String>,
+    /// `link` is only a web page, not a torrent.
+    pub page_link: bool,
+    pub read: bool,
 }
+
+/// RSS settings besides the interval, feed list changes, and the notification and e-mail
+/// settings, as the services keep them.
+pub use bolttorrent_services::{Alerts, FeedOp, Mail, MailSecurity, RssOptions};
 
 pub use bolttorrent_services::{
     Found as SearchResponse, Hit as SearchResult, Indexer, IndexerError, Rule as RssRule,
@@ -797,7 +819,16 @@ pub struct SessionStats {
     pub all_time_down: u64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// BEP 52: the format of a torrent being created.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TorrentFormat {
+    #[default]
+    V1,
+    V2,
+    Hybrid,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct CreateRequest {
     pub path: String,
     pub name: Option<String>,
@@ -807,6 +838,18 @@ pub struct CreateRequest {
     pub comment: Option<String>,
     pub output: String,
     pub seed: bool,
+    /// v1, v2 or hybrid.
+    pub format: TorrentFormat,
+    /// The tier of each tracker in `trackers` (an empty line in the box starts a new tier).
+    pub tracker_tiers: Vec<u32>,
+    /// HTTP web seeds (BEP 19).
+    pub web_seeds: Vec<String>,
+    /// `source` in the info dict.
+    pub source: Option<String>,
+    /// Leave out files and folders whose names start with a dot.
+    pub ignore_dotfiles: bool,
+    /// v1: put files of at least this many bytes at piece boundaries (pad files).
+    pub align_files_from: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -817,6 +860,8 @@ pub struct Created {
     pub piece_length: u64,
     pub pieces: u32,
     pub file: String,
+    /// BEP 52: the v2 info hash of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -846,4 +891,23 @@ pub struct LogLine {
     pub level: LogLevel,
     pub target: String,
     pub text: String,
+}
+
+impl Torrent {
+    /// The search box finds a torrent by its info hash too: the start of the v1 hash or of
+    /// the v2 one (BEP 52; a hybrid torrent has both), at least 6 hex digits, any case, as
+    /// pasted from a magnet link (`btih:`, `btmh:1220`) or on its own.
+    pub fn hash_matches(&self, query: &str) -> bool {
+        let q = query.trim().to_ascii_lowercase();
+        let q = q
+            .rsplit_once("btmh:1220")
+            .or_else(|| q.rsplit_once("btih:"))
+            .map_or(q.as_str(), |(_, h)| h);
+        let q = q.split(['&', ' ']).next().unwrap_or("");
+        if q.len() < 6 || !q.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return false;
+        }
+        let prefix = |h: &str| h.len() >= q.len() && h[..q.len()].eq_ignore_ascii_case(q);
+        prefix(&self.info_hash) || self.info_hash_v2.as_deref().is_some_and(prefix)
+    }
 }

@@ -284,6 +284,16 @@ impl Backend for LiveBackend {
                 comment: req.comment,
                 output: req.output.into(),
                 seed: req.seed,
+                format: match req.format {
+                    TorrentFormat::V1 => core::TorrentFormat::V1,
+                    TorrentFormat::V2 => core::TorrentFormat::V2,
+                    TorrentFormat::Hybrid => core::TorrentFormat::Hybrid,
+                },
+                tracker_tiers: req.tracker_tiers,
+                web_seeds: req.web_seeds,
+                source: req.source,
+                ignore_dotfiles: req.ignore_dotfiles,
+                align_files_from: req.align_files_from,
             })
             .await
             .map(Into::into)
@@ -292,6 +302,13 @@ impl Backend for LiveBackend {
 
     fn create_progress(&self) -> Call<Option<(u64, u64)>> {
         self.call(async move |s| Ok(s.create_progress()))
+    }
+
+    fn cancel_create(&self) -> Call<()> {
+        self.call(async move |s| {
+            s.cancel_create();
+            Ok(())
+        })
     }
 
     fn open_in_player(&self, hash: &str, file_index: Option<u32>) -> Call<()> {
@@ -642,6 +659,42 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_webui(settings, password).await)
     }
 
+    fn alerts(&self) -> Call<Alerts> {
+        self.call(async move |s| Ok(s.alerts()))
+    }
+
+    fn set_alerts(&self, alerts: Alerts, password: Option<String>) -> Call<()> {
+        self.call(async move |s| s.set_alerts(alerts, password))
+    }
+
+    fn send_test_mail(&self, mail: Mail, password: Option<String>) -> Call<String> {
+        self.call(async move |s| s.send_test_mail(mail, password).await)
+    }
+
+    fn rss_options(&self) -> Call<RssOptions> {
+        self.call(async move |s| Ok(s.rss_options()))
+    }
+
+    fn set_rss_options(&self, options: RssOptions) -> Call<()> {
+        self.call(async move |s| s.rss_set_options(options))
+    }
+
+    fn rss_folders(&self) -> Call<Vec<String>> {
+        self.call(async move |s| Ok(s.rss_folders()))
+    }
+
+    fn rss_feed_op(&self, op: FeedOp) -> Call<()> {
+        self.call(async move |s| s.rss_feed_op(op))
+    }
+
+    fn rss_rules_to_qb(&self, rules: Vec<RssRule>) -> Call<String> {
+        self.call(async move |s| s.rss_rules_to_qb(&rules))
+    }
+
+    fn rss_rules_from_qb(&self, json: String) -> Call<Vec<RssRule>> {
+        self.call(async move |s| s.rss_rules_from_qb(&json))
+    }
+
     fn search_plugins(&self, fresh_python: bool) -> Call<PluginsView> {
         self.call(async move |s| Ok(s.search_plugins(fresh_python).await))
     }
@@ -869,6 +922,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         super_seeding: t.super_seeding,
         web_seeds: t.web_seeds,
         auto_tmm: t.auto_tmm,
+        info_hash_v2: t.info_hash_v2.clone(),
         copy_marks: t
             .copy_marks
             .iter()
@@ -1119,6 +1173,7 @@ impl From<core::FileRow> for FileRow {
 impl From<core::Preview> for Preview {
     fn from(v: core::Preview) -> Self {
         Self {
+            info_hash_v2: v.info_hash_v2,
             info_hash: v.info_hash,
             name: v.name,
             total_bytes: v.total_bytes,
@@ -1234,6 +1289,7 @@ impl From<core::TorrentInfo> for TorrentInfo {
             pieces: v.pieces,
             private: v.private,
             piece_length: v.piece_length.into(),
+            info_hash_v2: v.info_hash_v2,
         }
     }
 }
@@ -1247,6 +1303,7 @@ impl From<core::Created> for Created {
             pieces: v.pieces,
             piece_length: v.piece_length.into(),
             file: v.file.display().to_string(),
+            info_hash_v2: v.info_hash_v2,
         }
     }
 }
@@ -1274,6 +1331,9 @@ impl From<service::RssFeed> for RssFeed {
             last_unix: v.last_unix,
             error: v.error,
             items: v.items as u32,
+            folder: v.folder,
+            unread: v.unread as u32,
+            fails: v.fails,
         }
     }
 }
@@ -1288,6 +1348,10 @@ impl From<service::RssItem> for RssItem {
             size: v.size,
             pub_unix: v.pub_unix,
             downloaded: v.downloaded,
+            info_url: v.info_url,
+            content_links: v.content_links,
+            page_link: v.page_link,
+            read: v.read,
         }
     }
 }

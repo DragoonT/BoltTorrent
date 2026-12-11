@@ -813,6 +813,146 @@ class webfake(object):
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn rss_folders_feeds_and_rules() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let ok = |r: (u16, String)| assert_eq!(r.0, 200, "{}", r.1);
+    ok(t.post("rss/addFolder", &[("path", "TV")]).await);
+    ok(t.post("rss/addFolder", &[("path", "TV\\Shows")]).await);
+    ok(t.post(
+        "rss/addFeed",
+        &[("url", "https://feeds.example/a.xml"), ("path", "TV\\Shows\\Alpha")],
+    )
+    .await);
+    ok(t.post("rss/addFeed", &[("url", "https://feeds.example/b.xml"), ("path", "Beta")])
+        .await);
+    // a feed in a folder that isn't there
+    let (status, _) = t
+        .post(
+            "rss/addFeed",
+            &[("url", "https://feeds.example/c.xml"), ("path", "Nope\\Gamma")],
+        )
+        .await;
+    assert_eq!(status, 409);
+    let items = t.json("rss/items").await;
+    assert_eq!(items["TV"]["Shows"]["Alpha"]["url"], "https://feeds.example/a.xml");
+    assert_eq!(items["Beta"]["url"], "https://feeds.example/b.xml");
+    let alpha_uid = items["TV"]["Shows"]["Alpha"]["uid"].as_str().unwrap().to_owned();
+    // rename and move a feed, rename a folder
+    ok(t.post(
+        "rss/moveItem",
+        &[("itemPath", "Beta"), ("destPath", "TV\\Bravo")],
+    )
+    .await);
+    ok(t.post(
+        "rss/moveItem",
+        &[("itemPath", "TV\\Shows"), ("destPath", "TV\\Series")],
+    )
+    .await);
+    let items = t.json("rss/items?withData=true").await;
+    assert_eq!(items["TV"]["Bravo"]["url"], "https://feeds.example/b.xml");
+    assert_eq!(items["TV"]["Series"]["Alpha"]["articles"], serde_json::json!([]));
+    ok(t.post("rss/markAsRead", &[("itemPath", "TV")]).await);
+    // a rule with qBittorrent 5's fields, kept through the round trip
+    let def = serde_json::json!({
+        "enabled": true,
+        "mustContain": "alpha",
+        "mustNotContain": "cam|ts",
+        "useRegex": false,
+        "episodeFilter": "1x2;8-15;",
+        "smartFilter": true,
+        "ignoreDays": 3,
+        "affectedFeeds": ["https://feeds.example/a.xml"],
+        "torrentParams": {
+            "category": "",
+            "tags": ["tv", "hd"],
+            "content_layout": "Subfolder",
+            "stopped": true,
+        },
+    });
+    ok(t.post(
+        "rss/setRule",
+        &[("ruleName", "Alpha rule"), ("ruleDef", &def.to_string())],
+    )
+    .await);
+    let rules = t.json("rss/rules").await;
+    let r = &rules["Alpha rule"];
+    assert_eq!(r["episodeFilter"], "1x2;8-15;", "{rules}");
+    assert_eq!(r["smartFilter"], true);
+    assert_eq!(r["ignoreDays"], 3);
+    assert_eq!(r["mustNotContain"], "cam|ts");
+    assert_eq!(r["affectedFeeds"], serde_json::json!(["https://feeds.example/a.xml"]));
+    assert_eq!(r["torrentParams"]["tags"], serde_json::json!(["tv", "hd"]));
+    assert_eq!(r["torrentParams"]["content_layout"], "Subfolder");
+    // a new address for the feed keeps the rule pointing at it
+    ok(t.post(
+        "rss/setFeedURL",
+        &[("path", "TV\\Series\\Alpha"), ("url", "https://feeds.example/a2.xml")],
+    )
+    .await);
+    let items = t.json("rss/items").await;
+    assert_eq!(items["TV"]["Series"]["Alpha"]["url"], "https://feeds.example/a2.xml");
+    assert_ne!(items["TV"]["Series"]["Alpha"]["uid"], alpha_uid.as_str());
+    let rules = t.json("rss/rules").await;
+    assert_eq!(
+        rules["Alpha rule"]["affectedFeeds"],
+        serde_json::json!(["https://feeds.example/a2.xml"])
+    );
+    let (status, _) = t
+        .post(
+            "rss/setFeedRefreshInterval",
+            &[("path", "TV\\Bravo"), ("refreshInterval", "600")],
+        )
+        .await;
+    assert_eq!(status, 409);
+    // a folder goes with what is in it
+    ok(t.post("rss/removeItem", &[("path", "TV")]).await);
+    assert_eq!(t.json("rss/items").await, serde_json::json!({}));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mail_and_rss_preferences() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let prefs = serde_json::json!({
+        "mail_notification_enabled": true,
+        "mail_notification_sender": "bolttorrent@example.org",
+        "mail_notification_email": "me@example.org",
+        "mail_notification_smtp": "127.0.0.1:1",
+        "mail_notification_ssl_enabled": false,
+        "mail_notification_auth_enabled": false,
+        "autorun_on_torrent_added_enabled": true,
+        "autorun_on_torrent_added_program": "notepad.exe \"%F\"",
+        "rss_processing_enabled": false,
+        "rss_max_articles_per_feed": 120,
+        "rss_download_repack_proper_episodes": false,
+        "rss_smart_episode_filters": "s(\\d+)e(\\d+)\n(\\d+)x(\\d+)",
+    });
+    let (status, body) = t
+        .post("app/setPreferences", &[("json", &prefs.to_string())])
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let p = t.json("app/preferences").await;
+    assert_eq!(p["mail_notification_enabled"], true);
+    assert_eq!(p["mail_notification_email"], "me@example.org");
+    assert_eq!(p["mail_notification_smtp"], "127.0.0.1:1");
+    assert_eq!(p["mail_notification_password"], "");
+    assert_eq!(p["autorun_on_torrent_added_enabled"], true);
+    assert_eq!(p["autorun_on_torrent_added_program"], "notepad.exe \"%F\"");
+    assert_eq!(p["rss_processing_enabled"], false);
+    assert_eq!(p["rss_max_articles_per_feed"], 120);
+    assert_eq!(p["rss_download_repack_proper_episodes"], false);
+    assert_eq!(
+        p["rss_smart_episode_filters"],
+        "s(\\d+)e(\\d+)\n(\\d+)x(\\d+)"
+    );
+    // nothing listens on port 1: the test message fails with the mailer's words
+    let (status, body) = t.post("app/sendTestEmail", &[]).await;
+    assert_eq!(status, 409, "{body}");
+    assert!(!body.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn web_seeds_and_availability() {
     let mut t = start(|_| {}).await;
     t.login().await;

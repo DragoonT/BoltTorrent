@@ -255,6 +255,8 @@ pub struct AppState {
     settings_file: PathBuf,
     /// The qBittorrent-compatible Web UI and WebAPI (`webui`).
     pub webui: crate::webui::WebUi,
+    /// Notifications, e-mail and the "on added" program (`alerts.json`).
+    pub alerts: crate::alerts::AlertStore,
     /// Search plugins in qBittorrent's format (`plugins`).
     pub plugins: crate::plugins::Plugins,
 }
@@ -352,6 +354,7 @@ impl AppState {
             achievements: crate::achievements::Achievements::load(&data_dir),
             settings_file,
             webui: crate::webui::WebUi::load(&data_dir),
+            alerts: crate::alerts::AlertStore::load(&data_dir),
             plugins: crate::plugins::Plugins::load(&data_dir),
         }
     }

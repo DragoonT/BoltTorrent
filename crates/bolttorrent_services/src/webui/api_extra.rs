@@ -16,7 +16,7 @@ use super::{
     search::{Engines, SearchRun},
 };
 use crate::{
-    rss::{RssFeed, Rule},
+    rss::{FOLDER_SEP, FeedOp, RssFeed, Rule},
     state::AppState,
 };
 
@@ -30,14 +30,53 @@ pub async fn call(ctx: &mut Ctx<'_>, group: &str, name: &str) -> ApiResult {
 
 // ---- RSS ------------------------------------------------------------------------------------
 
-/// A feed by its qBittorrent path (BoltTorrent's feeds have no folders: the path is the name),
-/// or by its URL or id.
-fn feed_by_path(ctx: &Ctx, path: &str) -> Option<RssFeed> {
-    let path = path.trim().trim_matches('\\');
-    ctx.services()
+/// qBittorrent's item paths: folders and the feed's name joined with `\` (BoltTorrent's folders use
+/// the same separator).
+fn feed_path(f: &RssFeed) -> String {
+    if f.folder.is_empty() {
+        f.name.clone()
+    } else {
+        format!("{}{FOLDER_SEP}{}", f.folder, f.name)
+    }
+}
+
+fn clean_path(p: &str) -> String {
+    p.trim().trim_matches(FOLDER_SEP).replace('/', &FOLDER_SEP.to_string())
+}
+
+/// The parent folder of a path and its last part.
+fn split_path(p: &str) -> (String, String) {
+    match p.rsplit_once(FOLDER_SEP) {
+        Some((parent, last)) => (parent.to_owned(), last.trim().to_owned()),
+        None => (String::new(), p.trim().to_owned()),
+    }
+}
+
+/// What an item path names.
+enum RssItemRef {
+    Feed(RssFeed),
+    Folder(String),
+}
+
+/// A feed by its path (or its URL or id, which some clients send), or a folder.
+fn item_by_path(services: &crate::Services, path: &str) -> Option<RssItemRef> {
+    let path = clean_path(path);
+    if let Some(f) = services
         .rss_feeds()
         .into_iter()
-        .find(|f| f.name == path || f.url == path || f.id == path)
+        .find(|f| feed_path(f) == path || f.url == path || f.id == path)
+    {
+        return Some(RssItemRef::Feed(f));
+    }
+    services
+        .rss_folders()
+        .into_iter()
+        .find(|f| *f == path)
+        .map(RssItemRef::Folder)
+}
+
+fn within(folder: &str, root: &str) -> bool {
+    folder == root || folder.starts_with(&format!("{root}{FOLDER_SEP}"))
 }
 
 fn rfc2822(unix: Option<u64>) -> String {
@@ -46,93 +85,69 @@ fn rfc2822(unix: Option<u64>) -> String {
         .unwrap_or_default()
 }
 
-fn rule_json(r: &Rule, feeds: &[RssFeed]) -> Value {
-    let affected: Vec<String> = feeds
-        .iter()
-        .filter(|f| r.feeds.contains(&f.id))
-        .map(|f| f.url.clone())
-        .collect();
-    let regex = |s: &str| s.len() > 1 && s.starts_with('/') && s.ends_with('/');
-    let use_regex = regex(&r.must_contain) || regex(&r.must_not_contain);
-    let strip = |s: &str| {
-        if regex(s) {
-            s[1..s.len() - 1].to_owned()
-        } else {
-            s.to_owned()
-        }
-    };
-    json!({
-        "enabled": r.enabled,
-        "mustContain": strip(&r.must_contain),
-        "mustNotContain": strip(&r.must_not_contain),
-        "useRegex": use_regex,
-        "episodeFilter": "",
-        "smartFilter": false,
-        "previouslyMatchedEpisodes": [],
-        "affectedFeeds": affected,
-        "ignoreDays": 0,
-        "lastMatch": "",
-        "addPaused": r.paused,
-        "assignedCategory": r.category.clone().unwrap_or_default(),
-        "savePath": r.folder.clone().unwrap_or_default(),
-        "torrentParams": {
-            "category": r.category.clone().unwrap_or_default(),
-            "save_path": r.folder.clone().unwrap_or_default(),
-            "stopped": r.paused,
-        },
-    })
+fn feed_json(services: &crate::Services, f: &RssFeed, with_data: bool) -> Value {
+    let mut v = json!({ "uid": f.id, "url": f.url });
+    if with_data {
+        let articles: Vec<Value> = services
+            .rss_items(Some(&f.id))
+            .into_iter()
+            .map(|i| {
+                json!({
+                    "id": i.id,
+                    "date": rfc2822(i.pub_unix),
+                    "title": i.title,
+                    "torrentURL": i.link,
+                    "link": i.info_url.clone().unwrap_or_else(|| i.link.clone()),
+                    "description": "",
+                    "isRead": i.read,
+                })
+            })
+            .collect();
+        v["title"] = json!(f.name);
+        v["lastBuildDate"] = json!(rfc2822(f.last_unix));
+        v["isLoading"] = json!(false);
+        v["hasError"] = json!(f.error.is_some());
+        v["articles"] = json!(articles);
+    }
+    v
 }
 
-/// A qBittorrent rule definition laid over `base`.
-fn rule_from(def: &Map<String, Value>, mut base: Rule, feeds: &[RssFeed]) -> Rule {
-    let s = |k: &str| def.get(k).and_then(Value::as_str).map(str::to_owned);
-    let b = |k: &str| def.get(k).and_then(Value::as_bool);
-    let params = def.get("torrentParams").and_then(Value::as_object);
-    let ps = |k: &str| {
-        params
-            .and_then(|p| p.get(k))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    };
-    if let Some(v) = b("enabled") {
-        base.enabled = v;
-    }
-    let regex = b("useRegex").unwrap_or(false);
-    let wrap = |t: String| {
-        if regex && !t.trim().is_empty() {
-            format!("/{}/", t.trim())
-        } else {
-            t
+/// The feed tree as `rss/items` gives it: a folder is an object of its children, a feed an
+/// object with `uid` and `url`.
+fn rss_tree(services: &crate::Services, with_data: bool) -> Map<String, Value> {
+    fn node<'a>(root: &'a mut Map<String, Value>, folder: &str) -> &'a mut Map<String, Value> {
+        let mut at = root;
+        for part in folder.split(FOLDER_SEP).filter(|p| !p.is_empty()) {
+            let v = at
+                .entry(part.to_owned())
+                .or_insert_with(|| Value::Object(Map::new()));
+            if !v.is_object() {
+                *v = Value::Object(Map::new());
+            }
+            at = v.as_object_mut().expect("just made an object");
         }
-    };
-    if let Some(v) = s("mustContain") {
-        base.must_contain = wrap(v);
+        at
     }
-    if let Some(v) = s("mustNotContain") {
-        base.must_not_contain = wrap(v);
+    let mut root = Map::new();
+    for folder in services.rss_folders() {
+        node(&mut root, &folder);
     }
-    if let Some(Value::Array(list)) = def.get("affectedFeeds") {
-        base.feeds = list
-            .iter()
-            .filter_map(Value::as_str)
-            .filter_map(|u| feeds.iter().find(|f| f.url == u || f.name == u))
-            .map(|f| f.id.clone())
-            .collect();
+    for f in services.rss_feeds() {
+        node(&mut root, &f.folder).insert(f.name.clone(), feed_json(services, &f, with_data));
     }
-    if let Some(v) = b("addPaused").or_else(|| {
-        params
-            .and_then(|p| p.get("stopped"))
-            .and_then(Value::as_bool)
-    }) {
-        base.paused = v;
-    }
-    if let Some(v) = s("assignedCategory").or_else(|| ps("category")) {
-        base.category = (!v.is_empty()).then_some(v);
-    }
-    if let Some(v) = s("savePath").or_else(|| ps("save_path")) {
-        base.folder = (!v.is_empty()).then_some(v);
-    }
-    base
+    root
+}
+
+fn refused(e: anyhow::Error) -> super::api::ApiError {
+    conflict(format!("{e:#}"))
+}
+
+/// The rules in qBittorrent's JSON (`rss_qb`, the same format as its rule export).
+fn rules_json(services: &crate::Services) -> Result<Value, super::api::ApiError> {
+    let text = services
+        .rss_rules_to_qb(&services.rss_rules())
+        .map_err(refused)?;
+    serde_json::from_str(&text).map_err(|e| conflict(e.to_string()))
 }
 
 async fn rss(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
@@ -141,136 +156,250 @@ async fn rss(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
     match name {
         "items" => {
             let with_data = ctx.p.bool("withData").unwrap_or(false);
-            let read = state.webui.rss_read.lock().clone();
-            let mut out = Map::new();
-            for f in services.rss_feeds() {
-                let mut v = json!({ "uid": f.id, "url": f.url });
-                if with_data {
-                    let articles: Vec<Value> = services
-                        .rss_items(Some(&f.id))
-                        .into_iter()
-                        .map(|i| {
-                            json!({
-                                "id": i.id,
-                                "date": rfc2822(i.pub_unix),
-                                "title": i.title,
-                                "torrentURL": i.link,
-                                "link": i.link,
-                                "description": "",
-                                "isRead": i.downloaded || read.contains(&i.id),
-                            })
-                        })
-                        .collect();
-                    v["title"] = json!(f.name);
-                    v["lastBuildDate"] = json!(rfc2822(f.last_unix));
-                    v["isLoading"] = json!(false);
-                    v["hasError"] = json!(f.error.is_some());
-                    v["articles"] = json!(articles);
-                }
-                out.insert(f.name.clone(), v);
-            }
-            Ok(Reply::json(&out))
+            Ok(Reply::json(&rss_tree(&services, with_data)))
+        }
+        "addFolder" => {
+            let path = clean_path(ctx.need("path")?);
+            services
+                .rss_feed_op(FeedOp::AddFolder(path))
+                .map_err(refused)?;
+            Ok(Reply::ok())
         }
         "addFeed" => {
             let url = ctx.need("url")?.trim().to_owned();
-            let name = ctx
-                .p
-                .text("path")
-                .map(|p| p.rsplit('\\').next().unwrap_or(p).to_owned());
-            services
-                .rss_add_feed(&url, name)
-                .map_err(|e| conflict(format!("{e:#}")))?;
+            let path = ctx.p.text("path").map(clean_path).unwrap_or_default();
+            let (folder, feed_name) = split_path(&path);
+            if !folder.is_empty() && !services.rss_folders().contains(&folder) {
+                return Err(conflict(format!("Parent folder \"{folder}\" doesn't exist")));
+            }
+            let id = services
+                .rss_add_feed(&url, (!feed_name.is_empty()).then_some(feed_name))
+                .map_err(refused)?;
+            if !folder.is_empty() {
+                services
+                    .rss_feed_op(FeedOp::MoveFeed {
+                        id,
+                        folder,
+                        before: None,
+                    })
+                    .map_err(refused)?;
+            }
             Ok(Reply::ok())
         }
-        "addFolder" => Err(conflict(
-            "BoltTorrent keeps feeds in one list, without folders",
-        )),
         "removeItem" => {
-            let f =
-                feed_by_path(ctx, ctx.need("path")?).ok_or_else(|| conflict("Feed not found"))?;
-            services
-                .rss_remove_feed(&f.id)
-                .map_err(|e| conflict(format!("{e:#}")))?;
+            match item_by_path(&services, ctx.need("path")?)
+                .ok_or_else(|| conflict("Item doesn't exist"))?
+            {
+                RssItemRef::Feed(f) => services.rss_remove_feed(&f.id).map_err(refused)?,
+                // As qBittorrent: the folder goes with everything in it.
+                RssItemRef::Folder(path) => {
+                    for f in services.rss_feeds() {
+                        if within(&f.folder, &path) {
+                            services.rss_remove_feed(&f.id).map_err(refused)?;
+                        }
+                    }
+                    let mut inner: Vec<String> = services
+                        .rss_folders()
+                        .into_iter()
+                        .filter(|p| within(p, &path))
+                        .collect();
+                    inner.sort_by_key(|p| std::cmp::Reverse(p.matches(FOLDER_SEP).count()));
+                    for p in inner {
+                        services
+                            .rss_feed_op(FeedOp::RemoveFolder(p))
+                            .map_err(refused)?;
+                    }
+                }
+            }
             Ok(Reply::ok())
         }
         "moveItem" => {
-            let f = feed_by_path(ctx, ctx.need("itemPath")?)
-                .ok_or_else(|| conflict("Feed not found"))?;
-            let dest = ctx.need("destPath")?;
-            let new_name = dest.rsplit('\\').next().unwrap_or(dest).trim().to_owned();
-            if new_name.is_empty() {
-                return Err(conflict("The new name is empty"));
+            let item = item_by_path(&services, ctx.need("itemPath")?)
+                .ok_or_else(|| conflict("Item doesn't exist"))?;
+            let (to_folder, to_name) = split_path(&clean_path(ctx.need("destPath")?));
+            if to_name.is_empty() {
+                return Err(conflict("Incorrect item name"));
             }
-            services
-                .rss_set_feed(&f.id, Some(new_name), f.enabled)
-                .map_err(|e| conflict(format!("{e:#}")))?;
+            if !to_folder.is_empty() && !services.rss_folders().contains(&to_folder) {
+                return Err(conflict(format!(
+                    "Parent folder \"{to_folder}\" doesn't exist"
+                )));
+            }
+            match item {
+                RssItemRef::Feed(f) => {
+                    if f.name != to_name {
+                        services
+                            .rss_set_feed(&f.id, Some(to_name), f.enabled)
+                            .map_err(refused)?;
+                    }
+                    if f.folder != to_folder {
+                        services
+                            .rss_feed_op(FeedOp::MoveFeed {
+                                id: f.id,
+                                folder: to_folder,
+                                before: None,
+                            })
+                            .map_err(refused)?;
+                    }
+                }
+                RssItemRef::Folder(path) => {
+                    let (from_folder, _) = split_path(&path);
+                    if from_folder != to_folder {
+                        return Err(conflict(
+                            "BoltTorrent renames folders in place: move the feeds inside instead",
+                        ));
+                    }
+                    services
+                        .rss_feed_op(FeedOp::RenameFolder {
+                            path,
+                            name: to_name,
+                        })
+                        .map_err(refused)?;
+                }
+            }
             Ok(Reply::ok())
         }
         "markAsRead" => {
-            let f = feed_by_path(ctx, ctx.need("itemPath")?);
-            let mut read = state.webui.rss_read.lock();
-            match (ctx.p.text("articleId"), f) {
-                (Some(a), _) => {
-                    read.insert(a.to_owned());
-                }
-                (None, Some(f)) => {
-                    for i in services.rss_items(Some(&f.id)) {
-                        read.insert(i.id);
-                    }
-                }
-                (None, None) => {}
-            }
+            let item = item_by_path(&services, ctx.need("itemPath")?)
+                .ok_or_else(|| conflict("Item doesn't exist"))?;
+            let op = match (ctx.p.text("articleId"), item) {
+                (Some(a), _) => FeedOp::MarkRead {
+                    item: Some(a.to_owned()),
+                    feed: None,
+                    folder: None,
+                },
+                (None, RssItemRef::Feed(f)) => FeedOp::MarkRead {
+                    item: None,
+                    feed: Some(f.id),
+                    folder: None,
+                },
+                (None, RssItemRef::Folder(p)) => FeedOp::MarkRead {
+                    item: None,
+                    feed: None,
+                    folder: Some(p),
+                },
+            };
+            services.rss_feed_op(op).map_err(refused)?;
             Ok(Reply::ok())
         }
         "refreshItem" => {
-            let id = ctx
-                .p
-                .text("itemPath")
-                .and_then(|p| feed_by_path(ctx, p))
-                .map(|f| f.id);
+            let ids: Vec<String> = match ctx.p.text("itemPath").and_then(|p| item_by_path(&services, p)) {
+                Some(RssItemRef::Feed(f)) => vec![f.id],
+                Some(RssItemRef::Folder(p)) => services
+                    .rss_feeds()
+                    .into_iter()
+                    .filter(|f| within(&f.folder, &p))
+                    .map(|f| f.id)
+                    .collect(),
+                None => Vec::new(),
+            };
             let s = services.clone();
             state.rt.spawn(async move {
-                if let Err(e) = s.rss_refresh(id).await {
+                let r = if ids.is_empty() {
+                    s.rss_refresh(None).await
+                } else {
+                    let mut last = Ok(());
+                    for id in ids {
+                        if let Err(e) = s.rss_refresh(Some(id)).await {
+                            last = Err(e);
+                        }
+                    }
+                    last
+                };
+                if let Err(e) = r {
                     tracing::warn!("Web UI: RSS refresh: {e:#}");
                 }
             });
             Ok(Reply::ok())
         }
-        "setFeedURL" | "setFeedRefreshInterval" => Err(conflict(
-            "Change feeds in BoltTorrent's RSS panel: this setting is not kept per feed",
-        )),
-        "rules" => {
+        "setFeedURL" => {
+            let Some(RssItemRef::Feed(f)) = item_by_path(&services, ctx.need("path")?) else {
+                return Err(conflict("Feed doesn't exist"));
+            };
+            let url = ctx.need("url")?.trim().to_owned();
+            if url == f.url {
+                return Ok(Reply::ok());
+            }
+            if services.rss_feeds().iter().any(|x| x.url == url) {
+                return Err(conflict("A feed with this URL already exists"));
+            }
+            // The feed is made again at the new address, where the old one was; the rules that
+            // named the old one name the new one. Its articles come again from the new address.
             let feeds = services.rss_feeds();
-            let out: Map<String, Value> = services
-                .rss_rules()
+            let before = feeds
                 .iter()
-                .map(|r| (r.name.clone(), rule_json(r, &feeds)))
-                .collect();
-            Ok(Reply::json(&out))
+                .skip_while(|x| x.id != f.id)
+                .nth(1)
+                .map(|x| x.id.clone());
+            let id = services
+                .rss_add_feed(&url, Some(f.name.clone()))
+                .map_err(refused)?;
+            services
+                .rss_feed_op(FeedOp::MoveFeed {
+                    id: id.clone(),
+                    folder: f.folder.clone(),
+                    before,
+                })
+                .map_err(refused)?;
+            if !f.enabled {
+                services
+                    .rss_set_feed(&id, Some(f.name.clone()), false)
+                    .map_err(refused)?;
+            }
+            let mut rules = services.rss_rules();
+            let mut changed = false;
+            for r in &mut rules {
+                for x in &mut r.feeds {
+                    if *x == f.id {
+                        *x = id.clone();
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                services.rss_set_rules(rules).map_err(refused)?;
+            }
+            services.rss_remove_feed(&f.id).map_err(refused)?;
+            Ok(Reply::ok())
         }
+        "setFeedRefreshInterval" => Err(conflict(
+            "BoltTorrent fetches every feed on one schedule: set the refresh interval in \
+             app/setPreferences (rss_refresh_interval)",
+        )),
+        "rules" => Ok(Reply::json(&rules_json(&services)?)),
         "setRule" => {
             let rule_name = ctx.need("ruleName")?.trim().to_owned();
-            let def: Map<String, Value> = match serde_json::from_str(ctx.need("ruleDef")?) {
-                Ok(Value::Object(m)) => m,
-                _ => return Err(bad("Invalid rule definition")),
+            if rule_name.is_empty() {
+                return Err(bad("Invalid rule name"));
+            }
+            let def: Value = serde_json::from_str(ctx.need("ruleDef")?)
+                .map_err(|_| bad("Invalid rule definition"))?;
+            if !def.is_object() {
+                return Err(bad("Invalid rule definition"));
+            }
+            let mut one = Map::new();
+            one.insert(rule_name.clone(), def);
+            let mut got = services
+                .rss_rules_from_qb(&Value::Object(one).to_string())
+                .map_err(refused)?;
+            let Some(mut rule) = got.pop() else {
+                return Err(bad("Invalid rule definition"));
             };
-            let feeds = services.rss_feeds();
+            rule.name = rule_name.clone();
+            // The client sent the episodes and the last match: they are the rule's now.
+            rule.take_state = true;
             let mut rules = services.rss_rules();
             match rules.iter_mut().find(|r| r.name == rule_name) {
-                Some(r) => *r = rule_from(&def, r.clone(), &feeds),
-                None => rules.push(rule_from(
-                    &def,
-                    Rule {
-                        name: rule_name,
-                        enabled: true,
-                        ..Default::default()
-                    },
-                    &feeds,
-                )),
+                Some(r) => {
+                    rule.id = r.id.clone();
+                    *r = rule;
+                }
+                None => {
+                    rule.id = String::new();
+                    rules.push(rule);
+                }
             }
-            services
-                .rss_set_rules(rules)
-                .map_err(|e| conflict(format!("{e:#}")))?;
+            services.rss_set_rules(rules).map_err(refused)?;
             Ok(Reply::ok())
         }
         "renameRule" | "cloneRule" => {
@@ -293,11 +422,10 @@ async fn rss(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 let mut copy = rules[i].clone();
                 copy.id = String::new();
                 copy.name = to;
+                copy.take_state = true;
                 rules.push(copy);
             }
-            services
-                .rss_set_rules(rules)
-                .map_err(|e| conflict(format!("{e:#}")))?;
+            services.rss_set_rules(rules).map_err(refused)?;
             Ok(Reply::ok())
         }
         "removeRule" => {
@@ -307,9 +435,7 @@ async fn rss(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 .into_iter()
                 .filter(|r| r.name != rule_name)
                 .collect();
-            services
-                .rss_set_rules(rules)
-                .map_err(|e| conflict(format!("{e:#}")))?;
+            services.rss_set_rules(rules).map_err(refused)?;
             Ok(Reply::ok())
         }
         "matchingArticles" => {
@@ -319,9 +445,7 @@ async fn rss(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 .into_iter()
                 .find(|r| r.name == rule_name)
                 .ok_or_else(|| conflict("Rule not found"))?;
-            let ids = services
-                .rss_test_rule(&rule)
-                .map_err(|e| conflict(format!("{e:#}")))?;
+            let ids = services.rss_test_rule(&rule).map_err(refused)?;
             let feeds = services.rss_feeds();
             let items = services.rss_items(None);
             let mut out: Map<String, Value> = Map::new();
@@ -716,6 +840,8 @@ async fn creator(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                         comment: (!task.comment.is_empty()).then(|| task.comment.clone()),
                         output: task.output.clone(),
                         seed: task.seed,
+                        // v1, as before; the v2 / hybrid fields come with another branch
+                        ..CreateRequest::default()
                     })
                     .await;
                 set_task(&st, &task.id, |t| {
