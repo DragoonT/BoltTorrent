@@ -208,7 +208,7 @@ pub fn verify_hashes<'a>(
         if level_width <= 1 {
             return None;
         }
-        h = if node % 2 == 0 {
+        h = if node.is_multiple_of(2) {
             hash_pair(&h, uncle)
         } else {
             hash_pair(uncle, &h)

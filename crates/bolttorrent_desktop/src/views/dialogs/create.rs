@@ -962,7 +962,7 @@ impl Render for CreateView {
                 body,
                 footer: Some(footer),
                 at,
-                body_scrolls: true,
+                body_scrolls: false,
             },
             &self.focus.handle,
             &p,

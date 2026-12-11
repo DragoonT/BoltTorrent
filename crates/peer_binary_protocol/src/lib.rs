@@ -563,7 +563,7 @@ impl Message<'_> {
             MSGID_HASHES => {
                 check_msg_len!(min 48);
                 let n = msg_len - HASH_REQUEST_LEN;
-                if n % 32 != 0 || n / 32 > MAX_HASHES_PER_MESSAGE {
+                if !n.is_multiple_of(32) || n / 32 > MAX_HASHES_PER_MESSAGE {
                     return Err(MessageDeserializeError::IncorrectMsgLen {
                         received: len_prefix - 1,
                         expected: (HASH_REQUEST_LEN + n / 32 * 32) as u32,

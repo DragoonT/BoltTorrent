@@ -576,7 +576,11 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
     let info_hash_v2 = s
         .name
         .contains("Fedora")
-        .then(|| format!("{info_hash}{}", &info_hash[..24]));
+        .then(|| {
+            // A hybrid's v2 hash is unrelated to its v1 hash (a pure v2 one starts with it).
+            let rev: String = info_hash.chars().rev().collect();
+            format!("{rev}{}", &info_hash[..24])
+        });
     let t = Torrent {
         info_hash,
         name: s.name.to_owned(),
@@ -2207,9 +2211,14 @@ impl State {
             piece_length: piece,
             pieces: total.div_ceil(piece) as u32,
             file: req.output.clone(),
+            // A pure v2 torrent's own hash is its v2 hash cut to 40 digits.
             info_hash_v2: (req.format != TorrentFormat::V1).then(|| {
                 let more = make_hash(&mut self.r, &mut self.hash_n);
-                format!("{info_hash}{}", &more[..24])
+                if req.format == TorrentFormat::V2 {
+                    format!("{info_hash}{}", &more[..24])
+                } else {
+                    format!("{more}{}", &info_hash[..24])
+                }
             }),
         };
         if req.seed {
