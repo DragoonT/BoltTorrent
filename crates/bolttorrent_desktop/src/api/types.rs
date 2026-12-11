@@ -137,6 +137,9 @@ pub struct Torrent {
     /// Bytes this torrent uploaded in each of the last 24 clock hours, oldest first; the last is
     /// the current hour so far. Empty when the engine has none.
     pub up_hours: Vec<u64>,
+    /// Distributed copies among the connected peers (qBittorrent's Availability); None while
+    /// the torrent is not running.
+    pub availability: Option<f32>,
 }
 
 /// The copy milestones the engine marks: 1, 2, 5, 10, 20, 50, … ×.
@@ -612,6 +615,12 @@ pub struct AppSettings {
     pub rss_refresh_mins: u32,
     /// A notification when Air stops because its adapter is gone.
     pub notify_adapter: bool,
+    /// Show the peers' countries (DB-IP's database, fetched monthly).
+    pub resolve_peer_countries: bool,
+    /// Show the host names of Intake's peers.
+    pub resolve_peer_hosts: bool,
+    /// Times left with seconds.
+    pub eta_seconds: bool,
 }
 
 /// Alternative speed limits inside a time window.
@@ -663,7 +672,7 @@ pub struct Associations {
 }
 
 /// One connected (or known) peer of a torrent, as rqbit counts it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct PeerDetail {
     pub addr: String,
     pub client: Option<String>,
@@ -677,6 +686,18 @@ pub struct PeerDetail {
     pub up_bps: u64,
     /// The connection is RC4-encrypted (MSE).
     pub encrypted: bool,
+    /// qBittorrent's flags ("D U I E H P"); empty while not connected.
+    pub flags: String,
+    /// Of the pieces we lack, the share this peer has.
+    pub relevance: Option<f32>,
+    /// The files moving with this peer now.
+    pub files: Vec<String>,
+    /// How much of what the peer holds came from us.
+    pub contribution: f32,
+    /// Two letters of the peer's country, when countries are resolved.
+    pub country: Option<String>,
+    /// The peer's host name, when host names are resolved (Intake only).
+    pub host: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -708,6 +729,17 @@ pub struct SessionStats {
     pub blocked_incoming: u64,
     pub blocked_outgoing: u64,
     pub dht: Option<DhtStats>,
+    /// See `bolttorrent_core::SessionStats`: the Statistics dialog's numbers.
+    pub wasted_bytes: u64,
+    pub requests_answered: u64,
+    pub request_latency_ms_total: u64,
+    pub io_queued_jobs: u64,
+    pub io_queued_bytes: u64,
+    pub io_started_jobs: u64,
+    pub io_wait_us_total: u64,
+    pub announces_in_flight: u32,
+    pub all_time_up: u64,
+    pub all_time_down: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]

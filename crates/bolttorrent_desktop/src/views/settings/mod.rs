@@ -14,6 +14,7 @@ mod appearance;
 mod general;
 mod layout;
 mod network;
+mod peerlist;
 mod privacy;
 mod search;
 mod speed;
@@ -177,13 +178,17 @@ fn section_desc(s: SettingsSection) -> &'static str {
 
 fn section_keywords(s: SettingsSection) -> &'static str {
     match s {
-        SettingsSection::General => "theme language dark light folder data тема язык папка",
+        SettingsSection::General => {
+            "theme language dark light folder data eta seconds time left тема язык папка секунды осталось"
+        }
         SettingsSection::Windows => {
             "tray startup launch notifications magnet associations трей автозапуск уведомления"
         }
         SettingsSection::Speed => "limit upload download quiet bandwidth скорость лимит тихо",
         SettingsSection::Schedule => "hours days calendar quiet расписание часы дни",
-        SettingsSection::Connections => "peers queue ratio time slots очередь пиры порты предел",
+        SettingsSection::Connections => {
+            "peers queue ratio time slots country countries geoip flag host dns resolve очередь пиры порты предел страна страны хост имена"
+        }
         SettingsSection::Network => {
             "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт"
         }
@@ -1440,11 +1445,17 @@ impl Render for SettingsView {
         };
         let s = &snap.settings;
         let body = match section {
-            SettingsSection::General => self.general(&app, &p, cx),
+            SettingsSection::General => {
+                let eta = self.eta_setting(&app, &p, cx);
+                self.general(&app, &p, cx).child(eta)
+            }
             SettingsSection::Windows => self.windows(&app, &p, window, cx),
             SettingsSection::Speed => self.speed(&app, s, &p, window, cx),
             SettingsSection::Schedule => self.schedule(&app, &p, window, cx),
-            SettingsSection::Connections => self.connections(s, &p, window, cx),
+            SettingsSection::Connections => {
+                let peers = self.peer_list(&app, &p, cx);
+                self.connections(s, &p, window, cx).child(peers)
+            }
             SettingsSection::Network => self.network(&app, &snap, &p, window, cx),
             SettingsSection::Privacy => self.privacy(s, &p, window, cx),
             SettingsSection::Folders => self.folders(&app, s, &p, window, cx),

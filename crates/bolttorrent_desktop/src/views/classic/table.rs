@@ -283,7 +283,7 @@ fn cell_text_of(
         Col::Down if running => (speed(t.down_bps), 0.),
         Col::Up if running => (speed(t.up_bps), 0.),
         Col::Down | Col::Up => ("—".to_owned(), 0.),
-        Col::Eta => (eta(t).map_or_else(|| no_eta(t).to_owned(), duration), 0.),
+        Col::Eta => (eta(t).map_or_else(|| no_eta(t).to_owned(), crate::format::eta), 0.),
         Col::Ratio => (two(crate::present::copies(t)), 0.),
     }
 }
@@ -1047,7 +1047,7 @@ impl ClassicView {
                     Some(s) => {
                         // As the details pane says it; a column too narrow for both units
                         // keeps the larger one.
-                        let full = duration(s);
+                        let full = crate::format::eta(s);
                         let size = theme::fs(12.5).as_f32();
                         if ui::text_w(window, &full, size) <= w {
                             div().child(full).into_any_element()

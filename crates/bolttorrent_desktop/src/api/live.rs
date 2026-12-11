@@ -556,6 +556,21 @@ impl Backend for LiveBackend {
     fn achievements_seen(&self, awards: Vec<Award>) -> Call<()> {
         self.call(async move |s| s.achievements_seen(&awards))
     }
+
+    fn piece_availability(&self, hash: &str) -> Call<Vec<u32>> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.piece_availability(&hash))
+    }
+
+    fn web_seeds(&self, hash: &str) -> Call<Vec<String>> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.web_seeds(&hash))
+    }
+
+    fn set_web_seeds(&self, hash: &str, urls: Vec<String>) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_web_seeds(&hash, urls).await)
+    }
 }
 
 fn indices(files: Vec<u32>) -> Vec<usize> {
@@ -728,6 +743,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
             })
             .collect(),
         up_hours: t.up_hours.clone(),
+        availability: t.availability,
         kind: t.kind.into(),
         state,
         check_fraction,
@@ -1000,6 +1016,12 @@ impl From<core::PeerDetail> for PeerDetail {
             uploaded_bytes: v.uploaded_bytes,
             down_bps: v.down_bps,
             up_bps: v.up_bps,
+            flags: v.flags,
+            relevance: v.relevance,
+            files: v.files,
+            contribution: v.contribution,
+            country: v.country,
+            host: v.host,
         }
     }
 }
@@ -1024,6 +1046,16 @@ impl From<core::SessionStats> for SessionStats {
                 nodes: d.nodes,
                 outstanding_requests: d.outstanding_requests,
             }),
+            wasted_bytes: v.wasted_bytes,
+            requests_answered: v.requests_answered,
+            request_latency_ms_total: v.request_latency_ms_total,
+            io_queued_jobs: v.io_queued_jobs,
+            io_queued_bytes: v.io_queued_bytes,
+            io_started_jobs: v.io_started_jobs,
+            io_wait_us_total: v.io_wait_us_total,
+            announces_in_flight: v.announces_in_flight,
+            all_time_up: v.all_time_up,
+            all_time_down: v.all_time_down,
         }
     }
 }
@@ -1173,6 +1205,9 @@ impl From<service::AppSettings> for AppSettings {
             watch_dirs: v.watch_dirs,
             rss_refresh_mins: v.rss_refresh_mins,
             notify_adapter: v.notify_adapter,
+            resolve_peer_countries: v.resolve_peer_countries,
+            resolve_peer_hosts: v.resolve_peer_hosts,
+            eta_seconds: v.eta_seconds,
             theme: ThemePref::parse(&v.theme).unwrap_or_default(),
             after_done: v.after_done.into(),
             schedule: v.schedule.into(),
@@ -1203,6 +1238,9 @@ impl From<AppSettings> for service::AppSettings {
             watch_dirs: v.watch_dirs,
             rss_refresh_mins: v.rss_refresh_mins,
             notify_adapter: v.notify_adapter,
+            resolve_peer_countries: v.resolve_peer_countries,
+            resolve_peer_hosts: v.resolve_peer_hosts,
+            eta_seconds: v.eta_seconds,
             theme: v.theme.as_str().to_owned(),
             after_done: v.after_done.into(),
             schedule: v.schedule.into(),

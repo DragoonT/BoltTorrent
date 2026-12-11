@@ -400,6 +400,7 @@ pub(crate) mod tests {
             web_seeds: 0,
             copy_marks: Vec::new(),
             up_hours: Vec::new(),
+            availability: None,
         }
     }
 

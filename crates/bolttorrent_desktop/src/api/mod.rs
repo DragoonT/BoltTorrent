@@ -185,6 +185,14 @@ pub trait Backend: Send + Sync + 'static {
 
     /// Demo only: drop or bring back the adapter (Ctrl+Shift+L). The live engine ignores it.
     fn toggle_adapter(&self) {}
+
+    // ---- peers, sources, availability (qBittorrent parity) -----------------------------------
+    /// How many connected peers have each piece; empty while the torrent is not running.
+    fn piece_availability(&self, hash: &str) -> Call<Vec<u32>>;
+    /// The torrent's HTTP sources (web seeds).
+    fn web_seeds(&self, hash: &str) -> Call<Vec<String>>;
+    /// Replaces them (Intake only).
+    fn set_web_seeds(&self, hash: &str, urls: Vec<String>) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.

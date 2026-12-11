@@ -115,8 +115,8 @@ fn status(t: &Torrent, p: &Palette) -> (Hsla, bool, String, String) {
             let mut rest = format!("↓ {}", speed(t.down_bps));
             if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
                 rest += &l2(
-                    format!(" · {} left", duration(eta)),
-                    format!(" · ещё {}", duration(eta)),
+                    format!(" · {} left", crate::format::eta(eta)),
+                    format!(" · ещё {}", crate::format::eta(eta)),
                 );
             }
             (
@@ -331,7 +331,11 @@ impl DetailsView {
         };
         let want = t.as_ref().map(|t| t.info_hash.clone());
         let files_n = self.files.as_ref().map(Vec::len);
-        let tabs = shown_tabs(files_n);
+        let mut tabs = shown_tabs(files_n);
+        // HTTP sources are Intake's: Air never uses them.
+        if t.as_ref().is_some_and(|t| t.kind != Kind::Intake) {
+            tabs.retain(|&k| k != DetailsTab::Sources);
+        }
         // A tab the torrent has not got (Files of a single file) shows the Overview.
         let tab = if tabs.contains(&tab) || files_n.is_none() {
             tab
@@ -366,9 +370,10 @@ impl DetailsView {
             DetailsTab::Overview => self.panel_overview(&t, &p, cx),
             DetailsTab::Journal => self.render_journal(&t, &p, cx),
             DetailsTab::Files => self.render_files(&t, window, &p, cx),
-            DetailsTab::Peers => self.panel_peers(&t, &p, cx),
+            DetailsTab::Peers => self.panel_peers(&t, window, &p, cx),
             DetailsTab::Trackers => self.render_trackers(&t, window, &p, cx),
             DetailsTab::Options => self.render_options(&t, window, &p, cx),
+            DetailsTab::Sources => self.render_sources(&t, window, &p, cx),
         };
         let files_apply = (self.tab == DetailsTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
@@ -905,7 +910,13 @@ impl DetailsView {
 
     /// The peers in the column's width: who (the client, the address under it), how much it
     /// has, the speed both ways, and a ban.
-    fn panel_peers(&mut self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn panel_peers(
+        &mut self,
+        t: &Torrent,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let body = div().px(px(16.)).pt(px(12.)).pb(px(16.)).flex().flex_col();
         let Some(rows) = self.peers.clone() else {
             return body
@@ -1045,13 +1056,26 @@ impl DetailsView {
             } else {
                 div().w(px(10.)).flex_shrink_0().into_any_element()
             });
+            if let Some(c) = &x.country {
+                second = second.child(
+                    div()
+                        .id(SharedString::from(format!("panel-cc-{i}")))
+                        .flex_shrink_0()
+                        .font_family(theme::font_mono())
+                        .text_color(p.text_2)
+                        .child(c.clone())
+                        .tooltip(ui::tip(super::peer_extra::country_tip(c))),
+                );
+            }
             second = second
                 .child(
                     div()
+                        .id(SharedString::from(format!("panel-addr-{i}")))
                         .min_w_0()
                         .truncate()
                         .font_family(theme::font_mono())
-                        .child(x.addr.clone()),
+                        .child(x.host.clone().unwrap_or_else(|| x.addr.clone()))
+                        .tooltip(ui::tip(peer_tip(&x))),
                 )
                 .when(!kind.is_empty(), |d| {
                     d.child(
@@ -1060,6 +1084,17 @@ impl DetailsView {
                             .whitespace_nowrap()
                             .font_family(theme::font_mono())
                             .child(format!("· {kind}")),
+                    )
+                })
+                .when(!x.flags.is_empty() && !narrow, |d| {
+                    d.child(
+                        div()
+                            .id(SharedString::from(format!("panel-flags-{i}")))
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .font_family(theme::font_mono())
+                            .child(format!("· {}", x.flags))
+                            .tooltip(ui::tip(super::peer_extra::flags_legend(&x.flags))),
                     )
                 });
             let who = match &x.client {
@@ -1077,10 +1112,17 @@ impl DetailsView {
             };
             let addr = x.addr.clone();
             let (ban_hover, ban_fg) = (p.raise_2, p.red);
+            let menu_peer = x.clone();
             table = table.child(
                 div()
                     .id(SharedString::from(format!("panel-peer-{i}")))
                     .group(SharedString::from(format!("panel-peer-{i}")))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            this.open_peer_menu(ev.position, &menu_peer, cx)
+                        }),
+                    )
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -1187,7 +1229,10 @@ impl DetailsView {
                     ),
             );
         }
-        body.child(head).child(table).into_any_element()
+        body.child(head)
+            .child(table)
+            .children(self.peer_menu_layer(window, p, cx))
+            .into_any_element()
     }
 
     // ---- Overview ----------------------------------------------------------------------------
@@ -1217,12 +1262,11 @@ impl DetailsView {
             v
         };
         if downloading || t.state == StateName::Checking {
-            body = body.child(sec(L("Pieces", "Куски"), None, top(), p).child(piece_map(
-                self.haves.as_ref(),
-                self.haves_failed,
-                p.k,
-                p,
-            )));
+            body = body.child(
+                sec(L("Pieces", "Куски"), None, top(), p)
+                    .child(piece_map(self.haves.as_ref(), self.haves_failed, p.k, p))
+                    .children(self.availability_block(&t, p)),
+            );
         }
         if !downloading {
             body = body.child(self.panel_miles(t, p, top()));
@@ -1603,7 +1647,7 @@ impl DetailsView {
                 .into_any_element(),
             );
             if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
-                items.push(row(L("Time left", "Осталось"), duration(eta), p).into_any_element());
+                items.push(row(L("Time left", "Осталось"), crate::format::eta(eta), p).into_any_element());
             }
         }
         if t.selected_bytes != t.total_bytes {
@@ -1969,4 +2013,32 @@ mod tests {
             [DetailsTab::Overview, DetailsTab::Journal]
         );
     }
+}
+
+/// A peer's row tooltip in the narrow panel: its address and what the wide tables show in
+/// their own columns (relevance, contribution, files, flags).
+fn peer_tip(x: &crate::api::PeerDetail) -> String {
+    use super::peer_extra::{files_text, pct1};
+    let mut lines = vec![x.addr.clone()];
+    if let Some(h) = &x.host {
+        lines.push(h.clone());
+    }
+    if let Some(r) = x.relevance {
+        lines.push(l2(
+            format!("Relevance {}", pct1(f64::from(r))),
+            format!("Нужность {}", pct1(f64::from(r))),
+        ));
+    }
+    if x.uploaded_bytes > 0 {
+        let c = pct1(f64::from(x.contribution));
+        lines.push(l2(format!("Our contribution {c}"), format!("Наш вклад {c}")));
+    }
+    let files = files_text(x);
+    if !files.is_empty() {
+        lines.push(l2(format!("Files: {files}"), format!("Файлы: {files}")));
+    }
+    if !x.flags.is_empty() {
+        lines.push(super::peer_extra::flags_legend(&x.flags));
+    }
+    lines.join("\n")
 }

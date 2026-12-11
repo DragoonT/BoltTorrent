@@ -145,7 +145,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
         StateName::Downloading => {
             parts.push(of(t.progress_bytes, t.selected_bytes));
             if let Some(eta) = t.eta_secs.filter(|_| t.down_bps > 0) {
-                let d = duration(eta);
+                let d = crate::format::eta(eta);
                 parts.push(l2(format!("{d} left"), format!("ещё {d}")));
             }
             parts.push(peers(t));

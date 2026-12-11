@@ -19,6 +19,9 @@ use parking_lot::Mutex;
 
 use super::{Backend, BackendEvent, Call, ready, types::*};
 
+mod qb;
+use qb::{demo_peer_extra, demo_piece_availability};
+
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MB: f64 = 1024.0 * 1024.0;
 /// Seconds of history kept: half an hour.
@@ -635,6 +638,8 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         },
         copy_marks: Vec::new(),
         up_hours: Vec::new(),
+        availability: matches!(state, StateName::Seeding | StateName::Downloading)
+            .then(|| (peers_n as f32 * 0.45 * 100.).round() / 100. + 0.37),
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the
@@ -975,6 +980,10 @@ impl State {
                 },
                 rss_refresh_mins: 30,
                 notify_adapter: true,
+                // On in the demo so the peer tables show what the settings add.
+                resolve_peer_countries: true,
+                resolve_peer_hosts: true,
+                eta_seconds: false,
             },
             sess_up: 6.2 * GB,
             sess_down: 9.8 * GB,
@@ -1968,7 +1977,14 @@ impl State {
     }
 
     fn peers(&mut self, h: &str) -> anyhow::Result<Vec<PeerDetail>> {
-        let t = &self.find(h)?.t;
+        let app = self.app.clone();
+        let dt = self.find(h)?;
+        let files: Vec<String> = dt
+            .files
+            .iter()
+            .filter_map(|f| f.path.last().cloned())
+            .collect();
+        let t = &dt.t;
         let seed = u32::from_str_radix(&t.info_hash[..6], 16).unwrap_or(0);
         let mut r = Rng::new(seed);
         let clients: [Option<&str>; 7] = [
@@ -1983,6 +1999,7 @@ impl State {
         let live = t.peers_connected;
         let total = live + r.below(6.0) as u32 + if live > 0 { 2 } else { 0 };
         let share = if live > 0 { 1.0 / live as f64 } else { 0.0 };
+        let mut extra_rng = Rng::new(seed ^ 0x5eed);
         let mut out = Vec::with_capacity(total as usize);
         for i in 0..total {
             let state = if i < live {
@@ -2026,6 +2043,20 @@ impl State {
             } else {
                 0
             };
+            // The qBittorrent columns from a stream of their own, so the old ones stay as they
+            // were.
+            let extra = demo_peer_extra(
+                &mut extra_rng,
+                t,
+                &files,
+                is_live,
+                conn_kind.as_deref() == Some("utp"),
+                encrypted,
+                progress,
+                uploaded,
+                &format!("{first}.{b}.{c}.{d}"),
+                &app,
+            );
             out.push(PeerDetail {
                 addr: format!("{first}.{b}.{c}.{d}:{port}"),
                 client,
@@ -2037,6 +2068,12 @@ impl State {
                 down_bps,
                 up_bps,
                 encrypted,
+                flags: extra.flags,
+                relevance: extra.relevance,
+                files: extra.files,
+                contribution: extra.contribution,
+                country: extra.country,
+                host: extra.host,
             });
         }
         Ok(out)
@@ -2080,6 +2117,16 @@ impl State {
                 nodes: if s.dht { 140 } else { 0 } + if s.intake_dht { 312 } else { 0 },
                 outstanding_requests: 4,
             }),
+            wasted_bytes: (self.sess_down * 0.0021) as u64,
+            requests_answered: 48_211,
+            request_latency_ms_total: 48_211 * 184,
+            io_queued_jobs: 3,
+            io_queued_bytes: 3 * 16 * 1024,
+            io_started_jobs: 96_402,
+            io_wait_us_total: 96_402 * 310,
+            announces_in_flight: 2,
+            all_time_up: (self.sess_up + 1873.4 * GB) as u64,
+            all_time_down: (self.sess_down + 642.9 * GB) as u64,
         }
     }
 
@@ -3381,6 +3428,33 @@ impl Backend for DemoBackend {
 
     fn toggle_adapter(&self) {
         self.state.lock().toggle_adapter();
+    }
+
+    fn piece_availability(&self, hash: &str) -> Call<Vec<u32>> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            Ok(demo_piece_availability(&t.t, t.pieces))
+        })
+    }
+
+    fn web_seeds(&self, hash: &str) -> Call<Vec<String>> {
+        self.now(|s| Ok(qb::demo_web_seeds(&s.find(hash)?.t)))
+    }
+
+    fn set_web_seeds(&self, hash: &str, urls: Vec<String>) -> Call<()> {
+        self.now(|s| {
+            anyhow::ensure!(
+                s.find(hash)?.t.kind == Kind::Intake,
+                "Air does not use web seeds: they would go around the adapter"
+            );
+            let list = bolttorrent_core::web_seeds::clean_list(urls)?;
+            let n = list.len() as u32;
+            qb::demo_set_web_seeds(hash, list);
+            if let Ok(t) = s.find(hash) {
+                t.t.web_seeds = n;
+            }
+            Ok(())
+        })
     }
 }
 
