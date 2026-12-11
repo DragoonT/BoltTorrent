@@ -408,15 +408,28 @@ fn wait_secs(every: u64, fails: u32) -> u64 {
         .min(MAX_BACKOFF_SECS.max(every))
 }
 
-/// BoltTorrent's rules before qBittorrent's syntax: each word of "must not contain" excluded on
-/// its own; now spaces mean "all of them", so the words become alternatives.
+/// BoltTorrent's rules before qBittorrent's syntax: each word was a plain piece of text (`*`, `?`,
+/// `[`, `]` and `|` meant themselves), all words of "must contain" had to be found and any word
+/// of "must not contain" excluded. Now the boxes are wildcards, spaces mean "all of them" and
+/// `|` "one of them": the words keep their meaning when their special characters are escaped
+/// and the words of "must not contain" become alternatives.
 fn migrate_rule(r: &mut Rule) -> bool {
     if r.syntax >= RULE_SYNTAX {
         return false;
     }
-    let t = r.must_not_contain.trim();
-    if !r.use_regex && !t.is_empty() && !rss_match::is_slashed(t) && !t.contains('|') {
-        r.must_not_contain = t.split_whitespace().collect::<Vec<_>>().join("|");
+    let plain = |t: &str| !r.use_regex && !t.is_empty() && !rss_match::is_slashed(t);
+    let words = |t: &str| -> Vec<String> {
+        t.split_whitespace()
+            .map(rss_match::escape_wildcard)
+            .collect()
+    };
+    let contain = r.must_contain.trim().to_owned();
+    if plain(&contain) {
+        r.must_contain = words(&contain).join(" ");
+    }
+    let not = r.must_not_contain.trim().to_owned();
+    if plain(&not) {
+        r.must_not_contain = words(&not).join("|");
     }
     r.syntax = RULE_SYNTAX;
     true
@@ -1441,6 +1454,33 @@ mod tests {
         };
         migrate_rule(&mut re);
         assert_eq!(re.must_not_contain, "/x265|hevc/");
+
+        // brackets, stars, question marks and bars were plain text: they still are
+        let mut subs = Rule {
+            must_contain: "[SubsPlease] Show 1080p".into(),
+            must_not_contain: "[HorribleSubs] *cam* a|b".into(),
+            ..Default::default()
+        };
+        assert!(migrate_rule(&mut subs));
+        let m = Matcher::new(&subs).unwrap();
+        assert!(m.matches("f", "[SubsPlease] Show - 01 (1080p) [ABCD].mkv"));
+        // "[SubsPlease]" was never "one of S, u, b..."
+        assert!(!m.matches("f", "S Show 1080p"));
+        assert!(!m.matches("f", "SubsPlease Show 1080p"));
+        assert!(!m.matches("f", "[SubsPlease] Show 1080p [HorribleSubs]"));
+        assert!(m.matches("f", "[SubsPlease] Show 1080p HorribleSubs"));
+        assert!(!m.matches("f", "[SubsPlease] Show 1080p *cam*"));
+        assert!(m.matches("f", "[SubsPlease] Show 1080p webcam"));
+        assert!(!m.matches("f", "[SubsPlease] Show 1080p a|b"));
+        assert!(m.matches("f", "[SubsPlease] Show 1080p a b"));
+        let mut q = Rule {
+            must_contain: "what? ]x[".into(),
+            ..Default::default()
+        };
+        migrate_rule(&mut q);
+        let m = Matcher::new(&q).unwrap();
+        assert!(m.matches("f", "So what? ]x[ yes"));
+        assert!(!m.matches("f", "So whats ]x["));
 
         // a file written before keeps its meaning after it is read
         let dir = tempfile::tempdir().unwrap();
