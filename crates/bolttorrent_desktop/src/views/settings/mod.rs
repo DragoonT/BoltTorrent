@@ -173,8 +173,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Индексаторы Torznab для поиска раздач из Приёмной",
         ),
         SettingsSection::Access => L(
-            "Local loopback HTTP API server for integrations and players",
-            "Локальный HTTP API на 127.0.0.1 для интеграций и плеера",
+            "The local HTTP API, and the qBittorrent-compatible Web UI",
+            "Локальный HTTP API и веб-интерфейс, совместимый с qBittorrent",
         ),
         SettingsSection::Logs => L(
             "Log detail and the way to the live stream of engine messages",
