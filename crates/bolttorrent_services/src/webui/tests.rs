@@ -1154,6 +1154,50 @@ async fn creator_makes_hybrid_and_v2_and_the_session_pauses() {
         // two tiers
         assert!(matches!(root.get("announce-list"), Some(B::List(l)) if l.len() == 2));
     }
+    // the Web UI never adds to Air: seeding the new torrent is refused, nothing is made
+    let src = folder.display().to_string();
+    let (status, body) = t
+        .post("torrentcreator/addTask", &[("sourcePath", &src), ("startSeeding", "true")])
+        .await;
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("Air"), "{body}");
+    assert!(t.state.engine.snapshot().torrents.is_empty());
+    // an existing file is never overwritten
+    let taken = t.dir.path().join("taken.torrent");
+    std::fs::write(&taken, b"keep me").unwrap();
+    let taken_s = taken.display().to_string();
+    let (status, body) = t
+        .post(
+            "torrentcreator/addTask",
+            &[("sourcePath", &src), ("torrentFilePath", &taken_s)],
+        )
+        .await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(std::fs::read(&taken).unwrap(), b"keep me");
+    let (status, _) = t
+        .post(
+            "torrentcreator/addTask",
+            &[("sourcePath", &src), ("torrentFilePath", "relative.torrent")],
+        )
+        .await;
+    assert_eq!(status, 400);
+    // a new name is written
+    let fresh = t.dir.path().join("out").join("fresh.torrent");
+    let fresh_s = fresh.display().to_string();
+    let (status, body) = t
+        .post(
+            "torrentcreator/addTask",
+            &[("sourcePath", &src), ("torrentFilePath", &fresh_s)],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    for _ in 0..200 {
+        if std::fs::metadata(&fresh).is_ok_and(|m| m.len() > 0) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(super::bencode::parse(&std::fs::read(&fresh).unwrap()).is_some());
     // the whole session, as qBittorrent 5.3
     let (status, _) = t.post("transfer/pauseSession", &[]).await;
     assert_eq!(status, 204);
