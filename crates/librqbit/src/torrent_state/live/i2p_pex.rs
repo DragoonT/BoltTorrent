@@ -35,10 +35,14 @@ impl TorrentStateLive {
         msg_id: u8,
     ) -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_secs(10)).await;
-        let mut interval = tokio::time::interval(Duration::from_secs(60));
         let mut told: HashSet<SocketAddr> = HashSet::new();
+        // Right after the first look; then once a minute. While this peer has been told of
+        // nobody, look every 10 s instead: a peer that came when it was alone hears of the
+        // next ones 10 s after they come, not a minute later. Two messages are still a minute
+        // apart at least (a check that sends nothing sends nothing).
+        let mut wait = Duration::ZERO;
         loop {
-            interval.tick().await;
+            tokio::time::sleep(wait).await;
             if tx.is_closed() {
                 return Ok(());
             }
@@ -55,8 +59,10 @@ impl TorrentStateLive {
                 .take(I2P_PEX_MAX_PEERS)
                 .collect();
             if added.is_empty() && dropped.is_empty() {
+                wait = Duration::from_secs(if told.is_empty() { 10 } else { 60 });
                 continue;
             }
+            wait = Duration::from_secs(60);
             let body = i2p_pex_message(
                 &added.iter().map(|(_, h)| *h).collect::<Vec<_>>(),
                 &dropped.iter().map(|(_, h)| *h).collect::<Vec<_>>(),
