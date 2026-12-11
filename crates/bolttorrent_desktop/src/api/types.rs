@@ -137,7 +137,21 @@ pub struct Torrent {
     /// Bytes this torrent uploaded in each of the last 24 clock hours, oldest first; the last is
     /// the current hour so far. Empty when the engine has none.
     pub up_hours: Vec<u64>,
+    /// Its own choice for each share limit (global, none, own); `ratio_limit` and
+    /// `seed_time_limit_mins` are the limits in effect.
+    pub share: SeedLimits,
+    /// The inactive seeding time limit in effect, minutes.
+    pub inactive_limit_mins: Option<u32>,
+    /// Seconds seeding without uploading.
+    pub idle_secs: u64,
+    /// What happens at the limits (in effect).
+    pub share_action: ShareAction,
 }
+
+/// Share limits, queue extras and rate-limit rules: the engine's own types.
+pub use bolttorrent_core::{
+    AltSpeed, LimitChoice, PeerRules, SeedLimits, ShareAction, ShareSettings,
+};
 
 /// The copy milestones the engine marks: 1, 2, 5, 10, 20, 50, … ×.
 pub const COPY_MILESTONES: [u32; 10] = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
@@ -280,6 +294,12 @@ pub struct EngineSettings {
     pub intake_port: Option<u16>,
     /// None = follow Windows routing.
     pub intake_adapter: Option<String>,
+    /// Share limit action, inactive seeding time, match all, overall queue cap, slow torrents.
+    pub share: ShareSettings,
+    /// Rate-limit rules, upload slots, outgoing connections of seeds, requests per peer.
+    pub rules: PeerRules,
+    /// The Quiet mode's own limits; None = as before (see `quiet_upload_bps`).
+    pub alt: AltSpeed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

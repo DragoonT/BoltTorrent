@@ -185,6 +185,17 @@ pub trait Backend: Send + Sync + 'static {
 
     /// Demo only: drop or bring back the adapter (Ctrl+Shift+L). The live engine ignores it.
     fn toggle_adapter(&self) {}
+
+    // ---- share limits, queue extras, rate-limit rules ----------------------------------------
+    /// The share limit action, inactive seeding time, match all, the overall queue cap and the
+    /// slow-torrent exemption.
+    fn set_share_settings(&self, share: ShareSettings) -> Call<()>;
+    /// Rate-limit rules, upload slots, outgoing connections of seeds and requests per peer.
+    fn set_peer_rules(&self, rules: PeerRules) -> Call<()>;
+    /// The Quiet mode's upload and download limits, KiB/s; None = as before.
+    fn set_alt_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Call<()>;
+    /// A torrent's share limits: each global, none or its own, and its action (None = global).
+    fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.

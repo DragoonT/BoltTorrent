@@ -556,6 +556,23 @@ impl Backend for LiveBackend {
     fn achievements_seen(&self, awards: Vec<Award>) -> Call<()> {
         self.call(async move |s| s.achievements_seen(&awards))
     }
+
+    fn set_share_settings(&self, share: ShareSettings) -> Call<()> {
+        self.call(async move |s| s.set_share_settings(share).await)
+    }
+
+    fn set_peer_rules(&self, rules: PeerRules) -> Call<()> {
+        self.call(async move |s| s.set_peer_rules(rules).await)
+    }
+
+    fn set_alt_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Call<()> {
+        self.call(async move |s| s.set_alt_limits(up_kib, down_kib).await)
+    }
+
+    fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_share_limits(&hash, limits).await)
+    }
 }
 
 fn indices(files: Vec<u32>) -> Vec<usize> {
@@ -664,6 +681,9 @@ fn convert_snapshot(
             air_encryption: settings.air_encryption.into(),
             intake_encryption: settings.intake_encryption.into(),
             intake_adapter: settings.intake_adapter.clone(),
+            share: settings.share.clone(),
+            rules: settings.rules.clone(),
+            alt: settings.alt,
         },
         sample: s.sample.map(|p| Sample {
             at_unix: p.at_unix,
@@ -728,6 +748,10 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
             })
             .collect(),
         up_hours: t.up_hours.clone(),
+        share: t.share,
+        inactive_limit_mins: t.inactive_limit_mins,
+        idle_secs: t.idle_secs,
+        share_action: t.share_action,
         kind: t.kind.into(),
         state,
         check_fraction,

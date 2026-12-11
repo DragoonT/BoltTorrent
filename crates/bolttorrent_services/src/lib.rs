@@ -6,6 +6,7 @@ mod commands;
 mod content;
 mod feed;
 mod files;
+mod limits;
 mod logs;
 mod notify;
 #[cfg(windows)]
