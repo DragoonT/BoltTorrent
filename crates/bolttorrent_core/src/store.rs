@@ -557,6 +557,10 @@ pub struct Store {
     /// the limit from config.toml once.
     #[serde(skip)]
     pub(crate) upload_limit_unset: bool,
+    /// The networks whose session is paused (`Engine::pause_session`), kept even when no
+    /// torrent was running to be stopped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paused_sessions: Vec<Kind>,
 }
 
 impl Store {
