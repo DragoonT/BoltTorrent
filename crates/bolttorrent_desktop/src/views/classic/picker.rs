@@ -735,8 +735,8 @@ impl Render for LookPicker {
                                     .text_size(theme::fs(13.5))
                                     .text_color(p.text_2)
                                     .child(L(
-                                        "Pick the layout you like. You can change it later in Settings → General.",
-                                        "Выберите раскладку по душе. Её можно сменить в настройках, раздел «Общие».",
+                                        "Pick the look you like. You can change it later in Settings → General → Window look.",
+                                        "Выберите вид окна по душе. Его можно сменить в настройках: «Общие» → «Вид окна».",
                                     )),
                             ),
                     )
