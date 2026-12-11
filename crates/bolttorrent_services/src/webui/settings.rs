@@ -209,18 +209,31 @@ impl WebUiSettings {
         if self.dyndns_password.is_empty() {
             self.dyndns_password_dpapi = saved.to_owned();
         } else {
+            #[cfg(test)]
+            anyhow::ensure!(
+                !tests_dpapi::FAILS.get(),
+                "DPAPI is not available (test)"
+            );
             self.dyndns_password_dpapi = crate::dpapi::protect(&self.dyndns_password)?;
             self.dyndns_password.clear();
         }
         Ok(())
     }
 
-    /// The DynDNS password to send to the service.
+    /// The DynDNS password to send to the service. An old file's plain password that DPAPI
+    /// could not encrypt yet is still in `dyndns_password`.
     pub fn dyndns_password_plain(&self) -> anyhow::Result<String> {
         if self.dyndns_password_dpapi.is_empty() {
-            return Ok(String::new());
+            return Ok(self.dyndns_password.clone());
         }
         crate::dpapi::unprotect(&self.dyndns_password_dpapi)
+    }
+
+    /// An old file's plain DynDNS password that DPAPI could not encrypt: it is kept as it was
+    /// (in memory and in the file) until it can be.
+    pub(crate) fn dyndns_unsealed(&self) -> Option<&str> {
+        (self.dyndns_password_dpapi.is_empty() && !self.dyndns_password.is_empty())
+            .then_some(self.dyndns_password.as_str())
     }
 
     /// Who is let in without a password (or by Basic credentials) changed.
@@ -306,7 +319,8 @@ impl WebUiView {
     ) -> Self {
         let has_password = !settings.password_hash.is_empty();
         settings.password_hash.clear();
-        let has_dyndns_password = !settings.dyndns_password_dpapi.is_empty();
+        let has_dyndns_password =
+            !settings.dyndns_password_dpapi.is_empty() || settings.dyndns_unsealed().is_some();
         settings.dyndns_password.clear();
         settings.dyndns_password_dpapi.clear();
         let local_only = settings
@@ -367,4 +381,12 @@ pub(crate) fn address_choices(state: &AppState, air: &[IpAddr]) -> Vec<AddressCh
         }
     }
     out
+}
+
+/// Lets a test make DPAPI fail on its own thread.
+#[cfg(test)]
+pub(crate) mod tests_dpapi {
+    thread_local! {
+        pub static FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
 }

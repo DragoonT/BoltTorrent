@@ -97,11 +97,15 @@ impl WebUi {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let mut settings = saved.settings.normalized();
-        // an older file kept the DynDNS password in plain text: encrypt it and rewrite the file
-        let plain_on_disk = !settings.dyndns_password.is_empty();
+        // an older file kept the DynDNS password in plain text: encrypt it and rewrite the file.
+        // When DPAPI fails the password stays as it was, in memory and in the file, and the
+        // file is not rewritten: it is tried again when the settings are saved next.
+        let mut plain_on_disk = !settings.dyndns_password.is_empty();
         if plain_on_disk && let Err(e) = settings.seal_dyndns_password("") {
-            tracing::warn!("Web UI: could not encrypt the saved DynDNS password: {e:#}");
-            settings.dyndns_password.clear();
+            tracing::warn!(
+                "Web UI: could not encrypt the saved DynDNS password, it stays as it was: {e:#}"
+            );
+            plain_on_disk = false;
         }
         let web = Self {
             settings: Mutex::new(settings),
@@ -133,11 +137,17 @@ impl WebUi {
         if let Some(dir) = self.file.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        let mut json = serde_json::to_value(&saved)?;
+        if let Some(plain) = saved.settings.dyndns_unsealed() {
+            // DPAPI could not encrypt an old file's plain password: it is written back as it
+            // was rather than lost
+            json["settings"]["dyndns_password"] = serde_json::Value::String(plain.to_owned());
+        }
         let tmp = self.file.with_extension("json.tmp");
         {
             use std::io::Write as _;
             let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(&serde_json::to_vec_pretty(&saved)?)?;
+            f.write_all(&serde_json::to_vec_pretty(&json)?)?;
             f.sync_all()?;
         }
         std::fs::rename(&tmp, &self.file)?;
@@ -149,8 +159,26 @@ impl WebUi {
     pub(crate) fn store_settings(&self, next: WebUiSettings) -> anyhow::Result<bool> {
         let mut next = next.normalized();
         next.validate()?;
-        let saved = self.settings.lock().dyndns_password_dpapi.clone();
-        next.seal_dyndns_password(&saved)?;
+        let (saved, unsealed) = {
+            let cur = self.settings.lock();
+            (
+                cur.dyndns_password_dpapi.clone(),
+                cur.dyndns_unsealed().map(str::to_owned),
+            )
+        };
+        match unsealed {
+            // no new password, and the old plain one is not encrypted yet: try again, and
+            // keep it as it was when DPAPI still fails
+            Some(plain) if next.dyndns_password.is_empty() || next.dyndns_password == plain => {
+                next.dyndns_password = plain;
+                if let Err(e) = next.seal_dyndns_password(&saved) {
+                    tracing::warn!(
+                        "Web UI: could not encrypt the saved DynDNS password, it stays as it was: {e:#}"
+                    );
+                }
+            }
+            _ => next.seal_dyndns_password(&saved)?,
+        }
         let mut cur = self.settings.lock();
         let restart = cur.listener_changed(&next);
         let bypass_changed = cur.bypass_changed(&next);

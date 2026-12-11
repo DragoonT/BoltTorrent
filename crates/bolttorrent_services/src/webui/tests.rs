@@ -403,6 +403,49 @@ async fn a_forged_bypass_cookie_is_no_session() {
 }
 
 #[test]
+fn an_old_dyndns_password_survives_when_dpapi_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("webui.json");
+    std::fs::write(
+        &file,
+        r#"{"settings": {"dyndns_username": "me", "dyndns_password": "old secret"}, "tags": ["a"]}"#,
+    )
+    .unwrap();
+    super::settings::tests_dpapi::FAILS.set(true);
+    let web = super::WebUi::load(dir.path());
+    // not rewritten without it, and still usable
+    assert!(std::fs::read_to_string(&file).unwrap().contains("old secret"));
+    assert_eq!(
+        web.settings.lock().dyndns_password_plain().unwrap(),
+        "old secret"
+    );
+    // other settings saved while DPAPI still fails: the password is written back as it was
+    let mut next = web.settings.lock().clone();
+    next.dyndns_password.clear();
+    next.dyndns_domain = "me.example".into();
+    web.store_settings(next).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("old secret") && text.contains("me.example"), "{text}");
+    web.save_tags();
+    assert!(std::fs::read_to_string(&file).unwrap().contains("old secret"));
+    // DPAPI works again: the next save encrypts it and the plain text leaves the file
+    super::settings::tests_dpapi::FAILS.set(false);
+    let next = web.settings.lock().clone();
+    web.store_settings(next).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains("old secret"), "{text}");
+    let s = web.settings.lock().clone();
+    assert!(!s.dyndns_password_dpapi.is_empty());
+    assert_eq!(s.dyndns_password_plain().unwrap(), "old secret");
+    // and a later load reads the encrypted one
+    let again = super::WebUi::load(dir.path());
+    assert_eq!(
+        again.settings.lock().dyndns_password_plain().unwrap(),
+        "old secret"
+    );
+}
+
+#[test]
 fn air_adapter_list_is_read_again_after_a_second_or_a_link_change() {
     use std::{net::Ipv4Addr, time::Instant};
 
