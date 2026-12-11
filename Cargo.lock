@@ -4767,6 +4767,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "librqbit-i2p-sam"
+version = "9.1.0"
+dependencies = [
+ "anyhow",
+ "crypto-hash",
+ "data-encoding",
+ "parking_lot",
+ "rand 0.10.3",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "librqbit-lsd"
 version = "9.1.0"
 dependencies = [
