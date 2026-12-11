@@ -212,7 +212,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 20] = [
+                const OPEN: [&str; 21] = [
                     "details",
                     "gate",
                     "settings",
@@ -233,6 +233,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "edit",
                     "events",
                     "achievements",
+                    "sessionstats",
                 ];
                 let v = value("what to open")?;
                 if !OPEN.contains(&v.as_str()) {

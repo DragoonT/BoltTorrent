@@ -402,6 +402,8 @@ pub struct AppModel {
     pub search_query: String,
     pub create_open: bool,
     pub add_peers_for: Option<String>,
+    /// qBittorrent's Statistics: the session's numbers (`dialogs::session_stats`).
+    pub session_stats_open: bool,
     /// "Add links": several magnet or http(s) links at once; the text it opens with.
     pub links: Option<String>,
     /// "Category, tags, limits" of these torrents.
@@ -502,6 +504,7 @@ impl AppModel {
             search_query: String::new(),
             create_open: false,
             add_peers_for: None,
+            session_stats_open: false,
             links: None,
             editing: None,
             logs_events: false,
@@ -1276,6 +1279,12 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Opens or closes the session's Statistics.
+    pub fn open_session_stats(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.session_stats_open = open;
+        cx.notify();
+    }
+
     /// Opens "Add links" with this text in it, or closes it (None).
     pub fn open_links(&mut self, text: Option<String>, cx: &mut Context<Self>) {
         self.links = text;
@@ -1324,6 +1333,7 @@ impl AppModel {
             || self.search_open
             || self.create_open
             || self.add_peers_for.is_some()
+            || self.session_stats_open
             || self.links.is_some()
             || self.editing.is_some()
             || self.achievements_open
@@ -1335,6 +1345,7 @@ impl AppModel {
         if std::mem::take(&mut self.palette_open)
             || self.removing.take().is_some()
             || self.add_peers_for.take().is_some()
+            || std::mem::take(&mut self.session_stats_open)
             || self.editing.take().is_some()
             || self.links.take().is_some()
             || std::mem::take(&mut self.search_open)
@@ -1810,6 +1821,7 @@ impl AppModel {
             }
             Some("create") => self.create_open = true,
             Some("addpeers") => self.add_peers_for = pick.clone(),
+            Some("sessionstats") => self.session_stats_open = true,
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
             Some("links") => self.links = Some(
                 "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=Big+Buck+Bunny\n\

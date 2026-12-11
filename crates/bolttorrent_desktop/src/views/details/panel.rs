@@ -1650,6 +1650,17 @@ impl DetailsView {
                 items.push(row(L("Time left", "Осталось"), crate::format::eta(eta), p).into_any_element());
             }
         }
+        // qBittorrent's Availability: the copies the connected peers hold between them.
+        if let Some(a) = t.availability {
+            items.push(
+                row(
+                    L("Availability", "Доступность"),
+                    super::peer_extra::copies_text(a),
+                    p,
+                )
+                .into_any_element(),
+            );
+        }
         if t.selected_bytes != t.total_bytes {
             items.push(
                 row(

@@ -290,7 +290,7 @@ impl Render for StatusBarView {
                 connecting: tw(connecting.as_deref()),
                 conn: tcp.as_deref().map_or(0., |s| BUTTON + tw(Some(s))),
                 dht: dht.as_deref().map_or(0., |s| BUTTON + ICON + tw(Some(s))),
-                session: tw(session.as_deref()),
+                session: session.as_deref().map_or(0., |s| BUTTON + tw(Some(s))),
                 uptime: uptime.as_deref().map_or(0., |s| ICON + tw(Some(s))),
                 limits: limits
                     .as_deref()
@@ -421,8 +421,21 @@ impl Render for StatusBarView {
                 bar = bar.child(sep(&p)).child(
                     part(
                         "sb-session",
-                        L("During this session", "За время текущей сессии").to_owned(),
+                        L(
+                            "During this session (click for the statistics)",
+                            "За время текущей сессии (нажмите, чтобы открыть статистику)",
+                        )
+                        .to_owned(),
                     )
+                    .px(px(6.))
+                    .h(px(22.))
+                    .rounded(theme::r(4.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+                    .active(move |s| s.bg(press).text_color(hover_fg))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.open_session_stats(true, cx));
+                    }))
                     .child(session),
                 );
             }
