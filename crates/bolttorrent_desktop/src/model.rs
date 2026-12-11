@@ -399,6 +399,8 @@ pub struct AppModel {
     /// The search window's query.
     pub search_query: String,
     pub create_open: bool,
+    /// The search plugins dialog (qBittorrent's "Search plugins…").
+    pub plugins_open: bool,
     pub add_peers_for: Option<String>,
     /// "Add links": several magnet or http(s) links at once; the text it opens with.
     pub links: Option<String>,
@@ -499,6 +501,7 @@ impl AppModel {
             search_open: false,
             search_query: String::new(),
             create_open: false,
+            plugins_open: false,
             add_peers_for: None,
             links: None,
             editing: None,
@@ -1267,6 +1270,12 @@ impl AppModel {
         cx.notify();
     }
 
+    /// The search plugins dialog, over the search window or on its own.
+    pub fn open_plugins(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.plugins_open = open;
+        cx.notify();
+    }
+
     pub fn open_create(&mut self, open: bool, cx: &mut Context<Self>) {
         self.create_open = open;
         cx.notify();
@@ -1328,6 +1337,7 @@ impl AppModel {
             || self.links.is_some()
             || self.editing.is_some()
             || self.achievements_open
+            || self.plugins_open
     }
 
     /// Closes the dialog on top, if one is open (in the order they are drawn, top first).
@@ -1338,6 +1348,7 @@ impl AppModel {
             || self.add_peers_for.take().is_some()
             || self.editing.take().is_some()
             || self.links.take().is_some()
+            || std::mem::take(&mut self.plugins_open)
             || std::mem::take(&mut self.search_open)
             || std::mem::take(&mut self.rss_open)
             || std::mem::take(&mut self.logs_open)
@@ -1809,6 +1820,7 @@ impl AppModel {
                 self.search_query = o.q.clone().unwrap_or_default();
             }
             Some("create") => self.create_open = true,
+            Some("plugins") => self.plugins_open = true,
             Some("addpeers") => self.add_peers_for = pick.clone(),
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
             Some("links") => self.links = Some(
