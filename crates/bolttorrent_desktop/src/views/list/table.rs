@@ -41,52 +41,116 @@ enum Key {
     Shared,
 }
 
+#[derive(Clone)]
 struct Col {
     key: Key,
     label: &'static str,
     sort: Option<SortKey>,
     /// `.tt-wide`: a little wider than the plain ones.
     wide: bool,
+    /// When the table is short of room: 1 goes first, then 2…; 0 always stays.
+    gives_way: u8,
 }
 
 const NAME_W: f32 = 0.27;
 const STATE_W: f32 = 0.14;
 const WIDE_W: f32 = 0.10;
+/// The name column keeps at least this much; below it a column gives way.
+const NAME_MIN: f32 = 150.;
 
-fn col(key: Key, label: &'static str, sort: Option<SortKey>) -> Col {
+fn col(key: Key, label: &'static str, sort: Option<SortKey>, gives_way: u8) -> Col {
     Col {
         key,
         label,
         sort,
         wide: false,
+        gives_way,
     }
 }
 
+/// The columns of a tab. Beside the details column or in a narrow window the least needed
+/// ones step aside whole: when added, then the peers and the totals; the state, the copies or
+/// the share done and the speed always stay.
 fn columns(kind: Kind) -> Vec<Col> {
     match kind {
         Kind::Air => vec![
-            col(Key::State, L("State", "Состояние"), Some(SortKey::State)),
-            col(Key::Size, L("Size", "Размер"), Some(SortKey::Size)),
-            col(Key::Sent, L("Sent", "Отдано"), None),
-            col(Key::Copies, L("Copies", "Копии"), Some(SortKey::Ratio)),
-            col(Key::Upload, L("Upload", "Отдача"), Some(SortKey::Speed)),
-            col(Key::Peers, L("Peers", "Пиры"), None),
-            col(Key::Added, L("Added", "Добавлено"), Some(SortKey::Added)),
+            col(Key::State, L("State", "Состояние"), Some(SortKey::State), 0),
+            col(Key::Size, L("Size", "Размер"), Some(SortKey::Size), 4),
+            col(Key::Sent, L("Sent", "Отдано"), None, 3),
+            col(Key::Copies, L("Copies", "Копии"), Some(SortKey::Ratio), 0),
+            col(Key::Upload, L("Upload", "Отдача"), Some(SortKey::Speed), 0),
+            col(Key::Peers, L("Peers", "Пиры"), None, 2),
+            col(Key::Added, L("Added", "Добавлено"), Some(SortKey::Added), 1),
         ],
         Kind::Intake => vec![
-            col(Key::State, L("State", "Состояние"), Some(SortKey::State)),
-            col(Key::Size, L("Size", "Размер"), Some(SortKey::Size)),
-            col(Key::Done, L("Done", "Готово"), Some(SortKey::Progress)),
-            col(Key::Download, L("Download", "Приём"), Some(SortKey::Speed)),
-            col(Key::Upload, L("Upload", "Отдача"), None),
-            col(Key::Left, L("Left", "Осталось"), None),
-            col(Key::Peers, L("Peers", "Пиры"), None),
+            col(Key::State, L("State", "Состояние"), Some(SortKey::State), 0),
+            col(Key::Size, L("Size", "Размер"), Some(SortKey::Size), 6),
+            col(Key::Done, L("Done", "Готово"), Some(SortKey::Progress), 0),
+            col(
+                Key::Download,
+                L("Download", "Приём"),
+                Some(SortKey::Speed),
+                0,
+            ),
+            col(Key::Upload, L("Upload", "Отдача"), None, 3),
+            col(Key::Left, L("Left", "Осталось"), None, 5),
+            col(Key::Peers, L("Peers", "Пиры"), None, 4),
             Col {
                 wide: true,
-                ..col(Key::Shared, L("Shared", "Роздано"), Some(SortKey::Ratio))
+                ..col(Key::Shared, L("Shared", "Роздано"), Some(SortKey::Ratio), 2)
             },
-            col(Key::Added, L("Added", "Добавлено"), Some(SortKey::Added)),
+            col(Key::Added, L("Added", "Добавлено"), Some(SortKey::Added), 1),
         ],
+    }
+}
+
+/// The widest value a column of `key` shows, with figures as zeros (the widest in Inter).
+fn widest(key: Key) -> String {
+    match key {
+        Key::State => String::new(),
+        Key::Size | Key::Sent => bytes(99 * 1024 * 1024 * 1024 + 1024 * 1024 * 900),
+        Key::Copies => ratio(0.05),
+        Key::Upload | Key::Download => speed(99 * 1024 * 1024 + 1024 * 900),
+        Key::Peers => "999".to_owned(),
+        Key::Added => match lang() {
+            Lang::En => "29 Nov".to_owned(),
+            Lang::Ru => "29 ноя".to_owned(),
+        },
+        Key::Done => percent(0.99),
+        Key::Left => duration(23 * 3600 + 59 * 60),
+        Key::Shared => format!("{} / {}", ratio(9.9), ratio(9.9)),
+    }
+    .chars()
+    .map(|c| if c.is_ascii_digit() { '0' } else { c })
+    .collect()
+}
+
+/// The columns that fit a table `table_w` px wide (their indexes in `cols`), their widths and
+/// the name's. Each takes its share of the table (`widths`) but never less than its least
+/// (`mins`: its heading or its widest value); when the name would be left less than
+/// `NAME_MIN`, the column that gives way first goes, whole, and the rest share its room.
+fn fit_columns(cols: &[Col], mins: &[f32], table_w: f32) -> (Vec<usize>, Vec<f32>, f32) {
+    let mut keep: Vec<usize> = (0..cols.len()).collect();
+    loop {
+        let kept: Vec<Col> = keep.iter().map(|&i| cols[i].clone()).collect();
+        let ws: Vec<f32> = keep
+            .iter()
+            .zip(widths(&kept))
+            .map(|(&i, share)| (share * table_w).max(mins[i]))
+            .collect();
+        let name = table_w - ws.iter().sum::<f32>();
+        let next = keep
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| cols[**i].gives_way > 0)
+            .min_by_key(|(_, i)| cols[**i].gives_way)
+            .map(|(at, _)| at);
+        match next {
+            Some(at) if table_w > 0. && name < NAME_MIN => {
+                keep.remove(at);
+            }
+            _ => return (keep, ws, name),
+        }
     }
 }
 
@@ -191,8 +255,12 @@ impl ListView {
             .font_weight(FontWeight::SEMIBOLD)
             .whitespace_nowrap()
             .text_color(if on { p.text } else { p.text_3 })
-            .child(label)
-            .when(on, |s| s.child(icon(glyph::CHEVRON_DOWN, 9.)));
+            // The columns fit their headings (`fit_columns`); should one still be short, its
+            // heading ends in "…" rather than losing its first letters.
+            .child(div().min_w_0().truncate().child(label))
+            .when(on, |s| {
+                s.child(icon(glyph::CHEVRON_DOWN, 9.).flex_shrink_0())
+            });
         let cell = div().w(width).flex_shrink_0().overflow_hidden();
         match key {
             Some(k) => cell
@@ -222,8 +290,41 @@ impl ListView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let cols = columns(f.mode);
-        let ws = widths(&cols);
+        // The columns that fit the table and their widths: each at least as wide as its heading
+        // (with room for the sort mark) and its widest value; the states as the rows have them.
+        let all = columns(f.mode);
+        let mut states: Vec<String> = f
+            .rows
+            .iter()
+            .map(|t| cell_text(Key::State, t, f.queue.get(&t.info_hash).copied(), f.now))
+            .collect();
+        states.sort();
+        states.dedup();
+        let mins: Vec<f32> = all
+            .iter()
+            .map(|c| {
+                let head = text_width(window, c.label, theme::fs(12.), FontWeight::SEMIBOLD)
+                    + if c.sort.is_some() { 4. + 11. } else { 0. };
+                let value = if c.key == Key::State {
+                    states
+                        .iter()
+                        .map(|s| {
+                            14. + 2. + text_width(window, s, theme::fs(11.5), FontWeight::SEMIBOLD)
+                        })
+                        .fold(0., f32::max)
+                } else if c.key == Key::Done {
+                    36. + 6.
+                        + text_width(window, &widest(c.key), theme::fs(12.), FontWeight::NORMAL)
+                } else {
+                    text_width(window, &widest(c.key), theme::fs(13.), FontWeight::NORMAL)
+                };
+                // The cell's padding, and a pixel for the rounding of the layout.
+                head.max(value) + 16. + 1.
+            })
+            .collect();
+        let table_w = self.list_width(window, cx) - 2.;
+        let (keep, ws, name_w) = fit_columns(&all, &mins, table_w);
+        let cols: Vec<&Col> = keep.iter().map(|&i| &all[i]).collect();
 
         let mut head = div()
             .flex()
@@ -235,7 +336,7 @@ impl ListView {
                 L("Name", "Название"),
                 Some(SortKey::Name),
                 f.sort,
-                relative(NAME_W),
+                px(name_w).into(),
                 false,
                 p,
                 cx,
@@ -245,7 +346,7 @@ impl ListView {
                 c.label,
                 c.sort,
                 f.sort,
-                relative(*w),
+                px(*w).into(),
                 c.key != Key::State,
                 p,
                 cx,
@@ -260,10 +361,9 @@ impl ListView {
             .track_scroll(&self.scroll)
             .flex()
             .flex_col();
-        // The name column's room for the text: its share of the table less the padding, the
-        // tone bar's air and the type icon (a picked line's tick takes a little more).
-        let table_w = self.scroll.bounds().size.width.as_f32();
-        let name_room = table_w * NAME_W - 14. - 8. - 13. - 8.;
+        // The name column's room for the text: its width less the padding, the tone bar's air
+        // and the type icon (a picked line's tick takes a little more).
+        let name_room = name_w - 14. - 8. - 13. - 8.;
         for t in &f.rows {
             let h = t.info_hash.clone();
             let key = |what: &str| SharedString::from(format!("tt-{what}-{h}"));
@@ -327,7 +427,7 @@ impl ListView {
                 .child(
                     div()
                         .relative()
-                        .w(relative(NAME_W))
+                        .w(px(name_w))
                         .flex_shrink_0()
                         .h_full()
                         .flex()
@@ -411,7 +511,7 @@ impl ListView {
                 };
                 line = line.child(
                     div()
-                        .w(relative(*w))
+                        .w(px(*w))
                         .flex_shrink_0()
                         .h_full()
                         .flex()
@@ -456,5 +556,29 @@ mod tests {
         }
         assert_eq!(columns(Kind::Air).len(), 7);
         assert_eq!(columns(Kind::Intake).len(), 9);
+    }
+
+    #[test]
+    fn a_narrow_table_lets_whole_columns_go_in_their_order() {
+        let cols = columns(Kind::Air);
+        let mins = vec![80.; cols.len()];
+        // Wide: every column at its share, the name at its own.
+        let (keep, ws, name) = fit_columns(&cols, &mins, 1400.);
+        assert_eq!(keep.len(), 7);
+        assert!((name - 1400. * NAME_W).abs() < 0.01);
+        assert!((ws.iter().sum::<f32>() + name - 1400.).abs() < 0.01);
+        // 7 × 80 + 150 = 710: below that the added date goes first, then the peers.
+        let (keep, _, name) = fit_columns(&cols, &mins, 709.);
+        assert!(!keep.iter().any(|&i| cols[i].key == Key::Added));
+        assert!(keep.iter().any(|&i| cols[i].key == Key::Peers));
+        assert!(name >= NAME_MIN);
+        let (keep, _, _) = fit_columns(&cols, &mins, 620.);
+        assert!(!keep.iter().any(|&i| cols[i].key == Key::Peers));
+        // The state, the copies and the speed always stay.
+        let (keep, _, _) = fit_columns(&cols, &mins, 100.);
+        let left: Vec<Key> = keep.iter().map(|&i| cols[i].key).collect();
+        assert_eq!(left, [Key::State, Key::Copies, Key::Upload]);
+        // Not measured yet: all of them.
+        assert_eq!(fit_columns(&cols, &mins, 0.).0.len(), 7);
     }
 }

@@ -5,9 +5,29 @@ pub mod anim;
 pub mod figure;
 pub mod meters;
 
-use gpui_kit::Hsla;
+use gpui_kit::{FontWeight, Hsla, Pixels, SharedString, TextRun, Window, font};
 
 use crate::{api::StateName, theme};
+
+/// How wide `text` is drawn in the text font at `size` and `weight`: to tell whether a name is
+/// cut short, and which parts of a row of controls still fit before it is laid out.
+pub fn text_width(window: &mut Window, text: &str, size: Pixels, weight: FontWeight) -> f32 {
+    let mut f = font(theme::font_text());
+    f.weight = weight;
+    let run = TextRun {
+        len: text.len(),
+        font: f,
+        color: gpui_kit::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line =
+        window
+            .text_system()
+            .shape_line(SharedString::from(text.to_owned()), size, &[run], None);
+    f32::from(line.width)
+}
 
 /// The Lucide icon of a torrent's state (the rows, the drawer's header).
 pub fn state_svg(state: StateName) -> &'static str {

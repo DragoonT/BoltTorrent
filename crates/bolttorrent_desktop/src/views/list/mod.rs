@@ -39,12 +39,12 @@ use crate::{
     views::tablo::anim,
 };
 
-use menu::{Cat, Entry, Pick, RowAct, cat_menu, row_menu, sort_menu};
+use menu::{Cat, Entry, Pick, RowAct, cat_menu, filter_menu, row_menu, sort_menu};
 use sort::{
     filter_label_in, filters_in, order_key, passes_in, queue_numbers, sort_label, sorted_in,
     sorts_in,
 };
-use ui::{Variant, button, icon, icon_button, seg_button, select_box, tip};
+use ui::{Variant, button, icon, icon_button, quiet_icon, seg_button, select_box, text_width, tip};
 
 const LIST: &str = "TorrentList";
 const SEARCH: &str = "TorrentSearch";
@@ -115,27 +115,35 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// The open popup: a row's menu at a point, or one of the two selects under its box.
+/// The open popup: a row's menu at a point, one of the two selects under its box, or the
+/// filters behind «More» (the chips from `from` on) under it.
 #[derive(Clone, Debug, PartialEq)]
 enum PopupKind {
     Row { hash: String, at: Point<Pixels> },
     Sort,
     Category,
+    Filter { from: usize },
 }
 
 impl PopupKind {
-    /// Which of the three popups this is: each comes and goes on its own (`POP_IDS`).
+    /// Which of the four popups this is: each comes and goes on its own (`POP_IDS`).
     fn slot(&self) -> usize {
         match self {
             PopupKind::Row { .. } => 0,
             PopupKind::Sort => 1,
             PopupKind::Category => 2,
+            PopupKind::Filter { .. } => 3,
         }
     }
 }
 
 /// The keys of the popups' presence, by `PopupKind::slot`.
-const POP_IDS: [&str; 3] = ["list-pop-row", "list-pop-sort", "list-pop-cat"];
+const POP_IDS: [&str; 4] = [
+    "list-pop-row",
+    "list-pop-sort",
+    "list-pop-cat",
+    "list-pop-filter",
+];
 
 struct Popup {
     kind: PopupKind,
@@ -200,7 +208,7 @@ pub struct ListView {
     popup: Option<Popup>,
     popup_gone: Option<Gone>,
     /// Where each popup is this frame (`POP_IDS`): 0 gone … 1 in place, `None` once it left.
-    pops: [Option<f32>; 3],
+    pops: [Option<f32>; 4],
     /// The keyboard moved last: the selected row shows the focus ring (`:focus-visible`), and
     /// the selection moves without a fade.
     kbd: bool,
@@ -272,7 +280,7 @@ impl ListView {
             cat: Cat::All,
             popup: None,
             popup_gone: None,
-            pops: [None; 3],
+            pops: [None; 4],
             kbd: false,
             hovered: None,
             scrolled_to: None,
@@ -638,6 +646,15 @@ impl ListView {
                 let f = categories(m);
                 cat_menu(&f, &self.cat)
             }
+            PopupKind::Filter { from } => {
+                let all = m.list_torrents();
+                let chips = chip_list(m.scope(), m.cur_filter(), &all);
+                filter_menu(
+                    m.scope(),
+                    chips.get(*from..).unwrap_or_default(),
+                    m.cur_filter(),
+                )
+            }
         }
     }
 
@@ -737,6 +754,7 @@ impl ListView {
         self.close_popup(true, window, cx);
         match (item.pick, kind) {
             (Pick::Sort(k), _) => self.model.update(cx, |m, cx| m.set_sort(k, cx)),
+            (Pick::Filter(fk), _) => self.model.update(cx, |m, cx| m.set_filter(fk, cx)),
             (Pick::Cat(c), _) => {
                 self.cat = c;
                 cx.notify();
@@ -841,6 +859,21 @@ impl ListView {
                                     }),
                             )
                             .child(div().flex_1().whitespace_nowrap().child(it.label))
+                            .when_some(it.count, |s, n| {
+                                s.child(
+                                    div()
+                                        .text_size(theme::fs(12.))
+                                        // As on the chips: the errors' count in red.
+                                        .text_color(
+                                            if n > 0 && it.pick == Pick::Filter(Filter::Attention) {
+                                                p.red
+                                            } else {
+                                                p.text_3
+                                            },
+                                        )
+                                        .child(n.to_string()),
+                                )
+                            })
                             .when_some(it.hint, |s, h| {
                                 s.child(
                                     div()
@@ -883,6 +916,24 @@ impl ListView {
 
     // ---- drawing ------------------------------------------------------------------------------
 
+    /// The list column's width: the window less Tablo's padding and the column beside it, as
+    /// `app.rs` lays them out. The header and the controls fit their parts to it.
+    fn list_width(&self, window: &Window, cx: &App) -> f32 {
+        let m = self.model.read(cx);
+        let vw = window.viewport_size().width.as_f32();
+        let tl = &m.prefs.layout.tablo;
+        let side = match m.view {
+            ViewMode::Rows => tl.inspector != crate::layout::InspectorDock::Hidden,
+            ViewMode::Table => m.side_open,
+        };
+        let side_w = if side {
+            tl.inspector_width(vw, crate::layout::LIST_MIN) + 12.
+        } else {
+            0.
+        };
+        vw - 24. - side_w
+    }
+
     fn render_header(
         &mut self,
         f: &Frame,
@@ -891,6 +942,88 @@ impl ListView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let n_all = f.all.len();
+        let title = match (&f.merged_name, f.mode) {
+            (Some(name), _) => name.clone(),
+            (None, Kind::Air) => L("Seeding", "Раздачи").to_owned(),
+            (None, Kind::Intake) => L("Downloads", "Загрузки").to_owned(),
+        };
+        let total = if n_all > 0 {
+            n_all.to_string()
+        } else {
+            String::new()
+        };
+        let all: Vec<&Torrent> = f.all.iter().collect();
+        let chips = if n_all > 0 {
+            chip_list(f.scope, f.filter, &all)
+        } else {
+            Vec::new()
+        };
+        let on = chips
+            .iter()
+            .position(|(fk, _)| *fk == f.filter)
+            .unwrap_or(0);
+        // The errors stay in sight: hidden behind «More», they light a red dot on it.
+        let errors = chips
+            .iter()
+            .position(|(fk, n)| *fk == Filter::Attention && *n > 0);
+        let mode = if f.scope.is_none() {
+            Kind::Intake
+        } else {
+            f.mode
+        };
+        let add_label = if mode == Kind::Air {
+            L("Seed files", "Раздать файлы")
+        } else {
+            L("Add", "Добавить")
+        };
+        let create_label = L("Create .torrent", "Создать .torrent");
+        let more_label = L("More", "Ещё");
+
+        // What fits in one row (`head_fit`), from the widths of the parts as drawn below.
+        let fit = {
+            let tw = |window: &mut Window, s: &str, size: f32, w: FontWeight| {
+                text_width(window, s, theme::fs(size), w)
+            };
+            let chip_w = |window: &mut Window, label: &str, n: Option<usize>| {
+                22. + tw(window, label, 12., FontWeight::MEDIUM)
+                    + n.map_or(0., |n| {
+                        6. + tw(window, &n.to_string(), 12., FontWeight::MEDIUM)
+                    })
+            };
+            let widths: Vec<f32> = chips
+                .iter()
+                .map(|&(fk, n)| chip_w(window, filter_label_in(f.scope, fk), Some(n)))
+                .collect();
+            let (on_fk, on_n) = chips.get(on).copied().unwrap_or((f.filter, 0));
+            let w = HeadWidths {
+                // A few pixels of slack for the rounding of the layout.
+                list: self.list_width(window, cx) - 4.,
+                title: tw(window, &title, 18., FontWeight::SEMIBOLD)
+                    + 6.
+                    + tw(window, &total, 13., FontWeight::NORMAL),
+                chips: widths,
+                on,
+                errors,
+                more: chip_w(window, more_label, None) + 6. + 11.,
+                more_errors: chip_w(window, more_label, None) + 6. + 6. + 6. + 11.,
+                more_on: chip_w(window, filter_label_in(f.scope, on_fk), Some(on_n)) + 6. + 11.,
+                search: n_all > 4,
+                create: (f.scope == Some(Kind::Air)).then(|| {
+                    (
+                        32. + 13. + 7. + 2. + tw(window, create_label, 13., FontWeight::SEMIBOLD),
+                        32.,
+                    )
+                }),
+                rest: if f.scope.is_none() { 12. + 30. } else { 0. }
+                    + 12.
+                    + 32.
+                    + 13.
+                    + 7.
+                    + tw(window, add_label, 13., FontWeight::BOLD),
+            };
+            head_fit(&w)
+        };
+
         let mut head = div()
             .flex()
             .items_center()
@@ -904,11 +1037,7 @@ impl ListView {
                     .line_height(theme::fs(18.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child(match (&f.merged_name, f.mode) {
-                        (Some(name), _) => name.clone(),
-                        (None, Kind::Air) => L("Seeding", "Раздачи").to_owned(),
-                        (None, Kind::Intake) => L("Downloads", "Загрузки").to_owned(),
-                    }),
+                    .child(title),
             )
             .child(
                 div()
@@ -916,21 +1045,19 @@ impl ListView {
                     .ml(px(-6.))
                     .text_size(theme::fs(13.))
                     .text_color(p.text_3)
-                    .child(if n_all > 0 {
-                        n_all.to_string()
-                    } else {
-                        String::new()
-                    }),
+                    .child(total),
             );
-        if n_all > 0 {
-            // Narrow, the chips wrap; never below the widest of them, so nothing runs over them.
-            let mut chips = div().flex().flex_wrap().gap(px(4.)).ml(px(4.));
-            for &fk in filters_in(f.scope) {
-                let n = f.all.iter().filter(|t| passes_in(f.scope, fk, t)).count();
-                if !(fk == Filter::All || n > 0 || fk == f.filter) {
-                    continue;
-                }
-                chips = chips.child(
+        if !chips.is_empty() {
+            // One row at every width: the chips that do not fit wait behind «More».
+            let k = fit.chips.min(chips.len());
+            let mut row = div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(4.))
+                .ml(px(4.));
+            for &(fk, n) in &chips[..k] {
+                row = row.child(
                     ui::chip(
                         SharedString::from(format!("chip-{fk:?}")),
                         filter_label_in(f.scope, fk),
@@ -944,30 +1071,76 @@ impl ListView {
                     })),
                 );
             }
-            head = head.child(chips);
+            if k < chips.len() {
+                let hidden_on = on >= k;
+                let hidden_errors = errors.filter(|i| *i >= k && !hidden_on);
+                let (label, n) = if hidden_on {
+                    (filter_label_in(f.scope, chips[on].0), Some(chips[on].1))
+                } else {
+                    (more_label, None)
+                };
+                let open = matches!(
+                    self.popup.as_ref().map(|x| &x.kind),
+                    Some(PopupKind::Filter { .. })
+                );
+                let card = self.popup_at(3, p, cx).map(|(card, ..)| card);
+                row = row.child(
+                    div()
+                        .relative()
+                        .flex_shrink_0()
+                        .child(
+                            ui::more_chip(
+                                "chip-more",
+                                label,
+                                n,
+                                hidden_on,
+                                hidden_errors.is_some(),
+                                p,
+                            )
+                            .when(!open, |d| {
+                                d.tooltip(tip(if hidden_errors.is_some() {
+                                    L(
+                                        "More filters; some torrents have errors",
+                                        "Другие фильтры; есть раздачи с ошибками",
+                                    )
+                                } else {
+                                    L("More filters", "Другие фильтры")
+                                }))
+                            })
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    if matches!(
+                                        this.popup.as_ref().map(|x| &x.kind),
+                                        Some(PopupKind::Filter { .. })
+                                    ) {
+                                        this.close_popup(true, window, cx);
+                                    } else {
+                                        this.open_popup(PopupKind::Filter { from: k }, window, cx);
+                                    }
+                                },
+                            )),
+                        )
+                        .when_some(card, |this, card| {
+                            this.child(
+                                div().absolute().top(px(30.)).left_0().child(
+                                    deferred(
+                                        anchored().snap_to_window_with_margin(px(4.)).child(card),
+                                    )
+                                    .with_priority(2),
+                                ),
+                            )
+                        }),
+                );
+            }
+            head = head.child(row);
         }
         head = head.child(div().flex_1());
-        // Beside the details column the list is narrower: the search box is shorter and
-        // "Create .torrent" keeps only its icon, so the filters stay on one line.
-        let tight = {
-            let m = self.model.read(cx);
-            let vw = window.viewport_size().width.as_f32();
-            let tl = &m.prefs.layout.tablo;
-            let side = match m.view {
-                ViewMode::Rows => tl.inspector != crate::layout::InspectorDock::Hidden,
-                ViewMode::Table => m.side_open,
-            };
-            let side_w = if side {
-                tl.inspector_width(vw, crate::layout::LIST_MIN) + 12.
-            } else {
-                0.
-            };
-            vw - 24. - side_w < 900.
-        };
         if n_all > 4 {
             let state = self.ensure_search(window, cx);
             let focused = state.focus_handle(cx).is_focused(window);
             let empty = state.read(cx).value().trim().is_empty();
+            // The shortcut's hint leaves a box narrowed past its usual narrow width.
+            let hint = fit.search_w >= SEARCH_TIGHT;
             head = head.child(
                 div()
                     .id("list-search")
@@ -978,7 +1151,7 @@ impl ListView {
                         window.focus(&this.focus, cx);
                     }))
                     .flex_shrink_0()
-                    .w(px(if tight { 156. } else { 196. }))
+                    .w(px(fit.search_w))
                     .h(px(30.))
                     .rounded(theme::r(6.))
                     .bg(p.raise_2)
@@ -1010,7 +1183,7 @@ impl ListView {
                                     .text_size(theme::fs(13.)),
                             ),
                     )
-                    .when(!focused && empty, |this| {
+                    .when(!focused && empty && hint, |this| {
                         this.child(
                             div()
                                 .flex_shrink_0()
@@ -1032,9 +1205,10 @@ impl ListView {
             );
         }
         // Air only: the merged tab has its own way to seed (the round button beside Add), and
-        // Ctrl+Shift+N, the palette and the menus still create a .torrent there.
+        // Ctrl+Shift+N, the palette and the menus still create a .torrent there. Short of room
+        // it keeps only its icon.
         if f.scope == Some(Kind::Air) {
-            let create = if tight {
+            let create = if fit.tight {
                 let (hover_bg, press) = (p.raise_3, anim::pressed(p.raise_3, p.text));
                 div()
                     .id("list-create")
@@ -1058,7 +1232,7 @@ impl ListView {
                     Variant::Ghost,
                     false,
                     Some(glyph::CREATE),
-                    L("Create .torrent", "Создать .torrent"),
+                    create_label,
                     p,
                 )
             };
@@ -1092,11 +1266,6 @@ impl ListView {
                     })),
             );
         }
-        let mode = if f.scope.is_none() {
-            Kind::Intake
-        } else {
-            f.mode
-        };
         head.child(
             button(
                 "list-add",
@@ -1107,11 +1276,7 @@ impl ListView {
                 },
                 false,
                 Some(glyph::ADD),
-                if mode == Kind::Air {
-                    L("Seed files", "Раздать файлы")
-                } else {
-                    L("Add", "Добавить")
-                },
+                add_label,
                 p,
             )
             .tooltip(tip("Ctrl+O"))
@@ -1137,7 +1302,10 @@ impl ListView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let bar = div().flex().items_center().gap(px(10.)).min_h(px(32.));
+        // As tall as the view switch, so the bar of the picked ones that takes its place at a
+        // selection is exactly as tall and nothing under it moves.
+        let bar_h = controls_h();
+        let bar = div().flex().items_center().gap(px(10.)).h(px(bar_h));
         // The bar of the picked ones rises in where the controls were; picked from the
         // keyboard, it is simply there.
         let picked = !f.picked.is_empty();
@@ -1161,6 +1329,47 @@ impl ListView {
         );
         let sort_labels: Vec<&str> = sorts_in(f.scope).into_iter().map(sort_label).collect();
         let sort_w = fit_width(window, &sort_labels);
+        let cat_w = (!f.cats.is_empty()).then(|| {
+            let mut labels: Vec<String> = vec![Cat::All.label(), Cat::None.label()];
+            labels.extend(f.cats.iter().cloned());
+            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+            fit_width(window, &refs)
+        });
+        let finds = f.scope != Some(Kind::Air);
+        let side_label = if f.side_open {
+            L("Hide summary", "Скрыть сводку")
+        } else {
+            L("Summary and queue", "Сводка и очередь")
+        };
+        let (rows_label, table_label) = (L("Rows", "Строки"), L("Table", "Таблица"));
+
+        // What fits in one row (`ctrl_fit`): the words of the buttons go first, then the
+        // selects narrow.
+        let fit = {
+            let tw = |window: &mut Window, s: &str, w: FontWeight| {
+                text_width(window, s, theme::fs(12.), w)
+            };
+            let quiet = |window: &mut Window, s: &str| {
+                (24. + 13. + 7. + tw(window, s, FontWeight::SEMIBOLD), 28.)
+            };
+            let seg =
+                |window: &mut Window, s: &str| 20. + 12. + 6. + tw(window, s, FontWeight::MEDIUM);
+            let mut tools = Vec::new();
+            if finds {
+                tools.push(quiet(window, L("Search", "Поиск")));
+                tools.push(quiet(window, "RSS"));
+            }
+            let seg_full = 6. + 2. + seg(window, rows_label) + seg(window, table_label);
+            ctrl_fit(&CtrlWidths {
+                list: self.list_width(window, cx) - 4.,
+                sort: sort_w,
+                cat: cat_w,
+                tools,
+                side: (f.view == ViewMode::Table).then(|| quiet(window, side_label)),
+                seg: (seg_full, 6. + 2. + 2. * (20. + 12.)),
+            })
+        };
+
         let mut bar = bar.child(
             div()
                 .flex()
@@ -1172,22 +1381,18 @@ impl ListView {
                 .child(self.select_with_popup(
                     "list-sort",
                     sort_label(f.sort),
-                    sort_w,
+                    fit.sort_w,
                     sort_open,
                     PopupKind::Sort,
                     p,
                     cx,
                 )),
         );
-        if !f.cats.is_empty() {
-            let mut labels: Vec<String> = vec![Cat::All.label(), Cat::None.label()];
-            labels.extend(f.cats.iter().cloned());
-            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let w = fit_width(window, &refs);
+        if cat_w.is_some() {
             bar = bar.child(self.select_with_popup(
                 "list-cat",
                 &self.cat.label(),
-                w,
+                fit.cat_w,
                 cat_open,
                 PopupKind::Category,
                 p,
@@ -1195,16 +1400,22 @@ impl ListView {
             ));
         }
         bar = bar.child(div().flex_1());
-        if f.scope != Some(Kind::Air) {
+        // Short of room these keep only their glyphs; the tooltips say what they are.
+        let quiet = |id: &'static str, g: char, label: &'static str, word: bool| {
+            if word {
+                button(id, Variant::Quiet, true, Some(g), label, p)
+            } else {
+                quiet_icon(id, g, p)
+            }
+        };
+        if finds {
             bar = bar
                 .child(
-                    button(
+                    quiet(
                         "list-tsearch",
-                        Variant::Quiet,
-                        true,
-                        Some(glyph::SEARCH),
+                        glyph::SEARCH,
                         L("Search", "Поиск"),
-                        p,
+                        fit.words,
                     )
                     .tooltip(tip(L(
                         "Search your Torznab indexers",
@@ -1215,48 +1426,37 @@ impl ListView {
                     })),
                 )
                 .child(
-                    button(
-                        "list-rss",
-                        Variant::Quiet,
-                        true,
-                        Some(glyph::PAGE),
-                        "RSS",
-                        p,
-                    )
-                    .tooltip(tip(L(
-                        "RSS feeds and auto-download rules",
-                        "RSS-ленты и правила автозагрузки",
-                    )))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.model.update(cx, |m, cx| m.open_rss(true, cx))
-                    })),
+                    quiet("list-rss", glyph::PAGE, "RSS", fit.words)
+                        .tooltip(tip(L(
+                            "RSS feeds and auto-download rules",
+                            "RSS-ленты и правила автозагрузки",
+                        )))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.model.update(cx, |m, cx| m.open_rss(true, cx))
+                        })),
                 );
         }
         if f.view == ViewMode::Table {
             bar = bar.child(
-                button(
-                    "list-side",
-                    Variant::Quiet,
-                    true,
-                    Some(glyph::STATS),
-                    if f.side_open {
-                        L("Hide summary", "Скрыть сводку")
-                    } else {
-                        L("Summary and queue", "Сводка и очередь")
-                    },
-                    p,
-                )
-                .on_click(
-                    cx.listener(|this, _, _, cx| this.model.update(cx, |m, cx| m.toggle_side(cx))),
-                ),
+                quiet("list-side", glyph::STATS, side_label, fit.side_word)
+                    .when(!fit.side_word, |d| d.tooltip(tip(side_label)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.toggle_side(cx))
+                    })),
             );
         }
         let seg = |id: &'static str, g, label, title, v: ViewMode, cx: &mut Context<Self>| {
-            seg_button(id, g, label, f.view == v, p)
-                .tooltip(tip(title))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.model.update(cx, |m, cx| m.set_view(v, cx))
-                }))
+            seg_button(
+                id,
+                g,
+                if fit.seg_words { label } else { "" },
+                f.view == v,
+                p,
+            )
+            .tooltip(tip(title))
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.model.update(cx, |m, cx| m.set_view(v, cx))),
+            )
         };
         bar.child(
             div()
@@ -1269,7 +1469,7 @@ impl ListView {
                 .child(seg(
                     "list-rows",
                     glyph::LIST,
-                    L("Rows", "Строки"),
+                    rows_label,
                     L("Rows with details", "Строки с подробностями"),
                     ViewMode::Rows,
                     cx,
@@ -1277,7 +1477,7 @@ impl ListView {
                 .child(seg(
                     "list-table",
                     glyph::TABLE,
-                    L("Table", "Таблица"),
+                    table_label,
                     L("Dense table with columns", "Плотная таблица со столбцами"),
                     ViewMode::Table,
                     cx,
@@ -1332,12 +1532,12 @@ impl ListView {
         let n = list.len();
         div()
             .flex_1()
+            .h(px(controls_h()))
             .flex()
             .items_center()
             .gap(px(8.))
             .pl(px(12.))
             .pr(px(4.))
-            .py(px(2.))
             .rounded(theme::r(8.))
             .bg(ui::mix_over(p.k, p.raise, 0.12))
             .border_1()
@@ -1688,6 +1888,181 @@ fn categories(m: &AppModel) -> Vec<String> {
         }
     }
     cats
+}
+
+/// The chips of the header in their order, each with its count: All, the chosen one, and the
+/// others that have something in them.
+fn chip_list(scope: Option<Kind>, current: Filter, all: &[&Torrent]) -> Vec<(Filter, usize)> {
+    filters_in(scope)
+        .iter()
+        .map(|&fk| (fk, all.iter().filter(|t| passes_in(scope, fk, t)).count()))
+        .filter(|&(fk, n)| fk == Filter::All || n > 0 || fk == current)
+        .collect()
+}
+
+/// The search box of the header: wide, narrow, and the least it narrows to (it drops its hint
+/// below the narrow width).
+const SEARCH_W: f32 = 196.;
+const SEARCH_TIGHT: f32 = 156.;
+const SEARCH_MIN: f32 = 120.;
+
+/// How wide the header's parts are, in the user's font and text size.
+#[derive(Clone, Debug, Default)]
+struct HeadWidths {
+    list: f32,
+    /// The heading with its count.
+    title: f32,
+    /// Each chip in its order; the chosen one, and the errors' chip if it has any.
+    chips: Vec<f32>,
+    on: usize,
+    errors: Option<usize>,
+    /// «More» alone, with the errors' count, and showing the chosen filter instead.
+    more: f32,
+    more_errors: f32,
+    more_on: f32,
+    /// Whether there is a search box; "Create .torrent" whole and as an icon.
+    search: bool,
+    create: Option<(f32, f32)>,
+    /// Everything after those (the seed button, Add) with the gaps before them.
+    rest: f32,
+}
+
+/// What the header keeps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct HeadFit {
+    /// "Create .torrent" keeps only its icon.
+    tight: bool,
+    /// How many chips show; the rest wait behind «More».
+    chips: usize,
+    search_w: f32,
+}
+
+/// The header stays one row at every width. Short of room the search box narrows and "Create
+/// .torrent" keeps only its icon; then the last chips go behind «More» (which shows the chosen
+/// filter when it is one of them); at the last the search box narrows to its least.
+fn head_fit(w: &HeadWidths) -> HeadFit {
+    let n = w.chips.len();
+    let total = |f: &HeadFit| -> f32 {
+        let chips = if n == 0 {
+            0.
+        } else {
+            let k = f.chips.min(n);
+            let shown = w.chips[..k].iter().sum::<f32>() + 4. * k.saturating_sub(1) as f32;
+            let more = if k == n {
+                0.
+            } else {
+                let gap = if k > 0 { 4. } else { 0. };
+                gap + if w.on >= k {
+                    w.more_on
+                } else if w.errors.is_some_and(|i| i >= k) {
+                    w.more_errors
+                } else {
+                    w.more
+                }
+            };
+            12. + 4. + shown + more
+        };
+        let search = if w.search { 12. + f.search_w } else { 0. };
+        let create = w
+            .create
+            .map_or(0., |(full, icon)| 12. + if f.tight { icon } else { full });
+        w.title + chips + 12. + search + create + w.rest
+    };
+    let mut f = HeadFit {
+        tight: false,
+        chips: n,
+        search_w: SEARCH_W,
+    };
+    if total(&f) <= w.list {
+        return f;
+    }
+    f.tight = true;
+    f.search_w = SEARCH_TIGHT;
+    while total(&f) > w.list && f.chips > 0 {
+        f.chips -= 1;
+    }
+    if w.search && total(&f) > w.list {
+        f.search_w = (SEARCH_TIGHT - (total(&f) - w.list)).max(SEARCH_MIN);
+    }
+    f
+}
+
+/// The height of the controls row: the view switch's (its text line and padding). The bar of
+/// the picked ones that takes its place is as tall.
+fn controls_h() -> f32 {
+    (theme::fs(18.).as_f32() + 12.).max(32.)
+}
+
+/// How wide the controls' parts are: the two selects as they fit their longest choice, the
+/// quiet buttons whole and as a glyph (Search and RSS; the summary's), the view switch with
+/// its words and without.
+#[derive(Clone, Debug, Default)]
+struct CtrlWidths {
+    list: f32,
+    sort: f32,
+    cat: Option<f32>,
+    tools: Vec<(f32, f32)>,
+    side: Option<(f32, f32)>,
+    seg: (f32, f32),
+}
+
+/// What the controls keep.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CtrlFit {
+    /// Search and RSS say their words; the summary's button does; the view switch does.
+    words: bool,
+    side_word: bool,
+    seg_words: bool,
+    sort_w: f32,
+    cat_w: f32,
+}
+
+/// A select narrowed past its longest choice cuts the shown one with "…", down to this.
+const SELECT_MIN: f32 = 110.;
+
+/// The controls stay one row and inside the list's card: Search and RSS keep only their
+/// glyphs, then the summary's button, then the view switch; at the last the selects narrow.
+fn ctrl_fit(w: &CtrlWidths) -> CtrlFit {
+    let mut f = CtrlFit {
+        words: true,
+        side_word: true,
+        seg_words: true,
+        sort_w: w.sort,
+        cat_w: w.cat.unwrap_or(0.),
+    };
+    let total = |f: &CtrlFit| -> f32 {
+        let pick = |(full, icon): (f32, f32), word: bool| if word { full } else { icon };
+        // The sort select has its glyph beside it.
+        12. + 6.
+            + f.sort_w
+            + w.cat.map_or(0., |_| 10. + f.cat_w)
+            + 10.
+            + w.tools.iter().map(|t| 10. + pick(*t, f.words)).sum::<f32>()
+            + w.side.map_or(0., |s| 10. + pick(s, f.side_word))
+            + 10.
+            + pick(w.seg, f.seg_words)
+    };
+    let steps: [fn(&mut CtrlFit); 3] = [
+        |f| f.words = false,
+        |f| f.side_word = false,
+        |f| f.seg_words = false,
+    ];
+    for drop in steps {
+        if total(&f) <= w.list {
+            return f;
+        }
+        drop(&mut f);
+    }
+    let over = total(&f) - w.list;
+    if over > 0. {
+        // The category gives first, then the sort.
+        let cat_least = f.cat_w.min(SELECT_MIN);
+        let cut = over.min(f.cat_w - cat_least);
+        f.cat_w -= cut;
+        let sort_least = f.sort_w.min(SELECT_MIN);
+        f.sort_w -= (over - cut).min(f.sort_w - sort_least);
+    }
+    f
 }
 
 /// How tall a popup of `entries` is drawn (`render_popup`): its border and padding, a 13 px

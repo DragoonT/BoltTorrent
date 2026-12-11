@@ -3,9 +3,9 @@
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyView, App, Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, Pixels,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TextRun, Window, div,
-    font, prelude::FluentBuilder as _, px,
+    AnyView, App, Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -14,30 +14,12 @@ use crate::{
     views::tablo::anim::{hit_area, pressed},
 };
 
+pub use crate::views::tablo::text_width;
+
 /// A tooltip with one line of text (the `title` of the React buttons).
 pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     let text: SharedString = text.into();
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
-}
-
-/// How wide `text` is drawn in the text font at `size` and `weight`: to tell whether a name
-/// is cut short.
-pub fn text_width(window: &mut Window, text: &str, size: Pixels, weight: FontWeight) -> f32 {
-    let mut f = font(theme::font_text());
-    f.weight = weight;
-    let run = TextRun {
-        len: text.len(),
-        font: f,
-        color: gpui_kit::black(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let line =
-        window
-            .text_system()
-            .shape_line(SharedString::from(text.to_owned()), size, &[run], None);
-    f32::from(line.width)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -137,7 +119,6 @@ pub fn chip(
     bad: bool,
     p: &Palette,
 ) -> Stateful<Div> {
-    let (hover_bg, hover_fg) = (p.raise_2, p.text);
     let num = if bad {
         p.red
     } else if on {
@@ -145,6 +126,37 @@ pub fn chip(
     } else {
         p.text_3
     };
+    chip_face(id, on, p)
+        .child(label.to_owned())
+        .child(div().text_color(num).child(n.to_string()))
+}
+
+/// The chip that holds the filters a narrow header has no room for: «More» and a chevron, with
+/// a red dot when the errors are behind it; or the chosen filter with its count when it is one
+/// of them.
+pub fn more_chip(
+    id: impl Into<SharedString>,
+    label: &str,
+    n: Option<usize>,
+    on: bool,
+    alert: bool,
+    p: &Palette,
+) -> Stateful<Div> {
+    let num = if on { p.bg.opacity(0.6) } else { p.text_3 };
+    chip_face(id, on, p)
+        .child(label.to_owned())
+        .when_some(n, |d, n| {
+            d.child(div().text_color(num).child(n.to_string()))
+        })
+        .when(alert, |d| {
+            d.child(div().size(px(6.)).rounded_full().bg(p.red))
+        })
+        .child(icon(glyph::CHEVRON_DOWN, 9.))
+}
+
+/// The look of a chip, on or off, without its words.
+fn chip_face(id: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div> {
+    let (hover_bg, hover_fg) = (p.raise_2, p.text);
     let id: SharedString = id.into();
     div()
         .id(id)
@@ -178,11 +190,29 @@ pub fn chip(
                     .active(move |s| s.bg(press).text_color(hover_fg))
             }
         })
-        .child(label.to_owned())
-        .child(div().text_color(num).child(n.to_string()))
 }
 
-/// One button of `.seg.seg-sm`.
+/// A quiet button with only its glyph, 28 px round: `button(Quiet, sm)` when the row has no
+/// room for its word (the tooltip says it).
+pub fn quiet_icon(id: impl Into<SharedString>, g: char, p: &Palette) -> Stateful<Div> {
+    let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let id: SharedString = id.into();
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .size(px(28.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(p.text_2)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .active(move |s| s.bg(pressed(hover_bg, hover_fg)).text_color(hover_fg))
+        .child(icon(g, 13.))
+}
+
+/// One button of `.seg.seg-sm`; an empty `label` leaves the glyph alone.
 pub fn seg_button(
     id: impl Into<SharedString>,
     g: char,
@@ -228,7 +258,7 @@ pub fn seg_button(
             }
         })
         .child(icon(g, 12.))
-        .child(label.to_owned())
+        .when(!label.is_empty(), |d| d.child(label.to_owned()))
 }
 
 /// `0 1px 2px rgba(0,0,0,a)`.

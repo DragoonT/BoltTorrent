@@ -227,11 +227,19 @@ impl ClassicView {
             .active(move |s| s.bg(press_bg))
             .when(!ok && !wait, |d| d.text_color(p.red))
             .child(dot)
-            .child(text)
-            .when_some(port, |d, port| {
-                d.child(L("· port", "· порт"))
-                    .child(strong(port.to_string(), p.text))
-            })
+            // The words and the number one gap apart, as in the other parts ("DHT: 312 узлов"):
+            // the "·" sits evenly between them.
+            .child(
+                div()
+                    .flex()
+                    .gap(px(4.))
+                    .child(text)
+                    .when_some(port, |d, port| {
+                        d.child("·")
+                            .child(L("port", "порт"))
+                            .child(strong(port.to_string(), p.text))
+                    }),
+            )
             .tooltip(tip(L(
                 "Network settings (click)",
                 "Настройки сети (нажмите)",
