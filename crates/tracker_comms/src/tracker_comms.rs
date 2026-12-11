@@ -455,16 +455,23 @@ impl TrackerComms {
         armed
     }
 
-    /// Waits `duration`, or less if a reannounce was asked for since `armed` was armed.
-    async fn wait(&self, duration: Duration, armed: Armed<'_>) {
+    /// Waits `duration`, or less if a reannounce was asked for since `armed` was armed. True
+    /// when the wait ended for a reannounce.
+    async fn wait(&self, duration: Duration, armed: Armed<'_>) -> bool {
         match armed {
             Some(now) => {
                 tokio::select! {
-                    _ = tokio::time::sleep(duration) => {}
-                    _ = now => debug!("announcing now, as asked"),
+                    _ = tokio::time::sleep(duration) => false,
+                    _ = now => {
+                        debug!("announcing now, as asked");
+                        true
+                    }
                 }
             }
-            None => tokio::time::sleep(duration).await,
+            None => {
+                tokio::time::sleep(duration).await;
+                false
+            }
         }
     }
 
@@ -768,65 +775,122 @@ impl TrackerComms {
     /// Tiers as libtorrent has them when "announce to all trackers in a tier" or "to all
     /// tiers" is off: within a tier the first tracker that answers is used until it fails,
     /// then the next; without "all tiers", only the first tier with a working tracker.
+    ///
+    /// Each tracker keeps its own schedule: the next announce comes after the interval it
+    /// asked for, or after its own back-off when it failed, never at another tracker's pace.
     async fn run_tiered(
         &self,
         tiers: Vec<Vec<SupportedTracker>>,
         client: UdpTrackerClient,
     ) -> anyhow::Result<()> {
+        use tokio::time::Instant;
+
+        #[derive(Clone, Copy, Default)]
+        struct Schedule {
+            /// When the next announce is due; None = now.
+            due: Option<Instant>,
+            failures: u32,
+            /// The last announce was answered.
+            ok: bool,
+            /// It was told "started".
+            started: bool,
+        }
+
+        impl Schedule {
+            fn is_due(&self, now: Instant) -> bool {
+                self.due.is_none_or(|d| d <= now)
+            }
+        }
+
+        let record = |s: &mut Schedule, result: anyhow::Result<Duration>| {
+            let now = Instant::now();
+            match result {
+                Ok(interval) => {
+                    s.ok = true;
+                    s.started = true;
+                    s.failures = 0;
+                    s.due = Some(now + self.force_tracker_interval.unwrap_or(interval));
+                }
+                Err(_) => {
+                    s.ok = false;
+                    s.failures = s.failures.saturating_add(1);
+                    s.due = Some(now + retry_delay(s.failures));
+                }
+            }
+        };
+
+        let mut schedules: Vec<Vec<Schedule>> = tiers
+            .iter()
+            .map(|t| vec![Schedule::default(); t.len()])
+            .collect();
         let mut working = vec![0usize; tiers.len()];
-        let mut started: HashSet<Url> = HashSet::new();
-        let mut failures = 0u32;
         loop {
             let armed = self.arm();
-            let mut next: Option<Duration> = None;
+            let now = Instant::now();
             for (ti, tier) in tiers.iter().enumerate() {
-                let mut tier_next: Option<Duration> = None;
+                let sched = &mut schedules[ti];
                 if self.opts.all_in_tier {
+                    let due: Vec<usize> = (0..tier.len()).filter(|&i| sched[i].is_due(now)).collect();
                     let results = futures::future::join_all(
-                        tier.iter()
-                            .map(|t| self.announce_once(t, &client, !started.contains(t.url()))),
+                        due.iter()
+                            .map(|&i| self.announce_once(&tier[i], &client, !sched[i].started)),
                     )
                     .await;
-                    for (t, r) in tier.iter().zip(results) {
-                        if let Ok(i) = r {
-                            started.insert(t.url().clone());
-                            tier_next = Some(tier_next.map_or(i, |n| n.min(i)));
-                        }
+                    for (&i, r) in due.iter().zip(results) {
+                        record(&mut sched[i], r);
                     }
                 } else {
                     let n = tier.len();
                     for k in 0..n {
                         let idx = (working[ti] + k) % n;
-                        let t = &tier[idx];
-                        if let Ok(i) = self
-                            .announce_once(t, &client, !started.contains(t.url()))
-                            .await
-                        {
-                            started.insert(t.url().clone());
+                        if !sched[idx].is_due(now) {
+                            if sched[idx].ok {
+                                // The working tracker, not due yet.
+                                break;
+                            }
+                            // Backing off: the next one in the tier, if it is due.
+                            continue;
+                        }
+                        let r = self
+                            .announce_once(&tier[idx], &client, !sched[idx].started)
+                            .await;
+                        let ok = r.is_ok();
+                        record(&mut sched[idx], r);
+                        if ok {
                             working[ti] = idx;
-                            tier_next = Some(i);
                             break;
                         }
                     }
                 }
-                if let Some(i) = tier_next {
-                    next = Some(next.map_or(i, |n| n.min(i)));
-                    if !self.opts.all_tiers {
-                        break;
-                    }
+                if !self.opts.all_tiers && sched.iter().any(|s| s.ok) {
+                    break;
                 }
             }
-            let wait = match next {
-                Some(i) => {
-                    failures = 0;
-                    self.force_tracker_interval.unwrap_or(i)
+            // The next wake-up: the earliest tracker due among those the next pass may call.
+            let now = Instant::now();
+            let mut wake: Option<Instant> = None;
+            for (ti, sched) in schedules.iter().enumerate() {
+                let tier_ok = sched.iter().any(|s| s.ok);
+                for (i, s) in sched.iter().enumerate() {
+                    if !self.opts.all_in_tier && tier_ok && i != working[ti] {
+                        continue;
+                    }
+                    let due = s.due.unwrap_or(now);
+                    wake = Some(wake.map_or(due, |w| w.min(due)));
                 }
-                None => {
-                    failures = failures.saturating_add(1);
-                    retry_delay(failures)
+                if !self.opts.all_tiers && tier_ok {
+                    break;
                 }
-            };
-            self.wait(wait, armed).await;
+            }
+            let wait = wake
+                .unwrap_or(now + Duration::from_secs(60))
+                .saturating_duration_since(now);
+            if self.wait(wait, armed).await {
+                // "Reannounce now": every tracker is due.
+                for s in schedules.iter_mut().flatten() {
+                    s.due = None;
+                }
+            }
         }
     }
 
@@ -893,6 +957,8 @@ mod tests {
         calls: AtomicUsize,
         /// A "stopped" announce reaches the tracker (is put in `asked`) this late.
         stop_delay: Mutex<Duration>,
+        /// The interval a host answers with, seconds (an hour when not given).
+        intervals: Mutex<HashMap<String, u64>>,
     }
 
     impl FakeNet {
@@ -902,6 +968,7 @@ mod tests {
                 asked: Arc::new(Mutex::new(Vec::new())),
                 calls: AtomicUsize::new(0),
                 stop_delay: Mutex::new(Duration::ZERO),
+                intervals: Mutex::new(HashMap::new()),
             })
         }
 
@@ -926,6 +993,7 @@ mod tests {
                 self.asked.lock().push(asked);
             }
             let fail = self.failing.lock().contains(&host);
+            let interval = self.intervals.lock().get(&host).copied().unwrap_or(3600);
             Box::pin(async move {
                 if let Some((log, asked)) = late {
                     tokio::time::sleep(delay).await;
@@ -936,7 +1004,11 @@ mod tests {
                 }
                 Ok(HttpResponse {
                     status: 200,
-                    body: b"d8:intervali3600e5:peers6:\x7f\x00\x00\x01\x1a\xe1e".to_vec(),
+                    body: [
+                        format!("d8:intervali{interval}e").as_bytes(),
+                        b"5:peers6:\x7f\x00\x00\x01\x1a\xe1e".as_slice(),
+                    ]
+                    .concat(),
                 })
             })
         }
@@ -1058,6 +1130,38 @@ mod tests {
         let hosts: Vec<&str> = asked.iter().map(|a| a.split('?').next().unwrap()).collect();
         assert_eq!(hosts, vec!["a1", "b1"]);
         assert!(asked.iter().all(|a| a.contains("&ip=203.0.113.7")));
+    }
+
+    /// Trackers announced together keep their own schedules: one that asks for an hour is not
+    /// called at another one's one-second pace, and one that fails waits for its own back-off.
+    #[tokio::test]
+    async fn each_tracker_keeps_its_own_interval() {
+        let net = FakeNet::new(&["down"]);
+        net.intervals.lock().insert("fast".into(), 1);
+        let mut rx = start(
+            net.clone(),
+            &["fast", "slow", "down"],
+            &[("fast", 0), ("slow", 0), ("down", 0)],
+            TrackerOptions {
+                all_in_tier: true,
+                all_tiers: false,
+                ..Default::default()
+            },
+            None,
+            udp().await,
+        );
+        let poll = tokio::spawn(async move { while rx.next().await.is_some() {} });
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        poll.abort();
+        let count = |h: &str| {
+            net.asked()
+                .iter()
+                .filter(|a| a.split('?').next() == Some(h))
+                .count()
+        };
+        assert!(count("fast") >= 2, "{:?}", net.asked());
+        assert_eq!(count("slow"), 1, "{:?}", net.asked());
+        assert_eq!(count("down"), 1, "{:?}", net.asked());
     }
 
     #[tokio::test]
