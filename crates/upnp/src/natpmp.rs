@@ -257,11 +257,7 @@ pub struct NatPmpState {
 /// The router's mapping table was lost since we last heard from it (RFC 6886 §3.6): its
 /// seconds-since-start epoch is behind what the time that passed says it should be (7/8 of it,
 /// for clocks that run slow, less 2 seconds).
-pub fn router_restarted(
-    last_epoch: u32,
-    elapsed: Duration,
-    epoch: u32,
-) -> bool {
+pub fn router_restarted(last_epoch: u32, elapsed: Duration, epoch: u32) -> bool {
     let secs = u32::try_from(elapsed.as_secs()).unwrap_or(u32::MAX);
     let expected = last_epoch.saturating_add(secs / 8 * 7 + secs % 8 * 7 / 8);
     epoch < expected.saturating_sub(2)
@@ -407,8 +403,8 @@ impl NatPmpForwarder {
                 match answer {
                     Ok(a) => {
                         let now = Instant::now();
-                        let restarted = seen
-                            .is_some_and(|(e, at)| router_restarted(e, now - at, a.epoch));
+                        let restarted =
+                            seen.is_some_and(|(e, at)| router_restarted(e, now - at, a.epoch));
                         seen = Some((a.epoch, now));
                         if restarted || external_ip != Some(a.ip) {
                             info!(
@@ -594,10 +590,16 @@ mod tests {
         let min = Duration::from_secs(60);
         // A minute later the epoch should be about a minute further.
         assert!(!router_restarted(1000, min, 1060));
-        assert!(!router_restarted(1000, min, 1051), "a slow clock is allowed for");
+        assert!(
+            !router_restarted(1000, min, 1051),
+            "a slow clock is allowed for"
+        );
         assert!(router_restarted(1000, min, 30), "started again");
         assert!(router_restarted(1000, Duration::ZERO, 900), "went back");
-        assert!(!router_restarted(1000, Duration::ZERO, 999), "two seconds of slack");
+        assert!(
+            !router_restarted(1000, Duration::ZERO, 999),
+            "two seconds of slack"
+        );
     }
 
     /// A router that grants less than asked for is renewed at half of what it granted.
@@ -651,7 +653,11 @@ mod tests {
             |_| {},
         ));
         tokio::time::sleep(Duration::from_millis(400)).await;
-        assert_eq!(map_requests(&seen), 1, "no renewal before half the lifetime");
+        assert_eq!(
+            map_requests(&seen),
+            1,
+            "no renewal before half the lifetime"
+        );
         epoch.store(3, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(map_requests(&seen), 2, "mapped again after the restart");

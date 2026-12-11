@@ -317,17 +317,14 @@ impl Drop for StopGuard {
             .map(|url| StopInFlight::start(comms.stop_key(url)))
             .collect();
         rt.spawn(async move {
-            let all = announced
-                .iter()
-                .zip(in_flight)
-                .map(|(url, guard)| {
-                    let comms = &comms;
-                    let udp = &udp;
-                    async move {
-                        comms.send_stopped(url, udp).await;
-                        drop(guard);
-                    }
-                });
+            let all = announced.iter().zip(in_flight).map(|(url, guard)| {
+                let comms = &comms;
+                let udp = &udp;
+                async move {
+                    comms.send_stopped(url, udp).await;
+                    drop(guard);
+                }
+            });
             if tokio::time::timeout(timeout, futures::future::join_all(all))
                 .await
                 .is_err()
@@ -448,7 +445,12 @@ impl TrackerComms {
     }
 
     fn stop_key(&self, tracker: &Url) -> StopKey {
-        (self.info_hash, self.peer_id, self.announce_port, tracker.clone())
+        (
+            self.info_hash,
+            self.peer_id,
+            self.announce_port,
+            tracker.clone(),
+        )
     }
 
     /// Arms the "reannounce now" signal: a call to `reannounce` from now on ends the wait.
@@ -835,7 +837,8 @@ impl TrackerComms {
             for (ti, tier) in tiers.iter().enumerate() {
                 let sched = &mut schedules[ti];
                 if self.opts.all_in_tier {
-                    let due: Vec<usize> = (0..tier.len()).filter(|&i| sched[i].is_due(now)).collect();
+                    let due: Vec<usize> =
+                        (0..tier.len()).filter(|&i| sched[i].is_due(now)).collect();
                     let results = futures::future::join_all(
                         due.iter()
                             .map(|&i| self.announce_once(&tier[i], &client, !sched[i].started)),
