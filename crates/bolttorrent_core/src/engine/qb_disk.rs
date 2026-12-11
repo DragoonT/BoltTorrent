@@ -100,6 +100,27 @@ impl Engine {
     }
 }
 
+/// Whether a new download starts in the folder for incomplete downloads. Not when the hash
+/// check is skipped (qBittorrent: a torrent added as finished uses its save path), nor when
+/// the chosen folder already holds some of its files (adding existing data): those are
+/// checked and seeded where they are, and no move on completion would meet them there.
+pub(super) fn starts_incomplete(
+    skip_check: bool,
+    layout: crate::adding::ContentLayout,
+    meta: &Metainfo,
+    folder: &Path,
+) -> bool {
+    if skip_check {
+        return false;
+    }
+    let content = crate::adding::content_folder(layout, meta, folder);
+    !meta.paths().any(|(rel, _)| {
+        disk::both_names(&content.join(rel))
+            .iter()
+            .any(|p| std::fs::symlink_metadata(p).is_ok())
+    })
+}
+
 impl Shared {
     /// For a new download while a folder for incomplete downloads is set: puts that folder in
     /// `folder` and returns the chosen one, where it moves when finished.

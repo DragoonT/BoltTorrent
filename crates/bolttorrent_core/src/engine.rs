@@ -2838,9 +2838,15 @@ impl Shared {
         } else {
             None
         };
-        let final_folder = (req.kind == Kind::Intake)
-            .then(|| self.incomplete_target(&mut req.folder))
-            .flatten();
+        let final_folder = (req.kind == Kind::Intake
+            && qb_disk::starts_incomplete(
+                plan.skip_check,
+                plan.layout.unwrap_or_default(),
+                &meta,
+                &req.folder,
+            ))
+        .then(|| self.incomplete_target(&mut req.folder))
+        .flatten();
         let folder = if let Some(analysis) = &air {
             analysis.folder.clone()
         } else {

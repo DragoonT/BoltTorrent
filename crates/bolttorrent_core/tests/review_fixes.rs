@@ -158,3 +158,62 @@ async fn duplicates_never_merge_trackers_across_air_and_intake() {
     assert_eq!(engine.snapshot().torrents.len(), 2);
     engine.shutdown().await;
 }
+/// With a folder for incomplete downloads set, adding existing data (the hash check skipped,
+/// or files already in the chosen folder) uses the chosen folder at once: no download into the
+/// incomplete folder, no move on completion that would meet the files there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn existing_data_is_not_sent_to_the_incomplete_folder() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let tor = make_single(tmp.path(), 41, &tracker).await;
+    let engine = start(&test_config(tmp.path())).await;
+    let incomplete = tmp.path().join("incomplete");
+    engine
+        .set_disk_options(false, Some(incomplete.clone()), true)
+        .await
+        .unwrap();
+    let name = tor.source_file.file_name().unwrap();
+    let data = std::fs::read(&tor.source_file).unwrap();
+
+    for (dir, skip_check) in [("skipped", true), ("checked", false)] {
+        let target = tmp.path().join(dir);
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join(name), &data).unwrap();
+        let hash = engine
+            .add_request(bolttorrent_core::AddRequest {
+                ratio_limit: None,
+                opts: bolttorrent_core::AddOptions {
+                    skip_check,
+                    ..Default::default()
+                },
+                ..intake(Source::File(tor.torrent_file.clone()), target.clone())
+            })
+            .await
+            .unwrap();
+        let r = row(&engine, &hash);
+        assert_eq!(r.folder, target, "{dir}: added where its data is");
+        assert_eq!(r.final_folder, None, "{dir}: nothing to move");
+        wait_until("seeding where it is", 20, || {
+            let r = row(&engine, &hash);
+            r.finished && r.state == SeedState::Seeding
+        })
+        .await;
+        assert_eq!(std::fs::read(target.join(name)).unwrap(), data);
+        assert!(!incomplete.join(name).exists());
+        engine.remove(&hash, false).await.unwrap();
+    }
+
+    // Without data there, a new download still starts in the incomplete folder.
+    let hash = engine
+        .add_request(bolttorrent_core::AddRequest {
+            start_paused: true,
+            ..intake(Source::File(tor.torrent_file.clone()), tmp.path().join("new"))
+        })
+        .await
+        .unwrap();
+    let r = row(&engine, &hash);
+    assert_eq!(r.folder, incomplete);
+    assert_eq!(r.final_folder.as_deref(), Some(tmp.path().join("new").as_path()));
+    engine.shutdown().await;
+}
