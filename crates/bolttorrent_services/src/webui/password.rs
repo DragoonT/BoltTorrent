@@ -28,6 +28,12 @@ pub fn hash(password: &str) -> String {
     hash_with_salt(password, &salt)
 }
 
+/// `hash` on a blocking thread: PBKDF2 takes a core for a fraction of a second and must not
+/// hold up the async threads (the Web UI, the engine's tasks).
+pub async fn hash_blocking(password: String) -> anyhow::Result<String> {
+    Ok(tokio::task::spawn_blocking(move || hash(&password)).await?)
+}
+
 fn hash_with_salt(password: &str, salt: &[u8]) -> String {
     let mut out = [0u8; KEY_LEN];
     pbkdf2::derive(
@@ -101,5 +107,28 @@ mod tests {
         assert!(verify("secret pass", &stored));
         assert!(validate_new("12345").is_err());
         assert!(validate_new("123456").is_ok());
+    }
+
+    /// The hash runs on a blocking thread: a runtime with one async thread keeps running its
+    /// other tasks while a password is hashed.
+    #[tokio::test(flavor = "current_thread")]
+    async fn hashing_leaves_the_async_thread_free() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicU32, Ordering},
+        };
+        let ticks = Arc::new(AtomicU32::new(0));
+        let t = ticks.clone();
+        let ticker = tokio::spawn(async move {
+            loop {
+                tokio::task::yield_now().await;
+                t.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        let stored = hash_blocking("a new password".into()).await.unwrap();
+        let during = ticks.load(Ordering::Relaxed);
+        ticker.abort();
+        assert!(verify("a new password", &stored));
+        assert!(during > 10, "the async thread was held up: {during} ticks");
     }
 }

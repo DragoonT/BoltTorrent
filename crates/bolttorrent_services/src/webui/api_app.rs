@@ -1199,11 +1199,18 @@ async fn set_preferences(ctx: &mut Ctx<'_>) -> ApiResult {
         "dyndns_domain",
     ];
     if j.any(&web_keys) {
+        // the slow hash first, on a blocking thread; the settings are read after it
+        let new_hash = match j.str("web_ui_password").filter(|p| !p.is_empty()) {
+            Some(p) => {
+                password::validate_new(&p).map_err(|e| bad(format!("{e:#}")))?;
+                Some(password::hash_blocking(p).await.map_err(err)?)
+            }
+            None => None,
+        };
         let mut w = state.webui.settings.lock().clone();
         apply_web(&j, &mut w)?;
-        if let Some(p) = j.str("web_ui_password").filter(|p| !p.is_empty()) {
-            password::validate_new(&p).map_err(|e| bad(format!("{e:#}")))?;
-            w.password_hash = password::hash(&p);
+        if let Some(h) = new_hash {
+            w.password_hash = h;
         }
         let restart = state
             .webui

@@ -380,7 +380,10 @@ impl crate::Services {
     ) -> anyhow::Result<()> {
         let web = &self.state.webui;
         settings.password_hash = match password {
-            Some(p) => password::validate_new(&p).map(|()| password::hash(&p))?,
+            Some(p) => {
+                password::validate_new(&p)?;
+                password::hash_blocking(p).await?
+            }
             None => web.settings.lock().password_hash.clone(),
         };
         let restart = web.store_settings(settings)?;
