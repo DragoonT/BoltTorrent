@@ -2269,7 +2269,17 @@ impl Session {
     /// BoltTorrent: changes the peer connection rules at once (no restart).
     pub fn set_peer_rules(&self, rules: crate::peer_rules::PeerRulesConfig) {
         let old_cap = self.peer_rules.max_peer_requests();
+        let old_outgoing = self.peer_rules.seeding_outgoing();
         self.peer_rules.set(rules);
+        // "Seeding outgoing connections" turned back on: the peers held back meanwhile are
+        // connected to now.
+        if !old_outgoing && self.peer_rules.seeding_outgoing() {
+            for t in self.db.read().torrents.values() {
+                if let Some(live) = t.live() {
+                    live.reconnect_held_back_peers();
+                }
+            }
+        }
         // A new request cap is told to the connected peers at once (BEP 10 lets a handshake be
         // sent again). When the cap is lifted, the peers keep the last one until they
         // reconnect: nothing is dropped any more, they only ask for less at once.

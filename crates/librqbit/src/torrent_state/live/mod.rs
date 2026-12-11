@@ -216,6 +216,10 @@ pub struct TorrentStateLive {
         tokio::sync::mpsc::UnboundedSender<WriterRequest>,
         upload_queue::QueuedUpload,
     )>,
+
+    /// BoltTorrent: peers not connected to because "seeding outgoing connections" was off, queued
+    /// again when it is turned back on.
+    held_back_outgoing: Mutex<HashSet<SocketAddr>>,
 }
 
 /// What a connected peer holds: a place under the torrent's cap and, when the session has
@@ -302,6 +306,7 @@ impl TorrentStateLive {
                 .map(|_| RwLock::new(()))
                 .collect(),
             ratelimit_upload_tx,
+            held_back_outgoing: Default::default(),
         });
 
         state.spawn(
@@ -686,6 +691,7 @@ impl TorrentStateLive {
             {
                 debug!(?addr, "not connecting out: the torrent is finished");
                 state.peers.mark_peer_not_needed(addr);
+                state.held_back_outgoing.lock().insert(addr);
                 continue;
             }
 
@@ -1164,6 +1170,22 @@ impl TorrentStateLive {
             .map(|socket_addr| self.peer_queue_tx.send(socket_addr))
             .take_while(|r| r.is_ok())
             .last();
+    }
+
+    /// BoltTorrent: "seeding outgoing connections" was turned back on: the peers not connected to
+    /// while it was off are queued again (those that are still not needed for that reason).
+    pub(crate) fn reconnect_held_back_peers(&self) {
+        let held: Vec<SocketAddr> = self.held_back_outgoing.lock().drain().collect();
+        for addr in held {
+            let again = self.peers.with_peer_mut(addr, "reconnect_held_back", |p| {
+                p.reconnect_not_needed_peer(&self.peers)
+            });
+            if let Some(Some(to)) = again
+                && self.peer_queue_tx.send(to).is_err()
+            {
+                return;
+            }
+        }
     }
 
     async fn task_send_pex_to_peer(

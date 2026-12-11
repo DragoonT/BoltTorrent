@@ -203,6 +203,57 @@ async fn a_finished_torrent_connects_out_only_when_allowed() {
     }
 }
 
+/// A peer not connected to while "seeding outgoing connections" was off is connected to once
+/// the setting is turned back on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn held_back_peers_are_connected_when_outgoing_is_allowed_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let off = PeerRulesConfig {
+        seeding_outgoing: false,
+        ..Default::default()
+    };
+    let (seed, torrent) = seeder(&dir.path().join("s"), 8, false, off, None).await;
+    let leecher = session(
+        &dir.path().join("l"),
+        false,
+        PeerRulesConfig::default(),
+        None,
+    )
+    .await;
+    let out = dir.path().join("l");
+    let h = leecher
+        .add_torrent(
+            AddTorrent::from_bytes(torrent),
+            Some(AddTorrentOptions {
+                output_folder: Some(out.to_str().unwrap().to_owned()),
+                overwrite: true,
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap()
+        .into_handle()
+        .unwrap();
+    h.wait_until_initialized().await.unwrap();
+    let seeding = seed
+        .with_torrents(|it| it.map(|(_, t)| t.clone()).next().unwrap())
+        .live()
+        .unwrap();
+    seeding
+        .add_peer_if_not_seen(leecher.listen_addr().unwrap())
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(got(&h), 0, "not connected while off");
+    seed.set_peer_rules(PeerRulesConfig::default());
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && got(&h) == 0 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(got(&h) > 0, "connected once allowed again");
+    leecher.stop().await;
+    seed.stop().await;
+}
+
 /// One upload slot per torrent: one leecher gets the data, the other waits for the slot.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_upload_slot_serves_one_peer_at_a_time() {
