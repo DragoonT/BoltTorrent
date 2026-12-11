@@ -53,11 +53,103 @@ pub enum SessionKey {
 
 #[derive(Default)]
 struct Failures {
+    /// Failed checks: only a wrong password counts, never a right one or a cancelled check.
     count: u32,
+    /// Checks running now; with `count` they never pass the limit, so attempts sent at once
+    /// cannot get more guesses than one by one.
+    pending: u32,
     banned_until: Option<Instant>,
     /// The last failure: old entries are dropped first when the list is full.
     last: Option<Instant>,
 }
+
+impl Failures {
+    fn is_empty(&self) -> bool {
+        self.count == 0 && self.pending == 0 && self.banned_until.is_none()
+    }
+}
+
+/// What `try_begin` decided.
+enum Begin {
+    Go { tracked: bool },
+    Wait,
+    Banned,
+}
+
+/// One sign-in check under way. Dropped before `finish` (the request was cancelled, the
+/// connection closed), it leaves nothing counted.
+struct Attempt<'a> {
+    auth: &'a Auth,
+    key: IpAddr,
+    tracked: bool,
+    max: u32,
+    ban_secs: u32,
+    done: bool,
+}
+
+impl Attempt<'_> {
+    /// The check's result: a success forgets the address's failures, a failure counts and
+    /// bans it once the limit is reached. True when it is banned now.
+    fn finish(mut self, ok: bool) -> bool {
+        self.done = true;
+        if !self.tracked {
+            return false;
+        }
+        let key = self.key;
+        let mut failures = self.auth.failures.lock();
+        let Some(f) = failures.get_mut(&key) else {
+            drop(failures);
+            self.auth.attempt_done.notify_waiters();
+            return false;
+        };
+        f.pending = f.pending.saturating_sub(1);
+        let banned = if ok {
+            f.count = 0;
+            f.banned_until = None;
+            f.last = None;
+            false
+        } else {
+            let now = Instant::now();
+            f.count += 1;
+            f.last = Some(now);
+            if f.count >= self.max && f.banned_until.is_none() {
+                f.banned_until = Some(now + Duration::from_secs(u64::from(self.ban_secs.max(1))));
+                tracing::warn!(
+                    "Web UI: {key} is banned for {} s after {} failed sign-ins",
+                    self.ban_secs,
+                    f.count
+                );
+            }
+            f.banned_until.is_some_and(|until| now < until)
+        };
+        if f.is_empty() && f.last.is_none() {
+            failures.remove(&key);
+        }
+        drop(failures);
+        self.auth.attempt_done.notify_waiters();
+        banned
+    }
+}
+
+impl Drop for Attempt<'_> {
+    fn drop(&mut self) {
+        if self.done || !self.tracked {
+            return;
+        }
+        let mut failures = self.auth.failures.lock();
+        if let Some(f) = failures.get_mut(&self.key) {
+            f.pending = f.pending.saturating_sub(1);
+            if f.is_empty() && f.last.is_none() {
+                failures.remove(&self.key);
+            }
+        }
+        drop(failures);
+        self.auth.attempt_done.notify_waiters();
+    }
+}
+
+/// How long a sign-in waits for the checks before it from the same address.
+const ATTEMPT_WAIT: Duration = Duration::from_secs(30);
 
 /// How long an address-keyed entry lives without requests when the session timeout is 0
 /// ("never"): it only holds sync data, so it must not stay forever.
@@ -73,6 +165,8 @@ pub struct Auth {
     clients: Mutex<HashMap<IpAddr, Session>>,
     failures: Mutex<HashMap<IpAddr, Failures>>,
     verify_slots: tokio::sync::Semaphore,
+    /// A check ended: attempts waiting for the ones before them look again.
+    attempt_done: tokio::sync::Notify,
 }
 
 impl Default for Auth {
@@ -82,6 +176,7 @@ impl Default for Auth {
             clients: Mutex::default(),
             failures: Mutex::default(),
             verify_slots: tokio::sync::Semaphore::new(MAX_VERIFY_AT_ONCE),
+            attempt_done: tokio::sync::Notify::new(),
         }
     }
 }
@@ -167,26 +262,35 @@ impl Auth {
         }
     }
 
-    /// Counts a sign-in attempt before its password is checked, so attempts sent at the same
-    /// time cannot get past the limit: the check and the count happen under one lock.
-    fn begin_attempt(&self, ip: IpAddr, settings: &WebUiSettings) -> Result<(), LoginError> {
-        let key = ban_key(ip);
+    /// Takes a place for one check under the lock: refused when banned, told to wait when the
+    /// failures so far plus the checks running would reach the limit.
+    fn try_begin(&self, key: IpAddr, settings: &WebUiSettings) -> Begin {
         let now = Instant::now();
         let mut failures = self.failures.lock();
         if failures.len() >= MAX_FAILURE_ENTRIES && !failures.contains_key(&key) {
-            // forget bans that ended and attempts long past, then the oldest entries
-            failures.retain(|_, f| match f.banned_until {
-                Some(until) => now < until,
-                None => f.last.is_some_and(|l| {
-                    now.duration_since(l) < Duration::from_secs(u64::from(settings.ban_secs.max(60)))
-                }),
+            // forget bans that ended and attempts long past, then the oldest entries; an
+            // entry with a check running stays (there are never more than connections)
+            failures.retain(|_, f| {
+                f.pending > 0
+                    || match f.banned_until {
+                        Some(until) => now < until,
+                        None => f.last.is_some_and(|l| {
+                            now.duration_since(l)
+                                < Duration::from_secs(u64::from(settings.ban_secs.max(60)))
+                        }),
+                    }
             });
             while failures.len() >= MAX_FAILURE_ENTRIES {
                 let Some(oldest) = failures
                     .iter()
-                    .filter(|(_, f)| f.banned_until.is_none())
+                    .filter(|(_, f)| f.pending == 0 && f.banned_until.is_none())
                     .min_by_key(|(_, f)| f.last)
-                    .or_else(|| failures.iter().min_by_key(|(_, f)| f.banned_until))
+                    .or_else(|| {
+                        failures
+                            .iter()
+                            .filter(|(_, f)| f.pending == 0)
+                            .min_by_key(|(_, f)| f.banned_until)
+                    })
                     .map(|(k, _)| *k)
                 else {
                     break;
@@ -194,55 +298,68 @@ impl Auth {
                 failures.remove(&oldest);
             }
         }
+        if settings.max_auth_fail == 0 {
+            // nothing is counted; a ban from before still holds until it ends
+            return match failures.get(&key).and_then(|f| f.banned_until) {
+                Some(until) if now < until => Begin::Banned,
+                _ => Begin::Go { tracked: false },
+            };
+        }
         let f = failures.entry(key).or_default();
         match f.banned_until {
-            Some(until) if now < until => return Err(LoginError::Banned),
-            Some(_) => *f = Failures::default(),
+            Some(until) if now < until => return Begin::Banned,
+            Some(_) => {
+                f.banned_until = None;
+                f.count = 0;
+            }
             None => {}
         }
-        if settings.max_auth_fail == 0 {
-            if f.count == 0 && f.last.is_none() {
-                failures.remove(&key);
-            }
-            return Ok(());
-        }
         if f.count >= settings.max_auth_fail {
+            // the limit was lowered below the failures already counted
             f.banned_until = Some(now + Duration::from_secs(u64::from(settings.ban_secs.max(1))));
-            return Err(LoginError::Banned);
+            return Begin::Banned;
         }
-        f.count += 1;
-        f.last = Some(now);
-        Ok(())
+        if f.count + f.pending >= settings.max_auth_fail {
+            return Begin::Wait;
+        }
+        f.pending += 1;
+        Begin::Go { tracked: true }
     }
 
-    /// The end of an attempt `begin_attempt` counted: a success forgets the address, a failure
-    /// bans it once the limit is reached. True when it is banned now.
-    fn end_attempt(&self, ip: IpAddr, settings: &WebUiSettings, ok: bool) -> bool {
+    /// Starts one sign-in check. Nothing is counted yet: only a failed check counts, so a
+    /// right password never does, even sent many times at once. Checks from one address that
+    /// could reach the limit together wait for the ones before them.
+    async fn begin_attempt(
+        &self,
+        ip: IpAddr,
+        settings: &WebUiSettings,
+    ) -> Result<Attempt<'_>, LoginError> {
         let key = ban_key(ip);
-        let mut failures = self.failures.lock();
-        if ok {
-            failures.remove(&key);
-            return false;
-        }
-        if settings.max_auth_fail == 0 {
-            return false;
-        }
-        let f = failures.entry(key).or_default();
-        f.last = Some(Instant::now());
-        if f.count >= settings.max_auth_fail {
-            if f.banned_until.is_none() {
-                f.banned_until = Some(
-                    Instant::now() + Duration::from_secs(u64::from(settings.ban_secs.max(1))),
-                );
-                tracing::warn!(
-                    "Web UI: {key} is banned for {} s after {} failed sign-ins",
-                    settings.ban_secs,
-                    f.count
-                );
+        let deadline = tokio::time::Instant::now() + ATTEMPT_WAIT;
+        loop {
+            // listen before looking, so an end between the two is not missed
+            let notified = self.attempt_done.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            match self.try_begin(key, settings) {
+                Begin::Go { tracked } => {
+                    return Ok(Attempt {
+                        auth: self,
+                        key,
+                        tracked,
+                        max: settings.max_auth_fail,
+                        ban_secs: settings.ban_secs,
+                        done: false,
+                    });
+                }
+                Begin::Banned => return Err(LoginError::Banned),
+                Begin::Wait => {}
             }
-            return true;
+            if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                // nothing was checked and nothing is counted
+                return Err(LoginError::Wrong);
+            }
         }
-        false
     }
 
     /// Checks the name and password; never says which of them was wrong. The slow PBKDF2
@@ -254,7 +371,7 @@ impl Auth {
         username: &str,
         password: &str,
     ) -> Result<(), LoginError> {
-        self.begin_attempt(ip, settings)?;
+        let attempt = self.begin_attempt(ip, settings).await?;
         let pass_ok = {
             let _slot = self.verify_slots.acquire().await;
             let (pass, stored) = (password.to_owned(), settings.password_hash.clone());
@@ -264,11 +381,10 @@ impl Auth {
                 .unwrap_or(false)
         };
         let ok = pass_ok && username == settings.username;
-        if ok {
-            self.end_attempt(ip, settings, true);
-            Ok(())
-        } else if self.end_attempt(ip, settings, false) {
+        if attempt.finish(ok) {
             Err(LoginError::Banned)
+        } else if ok {
+            Ok(())
         } else {
             Err(LoginError::Wrong)
         }
@@ -654,21 +770,93 @@ pub fn host_valid(host: Option<&str>, local: IpAddr, domains: &str) -> bool {
     split_list(domains).any(|d| wildcard_match(d, &name))
 }
 
-/// The Host header of a client let in without a password (localhost or the whitelist) must
-/// name this computer: an IP address, `localhost`, or a server domain written out in full.
-/// A wildcard (the default `*` included) never counts here, so a page on another site whose
-/// name was pointed at this computer (DNS rebinding) cannot use the bypass. Signed-in clients
-/// are checked as qBittorrent does (`host_valid`).
-pub fn bypass_host_ok(host: Option<&str>, domains: &str) -> bool {
+/// Names a local network gives its own hosts (mDNS, home routers, RFC 8375, Docker's
+/// `host.docker.internal`): no public site can have them, so DNS rebinding cannot use them.
+const LAN_SUFFIXES: [&str; 4] = [".local", ".lan", ".home.arpa", ".internal"];
+
+/// This computer's own names, lower case: its host name, its full DNS name, its NetBIOS name
+/// and `<host name>.local`.
+pub fn own_host_names() -> &'static [String] {
+    static NAMES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        let mut names: Vec<String> = Vec::new();
+        let mut add = |n: &str| {
+            let n = n.trim().trim_end_matches('.').to_ascii_lowercase();
+            if !n.is_empty() && !names.contains(&n) {
+                names.push(n);
+            }
+        };
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::SystemInformation::{
+                ComputerNameDnsFullyQualified, ComputerNameDnsHostname, ComputerNameNetBIOS,
+                GetComputerNameExW,
+            };
+            for format in [
+                ComputerNameDnsHostname,
+                ComputerNameDnsFullyQualified,
+                ComputerNameNetBIOS,
+            ] {
+                let mut buf = [0u16; 256];
+                let mut len = buf.len() as u32;
+                // SAFETY: the buffer and its length in characters are what the call writes to.
+                if unsafe { GetComputerNameExW(format, buf.as_mut_ptr(), &mut len) } != 0 {
+                    let len = (len as usize).min(buf.len());
+                    add(&String::from_utf16_lossy(&buf[..len]));
+                }
+            }
+        }
+        for var in ["COMPUTERNAME", "HOSTNAME"] {
+            if let Ok(v) = std::env::var(var) {
+                add(&v);
+            }
+        }
+        let hosts: Vec<String> = names.iter().filter(|n| !n.contains('.')).cloned().collect();
+        for h in hosts {
+            let local = format!("{h}.local");
+            if !names.contains(&local) {
+                names.push(local);
+            }
+        }
+        names
+    });
+    &NAMES
+}
+
+/// Whether a client the bypass rules let in without a password may use them with this Host
+/// header. A page on another site whose name was pointed at this computer (DNS rebinding)
+/// must not, so the Host must name this computer or the local network:
+///
+/// * the localhost bypass (a loopback client): an IP address, `localhost`, this computer's
+///   own names, or a server domain written out in full;
+/// * a whitelisted subnet: also any single-label name (`nas`, a Docker service name) and
+///   names under `.local`, `.lan`, `.home.arpa` and `.internal` (`host.docker.internal`).
+///
+/// A wildcard domain (the default `*` included) never counts here; other dotted names are
+/// refused. Signed-in clients are checked as qBittorrent does (`host_valid`).
+pub fn bypass_allows(ip: IpAddr, host: Option<&str>, settings: &WebUiSettings) -> bool {
+    let ip = canonical(ip);
     let Some((name, _)) = host.and_then(|h| split_host(h, 0)) else {
         return false;
     };
-    if name.parse::<IpAddr>().is_ok() || name == "localhost" {
+    let name = name.trim_end_matches('.');
+    if name.is_empty() {
+        return false;
+    }
+    let this_computer = name.parse::<IpAddr>().is_ok()
+        || name == "localhost"
+        || own_host_names().iter().any(|n| n == name)
+        || split_list(&settings.domains)
+            .filter(|d| !d.contains(['*', '?']))
+            .any(|d| d.trim_end_matches('.').eq_ignore_ascii_case(name));
+    if settings.bypass_local_auth && ip.is_loopback() && this_computer {
         return true;
     }
-    split_list(domains)
-        .filter(|d| !d.contains(['*', '?']))
-        .any(|d| d.eq_ignore_ascii_case(&name))
+    let local_network = this_computer
+        || !name.contains('.')
+        || LAN_SUFFIXES
+            .iter()
+            .any(|s| name.len() > s.len() && name.ends_with(s));
+    settings.bypass_whitelist_enabled && in_list(&settings.bypass_whitelist, ip) && local_network
 }
 
 #[cfg(test)]
@@ -677,16 +865,85 @@ mod tests {
 
     #[test]
     fn bypass_needs_a_host_naming_this_computer() {
-        assert!(bypass_host_ok(Some("127.0.0.1:8080"), "*"));
-        assert!(bypass_host_ok(Some("[::1]:8080"), "*"));
-        assert!(bypass_host_ok(Some("localhost:8080"), "*"));
-        assert!(bypass_host_ok(Some("192.168.1.10"), ""));
+        let local = WebUiSettings {
+            bypass_local_auth: true,
+            domains: "*".into(),
+            ..Default::default()
+        };
+        let lo = ip("127.0.0.1");
+        let ok = |host: &str, s: &WebUiSettings, from: IpAddr| bypass_allows(from, Some(host), s);
+        assert!(ok("127.0.0.1:8080", &local, lo));
+        assert!(ok("[::1]:8080", &local, ip("::1")));
+        assert!(ok("localhost:8080", &local, lo));
+        assert!(ok("192.168.1.10", &local, lo));
+        // this computer's own names
+        for name in own_host_names() {
+            assert!(ok(&format!("{name}:8080"), &local, lo), "{name}");
+            assert!(ok(&name.to_ascii_uppercase(), &local, lo), "{name}");
+        }
         // the default "*" and other wildcards never let a rebinding name in
-        assert!(!bypass_host_ok(Some("evil.example:8080"), "*"));
-        assert!(!bypass_host_ok(Some("a.example.org"), "*.example.org"));
-        assert!(!bypass_host_ok(None, "*"));
+        assert!(!ok("evil.example:8080", &local, lo));
+        let wild = WebUiSettings {
+            domains: "*.example.org".into(),
+            ..local.clone()
+        };
+        assert!(!ok("a.example.org", &wild, lo));
+        assert!(!bypass_allows(lo, None, &local));
+        // the localhost bypass stays strict: no LAN names
+        assert!(!ok("nas", &local, lo) || own_host_names().iter().any(|n| n == "nas"));
+        assert!(!ok("printer.lan", &local, lo));
         // a domain written out in full does
-        assert!(bypass_host_ok(Some("Seed.Example.org:8080"), "x;seed.example.org"));
+        let listed = WebUiSettings {
+            domains: "x;seed.example.org".into(),
+            ..local.clone()
+        };
+        assert!(ok("Seed.Example.org:8080", &listed, lo));
+        // not a loopback client: the localhost bypass does not apply at all
+        assert!(!ok("127.0.0.1", &local, ip("192.168.1.20")));
+    }
+
+    #[test]
+    fn a_whitelisted_subnet_accepts_local_network_names() {
+        let s = WebUiSettings {
+            bypass_whitelist_enabled: true,
+            bypass_whitelist: "192.168.1.0/24".into(),
+            domains: "*".into(),
+            ..Default::default()
+        };
+        let lan = ip("192.168.1.20");
+        let ok = |host: &str| bypass_allows(lan, Some(host), &s);
+        for good in [
+            "192.168.1.10:8080",
+            "[fd00::1]:8080",
+            "nas:8080",
+            "qbittorrent",
+            "nas.local",
+            "pc.lan:8080",
+            "pc.home.arpa",
+            "host.docker.internal:8080",
+            "bolttorrent.internal.",
+            "localhost",
+        ] {
+            assert!(ok(good), "{good}");
+        }
+        for bad in [
+            "evil.example",
+            "evil.example:8080",
+            ".local",
+            "nas.local.evil.com",
+            "internal.example.org",
+        ] {
+            assert!(!ok(bad), "{bad}");
+        }
+        assert!(!bypass_allows(lan, None, &s));
+        // a listed domain written out in full
+        let listed = WebUiSettings {
+            domains: "seed.example.org".into(),
+            ..s.clone()
+        };
+        assert!(bypass_allows(lan, Some("seed.example.org"), &listed));
+        // outside the subnet: no bypass whatever the name
+        assert!(!bypass_allows(ip("203.0.113.5"), Some("nas"), &s));
     }
 
     fn ip(s: &str) -> IpAddr {
@@ -896,10 +1153,85 @@ mod tests {
             max_auth_fail: 5,
             ..Default::default()
         };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
         for i in 0..(MAX_FAILURE_ENTRIES as u32 + 500) {
             let addr = IpAddr::V4(std::net::Ipv4Addr::from(0x0a00_0000 + i));
-            auth.begin_attempt(addr, &settings).unwrap();
+            let attempt = rt.block_on(auth.begin_attempt(addr, &settings)).unwrap();
+            assert!(!attempt.finish(false));
         }
         assert!(auth.failures.lock().len() <= MAX_FAILURE_ENTRIES);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_right_password_never_counts() {
+        let auth = std::sync::Arc::new(Auth::default());
+        let settings = WebUiSettings {
+            password_hash: super::super::password::hash("rightpass"),
+            max_auth_fail: 2,
+            ban_secs: 60,
+            ..Default::default()
+        };
+        let a = ip("203.0.113.40");
+        // many first requests at once with the right password: none is refused, no ban
+        let mut tasks = Vec::new();
+        for _ in 0..8 {
+            let (auth, settings) = (auth.clone(), settings.clone());
+            tasks.push(tokio::spawn(async move {
+                auth.check_credentials(a, &settings, "admin", "rightpass").await
+            }));
+        }
+        for t in tasks {
+            assert_eq!(t.await.unwrap(), Ok(()));
+        }
+        assert!(!auth.is_banned(a));
+        assert!(auth.failures.lock().is_empty());
+        // one failure, then the right password: the failure is forgotten
+        assert_eq!(
+            auth.check_credentials(a, &settings, "admin", "wrong").await,
+            Err(LoginError::Wrong)
+        );
+        assert_eq!(
+            auth.check_credentials(a, &settings, "admin", "rightpass").await,
+            Ok(())
+        );
+        assert_eq!(
+            auth.check_credentials(a, &settings, "admin", "wrong").await,
+            Err(LoginError::Wrong)
+        );
+        assert!(!auth.is_banned(a));
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_check_counts_nothing() {
+        let auth = Auth::default();
+        let settings = WebUiSettings {
+            max_auth_fail: 1,
+            ..Default::default()
+        };
+        let a = ip("203.0.113.41");
+        // a check that never ends (the request went away): its place is given back
+        for _ in 0..5 {
+            let attempt = auth.begin_attempt(a, &settings).await.unwrap();
+            drop(attempt);
+        }
+        assert!(auth.failures.lock().is_empty());
+        assert!(!auth.is_banned(a));
+        // a check cancelled while it waits for the slow hash
+        let slots = auth.verify_slots.acquire_many(MAX_VERIFY_AT_ONCE as u32).await.unwrap();
+        let check = auth.check_credentials(a, &settings, "admin", "wrong");
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), check)
+                .await
+                .is_err()
+        );
+        drop(slots);
+        assert!(auth.failures.lock().is_empty());
+        // and the next real failure is the first
+        let attempt = auth.begin_attempt(a, &settings).await.unwrap();
+        assert!(attempt.finish(false));
+        assert!(auth.is_banned(a));
     }
 }

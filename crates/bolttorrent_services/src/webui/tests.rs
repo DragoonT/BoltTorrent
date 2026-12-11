@@ -403,6 +403,53 @@ async fn a_forged_bypass_cookie_is_no_session() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_whitelisted_subnet_uses_local_names_and_empty_sign_ins_never_ban() {
+    // 10.9.9.x needs no password; the test reaches it through a trusted proxy on 127.0.0.1
+    let t = start(|s| {
+        s.bypass_whitelist_enabled = true;
+        s.bypass_whitelist = "10.9.9.0/24".into();
+        s.reverse_proxy = true;
+        s.trusted_proxies = "127.0.0.1".into();
+        s.max_auth_fail = 2;
+    })
+    .await;
+    let port = t.port;
+    for host in ["nas", "sonarr", "nas.local", "pc.lan", "host.docker.internal", "10.0.0.2"] {
+        let h = format!("{host}:{port}");
+        let from = [("x-forwarded-for", "10.9.9.5"), ("host", h.as_str())];
+        assert_eq!(t.post_with("app/version", &[], &from).await.0, 200, "{host}");
+    }
+    // a public name pointed here gets no bypass
+    let rebound = format!("evil.example:{port}");
+    let from = [("x-forwarded-for", "10.9.9.5"), ("host", rebound.as_str())];
+    assert_eq!(t.post_with("app/version", &[], &from).await.0, 403);
+    // a *arr app signing in with empty credentials: "Ok." every time, never a ban
+    for host in ["sonarr", "evil.example"] {
+        let h = format!("{host}:{port}");
+        let from = [("x-forwarded-for", "10.9.9.5"), ("host", h.as_str())];
+        for _ in 0..4 {
+            let (status, body, _) = t
+                .post_with("auth/login", &[("username", ""), ("password", "")], &from)
+                .await;
+            assert_eq!((status, body.as_str()), (200, "Ok."), "{host}");
+        }
+        // even with credentials that are wrong, a bypassed client is never counted
+        if host == "sonarr" {
+            for _ in 0..4 {
+                let (status, body, _) = t
+                    .post_with("auth/login", &[("username", "admin"), ("password", "old")], &from)
+                    .await;
+                assert_eq!((status, body.as_str()), (200, "Ok."));
+            }
+        }
+    }
+    assert!(!t.state.webui.auth.is_banned("10.9.9.5".parse().unwrap()));
+    let h = format!("sonarr:{port}");
+    let from = [("x-forwarded-for", "10.9.9.5"), ("host", h.as_str())];
+    assert_eq!(t.post_with("app/version", &[], &from).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_localhost_bypass_refuses_a_rebound_name() {
     // the default server domains ("*") let any Host in for a signed-in client
     let t = start(|s| s.bypass_local_auth = true).await;
@@ -410,6 +457,14 @@ async fn the_localhost_bypass_refuses_a_rebound_name() {
     assert_eq!(t.post_with("app/version", &[], &[("host", &own)]).await.0, 200);
     let local = format!("localhost:{}", t.port);
     assert_eq!(t.post_with("app/version", &[], &[("host", &local)]).await.0, 200);
+    // this computer's own names
+    for name in super::auth::own_host_names() {
+        let own = format!("{name}:{}", t.port);
+        assert_eq!(t.post_with("app/version", &[], &[("host", &own)]).await.0, 200, "{name}");
+    }
+    // the localhost bypass stays strict: a LAN-style name is not this computer
+    let lan = format!("printer.lan:{}", t.port);
+    assert_eq!(t.post_with("app/version", &[], &[("host", &lan)]).await.0, 403);
     // a page on evil.example whose name now points at 127.0.0.1 (DNS rebinding)
     let rebound = format!("evil.example:{}", t.port);
     assert_eq!(t.post_with("app/version", &[], &[("host", &rebound)]).await.0, 403);

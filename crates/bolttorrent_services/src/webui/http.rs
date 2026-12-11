@@ -371,11 +371,12 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
             break 'reply Reply::text(StatusCode::UNAUTHORIZED, "Unauthorized");
         }
         let web = &conn.state.webui;
-        if auth::bypassed(ip, &settings) && !auth::bypass_host_ok(host, &settings.domains) {
+        let bypass = auth::bypassed(ip, &settings) && auth::bypass_allows(ip, host, &settings);
+        if auth::bypassed(ip, &settings) && !bypass {
             // a page on another site whose name now points here (DNS rebinding) gets no
-            // free pass: the bypass needs a Host that names this computer
+            // free pass: the bypass needs a Host that names this computer or the local network
             tracing::warn!(
-                "Web UI: no bypass for {ip} with Host \"{}\" (not an address, localhost or a listed domain)",
+                "Web UI: no bypass for {ip} with Host \"{}\" (not an address, this computer's name, a local network name or a listed domain)",
                 host.unwrap_or("")
             );
         }
@@ -383,7 +384,7 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
             .filter(|sid| web.auth.touch(sid, settings.session_timeout_secs))
         {
             Some(auth::SessionKey::Sid(sid))
-        } else if auth::bypassed(ip, &settings) && auth::bypass_host_ok(host, &settings.domains) {
+        } else if bypass {
             Some(web.auth.touch_bypass(ip, settings.session_timeout_secs))
         } else if let Some((u, p)) = basic_auth(headers) {
             match web.auth.basic(ip, &settings, &u, &p).await {
