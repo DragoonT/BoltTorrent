@@ -418,9 +418,8 @@ pub(crate) fn rewrite_i2p_peers(body: &[u8]) -> Option<Vec<u8>> {
     };
     match peers {
         BencodeValue::Bytes(b) => {
-            for h in b.0.chunks_exact(32) {
-                let hash: [u8; 32] = h.try_into().expect("32 bytes");
-                push(i2p_sam::addr::remember_hash(hash));
+            for hash in b.0.as_chunks::<32>().0 {
+                push(i2p_sam::addr::remember_hash(*hash));
             }
         }
         BencodeValue::List(list) => {
@@ -441,7 +440,7 @@ pub(crate) fn rewrite_i2p_peers(body: &[u8]) -> Option<Vec<u8>> {
     }
     dict.insert(ByteBuf(b"peers"), BencodeValue::Bytes(ByteBuf(&compact)));
     let mut out = Vec::new();
-    if let Err(e) = bencode::bencode_serialize_to_writer(&BencodeValue::Dict(dict), &mut out) {
+    if let Err(e) = bencode::bencode_serialize_to_writer(BencodeValue::Dict(dict), &mut out) {
         warn!("I2P tracker answer: {e:#}");
         return None;
     }
@@ -476,11 +475,7 @@ pub(crate) fn i2p_pex_added(msg: &bencode::BencodeValue<ByteBuf<'_>>) -> Vec<[u8
         return Vec::new();
     };
     match d.get(b"added".as_slice()) {
-        Some(bencode::BencodeValue::Bytes(b)) => {
-            b.0.chunks_exact(32)
-                .map(|c| c.try_into().expect("32 bytes"))
-                .collect()
-        }
+        Some(bencode::BencodeValue::Bytes(b)) => b.0.as_chunks::<32>().0.to_vec(),
         _ => Vec::new(),
     }
 }
@@ -490,7 +485,7 @@ mod tests {
     use super::*;
 
     fn dest(seed: u8) -> Destination {
-        let mut d: Vec<u8> = (0..384u32).map(|i| (i as u8).wrapping_add(seed)).collect();
+        let mut d: Vec<u8> = (0..=255u8).cycle().take(384).map(|i| i ^ seed).collect();
         d.extend_from_slice(&[5, 0, 4, 0, 7, 0, 0]);
         Destination::from_bytes(d).unwrap()
     }
@@ -579,7 +574,9 @@ mod tests {
         let Some(bencode::BencodeValue::Bytes(b)) = d.get(b"peers".as_slice()) else {
             panic!()
         };
-        b.0.chunks_exact(6)
+        b.0.as_chunks::<6>()
+            .0
+            .iter()
             .map(|c| SocketAddr::from(([c[0], c[1], c[2], c[3]], u16::from_be_bytes([c[4], c[5]]))))
             .collect()
     }

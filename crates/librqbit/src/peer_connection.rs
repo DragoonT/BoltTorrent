@@ -601,7 +601,8 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                             debug!("extended message too large ({total} bytes), not sent");
                             continue;
                         }
-                        write_buf[..4].copy_from_slice(&((2 + body.len()) as u32).to_be_bytes());
+                        let len = u32::try_from(2 + body.len()).unwrap_or(u32::MAX);
+                        write_buf[..4].copy_from_slice(&len.to_be_bytes());
                         write_buf[4] = 20;
                         write_buf[5] = msg_id;
                         write_buf[6..total].copy_from_slice(&body);
