@@ -257,3 +257,57 @@ async fn one_upload_slot_serves_one_peer_at_a_time() {
     b.stop().await;
     seed.stop().await;
 }
+
+/// A choke discards the peer's outstanding requests (BEP 3): what it asked for before the
+/// choke and still waits for the upload limit is not sent after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_choke_drops_the_requests_waiting_for_the_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let rules = PeerRulesConfig {
+        upload_slots_per_torrent: Some(1),
+        ..Default::default()
+    };
+    // 32 KiB/s: the leecher asks for far more than is sent in a second.
+    let (seed, torrent) = seeder(&dir.path().join("s"), 40, false, rules, Some(32)).await;
+    let a = session(
+        &dir.path().join("a"),
+        false,
+        PeerRulesConfig::default(),
+        None,
+    )
+    .await;
+    let ha = leech(
+        &a,
+        torrent,
+        &dir.path().join("a"),
+        seed.listen_addr().unwrap(),
+    )
+    .await;
+    let end = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < end && got(&ha) < 32 * 1024 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(got(&ha) >= 32 * 1024, "the slot serves the leecher");
+    let live = seed
+        .with_torrents(|it| it.map(|(_, t)| t.clone()).next().unwrap())
+        .live()
+        .unwrap();
+    let peer = live
+        .choke_candidates()
+        .into_iter()
+        .find(|p| !p.choked)
+        .expect("the leecher holds the slot")
+        .addr;
+    live.set_peer_choked(peer, true);
+    // What was already handed to the connection may still arrive.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let at_choke = got(&ha);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let after = got(&ha);
+    assert!(
+        after - at_choke <= 16384,
+        "nothing more after the choke: {at_choke} -> {after}"
+    );
+    a.stop().await;
+    seed.stop().await;
+}

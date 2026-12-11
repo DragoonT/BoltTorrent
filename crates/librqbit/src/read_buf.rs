@@ -190,6 +190,7 @@ impl ReadBuf {
     }
 
     /// Read a message into the buffer, try to deserialize it and call the callback on it.
+    #[cfg(test)]
     pub async fn read_message(
         &mut self,
         conn: &mut BoxAsyncReadVectored,

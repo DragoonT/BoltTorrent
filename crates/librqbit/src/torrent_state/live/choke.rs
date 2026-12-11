@@ -55,6 +55,11 @@ impl TorrentStateLive {
                     return None;
                 }
                 live.am_choking = choked;
+                if choked {
+                    // Its outstanding requests are discarded: those still queued are dropped
+                    // when their turn comes ([`Self::upload_still_wanted`]).
+                    live.choke_epoch = live.choke_epoch.wrapping_add(1);
+                }
                 Some(live.tx.clone())
             })
             .flatten();
@@ -73,6 +78,21 @@ impl TorrentStateLive {
         self.peers
             .with_live(addr, |live| live.am_choking)
             .unwrap_or(false)
+    }
+
+    /// A request from `addr` that arrives now: `None` if we choke it (the request is dropped),
+    /// else the choke epoch to check when the request's turn comes.
+    pub(crate) fn upload_epoch(&self, addr: PeerHandle) -> Option<u32> {
+        self.peers
+            .with_live(addr, |live| (!live.am_choking).then_some(live.choke_epoch))
+            .unwrap_or(Some(0))
+    }
+
+    /// A request taken at `epoch` may still be served: no choke came since.
+    pub(crate) fn upload_still_wanted(&self, addr: PeerHandle, epoch: u32) -> bool {
+        self.peers
+            .with_live(addr, |live| !live.am_choking && live.choke_epoch == epoch)
+            .unwrap_or(true)
     }
 
     /// A peer said "interested" or "not interested".

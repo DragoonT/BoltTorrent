@@ -214,7 +214,7 @@ pub struct TorrentStateLive {
 
     ratelimit_upload_tx: tokio::sync::mpsc::UnboundedSender<(
         tokio::sync::mpsc::UnboundedSender<WriterRequest>,
-        ChunkInfo,
+        upload_queue::QueuedUpload,
     )>,
 }
 
@@ -264,7 +264,7 @@ impl TorrentStateLive {
 
         let (ratelimit_upload_tx, ratelimit_upload_rx) = tokio::sync::mpsc::unbounded_channel::<(
             tokio::sync::mpsc::UnboundedSender<WriterRequest>,
-            ChunkInfo,
+            upload_queue::QueuedUpload,
         )>();
 
         let state = Arc::new(TorrentStateLive {
@@ -455,7 +455,7 @@ impl TorrentStateLive {
         self: Arc<Self>,
         mut rx: tokio::sync::mpsc::UnboundedReceiver<(
             tokio::sync::mpsc::UnboundedSender<WriterRequest>,
-            ChunkInfo,
+            upload_queue::QueuedUpload,
         )>,
     ) -> crate::Result<()> {
         // BoltTorrent: the peers take turns (see upload_queue.rs), not first come first served.
@@ -471,9 +471,20 @@ impl TorrentStateLive {
                 queue.push(tx, ci);
                 continue;
             }
-            let Some((tx, ci)) = queue.pop() else {
+            let Some((tx, up)) = queue.pop() else {
                 continue;
             };
+            let upload_queue::QueuedUpload {
+                chunk: ci,
+                addr,
+                epoch,
+            } = up;
+            if !self.upload_still_wanted(addr, epoch) {
+                // We choked the peer since it asked: the request is void. Its writer drops it
+                // (and counts it off the peer's waiting requests) without spending the limit.
+                let _ = tx.send(WriterRequest::ReadChunkRequest(ci, epoch));
+                continue;
+            }
             tokio::select! {
                 _ = tx.closed() => {
                     continue;
@@ -502,7 +513,7 @@ impl TorrentStateLive {
                     .await;
                 }
             }
-            let _ = tx.send(WriterRequest::ReadChunkRequest(ci));
+            let _ = tx.send(WriterRequest::ReadChunkRequest(ci, epoch));
         }
     }
 
@@ -1568,6 +1579,17 @@ impl PeerConnectionHandler for &'_ PeerHandler {
     fn choked_by_us(&self) -> bool {
         self.state.is_peer_choked(self.addr)
     }
+
+    fn upload_still_wanted(&self, epoch: u32) -> bool {
+        self.state.upload_still_wanted(self.addr, epoch)
+    }
+
+    fn on_upload_dropped(&self) {
+        // Only the writer takes from the count, so it cannot go below zero.
+        if self.queued_uploads.load(Ordering::Relaxed) > 0 {
+            self.queued_uploads.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
 }
 
 impl PeerHandler {
@@ -1834,11 +1856,12 @@ impl PeerHandler {
             );
         }
 
-        // BoltTorrent upload slots: a choked peer's requests are dropped (BEP 3).
-        if self.state.is_peer_choked(self.addr) {
+        // BoltTorrent upload slots: a choked peer's requests are dropped (BEP 3). Without the
+        // fast extension (BEP 6, not negotiated by this client) there is no reject message.
+        let Some(epoch) = self.state.upload_epoch(self.addr) else {
             trace!("request from a choked peer, dropped");
             return Ok(());
-        }
+        };
         // BoltTorrent: the cap on the requests one peer may have waiting with us.
         if let Some(cap) = self.max_peer_requests()
             && self.queued_uploads.load(Ordering::Relaxed) >= cap
@@ -1851,7 +1874,7 @@ impl PeerHandler {
         if self.rate_unlimited() {
             // BoltTorrent: "apply rate limit to µTP / to peers on LAN" is off for this peer.
             self.tx
-                .send(WriterRequest::ReadChunkRequest(chunk_info))
+                .send(WriterRequest::ReadChunkRequest(chunk_info, epoch))
                 .ok()
                 .context("peer writer closed")?;
             return Ok(());
@@ -1861,9 +1884,14 @@ impl PeerHandler {
             .with_live_mut(self.addr, "last_requested_piece", |l| {
                 l.last_requested_piece = Some(request.index)
             });
-        self.state
-            .ratelimit_upload_tx
-            .send((self.tx.clone(), chunk_info))?;
+        self.state.ratelimit_upload_tx.send((
+            self.tx.clone(),
+            upload_queue::QueuedUpload {
+                chunk: chunk_info,
+                addr: self.addr,
+                epoch,
+            },
+        ))?;
         Ok(())
     }
 

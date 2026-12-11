@@ -76,6 +76,13 @@ pub trait PeerConnectionHandler {
     fn choked_by_us(&self) -> bool {
         false
     }
+    /// BoltTorrent upload slots: a chunk request taken at choke epoch `epoch` may still be
+    /// served (we did not choke the peer since: a choke discards outstanding requests).
+    fn upload_still_wanted(&self, _epoch: u32) -> bool {
+        true
+    }
+    /// BoltTorrent: a queued chunk request was dropped instead of sent.
+    fn on_upload_dropped(&self) {}
 }
 
 /// BoltTorrent: how long a peer we choke may stay silent (libtorrent sends keep-alives every
@@ -89,7 +96,8 @@ pub enum WriterRequest {
     Message(Message<'static>),
     UtMetadata(UtMetadata<ByteBufOwned>),
     UtPex(UtPex<ByteBufOwned>),
-    ReadChunkRequest(ChunkInfo),
+    /// A chunk to send, with the choke epoch the request was taken at (BoltTorrent).
+    ReadChunkRequest(ChunkInfo, u32),
     Disconnect(anyhow::Result<()>),
 }
 
@@ -515,7 +523,13 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                         Message::Extended(ExtendedMessage::UtPex(ut_pex.as_borrowed()))
                             .serialize(&mut *write_buf, ext_msg_ids)?
                     }
-                    WriterRequest::ReadChunkRequest(chunk) => {
+                    WriterRequest::ReadChunkRequest(chunk, epoch) => {
+                        // BoltTorrent: we choked the peer since it asked: the request is void.
+                        if !self.handler.upload_still_wanted(epoch) {
+                            trace!(?chunk, "request voided by a choke, not sent");
+                            self.handler.on_upload_dropped();
+                            continue;
+                        }
                         #[allow(unused_mut)]
                         let mut skip_reading_for_e2e_tests = false;
 
