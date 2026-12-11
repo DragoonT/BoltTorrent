@@ -4415,6 +4415,8 @@ impl Shared {
     async fn reconcile(&self, kind: Kind, session: Option<&Arc<Session>>) -> bool {
         let mut changed = false;
         let (pause, resume, superseed) = {
+            // Taken before the store: downloads whose files are being moved right now.
+            let moving: HashSet<String> = self.moving.lock().keys().cloned().collect();
             let mut store = self.store.lock();
             let max_active = store.settings.max_active_downloads;
             let max_seeds = store.settings.max_active_seeds;
@@ -4456,6 +4458,15 @@ impl Shared {
                         meta.selected_bytes(seed.only_files.as_deref())
                     });
                 let mut stopped = false;
+                if before == Some(PauseReason::Ratio)
+                    && seed.kind == Kind::Intake
+                    && seed.finished_unix.is_some()
+                    && !moving.contains(&seed.info_hash)
+                {
+                    // Stopped at its limits by a removing action that did not happen (it
+                    // failed, the files were being moved, the program stopped first): again.
+                    crate::share::retry_removal(&mut watch, seed, selected_bytes, &settings, now);
+                }
                 if !held && seed.finished_unix.is_some() {
                     let limits = crate::share::resolve(seed, &settings);
                     if let Some(hit) = crate::share::reached(seed, selected_bytes, &limits) {
@@ -4473,7 +4484,7 @@ impl Shared {
                                 stopped = true;
                                 let files = action == ShareAction::RemoveWithFiles;
                                 if action != ShareAction::Stop {
-                                    watch.removals.push((seed.info_hash.clone(), files));
+                                    watch.queue_removal(&seed.info_hash, files, now);
                                 }
                                 Some(match action {
                                     ShareAction::Remove => format!("{} · removing", hit.text()),

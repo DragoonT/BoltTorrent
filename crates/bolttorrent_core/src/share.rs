@@ -325,6 +325,26 @@ pub fn reached(seed: &Seed, selected_bytes: u64, r: &Resolved) -> Option<Hit> {
     }
 }
 
+/// For a download held stopped at its limits (`PauseReason::Ratio`): queues its removal again
+/// when its action still removes it and a limit is still reached. qBittorrent applies the
+/// action to every finished torrent at its limits, stopped ones included.
+pub(crate) fn retry_removal(
+    watch: &mut Watch,
+    seed: &Seed,
+    selected_bytes: u64,
+    settings: &EngineSettings,
+    now: Instant,
+) -> bool {
+    let limits = resolve(seed, settings);
+    let with_files = match limits.action {
+        ShareAction::Remove => false,
+        ShareAction::RemoveWithFiles => true,
+        _ => return false,
+    };
+    reached(seed, selected_bytes, &limits).is_some()
+        && watch.queue_removal(&seed.info_hash, with_files, now)
+}
+
 /// Adds `secs` of seeding to the inactive time, or starts it again after an upload.
 pub(crate) fn count_idle(seed: &mut Seed, secs: u64, uploaded: bool) {
     seed.share.idle_secs = if uploaded {
@@ -341,9 +361,38 @@ pub(crate) struct Watch {
     slow_since: HashMap<String, Instant>,
     /// Torrents whose action removes them: (hash, with its files).
     pub removals: Vec<(String, bool)>,
+    /// Removals queued and not over yet, or failed: not queued again before this time.
+    removal_hold: HashMap<String, Instant>,
 }
 
+/// How long a failed removal by share limit waits before it is tried again.
+pub(crate) const REMOVAL_RETRY: std::time::Duration = std::time::Duration::from_secs(60);
+
 impl Watch {
+    /// Queues the removal of a torrent that reached its limits with a removing action, unless
+    /// it is queued already or failed less than `REMOVAL_RETRY` ago. A torrent left stopped at
+    /// its limits (the removal failed, it was being moved, or the program stopped first) is
+    /// looked at again every tick, so its removal happens later.
+    pub fn queue_removal(&mut self, hash: &str, with_files: bool, now: Instant) -> bool {
+        if self.removal_hold.get(hash).is_some_and(|until| now < *until) {
+            return false;
+        }
+        // Held while it runs; `removal_over` sets when it may be tried again.
+        self.removal_hold
+            .insert(hash.to_owned(), now + std::time::Duration::from_secs(3600));
+        self.removals.push((hash.to_owned(), with_files));
+        true
+    }
+
+    /// The queued removal ended: done (or no longer due), or failed and tried again later.
+    pub fn removal_over(&mut self, hash: &str, failed: bool, now: Instant) {
+        if failed {
+            self.removal_hold.insert(hash.to_owned(), now + REMOVAL_RETRY);
+        } else {
+            self.removal_hold.remove(hash);
+        }
+    }
+
     /// Whether the torrent is slow long enough not to count in the queue. `running`: it is
     /// not paused or queued; rates in bytes per second.
     pub fn slow(
@@ -432,6 +481,40 @@ mod tests {
             (Some(1.5), None, None)
         );
         assert_eq!(r.action, ShareAction::Remove, "the global action");
+    }
+
+    #[test]
+    fn a_removal_that_did_not_happen_is_queued_again_later() {
+        let mut settings = EngineSettings::default();
+        settings.share.action = ShareAction::RemoveWithFiles;
+        let mut s = seed(Kind::Intake);
+        s.set_share_limits(SeedLimits {
+            seed_time_mins: LimitChoice::Own(1),
+            ..SeedLimits::default()
+        });
+        s.seeding_secs = 120;
+        let mut w = Watch::default();
+        let t0 = Instant::now();
+        assert!(retry_removal(&mut w, &s, 10, &settings, t0));
+        assert_eq!(w.removals, [(s.info_hash.clone(), true)]);
+        w.removals.clear();
+        // Queued and not over: not again.
+        assert!(!retry_removal(&mut w, &s, 10, &settings, t0 + Duration::from_secs(5)));
+        // It failed: again a minute later, not before.
+        w.removal_over(&s.info_hash, true, t0 + Duration::from_secs(10));
+        assert!(!retry_removal(&mut w, &s, 10, &settings, t0 + Duration::from_secs(30)));
+        assert!(retry_removal(&mut w, &s, 10, &settings, t0 + Duration::from_secs(71)));
+        // A stopping action, or limits no longer reached: nothing to remove.
+        w = Watch::default();
+        settings.share.action = ShareAction::Stop;
+        assert!(!retry_removal(&mut w, &s, 10, &settings, t0));
+        settings.share.action = ShareAction::Remove;
+        s.seeding_secs = 0;
+        assert!(!retry_removal(&mut w, &s, 10, &settings, t0));
+        // Air never.
+        let mut air = seed(Kind::Air);
+        air.seeding_secs = 120;
+        assert!(!retry_removal(&mut w, &air, 10, &settings, t0));
     }
 
     #[test]

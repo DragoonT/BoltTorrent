@@ -114,7 +114,9 @@ impl Shared {
     }
 
     /// Removes the torrents whose share limit action says so, one after another, each only if
-    /// it still waits stopped at its limits.
+    /// it still waits stopped at its limits. One that cannot be removed now (its files are
+    /// being moved, an error) stays stopped at its limits and is tried again a minute later
+    /// (`share::retry_removal`), after a restart too.
     pub(super) fn start_share_removals(self: &Arc<Self>) {
         let removals = std::mem::take(&mut self.share_watch.lock().removals);
         if removals.is_empty() {
@@ -126,12 +128,22 @@ impl Shared {
                 let due = sh.seed(&hash).is_ok_and(|s| {
                     s.pause_reason == Some(PauseReason::Ratio) && (s.kind == Kind::Intake || !files)
                 });
-                if !due {
-                    continue;
-                }
-                if let Err(e) = sh.remove(&hash, files).await {
-                    tracing::warn!("Share limit: could not remove {hash}: {e:#}");
-                }
+                let failed = due
+                    && match sh.remove(&hash, files).await {
+                        Ok(()) => false,
+                        Err(e) => {
+                            // Out of the list already, only its files could not go: not again.
+                            let listed = sh.seed(&hash).is_ok();
+                            tracing::warn!(
+                                "Share limit: could not remove {hash}: {e:#}{}",
+                                if listed { ". Trying again in a minute" } else { "" }
+                            );
+                            listed
+                        }
+                    };
+                sh.share_watch
+                    .lock()
+                    .removal_over(&hash, failed, std::time::Instant::now());
             }
         });
     }

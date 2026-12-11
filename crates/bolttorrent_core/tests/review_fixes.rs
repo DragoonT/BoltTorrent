@@ -300,3 +300,52 @@ async fn magnet_selection_keeps_the_excluded_names() {
     engine.shutdown().await;
     seeder.stop().await;
 }
+/// A download stopped at its share limits whose action now removes it (the removal failed,
+/// its files were being moved, the program stopped first, or the action changed) is removed
+/// on a later tick instead of staying stopped for ever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_held_at_its_limits_is_removed_later() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let tor = make_single(tmp.path(), 51, &tracker).await;
+    let engine = start(&test_config(tmp.path())).await;
+    let target = tmp.path().join("done");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::copy(&tor.source_file, target.join(tor.source_file.file_name().unwrap())).unwrap();
+    let hash = engine
+        .add_request(bolttorrent_core::AddRequest {
+            ratio_limit: None,
+            opts: bolttorrent_core::AddOptions {
+                skip_check: true,
+                ..Default::default()
+            },
+            ..intake(Source::File(tor.torrent_file.clone()), target.clone())
+        })
+        .await
+        .unwrap();
+    wait_until("seeding", 20, || row(&engine, &hash).state == SeedState::Seeding).await;
+    let limits = |action| bolttorrent_core::SeedLimits {
+        seed_time_mins: bolttorrent_core::LimitChoice::Own(0),
+        action: Some(action),
+        ..Default::default()
+    };
+    engine
+        .set_share_limits(&hash, limits(bolttorrent_core::ShareAction::Stop))
+        .await
+        .unwrap();
+    wait_until("stopped at its limits", 20, || {
+        row(&engine, &hash).pause_reason == Some(bolttorrent_core::PauseReason::Ratio)
+    })
+    .await;
+    engine
+        .set_share_limits(&hash, limits(bolttorrent_core::ShareAction::Remove))
+        .await
+        .unwrap();
+    wait_until("removed by its action", 20, || {
+        !engine.snapshot().torrents.iter().any(|r| r.info_hash == hash)
+    })
+    .await;
+    assert!(target.join(tor.source_file.file_name().unwrap()).exists(), "files kept");
+    engine.shutdown().await;
+}
