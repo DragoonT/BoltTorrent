@@ -1974,6 +1974,22 @@ impl Session {
         self.bitv_factory.clear(TorrentIdOrHash::Hash(hash)).await
     }
 
+    /// Saves "every piece verified" as a torrent's piece data before it is added (BoltTorrent's
+    /// "skip hash check"). Its first check then reads only a sample of the pieces, as for any
+    /// saved data, and falls back to the full check when the sample does not match. Without
+    /// persistence it does nothing.
+    pub async fn assume_complete(&self, hash: Id20, pieces: u32) -> anyhow::Result<()> {
+        let pieces = pieces as usize;
+        let mut bits = crate::type_aliases::BF::from_boxed_slice(
+            vec![0xffu8; pieces.div_ceil(8)].into_boxed_slice(),
+        );
+        bits[pieces..].fill(false);
+        self.bitv_factory
+            .store_initial_check(TorrentIdOrHash::Hash(hash), bits)
+            .await?;
+        Ok(())
+    }
+
     /// The HTTP client for web seeds: the session's own, on the regular network (through
     /// the session's proxy if it has one). None in a session bound to a network device: its
     /// HTTP client resolves names through the system and would leave the device's route.

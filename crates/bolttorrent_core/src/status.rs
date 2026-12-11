@@ -207,6 +207,8 @@ pub struct TorrentRow {
     pub super_seeding: bool,
     /// Web seeds (BEP 19) listed in the .torrent file; Intake downloads from them.
     pub web_seeds: u32,
+    /// Automatic torrent management: the folder follows the category.
+    pub auto_tmm: bool,
 }
 
 #[derive(Debug, Clone)]

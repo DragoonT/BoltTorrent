@@ -105,6 +105,8 @@ pub struct EngineSettings {
     /// Protocol encryption (MSE) of each session's peer connections.
     pub air_encryption: EncryptionMode,
     pub intake_encryption: EncryptionMode,
+    /// qBittorrent's options for adding torrents and placing their files (`adding.rs`).
+    pub adding: crate::adding::AddingSettings,
 }
 
 impl Default for EngineSettings {
@@ -135,6 +137,7 @@ impl Default for EngineSettings {
             intake_proxy: None,
             air_encryption: EncryptionMode::Prefer,
             intake_encryption: EncryptionMode::Prefer,
+            adding: crate::adding::AddingSettings::default(),
         }
     }
 }
@@ -439,6 +442,16 @@ pub struct Seed {
     /// BEP 16 super seeding while this torrent has every piece.
     #[serde(default)]
     pub super_seeding: bool,
+    /// How the files were placed in the chosen folder; None = as the torrent has it (all
+    /// downloads added before layouts existed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<crate::adding::ContentLayout>,
+    /// Automatic torrent management (Intake): the folder follows the category.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_tmm: bool,
+    /// Stop condition "files checked": paused once the check that is running ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stop_when_checked: bool,
 }
 
 impl Seed {

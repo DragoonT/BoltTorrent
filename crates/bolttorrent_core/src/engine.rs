@@ -62,6 +62,10 @@ use crate::{
     telemetry::{Telemetry, unix_now},
 };
 
+/// Content layout, excluded names, stop conditions, automatic management and the rest of
+/// qBittorrent's adding options, as the engine applies them.
+mod placing;
+
 /// The engine-wide options the window sets in one go (`Engine::set_engine_options`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EngineOptions {
@@ -161,6 +165,8 @@ pub struct AddRequest {
     /// Use the engine's default_ratio_limit for the default offered to users.
     /// None explicitly means unlimited seeding.
     pub ratio_limit: Option<f32>,
+    /// Layout, category, automatic mode, stop condition, queue place, skipping the check.
+    pub opts: crate::adding::AddOptions,
 }
 
 #[derive(Clone)]
@@ -294,6 +300,8 @@ struct Shared {
     /// Downloads already told that their udp:// trackers are skipped behind Intake's proxy.
     udp_skipped: Mutex<HashSet<String>>,
     retracker_skipped: Mutex<HashSet<String>>,
+    /// Work on completed downloads left for the next tick (`placing.rs`).
+    placing: placing::Pending,
 }
 
 impl Engine {
@@ -399,6 +407,7 @@ impl Engine {
             options_lock: tokio::sync::Mutex::new(()),
             udp_skipped: Mutex::new(HashSet::new()),
             retracker_skipped: Mutex::new(HashSet::new()),
+            placing: Default::default(),
         });
         // The list is known right away, so the window never flashes an empty list at startup.
         shared.publish();
@@ -482,6 +491,7 @@ impl Engine {
             only_files: None,
             start_paused: false,
             ratio_limit: None,
+            opts: Default::default(),
         };
         let sh = self.shared.clone();
         self.on_rt(async move { sh.add_request(req).await?.1.context("missing Air analysis") })
@@ -1085,7 +1095,8 @@ impl Engine {
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
         let sh = self.shared.clone();
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.set_torrent_meta(&hash, name, category, tags).await })
+        // A download in automatic mode follows its new category (`placing.rs`).
+        self.on_rt(async move { sh.set_meta_following(&hash, name, category, tags).await })
     }
 
     pub fn torrent_info(&self, hash: &str) -> anyhow::Result<TorrentInfo> {
@@ -1136,7 +1147,8 @@ impl Engine {
         categories: Vec<Category>,
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
         let sh = self.shared.clone();
-        self.on_rt(async move { sh.set_categories(categories).await })
+        // Downloads in automatic mode follow a changed category folder (`placing.rs`).
+        self.on_rt(async move { sh.set_categories_following(categories).await })
     }
 
     /// Refuses this peer (an IP, or IP:port) in both sessions from now on and disconnects it.
@@ -1748,6 +1760,7 @@ impl Shared {
                 only_files: None,
                 start_paused: false,
                 ratio_limit: None,
+                opts: Default::default(),
             })
             .await
             .context("Torrent created but could not be added to Air")?;
@@ -2626,6 +2639,10 @@ impl Shared {
     async fn add_request(&self, mut req: AddRequest) -> anyhow::Result<(String, Option<Analysis>)> {
         let source = self.load_source(req.kind, &req.source, false).await?;
         let meta = Arc::new(Metainfo::parse(&source.bytes)?);
+        if let Some(hash) = self.merge_duplicate(&req, &meta).await? {
+            return Ok((hash, None));
+        }
+        let plan = self.plan_add(&mut req, &meta)?;
         if req.kind == Kind::Intake {
             validate_ratio(req.ratio_limit)?;
             if let Some(files) = &mut req.only_files {
@@ -2650,14 +2667,8 @@ impl Shared {
         };
         let folder = if let Some(analysis) = &air {
             analysis.folder.clone()
-        } else if meta.multi_file {
-            req.folder.join(if meta.name.is_empty() {
-                &hash
-            } else {
-                &meta.name
-            })
         } else {
-            req.folder
+            crate::adding::content_folder(plan.layout.unwrap_or_default(), &meta, &req.folder)
         };
         let _guard = self.op_lock.lock().await;
         ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
@@ -2715,11 +2726,21 @@ impl Shared {
             },
             peer_limit,
             seed_time_limit_mins,
+            layout: plan.layout,
+            auto_tmm: plan.auto_tmm,
+            category: plan.category.clone(),
+            stop_when_checked: plan.stop_when_checked,
             ..Seed::default()
         };
         {
             let mut store = self.store.lock();
-            if seed.kind == Kind::Intake {
+            let queue_before: Vec<u32> = store.seeds.iter().map(|s| s.queue_pos).collect();
+            if seed.kind == Kind::Intake && plan.add_to_top {
+                // First in the queue: every other download moves one place down.
+                for s in store.seeds.iter_mut().filter(|s| s.kind == Kind::Intake) {
+                    s.queue_pos = s.queue_pos.saturating_add(1);
+                }
+            } else if seed.kind == Kind::Intake {
                 seed.queue_pos = store
                     .seeds
                     .iter()
@@ -2731,13 +2752,18 @@ impl Shared {
             store.seeds.push(seed.clone());
             if let Err(e) = store.save() {
                 store.seeds.pop();
+                for (s, pos) in store.seeds.iter_mut().zip(queue_before) {
+                    s.queue_pos = pos;
+                }
                 let _ = std::fs::remove_file(&seed.torrent_file);
                 return Err(e);
             }
         }
-        self.metadata.lock().insert(hash.clone(), meta);
+        self.metadata.lock().insert(hash.clone(), meta.clone());
         self.event(EventKind::Added, Some(&seed), "Torrent added");
         let session = self.session(seed.kind);
+        self.after_add(&seed, &meta, &source.bytes, &plan, session.as_ref())
+            .await;
         if let Some(session) = &session {
             self.attach(session, &seed, source.peers, false).await;
         }
@@ -2931,7 +2957,7 @@ impl Shared {
         self.metadata.lock().remove(hash);
         self.seed_errors.lock().remove(hash);
         self.event(EventKind::Removed, Some(&seed), "Torrent removed");
-        let result = deletion.map_or(Ok(()), |meta| delete_intake_files(&seed.folder, &meta));
+        let result = deletion.map_or(Ok(()), |meta| self.remove_content(&seed, &meta));
         self.finish_action(seed.kind, session.as_ref()).await?;
         result
     }
@@ -2997,6 +3023,11 @@ impl Shared {
 
     async fn recheck(&self, hash: &str) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
+        self.recheck_locked(hash).await
+    }
+
+    /// `recheck` with `op_lock` already held.
+    async fn recheck_locked(&self, hash: &str) -> anyhow::Result<()> {
         self.ensure_not_moving(hash)?;
         let seed = self.seed(hash)?;
         let session = self.require_session(seed.kind)?;
@@ -3631,7 +3662,8 @@ impl Shared {
                 Ok(meta) => meta,
                 Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
             };
-            let new_folder = storage_folder(&meta, &target);
+            let new_folder =
+                crate::adding::content_folder(seed.layout.unwrap_or_default(), &meta, &target);
             ensure!(
                 path_key(&new_folder)? != path_key(&seed.folder)?,
                 "The files are already in {}",
@@ -3660,7 +3692,8 @@ impl Shared {
 
         // No `?` from here until `moving` is cleared.
         let files: Vec<(PathBuf, u64)> = meta.paths().collect();
-        let multi_file = meta.multi_file;
+        // Its own folder goes with it once empty; a folder it was put straight into stays.
+        let multi_file = crate::adding::own_folder(seed.layout, &meta);
         let name = seed.shown_name().to_owned();
         let run_move = |from: PathBuf, to: PathBuf| {
             let (files, name) = (files.clone(), name.clone());
@@ -3799,6 +3832,7 @@ impl Shared {
             changed |= session.is_some_and(|s| self.collect(kind, s));
             changed |= self.reconcile(kind, session).await;
         }
+        changed |= self.run_placing().await;
         self.flush_sample();
         if changed {
             self.save_logged();
@@ -3841,7 +3875,8 @@ impl Shared {
             let already_there = || -> anyhow::Result<bool> {
                 let seed = self.seed(hash)?;
                 let meta = self.metainfo(hash)?;
-                let target = storage_folder(&meta, folder);
+                let target =
+                    crate::adding::content_folder(seed.layout.unwrap_or_default(), &meta, folder);
                 Ok(path_key(&target)? == path_key(&seed.folder)?)
             };
             if already_there().unwrap_or(true) {
@@ -3932,6 +3967,7 @@ impl Shared {
     fn collect(&self, kind: Kind, session: &Arc<Session>) -> bool {
         let mut store = self.store.lock();
         let move_done_to = store.settings.move_completed_to.is_some();
+        let adding = store.settings.adding.clone();
         let metadata = self.metadata.lock();
         let mut telemetry = self.telemetry.lock();
         let mut changed = false;
@@ -3988,6 +4024,19 @@ impl Shared {
                 let text = format!("{} · {}", host_of(&tracker), sanitize(&error));
                 telemetry.record_event(EventKind::TrackerError, Some(seed), &text);
             }
+            // Completed now: the first time this download has every chosen piece (a fast
+            // download can finish between two looks, so not only after a look that saw it
+            // unfinished).
+            let completed = has_pieces
+                && stats.finished
+                && seed.kind == Kind::Intake
+                && seed.finished_unix.is_none();
+            changed |= self.placing_collected(
+                seed,
+                matches!(stats.state, TorrentStatsState::Live),
+                completed,
+                &adding,
+            );
             if has_pieces && stats.finished {
                 let just_done = seed.kind == Kind::Intake && previous_finished == Some(false);
                 let mut queued = false;
@@ -4223,6 +4272,7 @@ impl Shared {
                 web_seeds: metadata
                     .get(&seed.info_hash)
                     .map_or(0, |meta| meta.web_seeds),
+                auto_tmm: seed.auto_tmm,
                 ..TorrentRow::default()
             };
             if let Some(handle) = torrent_handle(session, &seed.info_hash) {
@@ -4454,20 +4504,6 @@ fn torrent_limits(seed: &Seed) -> LimitsConfig {
     LimitsConfig {
         upload_bps: kib_to_bps(seed.up_limit_kib),
         download_bps: kib_to_bps(seed.down_limit_kib),
-    }
-}
-
-/// Where a torrent's files go when they are put in `target`: a multi-file torrent keeps a
-/// folder of its own inside it.
-fn storage_folder(meta: &Metainfo, target: &Path) -> PathBuf {
-    if meta.multi_file {
-        target.join(if meta.name.is_empty() {
-            &meta.info_hash
-        } else {
-            &meta.name
-        })
-    } else {
-        target.to_owned()
     }
 }
 
@@ -4929,7 +4965,7 @@ fn check_output_paths(folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn delete_intake_files(folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
+fn delete_intake_files(folder: &Path, meta: &Metainfo, own_folder: bool) -> anyhow::Result<()> {
     let mut directories = HashSet::new();
     for (rel, _) in meta.paths() {
         let path = folder.join(&rel);
@@ -4949,7 +4985,7 @@ fn delete_intake_files(folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
     }
     let mut directories: Vec<_> = directories.into_iter().collect();
     directories.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
-    if meta.multi_file {
+    if own_folder {
         directories.push(folder.to_owned());
     }
     for dir in directories {

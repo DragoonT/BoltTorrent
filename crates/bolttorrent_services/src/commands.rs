@@ -280,6 +280,16 @@ impl Services {
         self.state.engine.unban_peer(ip).await
     }
 
+    /// qBittorrent's adding options (Settings → Downloads).
+    pub async fn set_adding(&self, adding: bolttorrent_core::AddingSettings) -> Result<()> {
+        self.state.engine.set_adding(adding).await
+    }
+
+    /// Automatic torrent management of one download.
+    pub async fn set_auto_tmm(&self, hash: &str, on: bool) -> Result<()> {
+        self.state.engine.set_auto_tmm(hash, on).await
+    }
+
     pub fn app_settings(&self) -> AppSettings {
         self.state.settings.lock().clone()
     }
@@ -295,6 +305,7 @@ impl Services {
     ) -> Result<()> {
         let _turn = self.state.settings_lock.lock().await;
         automation::apply_settings(&self.state, edit)?;
+        crate::sync_save_path(&self.state).await;
         let state = self.state.clone();
         self.state
             .rt

@@ -510,6 +510,7 @@ pub fn intake(source: Source, folder: PathBuf) -> AddRequest {
         only_files: None,
         start_paused: false,
         ratio_limit: Some(2.0),
+        opts: Default::default(),
     }
 }
 

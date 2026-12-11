@@ -5,6 +5,7 @@
 //! * `store` remembers what is being seeded.
 
 pub mod adapter;
+pub mod adding;
 pub mod config;
 pub mod engine;
 pub mod preflight;
@@ -27,4 +28,8 @@ pub use status::{
 pub use store::{
     Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,
     FilePriority, Kind, PauseReason, SpeedMode, TrackerEntry, UpDown,
+};
+pub use adding::{
+    AddOptions, AddingSettings, ContentLayout, RemoveMode, StopCondition, TmmChange,
+    TorrentFileAfter, WatchFolder,
 };
