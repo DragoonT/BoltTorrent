@@ -12,6 +12,7 @@ mod netx;
 mod notify;
 mod peerinfo;
 mod pieces;
+pub mod plugins;
 #[cfg(windows)]
 mod power;
 mod rss;
@@ -40,12 +41,17 @@ pub use logs::{LogLine, Logging};
 pub use notify::{APP_ID, ICON_PNG, set_notification_localizer};
 pub use rss::{RssFeed, RssItem, Rule, validate_pattern};
 pub use schedule::Schedule;
+pub use plugins::{
+    PluginSearchPage, PluginSettings, PluginUpdated, PluginsView, PythonState, PythonStatus,
+    SavedFilter, SavedTab, SearchPlugin, SearchSession,
+};
 pub use search::{Found, Hit, Indexer, IndexerError};
 pub use server::is_media;
 pub use state::DEFAULT_DISK_GUARD_MIN_GB;
 pub use state::{AfterDone, AppSettings, merge_settings, saved_log_level, update_window_json};
 pub use webui::{
-    AddressChoice, DynDnsService, SearchPlugin, SearchProvider, SearchResult, WebUiSettings,
+    AddressChoice, DynDnsService, Engines, SearchCategory, SearchFuture, SearchProvider, SearchRun,
+    WebSearchPlugin, WebSearchResult, WebUiSettings,
     WebUiStatus,
     WebUiView,
 };

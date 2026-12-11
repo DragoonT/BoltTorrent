@@ -304,7 +304,7 @@ pub fn torrent_json(
         json!(if t.kind == Kind::Air { 0 } else { amount_left }),
     );
     put("auto_tmm", json!(t.auto_tmm));
-    put("availability", json!(-1));
+    put("availability", json!(t.availability.map_or(-1.0, f64::from)));
     put("category", json!(t.category.clone().unwrap_or_default()));
     put("comment", json!(info.comment));
     put("completed", json!(t.progress_bytes));

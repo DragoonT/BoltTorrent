@@ -232,6 +232,26 @@ pub trait Backend: Send + Sync + 'static {
     fn webui(&self) -> Call<WebUiView>;
     /// Saves its settings; `password`: a new one (kept only as a hash), None keeps the old.
     fn set_webui(&self, settings: WebUiSettings, password: Option<String>) -> Call<()>;
+    // ---- search plugins (qBittorrent's search engine) ----------------------------------------
+    /// Python, the installed plugins and the search settings (`fresh_python` looks for Python
+    /// again).
+    fn search_plugins(&self, fresh_python: bool) -> Call<PluginsView>;
+    fn set_plugin_settings(&self, s: PluginSettings) -> Call<()>;
+    fn set_plugin_enabled(&self, id: &str, on: bool) -> Call<()>;
+    /// A .py file's path or an http(s) link to one.
+    fn install_plugin(&self, source: String) -> Call<SearchPlugin>;
+    fn uninstall_plugin(&self, id: &str) -> Call<()>;
+    /// Installs newer versions from the official index; returns what was updated.
+    fn update_plugins(&self) -> Call<Vec<PluginUpdated>>;
+    /// Starts every enabled plugin that knows `category`; returns the search to poll.
+    fn plugin_search_start(&self, query: String, category: String) -> Call<u64>;
+    fn plugin_search_poll(&self, job: u64, from: usize) -> Call<PluginSearchPage>;
+    fn plugin_search_stop(&self, job: u64) -> Call<()>;
+    /// The plugin downloads its result itself; returns the saved .torrent's path.
+    fn plugin_download(&self, plugin: &str, url: &str) -> Call<String>;
+    /// The search tabs and query history kept between restarts.
+    fn search_session(&self) -> Call<SearchSession>;
+    fn set_search_session(&self, s: SearchSession) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.

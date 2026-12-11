@@ -621,10 +621,32 @@ fn sync_reply(
     Reply::json(&Value::Object(out))
 }
 
-fn peers_data(state: &AppState, t: &TorrentRow) -> Value {
+/// qBittorrent's words for each peer flag (`flags_desc`).
+fn flag_desc(flag: &str) -> Option<&'static str> {
+    Some(match flag {
+        "D" => "D = Currently downloading (interested and not choked)",
+        "d" => "d = Our client is interested, but peer is choking",
+        "U" => "U = Currently uploading (interested and not choked)",
+        "u" => "u = Peer is interested, but we are choking",
+        "K" => "K = Peer is unchoking us, but we're not interested",
+        "?" => "? = We unchoked peer, but peer is not interested",
+        "I" => "I = Incoming connection",
+        "E" => "E = Encrypted traffic",
+        "H" => "H = Peer from DHT",
+        "X" => "X = Peer from PEX",
+        "L" => "L = Peer from LSD",
+        "P" => "P = μTP",
+        _ => return None,
+    })
+}
+
+fn peers_data(state: &Arc<AppState>, t: &TorrentRow) -> Value {
     let mut peers = Map::new();
-    let total = t.selected_bytes.max(1) as f64;
-    for p in state.engine.peers(&t.info_hash).unwrap_or_default() {
+    // With the country and host name when Settings ask for them, as the window shows them.
+    let services = crate::Services {
+        state: state.clone(),
+    };
+    for p in services.peers(&t.info_hash).unwrap_or_default() {
         if p.state != "live" {
             continue;
         }
@@ -632,42 +654,28 @@ fn peers_data(state: &AppState, t: &TorrentRow) -> Value {
             Ok(a) => (a.ip().to_string(), a.port()),
             Err(_) => (p.addr.clone(), 0),
         };
-        let mut flags = Vec::new();
-        let mut desc = Vec::new();
-        if p.encrypted {
-            flags.push("E");
-            desc.push("E = Encrypted traffic");
-        }
-        if p.conn_kind.as_deref() == Some("utp") {
-            flags.push("P");
-            desc.push("P = μTP");
-        }
-        if p.down_bps > 0 {
-            flags.push("D");
-            desc.push("D = Currently downloading (interested and not choked)");
-        }
-        if p.up_bps > 0 {
-            flags.push("U");
-            desc.push("U = Currently uploading (interested and not choked)");
-        }
+        let desc: Vec<&str> = p.flags.split_whitespace().filter_map(flag_desc).collect();
+        let code = p.country.clone().unwrap_or_default();
         peers.insert(
             p.addr.clone(),
             json!({
                 "client": p.client.clone().unwrap_or_default(),
                 "connection": if p.conn_kind.as_deref() == Some("utp") { "μTP" } else { "BT" },
-                "country": "",
-                "country_code": "",
+                // BoltTorrent knows the code only; the code stands in for the name.
+                "country": code.to_ascii_uppercase(),
+                "country_code": code.to_ascii_lowercase(),
                 "dl_speed": p.down_bps,
                 "downloaded": p.downloaded_bytes,
-                "files": "",
-                "flags": flags.join(" "),
+                "files": p.files.join("\n"),
+                "flags": p.flags,
                 "flags_desc": desc.join("\n"),
+                "host_name": p.host.clone().unwrap_or_default(),
                 "ip": ip,
                 "port": port,
                 "peer_id_client": "",
                 "progress": p.progress.unwrap_or(0.0),
-                "relevance": 0,
-                "contribution": (p.downloaded_bytes as f64 / total).min(1.0),
+                "relevance": p.relevance.unwrap_or(0.0),
+                "contribution": p.contribution,
                 "up_speed": p.up_bps,
                 "uploaded": p.uploaded_bytes,
             }),

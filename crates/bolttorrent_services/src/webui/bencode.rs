@@ -1,5 +1,5 @@
 //! Just enough bencode to read what the engine does not hand out about a .torrent file: the
-//! piece hashes (`torrents/pieceHashes`) and the web seeds (`torrents/webseeds`).
+//! piece hashes (`torrents/pieceHashes`).
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -25,11 +25,6 @@ impl Value {
             Value::Bytes(b) => Some(b),
             _ => None,
         }
-    }
-
-    pub fn text(&self) -> Option<String> {
-        self.bytes()
-            .map(|b| String::from_utf8_lossy(b).into_owned())
     }
 
     #[cfg(test)]
@@ -127,24 +122,12 @@ pub fn piece_hashes(torrent: &[u8]) -> Option<Vec<String>> {
     )
 }
 
-/// The web seeds (BEP 19 `url-list`, one URL or a list).
-pub fn web_seeds(torrent: &[u8]) -> Vec<String> {
-    let Some(root) = parse(torrent) else {
-        return Vec::new();
-    };
-    match root.get("url-list") {
-        Some(Value::Bytes(b)) => vec![String::from_utf8_lossy(b).into_owned()],
-        Some(Value::List(l)) => l.iter().filter_map(Value::text).collect(),
-        _ => Vec::new(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn reads_pieces_and_web_seeds() {
+    fn reads_piece_hashes() {
         let info = Value::Dict(vec![
             (b"name".to_vec(), Value::Bytes(b"a.bin".to_vec())),
             (b"length".to_vec(), Value::Int(5)),
@@ -163,7 +146,6 @@ mod tests {
         let hashes = piece_hashes(&bytes).unwrap();
         assert_eq!(hashes.len(), 2);
         assert_eq!(hashes[0], "ab".repeat(20));
-        assert_eq!(web_seeds(&bytes), ["http://ws/"]);
         assert!(parse(b"l1:a").is_none());
         assert!(parse(b"999999999999999999999:a").is_none());
     }

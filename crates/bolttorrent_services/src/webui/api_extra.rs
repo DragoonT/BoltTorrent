@@ -13,7 +13,7 @@ use super::{
     form::pipe_list,
     http::Reply,
     qb::unix_now,
-    search::SearchResult,
+    search::{Engines, SearchRun},
 };
 use crate::{
     rss::{RssFeed, Rule},
@@ -349,9 +349,7 @@ pub struct SearchJob {
     pattern: String,
     category: String,
     plugins: String,
-    running: bool,
-    results: Vec<SearchResult>,
-    task: Option<tokio::task::AbortHandle>,
+    run: Box<dyn SearchRun>,
 }
 
 #[derive(Default)]
@@ -376,6 +374,7 @@ fn status_text(running: bool) -> &'static str {
 async fn search(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
     let state = ctx.state.clone();
     let provider = state.webui.search.lock().clone();
+    let refused = |e: anyhow::Error| conflict(format!("{e:#}"));
     match name {
         "start" => {
             let pattern = ctx.need("pattern")?.trim().to_owned();
@@ -384,61 +383,47 @@ async fn search(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             }
             let category = ctx.p.text("category").unwrap_or("all").to_owned();
             let plugins_raw = ctx.p.text("plugins").unwrap_or("enabled").to_owned();
-            let plugins = match plugins_raw.as_str() {
-                "all" | "enabled" => Vec::new(),
-                p => pipe_list(p),
-            };
-            let id = {
-                let mut jobs = state.webui.searches.lock();
-                if jobs.jobs.values().filter(|j| j.running).count() >= MAX_RUNNING_SEARCHES {
-                    return Err(conflict(
-                        "Unable to create more than 5 concurrent searches.",
-                    ));
-                }
-                jobs.next += 1;
-                let id = jobs.next;
-                jobs.jobs.insert(
-                    id,
-                    SearchJob {
-                        pattern: pattern.clone(),
-                        category: category.clone(),
-                        plugins: plugins_raw.clone(),
-                        running: true,
-                        results: Vec::new(),
-                        task: None,
-                    },
-                );
-                id
-            };
-            let st = state.clone();
-            let task = state.rt.spawn(async move {
-                let r = provider
-                    .search(st.clone(), pattern, plugins, category)
-                    .await;
-                let mut jobs = st.webui.searches.lock();
-                if let Some(job) = jobs.jobs.get_mut(&id) {
-                    job.running = false;
-                    match r {
-                        Ok(results) => job.results = results,
-                        Err(e) => tracing::warn!("Web UI search: {e:#}"),
-                    }
-                }
-            });
-            if let Some(job) = state.webui.searches.lock().jobs.get_mut(&id) {
-                job.task = Some(task.abort_handle());
+            let running = state
+                .webui
+                .searches
+                .lock()
+                .jobs
+                .values()
+                .filter(|j| j.run.results().1)
+                .count();
+            if running >= MAX_RUNNING_SEARCHES {
+                return Err(conflict("Unable to create more than 5 concurrent searches."));
             }
+            let run = provider
+                .start(
+                    state.clone(),
+                    pattern.clone(),
+                    Engines::parse(&plugins_raw),
+                    category.clone(),
+                )
+                .await
+                .map_err(refused)?;
+            let mut jobs = state.webui.searches.lock();
+            jobs.next += 1;
+            let id = jobs.next;
+            jobs.jobs.insert(
+                id,
+                SearchJob {
+                    pattern,
+                    category,
+                    plugins: plugins_raw,
+                    run,
+                },
+            );
             Ok(Reply::json(&json!({ "id": id })))
         }
         "stop" | "delete" => {
             let id = job_id(ctx)?;
             let mut jobs = state.webui.searches.lock();
-            let Some(job) = jobs.jobs.get_mut(&id) else {
+            let Some(job) = jobs.jobs.get(&id) else {
                 return Err(not_found("Search job was not found"));
             };
-            if let Some(t) = job.task.take() {
-                t.abort();
-            }
-            job.running = false;
+            job.run.stop();
             if name == "delete" {
                 jobs.jobs.remove(&id);
             }
@@ -461,10 +446,11 @@ async fn search(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             let out: Vec<Value> = list
                 .into_iter()
                 .map(|(id, j)| {
+                    let (results, running) = j.run.results();
                     json!({
                         "id": id,
-                        "status": status_text(j.running),
-                        "total": j.results.len(),
+                        "status": status_text(running),
+                        "total": results.len(),
                         "pattern": j.pattern,
                         "category": j.category,
                         "plugins": j.plugins,
@@ -475,12 +461,15 @@ async fn search(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         }
         "results" => {
             let id = job_id(ctx)?;
-            let jobs = state.webui.searches.lock();
-            let job = jobs
-                .jobs
-                .get(&id)
-                .ok_or_else(|| not_found("Search job was not found"))?;
-            let total = job.results.len() as i64;
+            let (results, running) = {
+                let jobs = state.webui.searches.lock();
+                let job = jobs
+                    .jobs
+                    .get(&id)
+                    .ok_or_else(|| not_found("Search job was not found"))?;
+                job.run.results()
+            };
+            let total = results.len() as i64;
             let offset = ctx.p.i64("offset").unwrap_or(0);
             if offset.abs() > total && total > 0 {
                 return Err(conflict("Offset is out of range"));
@@ -493,48 +482,75 @@ async fn search(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 total as usize
             };
             Ok(Reply::json(&json!({
-                "results": job.results[start..end],
-                "status": status_text(job.running),
+                "results": results[start..end],
+                "status": status_text(running),
                 "total": total,
             })))
         }
-        "plugins" => Ok(Reply::json(&provider.plugins(&state))),
+        "plugins" => Ok(Reply::json(
+            &provider.plugins(state.clone()).await.map_err(refused)?,
+        )),
         "installPlugin" => {
+            let sources = pipe_list(ctx.need("sources")?);
             provider
-                .install(&state, &pipe_list(ctx.need("sources")?))
-                .map_err(|e| conflict(format!("{e:#}")))?;
+                .install(state.clone(), sources)
+                .await
+                .map_err(refused)?;
             Ok(Reply::ok())
         }
         "uninstallPlugin" => {
+            let names = pipe_list(ctx.need("names")?);
             provider
-                .uninstall(&state, &pipe_list(ctx.need("names")?))
-                .map_err(|e| conflict(format!("{e:#}")))?;
+                .uninstall(state.clone(), names)
+                .await
+                .map_err(refused)?;
             Ok(Reply::ok())
         }
         "enablePlugin" => {
             let on = ctx.p.bool("enable").unwrap_or(false);
+            let names = pipe_list(ctx.need("names")?);
             provider
-                .enable(&state, &pipe_list(ctx.need("names")?), on)
-                .map_err(|e| conflict(format!("{e:#}")))?;
+                .enable(state.clone(), names, on)
+                .await
+                .map_err(refused)?;
             Ok(Reply::ok())
         }
-        "updatePlugins" => Ok(Reply::ok()),
+        "updatePlugins" => {
+            // qBittorrent answers at once and updates in the background.
+            let st = state.clone();
+            state.rt.spawn(async move {
+                if let Err(e) = provider.update(st).await {
+                    tracing::warn!("Web UI: could not update the search plugins: {e:#}");
+                }
+            });
+            Ok(Reply::ok())
+        }
         "downloadTorrent" => {
             let url = ctx
                 .need("torrentUrl")
                 .or_else(|_| ctx.need("url"))?
                 .trim()
                 .to_owned();
-            let source = if url.starts_with("magnet:") {
-                Source::Magnet(url)
-            } else if url.starts_with("http://") || url.starts_with("https://") {
-                Source::Url(url)
-            } else {
+            let plugin = ctx.p.text("pluginName").unwrap_or("").trim().to_owned();
+            if !(url.starts_with("magnet:")
+                || url.starts_with("http://")
+                || url.starts_with("https://"))
+            {
                 return Err(bad("Not a link BoltTorrent can add"));
-            };
+            }
             let folder = PathBuf::from(state.settings.lock().download_dir.clone());
             let st = state.clone();
             state.rt.spawn(async move {
+                // 5.3: the plugin fetches its own result (it may need the site's cookies).
+                let source = match provider.download(st.clone(), plugin, url.clone()).await {
+                    Ok(Some(path)) => Source::File(path),
+                    Ok(None) if url.starts_with("magnet:") => Source::Magnet(url),
+                    Ok(None) => Source::Url(url),
+                    Err(e) => {
+                        tracing::warn!("Web UI: the search plugin could not download: {e:#}");
+                        return;
+                    }
+                };
                 let s = st.engine.snapshot().settings.clone();
                 let r = st
                     .engine

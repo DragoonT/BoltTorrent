@@ -8,7 +8,7 @@ description = "BoltTorrent's app services without a window toolkit: settings, lo
 
 [dependencies]
 bolttorrent-core = { path = "../bolttorrent_core" }
-tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync", "macros", "net", "io-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync", "macros", "net", "io-util", "process"] }
 anyhow.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

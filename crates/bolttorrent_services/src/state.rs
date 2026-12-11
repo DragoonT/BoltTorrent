@@ -255,6 +255,8 @@ pub struct AppState {
     settings_file: PathBuf,
     /// The qBittorrent-compatible Web UI and WebAPI (`webui`).
     pub webui: crate::webui::WebUi,
+    /// Search plugins in qBittorrent's format (`plugins`).
+    pub plugins: crate::plugins::Plugins,
 }
 
 fn default_download_dir() -> String {
@@ -350,6 +352,7 @@ impl AppState {
             achievements: crate::achievements::Achievements::load(&data_dir),
             settings_file,
             webui: crate::webui::WebUi::load(&data_dir),
+            plugins: crate::plugins::Plugins::load(&data_dir),
         }
     }
 

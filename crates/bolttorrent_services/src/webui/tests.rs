@@ -641,6 +641,264 @@ async fn air_refusals_keep_their_status_and_words() {
     assert!(folder.join("own.bin").exists());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn search_over_torznab_and_plugins() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    // nothing to search with yet
+    assert_eq!(t.json("search/plugins").await, serde_json::json!([]));
+    let (status, body) = t.post("search/start", &[("pattern", "ubuntu")]).await;
+    assert_eq!(status, 409, "{body}");
+    // one Torznab indexer on this computer
+    let answer = r#"<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
+<item><title>Ubuntu ISO</title><link>http://127.0.0.1/dl/1</link><size>100</size>
+<torznab:attr name="seeders" value="7"/><torznab:attr name="peers" value="9"/></item>
+<item><title>Ubuntu server</title><link>http://127.0.0.1/dl/2</link>
+<torznab:attr name="magneturl" value="magnet:?xt=urn:btih:ee"/>
+<torznab:attr name="seeders" value="50"/></item>
+</channel></rss>"#;
+    let base = crate::testserver::serve(move |_| crate::testserver::Reply::ok(answer)).await;
+    t.state
+        .indexers
+        .set(vec![crate::search::Indexer {
+            name: "local".into(),
+            url: format!("{base}/api"),
+            api_key: "k".into(),
+            enabled: true,
+        }])
+        .unwrap();
+    let plugins = t.json("search/plugins").await;
+    assert_eq!(plugins[0]["name"], "torznab:local");
+    assert_eq!(plugins[0]["enabled"], true);
+    assert_eq!(plugins[0]["supportedCategories"][0]["id"], "all");
+    // a plugin that isn't installed is refused
+    let (status, _) = t
+        .post("search/start", &[("pattern", "ubuntu"), ("plugins", "nope")])
+        .await;
+    assert_eq!(status, 409);
+    let (status, body) = t
+        .post(
+            "search/start",
+            &[
+                ("pattern", "ubuntu"),
+                ("plugins", "torznab:local"),
+                ("category", "all"),
+            ],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let id = serde_json::from_str::<Value>(&body).unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    let mut results = Value::Null;
+    for _ in 0..100 {
+        results = t.json(&format!("search/results?id={id}")).await;
+        if results["status"] == "Stopped" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(results["status"], "Stopped");
+    assert_eq!(results["total"], 2, "{results}");
+    let names: Vec<&str> = results["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["fileName"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"Ubuntu ISO") && names.contains(&"Ubuntu server"));
+    assert_eq!(results["results"][0]["engineName"], "local");
+    let one = t.json(&format!("search/results?id={id}&limit=1&offset=1")).await;
+    assert_eq!(one["results"].as_array().unwrap().len(), 1);
+    let status_list = t.json("search/status").await;
+    assert_eq!(status_list[0]["id"], id);
+    assert_eq!(status_list[0]["total"], 2);
+    assert_eq!(status_list[0]["plugins"], "torznab:local");
+    // indexers are set in Settings, not through the plugin endpoints
+    let (status, _) = t
+        .post(
+            "search/enablePlugin",
+            &[("names", "torznab:local"), ("enable", "false")],
+        )
+        .await;
+    assert_eq!(status, 409);
+    let (status, _) = t.post("search/delete", &[("id", &id.to_string())]).await;
+    assert_eq!(status, 200);
+    let (status, _) = t.get(&format!("search/results?id={id}")).await;
+    assert_eq!(status, 404);
+}
+
+/// The Python plugins through `search/*` (skipped with a note when this computer has no
+/// Python, like the plugins' own tests).
+#[tokio::test(flavor = "multi_thread")]
+async fn search_plugins_install_search_and_uninstall() {
+    if !matches!(
+        crate::plugins::python::detect(""),
+        crate::plugins::python::Detected::Ok(_)
+    ) {
+        eprintln!("No usable Python on this computer: the plugin search is skipped");
+        return;
+    }
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let file = t.dir.path().join("webfake.py");
+    std::fs::write(
+        &file,
+        r#"#VERSION: 1.0
+from novaprinter import prettyPrinter
+
+class webfake(object):
+    url = 'https://fake.example'
+    name = 'Web Fake'
+    supported_categories = {'all': '', 'movies': '6'}
+
+    def search(self, what, cat='all'):
+        prettyPrinter({'link': 'magnet:?xt=urn:btih:aa', 'name': 'found ' + what, 'size': '1 GB',
+                       'seeds': 5, 'leech': 1, 'engine_url': self.url,
+                       'desc_link': self.url + '/x'})
+"#,
+    )
+    .unwrap();
+    let (status, body) = t
+        .post(
+            "search/installPlugin",
+            &[("sources", &file.display().to_string())],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let plugins = t.json("search/plugins").await;
+    assert_eq!(plugins[0]["name"], "webfake");
+    assert_eq!(plugins[0]["fullName"], "Web Fake");
+    assert_eq!(plugins[0]["version"], "1.0");
+    assert_eq!(plugins[0]["supportedCategories"][1]["id"], "movies");
+    let (status, body) = t
+        .post(
+            "search/start",
+            &[("pattern", "sintel"), ("plugins", "enabled"), ("category", "movies")],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let id = serde_json::from_str::<Value>(&body).unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    let mut results = Value::Null;
+    for _ in 0..600 {
+        results = t.json(&format!("search/results?id={id}")).await;
+        if results["status"] == "Stopped" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(results["total"], 1, "{results}");
+    let r = &results["results"][0];
+    assert_eq!(r["fileName"], "found sintel");
+    assert_eq!(r["engineName"], "Web Fake");
+    assert_eq!(r["siteUrl"], "https://fake.example");
+    assert_eq!(r["nbSeeders"], 5);
+    // switched off, then removed
+    let (status, _) = t
+        .post(
+            "search/enablePlugin",
+            &[("names", "webfake"), ("enable", "false")],
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(t.json("search/plugins").await[0]["enabled"], false);
+    let (status, _) = t
+        .post("search/uninstallPlugin", &[("names", "webfake")])
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(t.json("search/plugins").await, serde_json::json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn web_seeds_and_availability() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let (torrent, hash) = make_torrent(
+        "ws.bin",
+        &[3u8; 40_000],
+        "http://tracker.example/announce",
+    );
+    let save = t.dir.path().join("downloads").display().to_string();
+    let (status, body) = t
+        .add_files(&[("ws.torrent", torrent)], &[("savepath", &save), ("stopped", "true")])
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let seeds = |v: Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["url"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert!(seeds(t.json(&format!("torrents/webseeds?hash={hash}")).await).is_empty());
+    let (status, body) = t
+        .post(
+            "torrents/addWebSeeds",
+            &[
+                ("hash", &hash),
+                ("urls", "http://ws.example/a/|http://ws.example/b/"),
+            ],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        seeds(t.json(&format!("torrents/webseeds?hash={hash}")).await),
+        ["http://ws.example/a/", "http://ws.example/b/"]
+    );
+    let (status, _) = t
+        .post(
+            "torrents/editWebSeed",
+            &[
+                ("hash", &hash),
+                ("origUrl", "http://ws.example/a/"),
+                ("newUrl", "https://ws.example/c/"),
+            ],
+        )
+        .await;
+    assert_eq!(status, 200);
+    let (status, _) = t
+        .post(
+            "torrents/removeWebSeeds",
+            &[("hash", &hash), ("urls", "http://ws.example/b/")],
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        seeds(t.json(&format!("torrents/webseeds?hash={hash}")).await),
+        ["https://ws.example/c/"]
+    );
+    // a bad address is 400, a missing one 409, as in qBittorrent
+    let (status, _) = t
+        .post(
+            "torrents/addWebSeeds",
+            &[("hash", &hash), ("urls", "ftp://ws.example/")],
+        )
+        .await;
+    assert_eq!(status, 400);
+    let (status, _) = t
+        .post(
+            "torrents/editWebSeed",
+            &[
+                ("hash", &hash),
+                ("origUrl", "http://nowhere/"),
+                ("newUrl", "http://ws.example/d/"),
+            ],
+        )
+        .await;
+    assert_eq!(status, 409);
+    // a stopped torrent has no availability: -1, as qBittorrent shows it
+    let info = t.json(&format!("torrents/info?hashes={hash}")).await;
+    assert_eq!(info[0]["availability"], -1.0);
+    let files = t.json(&format!("torrents/files?hash={hash}")).await;
+    assert_eq!(files[0]["availability"], -1.0);
+    // peers come with qBittorrent's fields even when there are none
+    let peers = t.json(&format!("sync/torrentPeers?hash={hash}&rid=0")).await;
+    assert_eq!(peers["show_flags"], true);
+}
+
 /// Not a test: keeps a Web UI with two downloads on 127.0.0.1:18080 for a look in a browser
 /// (`cargo test -p bolttorrent-services --lib keep_running -- --ignored`).
 #[tokio::test(flavor = "multi_thread")]

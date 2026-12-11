@@ -8,6 +8,7 @@ use hyper::StatusCode;
 use serde_json::{Map, Value, json};
 
 use bolttorrent_core::{
+    web_seeds::HttpSource,
     AddOptions, AddRequest, Category, ContentLayout, Kind, LimitChoice, SeedLimits, Source,
     StopCondition, TorrentRow,
 };
@@ -36,10 +37,12 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         "trackers" => trackers(ctx),
         "webseeds" => {
             let t = ctx.torrent()?;
-            let bytes = torrent_bytes(ctx.state, &t.info_hash)?;
-            let list: Vec<Value> = bencode::web_seeds(&bytes)
+            let list: Vec<Value> = ctx
+                .state
+                .engine
+                .web_seeds(&t.info_hash)?
                 .into_iter()
-                .map(|u| json!({ "url": u }))
+                .map(|s| json!({ "url": s.url }))
                 .collect();
             Ok(Reply::json(&list))
         }
@@ -430,7 +433,8 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             .await
         }
         "renameFile" | "renameFolder" => rename_path(ctx).await,
-        "setComment" | "addWebSeeds" | "editWebSeed" | "removeWebSeeds" => Err(conflict(
+        "addWebSeeds" | "editWebSeed" | "removeWebSeeds" => web_seeds(ctx, name).await,
+        "setComment" => Err(conflict(
             "BoltTorrent keeps the .torrent file as it came: this cannot be changed",
         )),
         _ => Err(not_found("Endpoint does not exist")),
@@ -715,6 +719,12 @@ fn files(ctx: &Ctx) -> ApiResult {
         .map(|s| pipe_list(s).iter().filter_map(|i| i.parse().ok()).collect());
     let files = ctx.state.engine.files(&t.info_hash)?;
     let piece = u64::from(info.piece_length.max(1));
+    // How many connected peers have each piece; empty while the torrent is not running.
+    let counts = ctx
+        .state
+        .engine
+        .piece_availability(&t.info_hash)
+        .unwrap_or_default();
     let mut offset = 0u64;
     let mut out = Vec::new();
     for f in &files {
@@ -741,10 +751,21 @@ fn files(ctx: &Ctx) -> ApiResult {
             "priority": qb::file_priority(f.priority, f.included),
             "is_seed": f.have_bytes >= f.length,
             "piece_range": [first, last],
-            "availability": -1,
+            "availability": file_availability(&counts, first, last),
         }));
     }
     Ok(Reply::json(&out))
+}
+
+/// qBittorrent's file availability: the share of the file's pieces some connected peer has;
+/// -1 while the torrent is not running.
+fn file_availability(counts: &[u32], first: u64, last: u64) -> f64 {
+    let (first, last) = (first as usize, last as usize);
+    if counts.is_empty() || first >= counts.len() {
+        return -1.0;
+    }
+    let range = &counts[first..=last.min(counts.len() - 1)];
+    range.iter().filter(|c| **c > 0).count() as f64 / range.len() as f64
 }
 
 // ---- adding -----------------------------------------------------------------------------------
@@ -1263,5 +1284,58 @@ async fn edit_category(ctx: &Ctx<'_>, create: bool) -> ApiResult {
         None => return Err(not_found("Category does not exist")),
     }
     engine.set_categories(list).await?;
+    Ok(Reply::ok())
+}
+
+// ---- web seeds --------------------------------------------------------------------------------
+
+/// A web seed address qBittorrent accepts: http or https with a host.
+fn web_seed_url(u: &str) -> Result<String, ApiError> {
+    let u = u.trim();
+    let ok = url::Url::parse(u).is_ok_and(|p| matches!(p.scheme(), "http" | "https") && p.has_host());
+    if ok {
+        Ok(u.to_owned())
+    } else {
+        Err(bad(format!("URL is not valid: {u}")))
+    }
+}
+
+/// `addWebSeeds`, `editWebSeed`, `removeWebSeeds` (one torrent, `hash`). Intake only: the
+/// engine refuses Air, whose files never come over HTTP outside the adapter.
+async fn web_seeds(ctx: &Ctx<'_>, name: &str) -> ApiResult {
+    let t = ctx.torrent()?;
+    let engine = &ctx.state.engine;
+    let mut list = engine.web_seeds(&t.info_hash)?;
+    match name {
+        "addWebSeeds" => {
+            for u in pipe_list(ctx.need("urls")?) {
+                let u = web_seed_url(&u)?;
+                if !list.iter().any(|s| s.url == u && !s.bep17) {
+                    list.push(HttpSource::web(u));
+                }
+            }
+        }
+        "editWebSeed" => {
+            let orig = ctx.need("origUrl")?.trim().to_owned();
+            let new = web_seed_url(ctx.need("newUrl")?)?;
+            let Some(i) = list.iter().position(|s| s.url == orig) else {
+                return Err(conflict(format!("\"{orig}\" is not an existing URL")));
+            };
+            if new != orig {
+                if list.iter().any(|s| s.url == new && s.bep17 == list[i].bep17) {
+                    return Err(conflict(format!("\"{new}\" is already a web seed")));
+                }
+                list[i].url = new;
+            }
+        }
+        _ => {
+            let gone: Vec<String> = pipe_list(ctx.need("urls")?)
+                .iter()
+                .map(|u| web_seed_url(u))
+                .collect::<Result<_, _>>()?;
+            list.retain(|s| !gone.contains(&s.url));
+        }
+    }
+    engine.set_web_seeds(&t.info_hash, list).await?;
     Ok(Reply::ok())
 }

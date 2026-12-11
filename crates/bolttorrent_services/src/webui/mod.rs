@@ -45,7 +45,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::state::AppState;
 
-pub use search::{SearchPlugin, SearchProvider, SearchResult};
+pub use search::{
+    Engines, SearchCategory, SearchFuture, SearchProvider, SearchRun, WebSearchPlugin,
+    WebSearchResult,
+};
 pub use settings::{AddressChoice, DynDnsService, WebUiSettings, WebUiStatus, WebUiView};
 
 /// The WebAPI version qBittorrent 5.3.1 reports.
@@ -104,7 +107,7 @@ impl WebUi {
             info: Mutex::new(HashMap::new()),
             activity: Mutex::new(HashMap::new()),
             rss_read: Mutex::new(HashSet::new()),
-            search: Mutex::new(Arc::new(search::Torznab)),
+            search: Mutex::new(Arc::new(search::BoltTorrent)),
             searches: Mutex::new(Default::default()),
             creator: Arc::new(Mutex::new(Default::default())),
             air_cache: Mutex::new(None),
@@ -152,7 +155,7 @@ impl WebUi {
         }
     }
 
-    /// Replaces the search behind `search/*` (the qBittorrent plugin branch wires its own).
+    /// Replaces the search behind `search/*` (by default the Python plugins and Torznab).
     pub fn set_search_provider(&self, provider: Arc<dyn SearchProvider>) {
         *self.search.lock() = provider;
     }
@@ -299,7 +302,7 @@ impl crate::Services {
         Ok(())
     }
 
-    /// The Web UI behind `search/*` (another branch adds qBittorrent's Python plugins).
+    /// Replaces what the Web UI's `search/*` searches with.
     pub fn set_webui_search(&self, provider: Arc<dyn SearchProvider>) {
         self.state.webui.set_search_provider(provider);
     }
