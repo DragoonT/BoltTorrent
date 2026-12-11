@@ -246,6 +246,7 @@ async function start() {
   }
   S.rid = 0;
   layout();
+  renderDetails();
   tick();
 }
 

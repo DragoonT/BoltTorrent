@@ -72,6 +72,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   gap: 12px;
 }
 .login h1 { margin: 0 0 4px; font-size: 20px; }
+.login label { display: flex; flex-direction: column; gap: 4px; }
 .login .error { color: var(--danger); min-height: 1.4em; }
 
 /* frame */
