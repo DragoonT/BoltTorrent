@@ -163,6 +163,8 @@ pub struct Session {
     pub ipv4_only: bool,
     pub peer_limit: Option<usize>,
     client_name_and_version: String,
+    /// BoltTorrent: rate-limit exemptions, upload slots and request caps, changed at run time.
+    pub(crate) peer_rules: Arc<crate::peer_rules::PeerRules>,
 }
 
 /// A 40 character hex string is a v1 info hash. Checking the length alone
@@ -531,6 +533,9 @@ pub struct SessionOptions {
 
     /// Protocol encryption (MSE) for incoming and outgoing peer connections.
     pub encryption: crate::mse::EncryptionMode,
+
+    /// BoltTorrent: the peer connection rules at start; `Session::set_peer_rules` changes them.
+    pub peer_rules: crate::peer_rules::PeerRulesConfig,
 }
 
 impl Default for SessionOptions {
@@ -565,6 +570,7 @@ impl Default for SessionOptions {
             dns_servers: Vec::new(),
             client_name_and_version: None,
             encryption: Default::default(),
+            peer_rules: Default::default(),
         }
     }
 }
@@ -951,6 +957,12 @@ impl Session {
                 banned: RwLock::new(HashSet::new()),
                 allowlist,
                 lsd,
+                peer_rules: Arc::new(crate::peer_rules::PeerRules::new(opts.peer_rules)),
+            });
+
+            session.spawn(debug_span!(parent: session.rs(), "choker"), "choker", {
+                let weak = Arc::downgrade(&session);
+                crate::choker::run(weak, session.peer_rules.clone())
             });
 
             if let Some(mut listen) = listen_result {
@@ -1968,6 +1980,15 @@ impl Session {
                 live.disconnect_peers_where(|ip| self.is_blocked(ip));
             }
         }
+    }
+
+    /// BoltTorrent: changes the peer connection rules at once (no restart).
+    pub fn set_peer_rules(&self, rules: crate::peer_rules::PeerRulesConfig) {
+        self.peer_rules.set(rules);
+    }
+
+    pub fn peer_rules(&self) -> crate::peer_rules::PeerRulesConfig {
+        self.peer_rules.get()
     }
 
     pub async fn clear_fastresume(&self, hash: Id20) -> anyhow::Result<()> {

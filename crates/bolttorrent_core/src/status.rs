@@ -207,6 +207,15 @@ pub struct TorrentRow {
     pub super_seeding: bool,
     /// Web seeds (BEP 19) listed in the .torrent file; Intake downloads from them.
     pub web_seeds: u32,
+    /// The torrent's own choice for each share limit (global, none or its own value).
+    /// `ratio_limit` and `seed_time_limit_mins` are the limits in effect.
+    pub share: crate::share::SeedLimits,
+    /// The inactive seeding time limit in effect, minutes.
+    pub inactive_limit_mins: Option<u32>,
+    /// Seconds seeding without uploading.
+    pub idle_secs: u64,
+    /// What happens at the limits (in effect).
+    pub share_action: crate::share::ShareAction,
 }
 
 #[derive(Debug, Clone)]

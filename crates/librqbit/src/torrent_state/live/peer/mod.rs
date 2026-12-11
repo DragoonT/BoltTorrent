@@ -291,6 +291,11 @@ pub(crate) struct LivePeerState {
     pub superseed_offer: Option<ValidPieceIndex>,
     /// Super seeding: every piece we announced to this peer with HAVE.
     pub superseed_announced: HashSet<u32>,
+
+    /// BoltTorrent upload slots: we choke this peer (its requests are not served).
+    pub am_choking: bool,
+    /// BoltTorrent upload slots: the peer said "interested" and not "not interested" since.
+    pub interested_msg: bool,
 }
 
 impl LivePeerState {
@@ -316,6 +321,8 @@ impl LivePeerState {
             superseed_hidden: false,
             superseed_offer: None,
             superseed_announced: HashSet::new(),
+            am_choking: false,
+            interested_msg: false,
         }
     }
 

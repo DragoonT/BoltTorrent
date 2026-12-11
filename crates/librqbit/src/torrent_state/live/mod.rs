@@ -44,6 +44,7 @@ pub mod peers;
 pub mod stats;
 mod superseed;
 mod webseed;
+pub(crate) mod choke;
 
 use std::{
     borrow::Cow,
@@ -52,7 +53,7 @@ use std::{
     num::NonZeroU32,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -471,6 +472,16 @@ impl TorrentStateLive {
                         res?;
                     }
                 }
+                if session.peer_rules.count_overhead() {
+                    // BoltTorrent: the piece message's header counts too.
+                    crate::peer_rules::charge(
+                        &self.shared.ratelimits,
+                        Some(&session.ratelimits),
+                        crate::peer_rules::PIECE_HEADER_BYTES,
+                        true,
+                    )
+                    .await;
+                }
             }
             let _ = tx.send(WriterRequest::ReadChunkRequest(ci));
         }
@@ -496,6 +507,8 @@ impl TorrentStateLive {
             first_message_received: AtomicBool::new(false),
             cancel_token: self.cancellation_token.child_token(),
             client_name_and_version: self.shared.client_name_and_version().to_owned(),
+            utp: AtomicBool::new(false),
+            queued_uploads: AtomicUsize::new(0),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
         let options = PeerConnectionOptions {
@@ -560,6 +573,8 @@ impl TorrentStateLive {
             first_message_received: AtomicBool::new(false),
             cancel_token: state.cancellation_token.child_token(),
             client_name_and_version: state.shared.client_name_and_version().to_owned(),
+            utp: AtomicBool::new(false),
+            queued_uploads: AtomicUsize::new(0),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
 
@@ -632,6 +647,14 @@ impl TorrentStateLive {
 
             if session.ipv4_only && addr.is_ipv6() {
                 debug!(?addr, "skipping ipv6 peer (ipv4_only=true)");
+                continue;
+            }
+
+            // BoltTorrent: "seeding outgoing connections" is off; such peers can still come in.
+            if !session.peer_rules.seeding_outgoing() && state.is_finished_and_no_active_streams()
+            {
+                debug!(?addr, "not connecting out: the torrent is finished");
+                state.peers.mark_peer_not_needed(addr);
                 continue;
             }
 
@@ -1170,6 +1193,11 @@ struct PeerHandler {
     cancel_token: CancellationToken,
 
     client_name_and_version: String,
+
+    /// BoltTorrent: the connection is uTP (for "apply rate limit to µTP").
+    utp: AtomicBool,
+    /// BoltTorrent: blocks this peer requested that are not sent yet (for the request cap).
+    queued_uploads: AtomicUsize,
 }
 
 impl PeerConnectionHandler for &'_ PeerHandler {
@@ -1206,7 +1234,8 @@ impl PeerConnectionHandler for &'_ PeerHandler {
             }
             Message::Have(h) => self.on_have(h),
             Message::NotInterested => {
-                trace!("received \"not interested\", but we don't process it yet")
+                // Only the upload slots use it (see choke.rs).
+                self.state.on_peer_interest(self.addr, false);
             }
             Message::Cancel(_) => {
                 trace!("received \"cancel\", but we don't process it yet")
@@ -1266,6 +1295,20 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         encrypted: bool,
     ) -> anyhow::Result<()> {
         self.state.set_peer_live(self.addr, handshake, ckind);
+        self.utp
+            .store(matches!(ckind, ConnectionKind::Utp), Ordering::Relaxed);
+        // With upload slots a new peer starts choked; the choker lets it in.
+        let choked = self
+            .state
+            .shared
+            .session
+            .upgrade()
+            .is_some_and(|s| s.peer_rules.slots_limited());
+        if choked {
+            self.state
+                .peers
+                .with_live_mut(self.addr, "start choked", |live| live.am_choking = true);
+        }
         if encrypted {
             self.counters
                 .encrypted_connections
@@ -1285,6 +1328,10 @@ impl PeerConnectionHandler for &'_ PeerHandler {
     }
 
     fn on_uploaded_bytes(&self, bytes: u32) {
+        // Only this (the writer) takes from the count, so it cannot go below zero.
+        if self.queued_uploads.load(Ordering::Relaxed) > 0 {
+            self.queued_uploads.fetch_sub(1, Ordering::Relaxed);
+        }
         self.counters
             .uploaded_bytes
             .fetch_add(bytes as u64, Ordering::Relaxed);
@@ -1414,12 +1461,24 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         {
             handshake.metadata_size = Some(len);
         }
+        // The request cap, told to the peer (libtorrent's max_allowed_in_request_queue).
+        if let Some(cap) = self.max_peer_requests() {
+            handshake.reqq = Some(u32::try_from(cap).unwrap_or(u32::MAX));
+        }
 
         Ok(())
     }
 
     fn client_name_and_version(&self) -> &str {
         &self.client_name_and_version
+    }
+
+    fn unchoke_at_start(&self) -> bool {
+        !self.state.is_peer_choked(self.addr)
+    }
+
+    fn choked_by_us(&self) -> bool {
+        self.state.is_peer_choked(self.addr)
     }
 }
 
@@ -1687,10 +1746,50 @@ impl PeerHandler {
             );
         }
 
+        // BoltTorrent upload slots: a choked peer's requests are dropped (BEP 3).
+        if self.state.is_peer_choked(self.addr) {
+            trace!("request from a choked peer, dropped");
+            return Ok(());
+        }
+        // BoltTorrent: the cap on the requests one peer may have waiting with us.
+        if let Some(cap) = self.max_peer_requests()
+            && self.queued_uploads.load(Ordering::Relaxed) >= cap
+        {
+            trace!(cap, "too many requests waiting from this peer, dropped");
+            return Ok(());
+        }
+        self.queued_uploads.fetch_add(1, Ordering::Relaxed);
+
+        if self.rate_unlimited() {
+            // BoltTorrent: "apply rate limit to µTP / to peers on LAN" is off for this peer.
+            self.tx
+                .send(WriterRequest::ReadChunkRequest(chunk_info))
+                .ok()
+                .context("peer writer closed")?;
+            return Ok(());
+        }
         self.state
             .ratelimit_upload_tx
             .send((self.tx.clone(), chunk_info))?;
         Ok(())
+    }
+
+    /// BoltTorrent: the session's peer rules exempt this peer from the rate limits.
+    fn rate_unlimited(&self) -> bool {
+        self.state.shared.session.upgrade().is_some_and(|s| {
+            s.peer_rules
+                .unlimited(self.addr.ip(), self.utp.load(Ordering::Relaxed))
+        })
+    }
+
+    /// BoltTorrent: the cap on the requests one peer may have waiting with us.
+    fn max_peer_requests(&self) -> Option<usize> {
+        self.state
+            .shared
+            .session
+            .upgrade()
+            .map(|s| s.peer_rules.max_peer_requests())
+            .filter(|&n| n > 0)
     }
 
     fn on_first_message(&self, is_bitfield: bool) {
@@ -1880,17 +1979,40 @@ impl PeerHandler {
 
                 aframe!(self.wait_for_request_slot()).await;
 
-                self.state
-                    .shared
-                    .ratelimits
-                    .prepare_for_download(NonZeroU32::new(request.length).unwrap())
-                    .await?;
+                // BoltTorrent: a peer the rules exempt is not rate limited.
+                let limited = !self.rate_unlimited();
+                if limited {
+                    self.state
+                        .shared
+                        .ratelimits
+                        .prepare_for_download(NonZeroU32::new(request.length).unwrap())
+                        .await?;
+                }
 
-                if let Some(session) = self.state.torrent().session.upgrade() {
+                if limited && let Some(session) = self.state.torrent().session.upgrade() {
                     session
                         .ratelimits
                         .prepare_for_download(NonZeroU32::new(request.length).unwrap())
                         .await?;
+                    if session.peer_rules.count_overhead() {
+                        // The block's piece header comes in, our request goes out.
+                        let torrent = &self.state.shared.ratelimits;
+                        let s = Some(&session.ratelimits);
+                        crate::peer_rules::charge(
+                            torrent,
+                            s,
+                            crate::peer_rules::PIECE_HEADER_BYTES,
+                            false,
+                        )
+                        .await;
+                        crate::peer_rules::charge(
+                            torrent,
+                            s,
+                            crate::peer_rules::REQUEST_BYTES,
+                            true,
+                        )
+                        .await;
+                    }
                 }
 
                 aframe!(self.wait_for_request_slot()).await;
@@ -1941,6 +2063,7 @@ impl PeerHandler {
     fn on_peer_interested(&self) {
         trace!("peer is interested");
         self.state.peers.mark_peer_interested(self.addr, true);
+        self.state.on_peer_interest(self.addr, true);
         self.state.superseed_offer_next(self.addr);
     }
 
@@ -2301,6 +2424,8 @@ mod tests {
             first_message_received: AtomicBool::new(false),
             cancel_token: state.cancellation_token.child_token(),
             client_name_and_version: String::new(),
+            utp: AtomicBool::new(false),
+            queued_uploads: AtomicUsize::new(0),
         };
         let addr = addr.to_string();
         let progress = || state.per_peer_stats_snapshot(Default::default()).peers[&addr].progress;
@@ -2390,6 +2515,8 @@ mod tests {
             first_message_received: AtomicBool::new(false),
             cancel_token: state.cancellation_token.child_token(),
             client_name_and_version: String::new(),
+            utp: AtomicBool::new(false),
+            queued_uploads: AtomicUsize::new(0),
         };
         let piece = {
             let mut g = state.lock_write("test");

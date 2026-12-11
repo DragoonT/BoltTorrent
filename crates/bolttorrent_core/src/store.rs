@@ -105,6 +105,13 @@ pub struct EngineSettings {
     /// Protocol encryption (MSE) of each session's peer connections.
     pub air_encryption: EncryptionMode,
     pub intake_encryption: EncryptionMode,
+    /// Share limit action, inactive seeding time, "match all", the overall queue cap and the
+    /// slow-torrent exemption (`share`).
+    pub share: crate::share::ShareSettings,
+    /// Rate-limit rules, upload slots and the per-peer request cap (`speed_rules`).
+    pub rules: crate::speed_rules::PeerRules,
+    /// The Quiet mode's own upload and download limits.
+    pub alt: crate::speed_rules::AltSpeed,
 }
 
 impl Default for EngineSettings {
@@ -135,6 +142,9 @@ impl Default for EngineSettings {
             intake_proxy: None,
             air_encryption: EncryptionMode::Prefer,
             intake_encryption: EncryptionMode::Prefer,
+            share: Default::default(),
+            rules: Default::default(),
+            alt: Default::default(),
         }
     }
 }
@@ -439,6 +449,10 @@ pub struct Seed {
     /// BEP 16 super seeding while this torrent has every piece.
     #[serde(default)]
     pub super_seeding: bool,
+    /// Which share limits follow the global ones, the inactive seeding time and the action
+    /// (`share`).
+    #[serde(default, skip_serializing_if = "crate::share::SeedShare::is_default")]
+    pub share: crate::share::SeedShare,
 }
 
 impl Seed {
