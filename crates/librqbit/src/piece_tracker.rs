@@ -173,15 +173,14 @@ impl PieceTracker {
 
         // Then check naturally ordered queued pieces
         // Note: iter_queued_pieces only returns pieces in queue_pieces (not in-flight)
-        let queued: Vec<_> = self
+        // The first one the peer has: the walk stops there (collecting every queued piece
+        // first made each pick cost the whole queue).
+        let found = self
             .chunks
             .iter_queued_pieces(req.file_priorities, req.file_infos)
-            .collect();
-
-        for piece in queued {
-            if (req.peer_has_piece)(piece) {
-                return self.reserve_piece(piece, req.peer);
-            }
+            .find(|piece| (req.peer_has_piece)(*piece));
+        if let Some(piece) = found {
+            return self.reserve_piece(piece, req.peer);
         }
 
         // 3. Try steal with 3x threshold (moderately slow peer)
@@ -343,9 +342,15 @@ impl PieceTracker {
         self.chunks.get_have_pieces_mut().flush(flush_async)
     }
 
-    /// Sequential and first-and-last-pieces-first, for the pieces picked from now on.
-    pub fn set_piece_order(&mut self, order: PieceOrder) {
-        self.chunks.set_piece_order(order);
+    /// Sequential and first-and-last-pieces-first, for the pieces picked from now on, with the
+    /// file order the picks will be given.
+    pub fn set_piece_order(
+        &mut self,
+        order: PieceOrder,
+        file_priorities: &FilePriorities,
+        file_infos: &FileInfos,
+    ) {
+        self.chunks.set_piece_order(order, file_priorities, file_infos);
     }
 }
 
@@ -925,7 +930,7 @@ mod tests {
         let lengths = *chunks.get_lengths();
         let files = file_priority_order_for(&file_infos, high, order);
         let mut tracker = PieceTracker::new(chunks);
-        tracker.set_piece_order(order);
+        tracker.set_piece_order(order, &files, &file_infos);
         let streamed = streamed.map(|p| lengths.validate_piece_index(p).unwrap());
         take_all(&mut tracker, &file_infos, &files, streamed)
     }

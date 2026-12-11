@@ -243,6 +243,54 @@ fn retry_delay(failures: u32) -> Duration {
 /// request is on its way is not lost.
 type Armed<'a> = Option<Pin<Box<Notified<'a>>>>;
 
+/// One torrent (as one peer: peer id and announced port) at one tracker. Two sessions (Air and
+/// Intake) never share a key: they listen on different ports.
+type StopKey = (Id20, Id20, u16, Url);
+
+/// "Stopped" announces on their way, across the process. A new announce of the same torrent by
+/// the same peer to the same tracker waits for it (a pause and resume, a tracker list or web
+/// seed change, a magnet that resolved: the old tracker stream ends just before a new one
+/// starts), so the tracker never sees "stopped" after the new "started". The entry ends when
+/// the announce is answered, fails or runs out of the stop timeout.
+static STOPPING: std::sync::LazyLock<
+    parking_lot::Mutex<HashMap<StopKey, tokio::sync::watch::Receiver<()>>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Holds a "stopped" announce's place in [`STOPPING`] while it runs.
+struct StopInFlight {
+    key: StopKey,
+    rx: tokio::sync::watch::Receiver<()>,
+    _tx: tokio::sync::watch::Sender<()>,
+}
+
+impl StopInFlight {
+    fn start(key: StopKey) -> Self {
+        let (tx, rx) = tokio::sync::watch::channel(());
+        STOPPING.lock().insert(key.clone(), rx.clone());
+        Self { key, rx, _tx: tx }
+    }
+}
+
+impl Drop for StopInFlight {
+    fn drop(&mut self) {
+        let mut map = STOPPING.lock();
+        if map.get(&self.key).is_some_and(|r| r.same_channel(&self.rx)) {
+            map.remove(&self.key);
+        }
+    }
+}
+
+/// Waits until a "stopped" announce of this torrent to this tracker, if one is on its way, is
+/// done.
+async fn wait_for_stopped(key: &StopKey) {
+    let pending = STOPPING.lock().get(key).cloned();
+    if let Some(mut rx) = pending {
+        debug!(tracker = %key.3, "waiting for the \"stopped\" announce before this one");
+        // Nothing is ever sent: this ends when the sender is dropped.
+        let _ = rx.changed().await;
+    }
+}
+
 /// Sends "stopped" to the trackers that answered when the torrent's tracker stream ends.
 struct StopGuard {
     comms: Arc<TrackerComms>,
@@ -264,8 +312,21 @@ impl Drop for StopGuard {
         };
         let comms = self.comms.clone();
         let udp = self.udp.clone();
+        // Registered before the spawn: a new stream started right after this one ends sees
+        // them.
+        let in_flight: Vec<StopInFlight> = announced
+            .iter()
+            .map(|url| StopInFlight::start(comms.stop_key(url)))
+            .collect();
         rt.spawn(async move {
-            let all = announced.iter().map(|url| comms.send_stopped(url, &udp));
+            let all = announced.iter().zip(in_flight).map(|(url, guard)| {
+                let comms = &comms;
+                let udp = &udp;
+                async move {
+                    comms.send_stopped(url, udp).await;
+                    drop(guard);
+                }
+            });
             if tokio::time::timeout(timeout, futures::future::join_all(all))
                 .await
                 .is_err()
@@ -385,6 +446,15 @@ impl TrackerComms {
         }
     }
 
+    fn stop_key(&self, tracker: &Url) -> StopKey {
+        (
+            self.info_hash,
+            self.peer_id,
+            self.announce_port,
+            tracker.clone(),
+        )
+    }
+
     /// Arms the "reannounce now" signal: a call to `reannounce` from now on ends the wait.
     fn arm(&self) -> Armed<'_> {
         let mut armed = self.reannounce.as_ref().map(|n| Box::pin(n.notified()));
@@ -394,16 +464,23 @@ impl TrackerComms {
         armed
     }
 
-    /// Waits `duration`, or less if a reannounce was asked for since `armed` was armed.
-    async fn wait(&self, duration: Duration, armed: Armed<'_>) {
+    /// Waits `duration`, or less if a reannounce was asked for since `armed` was armed. True
+    /// when the wait ended for a reannounce.
+    async fn wait(&self, duration: Duration, armed: Armed<'_>) -> bool {
         match armed {
             Some(now) => {
                 tokio::select! {
-                    _ = tokio::time::sleep(duration) => {}
-                    _ = now => debug!("announcing now, as asked"),
+                    _ = tokio::time::sleep(duration) => false,
+                    _ = now => {
+                        debug!("announcing now, as asked");
+                        true
+                    }
                 }
             }
-            None => tokio::time::sleep(duration).await,
+            None => {
+                tokio::time::sleep(duration).await;
+                false
+            }
         }
     }
 
@@ -441,6 +518,12 @@ impl TrackerComms {
         tracker_url: &Url,
         event: Option<tracker_comms_http::TrackerRequestEvent>,
     ) -> anyhow::Result<Duration> {
+        if !matches!(
+            event,
+            Some(tracker_comms_http::TrackerRequestEvent::Stopped)
+        ) {
+            wait_for_stopped(&self.stop_key(tracker_url)).await;
+        }
         let _in_flight = crate::AnnounceInFlight::start();
         let stats = self.stats.get();
         let request = tracker_comms_http::TrackerRequest {
@@ -603,9 +686,12 @@ impl TrackerComms {
     ) -> anyhow::Result<Duration> {
         use tracker_comms_udp::*;
 
+        let stopping = event == Some(EVENT_STOPPED);
+        if !stopping {
+            wait_for_stopped(&self.stop_key(tracker_url)).await;
+        }
         let _in_flight = crate::AnnounceInFlight::start();
         let stats = self.stats.get();
-        let stopping = event == Some(EVENT_STOPPED);
         let request = AnnounceFields {
             info_hash: self.info_hash,
             peer_id: self.peer_id,
@@ -704,65 +790,123 @@ impl TrackerComms {
     /// Tiers as libtorrent has them when "announce to all trackers in a tier" or "to all
     /// tiers" is off: within a tier the first tracker that answers is used until it fails,
     /// then the next; without "all tiers", only the first tier with a working tracker.
+    ///
+    /// Each tracker keeps its own schedule: the next announce comes after the interval it
+    /// asked for, or after its own back-off when it failed, never at another tracker's pace.
     async fn run_tiered(
         &self,
         tiers: Vec<Vec<SupportedTracker>>,
         client: UdpTrackerClient,
     ) -> anyhow::Result<()> {
+        use tokio::time::Instant;
+
+        #[derive(Clone, Copy, Default)]
+        struct Schedule {
+            /// When the next announce is due; None = now.
+            due: Option<Instant>,
+            failures: u32,
+            /// The last announce was answered.
+            ok: bool,
+            /// It was told "started".
+            started: bool,
+        }
+
+        impl Schedule {
+            fn is_due(&self, now: Instant) -> bool {
+                self.due.is_none_or(|d| d <= now)
+            }
+        }
+
+        let record = |s: &mut Schedule, result: anyhow::Result<Duration>| {
+            let now = Instant::now();
+            match result {
+                Ok(interval) => {
+                    s.ok = true;
+                    s.started = true;
+                    s.failures = 0;
+                    s.due = Some(now + self.force_tracker_interval.unwrap_or(interval));
+                }
+                Err(_) => {
+                    s.ok = false;
+                    s.failures = s.failures.saturating_add(1);
+                    s.due = Some(now + retry_delay(s.failures));
+                }
+            }
+        };
+
+        let mut schedules: Vec<Vec<Schedule>> = tiers
+            .iter()
+            .map(|t| vec![Schedule::default(); t.len()])
+            .collect();
         let mut working = vec![0usize; tiers.len()];
-        let mut started: HashSet<Url> = HashSet::new();
-        let mut failures = 0u32;
         loop {
             let armed = self.arm();
-            let mut next: Option<Duration> = None;
+            let now = Instant::now();
             for (ti, tier) in tiers.iter().enumerate() {
-                let mut tier_next: Option<Duration> = None;
+                let sched = &mut schedules[ti];
                 if self.opts.all_in_tier {
+                    let due: Vec<usize> =
+                        (0..tier.len()).filter(|&i| sched[i].is_due(now)).collect();
                     let results = futures::future::join_all(
-                        tier.iter()
-                            .map(|t| self.announce_once(t, &client, !started.contains(t.url()))),
+                        due.iter()
+                            .map(|&i| self.announce_once(&tier[i], &client, !sched[i].started)),
                     )
                     .await;
-                    for (t, r) in tier.iter().zip(results) {
-                        if let Ok(i) = r {
-                            started.insert(t.url().clone());
-                            tier_next = Some(tier_next.map_or(i, |n| n.min(i)));
-                        }
+                    for (&i, r) in due.iter().zip(results) {
+                        record(&mut sched[i], r);
                     }
                 } else {
                     let n = tier.len();
                     for k in 0..n {
                         let idx = (working[ti] + k) % n;
-                        let t = &tier[idx];
-                        if let Ok(i) = self
-                            .announce_once(t, &client, !started.contains(t.url()))
-                            .await
-                        {
-                            started.insert(t.url().clone());
+                        if !sched[idx].is_due(now) {
+                            if sched[idx].ok {
+                                // The working tracker, not due yet.
+                                break;
+                            }
+                            // Backing off: the next one in the tier, if it is due.
+                            continue;
+                        }
+                        let r = self
+                            .announce_once(&tier[idx], &client, !sched[idx].started)
+                            .await;
+                        let ok = r.is_ok();
+                        record(&mut sched[idx], r);
+                        if ok {
                             working[ti] = idx;
-                            tier_next = Some(i);
                             break;
                         }
                     }
                 }
-                if let Some(i) = tier_next {
-                    next = Some(next.map_or(i, |n| n.min(i)));
-                    if !self.opts.all_tiers {
-                        break;
-                    }
+                if !self.opts.all_tiers && sched.iter().any(|s| s.ok) {
+                    break;
                 }
             }
-            let wait = match next {
-                Some(i) => {
-                    failures = 0;
-                    self.force_tracker_interval.unwrap_or(i)
+            // The next wake-up: the earliest tracker due among those the next pass may call.
+            let now = Instant::now();
+            let mut wake: Option<Instant> = None;
+            for (ti, sched) in schedules.iter().enumerate() {
+                let tier_ok = sched.iter().any(|s| s.ok);
+                for (i, s) in sched.iter().enumerate() {
+                    if !self.opts.all_in_tier && tier_ok && i != working[ti] {
+                        continue;
+                    }
+                    let due = s.due.unwrap_or(now);
+                    wake = Some(wake.map_or(due, |w| w.min(due)));
                 }
-                None => {
-                    failures = failures.saturating_add(1);
-                    retry_delay(failures)
+                if !self.opts.all_tiers && tier_ok {
+                    break;
                 }
-            };
-            self.wait(wait, armed).await;
+            }
+            let wait = wake
+                .unwrap_or(now + Duration::from_secs(60))
+                .saturating_duration_since(now);
+            if self.wait(wait, armed).await {
+                // "Reannounce now": every tracker is due.
+                for s in schedules.iter_mut().flatten() {
+                    s.due = None;
+                }
+            }
         }
     }
 
@@ -825,16 +969,22 @@ mod tests {
     /// interval of an hour and one peer.
     struct FakeNet {
         failing: Mutex<HashSet<String>>,
-        asked: Mutex<Vec<String>>,
+        asked: Arc<Mutex<Vec<String>>>,
         calls: AtomicUsize,
+        /// A "stopped" announce reaches the tracker (is put in `asked`) this late.
+        stop_delay: Mutex<Duration>,
+        /// The interval a host answers with, seconds (an hour when not given).
+        intervals: Mutex<HashMap<String, u64>>,
     }
 
     impl FakeNet {
         fn new(failing: &[&str]) -> Arc<Self> {
             Arc::new(Self {
                 failing: Mutex::new(failing.iter().map(|s| s.to_string()).collect()),
-                asked: Mutex::new(Vec::new()),
+                asked: Arc::new(Mutex::new(Vec::new())),
                 calls: AtomicUsize::new(0),
+                stop_delay: Mutex::new(Duration::ZERO),
+                intervals: Mutex::new(HashMap::new()),
             })
         }
 
@@ -848,15 +998,33 @@ mod tests {
             self.calls.fetch_add(1, Ordering::SeqCst);
             let host = url.host_str().unwrap_or_default().to_owned();
             let query = url.query().unwrap_or_default().to_owned();
-            self.asked.lock().push(format!("{host}?{query}"));
+            let asked = format!("{host}?{query}");
+            let delay = if query.contains("event=stopped") {
+                *self.stop_delay.lock()
+            } else {
+                Duration::ZERO
+            };
+            let late = (!delay.is_zero()).then(|| (self.asked.clone(), asked.clone()));
+            if late.is_none() {
+                self.asked.lock().push(asked);
+            }
             let fail = self.failing.lock().contains(&host);
+            let interval = self.intervals.lock().get(&host).copied().unwrap_or(3600);
             Box::pin(async move {
+                if let Some((log, asked)) = late {
+                    tokio::time::sleep(delay).await;
+                    log.lock().push(asked);
+                }
                 if fail {
                     anyhow::bail!("down");
                 }
                 Ok(HttpResponse {
                     status: 200,
-                    body: b"d8:intervali3600e5:peers6:\x7f\x00\x00\x01\x1a\xe1e".to_vec(),
+                    body: [
+                        format!("d8:intervali{interval}e").as_bytes(),
+                        b"5:peers6:\x7f\x00\x00\x01\x1a\xe1e".as_slice(),
+                    ]
+                    .concat(),
                 })
             })
         }
@@ -980,6 +1148,38 @@ mod tests {
         assert!(asked.iter().all(|a| a.contains("&ip=203.0.113.7")));
     }
 
+    /// Trackers announced together keep their own schedules: one that asks for an hour is not
+    /// called at another one's one-second pace, and one that fails waits for its own back-off.
+    #[tokio::test]
+    async fn each_tracker_keeps_its_own_interval() {
+        let net = FakeNet::new(&["down"]);
+        net.intervals.lock().insert("fast".into(), 1);
+        let mut rx = start(
+            net.clone(),
+            &["fast", "slow", "down"],
+            &[("fast", 0), ("slow", 0), ("down", 0)],
+            TrackerOptions {
+                all_in_tier: true,
+                all_tiers: false,
+                ..Default::default()
+            },
+            None,
+            udp().await,
+        );
+        let poll = tokio::spawn(async move { while rx.next().await.is_some() {} });
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        poll.abort();
+        let count = |h: &str| {
+            net.asked()
+                .iter()
+                .filter(|a| a.split('?').next() == Some(h))
+                .count()
+        };
+        assert!(count("fast") >= 2, "{:?}", net.asked());
+        assert_eq!(count("slow"), 1, "{:?}", net.asked());
+        assert_eq!(count("down"), 1, "{:?}", net.asked());
+    }
+
     #[tokio::test]
     async fn reannounce_cuts_a_failed_trackers_back_off_short() {
         let net = FakeNet::new(&["t"]);
@@ -1026,5 +1226,42 @@ mod tests {
         let asked = net.asked();
         assert_eq!(asked.len(), 2, "{asked:?}");
         assert!(asked[1].contains("event=stopped"));
+    }
+
+    /// A torrent restarted at once (pause and resume, a changed tracker list): its new
+    /// "started" reaches the tracker after the old stream's "stopped", not before it.
+    #[tokio::test]
+    async fn a_new_start_waits_for_the_stopped_announce() {
+        let net = FakeNet::new(&[]);
+        *net.stop_delay.lock() = Duration::from_millis(400);
+        let opts = TrackerOptions {
+            stop_timeout: Duration::from_secs(2),
+            ..Default::default()
+        };
+        let mut rx = start(net.clone(), &["seq"], &[], opts.clone(), None, udp().await);
+        tokio::time::timeout(Duration::from_secs(5), rx.next())
+            .await
+            .unwrap()
+            .unwrap();
+        drop(rx);
+        let mut rx = start(net.clone(), &["seq"], &[], opts, None, udp().await);
+        tokio::time::timeout(Duration::from_secs(5), rx.next())
+            .await
+            .unwrap()
+            .unwrap();
+        let asked = net.asked();
+        let events: Vec<&str> = asked
+            .iter()
+            .map(|a| {
+                if a.contains("event=started") {
+                    "started"
+                } else if a.contains("event=stopped") {
+                    "stopped"
+                } else {
+                    "other"
+                }
+            })
+            .collect();
+        assert_eq!(events, vec!["started", "stopped", "started"]);
     }
 }

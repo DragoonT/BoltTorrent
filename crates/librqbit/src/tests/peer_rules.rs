@@ -203,6 +203,57 @@ async fn a_finished_torrent_connects_out_only_when_allowed() {
     }
 }
 
+/// A peer not connected to while "seeding outgoing connections" was off is connected to once
+/// the setting is turned back on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn held_back_peers_are_connected_when_outgoing_is_allowed_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let off = PeerRulesConfig {
+        seeding_outgoing: false,
+        ..Default::default()
+    };
+    let (seed, torrent) = seeder(&dir.path().join("s"), 8, false, off, None).await;
+    let leecher = session(
+        &dir.path().join("l"),
+        false,
+        PeerRulesConfig::default(),
+        None,
+    )
+    .await;
+    let out = dir.path().join("l");
+    let h = leecher
+        .add_torrent(
+            AddTorrent::from_bytes(torrent),
+            Some(AddTorrentOptions {
+                output_folder: Some(out.to_str().unwrap().to_owned()),
+                overwrite: true,
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap()
+        .into_handle()
+        .unwrap();
+    h.wait_until_initialized().await.unwrap();
+    let seeding = seed
+        .with_torrents(|it| it.map(|(_, t)| t.clone()).next().unwrap())
+        .live()
+        .unwrap();
+    seeding
+        .add_peer_if_not_seen(leecher.listen_addr().unwrap())
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(got(&h), 0, "not connected while off");
+    seed.set_peer_rules(PeerRulesConfig::default());
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && got(&h) == 0 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(got(&h) > 0, "connected once allowed again");
+    leecher.stop().await;
+    seed.stop().await;
+}
+
 /// One upload slot per torrent: one leecher gets the data, the other waits for the slot.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_upload_slot_serves_one_peer_at_a_time() {
@@ -255,5 +306,123 @@ async fn one_upload_slot_serves_one_peer_at_a_time() {
     );
     a.stop().await;
     b.stop().await;
+    seed.stop().await;
+}
+
+/// A raw peer connected to `seed`'s torrent, past the BitTorrent handshake.
+async fn raw_peer(
+    seed: &Arc<Session>,
+) -> (
+    crate::read_buf::ReadBuf,
+    crate::type_aliases::BoxAsyncReadVectored,
+    tokio::net::tcp::OwnedWriteHalf,
+) {
+    use peer_binary_protocol::Handshake;
+    use tokio::io::AsyncWriteExt;
+    let info_hash = seed.with_torrents(|it| it.map(|(_, t)| t.info_hash()).next().unwrap());
+    let (r, mut w) = tokio::net::TcpStream::connect(seed.listen_addr().unwrap())
+        .await
+        .unwrap()
+        .into_split();
+    let mut buf = [0u8; 100];
+    let len = Handshake::new(info_hash, librqbit_core::hash_id::Id20::new([7; 20]))
+        .serialize_unchecked_len(&mut buf);
+    w.write_all(&buf[..len]).await.unwrap();
+    let mut r: crate::type_aliases::BoxAsyncReadVectored = Box::new(r);
+    let mut rb = crate::read_buf::ReadBuf::new();
+    rb.read_handshake(&mut r, Duration::from_secs(5))
+        .await
+        .unwrap();
+    (rb, r, w)
+}
+
+/// The `reqq` of the next extended handshake the raw peer reads.
+async fn next_reqq(
+    rb: &mut crate::read_buf::ReadBuf,
+    r: &mut crate::type_aliases::BoxAsyncReadVectored,
+) -> Option<u32> {
+    use peer_binary_protocol::{Message, extended::ExtendedMessage};
+    loop {
+        if let Message::Extended(ExtendedMessage::Handshake(h)) = rb
+            .read_message(r, Duration::from_secs(5))
+            .await
+            .unwrap()
+        {
+            return h.reqq;
+        }
+    }
+}
+
+/// A request cap changed while peers are connected is told to them at once, with the
+/// extended handshake sent again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_request_cap_is_told_to_connected_peers() {
+    let dir = tempfile::tempdir().unwrap();
+    let rules = PeerRulesConfig {
+        max_peer_requests: Some(50),
+        ..Default::default()
+    };
+    let (seed, _torrent) = seeder(&dir.path().join("s"), 4, false, rules, None).await;
+    let (mut rb, mut r, _w) = raw_peer(&seed).await;
+    assert_eq!(next_reqq(&mut rb, &mut r).await, Some(50));
+    seed.set_peer_rules(PeerRulesConfig {
+        max_peer_requests: Some(5),
+        ..rules
+    });
+    assert_eq!(next_reqq(&mut rb, &mut r).await, Some(5));
+    seed.stop().await;
+}
+
+/// A choke discards the peer's outstanding requests (BEP 3): what it asked for before the
+/// choke and still waits for the upload limit is not sent after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_choke_drops_the_requests_waiting_for_the_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let rules = PeerRulesConfig {
+        upload_slots_per_torrent: Some(1),
+        ..Default::default()
+    };
+    // 32 KiB/s: the leecher asks for far more than is sent in a second.
+    let (seed, torrent) = seeder(&dir.path().join("s"), 40, false, rules, Some(32)).await;
+    let a = session(
+        &dir.path().join("a"),
+        false,
+        PeerRulesConfig::default(),
+        None,
+    )
+    .await;
+    let ha = leech(
+        &a,
+        torrent,
+        &dir.path().join("a"),
+        seed.listen_addr().unwrap(),
+    )
+    .await;
+    let end = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < end && got(&ha) < 32 * 1024 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(got(&ha) >= 32 * 1024, "the slot serves the leecher");
+    let live = seed
+        .with_torrents(|it| it.map(|(_, t)| t.clone()).next().unwrap())
+        .live()
+        .unwrap();
+    let peer = live
+        .choke_candidates()
+        .into_iter()
+        .find(|p| !p.choked)
+        .expect("the leecher holds the slot")
+        .addr;
+    live.set_peer_choked(peer, true);
+    // What was already handed to the connection may still arrive.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let at_choke = got(&ha);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let after = got(&ha);
+    assert!(
+        after - at_choke <= 16384,
+        "nothing more after the choke: {at_choke} -> {after}"
+    );
+    a.stop().await;
     seed.stop().await;
 }

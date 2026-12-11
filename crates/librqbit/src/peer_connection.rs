@@ -76,6 +76,13 @@ pub trait PeerConnectionHandler {
     fn choked_by_us(&self) -> bool {
         false
     }
+    /// BoltTorrent upload slots: a chunk request taken at choke epoch `epoch` may still be
+    /// served (we did not choke the peer since: a choke discards outstanding requests).
+    fn upload_still_wanted(&self, _epoch: u32) -> bool {
+        true
+    }
+    /// BoltTorrent: a queued chunk request was dropped instead of sent.
+    fn on_upload_dropped(&self) {}
 }
 
 /// BoltTorrent: how long a peer we choke may stay silent (libtorrent sends keep-alives every
@@ -93,7 +100,10 @@ pub enum WriterRequest {
     Message(Message<'static>),
     UtMetadata(UtMetadata<ByteBufOwned>),
     UtPex(UtPex<ByteBufOwned>),
-    ReadChunkRequest(ChunkInfo),
+    /// A chunk to send, with the choke epoch the request was taken at (BoltTorrent).
+    ReadChunkRequest(ChunkInfo, u32),
+    /// BoltTorrent: send our extended handshake again (a value in it, such as `reqq`, changed).
+    ExtendedHandshakeUpdate,
     Disconnect(anyhow::Result<()>),
     /// BoltTorrent: an extended message with the peer's id for it and a ready bencoded body
     /// (I2P PEX).
@@ -422,6 +432,23 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         })
     }
 
+    /// Our extended handshake (BEP 10), as sent when the connection starts and again when a
+    /// value in it changes (BoltTorrent: the request cap, `reqq`).
+    fn serialize_my_extended_handshake(&self, buf: &mut [u8]) -> Result<usize> {
+        let mut my_extended = ExtendedHandshake::new();
+        // An empty name (anonymous mode) is not sent at all.
+        let name = self.handler.client_name_and_version();
+        my_extended.v = (!name.is_empty()).then_some(ByteBuf(name.as_bytes()));
+        // BoltTorrent: an I2P peer has no IP (its stand-in address means nothing to it).
+        my_extended.yourip = (!crate::i2p::is_i2p_addr(&self.addr)).then(|| self.addr.ip().into());
+        self.handler
+            .update_my_extended_handshake(&mut my_extended)
+            .map_err(Error::Anyhow)?;
+        let my_extended = Message::Extended(ExtendedMessage::Handshake(my_extended));
+        trace!("sending extended handshake: {:?}", &my_extended);
+        Ok(my_extended.serialize(buf, &Default::default)?)
+    }
+
     async fn manage_peer(&self, args: ManagePeerArgs) -> Result<()> {
         let ManagePeerArgs {
             handshake_supports_extended,
@@ -445,19 +472,7 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         let supports_extended = handshake_supports_extended;
 
         if supports_extended {
-            let mut my_extended = ExtendedHandshake::new();
-            // An empty name (anonymous mode) is not sent at all.
-            let name = self.handler.client_name_and_version();
-            my_extended.v = (!name.is_empty()).then_some(ByteBuf(name.as_bytes()));
-            // BoltTorrent: an I2P peer has no IP (its stand-in address means nothing to it).
-            my_extended.yourip =
-                (!crate::i2p::is_i2p_addr(&self.addr)).then(|| self.addr.ip().into());
-            self.handler
-                .update_my_extended_handshake(&mut my_extended)
-                .map_err(Error::Anyhow)?;
-            let my_extended = Message::Extended(ExtendedMessage::Handshake(my_extended));
-            trace!("sending extended handshake: {:?}", &my_extended);
-            let esz = my_extended.serialize(&mut *write_buf, &Default::default)?;
+            let esz = self.serialize_my_extended_handshake(&mut *write_buf)?;
             with_timeout(
                 "writing extended handshake",
                 rwtimeout,
@@ -557,7 +572,13 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                         Message::Extended(ExtendedMessage::UtPex(ut_pex.as_borrowed()))
                             .serialize(&mut *write_buf, ext_msg_ids)?
                     }
-                    WriterRequest::ReadChunkRequest(chunk) => {
+                    WriterRequest::ReadChunkRequest(chunk, epoch) => {
+                        // BoltTorrent: we choked the peer since it asked: the request is void.
+                        if !self.handler.upload_still_wanted(epoch) {
+                            trace!(?chunk, "request voided by a choke, not sent");
+                            self.handler.on_upload_dropped();
+                            continue;
+                        }
                         #[allow(unused_mut)]
                         let mut skip_reading_for_e2e_tests = false;
 
@@ -619,6 +640,13 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                         write_buf[6..total].copy_from_slice(&body);
                         total
                     }
+                    WriterRequest::ExtendedHandshakeUpdate => {
+                        // BEP 10: a handshake may be sent again to update its values.
+                        if !supports_extended {
+                            continue;
+                        }
+                        self.serialize_my_extended_handshake(&mut *write_buf)?
+                    }
                     WriterRequest::Disconnect(res) => {
                         trace!("disconnect requested, closing writer");
                         match res {
@@ -646,13 +674,19 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         };
 
         let reader = async move {
-            loop {
-                let read_timeout = if self.handler.choked_by_us() {
+            // The timeout follows the choke state during the wait: a peer we choke while a
+            // read is pending gets the choked grace, not the normal timeout.
+            let read_timeout = || {
+                if self.handler.choked_by_us() {
                     rwtimeout.max(CHOKED_READ_TIMEOUT)
                 } else {
                     rwtimeout
-                };
-                let message = read_buf.read_message(&mut read, read_timeout).await?;
+                }
+            };
+            loop {
+                let message = read_buf
+                    .read_message_with(&mut read, &read_timeout, rwtimeout)
+                    .await?;
                 trace!("received: {:?}", &message);
 
                 tokio::task::yield_now().await;
