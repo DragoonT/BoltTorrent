@@ -539,6 +539,11 @@ impl Render for LogsView {
             self.events = true;
             self.peers = false;
         }
+        if self.model.read(cx).win.logs_peers {
+            self.model.update(cx, |m, _| m.win.logs_peers = false);
+            self.events = false;
+            self.peers = true;
+        }
         let m = self.model.read(cx);
         let events_shown: Vec<EngineEvent> = filter_events(&m.events, &self.q)
             .into_iter()

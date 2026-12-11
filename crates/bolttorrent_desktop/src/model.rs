@@ -1913,6 +1913,18 @@ impl AppModel {
                 self.logs_events = true;
             }
             Some("palette") => self.palette_open = true,
+            Some("lock") => self.win.locked = true,
+            Some("confirm") => {
+                let n = crate::views::session_ctl::active(&self.list_torrents());
+                self.win.confirm = Some(crate::views::session_ctl::exit_question(
+                    n,
+                    std::rc::Rc::new(|_, _| {}),
+                ));
+            }
+            Some("logpeers") => {
+                self.logs_open = true;
+                self.win.logs_peers = true;
+            }
             Some("look") => self.picking_look = true,
             Some("achievements") => self.achievements_open = true,
             // "player": the in-window player is gone; Play opens the owner's player.

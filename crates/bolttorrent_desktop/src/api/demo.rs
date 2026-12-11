@@ -211,7 +211,9 @@ fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Track
                     next_announce_secs: Some(next as u64),
                     error: None,
                     contacted: true,
-                    warning: None,
+                    // A tracker that answers with a warning (the tracker filter's "Warning").
+                    warning: (host == "bt2.t-example.org")
+                        .then(|| "Please update your client to the latest version".to_owned()),
                 }
             }
         })
@@ -1012,7 +1014,14 @@ impl State {
                 resolve_peer_countries: true,
                 resolve_peer_hosts: true,
                 eta_seconds: false,
-                behaviour: Default::default(),
+                // The log file on in the demo, so Settings → Log shows its options.
+                behaviour: crate::api::WindowBehaviour {
+                    log_file: bolttorrent_services::log_file::LogFileSettings {
+                        enabled: true,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
             },
             sess_up: 6.2 * GB,
             sess_down: 9.8 * GB,
@@ -1401,6 +1410,16 @@ impl State {
                 LogLevel::Warn,
                 "tracker_comms",
                 "bt.t-example.org: tracker timed out after 20 s",
+            ),
+            (
+                LogLevel::Info,
+                "librqbit::session",
+                "Banned peer 192.0.2.4: incoming connection refused",
+            ),
+            (
+                LogLevel::Info,
+                "librqbit::torrent_state::live",
+                "Banned peer 198.51.100.17: not connecting to it",
             ),
             (LogLevel::Error, "bolttorrent_core::engine", &dos),
         ];

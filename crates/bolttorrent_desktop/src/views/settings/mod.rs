@@ -193,8 +193,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Локальный HTTP API на 127.0.0.1 для интеграций и плеера",
         ),
         SettingsSection::Logs => L(
-            "Log detail and the way to the live stream of engine messages",
-            "Подробность журнала и переход к живому потоку событий",
+            "Log detail, the log file and the way to the live stream of engine messages",
+            "Подробность журнала, файл журнала и переход к живому потоку событий",
         ),
         SettingsSection::Appearance => L(
             "Theme presets, accent colour, fonts, text size and density",
@@ -251,7 +251,9 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         }
         SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы поиск",
         SettingsSection::Access => "http api localhost loopback port доступ порт",
-        SettingsSection::Logs => "log debug trace level журнал отладка",
+        SettingsSection::Logs => {
+            "log debug trace level file backup rotate delete old журнал отладка файл копия удалять"
+        }
         SettingsSection::Keys => "shortcuts hotkeys keyboard клавиши команды",
         SettingsSection::Appearance => {
             "theme colors accent font size density тема цвет шрифт размер оформление"

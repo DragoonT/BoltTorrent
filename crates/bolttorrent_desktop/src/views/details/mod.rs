@@ -6,6 +6,7 @@
 //! and refreshes it on the React window's timers while the tab stays open. It takes the focus
 //! when it opens and gives it back when it closes; Esc closes it (an open select first).
 
+mod copy_path;
 mod files;
 mod journal;
 mod options;

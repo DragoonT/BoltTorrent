@@ -216,6 +216,19 @@ $views = [ordered]@{
     "air-sources"         = "look=classic&mode=air&open=details&pick=blender&tab=7&theme=dark"
     "session-stats"       = "mode=intake&open=sessionstats&theme=dark"
     "classic-session-stats" = "look=classic&mode=intake&open=sessionstats&theme=light"
+    # qBittorrent's Behaviour and Advanced, the log file, the lock, the question before
+    # quitting, the log's Peers page, in both looks.
+    "settings-behaviour"         = "open=settings&section=behaviour&theme=dark"
+    "settings-behaviour-classic" = "look=classic&open=settings&section=behaviour&theme=light"
+    "settings-advanced"          = "open=settings&section=advanced&theme=dark"
+    "settings-advanced-classic"  = "look=classic&open=settings&section=advanced&theme=light"
+    "settings-logs-classic"      = "look=classic&open=settings&section=logs&theme=light"
+    "lock"                = "mode=intake&open=lock&theme=dark"
+    "classic-lock"        = "look=classic&mode=intake&open=lock&theme=light"
+    "confirm-exit"        = "mode=intake&open=confirm&theme=dark"
+    "classic-confirm-exit"= "look=classic&mode=intake&open=confirm&theme=light"
+    "log-peers"           = "open=logpeers&theme=dark"
+    "classic-log-peers"   = "look=classic&open=logpeers&theme=light"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

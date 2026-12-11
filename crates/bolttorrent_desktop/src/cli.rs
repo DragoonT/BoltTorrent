@@ -213,7 +213,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 21] = [
+                const OPEN: [&str; 24] = [
+                    // The lock, the question before quitting, the log's Peers page.
+                    "lock",
+                    "confirm",
+                    "logpeers",
                     "details",
                     "gate",
                     "settings",

@@ -35,6 +35,8 @@ pub struct WindowState {
     pub confirm: Option<Confirm>,
     /// When the window last took the engine's figures (the refresh interval).
     pub snap_at: Option<Instant>,
+    /// The log opens on its Peers page, once (`--open logpeers`).
+    pub logs_peers: bool,
 }
 
 /// Whether the session of `scope` (None: both) is paused: a torrent waits for it.
