@@ -3,7 +3,7 @@
 
 use gpui_kit::{
     AsyncApp, Context, Div, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, div,
+    Styled as _, WeakEntity, Window, div, px,
 };
 
 use super::{Key, Load, SettingsView, ui};
@@ -23,7 +23,10 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let look_now = self.model.read(cx).look();
-        let mut look_seg = ui::seg(p);
+        // The three choices of the page share one width, the one the theme's three words need,
+        // so they start at one line; it grows with the text size.
+        let seg_w = px(330. * ui::text_scale());
+        let mut look_seg = ui::seg(p).w(seg_w);
         for (l, svg, label) in [
             (Look::Tablo, "layout-grid", L("Tablo", "Табло")),
             (Look::Classic, "table-2", L("Classic", "Классика")),
@@ -51,7 +54,7 @@ impl SettingsView {
             (ThemePref::Dark, "moon", L("Dark", "Тёмная")),
             (ThemePref::Light, "sun", L("Light", "Светлая")),
         ];
-        let mut theme_seg = ui::seg(p);
+        let mut theme_seg = ui::seg(p).w(seg_w);
         for (t, svg, label) in themes {
             theme_seg = theme_seg.child(
                 ui::seg_item_icon(
@@ -68,7 +71,7 @@ impl SettingsView {
             );
         }
         // Each language is named in itself, so it reads the same in both.
-        let mut lang_seg = ui::seg(p);
+        let mut lang_seg = ui::seg(p).w(seg_w);
         for (l, label) in [(Lang::En, "English"), (Lang::Ru, "Русский")] {
             lang_seg = lang_seg.child(
                 ui::seg_item(format!("set-lang-{}", l.as_str()), label, l == lang(), p).on_click(

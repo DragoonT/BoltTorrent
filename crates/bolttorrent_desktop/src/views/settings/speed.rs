@@ -66,8 +66,8 @@ impl SettingsView {
                 L("Quiet mode", "Режим «Тихо»"),
                 Some((
                     tr(
-                        format!("Upload at most {quiet}. Set it with quiet_upload_kib in config.toml."),
-                        format!("Отдача не больше {quiet}. Значение — quiet_upload_kib в config.toml."),
+                        format!("Upload at most {quiet}. It is changed in the settings file (the config.toml button in Network) and applies after a restart."),
+                        format!("Отдача не больше {quiet}. Значение меняется в файле настроек (кнопка «config.toml» в разделе «Сеть») и действует после перезапуска."),
                     )
                     .into(),
                     p.text_3,

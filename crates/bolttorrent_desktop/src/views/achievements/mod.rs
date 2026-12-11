@@ -545,22 +545,40 @@ impl Render for AchievementsView {
                 )),
             );
         }
-        let mut medals = div().flex().items_center().gap(px(12.));
-        for t in [Tier::Bronze, Tier::Silver, Tier::Gold, Tier::Platinum] {
-            let all = list.iter().filter(|s| s.tier == Some(t)).count();
-            let got = list
-                .iter()
-                .filter(|s| s.tier == Some(t) && s.earned())
-                .count();
+        // Every award once: the four tiers and the ones without a tier (firsts, skills,
+        // secrets), so the counts add up to the header's. Short of room, they wrap.
+        let mut medals = div()
+            .min_w_0()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .items_center()
+            .gap_x(px(12.))
+            .gap_y(px(4.));
+        let kinds = [
+            Some(Tier::Bronze),
+            Some(Tier::Silver),
+            Some(Tier::Gold),
+            Some(Tier::Platinum),
+            None,
+        ];
+        for t in kinds {
+            let all = list.iter().filter(|s| s.tier == t).count();
+            let got = list.iter().filter(|s| s.tier == t && s.earned()).count();
+            let (name, dot) = match t {
+                Some(t) => (copy::tier_name(t), tier_color(t, &p)),
+                None => (L("Special", "Особые"), p.text_3),
+            };
             medals = medals.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(6.))
+                    .whitespace_nowrap()
                     .text_size(theme::fs(12.))
                     .text_color(p.text_2)
-                    .child(div().size(px(9.)).rounded_full().bg(tier_color(t, &p)))
-                    .child(format!("{} {got}/{all}", copy::tier_name(t))),
+                    .child(div().size(px(9.)).rounded_full().bg(dot))
+                    .child(format!("{name} {got}/{all}")),
             );
         }
         let bar = div()
@@ -685,8 +703,9 @@ impl Render for AchievementsView {
             .and_then(|a| list.iter().find(|s| s.award == a))
             .map(|s| detail(s, &list, fade, &p, cx));
 
-        // The dialog's frame takes about 140 px of the window's height: the grid scrolls, not it.
-        let body_h = (vh - 142.).max(240.);
+        // The dialog's header and its room around it take that much of the window's height:
+        // the grid scrolls, not the dialog.
+        let body_h = (vh - 94. - dialogs::DIALOG_TOP - dialogs::DIALOG_EDGE).max(240.);
         let body = div().h(px(body_h)).flex().flex_col().child(bar).child(
             div()
                 .flex_1()
@@ -706,6 +725,7 @@ impl Render for AchievementsView {
                 body: body.into_any_element(),
                 footer: None,
                 at,
+                body_scrolls: false,
             },
             &self.focus.handle,
             &p,

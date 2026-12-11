@@ -323,13 +323,21 @@ pub fn progress(s: &AwardState) -> Option<String> {
     }
     let value = s.value.min(s.target);
     let of = L("of", "из");
-    // Round targets read without a decimal: "1 TB", "2×".
-    let t = amount(s.unit, s.target)
-        .replacen(".0\u{a0}", "\u{a0}", 1)
-        .replacen(",0\u{a0}", "\u{a0}", 1)
-        .replacen(".0×", "×", 1)
-        .replacen(",0×", "×", 1);
-    let v = amount(s.unit, value);
+    // Round amounts read without a decimal, the target and the value alike: "1 TB", "2×",
+    // "0 of 10 copies" (not "0.0"), while "4.2 of 10 copies" keeps its tenth.
+    let round = |a: String| {
+        let a = a
+            .replacen(".0\u{a0}", "\u{a0}", 1)
+            .replacen(",0\u{a0}", "\u{a0}", 1)
+            .replacen(".0×", "×", 1)
+            .replacen(",0×", "×", 1);
+        match a.strip_suffix(".0").or_else(|| a.strip_suffix(",0")) {
+            Some(whole) => whole.to_owned(),
+            None => a,
+        }
+    };
+    let t = round(amount(s.unit, s.target));
+    let v = round(amount(s.unit, value));
     Some(match s.unit {
         Unit::Days => {
             let days = plural(s.target, ["day", "days"], ["дня", "дней", "дней"]);
@@ -415,9 +423,18 @@ mod tests {
             progress(&state(Award::Copies10, 420)).as_deref(),
             Some("4,2 из 10 копий")
         );
+        // Nothing yet reads as a whole zero, as the gallery's whole counts do.
+        assert_eq!(
+            progress(&state(Award::Copies10, 0)).as_deref(),
+            Some("0 из 10 копий")
+        );
         assert_eq!(
             progress(&state(Award::Ratio2, 140)).as_deref(),
             Some("1,4× из 2×")
+        );
+        assert_eq!(
+            progress(&state(Award::Ratio2, 0)).as_deref(),
+            Some("0× из 2×")
         );
         assert_eq!(
             progress(&state(Award::AirWeek, 31 * 3600)).as_deref(),

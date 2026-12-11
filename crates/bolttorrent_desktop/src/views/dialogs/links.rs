@@ -110,9 +110,12 @@ impl LinksView {
         if let Some(t) = &self.text {
             return t.clone();
         }
+        // One link a line, never wrapped: a magnet would break after its "?" and read as two
+        // links. A long one runs on past the edge and the box scrolls sideways.
         let t = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .rows(7)
+                .soft_wrap(false)
                 .placeholder(PLACEHOLDER)
         });
         self._sub = Some(cx.subscribe(&t, |this, _, ev: &InputEvent, cx| {
@@ -564,6 +567,7 @@ impl Render for LinksView {
                 body: body.into_any_element(),
                 footer: Some(footer),
                 at,
+                body_scrolls: false,
             },
             &self.focus.handle,
             &p,

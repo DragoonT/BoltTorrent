@@ -26,8 +26,8 @@ use crate::{
     model::{AppModel, Gate, ToastTone},
     theme::{self, Palette, glyph},
     views::dialogs::{
-        Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, field_err, glyph_el,
-        input_frame, press_shade, select, spinner, tinted, tip, wait,
+        Btn, DIALOG_EDGE, DIALOG_TOP, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog,
+        field_err, glyph_el, input_frame, press_shade, select, spinner, tinted, tip, wait,
     },
 };
 
@@ -1106,7 +1106,9 @@ impl Render for RssView {
         }
 
         let p = tinted(&theme::colors(cx), Kind::Intake);
-        let body_h = (window.viewport_size().height.as_f32() - 250.).clamp(360., 560.);
+        // The window's height less the dialog's header, footer and its room around it.
+        let body_h = (window.viewport_size().height.as_f32() - 202. - DIALOG_TOP - DIALOG_EDGE)
+            .clamp(360., 560.);
         let side = self.render_side(window, &p, cx);
         let main = self.render_main(window, &p, cx);
         let body = div()
@@ -1132,6 +1134,7 @@ impl Render for RssView {
                 body: body.into_any_element(),
                 footer: Some(footer),
                 at,
+                body_scrolls: false,
             },
             &self.focus.handle,
             &p,
@@ -1237,13 +1240,10 @@ impl RssView {
             let mut button = feed_button(("rss-fb", i), p)
                 .tooltip(tip(f.url.clone()))
                 .child(feed_name(&f.name, !f.enabled, p))
-                // "refreshed 10 min ago" moves to the next line whole (`.nw`).
-                .child(
-                    feed_small(format!("{state}\u{a0}\u{b7}\u{a0}"), p)
-                        .flex()
-                        .flex_wrap()
-                        .child(div().whitespace_nowrap().child(when)),
-                )
+                // A line each: side by side they rarely fit the column, and the wrap left the
+                // dot between them hanging at the end of the first line.
+                .child(feed_small(state, p).truncate())
+                .child(feed_small(when, p).truncate())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.feed = if this.feed.as_deref() == Some(id.as_str()) {
                         None
@@ -1688,9 +1688,16 @@ impl RssView {
         }
 
         let now = unix_now();
+        // The last column holds «Download», or for an item already taken «✓ Downloaded» and a
+        // square button to take it again: about as wide either way, so the titles keep the rest.
         let any_done = shown.iter().any(|x| x.downloaded);
-        let act_w = if any_done { 210. } else { 116. };
-        let (size_w, date_w) = (84., 150.);
+        let act_w = if any_done { 132. } else { 116. };
+        // «вчера в 23:13» needs less than "yesterday at 23:13".
+        let date_w = match lang() {
+            Lang::En => 150.,
+            Lang::Ru => 128.,
+        };
+        let size_w = 84.;
         let head = thead(p)
             .child(th(L("Title", "Название"), None, false))
             .child(th(L("Size", "Размер"), Some(size_w), true))
@@ -1730,13 +1737,17 @@ impl RssView {
                 format!("Download {}", it.title),
                 format!("Скачать {}", it.title),
             );
+            // Taken already: the status says so, and taking it again is a quiet square button
+            // (a button all the same, not words that look like text).
             let dl = if it.downloaded {
-                btn(
+                ibtn(
                     SharedString::from(format!("rss-dl-{i}")),
-                    Btn::Quiet,
-                    Size::Sm,
-                    Some(glyph::DOWNLOAD),
-                    L("Download", "Скачать"),
+                    glyph::DOWNLOAD,
+                    28.,
+                    l2(
+                        format!("Download {} again", it.title),
+                        format!("Скачать {} ещё раз", it.title),
+                    ),
                     false,
                     p,
                 )
@@ -1749,8 +1760,8 @@ impl RssView {
                     false,
                     p,
                 )
+                .tooltip(tip(dl_label))
             }
-            .tooltip(tip(dl_label))
             .on_click(cx.listener(move |this, _, _, cx| this.download(link.clone(), cx)));
             rows = rows.child(
                 trow(("rss-it", i), p)
@@ -2104,7 +2115,14 @@ impl RssView {
                         f.name.clone(),
                         p,
                     )
-                    .when(last, |d| d.opacity(0.5).cursor_default())
+                    // The only feed left cannot be unticked; it looks ticked, not off, and says
+                    // why it does not answer.
+                    .when(last, |d| {
+                        d.cursor_default().tooltip(tip(L(
+                            "A rule needs at least one feed; for every feed pick All feeds",
+                            "Правилу нужна хотя бы одна лента; для всех — «Все ленты»",
+                        )))
+                    })
                     .when(!last, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             let id = id.clone();
@@ -2198,21 +2216,23 @@ impl RssView {
             }),
             self.menus.open == Some("rr-cat"),
         );
-        let folder_text = match (&rule.folder, &cat) {
-            (Some(f), _) => f.clone(),
+        // Where it goes, and over it, small, whose folder that is: the path has a line of its
+        // own instead of being cut after "the category's folder, D:\Downlo…".
+        let (whose, folder_text) = match (&rule.folder, &cat) {
+            (Some(f), _) => (None, f.clone()),
             (
                 None,
                 Some(Category {
                     folder: Some(f), ..
                 }),
-            ) => l2(
-                format!("the category's folder, {f}"),
-                format!("папка категории, {f}"),
+            ) => (
+                Some(L("the category's folder", "папка категории")),
+                f.clone(),
             ),
-            _ => L("the download folder", "папка загрузок").to_owned(),
+            _ => (None, L("the download folder", "папка загрузок").to_owned()),
         };
         let mut folder_row = div()
-            .h(px(32.))
+            .min_h(px(32.))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -2221,11 +2241,27 @@ impl RssView {
                     .id("rr-folder-t")
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .text_size(theme::fs(13.))
-                    .text_color(p.text)
-                    .child(folder_text)
-                    .when_some(rule.folder.clone(), |d, f| d.tooltip(tip(f))),
+                    .flex()
+                    .flex_col()
+                    .tooltip(tip(folder_text.clone()))
+                    .when_some(whose, |d, w| {
+                        d.child(
+                            div()
+                                .truncate()
+                                .text_size(theme::fs(11.5))
+                                .line_height(theme::fs(14.))
+                                .text_color(p.text_3)
+                                .child(w),
+                        )
+                    })
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(theme::fs(13.))
+                            .line_height(theme::fs(18.))
+                            .text_color(p.text)
+                            .child(folder_text),
+                    ),
             )
             .child(
                 btn(

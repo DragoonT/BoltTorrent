@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::{Key, SettingsView, ui};
 use crate::{
     api::{AppSettings, Kind},
-    i18n::L,
+    i18n::{L, Lang, lang},
     layout::{
         ClassicLayout, Column, InspectorDock, Layout, PaneDock, Panel, StatusItem, TabloLayout,
         Tile,
@@ -51,6 +51,18 @@ fn tab_line(t: TabId) -> &'static str {
             "Downloads and seeds in one list",
             "Загрузки и раздачи одним списком",
         ),
+    }
+}
+
+/// The keys that open the `n` tabs of the bar, as many as there are.
+fn tab_keys(n: usize) -> String {
+    match (lang(), n) {
+        (Lang::En, 1) => "Ctrl+1 opens it.".to_owned(),
+        (Lang::Ru, 1) => "Ctrl+1 открывает её.".to_owned(),
+        (Lang::En, 2) => "Ctrl+1 and 2 open them in this order.".to_owned(),
+        (Lang::Ru, 2) => "Ctrl+1 и 2 открывают их в этом порядке.".to_owned(),
+        (Lang::En, _) => "Ctrl+1, 2 and 3 open them in this order.".to_owned(),
+        (Lang::Ru, _) => "Ctrl+1, 2 и 3 открывают их в этом порядке.".to_owned(),
     }
 }
 
@@ -331,12 +343,14 @@ impl SettingsView {
                         .text_size(theme::fs(12.))
                         .text_color(p.text_3)
                         .child(if hidden {
-                            L(
-                                "Hidden: Ctrl+3 still opens it",
-                                "Скрыта: Ctrl+3 по-прежнему открывает",
-                            )
+                            // The key after the shown tabs' opens a hidden Statistics.
+                            let n = n_shown + 1;
+                            match lang() {
+                                Lang::En => format!("Hidden: Ctrl+{n} still opens it"),
+                                Lang::Ru => format!("Скрыта: Ctrl+{n} по-прежнему открывает"),
+                            }
                         } else {
-                            tab_line(t)
+                            tab_line(t).to_owned()
                         }),
                 );
             if t == TabId::Stats {
@@ -404,9 +418,13 @@ impl SettingsView {
                 ui::block(p)
                     .child(ui::title(L("Tabs of the title bar", "Вкладки в заголовке окна"), p))
                     .child(ui::block_small(
-                        L(
-                            "Their order and names; an empty box keeps the tab's own name. In the window: drag a tab, double click it to rename it, right click it for the rest. Ctrl+1, 2 and 3 open them in this order.",
-                            "Порядок и названия; пустое поле оставляет вкладке её имя. В окне: перетащите вкладку, двойной щелчок переименовывает, правый щелчок — остальное. Ctrl+1, 2 и 3 открывают их в этом порядке.",
+                        format!(
+                            "{} {}",
+                            L(
+                                "Their order and names; an empty box keeps the tab's own name. In the window: drag a tab, double click it to rename it, right click it for the rest.",
+                                "Порядок и названия; пустое поле оставляет вкладке её имя. В окне: перетащите вкладку, двойной щелчок переименовывает, правый щелчок — остальное.",
+                            ),
+                            tab_keys(n_shown)
                         ),
                         p.text_3,
                     ))
@@ -441,7 +459,7 @@ impl SettingsView {
                         ui::tint_btn(
                             "lay-tabs-reset",
                             None,
-                            L("Tabs as they were", "Вкладки как было"),
+                            L("Put the tabs back as they were", "Вернуть вкладки как были"),
                             p,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {

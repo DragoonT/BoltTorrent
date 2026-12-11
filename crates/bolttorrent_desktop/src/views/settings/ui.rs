@@ -187,6 +187,11 @@ pub fn toggle_row(check: Stateful<Div>, _p: &Palette) -> Div {
     div().mb(px(8.)).child(check)
 }
 
+/// How much the user's text size enlarges body text: 1 at 100 %, 1.25 at 125 %.
+pub fn text_scale() -> f32 {
+    f32::from(theme::fs(13.)) / 13.
+}
+
 /// `.seg` (300 px wide in a settings row): the frame of a segmented choice.
 pub fn seg(p: &Palette) -> Div {
     div()

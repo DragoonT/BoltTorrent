@@ -26,6 +26,8 @@ use crate::{
 
 /// The room between two toasts.
 const GAP: f32 = 8.;
+/// A toast's width.
+const TOAST_W: f32 = 380.;
 /// How far a toast on its way out sinks toward the edge.
 const NUDGE: f32 = motion::RISE;
 
@@ -167,7 +169,7 @@ fn card(
     });
     div()
         .id(SharedString::from(format!("toast-{id}")))
-        .w(px(380.))
+        .w(px(TOAST_W))
         .flex()
         .flex_col()
         .gap(px(8.))
@@ -270,6 +272,30 @@ impl Render for ToastsView {
             .absolute()
             .right(px(16.))
             .bottom(px(size::STATUS_BAR + 12.));
+        // Under two or more toasts, a plate of the window's colour from the lowest to the top
+        // of the highest: the gaps between them show it, not the panel's text cut in strips.
+        // It comes in with the newest toast, as that one fades in.
+        let (mut low, mut high, mut alpha) = (f32::MAX, f32::MIN, 1f32);
+        for (t, bottom, v, on) in &live {
+            if let (true, Some(h)) = (*on, heights.get(&t.id)) {
+                low = low.min(bottom.max(0.));
+                high = high.max(bottom + h);
+                alpha = alpha.min(*v);
+            }
+        }
+        if live.iter().filter(|(_, _, _, on)| *on).count() > 1 && high > low {
+            stack = stack.child(
+                div()
+                    .absolute()
+                    .right_0()
+                    .bottom(px(low))
+                    .w(px(TOAST_W))
+                    .h(px(high - low))
+                    .rounded(theme::r(14.))
+                    .bg(p.bg)
+                    .opacity(alpha),
+            );
+        }
         for (t, bottom, v, on) in leaving.into_iter().chain(live) {
             let id = t.id;
             let heights = self.heights.clone();

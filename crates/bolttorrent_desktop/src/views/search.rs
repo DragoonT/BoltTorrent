@@ -20,7 +20,8 @@ use crate::{
     theme::{self, Palette, glyph},
     views::{
         dialogs::{
-            Btn, DialogFocus, Frame, Shown, Size, btn, dialog, glyph_el, spinner, tinted, tip, wait,
+            Btn, DIALOG_EDGE, DIALOG_TOP, DialogFocus, Frame, Shown, Size, btn, dialog, glyph_el,
+            spinner, tinted, tip, wait,
         },
         rss::{
             cell, empty_state, full_date, fx_title, l2, source_of, th, thead, tint_btn, trow,
@@ -257,7 +258,9 @@ impl Render for SearchView {
         }
 
         let p = tinted(&theme::colors(cx), Kind::Intake);
-        let body_h = (window.viewport_size().height.as_f32() - 250.).clamp(340., 560.);
+        // The window's height less the dialog's header, footer and its room around it.
+        let body_h = (window.viewport_size().height.as_f32() - 202. - DIALOG_TOP - DIALOG_EDGE)
+            .clamp(340., 560.);
         let enabled: Vec<String> = self
             .indexers
             .iter()
@@ -420,6 +423,7 @@ impl Render for SearchView {
                     .into_any_element(),
                 footer: Some(footer),
                 at,
+                body_scrolls: false,
             },
             &self.focus.handle,
             &p,
@@ -656,12 +660,14 @@ impl SearchView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // The fixed columns as wide as their longest header or value, so the names take the
+        // rest and wrap less; a long indexer name is cut (its whole name on hover).
         const W_SIZE: f32 = 84.;
-        const W_SEED: f32 = 100.;
-        const W_LEECH: f32 = 88.;
-        const W_IX: f32 = 210.;
-        const W_DATE: f32 = 100.;
-        const W_ACT: f32 = 120.;
+        const W_SEED: f32 = 80.;
+        const W_LEECH: f32 = 72.;
+        const W_IX: f32 = 180.;
+        const W_DATE: f32 = 88.;
+        const W_ACT: f32 = 116.;
         let now = unix_now();
         let sort_head = |label: &str, key: SortKey, w: f32, right: bool, cx: &mut Context<Self>| {
             let on = self.sort == key;

@@ -244,6 +244,7 @@ impl Render for AddPeersView {
                 body: body.into_any_element(),
                 footer: Some(footer),
                 at,
+                body_scrolls: false,
             },
             &self.focus.handle,
             &p,

@@ -421,12 +421,13 @@ impl Render for EditView {
             b.add_tags.clone(),
             b.remove_tags.clone(),
         );
-        let leave = L("leave as is", "не менять");
+        // An empty box keeps each torrent's value (the line under the boxes says so), so the
+        // placeholder only tells what that value is.
         let now = |values: Vec<Option<u32>>| {
-            let v = shared_value(&values, "∞");
+            let v = shared_value(&values, L("no limit", "без предела"));
             match lang() {
-                Lang::En => format!("{v} now; {leave}"),
-                Lang::Ru => format!("сейчас {v}; {leave}"),
+                Lang::En => format!("now: {v}"),
+                Lang::Ru => format!("сейчас: {v}"),
             }
         };
 
@@ -541,13 +542,13 @@ impl Render for EditView {
         let peers_ph = now(targets.iter().map(|t| t.peer_limit).collect());
         let up_box = self.text_box(&b_up, up_ph, bad("up"), window, cx, &p);
         let mut limits = div().flex().gap(px(12.)).child(half(
-            L("Upload, KiB/s", "Отдача, КиБ/с"),
+            L("Upload, KB/s", "Отдача, КБ/с"),
             up_box.into_any_element(),
         ));
         if intake {
             let down_box = self.text_box(&b_down, down_ph, bad("down"), window, cx, &p);
             limits = limits.child(half(
-                L("Download, KiB/s", "Приём, КиБ/с"),
+                L("Download, KB/s", "Приём, КБ/с"),
                 down_box.into_any_element(),
             ));
         }
@@ -635,6 +636,9 @@ impl Render for EditView {
                 ));
             }
         }
+        // The last row of boxes keeps the room the header leaves above the first (with the
+        // dialog's own 8 px, 20 px) from the footer's line.
+        let body = body.pb(px(12.));
 
         let can = read.is_ok() && !self.busy;
         let go_targets = targets.clone();
@@ -695,6 +699,7 @@ impl Render for EditView {
                 body: body.into_any_element(),
                 footer: Some(footer),
                 at,
+                body_scrolls: false,
             },
             &self.focus.handle,
             &p,
