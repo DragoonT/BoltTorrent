@@ -185,6 +185,21 @@ pub trait Backend: Send + Sync + 'static {
 
     /// Demo only: drop or bring back the adapter (Ctrl+Shift+L). The live engine ignores it.
     fn toggle_adapter(&self) {}
+
+    // ---- how a download fetches and stores its data (Intake) -------------------------------
+    /// Pieces in the torrent's order (qBittorrent's "Download in sequential order").
+    fn set_sequential(&self, hash: &str, on: bool) -> Call<()>;
+    /// The first and last pieces of each file before the others.
+    fn set_first_last_pieces(&self, hash: &str, on: bool) -> Call<()>;
+    /// Renames a file, or a folder (every file under it): `from` is its path as `files` gives it.
+    fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()>;
+    /// Preallocation, the folder for incomplete downloads (None = off) and the `.!qB` ending.
+    fn set_disk_options(
+        &self,
+        preallocate: bool,
+        incomplete_folder: Option<String>,
+        incomplete_ext: bool,
+    ) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.

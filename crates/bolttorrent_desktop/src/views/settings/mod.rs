@@ -11,6 +11,7 @@
 
 mod access;
 mod appearance;
+mod disk;
 mod general;
 mod layout;
 mod network;
@@ -188,7 +189,9 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт"
         }
         SettingsSection::Privacy => "blocklist proxy socks anonymous прокси приватность",
-        SettingsSection::Folders => "watch folder categories move автопапки категории",
+        SettingsSection::Folders => {
+            "watch folder categories move incomplete unfinished .!qb preallocate disk space автопапки категории недокачанные незавершённые место диск"
+        }
         SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы поиск",
         SettingsSection::Access => "http api localhost loopback port доступ порт",
         SettingsSection::Logs => "log debug trace level журнал отладка",

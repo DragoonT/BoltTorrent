@@ -416,6 +416,41 @@ fn ru_part(s: &str) -> Option<String> {
     let s = s.trim().trim_end_matches('.');
     const FIXED: &[(&str, &str)] = &[
         ("Engine stopped", "Движок остановлен"),
+        // Renaming files of a download (bolttorrent_core::disk) and the piece order.
+        ("Type a name", "Введите имя"),
+        (
+            "A name cannot contain any of \\/:*?\"<>|",
+            "В имени не может быть знаков \\/:*?\"<>|",
+        ),
+        (
+            "A name cannot contain control characters",
+            "В имени не может быть управляющих символов",
+        ),
+        (
+            "A name cannot end with a dot or a space",
+            "Имя не может кончаться точкой или пробелом",
+        ),
+        (
+            "A name cannot end with .!qB, which marks unfinished files",
+            "Имя не может кончаться на .!qB: так помечаются недокачанные файлы",
+        ),
+        ("The name is too long", "Слишком длинное имя"),
+        (
+            "Choose a file or a folder to rename",
+            "Выберите файл или папку",
+        ),
+        (
+            "No such file or folder in the torrent",
+            "В торренте нет такого файла или папки",
+        ),
+        (
+            "Air only seeds, it has no pieces to download",
+            "Эфир только раздаёт, качать ему нечего",
+        ),
+        (
+            "Files seeded in Air are never renamed. Air seeds your originals as they are",
+            "Файлы Эфира не переименовываются: Эфир раздаёт ваши оригиналы как есть",
+        ),
         ("Internal error", "Внутренняя ошибка"),
         ("Torrent error", "Ошибка торрента"),
         ("Torrent not found in the list", "Раздачи нет в списке"),
@@ -545,6 +580,29 @@ fn ru_part(s: &str) -> Option<String> {
     }
     if let Some(path) = between("error opening ", " in read/write mode") {
         return Some(format!("Не удалось открыть {path}"));
+    }
+    if let Some(name) = between("The torrent already has a file named \"", "\"") {
+        return Some(format!("В торренте уже есть файл «{name}»"));
+    }
+    if let Some(name) = between("\"", "\" would be both a file and a folder") {
+        return Some(format!("«{name}» стал бы сразу и файлом, и папкой"));
+    }
+    if let Some(name) = between("\"", "\" is reserved by Windows") {
+        return Some(format!("Имя «{name}» занято Windows"));
+    }
+    if let Some(name) = between("\"", "\" cannot be used as a name") {
+        return Some(format!("«{name}» не годится в имя"));
+    }
+    if let Some(path) = between("", " already exists. Choose a different name") {
+        return Some(format!("{path} уже есть. Выберите другое имя"));
+    }
+    if let Some((path, name)) = s.split_once(" is being seeded in Air (").and_then(|(path, rest)| {
+        rest.strip_suffix("). Choose a different name")
+            .map(|name| (path, name))
+    }) {
+        return Some(format!(
+            "{path} раздаётся в Эфире («{name}»). Выберите другое имя"
+        ));
     }
     if let Some((path, name)) =
         s.split_once(" is being seeded in Air (")

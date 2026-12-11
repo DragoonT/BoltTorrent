@@ -14,6 +14,7 @@ mod pane;
 mod panel;
 mod peers;
 mod pieces;
+mod rename;
 mod trackers;
 mod ui;
 
@@ -146,6 +147,8 @@ pub struct DetailsView {
     chart_day: bool,
     /// Always drawn as the pane, whatever the look: the details' own window (`views::popout`).
     pub always_docked: bool,
+    /// A file or folder being renamed in place (`rename.rs`).
+    renaming: Option<rename::Renaming>,
 }
 
 fn unix_now() -> u64 {
@@ -284,6 +287,7 @@ impl DetailsView {
             minutes: None,
             chart_day: false,
             always_docked: false,
+            renaming: None,
         }
     }
 
@@ -359,6 +363,7 @@ impl DetailsView {
         self.moving = false;
         self.popup = None;
         self.popup_gone.set(None);
+        self.renaming = None;
     }
 
     /// The open select's choices go: they leave the way they came.
@@ -500,7 +505,12 @@ impl DetailsView {
                 self.load_trackers(cx);
                 None
             }
-            DetailsTab::Options | DetailsTab::Journal => None,
+            // Options names a one-file download's file, to rename it there.
+            DetailsTab::Options => {
+                self.reload_files(cx);
+                None
+            }
+            DetailsTab::Journal => None,
         };
     }
 

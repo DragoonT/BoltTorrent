@@ -244,6 +244,7 @@ impl SettingsView {
                     ))
                     .child(acts),
             )
+            .child(self.disk_options(s, p, cx))
             .child(self.categories(&s.categories, p, window, cx))
     }
 

@@ -159,7 +159,7 @@ impl Shared {
         let _guard = self.op_lock.lock().await;
         ensure!(
             self.seed(hash)?.kind == Kind::Intake,
-            "Air only seeds: it has no pieces to download"
+            "Air only seeds, it has no pieces to download"
         );
         let seed = self.edit_seed(hash, |s| {
             if let Some(on) = sequential {
@@ -187,7 +187,7 @@ impl Shared {
         let seed = self.seed(hash)?;
         ensure!(
             seed.kind == Kind::Intake,
-            "Files seeded in Air are never renamed: Air seeds your originals as they are"
+            "Files seeded in Air are never renamed. Air seeds your originals as they are"
         );
         self.ensure_not_moving(hash)?;
         let meta = match self.metainfo(hash) {

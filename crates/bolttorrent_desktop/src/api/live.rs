@@ -556,6 +556,33 @@ impl Backend for LiveBackend {
     fn achievements_seen(&self, awards: Vec<Award>) -> Call<()> {
         self.call(async move |s| s.achievements_seen(&awards))
     }
+
+    fn set_sequential(&self, hash: &str, on: bool) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_sequential(&hash, on).await)
+    }
+
+    fn set_first_last_pieces(&self, hash: &str, on: bool) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_first_last_pieces(&hash, on).await)
+    }
+
+    fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.rename_path(&hash, from, new_name).await)
+    }
+
+    fn set_disk_options(
+        &self,
+        preallocate: bool,
+        incomplete_folder: Option<String>,
+        incomplete_ext: bool,
+    ) -> Call<()> {
+        self.call(async move |s| {
+            s.set_disk_options(preallocate, incomplete_folder, incomplete_ext)
+                .await
+        })
+    }
 }
 
 fn indices(files: Vec<u32>) -> Vec<usize> {
@@ -664,6 +691,12 @@ fn convert_snapshot(
             air_encryption: settings.air_encryption.into(),
             intake_encryption: settings.intake_encryption.into(),
             intake_adapter: settings.intake_adapter.clone(),
+            preallocate: settings.preallocate,
+            incomplete_folder: settings
+                .incomplete_folder
+                .as_ref()
+                .map(|p| p.display().to_string()),
+            incomplete_ext: settings.incomplete_ext,
         },
         sample: s.sample.map(|p| Sample {
             at_unix: p.at_unix,
@@ -728,6 +761,9 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
             })
             .collect(),
         up_hours: t.up_hours.clone(),
+        sequential: t.sequential,
+        first_last_pieces: t.first_last_pieces,
+        final_folder: t.final_folder.as_ref().map(|p| p.display().to_string()),
         kind: t.kind.into(),
         state,
         check_fraction,

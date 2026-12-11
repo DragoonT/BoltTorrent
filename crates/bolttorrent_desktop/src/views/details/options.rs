@@ -240,10 +240,17 @@ impl DetailsView {
             .child(field(
                 L("Name in the list", "Название в списке"),
                 boxed(&name_s, cx),
-                Some(L(
-                    "Files on disk keep their names.",
-                    "Файлы на диске не переименовываются.",
-                )),
+                Some(if intake {
+                    L(
+                        "Files on disk keep their names: the pencil by a file renames it.",
+                        "Файлы на диске не переименовываются: для этого есть карандаш у файла.",
+                    )
+                } else {
+                    L(
+                        "Files on disk keep their names.",
+                        "Файлы на диске не переименовываются.",
+                    )
+                }),
                 p,
             ));
         body = body.child(
@@ -450,6 +457,10 @@ impl DetailsView {
             }
         }
 
+        if intake {
+            body = self.order_options(body, t, p, cx);
+        }
+
         if t.kind == Kind::Air || t.finished {
             let (h, on) = (t.info_hash.clone(), t.super_seeding);
             body = body
@@ -547,8 +558,99 @@ impl DetailsView {
                         )
                         .child(mv),
                 );
+            // A one-file download has no Files tab in Tablo's panel: its file is renamed here.
+            if let Some([file]) = self.files.as_deref() {
+                let path = file.path.clone();
+                let line = match self.rename_field(&path, window, p, cx) {
+                    Some(field) => field,
+                    None => div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .py(px(2.))
+                        .pl(px(12.))
+                        .pr(px(4.))
+                        .rounded(crate::theme::r(8.))
+                        .bg(p.raise_2)
+                        .text_size(crate::theme::fs(12.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(path.join("\\")),
+                        )
+                        .child(self.rename_button("to-rename", path, false, p, cx))
+                        .into_any_element(),
+                };
+                body = body.child(div().mt(px(10.)).child(field(
+                    super::rename::file_name_label(),
+                    line,
+                    None,
+                    p,
+                )));
+            }
+            if let Some(to) = &t.final_folder {
+                // Kept in the folder for incomplete downloads until it is complete.
+                body = body.child(
+                    div()
+                        .mt(px(6.))
+                        .text_size(crate::theme::fs(12.))
+                        .line_height(crate::theme::fs(16.))
+                        .text_color(p.text_3)
+                        .child(super::l2(
+                            format!("When it is complete, it moves to {to}"),
+                            format!("Когда загрузится, переедет в {to}"),
+                        )),
+                );
+            }
         }
         body.into_any_element()
+    }
+
+    /// "How it downloads" (Intake): qBittorrent's sequential order and first and last pieces
+    /// first, each a tick that applies at once.
+    fn order_options(&self, body: Div, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let (h, seq) = (t.info_hash.clone(), t.sequential);
+        let (h2, ends) = (t.info_hash.clone(), t.first_last_pieces);
+        let what = L(
+            "Couldn't change the download order",
+            "Не удалось сменить порядок загрузки",
+        );
+        body.child(ui::h4(L("Download order", "Порядок загрузки"), 18., p))
+            .child(
+                check_row(
+                    "to-seq",
+                    seq,
+                    crate::views::list::menu::sequential_label(),
+                    L(
+                        "Pieces come in order, from the start of each file to its end: you can watch while it downloads. Pieces a player waits for still come first.",
+                        "Куски приходят по порядку, от начала файла к концу, — можно смотреть, пока качается. Куски, которых ждёт плеер, всё равно идут первыми.",
+                    ),
+                    p,
+                )
+                .mb(px(10.))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.fire(what, move |b| b.set_sequential(&h, !seq), cx);
+                })),
+            )
+            .child(
+                check_row(
+                    "to-ends",
+                    ends,
+                    crate::views::list::menu::first_last_label(),
+                    L(
+                        "The start and the end of each file come before the rest, so a player can open it early.",
+                        "Начало и конец каждого файла приходят раньше остального, и плеер может открыть файл заранее.",
+                    ),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h2.clone();
+                    this.fire(what, move |b| b.set_first_last_pieces(&h, !ends), cx);
+                })),
+            )
     }
 
     /// Asks for a folder and moves the files there.

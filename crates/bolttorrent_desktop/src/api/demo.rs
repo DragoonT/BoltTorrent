@@ -635,6 +635,10 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         },
         copy_marks: Vec::new(),
         up_hours: Vec::new(),
+        // The editing lessons are watched while they come in: pieces in order.
+        sequential: s.name.starts_with("Kdenlive"),
+        first_last_pieces: s.name.starts_with("Kdenlive"),
+        final_folder: None,
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the
@@ -943,6 +947,9 @@ impl State {
                 air_port: Some(51413),
                 intake_port: Some(6881),
                 intake_adapter: None,
+                preallocate: true,
+                incomplete_folder: Some("D:\\Downloads\\Incomplete".into()),
+                incomplete_ext: true,
             },
             app: AppSettings {
                 theme: opts.theme,
@@ -3381,6 +3388,89 @@ impl Backend for DemoBackend {
 
     fn toggle_adapter(&self) {
         self.state.lock().toggle_adapter();
+    }
+
+    fn set_sequential(&self, hash: &str, on: bool) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            if t.t.kind == Kind::Air {
+                bail!("Air only seeds, it has no pieces to download");
+            }
+            t.t.sequential = on;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_first_last_pieces(&self, hash: &str, on: bool) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            if t.t.kind == Kind::Air {
+                bail!("Air only seeds, it has no pieces to download");
+            }
+            t.t.first_last_pieces = on;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()> {
+        self.now(|s| {
+            bolttorrent_core::disk::validate_file_name(&new_name)?;
+            let t = s.find(hash)?;
+            if t.t.kind == Kind::Air {
+                bail!("Files seeded in Air are never renamed. Air seeds your originals as they are");
+            }
+            let depth = from.len();
+            if depth == 0 {
+                bail!("Choose a file or a folder to rename");
+            }
+            let is_file = t.files.iter().any(|f| f.path == from);
+            let mut paths: Vec<Vec<String>> = t.files.iter().map(|f| f.path.clone()).collect();
+            let mut moved = 0;
+            for p in &mut paths {
+                let hit = if is_file {
+                    *p == from
+                } else {
+                    p.len() > depth && p[..depth] == from[..]
+                };
+                if hit {
+                    p[depth - 1] = new_name.clone();
+                    moved += 1;
+                }
+            }
+            if moved == 0 {
+                bail!("No such file or folder in the torrent");
+            }
+            let mut seen = HashSet::new();
+            for p in &paths {
+                if !seen.insert(p.join("\\").to_lowercase()) {
+                    bail!("The torrent already has a file named \"{}\"", p.join("\\"));
+                }
+            }
+            for (f, p) in t.files.iter_mut().zip(paths) {
+                f.path = p;
+            }
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_disk_options(
+        &self,
+        preallocate: bool,
+        incomplete_folder: Option<String>,
+        incomplete_ext: bool,
+    ) -> Call<()> {
+        self.now(|s| {
+            s.settings.preallocate = preallocate;
+            s.settings.incomplete_folder = incomplete_folder
+                .map(|f| f.trim().to_owned())
+                .filter(|f| !f.is_empty());
+            s.settings.incomplete_ext = incomplete_ext;
+            s.emit();
+            Ok(())
+        })
     }
 }
 

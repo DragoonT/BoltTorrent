@@ -1239,6 +1239,7 @@ pub mod glyph {
     pub const STATS: char = '\u{E9D9}';
     pub const OPEN: char = '\u{E8A7}';
     pub const CREATE: char = '\u{E8F4}';
+    pub const RENAME: char = '\u{E8AC}';
 }
 
 /// Maps BoltTorrent glyph constants to crisp bundled Lucide SVG paths in `gpui-kit-assets`.

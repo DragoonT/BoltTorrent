@@ -59,13 +59,10 @@ pub fn validate_file_name(name: &str) -> anyhow::Result<()> {
         name != "." && name != "..",
         "\"{name}\" cannot be used as a name"
     );
+    // No ": " in these messages: the window translates them link by link at ": ".
     ensure!(
-        !name.contains(['/', '\\']),
-        "A name cannot contain / or \\"
-    );
-    ensure!(
-        !name.chars().any(|c| ":*?\"<>|".contains(c)),
-        "A name cannot contain any of : * ? \" < > |"
+        !name.chars().any(|c| "\\/:*?\"<>|".contains(c)),
+        "A name cannot contain any of \\/:*?\"<>|"
     );
     ensure!(
         !name.chars().any(char::is_control),
@@ -77,7 +74,7 @@ pub fn validate_file_name(name: &str) -> anyhow::Result<()> {
     );
     ensure!(
         !name.ends_with(INCOMPLETE_EXT),
-        "A name cannot end with {INCOMPLETE_EXT}: it marks unfinished files"
+        "A name cannot end with {INCOMPLETE_EXT}, which marks unfinished files"
     );
     ensure!(name.len() <= 255, "The name is too long");
     validate_component(name).map_err(|_| anyhow::anyhow!("\"{name}\" is reserved by Windows"))
