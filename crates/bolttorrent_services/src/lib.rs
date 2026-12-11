@@ -8,6 +8,7 @@ mod feed;
 mod files;
 mod limits;
 mod logs;
+mod netx;
 mod notify;
 mod pieces;
 #[cfg(windows)]

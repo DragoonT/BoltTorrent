@@ -8,7 +8,9 @@ description = "Torrent engine on top of librqbit: adapter binding, kill switch, 
 
 [dependencies]
 librqbit = { workspace = true, features = ["default-tls"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync", "fs"] }
+# NAT-PMP and the embedded tracker's UPnP forwarding (Intake only).
+librqbit-upnp.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync", "fs", "net", "io-util"] }
 tokio-util.workspace = true
 anyhow.workspace = true
 serde = { workspace = true, features = ["derive"] }

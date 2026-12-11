@@ -299,15 +299,19 @@ impl GateView {
                             None => BTreeSet::new(),
                         };
                         if !(same && !this.sel.is_empty()) {
-                            this.sel = p
-                                .files
+                            // A magnet's `so=` ticks only the files it names.
+                            let offered: BTreeSet<u32> = match &p.select_only {
+                                Some(so) => so.iter().copied().collect(),
+                                None => p.files.iter().map(|f| f.index).collect(),
+                            };
+                            this.sel = offered
                                 .iter()
-                                .map(|f| f.index)
+                                .copied()
                                 .filter(|i| !this.excluded.contains(i))
                                 .collect();
                             if this.sel.is_empty() {
-                                // Every file excluded: all ticked, the owner decides.
-                                this.sel = p.files.iter().map(|f| f.index).collect();
+                                // Every file excluded: all offered ticked, the owner decides.
+                                this.sel = offered.into_iter().collect();
                             }
                         }
                         this.preview = Some(p);

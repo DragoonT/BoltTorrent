@@ -105,6 +105,8 @@ pub struct EngineSettings {
     /// Protocol encryption (MSE) of each session's peer connections.
     pub air_encryption: EncryptionMode,
     pub intake_encryption: EncryptionMode,
+    /// Intake's trackers, NAT-PMP, anonymous mode, embedded tracker (`netx`).
+    pub net: crate::netx::NetExtras,
     /// Intake: reserve the full size of each wanted file on disk once it is checked.
     pub preallocate: bool,
     /// Intake: new downloads go here until finished, then move to their own folder.
@@ -150,6 +152,7 @@ impl Default for EngineSettings {
             intake_proxy: None,
             air_encryption: EncryptionMode::Prefer,
             intake_encryption: EncryptionMode::Prefer,
+            net: Default::default(),
             preallocate: false,
             incomplete_folder: None,
             incomplete_ext: false,

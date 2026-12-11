@@ -558,6 +558,14 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.achievements_seen(&awards))
     }
 
+    fn net_extras(&self) -> Call<NetExtrasView> {
+        self.call(async move |s| Ok(s.net_extras()))
+    }
+
+    fn set_net_extras(&self, settings: NetExtras) -> Call<()> {
+        self.call(async move |s| s.set_net_extras(settings).await)
+    }
+
     fn set_sequential(&self, hash: &str, on: bool) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_sequential(&hash, on).await)
@@ -1055,6 +1063,9 @@ impl From<core::Preview> for Preview {
                 missing: a.missing,
                 wrong_size: a.wrong_size,
             }),
+            select_only: v
+                .select_only
+                .map(|so| so.into_iter().map(|i| i as u32).collect()),
         }
     }
 }

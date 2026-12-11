@@ -163,6 +163,13 @@ pub struct Session {
     pub ipv4_only: bool,
     pub peer_limit: Option<usize>,
     client_name_and_version: String,
+
+    tracker_options: tracker_comms::TrackerOptions,
+    /// Banned ranges (CIDR or from-to), replaced with `set_banned_ranges`.
+    banned_ranges: ArcSwap<IpRanges>,
+    /// When each banned address was last written to the log, so a peer that keeps knocking
+    /// is logged once an hour.
+    ban_log: parking_lot::Mutex<HashMap<IpAddr, std::time::Instant>>,
     /// BoltTorrent: rate-limit exemptions, upload slots and request caps, changed at run time.
     pub(crate) peer_rules: Arc<crate::peer_rules::PeerRules>,
 }
@@ -326,6 +333,10 @@ pub struct AddTorrentOptions {
     /// Start with super seeding (BEP 16) on. See `ManagedTorrent::set_super_seeding`.
     #[serde(default)]
     pub super_seeding: bool,
+
+    /// The tier of each of `trackers`, in the same order (a missing one: its own tier).
+    #[serde(default)]
+    pub tracker_tiers: Option<Vec<usize>>,
 
     /// How pieces are picked from the start. See `ManagedTorrent::set_piece_order`.
     #[serde(skip)]
@@ -538,6 +549,12 @@ pub struct SessionOptions {
     /// Protocol encryption (MSE) for incoming and outgoing peer connections.
     pub encryption: crate::mse::EncryptionMode,
 
+    /// Tiers, announce IP and "stopped" announces. The default is rqbit's own behaviour.
+    pub tracker_options: tracker_comms::TrackerOptions,
+    /// Most HTTP announces running at once. None = no limit.
+    pub max_concurrent_http_announces: Option<usize>,
+    /// Accept HTTPS trackers whose certificate does not check out.
+    pub accept_invalid_tracker_certs: bool,
     /// BoltTorrent: the peer connection rules at start; `Session::set_peer_rules` changes them.
     pub peer_rules: crate::peer_rules::PeerRulesConfig,
 }
@@ -574,18 +591,28 @@ impl Default for SessionOptions {
             dns_servers: Vec::new(),
             client_name_and_version: None,
             encryption: Default::default(),
+            tracker_options: Default::default(),
+            max_concurrent_http_announces: None,
+            accept_invalid_tracker_certs: false,
             peer_rules: Default::default(),
         }
     }
 }
 
-fn torrent_file_from_info_bytes(info_bytes: &[u8], trackers: &[url::Url]) -> anyhow::Result<Bytes> {
+fn torrent_file_from_info_bytes(
+    info_bytes: &[u8],
+    trackers: &[url::Url],
+    web_seeds: &[url::Url],
+) -> anyhow::Result<Bytes> {
     #[derive(Serialize)]
     struct Tmp<'a> {
         announce: &'a str,
         #[serde(rename = "announce-list")]
         announce_list: &'a [&'a [url::Url]],
         info: bencode::raw_value::RawValue<&'a [u8]>,
+        /// A magnet link's `ws=` web seeds, kept in the .torrent made from it.
+        #[serde(rename = "url-list", skip_serializing_if = "<[url::Url]>::is_empty")]
+        url_list: &'a [url::Url],
     }
 
     let mut w = Vec::new();
@@ -593,6 +620,7 @@ fn torrent_file_from_info_bytes(info_bytes: &[u8], trackers: &[url::Url]) -> any
         info: bencode::raw_value::RawValue(info_bytes),
         announce: trackers.first().map(|s| s.as_str()).unwrap_or(""),
         announce_list: &[trackers],
+        url_list: web_seeds,
     };
     bencode_serialize_to_writer(&v, &mut w)?;
     Ok(w.into())
@@ -616,6 +644,31 @@ struct InternalAddResult {
     web_seeds: Vec<url::Url>,
     magnet_has_trackers: bool,
     name: Option<String>,
+    /// BEP 17 HTTP seeds.
+    http_seeds: Vec<url::Url>,
+    /// The tier of each tracker, where it is known.
+    tracker_tiers: HashMap<url::Url, usize>,
+}
+
+/// Whether the tracker URL is one the session can talk to: http, https or udp. WebTorrent
+/// trackers (`ws://`, `wss://`) speak WebRTC, which this client has not.
+fn is_supported_tracker(url: &url::Url) -> bool {
+    matches!(url.scheme(), "http" | "https" | "udp") && url.has_host()
+}
+
+/// A WebTorrent tracker (`ws://`, `wss://`), as a magnet link writes it.
+fn is_webtorrent_tracker(t: &str) -> bool {
+    let t = t.trim().to_ascii_lowercase();
+    t.starts_with("ws://") || t.starts_with("wss://")
+}
+
+/// http(s) URLs from a list of strings, each once.
+fn http_urls<'a>(list: impl IntoIterator<Item = &'a str>) -> Vec<url::Url> {
+    list.into_iter()
+        .filter_map(|u| url::Url::parse(u.trim()).ok())
+        .filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+        .unique()
+        .collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -763,7 +816,7 @@ impl Session {
                 .client_name_and_version
                 .unwrap_or_else(|| crate::client_name_and_version().to_owned());
 
-            let reqwest_client = {
+            let make_client = |insecure_tls: bool| -> anyhow::Result<reqwest::Client> {
                 let builder = if let Some(proxy_url) = proxy_url {
                     let proxy = reqwest::Proxy::all(proxy_url)
                         .context("error creating socks5 proxy for HTTP")?;
@@ -786,10 +839,22 @@ impl Session {
                     b
                 };
 
+                // An empty name (anonymous mode) sends no User-Agent at all.
+                let builder = if client_name_and_version.is_empty() {
+                    builder
+                } else {
+                    builder.user_agent(&client_name_and_version)
+                };
                 builder
-                    .user_agent(&client_name_and_version)
+                    .danger_accept_invalid_certs(insecure_tls)
                     .build()
-                    .context("error building HTTP(S) client")?
+                    .context("error building HTTP(S) client")
+            };
+            let reqwest_client = make_client(false)?;
+            let tracker_client = if opts.accept_invalid_tracker_certs {
+                make_client(true)?
+            } else {
+                reqwest_client.clone()
             };
 
             #[cfg(windows)]
@@ -798,21 +863,30 @@ impl Session {
                 if dns.is_empty() {
                     dns.push(std::net::SocketAddr::from(([1, 1, 1, 1], 53)));
                 }
-                crate::bound_net::BoundTrackerNet::new(
+                crate::bound_net::BoundTrackerNet::new_with_tracker_tls(
                     bd.clone(),
                     dns,
                     client_name_and_version.clone(),
                     proxy_config.clone(),
+                    opts.accept_invalid_tracker_certs,
                 )
             });
             #[cfg(windows)]
             let tracker_net: Arc<dyn tracker_comms::TrackerNet> = match bound_net.as_ref() {
                 Some(net) => net.clone(),
-                None => Arc::new(tracker_comms::SystemTrackerNet::new(reqwest_client.clone())),
+                None => Arc::new(tracker_comms::SystemTrackerNet::new(tracker_client)),
             };
             #[cfg(not(windows))]
             let tracker_net: Arc<dyn tracker_comms::TrackerNet> =
-                Arc::new(tracker_comms::SystemTrackerNet::new(reqwest_client.clone()));
+                Arc::new(tracker_comms::SystemTrackerNet::new(tracker_client));
+            let tracker_net: Arc<dyn tracker_comms::TrackerNet> =
+                match opts.max_concurrent_http_announces {
+                    Some(limit) => Arc::new(tracker_comms::LimitedTrackerNet::new(
+                        tracker_net,
+                        limit,
+                    )),
+                    None => tracker_net,
+                };
 
             // Bound to an adapter, the DHT resolves its bootstrap names through the adapter's
             // DNS client too, never through the system resolver.
@@ -961,6 +1035,9 @@ impl Session {
                 banned: RwLock::new(HashSet::new()),
                 allowlist,
                 lsd,
+                tracker_options: opts.tracker_options,
+                banned_ranges: ArcSwap::from_pointee(IpRanges::default()),
+                ban_log: Default::default(),
                 peer_rules: Arc::new(crate::peer_rules::PeerRules::new(opts.peer_rules)),
             });
 
@@ -1079,6 +1156,7 @@ impl Session {
 
         let incoming_ip = addr.ip();
         if self.is_blocked(incoming_ip) {
+            self.log_ban(incoming_ip, "incoming connection refused");
             self.stats
                 .counters
                 .blocked_incoming
@@ -1326,18 +1404,46 @@ impl Session {
                             opts.only_files = Some(so);
                         }
                     }
+                    // `x.pe`: peers the link names are asked first.
+                    if !magnet.peer_addrs.is_empty() {
+                        opts.initial_peers
+                            .get_or_insert_with(Vec::new)
+                            .extend(magnet.peer_addrs.iter().copied());
+                    }
+
+                    // A magnet that names a tracker is resolved through its trackers only (it
+                    // may be private). WebTorrent trackers don't count: a magnet with only
+                    // those is a public one, and DHT can be asked instead.
+                    let named_trackers = magnet.trackers.iter().any(|t| !is_webtorrent_tracker(t));
+                    let mut trackers: Vec<url::Url> = magnet
+                        .trackers
+                        .iter()
+                        .filter_map(|t| url::Url::parse(t).ok())
+                        .unique()
+                        .collect();
+                    let before = trackers.len();
+                    trackers.retain(is_supported_tracker);
+                    if trackers.len() < before {
+                        info!(
+                            skipped = before - trackers.len(),
+                            "magnet link: WebTorrent (ws/wss) and unknown trackers left out"
+                        );
+                    }
+                    let tracker_tiers = trackers
+                        .iter()
+                        .enumerate()
+                        .map(|(i, t)| (t.clone(), i))
+                        .collect();
 
                     InternalAddResult {
                         info_hash,
-                        magnet_has_trackers: !magnet.trackers.is_empty(),
-                        trackers: magnet
-                            .trackers
-                            .into_iter()
-                            .filter_map(|t| url::Url::parse(&t).ok())
-                            .collect(),
+                        magnet_has_trackers: named_trackers,
+                        trackers,
                         metadata: None,
-                        web_seeds: Vec::new(),
+                        web_seeds: http_urls(magnet.web_seeds.iter().map(String::as_str)),
                         name: magnet.name,
+                        http_seeds: Vec::new(),
+                        tracker_tiers,
                     }
                 }
                 other => {
@@ -1380,12 +1486,58 @@ impl Session {
                             }
                         })
                         .collect::<Vec<_>>();
+                    // Tiers as in the file: each list of `announce-list` is a tier, and
+                    // `announce` alone is the first one.
+                    let mut tracker_tiers: HashMap<url::Url, usize> = HashMap::new();
+                    let file_tiers: Vec<Vec<&[u8]>> = if torrent.meta.announce_list.is_empty() {
+                        torrent
+                            .meta
+                            .announce
+                            .iter()
+                            .map(|a| vec![a.as_ref()])
+                            .collect()
+                    } else {
+                        torrent
+                            .meta
+                            .announce_list
+                            .iter()
+                            .map(|tier| tier.iter().map(|t| t.as_ref()).collect())
+                            .collect()
+                    };
+                    for (tier, list) in file_tiers.iter().enumerate() {
+                        for url in list {
+                            if let Some(url) = std::str::from_utf8(url)
+                                .ok()
+                                .and_then(|u| url::Url::parse(u).ok())
+                            {
+                                tracker_tiers.entry(url).or_insert(tier);
+                            }
+                        }
+                    }
                     if let Some(custom_trackers) = opts.trackers.clone() {
-                        if opts.replace_trackers {
+                        let first_custom_tier = if opts.replace_trackers {
                             trackers.clear();
+                            tracker_tiers.clear();
+                            0
+                        } else {
+                            file_tiers.len()
+                        };
+                        let given = opts.tracker_tiers.clone().unwrap_or_default();
+                        for (i, t) in custom_trackers.iter().enumerate() {
+                            if let Ok(url) = url::Url::parse(t) {
+                                let tier = given.get(i).copied().unwrap_or(i);
+                                tracker_tiers.insert(url, first_custom_tier + tier);
+                            }
                         }
                         trackers.extend(custom_trackers);
                     }
+                    let http_seeds = http_urls(
+                        torrent
+                            .meta
+                            .httpseeds
+                            .iter()
+                            .filter_map(|u| std::str::from_utf8(u.as_ref()).ok()),
+                    );
 
                     let web_seeds = torrent
                         .meta
@@ -1411,6 +1563,8 @@ impl Session {
                             .collect(),
                         magnet_has_trackers: false,
                         name: None,
+                        http_seeds,
+                        tracker_tiers,
                     }
                 }
             };
@@ -1476,6 +1630,8 @@ impl Session {
             web_seeds,
             magnet_has_trackers,
             name,
+            http_seeds,
+            tracker_tiers,
         } = add_res;
 
         let start = !opts.paused && !opts.list_only;
@@ -1489,6 +1645,7 @@ impl Session {
                 peers,
                 discovery,
                 reannounce.clone(),
+                tracker_tiers.clone(),
             )
         };
 
@@ -1517,7 +1674,7 @@ impl Session {
                         make_peer_rx(discovery, opts.initial_peers.clone().unwrap_or_default())
                             .context("no peer discovery source available to resolve the magnet")?;
                     let resolved_magnet = self
-                        .resolve_magnet(info_hash, peer_rx, &trackers, opts.peer_opts)
+                        .resolve_magnet(info_hash, peer_rx, &trackers, &web_seeds, opts.peer_opts)
                         .await?;
 
                     let private = resolved_magnet.metadata.info.info().private;
@@ -1650,6 +1807,8 @@ impl Session {
                 piece_order: std::sync::atomic::AtomicU8::new(opts.piece_order.to_bits()),
                 magnet_name: name,
                 client_name_and_version: self.client_name_and_version.clone(),
+                http_seeds,
+                tracker_tiers: RwLock::new(tracker_tiers),
             });
 
             let initializing = Arc::new(TorrentStateInitializing::new(
@@ -1834,6 +1993,7 @@ impl Session {
             t.shared().options.initial_peers.clone(),
             PeerDiscovery::for_torrent(is_private),
             t.shared().reannounce.clone(),
+            t.shared().tracker_tiers.read().clone(),
         )
     }
 
@@ -1848,6 +2008,7 @@ impl Session {
         initial_peers: Vec<SocketAddr>,
         discovery: PeerDiscovery,
         reannounce: Arc<Notify>,
+        tracker_tiers: HashMap<url::Url, usize>,
     ) -> Option<PeerStream> {
         let public = discovery == PeerDiscovery::Public;
         let dht_rx = if public {
@@ -1891,9 +2052,13 @@ impl Session {
             self.tracker_net.clone(),
             self.udp_tracker_client.clone(),
             Some(reannounce),
+            self.tracker_options.clone(),
+            tracker_tiers,
         );
 
-        let initial_peers_rx = if !public || initial_peers.is_empty() {
+        // Peers given with the torrent (a magnet's `x.pe`, peers found while its metadata was
+        // fetched) are used unless the torrent is private.
+        let initial_peers_rx = if discovery == PeerDiscovery::Private || initial_peers.is_empty() {
             None
         } else {
             Some(futures::stream::iter(initial_peers))
@@ -1945,7 +2110,18 @@ impl Session {
         handle: &ManagedTorrentHandle,
         trackers: impl IntoIterator<Item = url::Url>,
     ) -> anyhow::Result<()> {
-        *handle.shared.trackers.write() = trackers.into_iter().collect();
+        let tiered = trackers.into_iter().enumerate().map(|(i, t)| (t, i)).collect();
+        self.update_trackers_tiered(handle, tiered).await
+    }
+
+    /// `update_trackers` with the tier of each tracker.
+    pub async fn update_trackers_tiered(
+        self: &Arc<Self>,
+        handle: &ManagedTorrentHandle,
+        trackers: Vec<(url::Url, usize)>,
+    ) -> anyhow::Result<()> {
+        *handle.shared.tracker_tiers.write() = trackers.iter().cloned().collect();
+        *handle.shared.trackers.write() = trackers.into_iter().map(|(t, _)| t).collect();
         if handle.live().is_some() {
             self.pause(handle).await?;
             self.unpause(handle).await?;
@@ -1958,7 +2134,43 @@ impl Session {
     /// Whether connections to and from this address are refused: it is in the blocklist or
     /// banned.
     pub fn is_blocked(&self, ip: IpAddr) -> bool {
-        self.blocklist.load().has(ip) || self.banned.read().contains(&ip)
+        self.blocklist.load().has(ip) || self.is_banned(ip)
+    }
+
+    /// Banned by hand: the address itself or a banned range holding it.
+    pub fn is_banned(&self, ip: IpAddr) -> bool {
+        let ip = ip.to_canonical();
+        self.banned.read().contains(&ip) || self.banned_ranges.load().has(ip)
+    }
+
+    /// Replaces the banned ranges at run time and disconnects those peers.
+    pub fn set_banned_ranges(&self, ranges: Arc<IpRanges>) {
+        self.banned_ranges.store(ranges);
+        self.disconnect_blocked_peers();
+    }
+
+    /// Writes a refused banned peer to the log (qBittorrent 5.3 logs every ban alert), each
+    /// address at most once an hour. Peers refused by the blocklist are not logged: a big list
+    /// would fill the log.
+    pub(crate) fn log_ban(&self, ip: IpAddr, what: &str) {
+        if !self.is_banned(ip) {
+            return;
+        }
+        let now = std::time::Instant::now();
+        {
+            let mut log = self.ban_log.lock();
+            if log
+                .get(&ip)
+                .is_some_and(|at| now.duration_since(*at) < Duration::from_secs(3600))
+            {
+                return;
+            }
+            if log.len() > 4096 {
+                log.retain(|_, at| now.duration_since(*at) < Duration::from_secs(3600));
+            }
+            log.insert(ip, now);
+        }
+        info!("Banned peer {ip}: {what}");
     }
 
     /// Ranges in the blocklist.
@@ -2036,6 +2248,7 @@ impl Session {
         info_hash: Id20,
         peer_rx: PeerStream,
         trackers: &[url::Url],
+        web_seeds: &[url::Url],
         peer_opts: Option<PeerConnectionOptions>,
     ) -> anyhow::Result<ResolveMagnetResult> {
         match read_metainfo_from_peer_receiver(
@@ -2060,7 +2273,7 @@ impl Session {
                 Ok(ResolveMagnetResult {
                     metadata: TorrentMetadata::new(
                         info,
-                        torrent_file_from_info_bytes(info_bytes.as_ref(), trackers)?,
+                        torrent_file_from_info_bytes(info_bytes.as_ref(), trackers, web_seeds)?,
                         info_bytes.0,
                     )?,
                     peer_rx: rx,
@@ -2488,7 +2701,8 @@ mod tests {
         let parsed_trackers = get_trackers(&parsed);
 
         let generated_torrent =
-            torrent_file_from_info_bytes(parsed.info.raw_bytes.as_ref(), &parsed_trackers).unwrap();
+            torrent_file_from_info_bytes(parsed.info.raw_bytes.as_ref(), &parsed_trackers, &[])
+                .unwrap();
         let generated_parsed = torrent_from_bytes(generated_torrent.as_ref()).unwrap();
         assert_eq!(parsed.info_hash, generated_parsed.info_hash);
         assert_eq!(parsed.info, generated_parsed.info);

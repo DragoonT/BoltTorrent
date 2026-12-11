@@ -75,6 +75,14 @@ pub struct TorrentMetaV1<BufType> {
         deserialize_with = "deserialize_url_list"
     )]
     pub url_list: Vec<BufType>,
+    /// BEP 17 HTTP seeds (`httpseeds`): servers that hand out whole pieces by number. Read
+    /// the same lenient way as `url-list`.
+    #[serde(
+        default = "Vec::new",
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "deserialize_url_list"
+    )]
+    pub httpseeds: Vec<BufType>,
 
     #[serde(skip)]
     pub info_hash: Id20,
@@ -617,6 +625,7 @@ where
             publisher_url: self.publisher_url.clone_to_owned(within_buffer),
             creation_date: self.creation_date,
             url_list: self.url_list.clone_to_owned(within_buffer),
+            httpseeds: self.httpseeds.clone_to_owned(within_buffer),
             info_hash: self.info_hash,
         }
     }
@@ -729,6 +738,27 @@ mod tests {
         bencode::bencode_serialize_to_writer(&owned, &mut out).unwrap();
         let again = from_bytes::<TorrentMetaV1Borrowed>(&out).unwrap();
         assert_eq!(again.url_list.len(), 2);
+    }
+
+    #[test]
+    fn test_httpseeds_bep17() {
+        let mut bytes = with_url_list(&bstr(b"http://a/"));
+        bytes.pop();
+        bytes.extend_from_slice(&bstr(b"httpseeds"));
+        let mut list = vec![b'l'];
+        list.extend_from_slice(&bstr(b"http://seed.example/seed.php"));
+        list.push(b'e');
+        bytes.extend_from_slice(&list);
+        bytes.push(b'e');
+        let t = from_bytes::<TorrentMetaV1Borrowed>(&bytes).unwrap();
+        assert_eq!(
+            t.httpseeds,
+            vec![ByteBuf(b"http://seed.example/seed.php")]
+        );
+        assert_eq!(t.url_list.len(), 1);
+        let plain = with_url_list(&bint(1));
+        let none = from_bytes::<TorrentMetaV1Borrowed>(&plain).unwrap();
+        assert!(none.httpseeds.is_empty());
     }
 
     #[test]

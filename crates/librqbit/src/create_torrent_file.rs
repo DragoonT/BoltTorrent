@@ -298,6 +298,7 @@ pub async fn create_torrent<'a>(
             publisher_url: None,
             creation_date,
             url_list,
+            httpseeds: Vec::new(),
             info_hash,
         },
         output_folder: res.output_folder,

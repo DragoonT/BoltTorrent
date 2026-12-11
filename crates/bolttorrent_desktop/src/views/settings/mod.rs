@@ -17,6 +17,7 @@ mod general;
 mod layout;
 mod limits;
 mod network;
+mod netx;
 mod privacy;
 mod search;
 mod speed;
@@ -213,9 +214,11 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "peers queue ratio time slots slow inactive idle share action remove super seeding requests outgoing очередь пиры порты предел слоты медленные простой суперсид запросы"
         }
         SettingsSection::Network => {
-            "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт"
+            "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт nat-pmp natpmp tracker trackers embedded announce tier webtorrent трекер трекеры встроенный анонс уровень роутер проброс"
         }
-        SettingsSection::Privacy => "blocklist proxy socks anonymous прокси приватность",
+        SettingsSection::Privacy => {
+            "blocklist proxy socks anonymous ban range cidr прокси приватность анонимный блокировка диапазон"
+        }
         SettingsSection::Folders => {
             "watch folder categories move incomplete unfinished .!qb preallocate disk space автопапки категории недокачанные незавершённые место диск"
         }
@@ -328,6 +331,8 @@ pub struct SettingsView {
     look_page: appearance::Page,
     /// «Раскладка»: where a line dragged by its grip would land (list, line, after it).
     row_drop: Option<(&'static str, usize, bool)>,
+    /// Intake's network extras (Network and Privacy).
+    net: netx::NetPage,
     /// «Загрузки»: the box of excluded file names.
     dl_page: downloads::Page,
 }
@@ -361,6 +366,7 @@ impl SettingsView {
             cat_error: None,
             look_page: appearance::Page::default(),
             row_drop: None,
+            net: netx::NetPage::default(),
             dl_page: downloads::Page::default(),
         }
     }
@@ -385,7 +391,11 @@ impl SettingsView {
     fn enter(&mut self, s: SettingsSection, window: &mut Window, cx: &mut Context<Self>) {
         self.load_gen += 1;
         match s {
-            SettingsSection::Network => self.load_adapters(cx),
+            SettingsSection::Network => {
+                self.load_adapters(cx);
+                self.load_net_extras(cx);
+            }
+            SettingsSection::Privacy => self.load_net_extras(cx),
             SettingsSection::Windows => self.load_associations(cx),
             SettingsSection::Search => self.load_indexers(window, cx),
             SettingsSection::Folders => {

@@ -9,12 +9,14 @@ pub mod adding;
 pub mod config;
 pub mod disk;
 pub mod engine;
+pub mod netx;
 pub mod preflight;
 pub mod share;
 pub mod speed_rules;
 pub mod status;
 pub mod store;
 mod telemetry;
+pub mod tracker_server;
 
 pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};
 pub use adding::{
@@ -26,6 +28,7 @@ pub use engine::{
     AddRequest, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview, PreviewFile,
     Source, validate_proxy,
 };
+pub use netx::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};
 pub use preflight::{Analysis, analyze};
 pub use share::{LimitChoice, SeedLimits, ShareAction, ShareSettings};
 pub use speed_rules::{AltSpeed, PeerRules};

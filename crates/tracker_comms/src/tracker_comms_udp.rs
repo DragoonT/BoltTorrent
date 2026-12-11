@@ -43,6 +43,8 @@ pub struct AnnounceFields {
     pub event: u32,
     pub key: u32,
     pub port: u16,
+    /// The IPv4 address to announce (BEP 15), big-endian bits; 0 = the sender's.
+    pub ip: u32,
 }
 
 #[derive(Debug)]
@@ -90,7 +92,7 @@ impl Request {
                 w.extend_from_slice(&fields.left.to_be_bytes())?;
                 w.extend_from_slice(&fields.uploaded.to_be_bytes())?;
                 w.extend_from_slice(&fields.event.to_be_bytes())?;
-                w.extend_from_slice(&0u32.to_be_bytes())?; // ip address 0
+                w.extend_from_slice(&fields.ip.to_be_bytes())?; // 0: the sender's address
                 w.extend_from_slice(&fields.key.to_be_bytes())?;
                 w.extend_from_slice(&(-1i32).to_be_bytes())?; // num want -1
                 w.extend_from_slice(&fields.port.to_be_bytes())?;
@@ -477,6 +479,7 @@ mod tests {
                 event: EVENT_NONE,
                 key: 0, // whatever that is?
                 port: 24563,
+                ip: 0,
             },
         );
         let size = request.serialize(tid, &mut write_buf).unwrap();

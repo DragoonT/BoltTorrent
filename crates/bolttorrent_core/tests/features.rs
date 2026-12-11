@@ -61,6 +61,37 @@ async fn a_magnet_with_an_unusable_tracker_does_not_fall_back_to_dht() {
     engine.shutdown().await;
 }
 
+/// qBittorrent 5.3: WebTorrent trackers (`wss://`) don't make a magnet fail. They are left out,
+/// and a magnet with only those is looked up in DHT like one without trackers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_magnet_with_only_webtorrent_trackers_is_looked_up_in_dht() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dns = FakeDns::start().await;
+    let mut cfg = test_config(tmp.path());
+    cfg.dht = true;
+    cfg.dns = vec![DnsServer(dns.addr)];
+    let engine = Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, true),
+        Handle::current(),
+    )
+    .unwrap();
+    wait_link(&engine).await;
+
+    let magnet = "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10\
+                  &tr=wss%3A%2F%2Ftracker.webtorrent.dev&tr=wss://tracker.btorrent.xyz";
+    // DHT has no one to ask here, so the lookup is still going when the time is up.
+    let res = tokio::time::timeout(
+        Duration::from_secs(3),
+        engine.preview_for(Kind::Air, Source::Magnet(magnet.to_owned()), None),
+    )
+    .await;
+    if let Ok(Err(e)) = &res {
+        panic!("the magnet failed instead of asking DHT: {e:#}");
+    }
+    engine.shutdown().await;
+}
+
 /// A link is fetched through the adapter (its DNS client, its address), redirects included,
 /// once for the preview and the add together; without the adapter nothing is fetched.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
