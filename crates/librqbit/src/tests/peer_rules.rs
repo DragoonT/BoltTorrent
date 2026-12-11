@@ -87,7 +87,7 @@ async fn leech(
     out: &Path,
     peer: SocketAddr,
 ) -> ManagedTorrentHandle {
-    session
+    let h = session
         .add_torrent(
             AddTorrent::from_bytes(torrent),
             Some(AddTorrentOptions {
@@ -100,7 +100,11 @@ async fn leech(
         .await
         .unwrap()
         .into_handle()
-        .unwrap()
+        .unwrap();
+    // While a torrent is checked, progress_bytes counts the bytes checked: [`got`] means data
+    // received only once it is live.
+    h.wait_until_initialized().await.unwrap();
+    h
 }
 
 fn got(h: &ManagedTorrentHandle) -> u64 {
@@ -164,7 +168,13 @@ async fn a_finished_torrent_connects_out_only_when_allowed() {
             ..Default::default()
         };
         let (seed, torrent) = seeder(&dir.path().join("s"), 8, false, rules, None).await;
-        let leecher = session(&dir.path().join("l"), false, PeerRulesConfig::default(), None).await;
+        let leecher = session(
+            &dir.path().join("l"),
+            false,
+            PeerRulesConfig::default(),
+            None,
+        )
+        .await;
         let out = dir.path().join("l");
         let h = leecher
             .add_torrent(
@@ -204,8 +214,20 @@ async fn one_upload_slot_serves_one_peer_at_a_time() {
     // 32 KiB/s: neither leecher can finish while the other waits.
     let (seed, torrent) = seeder(&dir.path().join("s"), 40, false, rules, Some(32)).await;
     let addr = seed.listen_addr().unwrap();
-    let a = session(&dir.path().join("a"), false, PeerRulesConfig::default(), None).await;
-    let b = session(&dir.path().join("b"), false, PeerRulesConfig::default(), None).await;
+    let a = session(
+        &dir.path().join("a"),
+        false,
+        PeerRulesConfig::default(),
+        None,
+    )
+    .await;
+    let b = session(
+        &dir.path().join("b"),
+        false,
+        PeerRulesConfig::default(),
+        None,
+    )
+    .await;
     let ha = leech(&a, torrent.clone(), &dir.path().join("a"), addr).await;
     let hb = leech(&b, torrent, &dir.path().join("b"), addr).await;
     let end = Instant::now() + Duration::from_secs(8);
@@ -213,18 +235,24 @@ async fn one_upload_slot_serves_one_peer_at_a_time() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let (ga, gb) = (got(&ha), got(&hb));
-    assert!(ga.max(gb) >= 64 * 1024, "the slot serves someone: {ga} {gb}");
+    assert!(
+        ga.max(gb) >= 64 * 1024,
+        "the slot serves someone: {ga} {gb}"
+    );
     assert_eq!(ga.min(gb), 0, "the other one waits: {ga} {gb}");
-    // Lifting the cap lets the other one in at the next round. The rate limit goes too: at
-    // 32 KiB/s the first leecher's queued requests could keep the line busy for the whole wait
-    // under a loaded test run (a choked peer gets nothing either way, so this proves the same).
-    seed.ratelimits.set_upload_bps(None);
+    // Lifting the cap lets the other one in at the next round. The first one has asked for
+    // most of the torrent by now: the other one is served in turns with it, not after all of it.
     seed.set_peer_rules(PeerRulesConfig::default());
     let end = Instant::now() + Duration::from_secs(15);
     while Instant::now() < end && got(&ha).min(got(&hb)) == 0 {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert!(got(&ha).min(got(&hb)) > 0, "both get data without a cap");
+    let (ga, gb) = (got(&ha), got(&hb));
+    assert!(ga.min(gb) > 0, "both get data without a cap: {ga} {gb}");
+    assert!(
+        ga.max(gb) < 28 * 16384,
+        "the second one did not wait for the first one's backlog: {ga} {gb}"
+    );
     a.stop().await;
     b.stop().await;
     seed.stop().await;
