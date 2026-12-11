@@ -672,6 +672,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.pause_session(kind, paused).await)
     }
 
+    fn session_paused(&self, kind: Option<Kind>) -> bool {
+        self.services.session_paused(kind.map(core::Kind::from))
+    }
+
     fn set_engine_behaviour(&self, behaviour: EngineBehaviour) -> Call<()> {
         self.call(async move |s| s.set_engine_behaviour(behaviour).await)
     }

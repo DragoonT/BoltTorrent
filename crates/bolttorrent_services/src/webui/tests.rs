@@ -402,6 +402,129 @@ async fn a_forged_bypass_cookie_is_no_session() {
     }
 }
 
+#[test]
+fn an_old_dyndns_password_survives_when_dpapi_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("webui.json");
+    std::fs::write(
+        &file,
+        r#"{"settings": {"dyndns_username": "me", "dyndns_password": "old secret"}, "tags": ["a"]}"#,
+    )
+    .unwrap();
+    super::settings::tests_dpapi::FAILS.set(true);
+    let web = super::WebUi::load(dir.path());
+    // not rewritten without it, and still usable
+    assert!(std::fs::read_to_string(&file).unwrap().contains("old secret"));
+    assert_eq!(
+        web.settings.lock().dyndns_password_plain().unwrap(),
+        "old secret"
+    );
+    // other settings saved while DPAPI still fails: the password is written back as it was
+    let mut next = web.settings.lock().clone();
+    next.dyndns_password.clear();
+    next.dyndns_domain = "me.example".into();
+    web.store_settings(next).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("old secret") && text.contains("me.example"), "{text}");
+    web.save_tags();
+    assert!(std::fs::read_to_string(&file).unwrap().contains("old secret"));
+    // DPAPI works again: the next save encrypts it and the plain text leaves the file
+    super::settings::tests_dpapi::FAILS.set(false);
+    let next = web.settings.lock().clone();
+    web.store_settings(next).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains("old secret"), "{text}");
+    let s = web.settings.lock().clone();
+    assert!(!s.dyndns_password_dpapi.is_empty());
+    assert_eq!(s.dyndns_password_plain().unwrap(), "old secret");
+    // and a later load reads the encrypted one
+    let again = super::WebUi::load(dir.path());
+    assert_eq!(
+        again.settings.lock().dyndns_password_plain().unwrap(),
+        "old secret"
+    );
+}
+
+#[test]
+fn air_adapter_list_is_read_again_after_a_second_or_a_link_change() {
+    use std::{net::Ipv4Addr, time::Instant};
+
+    use super::{AirLinkCache, AirLinkKey};
+    let key = AirLinkKey {
+        interface: "TorrentVPN".into(),
+        up: Some(("TorrentVPN".into(), 7, Some(Ipv4Addr::new(10, 8, 0, 6)), None)),
+    };
+    let t0 = Instant::now();
+    let c = AirLinkCache {
+        at: t0,
+        key: key.clone(),
+        addrs: None,
+    };
+    assert!(c.fresh(&key, t0 + Duration::from_millis(500)));
+    assert!(!c.fresh(&key, t0 + Duration::from_millis(1001)));
+    // the link moved to another address, went down, or another adapter was picked: at once
+    let mut moved = key.clone();
+    moved.up = Some(("TorrentVPN".into(), 7, Some(Ipv4Addr::new(10, 8, 0, 7)), None));
+    assert!(!c.fresh(&moved, t0));
+    let down = AirLinkKey {
+        up: None,
+        ..key.clone()
+    };
+    assert!(!c.fresh(&down, t0));
+    let other = AirLinkKey {
+        interface: "Wi-Fi".into(),
+        ..key
+    };
+    assert!(!c.fresh(&other, t0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_whitelisted_subnet_uses_local_names_and_empty_sign_ins_never_ban() {
+    // 10.9.9.x needs no password; the test reaches it through a trusted proxy on 127.0.0.1
+    let t = start(|s| {
+        s.bypass_whitelist_enabled = true;
+        s.bypass_whitelist = "10.9.9.0/24".into();
+        s.reverse_proxy = true;
+        s.trusted_proxies = "127.0.0.1".into();
+        s.max_auth_fail = 2;
+    })
+    .await;
+    let port = t.port;
+    for host in ["nas", "sonarr", "nas.local", "pc.lan", "host.docker.internal", "10.0.0.2"] {
+        let h = format!("{host}:{port}");
+        let from = [("x-forwarded-for", "10.9.9.5"), ("host", h.as_str())];
+        assert_eq!(t.post_with("app/version", &[], &from).await.0, 200, "{host}");
+    }
+    // a public name pointed here gets no bypass
+    let rebound = format!("evil.example:{port}");
+    let from = [("x-forwarded-for", "10.9.9.5"), ("host", rebound.as_str())];
+    assert_eq!(t.post_with("app/version", &[], &from).await.0, 403);
+    // a *arr app signing in with empty credentials: "Ok." every time, never a ban
+    for host in ["sonarr", "evil.example"] {
+        let h = format!("{host}:{port}");
+        let from = [("x-forwarded-for", "10.9.9.5"), ("host", h.as_str())];
+        for _ in 0..4 {
+            let (status, body, _) = t
+                .post_with("auth/login", &[("username", ""), ("password", "")], &from)
+                .await;
+            assert_eq!((status, body.as_str()), (200, "Ok."), "{host}");
+        }
+        // even with credentials that are wrong, a bypassed client is never counted
+        if host == "sonarr" {
+            for _ in 0..4 {
+                let (status, body, _) = t
+                    .post_with("auth/login", &[("username", "admin"), ("password", "old")], &from)
+                    .await;
+                assert_eq!((status, body.as_str()), (200, "Ok."));
+            }
+        }
+    }
+    assert!(!t.state.webui.auth.is_banned("10.9.9.5".parse().unwrap()));
+    let h = format!("sonarr:{port}");
+    let from = [("x-forwarded-for", "10.9.9.5"), ("host", h.as_str())];
+    assert_eq!(t.post_with("app/version", &[], &from).await.0, 200);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_localhost_bypass_refuses_a_rebound_name() {
     // the default server domains ("*") let any Host in for a signed-in client
@@ -410,6 +533,14 @@ async fn the_localhost_bypass_refuses_a_rebound_name() {
     assert_eq!(t.post_with("app/version", &[], &[("host", &own)]).await.0, 200);
     let local = format!("localhost:{}", t.port);
     assert_eq!(t.post_with("app/version", &[], &[("host", &local)]).await.0, 200);
+    // this computer's own names
+    for name in super::auth::own_host_names() {
+        let own = format!("{name}:{}", t.port);
+        assert_eq!(t.post_with("app/version", &[], &[("host", &own)]).await.0, 200, "{name}");
+    }
+    // the localhost bypass stays strict: a LAN-style name is not this computer
+    let lan = format!("printer.lan:{}", t.port);
+    assert_eq!(t.post_with("app/version", &[], &[("host", &lan)]).await.0, 403);
     // a page on evil.example whose name now points at 127.0.0.1 (DNS rebinding)
     let rebound = format!("evil.example:{}", t.port);
     assert_eq!(t.post_with("app/version", &[], &[("host", &rebound)]).await.0, 403);

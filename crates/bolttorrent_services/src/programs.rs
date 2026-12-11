@@ -108,6 +108,27 @@ pub fn fill(s: &str, v: &Values) -> String {
     out
 }
 
+/// A command line that `check_program` refuses (one saved before the rule, or written into
+/// the file by hand) is not started. The first time each such line comes up it is written into
+/// the journal as the torrent's error, with the reason and how to rewrite it; later times only
+/// into the log. True when it was refused.
+pub(crate) fn refused(engine: &bolttorrent_core::Engine, hash: &str, template: &str) -> bool {
+    static TOLD: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashSet<String>>> =
+        std::sync::LazyLock::new(Default::default);
+    let Err(why) = check_program(template) else {
+        return false;
+    };
+    tracing::warn!("Did not start the program {template:?}: {why}");
+    if TOLD.lock().insert(template.trim().to_owned()) {
+        let head = crate::notify::localize(
+            "The program set in Settings was not started",
+            "Программа из настроек не запущена",
+        );
+        engine.note_torrent_problem(hash, &format!("{head}: {why}"));
+    }
+    true
+}
+
 /// The program and its arguments with the parameters filled in.
 pub fn build(template: &str, v: &Values) -> Option<(String, Vec<String>)> {
     let mut parts = split_command(template.trim()).into_iter();
@@ -159,6 +180,31 @@ pub fn run(template: &str, v: &Values, console: bool) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refused_line_is_told_once_in_the_journal() {
+        use bolttorrent_core::{Config, Engine, EventKind, SystemProbe};
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: Some(dir.path().into()),
+            ..Config::default()
+        };
+        let probe = std::sync::Arc::new(SystemProbe::new(config.interface.clone()));
+        let engine =
+            Engine::start_offline(config, probe, tokio::runtime::Handle::current()).unwrap();
+        let line = "xargs notify-for-the-journal-test %N";
+        assert!(refused(&engine, "abc", line));
+        assert!(refused(&engine, "abc", line));
+        assert!(!refused(&engine, "abc", "notify.exe %N"));
+        let told: Vec<_> = engine
+            .events()
+            .into_iter()
+            .filter(|e| e.kind == EventKind::TorrentError && e.text.contains("xargs"))
+            .collect();
+        assert_eq!(told.len(), 1, "{told:?}");
+        // the reason and how to rewrite it
+        assert!(told[0].text.contains(".cmd/.bat"), "{}", told[0].text);
+    }
 
     fn values() -> Values {
         Values {

@@ -302,13 +302,23 @@ async fn auth_call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
     let web = &ctx.state.webui;
     match name {
         "login" => {
-            if auth::bypassed(ctx.caller.ip, ctx.settings)
-                && matches!(ctx.caller.session, Some(auth::SessionKey::Client(_)))
-            {
-                return Ok(Reply::text(StatusCode::OK, "Ok."));
-            }
             let user = ctx.p.get("username").unwrap_or("").to_owned();
             let pass = ctx.p.get("password").unwrap_or("").to_owned();
+            if auth::bypassed(ctx.caller.ip, ctx.settings) {
+                if matches!(ctx.caller.session, Some(auth::SessionKey::Client(_))) {
+                    // let in without a password: whatever it sent is never checked or counted
+                    return Ok(Reply::text(StatusCode::OK, "Ok."));
+                }
+                if user.is_empty() && pass.is_empty() {
+                    // a bypassed address whose Host did not pass the bypass check, with no
+                    // credentials (a *arr app left them empty): no session, nothing counted
+                    tracing::warn!(
+                        "Web UI: {} signed in without credentials, but its Host header keeps it from the bypass",
+                        ctx.caller.ip
+                    );
+                    return Ok(Reply::text(StatusCode::OK, "Ok."));
+                }
+            }
             match web
                 .auth
                 .login(ctx.caller.ip, ctx.settings, &user, &pass)

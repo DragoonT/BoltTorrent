@@ -238,8 +238,17 @@ impl Accept for I2pAcceptor {
             impl tokio::io::AsyncWrite + Unpin + Send + 'static,
         ),
     )> {
-        let (stream, dest) = self.rx.lock().await.recv().await.context("I2P stopped")?;
-        let addr = i2p_sam::addr::remember(&dest);
+        let mut rx = self.rx.lock().await;
+        let (stream, addr) = loop {
+            let (stream, dest) = rx.recv().await.context("I2P stopped")?;
+            // every stand-in of this peer belongs to peers with whole destinations: the
+            // stream is dropped (an error here would pause accepting for everyone)
+            match i2p_sam::addr::remember(&dest) {
+                Some(addr) => break (stream, addr),
+                None => debug!("I2P accept: no stand-in address free for {}", dest.b32()),
+            }
+        };
+        drop(rx);
         let _ = stream.set_nodelay(true);
         let (r, w) = stream.into_split();
         Ok((addr, (r, w)))
@@ -448,7 +457,11 @@ pub(crate) fn rewrite_i2p_peers(body: &[u8]) -> Option<Vec<u8>> {
                     continue;
                 };
                 match std::str::from_utf8(ip.0).map(Destination::from_b64) {
-                    Ok(Ok(d)) => push(i2p_sam::addr::remember(&d)),
+                    Ok(Ok(d)) => {
+                        if let Some(addr) = i2p_sam::addr::remember(&d) {
+                            push(addr);
+                        }
+                    }
                     _ => debug!("I2P tracker: a peer that is not a destination, skipped"),
                 }
             }

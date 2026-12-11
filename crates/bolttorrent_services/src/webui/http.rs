@@ -2,10 +2,14 @@
 //! through, the security headers, and the static files of the built-in or an alternative UI.
 
 use std::{
+    collections::HashMap,
     convert::Infallible,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Component, Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -31,9 +35,11 @@ const MAX_LOGIN_BODY: usize = 64 * 1024;
 /// How long a body may take to arrive.
 const BODY_TIMEOUT: Duration = Duration::from_secs(300);
 const LOGIN_BODY_TIMEOUT: Duration = Duration::from_secs(10);
-/// Most connections at once, and from one address.
-const MAX_CONNECTIONS: usize = 64;
-const MAX_CONNECTIONS_PER_IP: usize = 16;
+/// Most connections at once, and from one address, of the clients that are counted (not
+/// this computer, the whitelisted subnets or the trusted proxies). When full, the oldest
+/// idle connection that was never let in makes room for the new one.
+const MAX_CONNECTIONS: usize = 256;
+const MAX_CONNECTIONS_PER_IP: usize = 32;
 
 const INDEX_HTML: &str = include_str!("assets/index.html");
 const APP_JS: &str = include_str!("assets/app.js");
@@ -137,45 +143,140 @@ pub async fn start(state: Arc<AppState>, settings: &WebUiSettings) -> anyhow::Re
     Ok(running)
 }
 
-/// Connections open now, in all and by the client's address (the socket's, not a header's).
-#[derive(Default)]
-struct ConnLimits {
-    by_ip: parking_lot::Mutex<std::collections::HashMap<IpAddr, usize>>,
+/// One connection counted against the caps: what pushing out an idle one needs to know.
+pub struct ConnInfo {
+    id: u64,
+    /// The client's address as counted (`auth::ban_key`).
+    ip: IpAddr,
+    opened: std::time::Instant,
+    /// A request on it was let in (signed in, bypassed or Basic auth): it is never pushed out.
+    authed: AtomicBool,
+    /// Requests being answered on it now.
+    busy: AtomicUsize,
+    /// Told to close: a new connection took its place.
+    close: tokio::sync::Notify,
 }
 
-/// One open connection's place; it is given back when the connection ends.
+impl ConnInfo {
+    /// Marks a request as being answered until the guard is dropped.
+    fn busy(self: &Arc<Self>) -> BusyGuard {
+        self.busy.fetch_add(1, Ordering::AcqRel);
+        BusyGuard(self.clone())
+    }
+}
+
+struct BusyGuard(Arc<ConnInfo>);
+
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.0.busy.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Connections open now that count against the caps, in all and by the client's address
+/// (the socket's, not a header's). Loopback clients, whitelisted subnets and trusted proxies
+/// are never counted.
+#[derive(Default)]
+struct ConnLimits {
+    inner: parking_lot::Mutex<LimitsInner>,
+}
+
+#[derive(Default)]
+struct LimitsInner {
+    next_id: u64,
+    open: HashMap<u64, Arc<ConnInfo>>,
+    by_ip: HashMap<IpAddr, usize>,
+}
+
+impl LimitsInner {
+    /// Pushes out the oldest connection that never got a request let in and is not answering
+    /// one now, among those `which` picks. False when there is none.
+    fn push_out(&mut self, which: impl Fn(&ConnInfo) -> bool) -> bool {
+        let Some(victim) = self
+            .open
+            .values()
+            .filter(|c| {
+                !c.authed.load(Ordering::Acquire) && c.busy.load(Ordering::Acquire) == 0 && which(c)
+            })
+            .min_by_key(|c| (c.opened, c.id))
+            .cloned()
+        else {
+            return false;
+        };
+        self.forget(victim.id);
+        victim.close.notify_one();
+        tracing::debug!("Web UI: closed an idle connection from {} for a new one", victim.ip);
+        true
+    }
+
+    fn forget(&mut self, id: u64) {
+        if let Some(c) = self.open.remove(&id)
+            && let Some(n) = self.by_ip.get_mut(&c.ip)
+        {
+            *n -= 1;
+            if *n == 0 {
+                self.by_ip.remove(&c.ip);
+            }
+        }
+    }
+}
+
+/// One counted connection's place; it is given back when the connection ends.
 struct ConnSlot {
     limits: Arc<ConnLimits>,
-    ip: IpAddr,
+    info: Arc<ConnInfo>,
 }
 
 impl ConnLimits {
+    /// A place for a new connection from `ip`. When the caps are reached the oldest idle
+    /// connection that was never let in makes room (of the same address for its own cap);
+    /// None when there is none.
     fn take(self: &Arc<Self>, ip: IpAddr) -> Option<ConnSlot> {
         let ip = auth::ban_key(ip);
-        let mut by_ip = self.by_ip.lock();
-        let total: usize = by_ip.values().sum();
-        let mine = by_ip.get(&ip).copied().unwrap_or(0);
-        if total >= MAX_CONNECTIONS || mine >= MAX_CONNECTIONS_PER_IP {
+        let mut g = self.inner.lock();
+        if g.by_ip.get(&ip).copied().unwrap_or(0) >= MAX_CONNECTIONS_PER_IP
+            && !g.push_out(|c| c.ip == ip)
+        {
             return None;
         }
-        *by_ip.entry(ip).or_default() += 1;
+        if g.open.len() >= MAX_CONNECTIONS && !g.push_out(|_| true) {
+            return None;
+        }
+        g.next_id += 1;
+        let info = Arc::new(ConnInfo {
+            id: g.next_id,
+            ip,
+            opened: std::time::Instant::now(),
+            authed: AtomicBool::new(false),
+            busy: AtomicUsize::new(0),
+            close: tokio::sync::Notify::new(),
+        });
+        g.open.insert(info.id, info.clone());
+        *g.by_ip.entry(ip).or_default() += 1;
         Some(ConnSlot {
             limits: self.clone(),
-            ip,
+            info,
         })
     }
 }
 
 impl Drop for ConnSlot {
     fn drop(&mut self) {
-        let mut by_ip = self.limits.by_ip.lock();
-        if let Some(n) = by_ip.get_mut(&self.ip) {
-            *n -= 1;
-            if *n == 0 {
-                by_ip.remove(&self.ip);
-            }
-        }
+        self.limits.inner.lock().forget(self.info.id);
     }
+}
+
+/// Clients that never count against the connection caps: this computer, the whitelisted
+/// subnets (when the whitelist is on) and the trusted reverse proxies (when that is on).
+fn uncounted(peer: IpAddr, settings: &WebUiSettings) -> bool {
+    let peer = auth::canonical(peer);
+    peer.is_loopback()
+        || (settings.bypass_whitelist_enabled && auth::in_list(&settings.bypass_whitelist, peer))
+        || is_trusted_proxy(peer, settings)
+}
+
+fn is_trusted_proxy(peer: IpAddr, settings: &WebUiSettings) -> bool {
+    settings.reverse_proxy && auth::in_list(&settings.trusted_proxies, auth::canonical(peer))
 }
 
 async fn accept_loop(
@@ -195,36 +296,75 @@ async fn accept_loop(
         let Ok(local) = stream.local_addr() else {
             continue;
         };
-        let Some(slot) = limits.take(peer.ip()) else {
-            tracing::debug!("Web UI: too many connections, refused {peer}");
-            continue;
+        let (exempt, proxy) = {
+            let settings = state.webui.settings.lock();
+            (uncounted(peer.ip(), &settings), is_trusted_proxy(peer.ip(), &settings))
         };
-        // "All addresses" never includes Air's adapter: its traffic is for Air alone
-        if any && state.webui.arrived_on_air(&state, local) {
-            tracing::debug!("Web UI: refused {peer} on Air's adapter address {local}");
+        // a banned address takes no place (behind a proxy the ban is checked per request)
+        if !proxy && state.webui.auth.is_banned(peer.ip()) {
+            tracing::debug!("Web UI: refused {peer}: banned");
             continue;
         }
+        let slot = if exempt {
+            None
+        } else {
+            let Some(slot) = limits.take(peer.ip()) else {
+                tracing::debug!("Web UI: too many connections, refused {peer}");
+                continue;
+            };
+            Some(slot)
+        };
+        let info = slot.as_ref().map(|s| s.info.clone());
         let ctx = Arc::new(Conn {
             state: state.clone(),
             peer,
             local,
             https: tls.is_some(),
+            info: info.clone(),
         });
         let tls = tls.clone();
+        let state = state.clone();
         conns.spawn(async move {
             let _slot = slot;
-            let _ = stream.set_nodelay(true);
-            match tls {
-                Some(acceptor) => {
-                    let Ok(Ok(stream)) =
-                        tokio::time::timeout(Duration::from_secs(10), acceptor.accept(stream))
-                            .await
-                    else {
-                        return;
-                    };
-                    serve(TokioIo::new(stream), ctx).await;
+            // "All addresses" never includes Air's adapter: its traffic is for Air alone. The
+            // adapter lookup may block, so it runs off the accept loop and the async threads.
+            if any {
+                let on_air = tokio::task::spawn_blocking(move || {
+                    state.webui.arrived_on_air(&state, local)
+                })
+                .await
+                .unwrap_or(true);
+                if on_air {
+                    tracing::debug!("Web UI: refused {peer} on Air's adapter address {local}");
+                    return;
                 }
-                None => serve(TokioIo::new(stream), ctx).await,
+            }
+            let _ = stream.set_nodelay(true);
+            let work = async move {
+                match tls {
+                    Some(acceptor) => {
+                        let Ok(Ok(stream)) = tokio::time::timeout(
+                            Duration::from_secs(10),
+                            acceptor.accept(stream),
+                        )
+                        .await
+                        else {
+                            return;
+                        };
+                        serve(TokioIo::new(stream), ctx).await;
+                    }
+                    None => serve(TokioIo::new(stream), ctx).await,
+                }
+            };
+            match info {
+                // pushed out for a new connection: it closes
+                Some(info) => {
+                    tokio::select! {
+                        () = work => {}
+                        () = info.close.notified() => {}
+                    }
+                }
+                None => work.await,
             }
         });
     }
@@ -252,6 +392,8 @@ pub struct Conn {
     pub peer: SocketAddr,
     pub local: SocketAddr,
     pub https: bool,
+    /// Its place under the connection caps (None: a client that is never counted).
+    info: Option<Arc<ConnInfo>>,
 }
 
 /// A reply before the common headers are added.
@@ -327,6 +469,8 @@ pub struct Caller {
 }
 
 async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
+    // a connection answering a request is never pushed out for a new one
+    let _busy = conn.info.as_ref().map(ConnInfo::busy);
     let settings = conn.state.webui.settings.lock().clone();
     let (parts, body) = req.into_parts();
     let headers = &parts.headers;
@@ -371,11 +515,12 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
             break 'reply Reply::text(StatusCode::UNAUTHORIZED, "Unauthorized");
         }
         let web = &conn.state.webui;
-        if auth::bypassed(ip, &settings) && !auth::bypass_host_ok(host, &settings.domains) {
+        let bypass = auth::bypassed(ip, &settings) && auth::bypass_allows(ip, host, &settings);
+        if auth::bypassed(ip, &settings) && !bypass {
             // a page on another site whose name now points here (DNS rebinding) gets no
-            // free pass: the bypass needs a Host that names this computer
+            // free pass: the bypass needs a Host that names this computer or the local network
             tracing::warn!(
-                "Web UI: no bypass for {ip} with Host \"{}\" (not an address, localhost or a listed domain)",
+                "Web UI: no bypass for {ip} with Host \"{}\" (not an address, this computer's name, a local network name or a listed domain)",
                 host.unwrap_or("")
             );
         }
@@ -383,7 +528,7 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
             .filter(|sid| web.auth.touch(sid, settings.session_timeout_secs))
         {
             Some(auth::SessionKey::Sid(sid))
-        } else if auth::bypassed(ip, &settings) && auth::bypass_host_ok(host, &settings.domains) {
+        } else if bypass {
             Some(web.auth.touch_bypass(ip, settings.session_timeout_secs))
         } else if let Some((u, p)) = basic_auth(headers) {
             match web.auth.basic(ip, &settings, &u, &p).await {
@@ -406,6 +551,11 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
         } else {
             None
         };
+        if session.is_some()
+            && let Some(info) = &conn.info
+        {
+            info.authed.store(true, Ordering::Release);
+        }
         let caller = Caller { ip, session };
         if let Some(rest) = path.strip_prefix("/api/v2/") {
             let ctype = header(headers, "content-type").map(str::to_owned);
@@ -631,5 +781,91 @@ mod tests {
         assert!(safe_join(root, "/public/%2e%2e/%2e%2e/secret").is_none());
         assert!(safe_join(root, "/public/..%5c..%5csecret").is_none());
         assert!(safe_join(root, "/C:/Windows").is_none());
+    }
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_full_address_pushes_out_its_own_oldest_idle_connection() {
+        let limits = Arc::new(ConnLimits::default());
+        let a = ip("203.0.113.1");
+        let mut slots: Vec<ConnSlot> = (0..MAX_CONNECTIONS_PER_IP)
+            .map(|_| limits.take(a).unwrap())
+            .collect();
+        // the oldest is signed in, the next is answering a request: the third goes
+        slots[0].info.authed.store(true, Ordering::Release);
+        let _busy = slots[1].info.busy();
+        let third = slots[2].info.clone();
+        let newer = limits.take(a).unwrap();
+        assert_eq!(limits.inner.lock().by_ip[&a], MAX_CONNECTIONS_PER_IP);
+        assert!(!limits.inner.lock().open.contains_key(&third.id));
+        // it was told to close (the permit waits for its task)
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), third.close.notified())
+                .await
+                .is_ok(),
+            "the pushed-out connection was not told to close"
+        );
+        // its end gives back nothing twice
+        slots.remove(2);
+        assert_eq!(limits.inner.lock().by_ip[&a], MAX_CONNECTIONS_PER_IP);
+        drop(newer);
+        assert_eq!(limits.inner.lock().by_ip[&a], MAX_CONNECTIONS_PER_IP - 1);
+        // every connection of the address let in or busy: a new one is refused
+        for s in &slots {
+            s.info.authed.store(true, Ordering::Release);
+        }
+        let last = limits.take(a).unwrap();
+        last.info.authed.store(true, Ordering::Release);
+        assert!(limits.take(a).is_none());
+        // another address is not affected
+        assert!(limits.take(ip("203.0.113.2")).is_some());
+        drop(slots);
+    }
+
+    #[test]
+    fn when_full_the_oldest_idle_stranger_makes_room() {
+        let limits = Arc::new(ConnLimits::default());
+        let mut slots: Vec<ConnSlot> = (0..MAX_CONNECTIONS)
+            .map(|i| {
+                let addr = IpAddr::V4(Ipv4Addr::from(0xC633_6400 + u32::try_from(i).unwrap()));
+                limits.take(addr).unwrap()
+            })
+            .collect();
+        for s in &slots {
+            s.info.authed.store(true, Ordering::Release);
+        }
+        // nothing idle and never let in: refused
+        assert!(limits.take(ip("192.0.2.1")).is_none());
+        // one stranger idles: it makes room
+        slots[10].info.authed.store(false, Ordering::Release);
+        let id = slots[10].info.id;
+        let newcomer = limits.take(ip("192.0.2.1")).unwrap();
+        assert!(!limits.inner.lock().open.contains_key(&id));
+        assert_eq!(limits.inner.lock().open.len(), MAX_CONNECTIONS);
+        drop(newcomer);
+        slots.clear();
+        assert!(limits.inner.lock().open.is_empty());
+        assert!(limits.inner.lock().by_ip.is_empty());
+    }
+
+    #[test]
+    fn this_computer_the_whitelist_and_proxies_are_never_counted() {
+        let mut s = WebUiSettings::default();
+        assert!(uncounted(ip("127.0.0.1"), &s));
+        assert!(uncounted(ip("::1"), &s));
+        assert!(uncounted(ip("::ffff:127.0.0.1"), &s));
+        assert!(!uncounted(ip("192.168.1.5"), &s));
+        s.bypass_whitelist = "192.168.1.0/24".into();
+        assert!(!uncounted(ip("192.168.1.5"), &s));
+        s.bypass_whitelist_enabled = true;
+        assert!(uncounted(ip("192.168.1.5"), &s));
+        s.trusted_proxies = "10.0.0.5".into();
+        assert!(!uncounted(ip("10.0.0.5"), &s) && !is_trusted_proxy(ip("10.0.0.5"), &s));
+        s.reverse_proxy = true;
+        assert!(uncounted(ip("10.0.0.5"), &s) && is_trusted_proxy(ip("10.0.0.5"), &s));
+        assert!(!uncounted(ip("203.0.113.9"), &s));
     }
 }

@@ -5,7 +5,6 @@
 # (retrieve_url, download_file, htmlentitydecode, headers) without qBittorrent's own files.
 # Plugins reach the web over the regular network, like the rest of Intake.
 
-import gzip
 import html
 import os
 import sys
@@ -87,14 +86,43 @@ def _fetch(url, custom_headers=None, request_data=None, ssl_context=None):
     if len(body) > _MAX_BODY:
         raise ValueError('the answer is too big')
     packed = (resp.headers.get('Content-Encoding') or '').lower()
-    if packed == 'gzip' or body[:2] == b'\x1f\x8b':
-        body = gzip.decompress(body)
-    elif packed == 'deflate':
-        try:
-            body = zlib.decompress(body)
-        except zlib.error:
-            body = zlib.decompress(body, -zlib.MAX_WBITS)
-    return resp, body
+    return resp, _unpack(body, packed)
+
+
+def _inflate(body, wbits, members):
+    """Unpacks `body` a piece at a time and gives up as soon as it passes _MAX_BODY, so a
+    small packed answer cannot fill the memory. `members`: gzip files may follow each other."""
+    out = b''
+    data = body
+    while data:
+        d = zlib.decompressobj(wbits)
+        out += d.decompress(data, _MAX_BODY + 1 - len(out))
+        if len(out) > _MAX_BODY or d.unconsumed_tail:
+            raise ValueError('the unpacked answer is too big')
+        out += d.flush()
+        if len(out) > _MAX_BODY:
+            raise ValueError('the unpacked answer is too big')
+        if not d.eof:
+            raise ValueError('the packed answer is cut short')
+        data = d.unused_data if members else b''
+        if members and data and not data.startswith(b'\x1f\x8b'):
+            break
+    return out
+
+
+def _unpack(body, packed):
+    """The body as the server meant it: gzip and deflate unpacked, at most _MAX_BODY bytes."""
+    try:
+        if packed == 'gzip' or body[:2] == b'\x1f\x8b':
+            return _inflate(body, 16 + zlib.MAX_WBITS, True)
+        if packed == 'deflate':
+            try:
+                return _inflate(body, zlib.MAX_WBITS, False)
+            except zlib.error:
+                return _inflate(body, -zlib.MAX_WBITS, False)
+    except zlib.error as e:
+        raise ValueError('the packed answer is broken: %s' % e)
+    return body
 
 
 def _site(url):

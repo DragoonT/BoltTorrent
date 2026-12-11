@@ -755,8 +755,10 @@ impl<BufType: AsRef<[u8]> + Clone + From<StaticBytes>> TorrentMetaV1Info<BufType
             return Err(Error::BadTorrentMissingPieces);
         }
         // libtorrent's `max_pieces`: a torrent declaring more pieces is refused before anything
-        // is sized by its piece count (a v2 torrent has no pieces string to bound it).
-        if self.piece_length > 0 {
+        // is sized by its piece count (a v2 torrent has no pieces string to bound it). Only v2
+        // and hybrid torrents: a v1 torrent's count is bounded by its pieces string, which the
+        // metadata size cap already bounds, and existing v1 torrents above the cap must load.
+        if is_v2 && self.piece_length > 0 {
             let total: u64 = self
                 .iter_file_details_raw(encoding_rs::UTF_8)?
                 .fold(0u64, |acc, d| acc.saturating_add(d.len));

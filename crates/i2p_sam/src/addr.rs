@@ -143,17 +143,16 @@ impl Registry {
             );
             return Some(free);
         }
-        // Every stand-in of this hash is taken by other peers.
+        // Every stand-in of this hash is taken by other peers. A whole destination takes the
+        // place of a hash-only one, never of another whole destination: those keep theirs and
+        // this peer gets none.
         let destination = destination?;
-        let taken = candidates
-            .iter()
-            .find(|a| {
-                self.entries
-                    .get(*a)
-                    .is_some_and(|e| e.peer.destination.is_none())
-            })
-            .copied()
-            .unwrap_or(candidates[0]);
+        let taken = candidates.iter().find(|a| {
+            self.entries
+                .get(*a)
+                .is_some_and(|e| e.peer.destination.is_none())
+        })?;
+        let taken = *taken;
         self.remove(&taken);
         self.put(
             taken,
@@ -212,12 +211,12 @@ pub fn remember_hash(hash: [u8; 32]) -> Option<SocketAddr> {
     REGISTRY.lock().insert(hash, None)
 }
 
-/// Notes a peer whose whole destination is known.
-pub fn remember(destination: &Destination) -> SocketAddr {
+/// Notes a peer whose whole destination is known. None when every stand-in its hash may have
+/// belongs to another peer whose whole destination is known (those are never pushed out).
+pub fn remember(destination: &Destination) -> Option<SocketAddr> {
     REGISTRY
         .lock()
         .insert(destination.hash(), Some(destination.clone()))
-        .expect("a destination always gets a stand-in")
 }
 
 pub fn lookup(addr: &SocketAddr) -> Option<KnownPeer> {
@@ -268,7 +267,7 @@ mod tests {
         assert_eq!(known.hash, dest.hash());
         assert!(known.destination.is_none());
         // The same peer from a full destination: same address, now with the destination.
-        assert_eq!(remember(&dest), by_hash);
+        assert_eq!(remember(&dest), Some(by_hash));
         assert_eq!(lookup(&by_hash).unwrap().destination, Some(dest.clone()));
         // A hash alone again keeps it.
         remember_hash(dest.hash());
@@ -324,6 +323,33 @@ mod tests {
         assert_eq!(reg.insert(d.hash(), None), None);
         let addr = reg.insert(d.hash(), Some(d.clone())).unwrap();
         assert_eq!(reg.lookup(&addr).unwrap().destination, Some(d));
+    }
+
+    #[test]
+    fn a_destination_never_pushes_out_another_destination() {
+        let mut reg = Registry::new(100);
+        let d = dest(4);
+        // Every stand-in of d's hash held by other peers with whole destinations.
+        let mut holders = Vec::new();
+        for (i, &slot) in candidates(&d.hash()).iter().enumerate() {
+            // (made-up destinations rarely land on a given stand-in: the entry is put there
+            // directly, as a connected peer that got it would have it)
+            let holder = dest(100 + i as u8);
+            reg.put(
+                slot,
+                KnownPeer {
+                    hash: holder.hash(),
+                    destination: Some(holder.clone()),
+                },
+            );
+            holders.push((slot, holder));
+        }
+        assert_eq!(reg.insert(d.hash(), Some(d.clone())), None);
+        // The old peers keep their places and destinations.
+        for (slot, holder) in holders {
+            assert_eq!(reg.lookup(&slot).unwrap().destination, Some(holder));
+        }
+        assert!(!reg.by_hash.contains_key(&d.hash()));
     }
 
     #[test]

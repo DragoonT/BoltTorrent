@@ -6,6 +6,16 @@ use crate::api::{EngineBehaviour, Kind, PauseReason, StateName};
 
 impl State {
     fn pause_session(&mut self, kind: Option<Kind>, paused: bool) -> usize {
+        // the pause is a state of its own, as in the engine: pausing with nothing running
+        // still pauses the session
+        for k in [Kind::Air, Kind::Intake] {
+            if kind.is_none_or(|x| x == k) {
+                self.paused_sessions.retain(|p| *p != k);
+                if paused {
+                    self.paused_sessions.push(k);
+                }
+            }
+        }
         let mut n = 0;
         for x in self
             .torrents
@@ -33,9 +43,22 @@ impl State {
         }
         n
     }
+
+    fn session_paused(&self, kind: Option<Kind>) -> bool {
+        self.paused_sessions
+            .iter()
+            .any(|k| kind.is_none_or(|x| x == *k))
+            || self.torrents.iter().any(|x| {
+                kind.is_none_or(|k| x.t.kind == k) && x.t.pause_reason == Some(PauseReason::Session)
+            })
+    }
 }
 
 impl DemoBackend {
+    pub(super) fn demo_session_paused(&self, kind: Option<Kind>) -> bool {
+        self.state.lock().session_paused(kind)
+    }
+
     pub(super) fn demo_pause_session(&self, kind: Option<Kind>, paused: bool) -> Call<usize> {
         self.now(|s| {
             let n = s.pause_session(kind, paused);

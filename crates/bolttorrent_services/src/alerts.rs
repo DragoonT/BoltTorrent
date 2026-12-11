@@ -114,14 +114,18 @@ impl AlertStore {
             .run_on_added
             .map(|c| c.trim().to_owned())
             .filter(|c| !c.is_empty());
-        if let Some(p) = &next.run_on_added {
-            crate::notify::check_program(p).map_err(anyhow::Error::msg)?;
-        }
         next.mail.from = next.mail.from.trim().to_owned();
         next.mail.to = next.mail.to.trim().to_owned();
         next.mail.server = next.mail.server.trim().to_owned();
         next.mail.username = next.mail.username.trim().to_owned();
         let mut d = self.data.lock();
+        // checked only when it changes: an old line saved before a rule still lets the other
+        // alert settings be saved (it is not started, and the journal says why)
+        if next.run_on_added != d.run_on_added
+            && let Some(p) = &next.run_on_added
+        {
+            crate::notify::check_program(p).map_err(anyhow::Error::msg)?;
+        }
         next.mail.password = match password {
             Some(p) if p.is_empty() => None,
             Some(p) => Some(dpapi::protect(&p)?),
@@ -358,7 +362,9 @@ pub fn on_event(state: &Arc<AppState>, e: &Event) {
                     name.clone(),
                 );
             }
-            if let Some(p) = a.run_on_added.as_deref() {
+            if let Some(p) = a.run_on_added.as_deref()
+                && !programs::refused(&state.engine, &hash, p)
+            {
                 let snap = state.engine.snapshot();
                 if let Some(row) = snap.torrents.iter().find(|t| t.info_hash == hash) {
                     let v = programs::Values::of(&state.engine, row);
@@ -492,6 +498,31 @@ mod tests {
             ..Alerts::default()
         };
         assert!(store.set(bad, None).is_err());
+    }
+
+    #[test]
+    fn an_old_refused_hook_still_lets_other_alerts_be_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        // saved before the rule that refuses it
+        std::fs::write(
+            dir.path().join("alerts.json"),
+            r#"{"run_on_added": "env notify.exe %N", "added": false}"#,
+        )
+        .unwrap();
+        let store = AlertStore::load(dir.path());
+        assert_eq!(store.get().run_on_added.as_deref(), Some("env notify.exe %N"));
+        // another setting changes: saved, the old line kept as it is
+        let mut a = store.for_window();
+        a.added = true;
+        store.set(a.clone(), None).unwrap();
+        assert!(store.get().added);
+        assert_eq!(store.get().run_on_added.as_deref(), Some("env notify.exe %N"));
+        // a new line is checked
+        a.run_on_added = Some("busybox sh x".into());
+        assert!(store.set(a.clone(), None).is_err());
+        a.run_on_added = Some("notify.exe %N".into());
+        store.set(a, None).unwrap();
+        assert_eq!(store.get().run_on_added.as_deref(), Some("notify.exe %N"));
     }
 
     #[test]

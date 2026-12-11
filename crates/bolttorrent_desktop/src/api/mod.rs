@@ -282,6 +282,10 @@ pub trait Backend: Send + Sync + 'static {
     fn i2p(&self) -> Call<I2pView>;
     /// Saves them; Intake's session restarts with them.
     fn set_i2p(&self, settings: I2pSettings) -> Call<()>;
+    // ---- the session's pause, as the engine keeps it ------------------------------------------
+    /// Whether the session of `kind` (None: either) is paused: the engine's own state, which
+    /// holds also when no torrent waits for the pause.
+    fn session_paused(&self, kind: Option<Kind>) -> bool;
 }
 
 /// A ready answer, for implementations that know it at once.

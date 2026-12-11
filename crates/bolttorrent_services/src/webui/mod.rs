@@ -85,6 +85,8 @@ pub struct WebUi {
     pub(crate) creator: Arc<Mutex<api_extra::CreatorTasks>>,
     /// Air's addresses, looked up at most every few seconds (`air_addresses`).
     air_cache: Mutex<Option<(std::time::Instant, Vec<IpAddr>)>>,
+    /// Air's adapter as last listed for `arrived_on_air`.
+    air_link: Mutex<Option<AirLinkCache>>,
 }
 
 impl WebUi {
@@ -95,11 +97,15 @@ impl WebUi {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let mut settings = saved.settings.normalized();
-        // an older file kept the DynDNS password in plain text: encrypt it and rewrite the file
-        let plain_on_disk = !settings.dyndns_password.is_empty();
+        // an older file kept the DynDNS password in plain text: encrypt it and rewrite the file.
+        // When DPAPI fails the password stays as it was, in memory and in the file, and the
+        // file is not rewritten: it is tried again when the settings are saved next.
+        let mut plain_on_disk = !settings.dyndns_password.is_empty();
         if plain_on_disk && let Err(e) = settings.seal_dyndns_password("") {
-            tracing::warn!("Web UI: could not encrypt the saved DynDNS password: {e:#}");
-            settings.dyndns_password.clear();
+            tracing::warn!(
+                "Web UI: could not encrypt the saved DynDNS password, it stays as it was: {e:#}"
+            );
+            plain_on_disk = false;
         }
         let web = Self {
             settings: Mutex::new(settings),
@@ -115,6 +121,7 @@ impl WebUi {
             searches: Mutex::new(Default::default()),
             creator: Arc::new(Mutex::new(Default::default())),
             air_cache: Mutex::new(None),
+            air_link: Mutex::new(None),
         };
         if plain_on_disk && let Err(e) = web.save() {
             tracing::warn!("Web UI: could not rewrite webui.json: {e:#}");
@@ -130,11 +137,17 @@ impl WebUi {
         if let Some(dir) = self.file.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        let mut json = serde_json::to_value(&saved)?;
+        if let Some(plain) = saved.settings.dyndns_unsealed() {
+            // DPAPI could not encrypt an old file's plain password: it is written back as it
+            // was rather than lost
+            json["settings"]["dyndns_password"] = serde_json::Value::String(plain.to_owned());
+        }
         let tmp = self.file.with_extension("json.tmp");
         {
             use std::io::Write as _;
             let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(&serde_json::to_vec_pretty(&saved)?)?;
+            f.write_all(&serde_json::to_vec_pretty(&json)?)?;
             f.sync_all()?;
         }
         std::fs::rename(&tmp, &self.file)?;
@@ -146,8 +159,26 @@ impl WebUi {
     pub(crate) fn store_settings(&self, next: WebUiSettings) -> anyhow::Result<bool> {
         let mut next = next.normalized();
         next.validate()?;
-        let saved = self.settings.lock().dyndns_password_dpapi.clone();
-        next.seal_dyndns_password(&saved)?;
+        let (saved, unsealed) = {
+            let cur = self.settings.lock();
+            (
+                cur.dyndns_password_dpapi.clone(),
+                cur.dyndns_unsealed().map(str::to_owned),
+            )
+        };
+        match unsealed {
+            // no new password, and the old plain one is not encrypted yet: try again, and
+            // keep it as it was when DPAPI still fails
+            Some(plain) if next.dyndns_password.is_empty() || next.dyndns_password == plain => {
+                next.dyndns_password = plain;
+                if let Err(e) = next.seal_dyndns_password(&saved) {
+                    tracing::warn!(
+                        "Web UI: could not encrypt the saved DynDNS password, it stays as it was: {e:#}"
+                    );
+                }
+            }
+            _ => next.seal_dyndns_password(&saved)?,
+        }
         let mut cur = self.settings.lock();
         let restart = cur.listener_changed(&next);
         let bypass_changed = cur.bypass_changed(&next);
@@ -189,22 +220,71 @@ impl WebUi {
         ips
     }
 
-    /// A connection with this local end came in through Air's adapter. Asked again for every
-    /// connection (no cache): every address the adapter has now, IPv4 and every IPv6 one
-    /// (link-local by its interface), and the addresses the engine's link sees.
+    /// A connection with this local end came in through Air's adapter. Asked for every
+    /// connection: the addresses the engine's link has now, every address the adapter has
+    /// (IPv4 and every IPv6 one, link-local by its interface; listed again after a second, or
+    /// at once when Air's link changed), and the addresses seen in the last few seconds. It
+    /// may block on the adapter list: call it off the async threads.
     pub(crate) fn arrived_on_air(&self, state: &AppState, local: std::net::SocketAddr) -> bool {
         let ip = auth::canonical(local.ip());
-        if let bolttorrent_core::Link::Up { adapter, .. } = &state.engine.snapshot().link
+        let up = match &state.engine.snapshot().link {
+            bolttorrent_core::Link::Up { adapter, .. } => Some(adapter.clone()),
+            _ => None,
+        };
+        if let Some(adapter) = &up
             && (adapter.ipv4.map(IpAddr::V4) == Some(ip) || adapter.ipv6.map(IpAddr::V6) == Some(ip))
         {
             return true;
         }
         let air_name = state.engine.config().interface.clone();
-        if bolttorrent_core::adapter::adapter_addresses(&air_name).is_some_and(|a| a.holds(local)) {
+        let key = AirLinkKey {
+            interface: air_name.clone(),
+            up: up.map(|a| (a.name, a.index, a.ipv4, a.ipv6)),
+        };
+        let addrs = {
+            // one lookup at a time: connections arriving together wait for it and share it
+            let mut cache = self.air_link.lock();
+            match cache.as_ref() {
+                Some(c) if c.fresh(&key, std::time::Instant::now()) => c.addrs.clone(),
+                _ => {
+                    let addrs = bolttorrent_core::adapter::adapter_addresses(&air_name);
+                    *cache = Some(AirLinkCache {
+                        at: std::time::Instant::now(),
+                        key,
+                        addrs: addrs.clone(),
+                    });
+                    addrs
+                }
+            }
+        };
+        if addrs.is_some_and(|a| a.holds(local)) {
             return true;
         }
         // and what was seen in the last few seconds (also where adapters cannot be listed)
         self.air_addresses(state).contains(&ip)
+    }
+}
+
+/// What Air's link is: a change of it makes the adapter list be read again at once.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct AirLinkKey {
+    interface: String,
+    up: Option<(String, u32, Option<std::net::Ipv4Addr>, Option<std::net::Ipv6Addr>)>,
+}
+
+/// Air's adapter as last listed (`arrived_on_air`).
+struct AirLinkCache {
+    at: std::time::Instant,
+    key: AirLinkKey,
+    addrs: Option<bolttorrent_core::adapter::AdapterAddresses>,
+}
+
+/// How long the adapter list of Air is used before it is read again.
+const AIR_LINK_FRESH: Duration = Duration::from_secs(1);
+
+impl AirLinkCache {
+    fn fresh(&self, key: &AirLinkKey, now: std::time::Instant) -> bool {
+        self.key == *key && now.saturating_duration_since(self.at) < AIR_LINK_FRESH
     }
 }
 
@@ -328,7 +408,10 @@ impl crate::Services {
     ) -> anyhow::Result<()> {
         let web = &self.state.webui;
         settings.password_hash = match password {
-            Some(p) => password::validate_new(&p).map(|()| password::hash(&p))?,
+            Some(p) => {
+                password::validate_new(&p)?;
+                password::hash_blocking(p).await?
+            }
             None => web.settings.lock().password_hash.clone(),
         };
         let restart = web.store_settings(settings)?;
