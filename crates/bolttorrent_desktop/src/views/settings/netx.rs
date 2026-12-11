@@ -551,8 +551,8 @@ impl SettingsView {
                 )
             }
             _ => L(
-                "Off by default, as in qBittorrent.",
-                "По умолчанию выключен, как в qBittorrent.",
+                "Not listening while the tracker is off.",
+                "Пока трекер выключен, порт не слушается.",
             )
             .to_owned(),
         };

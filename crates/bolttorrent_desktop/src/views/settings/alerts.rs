@@ -134,7 +134,7 @@ pub fn parameters() -> [(&'static str, &'static str); 13] {
             ),
         ),
         ("%K", L("torrent ID", "ID раздачи")),
-        ("%H", L("info hash (as before)", "инфо-хеш (как раньше)")),
+        ("%H", L("info hash", "инфо-хеш")),
     ]
 }
 
@@ -596,8 +596,8 @@ impl SettingsView {
             Key::RunOnDone,
             L("On torrent finished", "При завершении загрузки"),
             L(
-                "Empty means off. %F is now the content path, as in qBittorrent; the save folder is %D.",
-                "Пусто — выключено. %F теперь путь к содержимому, как в qBittorrent; папка сохранения — %D.",
+                "Empty means off. %F is the content path, as in qBittorrent; the save folder is %D.",
+                "Пусто — выключено. %F — путь к содержимому, как в qBittorrent; папка сохранения — %D.",
             )
             .to_owned()
             .into(),
@@ -655,8 +655,8 @@ impl SettingsView {
         }
         help = help.child(grid).child(ui::block_small(
             L(
-                "Each value stays one argument even with spaces; quotes around a parameter (\"%N\") work too. The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd and PowerShell are refused as the program: point it at an .exe, .cmd or .bat.",
-                "Каждое значение остаётся одним аргументом, даже с пробелами; кавычки вокруг параметра, например \"%N\", тоже работают. Значения приходят и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. cmd и PowerShell программой не принимаются: укажите .exe, .cmd или .bat.",
+                "Each value stays one argument even with spaces; quotes around a parameter (\"%N\") work too. The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd.exe and PowerShell themselves are refused as the program: point it at your own .exe, .cmd or .bat.",
+                "Каждое значение остаётся одним аргументом, даже с пробелами; кавычки вокруг параметра, например \"%N\", тоже работают. Значения приходят и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. Сами cmd.exe и PowerShell программой не принимаются: укажите свой .exe, .cmd или .bat.",
             ),
             p.text_3,
         ).mt(px(6.)));

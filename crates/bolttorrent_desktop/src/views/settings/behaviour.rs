@@ -555,8 +555,8 @@ impl SettingsView {
                     Key::LogBackupKib,
                     L("Back up after", "Копия после"),
                     L(
-                        "65 KB is qBittorrent's size.",
-                        "65 КБ — размер qBittorrent.",
+                        "65 KB, as qBittorrent does by default.",
+                        "65 КБ — как в qBittorrent по умолчанию.",
                     )
                     .into(),
                     Some(lf.backup_kib),
