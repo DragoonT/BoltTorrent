@@ -6,6 +6,7 @@
 //! `UiEvent::FocusSearch` from the model and focuses the search box.
 
 pub(crate) mod actions;
+pub(crate) mod find;
 pub(crate) mod menu;
 mod row;
 pub(crate) mod sort;
@@ -125,6 +126,8 @@ enum PopupKind {
         hash: String,
         at: Point<Pixels>,
         order: bool,
+        /// The menu shows "Copy ›" in its place.
+        copy: bool,
     },
     Sort,
     Category,
@@ -451,7 +454,7 @@ impl ListView {
             .filter(|t| {
                 passes_in(scope, filter, t)
                     && self.cat.passes(t)
-                    && (q.is_empty() || t.name.to_lowercase().contains(&q))
+                    && find::search_matches(t, &q)
             })
             .cloned()
             .collect();
@@ -647,10 +650,14 @@ impl ListView {
         };
         let m = self.model.read(cx);
         match &p.kind {
-            PopupKind::Row { hash, order, .. } => m
+            PopupKind::Row {
+                hash, order, copy, ..
+            } => m
                 .torrent(hash)
                 .map(|t| {
-                    if *order {
+                    if *copy {
+                        menu::copy_menu()
+                    } else if *order {
                         order_menu(t)
                     } else {
                         row_menu(t, t.kind)
@@ -767,15 +774,19 @@ impl ListView {
             return;
         };
         let kind = self.popup.as_ref().map(|p| p.kind.clone());
-        if item.pick == Pick::Row(RowAct::PieceOrder)
+        let sub = [RowAct::PieceOrder, RowAct::CopyMenu]
+            .into_iter()
+            .find(|a| item.pick == Pick::Row(*a));
+        if let Some(sub) = sub
             && let Some(PopupKind::Row { hash, at, .. }) = kind
         {
-            // The menu turns into the two toggles, in place.
+            // The menu turns into the two toggles (or the copy choices), in place.
             if let Some(p) = &mut self.popup {
                 p.kind = PopupKind::Row {
                     hash,
                     at,
-                    order: true,
+                    order: sub == RowAct::PieceOrder,
+                    copy: sub == RowAct::CopyMenu,
                 };
                 p.hi = Some(0);
             }
@@ -807,6 +818,7 @@ impl ListView {
                 hash,
                 at,
                 order: false,
+                copy: false,
             },
             window,
             cx,

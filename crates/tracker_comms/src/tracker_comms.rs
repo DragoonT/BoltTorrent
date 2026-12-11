@@ -82,6 +82,8 @@ pub enum TrackerEvent {
         leechers: Option<u32>,
         peers: usize,
         interval: Duration,
+        /// The tracker's "warning message" (BEP 3): the announce worked, with a remark.
+        warning: Option<String>,
     },
     Failed(String),
 }
@@ -505,6 +507,11 @@ impl TrackerComms {
                 leechers: response.incomplete.map(|v| v.min(u32::MAX as u64) as u32),
                 peers,
                 interval,
+                warning: response
+                    .warning_message
+                    .as_ref()
+                    .map(|w| String::from_utf8_lossy(w.0).trim().to_owned())
+                    .filter(|w| !w.is_empty()),
             },
         );
         Ok(interval)
@@ -641,6 +648,7 @@ impl TrackerComms {
                         leechers: Some(response.leechers),
                         peers: response.addrs.len(),
                         interval: sleep,
+                        warning: None,
                     },
                 );
                 for addr in response.addrs {

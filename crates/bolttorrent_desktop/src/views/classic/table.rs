@@ -1242,7 +1242,7 @@ impl ClassicView {
             on.push(ui::quoted(c));
         }
         if let Some(t) = &self.tracker {
-            on.push(ui::quoted(t));
+            on.push(ui::quoted(&t.label()));
         }
         let q = f.search.trim();
         if !q.is_empty() {

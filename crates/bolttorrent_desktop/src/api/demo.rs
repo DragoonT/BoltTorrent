@@ -23,6 +23,8 @@ mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
 #[path = "demo_limits.rs"]
 mod limits;
+#[path = "demo_window.rs"]
+mod window;
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MB: f64 = 1024.0 * 1024.0;
@@ -194,6 +196,7 @@ fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Track
                         "tracker timed out after 20 s".to_owned()
                     }),
                     contacted: true,
+                    warning: None,
                 }
             } else {
                 let seeders = 4.0 + r.below(60.0);
@@ -208,6 +211,7 @@ fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Track
                     next_announce_secs: Some(next as u64),
                     error: None,
                     contacted: true,
+                    warning: None,
                 }
             }
         })
@@ -971,6 +975,7 @@ impl State {
                     save_path: Some(DL.into()),
                     ..AddingSettings::default()
                 },
+                behaviour: Default::default(),
             },
             app: AppSettings {
                 theme: opts.theme,
@@ -1007,6 +1012,7 @@ impl State {
                 resolve_peer_countries: true,
                 resolve_peer_hosts: true,
                 eta_seconds: false,
+                behaviour: Default::default(),
             },
             sess_up: 6.2 * GB,
             sess_down: 9.8 * GB,
@@ -3716,6 +3722,14 @@ impl Backend for DemoBackend {
 
     fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()> {
         self.demo_share_limits(hash, limits)
+    }
+
+    fn pause_session(&self, kind: Option<Kind>, paused: bool) -> Call<usize> {
+        self.demo_pause_session(kind, paused)
+    }
+
+    fn set_engine_behaviour(&self, behaviour: EngineBehaviour) -> Call<()> {
+        self.demo_engine_behaviour(behaviour)
     }
 }
 

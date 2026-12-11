@@ -80,6 +80,8 @@ pub struct TrackerRow {
     pub error: Option<String>,
     /// False until the first announce was tried.
     pub contacted: bool,
+    /// The tracker's warning message on its last successful answer.
+    pub warning: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

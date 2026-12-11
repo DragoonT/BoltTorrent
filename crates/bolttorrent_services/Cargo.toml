@@ -23,6 +23,11 @@ regex.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 maxminddb = "0.33.0"
 flate2 = "1"
+# The window's lock: its password is kept as a PBKDF2-HMAC-SHA512 hash.
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha2 = "0.10"
+rand.workspace = true
+hex.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

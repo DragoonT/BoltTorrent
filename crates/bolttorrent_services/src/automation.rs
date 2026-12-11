@@ -119,6 +119,7 @@ pub fn apply_settings(
     }
     #[cfg(windows)]
     if next.keep_awake != cur.keep_awake
+        || next.behaviour.keep_awake_seeding != cur.behaviour.keep_awake_seeding
         || next.disk_guard != cur.disk_guard
         || next.disk_guard_min_gb != cur.disk_guard_min_gb
     {

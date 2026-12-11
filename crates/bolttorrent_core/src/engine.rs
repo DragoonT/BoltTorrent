@@ -313,9 +313,13 @@ struct Shared {
     share_watch: Mutex<crate::share::Watch>,
     /// Work on completed downloads left for the next tick (`placing.rs`).
     placing: placing::Pending,
+    /// Finished downloads whose files get their Mark-of-the-Web (`session_ctl.rs`).
+    motw: Mutex<Vec<String>>,
 }
 
 mod limits_api;
+/// The session's pause, starting paused, Mark-of-the-Web and the Advanced options.
+mod session_ctl;
 
 impl Engine {
     /// Starts Intake on `handle` and starts Air when the adapter is up.
@@ -351,6 +355,9 @@ impl Engine {
             // The Full-mode limit used to live in config.toml only.
             store.settings.upload_limit_kib = cfg.upload_limit_kib;
         }
+        // "Start paused": what would run waits for the session to be resumed.
+        let settings = store.settings.clone();
+        Shared::start_paused(&mut store.seeds, &settings);
         let metadata: HashMap<_, _> = store
             .seeds
             .iter()
@@ -424,6 +431,7 @@ impl Engine {
             layouts: Mutex::new(HashMap::new()),
             share_watch: Mutex::new(Default::default()),
             placing: Default::default(),
+            motw: Mutex::new(Vec::new()),
         });
         // The list is known right away, so the window never flashes an empty list at startup.
         shared.publish();
@@ -1957,7 +1965,7 @@ impl Shared {
             peer_id = Some(Id20::new(id));
         }
         let (dht, utp) = self.network();
-        SessionOptions {
+        let mut opts = SessionOptions {
             // Off by default. When on: bound to the adapter, bootstrap names resolved by the
             // adapter's DNS client, never asked about private torrents.
             dht: dht.then(|| DhtSessionConfig {
@@ -2009,7 +2017,11 @@ impl Shared {
             max_connected_peers: self.peer_limit_global(),
             encryption: self.store.lock().settings.air_encryption,
             ..Default::default()
-        }
+        };
+        // Peer timeouts and DHT entry points of the Advanced page (`session_ctl.rs`).
+        let settings = self.store.lock().settings.clone();
+        self.apply_behaviour(Kind::Air, &mut opts, &settings);
+        opts
     }
 
     fn peer_limit_global(&self) -> Option<usize> {
@@ -2189,6 +2201,7 @@ impl Shared {
         };
         // Anonymous mode, tracker behaviour (`extras.rs`).
         self.intake_extras(&mut opts, &settings);
+        self.apply_behaviour(Kind::Intake, &mut opts, &settings);
         opts
     }
 
@@ -4074,6 +4087,7 @@ impl Shared {
         }
         self.sync_disk_names(sessions.get(Kind::Intake));
         changed |= self.run_placing().await;
+        self.run_motw();
         self.flush_sample();
         if changed {
             self.save_logged();
@@ -4231,6 +4245,7 @@ impl Shared {
         let mut store = self.store.lock();
         let move_done_to = store.settings.move_completed_to.is_some();
         let adding = store.settings.adding.clone();
+        let motw = store.settings.behaviour.mark_of_the_web;
         let metadata = self.metadata.lock();
         let mut telemetry = self.telemetry.lock();
         let mut changed = false;
@@ -4306,6 +4321,9 @@ impl Shared {
                 completed,
                 &adding,
             );
+            if completed && motw {
+                self.motw_due(seed);
+            }
             if has_pieces && stats.finished {
                 let just_done = seed.kind == Kind::Intake && previous_finished == Some(false);
                 let mut queued = false;
@@ -4385,7 +4403,12 @@ impl Shared {
                 let before = seed.pause_reason;
                 let held = matches!(
                     before,
-                    Some(PauseReason::Manual | PauseReason::Ratio | PauseReason::DiskGuard)
+                    Some(
+                        PauseReason::Manual
+                            | PauseReason::Ratio
+                            | PauseReason::DiskGuard
+                            | PauseReason::Session
+                    )
                 );
                 let selected_bytes = metadata
                     .get(&seed.info_hash)
@@ -4552,7 +4575,9 @@ impl Shared {
         for seed in &seeds {
             let session = sessions.get(seed.kind);
             let pause_state = match seed.pause_reason {
-                Some(PauseReason::Manual | PauseReason::DiskGuard) => Some(SeedState::Paused),
+                Some(PauseReason::Manual | PauseReason::DiskGuard | PauseReason::Session) => {
+                    Some(SeedState::Paused)
+                }
                 Some(PauseReason::Queue) => Some(SeedState::Queued),
                 Some(PauseReason::Ratio) => Some(SeedState::Done),
                 None => None,
@@ -4671,6 +4696,7 @@ impl Shared {
                         next_announce_secs: next_announce_secs(&t, now),
                         error: t.error.as_deref().map(sanitize),
                         contacted: t.last_attempt.is_some(),
+                        warning: t.warning.as_deref().map(sanitize),
                     });
                 }
                 row.seeders = row.trackers.iter().filter_map(|t| t.seeders).max();

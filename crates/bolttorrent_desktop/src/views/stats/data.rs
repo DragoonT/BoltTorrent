@@ -952,6 +952,7 @@ mod tests {
             next_announce_secs: None,
             error: None,
             contacted: false,
+            warning: None,
         }];
         a.trackers = tracker.clone();
         let list = [a, b, c];

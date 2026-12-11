@@ -6,6 +6,7 @@
 
 pub mod adapter;
 pub mod adding;
+pub mod behaviour;
 pub mod config;
 pub mod disk;
 pub mod engine;

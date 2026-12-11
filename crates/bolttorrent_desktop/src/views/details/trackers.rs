@@ -435,6 +435,7 @@ mod tests {
             next_announce_secs: None,
             error: None,
             contacted: false,
+            warning: None,
         }
     }
 

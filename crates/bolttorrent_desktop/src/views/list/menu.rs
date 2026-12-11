@@ -49,6 +49,47 @@ pub enum RowAct {
     Sequential,
     /// qBittorrent's "Download first and last pieces first".
     FirstLast,
+    /// Opens "Copy ›" (`copy_menu`): Tablo's menu shows it in its place, Classic's as a
+    /// submenu.
+    CopyMenu,
+    /// The comment of the .torrent.
+    CopyComment,
+    /// Where the torrent's content is on disk (qBittorrent's "Copy content path").
+    CopyPath,
+}
+
+/// "Copy ›" (qBittorrent 5.3): name, info hash, magnet link, comment, content path. rqbit
+/// knows BitTorrent v1 only, so there is no v2 hash to copy.
+pub fn copy_menu() -> Vec<Entry> {
+    vec![
+        hinted(
+            L("Name", "Название"),
+            glyph::COPY,
+            RowAct::CopyName,
+            "Ctrl+C",
+        ),
+        Entry::Item(row(
+            L("Info hash v1", "Инфо-хеш v1"),
+            glyph::COPY,
+            RowAct::CopyHash,
+        )),
+        hinted(
+            L("Magnet link", "Magnet-ссылка"),
+            glyph::LINK,
+            RowAct::CopyMagnet,
+            "Ctrl+Shift+C",
+        ),
+        Entry::Item(row(
+            L("Comment", "Комментарий"),
+            glyph::COPY,
+            RowAct::CopyComment,
+        )),
+        Entry::Item(row(
+            L("Content path", "Путь к содержимому"),
+            glyph::FOLDER,
+            RowAct::CopyPath,
+        )),
+    ]
 }
 
 /// The piece order is for downloads that still fetch something.
@@ -267,18 +308,7 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
     }
     items.extend([
         Entry::Sep,
-        hinted(
-            L("Copy name", "Скопировать название"),
-            glyph::COPY,
-            RowAct::CopyName,
-            "Ctrl+C",
-        ),
-        hinted(
-            L("Copy magnet link", "Скопировать magnet-ссылку"),
-            glyph::LINK,
-            RowAct::CopyMagnet,
-            "Ctrl+Shift+C",
-        ),
+        hinted(L("Copy", "Скопировать"), glyph::COPY, RowAct::CopyMenu, "›"),
         hinted(
             L("Save .torrent…", "Сохранить .torrent…"),
             glyph::SAVE,
@@ -470,8 +500,7 @@ mod tests {
                 "Open folder",
                 "Play in your player",
                 "—",
-                "Copy name",
-                "Copy magnet link",
+                "Copy",
                 "Save .torrent…",
                 "—",
                 "Set location…",
@@ -553,7 +582,8 @@ mod tests {
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Intake, StateName::Downloading);
         t.queue_pos = Some(2);
-        let menu = row_menu(&t, Kind::Intake);
+        let mut menu = row_menu(&t, Kind::Intake);
+        menu.extend(copy_menu());
         for (act, key) in [
             (RowAct::PauseResume, "Space"),
             (RowAct::Force, "Ctrl+Shift+F"),
@@ -602,6 +632,27 @@ mod tests {
             "{items} lines, {seps} separators"
         );
         set_lang(Lang::En);
+    }
+
+    #[test]
+    fn copy_opens_name_hash_magnet_comment_and_path() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let t = torrent("x", Kind::Intake, StateName::Seeding);
+        assert_eq!(
+            item(&row_menu(&t, Kind::Intake), RowAct::CopyMenu).and_then(|i| i.hint),
+            Some("›")
+        );
+        assert_eq!(
+            labels(&copy_menu()),
+            [
+                "Name",
+                "Info hash v1",
+                "Magnet link",
+                "Comment",
+                "Content path"
+            ]
+        );
     }
 
     #[test]

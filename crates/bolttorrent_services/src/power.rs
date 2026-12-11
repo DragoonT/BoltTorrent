@@ -69,6 +69,14 @@ fn downloading(t: &TorrentRow) -> bool {
     t.kind == Kind::Intake && !t.finished && t.state == SeedState::Downloading
 }
 
+/// qBittorrent's power management: no sleep while downloading (`down`) and, if asked, while
+/// seeding (`seed`, Air or Intake).
+fn stay_awake(down: bool, seed: bool, torrents: &[TorrentRow]) -> bool {
+    torrents
+        .iter()
+        .any(|t| (down && downloading(t)) || (seed && t.state == SeedState::Seeding))
+}
+
 async fn run(state: &AppState, mut stopped: oneshot::Receiver<()>) {
     let mut awake = Awake::default();
     let mut snapshots = state.engine.subscribe();
@@ -76,14 +84,15 @@ async fn run(state: &AppState, mut stopped: oneshot::Receiver<()>) {
     disk_checks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut notified = HashSet::new();
     loop {
-        awake.set(
-            state.settings.lock().keep_awake
-                && snapshots
-                    .borrow_and_update()
-                    .torrents
-                    .iter()
-                    .any(downloading),
-        );
+        let (down, seed) = {
+            let s = state.settings.lock();
+            (s.keep_awake, s.behaviour.keep_awake_seeding)
+        };
+        awake.set(stay_awake(
+            down,
+            seed,
+            &snapshots.borrow_and_update().torrents,
+        ));
         tokio::select! {
             biased;
             _ = &mut stopped => break,

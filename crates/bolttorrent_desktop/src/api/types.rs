@@ -32,6 +32,8 @@ pub enum PauseReason {
     Queue,
     Ratio,
     DiskGuard,
+    /// Stopped by the pause of the whole session; resuming the session starts it again.
+    Session,
 }
 
 /// `StateName` of types.ts.
@@ -72,6 +74,8 @@ pub struct Tracker {
     pub next_announce_secs: Option<u64>,
     pub error: Option<String>,
     pub contacted: bool,
+    /// The tracker's warning message on its last successful answer.
+    pub warning: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -317,6 +321,8 @@ pub struct EngineSettings {
     /// qBittorrent's options for adding torrents and placing their files (Settings →
     /// Downloads), as the engine keeps them.
     pub adding: AddingSettings,
+    /// Start paused, Mark-of-the-Web, peer timeouts, DHT entry points.
+    pub behaviour: EngineBehaviour,
 }
 
 pub use bolttorrent_core::{
@@ -664,7 +670,13 @@ pub struct AppSettings {
     pub resolve_peer_hosts: bool,
     /// Times left with seconds.
     pub eta_seconds: bool,
+    /// Confirmations, the lock, the title's speeds, the log file and the rest of the
+    /// Behaviour and Advanced options the window keeps.
+    pub behaviour: WindowBehaviour,
 }
+
+pub use bolttorrent_core::behaviour::Behaviour as EngineBehaviour;
+pub use bolttorrent_services::behaviour::WindowBehaviour;
 
 /// Alternative speed limits inside a time window.
 #[derive(Clone, Debug, PartialEq)]

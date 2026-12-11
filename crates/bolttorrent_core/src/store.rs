@@ -22,6 +22,9 @@ pub enum PauseReason {
     Queue,
     Ratio,
     DiskGuard,
+    /// Stopped by the pause of the whole session (`Engine::pause_session`): resuming the
+    /// session starts exactly these again.
+    Session,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +125,9 @@ pub struct EngineSettings {
     pub alt: crate::speed_rules::AltSpeed,
     /// qBittorrent's options for adding torrents and placing their files (`adding.rs`).
     pub adding: crate::adding::AddingSettings,
+    /// Start paused, Mark-of-the-Web, and the advanced knobs the engine honours
+    /// (`behaviour.rs`).
+    pub behaviour: crate::behaviour::Behaviour,
 }
 
 impl Default for EngineSettings {
@@ -160,6 +166,7 @@ impl Default for EngineSettings {
             rules: Default::default(),
             alt: Default::default(),
             adding: crate::adding::AddingSettings::default(),
+            behaviour: crate::behaviour::Behaviour::default(),
         }
     }
 }

@@ -23,6 +23,7 @@ fn tracker(host: &str, seeders: u32, leechers: u32, ok: u64) -> TrackerRow {
         next_announce_secs: Some(INTERVAL - ok),
         error: None,
         contacted: true,
+        warning: None,
     }
 }
 
@@ -108,6 +109,7 @@ pub fn snapshot(kind: &str) -> Snapshot {
         next_announce_secs: None,
         error: None,
         contacted: false,
+        warning: None,
     }];
 
     let mut c = row("Лекции по астрономии, курс 2", SeedState::Error, 42.1, 0.0);
@@ -127,6 +129,7 @@ pub fn snapshot(kind: &str) -> Snapshot {
         next_announce_secs: None,
         error: Some("tracker returned failure. Failure reason: Torrent not registered".to_owned()),
         contacted: true,
+        warning: None,
     }];
 
     let e = row("Документальный фильм 2024", SeedState::Paused, 3.1, 12.7);

@@ -11,6 +11,7 @@
 //! overlays of the root view.
 
 mod anim;
+mod filter_acts;
 pub mod picker;
 mod pop;
 mod side;
@@ -281,7 +282,7 @@ pub struct ClassicView {
     /// The sidebar's filters within the open network.
     status: Status,
     category: Option<String>,
-    tracker: Option<String>,
+    tracker: Option<crate::views::list::find::TrackerFilter>,
     /// The merged list's network filter (the sidebar's «Сеть» items); none: both.
     net: Option<Kind>,
     filters_for: Option<Kind>,
@@ -494,7 +495,7 @@ impl ClassicView {
             .order
             .iter()
             .filter_map(|h| by_hash.get(h.as_str()).copied())
-            .filter(|t| self.passes(t) && (q.is_empty() || t.name.to_lowercase().contains(&q)))
+            .filter(|t| self.passes(t) && crate::views::list::find::search_matches(t, &q))
             .cloned()
             .collect();
         self.rows = f.rows.iter().map(|t| t.info_hash.clone()).collect();
@@ -511,7 +512,7 @@ impl ClassicView {
             && self
                 .tracker
                 .as_ref()
-                .is_none_or(|s| t.trackers.iter().any(|x| site(&x.host) == *s))
+                .is_none_or(|f| f.passes(t))
     }
 
     /// The torrents an action of the toolbar or the menus works on: the picked rows, else the
@@ -1035,7 +1036,9 @@ impl Render for ClassicView {
             .on_action(cx.listener(|this, _: &LookClassic, _, cx| {
                 this.model.update(cx, |m, cx| m.set_look(Look::Classic, cx));
             }))
-            .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
+            .on_action(cx.listener(|this, _: &Quit, _, cx| {
+                crate::views::session_ctl::quit(&this.model, cx)
+            }))
             .on_action(cx.listener(|this, _: &About, _, cx| this.about(cx)))
             .on_action(cx.listener(|this, _: &ShowKeys, _, cx| {
                 this.model.update(cx, |m, cx| {
