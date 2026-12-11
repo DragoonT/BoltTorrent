@@ -241,6 +241,53 @@ fn retry_delay(failures: u32) -> Duration {
 /// request is on its way is not lost.
 type Armed<'a> = Option<Pin<Box<Notified<'a>>>>;
 
+/// One torrent (as one peer) at one tracker.
+type StopKey = (Id20, Id20, Url);
+
+/// "Stopped" announces on their way, across the process. A new announce of the same torrent by
+/// the same peer to the same tracker waits for it (a pause and resume, a tracker list or web
+/// seed change, a magnet that resolved: the old tracker stream ends just before a new one
+/// starts), so the tracker never sees "stopped" after the new "started". The entry ends when
+/// the announce is answered, fails or runs out of the stop timeout.
+static STOPPING: std::sync::LazyLock<
+    parking_lot::Mutex<HashMap<StopKey, tokio::sync::watch::Receiver<()>>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Holds a "stopped" announce's place in [`STOPPING`] while it runs.
+struct StopInFlight {
+    key: StopKey,
+    rx: tokio::sync::watch::Receiver<()>,
+    _tx: tokio::sync::watch::Sender<()>,
+}
+
+impl StopInFlight {
+    fn start(key: StopKey) -> Self {
+        let (tx, rx) = tokio::sync::watch::channel(());
+        STOPPING.lock().insert(key.clone(), rx.clone());
+        Self { key, rx, _tx: tx }
+    }
+}
+
+impl Drop for StopInFlight {
+    fn drop(&mut self) {
+        let mut map = STOPPING.lock();
+        if map.get(&self.key).is_some_and(|r| r.same_channel(&self.rx)) {
+            map.remove(&self.key);
+        }
+    }
+}
+
+/// Waits until a "stopped" announce of this torrent to this tracker, if one is on its way, is
+/// done.
+async fn wait_for_stopped(key: &StopKey) {
+    let pending = STOPPING.lock().get(key).cloned();
+    if let Some(mut rx) = pending {
+        debug!(tracker = %key.2, "waiting for the \"stopped\" announce before this one");
+        // Nothing is ever sent: this ends when the sender is dropped.
+        let _ = rx.changed().await;
+    }
+}
+
 /// Sends "stopped" to the trackers that answered when the torrent's tracker stream ends.
 struct StopGuard {
     comms: Arc<TrackerComms>,
@@ -262,8 +309,24 @@ impl Drop for StopGuard {
         };
         let comms = self.comms.clone();
         let udp = self.udp.clone();
+        // Registered before the spawn: a new stream started right after this one ends sees
+        // them.
+        let in_flight: Vec<StopInFlight> = announced
+            .iter()
+            .map(|url| StopInFlight::start((comms.info_hash, comms.peer_id, url.clone())))
+            .collect();
         rt.spawn(async move {
-            let all = announced.iter().map(|url| comms.send_stopped(url, &udp));
+            let all = announced
+                .iter()
+                .zip(in_flight)
+                .map(|(url, guard)| {
+                    let comms = &comms;
+                    let udp = &udp;
+                    async move {
+                        comms.send_stopped(url, udp).await;
+                        drop(guard);
+                    }
+                });
             if tokio::time::timeout(timeout, futures::future::join_all(all))
                 .await
                 .is_err()
@@ -439,6 +502,12 @@ impl TrackerComms {
         tracker_url: &Url,
         event: Option<tracker_comms_http::TrackerRequestEvent>,
     ) -> anyhow::Result<Duration> {
+        if !matches!(
+            event,
+            Some(tracker_comms_http::TrackerRequestEvent::Stopped)
+        ) {
+            wait_for_stopped(&(self.info_hash, self.peer_id, tracker_url.clone())).await;
+        }
         let _in_flight = crate::AnnounceInFlight::start();
         let stats = self.stats.get();
         let request = tracker_comms_http::TrackerRequest {
@@ -596,9 +665,12 @@ impl TrackerComms {
     ) -> anyhow::Result<Duration> {
         use tracker_comms_udp::*;
 
+        let stopping = event == Some(EVENT_STOPPED);
+        if !stopping {
+            wait_for_stopped(&(self.info_hash, self.peer_id, tracker_url.clone())).await;
+        }
         let _in_flight = crate::AnnounceInFlight::start();
         let stats = self.stats.get();
-        let stopping = event == Some(EVENT_STOPPED);
         let request = AnnounceFields {
             info_hash: self.info_hash,
             peer_id: self.peer_id,
@@ -817,16 +889,19 @@ mod tests {
     /// interval of an hour and one peer.
     struct FakeNet {
         failing: Mutex<HashSet<String>>,
-        asked: Mutex<Vec<String>>,
+        asked: Arc<Mutex<Vec<String>>>,
         calls: AtomicUsize,
+        /// A "stopped" announce reaches the tracker (is put in `asked`) this late.
+        stop_delay: Mutex<Duration>,
     }
 
     impl FakeNet {
         fn new(failing: &[&str]) -> Arc<Self> {
             Arc::new(Self {
                 failing: Mutex::new(failing.iter().map(|s| s.to_string()).collect()),
-                asked: Mutex::new(Vec::new()),
+                asked: Arc::new(Mutex::new(Vec::new())),
                 calls: AtomicUsize::new(0),
+                stop_delay: Mutex::new(Duration::ZERO),
             })
         }
 
@@ -840,9 +915,22 @@ mod tests {
             self.calls.fetch_add(1, Ordering::SeqCst);
             let host = url.host_str().unwrap_or_default().to_owned();
             let query = url.query().unwrap_or_default().to_owned();
-            self.asked.lock().push(format!("{host}?{query}"));
+            let asked = format!("{host}?{query}");
+            let delay = if query.contains("event=stopped") {
+                *self.stop_delay.lock()
+            } else {
+                Duration::ZERO
+            };
+            let late = (!delay.is_zero()).then(|| (self.asked.clone(), asked.clone()));
+            if late.is_none() {
+                self.asked.lock().push(asked);
+            }
             let fail = self.failing.lock().contains(&host);
             Box::pin(async move {
+                if let Some((log, asked)) = late {
+                    tokio::time::sleep(delay).await;
+                    log.lock().push(asked);
+                }
                 if fail {
                     anyhow::bail!("down");
                 }
@@ -1018,5 +1106,42 @@ mod tests {
         let asked = net.asked();
         assert_eq!(asked.len(), 2, "{asked:?}");
         assert!(asked[1].contains("event=stopped"));
+    }
+
+    /// A torrent restarted at once (pause and resume, a changed tracker list): its new
+    /// "started" reaches the tracker after the old stream's "stopped", not before it.
+    #[tokio::test]
+    async fn a_new_start_waits_for_the_stopped_announce() {
+        let net = FakeNet::new(&[]);
+        *net.stop_delay.lock() = Duration::from_millis(400);
+        let opts = TrackerOptions {
+            stop_timeout: Duration::from_secs(2),
+            ..Default::default()
+        };
+        let mut rx = start(net.clone(), &["seq"], &[], opts.clone(), None, udp().await);
+        tokio::time::timeout(Duration::from_secs(5), rx.next())
+            .await
+            .unwrap()
+            .unwrap();
+        drop(rx);
+        let mut rx = start(net.clone(), &["seq"], &[], opts, None, udp().await);
+        tokio::time::timeout(Duration::from_secs(5), rx.next())
+            .await
+            .unwrap()
+            .unwrap();
+        let asked = net.asked();
+        let events: Vec<&str> = asked
+            .iter()
+            .map(|a| {
+                if a.contains("event=started") {
+                    "started"
+                } else if a.contains("event=stopped") {
+                    "stopped"
+                } else {
+                    "other"
+                }
+            })
+            .collect();
+        assert_eq!(events, vec!["started", "stopped", "started"]);
     }
 }
