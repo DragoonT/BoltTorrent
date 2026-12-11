@@ -62,6 +62,27 @@ impl Engine {
         let sh = self.shared.clone();
         self.on_rt(async move { sh.set_net_extras(settings).await })
     }
+
+    /// Downloads `url` (http or https) for the app over Intake's network, as the tracker list
+    /// is: Intake's adapter when it is bound to one, its SOCKS proxy when one is set; never
+    /// Air's adapter. At most `max_bytes`, 5 redirects, 5 minutes. Fails while Intake is down.
+    pub fn fetch_over_intake(
+        &self,
+        url: &str,
+        max_bytes: usize,
+    ) -> impl Future<Output = anyhow::Result<Bytes>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let url = url.to_owned();
+        self.on_rt(async move {
+            let session = sh.require_session(Kind::Intake)?;
+            tokio::time::timeout(
+                Duration::from_secs(300),
+                session.fetch_torrent_url(&url, max_bytes, 5),
+            )
+            .await
+            .map_err(|_| anyhow!("the server did not answer within 5 minutes"))?
+        })
+    }
 }
 
 /// Whether Intake's session has to be built again for the change.
@@ -148,6 +169,8 @@ impl Shared {
         };
         opts.max_concurrent_http_announces = Some(net.max_http_announces.max(1) as usize);
         opts.accept_invalid_tracker_certs = !net.validate_https_trackers;
+        // Reported to trackers and the DHT only (libtorrent's `announce_port`); UPnP, NAT-PMP
+        // and local discovery keep the port Intake really listens on.
         if net.announce_port != 0
             && let Some(listen) = opts.listen.as_mut()
         {
@@ -272,7 +295,8 @@ struct NatKey {
 
 #[derive(Clone, PartialEq, Debug)]
 struct TrackerKey {
-    bind: Ipv4Addr,
+    /// The addresses it listens on (`tracker_binds`); a new set restarts it.
+    binds: Vec<Ipv4Addr>,
     port: u16,
 }
 
@@ -347,24 +371,16 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
             })
             .collect();
 
-        // ---- The embedded tracker.
-        let bind_v4 = binding
-            .as_ref()
-            .and_then(|b| b.adapter.ipv4)
-            .unwrap_or(Ipv4Addr::UNSPECIFIED);
-        let want_tracker = net.tracker_enabled.then_some(TrackerKey {
-            bind: bind_v4,
+        // ---- The embedded tracker: never listening on Air's adapter.
+        let want_tracker = net.tracker_enabled.then(|| TrackerKey {
+            binds: tracker_binds(&binding, air.as_ref()),
             port: net.tracker_port,
         });
-        let refuse: RefuseLocal = {
-            let air_ips = air_ips.clone();
-            Arc::new(move |local| air_ips.contains(&local))
-        };
+        let refuse = refuse_air(shared.probe.clone(), air_ips.clone());
         let state = shared.extras.tracker.clone();
         let status_sh = sh.clone();
         keep(&mut tracker, want_tracker, |key, stop| {
             tokio::spawn(async move {
-                let addr = SocketAddr::from((key.bind, key.port));
                 let set = |listening: Option<u16>, error: Option<String>| {
                     if let Some(sh) = status_sh.upgrade() {
                         let mut s = sh.extras.status.lock();
@@ -372,22 +388,43 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
                         s.tracker_error = error;
                     }
                 };
-                match tokio::net::TcpListener::bind(addr).await {
-                    Ok(listener) => {
-                        tracing::info!("Embedded tracker listens on port {}", key.port);
-                        set(Some(key.port), None);
-                        tokio::select! {
-                            _ = tracker_server::serve(listener, state, refuse) => {}
-                            _ = stop.cancelled() => {}
-                        }
-                        tracing::info!("Embedded tracker stopped");
+                let mut listeners = Vec::new();
+                let mut failed = Vec::new();
+                for ip in &key.binds {
+                    match tokio::net::TcpListener::bind(SocketAddr::from((*ip, key.port))).await {
+                        Ok(listener) => listeners.push(listener),
+                        Err(e) => failed.push(format!("{ip}: {e}")),
                     }
-                    Err(e) => {
-                        let why = format!("port {} is not available: {e}", key.port);
-                        tracing::warn!("Embedded tracker: {why}");
-                        set(None, Some(why));
-                        stop.cancelled().await;
+                }
+                if listeners.is_empty() {
+                    let why = if failed.is_empty() {
+                        "Intake has no IPv4 address to listen on".to_owned()
+                    } else {
+                        format!("port {} is not available: {}", key.port, failed.join("; "))
+                    };
+                    tracing::warn!("Embedded tracker: {why}");
+                    set(None, Some(why));
+                    stop.cancelled().await;
+                } else {
+                    if !failed.is_empty() {
+                        tracing::warn!("Embedded tracker: not listening on {}", failed.join("; "));
                     }
+                    tracing::info!(
+                        "Embedded tracker listens on port {} ({} address(es))",
+                        key.port,
+                        listeners.len()
+                    );
+                    set(Some(key.port), None);
+                    let serving = futures::future::join_all(
+                        listeners
+                            .into_iter()
+                            .map(|l| tracker_server::serve(l, state.clone(), refuse.clone())),
+                    );
+                    tokio::select! {
+                        _ = serving => {}
+                        _ = stop.cancelled() => {}
+                    }
+                    tracing::info!("Embedded tracker stopped");
                 }
                 set(None, None);
             })
@@ -468,6 +505,8 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
             port: net.tracker_port,
             adapter: binding.as_ref().map(|b| b.adapter.name.clone()),
         });
+        // Its HTTP goes like the session's own UPnP: through Intake's adapter when bound.
+        let upnp_http = session.as_ref().and_then(|s| s.upnp_http());
         keep(&mut upnp, want_upnp, |key, stop| {
             tokio::spawn(async move {
                 let device = key
@@ -475,7 +514,10 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
                     .as_deref()
                     .and_then(|name| librqbit::dualstack::BindDevice::new_from_name(name).ok());
                 match librqbit_upnp::UpnpPortForwarder::new(vec![key.port], None, device) {
-                    Ok(pf) => {
+                    Ok(mut pf) => {
+                        if let Some(http) = upnp_http {
+                            pf = pf.with_http(http);
+                        }
                         tokio::select! {
                             r = pf.run_forever() => {
                                 let r: anyhow::Result<()> = r;
@@ -597,6 +639,61 @@ fn natpmp_route(
     }
 }
 
+/// Where the embedded tracker listens. Intake bound to an adapter: that adapter's IPv4
+/// address only. Otherwise every IPv4 address of every adapter that is up but Air's (loopback
+/// included), so a connection on Air's adapter is never even accepted; the loop recomputes it
+/// every few seconds and a new set restarts the tracker. Where adapters cannot be listed, every
+/// address, and `refuse_air` turns away what arrives on Air's.
+fn tracker_binds(binding: &Option<IntakeBinding>, air: Option<&AdapterInfo>) -> Vec<Ipv4Addr> {
+    if let Some(b) = binding {
+        return b.adapter.ipv4.into_iter().collect();
+    }
+    #[cfg(windows)]
+    if let Ok(adapters) = librqbit::dualstack::list_adapters() {
+        return addresses_but_air(
+            adapters
+                .iter()
+                .filter(|a| a.up)
+                .map(|a| (a.index, a.ipv4.as_slice())),
+            air,
+        );
+    }
+    let _ = air;
+    vec![Ipv4Addr::UNSPECIFIED]
+}
+
+/// The IPv4 addresses of `adapters` (index, addresses) without Air's adapter as the probe
+/// sees it now, found by its index or its address. While Air's adapter is down Air carries
+/// nothing; once it is up the loop sees it and the tracker leaves it.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn addresses_but_air<'a>(
+    adapters: impl Iterator<Item = (u32, &'a [Ipv4Addr])>,
+    air: Option<&AdapterInfo>,
+) -> Vec<Ipv4Addr> {
+    let mut out: Vec<Ipv4Addr> = adapters
+        .filter(|(index, _)| !air.is_some_and(|a| a.index == *index))
+        .flat_map(|(_, ips)| ips.iter().copied())
+        .filter(|ip| !ip.is_unspecified() && air.and_then(|a| a.ipv4) != Some(*ip))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Whether a connection that arrived on `local` came in on Air's adapter: Air's addresses as
+/// the loop last saw them, and as they are now (asked again for every connection, so a new
+/// address of Air's is refused at once).
+fn refuse_air(probe: Arc<dyn AdapterProbe>, seen: Vec<IpAddr>) -> RefuseLocal {
+    Arc::new(move |local| {
+        if seen.contains(&local) {
+            return true;
+        }
+        probe.probe().is_ok_and(|a| {
+            a.ipv4.map(IpAddr::V4) == Some(local) || a.ipv6.map(IpAddr::V6) == Some(local)
+        })
+    })
+}
+
 /// Fetches a tracker list over Intake's network.
 async fn fetch_tracker_list(session: &Arc<Session>, url: &str) -> anyhow::Result<Vec<Vec<String>>> {
     let bytes = tokio::time::timeout(
@@ -624,6 +721,75 @@ mod tests {
             assert!(id.0.iter().all(u8::is_ascii_alphanumeric));
             assert_ne!(id.0[0], b'-');
         }
+    }
+
+    fn air(index: u32, v4: [u8; 4]) -> AdapterInfo {
+        AdapterInfo {
+            name: "Air VPN".to_owned(),
+            index,
+            ipv4: Some(Ipv4Addr::from(v4)),
+            ipv6: None,
+        }
+    }
+
+    #[test]
+    fn the_tracker_never_listens_on_airs_adapter() {
+        let lan = [Ipv4Addr::new(192, 168, 1, 5)];
+        let lo = [Ipv4Addr::LOCALHOST];
+        let vpn = [Ipv4Addr::new(10, 8, 0, 2)];
+        let other = [Ipv4Addr::new(10, 9, 0, 7)];
+        let adapters = || {
+            vec![
+                (1, &lan[..]),
+                (2, &lo[..]),
+                (7, &vpn[..]),
+                (9, &other[..]),
+            ]
+            .into_iter()
+        };
+        let mut sorted = vec![other[0], lan[0], lo[0]];
+        sorted.sort();
+        // By index, and by address (the probe saw another index).
+        assert_eq!(addresses_but_air(adapters(), Some(&air(7, [10, 8, 0, 2]))), sorted);
+        let renamed = AdapterInfo {
+            index: 99,
+            name: "x".into(),
+            ..air(0, [10, 8, 0, 2])
+        };
+        assert_eq!(addresses_but_air(adapters(), Some(&renamed)), sorted);
+        // Air down: it carries nothing, every address is listened on.
+        assert_eq!(addresses_but_air(adapters(), None).len(), 4);
+        // Intake bound to an adapter: only its address.
+        let binding = Some(IntakeBinding {
+            adapter: AdapterInfo {
+                name: "Ethernet".into(),
+                index: 1,
+                ipv4: Some(lan[0]),
+                ipv6: None,
+            },
+            dns: Vec::new(),
+        });
+        assert_eq!(tracker_binds(&binding, None), vec![lan[0]]);
+    }
+
+    struct FixedProbe(Mutex<Option<AdapterInfo>>);
+    impl AdapterProbe for FixedProbe {
+        fn probe(&self) -> Result<AdapterInfo, String> {
+            self.0.lock().clone().ok_or_else(|| "down".to_owned())
+        }
+    }
+
+    #[test]
+    fn airs_new_address_is_refused_at_once() {
+        let probe = Arc::new(FixedProbe(Mutex::new(Some(air(7, [10, 8, 0, 2])))));
+        let refuse = refuse_air(probe.clone(), vec![IpAddr::from([10, 8, 0, 2])]);
+        assert!(refuse(IpAddr::from([10, 8, 0, 2])));
+        assert!(!refuse(IpAddr::from([192, 168, 1, 5])));
+        // Air got a new address after the tracker started.
+        *probe.0.lock() = Some(air(7, [10, 8, 0, 9]));
+        assert!(refuse(IpAddr::from([10, 8, 0, 9])));
+        *probe.0.lock() = None;
+        assert!(!refuse(IpAddr::from([10, 8, 0, 9])));
     }
 
     #[test]

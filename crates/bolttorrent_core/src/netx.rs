@@ -253,6 +253,13 @@ impl BanRule {
         if let Some((ip, bits)) = t.split_once('/') {
             let ip: IpAddr = ip.trim().parse().map_err(|_| bad())?;
             let bits: u32 = bits.trim().parse().map_err(|_| bad())?;
+            // "::ffff:1.2.3.0/120" is the IPv4 block 1.2.3.0/24, as incoming peers are seen.
+            if let IpAddr::V6(v6) = ip
+                && let Some(v4) = v6.to_ipv4_mapped()
+                && (96..=128).contains(&bits)
+            {
+                return Self::cidr(IpAddr::V4(v4), bits - 96);
+            }
             return Self::cidr(ip, bits);
         }
         if let Some((from, to)) = t.split_once('-') {
@@ -260,6 +267,8 @@ impl BanRule {
                 from.trim().parse().map_err(|_| bad())?,
                 to.trim().parse().map_err(|_| bad())?,
             );
+            // IPv4-mapped ends ("::ffff:1.2.3.4") are IPv4, as incoming peers are seen.
+            let (from, to) = (from.to_canonical(), to.to_canonical());
             ensure!(
                 from.is_ipv4() == to.is_ipv4(),
                 "Both ends of the range must be IPv4 or both IPv6"
@@ -373,15 +382,22 @@ pub fn split_bans(list: &[String]) -> (Vec<IpAddr>, librqbit::IpRanges) {
     for rule in list.iter().filter_map(|t| BanRule::parse(t).ok()) {
         match rule {
             BanRule::Ip(ip) => ips.push(ip),
-            BanRule::Range(IpAddr::V4(a), IpAddr::V4(b)) => {
-                // Half-open: the address after `b`, or the last one when `b` is the top.
-                let end = Ipv4Addr::from_bits(b.to_bits().saturating_add(1));
-                v4.push(a..end);
-            }
-            BanRule::Range(IpAddr::V6(a), IpAddr::V6(b)) => {
-                let end = Ipv6Addr::from_bits(b.to_bits().saturating_add(1));
-                v6.push(a..end);
-            }
+            // The ranges are half-open (up to the address after `b`). The top address has
+            // none after it: the range goes up to it and the address itself is banned alone.
+            BanRule::Range(IpAddr::V4(a), IpAddr::V4(b)) => match b.to_bits().checked_add(1) {
+                Some(end) => v4.push(a..Ipv4Addr::from_bits(end)),
+                None => {
+                    v4.push(a..b);
+                    ips.push(IpAddr::V4(b));
+                }
+            },
+            BanRule::Range(IpAddr::V6(a), IpAddr::V6(b)) => match b.to_bits().checked_add(1) {
+                Some(end) => v6.push(a..Ipv6Addr::from_bits(end)),
+                None => {
+                    v6.push(a..b);
+                    ips.push(IpAddr::V6(b));
+                }
+            },
             BanRule::Range(..) => {}
         }
     }
@@ -456,19 +472,44 @@ mod tests {
         .map(|s| s.to_string())
         .collect();
         let (ips, ranges) = split_bans(&list);
-        assert_eq!(ips, vec!["1.1.1.1".parse::<IpAddr>().unwrap()]);
+        // The top address of a range has no address after it: banned on its own.
+        assert_eq!(
+            ips,
+            ["1.1.1.1", "255.255.255.255"].map(|s| s.parse::<IpAddr>().unwrap())
+        );
         assert_eq!(ranges.len(), 3);
+        let banned = |ip: &str| {
+            let ip: IpAddr = ip.parse().unwrap();
+            ips.contains(&ip) || ranges.has(ip)
+        };
         for inside in [
             "10.255.255.255",
             "10.0.0.0",
             "255.255.255.254",
+            "255.255.255.255",
             "2001:db8:0:ffff::1",
         ] {
-            assert!(ranges.has(inside.parse().unwrap()), "{inside}");
+            assert!(banned(inside), "{inside}");
         }
         for outside in ["11.0.0.0", "9.255.255.255", "2001:db8:1::1"] {
-            assert!(!ranges.has(outside.parse().unwrap()), "{outside}");
+            assert!(!banned(outside), "{outside}");
         }
+        let (ips, ranges) = split_bans(&["ffff::/16".to_owned()]);
+        assert!(ips.contains(&IpAddr::V6(Ipv6Addr::from_bits(u128::MAX))));
+        assert!(ranges.has("ffff::1".parse().unwrap()));
+    }
+
+    #[test]
+    fn ipv4_mapped_ranges_are_ipv4() {
+        let p = |s: &str| BanRule::parse(s).unwrap();
+        assert_eq!(p("::ffff:1.2.3.0/120").to_text(), "1.2.3.0/24");
+        assert_eq!(p("::ffff:1.2.3.4/128"), p("1.2.3.4"));
+        assert_eq!(p("::ffff:1.2.3.4-::ffff:1.2.3.9").to_text(), "1.2.3.4-1.2.3.9");
+        assert_eq!(p("::ffff:1.2.3.4-1.2.3.9").to_text(), "1.2.3.4-1.2.3.9");
+        let (_, ranges) = split_bans(&["::ffff:10.0.0.0-::ffff:10.0.0.9".to_owned()]);
+        assert!(ranges.has("10.0.0.5".parse().unwrap()), "an IPv4 peer is in it");
+        // A prefix shorter than the mapped block stays IPv6.
+        assert!(p("::ffff:0.0.0.0/95").to_text().contains(':'));
     }
 
     #[test]

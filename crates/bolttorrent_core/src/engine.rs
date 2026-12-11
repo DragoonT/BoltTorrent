@@ -269,6 +269,14 @@ struct PendingMove {
     done_event: bool,
 }
 
+/// How long a finished download waits before its failed move to its own folder is tried
+/// again: 5 minutes after the first failure, twice as long after each next one, at most 6
+/// hours. A restart or a move by hand tries at once.
+fn move_retry_delay(failures: u32) -> Duration {
+    let minutes = 5u64.saturating_mul(1 << failures.saturating_sub(1).min(16));
+    Duration::from_secs(minutes.min(6 * 60) * 60)
+}
+
 /// A move refused only because another move is putting files where this one would: tried
 /// again once that move is over.
 #[derive(Debug)]
@@ -332,6 +340,9 @@ struct Shared {
     share_watch: Mutex<crate::share::Watch>,
     /// Work on completed downloads left for the next tick (`placing.rs`).
     placing: placing::Pending,
+    /// Finished downloads whose move to their folder failed: (when it is tried again,
+    /// failures so far). Kept for this run only.
+    move_failures: Mutex<HashMap<String, (Instant, u32)>>,
 }
 
 mod limits_api;
@@ -443,6 +454,7 @@ impl Engine {
             layouts: Mutex::new(HashMap::new()),
             share_watch: Mutex::new(Default::default()),
             placing: Default::default(),
+            move_failures: Mutex::new(HashMap::new()),
         });
         // The list is known right away, so the window never flashes an empty list at startup.
         shared.publish();
@@ -2820,7 +2832,7 @@ impl Shared {
         .await??;
         let already = self.store.lock().find(&meta.info_hash).map(|s| s.kind);
         let select_only = (kind == Kind::Intake)
-            .then(|| magnet_select_only(&source_for_so, meta.files.len()))
+            .then(|| magnet_select_only(&source_for_so, &meta.files))
             .flatten();
         Ok(Preview {
             select_only,
@@ -2849,20 +2861,23 @@ impl Shared {
         // A magnet's `so=` chooses the files when the caller did not (read before the excluded
         // names fill `only_files`).
         let so = (req.kind == Kind::Intake && req.only_files.is_none() && !req.opts.files_chosen)
-            .then(|| magnet_select_only(&req.source, meta.files.len()))
+            .then(|| magnet_select_only(&req.source, &meta.files))
             .flatten();
         let plan = self.plan_add(&mut req, &meta)?;
         if req.kind == Kind::Intake {
             validate_ratio(req.ratio_limit)?;
             if let Some(so) = so {
-                // The excluded names still leave their files out of the chosen ones.
-                let mut files: Vec<usize> = match &req.only_files {
+                // The excluded names apply after the link's choice, as in qBittorrent (they
+                // skip files the selection took). When they leave nothing, the add is refused
+                // rather than fetching files the settings exclude.
+                let files: Vec<usize> = match &req.only_files {
                     Some(keep) => so.iter().copied().filter(|i| keep.contains(i)).collect(),
-                    None => so.clone(),
+                    None => so,
                 };
-                if files.is_empty() {
-                    files = so;
-                }
+                ensure!(
+                    !files.is_empty(),
+                    "Every file the magnet link chooses has an excluded name, so there is nothing to download"
+                );
                 req.only_files = Some(files);
             }
             if let Some(files) = &mut req.only_files {
@@ -2885,9 +2900,15 @@ impl Shared {
         } else {
             None
         };
-        let final_folder = (req.kind == Kind::Intake)
-            .then(|| self.incomplete_target(&mut req.folder))
-            .flatten();
+        let final_folder = (req.kind == Kind::Intake
+            && qb_disk::starts_incomplete(
+                plan.skip_check,
+                plan.layout.unwrap_or_default(),
+                &meta,
+                &req.folder,
+            ))
+        .then(|| self.incomplete_target(&mut req.folder))
+        .flatten();
         let folder = if let Some(analysis) = &air {
             analysis.folder.clone()
         } else {
@@ -4202,6 +4223,7 @@ impl Shared {
                 Ok(path_key(&target)? == path_key(&seed.folder)?)
             };
             if already_there().unwrap_or(true) {
+                self.move_failures.lock().remove(hash);
                 self.report_done(&pending);
                 continue;
             }
@@ -4215,17 +4237,40 @@ impl Shared {
                 .map(|s| (s.shown_name().to_owned(), s.folder.clone()))
                 .unwrap_or_default();
             match self.move_storage(hash, folder.to_owned()).await {
-                Ok(()) => self.report_done(&pending),
+                Ok(()) => {
+                    self.move_failures.lock().remove(hash);
+                    self.report_done(&pending);
+                }
                 Err(e) if e.downcast_ref::<MoveBusy>().is_some() => {
                     tracing::debug!("Moving \"{name}\" waits for another move: {e:#}");
                     again.push(pending);
                 }
                 Err(e) => {
-                    tracing::warn!(
+                    let failures = {
+                        let mut all = self.move_failures.lock();
+                        let entry = all.entry(hash.clone()).or_insert((Instant::now(), 0));
+                        entry.1 += 1;
+                        entry.0 = Instant::now() + move_retry_delay(entry.1);
+                        entry.1
+                    };
+                    let text = format!(
                         "Could not move the finished download \"{name}\" to {}: {e:#}. It stays in {}",
                         folder.display(),
                         old.display()
                     );
+                    if failures == 1 {
+                        // Said once; later tries (further and further apart) only in the log.
+                        tracing::warn!("{text}");
+                        if let Ok(seed) = self.seed(hash) {
+                            self.event(
+                                EventKind::TorrentError,
+                                Some(&seed),
+                                &format!("Could not move to {}: {e:#}", folder.display()),
+                            );
+                        }
+                    } else {
+                        tracing::debug!("{text} (try {failures})");
+                    }
                     self.report_done(&pending);
                 }
             }
@@ -4249,6 +4294,22 @@ impl Shared {
         };
         self.event(EventKind::DownloadDone, Some(&seed), "Download complete");
         self.publish();
+    }
+
+    /// Whether a finished download still in the folder for incomplete downloads is queued to
+    /// move to its own folder now: at its first look this run, or, after a failed move, once
+    /// that move's delay is over (not every tick: a move takes it out of the session).
+    fn final_move_due(&self, hash: &str, first_look: bool) -> bool {
+        let mut failures = self.move_failures.lock();
+        match failures.get_mut(hash) {
+            None => first_look,
+            Some((next, _)) if Instant::now() >= *next => {
+                // Queued now; the try sets the next delay.
+                *next = Instant::now() + Duration::from_secs(24 * 3600);
+                true
+            }
+            Some(_) => false,
+        }
     }
 
     fn flush_sample(&self) {
@@ -4380,9 +4441,11 @@ impl Shared {
                         });
                         queued = true;
                     }
-                } else if seed.final_folder.is_some() && previous_finished.is_none() {
+                } else if seed.final_folder.is_some()
+                    && self.final_move_due(&seed.info_hash, previous_finished.is_none())
+                {
                     // Finished in the folder for incomplete downloads before the program
-                    // stopped, and not moved yet.
+                    // stopped, and not moved yet; or its move failed and is tried again.
                     self.pending_moves.lock().push_back(PendingMove {
                         hash: seed.info_hash.clone(),
                         done_event: false,
@@ -4411,6 +4474,8 @@ impl Shared {
     async fn reconcile(&self, kind: Kind, session: Option<&Arc<Session>>) -> bool {
         let mut changed = false;
         let (pause, resume, superseed) = {
+            // Taken before the store: downloads whose files are being moved right now.
+            let moving: HashSet<String> = self.moving.lock().keys().cloned().collect();
             let mut store = self.store.lock();
             let max_active = store.settings.max_active_downloads;
             let max_seeds = store.settings.max_active_seeds;
@@ -4452,6 +4517,15 @@ impl Shared {
                         meta.selected_bytes(seed.only_files.as_deref())
                     });
                 let mut stopped = false;
+                if before == Some(PauseReason::Ratio)
+                    && seed.kind == Kind::Intake
+                    && seed.finished_unix.is_some()
+                    && !moving.contains(&seed.info_hash)
+                {
+                    // Stopped at its limits by a removing action that did not happen (it
+                    // failed, the files were being moved, the program stopped first): again.
+                    crate::share::retry_removal(&mut watch, seed, selected_bytes, &settings, now);
+                }
                 if !held && seed.finished_unix.is_some() {
                     let limits = crate::share::resolve(seed, &settings);
                     if let Some(hit) = crate::share::reached(seed, selected_bytes, &limits) {
@@ -4469,7 +4543,7 @@ impl Shared {
                                 stopped = true;
                                 let files = action == ShareAction::RemoveWithFiles;
                                 if action != ShareAction::Stop {
-                                    watch.removals.push((seed.info_hash.clone(), files));
+                                    watch.queue_removal(&seed.info_hash, files, now);
                                 }
                                 Some(match action {
                                     ShareAction::Remove => format!("{} · removing", hit.text()),
@@ -5106,8 +5180,10 @@ async fn fetch_blocklist(source: &str) -> anyhow::Result<IpRanges> {
         })
 }
 
-/// The `so=` file selection of a magnet link, indices in range only.
-fn magnet_select_only(source: &Source, files: usize) -> Option<Vec<usize>> {
+/// The `so=` file selection of a magnet link (BEP 53). Its indices count every file of the
+/// .torrent, padding files included, like `PreviewFile::index`: only those of real files are
+/// kept (a padding file's index, or one past the end, is ignored).
+fn magnet_select_only(source: &Source, files: &[PreviewFile]) -> Option<Vec<usize>> {
     let link = match source {
         Source::Magnet(link) => link.as_str(),
         Source::File(path) => path.to_str()?,
@@ -5118,7 +5194,7 @@ fn magnet_select_only(source: &Source, files: usize) -> Option<Vec<usize>> {
         return None;
     }
     let mut so = Magnet::parse(link).ok()?.get_select_only()?;
-    so.retain(|&i| i < files);
+    so.retain(|&i| files.iter().any(|f| f.index == i));
     so.sort_unstable();
     so.dedup();
     (!so.is_empty()).then_some(so)
@@ -5541,6 +5617,37 @@ fn port_unavailable(e: &anyhow::Error) -> bool {
 mod tests {
     use super::*;
     use std::time::UNIX_EPOCH;
+
+    #[test]
+    fn magnet_so_counts_padding_files() {
+        // Files 0, 2 and 4 are real; 1 and 3 are padding.
+        let files: Vec<PreviewFile> = [0, 2, 4]
+            .into_iter()
+            .map(|index| PreviewFile {
+                index,
+                path: vec![format!("f{index}")],
+                length: 1,
+            })
+            .collect();
+        let link = |so: &str| {
+            Source::Magnet(format!(
+                "magnet:?xt=urn:btih:{}&so={so}",
+                "ab".repeat(20)
+            ))
+        };
+        assert_eq!(magnet_select_only(&link("4"), &files), Some(vec![4]));
+        assert_eq!(magnet_select_only(&link("1-4"), &files), Some(vec![2, 4]));
+        assert_eq!(magnet_select_only(&link("3"), &files), None, "padding only");
+        assert_eq!(magnet_select_only(&link("5,9"), &files), None);
+    }
+
+    #[test]
+    fn failed_moves_wait_longer_each_time() {
+        let mins = |n| move_retry_delay(n).as_secs() / 60;
+        assert_eq!([mins(1), mins(2), mins(3), mins(4)], [5, 10, 20, 40]);
+        assert_eq!(mins(8), 360);
+        assert_eq!(mins(u32::MAX), 360);
+    }
 
     #[tokio::test]
     async fn legacy_snapshot_backfills_copy_marks_without_events() {

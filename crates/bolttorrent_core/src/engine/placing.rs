@@ -216,9 +216,10 @@ impl Shared {
         })
     }
 
-    /// A torrent already in the list: with "merge trackers" on, the new trackers join the
-    /// ones it has and the add ends there (`Some(hash)`). Otherwise None, and the add goes on
-    /// to refuse it as before.
+    /// A download already in the list, added to Intake again: with "merge trackers" on, the
+    /// new trackers join the ones it has and the add ends there (`Some(hash)`). Otherwise
+    /// None, and the add goes on to refuse it as before. Never across Air and Intake: a
+    /// torrent Air seeds never gets trackers from an add to Intake, nor the other way round.
     pub(super) async fn merge_duplicate(
         &self,
         req: &AddRequest,
@@ -227,7 +228,10 @@ impl Shared {
         let hash = meta.info_hash.clone();
         let merge = {
             let store = self.store.lock();
-            if store.find(&hash).is_none() {
+            let Some(existing) = store.find(&hash) else {
+                return Ok(None);
+            };
+            if existing.kind != Kind::Intake || req.kind != Kind::Intake {
                 return Ok(None);
             }
             store.settings.adding.merge_trackers
@@ -247,6 +251,11 @@ impl Shared {
         let _guard = self.op_lock.lock().await;
         ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         let seed = self.seed(&hash)?;
+        ensure!(
+            seed.kind == Kind::Intake,
+            "\"{}\" is already in the list",
+            meta.name
+        );
         let known = match self.metainfo(&hash) {
             Ok(meta) => meta,
             Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),

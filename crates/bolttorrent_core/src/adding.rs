@@ -454,8 +454,9 @@ pub fn copy_torrent(dir: &Path, name: &str, bytes: &[u8]) -> anyhow::Result<Path
 
 // ---- removing content --------------------------------------------------------------------------
 
-/// The files and folders "remove with files" takes away: the files of the torrent that exist,
-/// then its folders deepest first (they go only when empty), then its own folder.
+/// The files and folders "remove with files" takes away: the files of the torrent that exist
+/// (under either name: an unfinished one may still end in `.!qB`), then its folders deepest
+/// first (they go only when empty), then its own folder.
 pub(crate) fn removal_paths(
     folder: &Path,
     meta: &Metainfo,
@@ -464,9 +465,10 @@ pub(crate) fn removal_paths(
     let mut files = Vec::new();
     let mut dirs = std::collections::HashSet::new();
     for (rel, _) in meta.paths() {
-        let path = folder.join(&rel);
-        if std::fs::symlink_metadata(&path).is_ok() {
-            files.push(path);
+        for path in crate::disk::both_names(&folder.join(&rel)) {
+            if std::fs::symlink_metadata(&path).is_ok() {
+                files.push(path);
+            }
         }
         dirs.extend(
             rel.ancestors()
@@ -483,16 +485,67 @@ pub(crate) fn removal_paths(
     (files, dirs)
 }
 
-/// Puts files into the Recycle Bin (`SHFileOperationW` with undo, no dialogs).
+/// The root of the volume `path` is on (`D:\`, or the folder a volume is mounted at).
+#[cfg(windows)]
+fn volume_root(path: &Path) -> Option<Vec<u16>> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Storage::FileSystem::GetVolumePathNameW;
+    let full = std::path::absolute(path).ok()?;
+    let wide: Vec<u16> = full.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut root = vec![0u16; wide.len().max(260) + 1];
+    // SAFETY: `wide` ends with a 0 and `root` is as long as we say.
+    let ok = unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) };
+    if ok == 0 {
+        return None;
+    }
+    let end = root.iter().position(|&c| c == 0)?;
+    root.truncate(end + 1);
+    Some(root)
+}
+
+/// Whether Windows keeps a Recycle Bin on the drive `path` is on. Only local fixed drives
+/// have one: on removable and network drives a "delete to the Recycle Bin" deletes for good.
+#[cfg(windows)]
+pub(crate) fn has_recycle_bin(path: &Path) -> bool {
+    use windows_sys::Win32::{
+        Storage::FileSystem::GetDriveTypeW,
+        UI::Shell::{SHQUERYRBINFO, SHQueryRecycleBinW},
+    };
+    const DRIVE_FIXED: u32 = 3;
+    let Some(root) = volume_root(path) else {
+        return false;
+    };
+    // SAFETY: `root` ends with a 0.
+    if unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED {
+        return false;
+    }
+    let mut info = SHQUERYRBINFO {
+        cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `root` ends with a 0; `info` says its own size.
+    unsafe { SHQueryRecycleBinW(root.as_ptr(), &mut info) >= 0 }
+}
+
+/// Puts files into the Recycle Bin (`SHFileOperationW` with undo, no dialogs). Refused, with
+/// nothing deleted, for files on a drive without a Recycle Bin, where Windows would delete
+/// them for good without asking; where Windows still cannot recycle a file (larger than the
+/// bin, or the bin set to delete at once), it asks before deleting it for good.
 #[cfg(windows)]
 pub(crate) fn recycle(paths: &[PathBuf]) -> anyhow::Result<()> {
     use std::os::windows::ffi::OsStrExt as _;
     use windows_sys::Win32::UI::Shell::{
-        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
-        SHFileOperationW,
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+        FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
     };
     if paths.is_empty() {
         return Ok(());
+    }
+    if let Some(path) = paths.iter().find(|p| !has_recycle_bin(p)) {
+        anyhow::bail!(
+            "{} is on a drive without a Recycle Bin, so nothing was deleted. Delete the files by hand, or choose Permanently for removed files in the settings",
+            path.display()
+        );
     }
     // A list of full paths, each ending with a 0, the list with one more.
     let mut list: Vec<u16> = Vec::new();
@@ -507,7 +560,13 @@ pub(crate) fn recycle(paths: &[PathBuf]) -> anyhow::Result<()> {
         wFunc: FO_DELETE,
         pFrom: list.as_ptr(),
         pTo: std::ptr::null(),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16,
+        // FOF_WANTNUKEWARNING: a file Windows cannot recycle is deleted for good only after
+        // its question, despite FOF_NOCONFIRMATION.
+        fFlags: (FOF_ALLOWUNDO
+            | FOF_NOCONFIRMATION
+            | FOF_NOERRORUI
+            | FOF_SILENT
+            | FOF_WANTNUKEWARNING) as u16,
         fAnyOperationsAborted: 0,
         hNameMappings: std::ptr::null_mut(),
         lpszProgressTitle: std::ptr::null(),
@@ -658,6 +717,32 @@ mod tests {
         assert_eq!(dirs, [dir.path().join("sub")]);
         let (_, dirs) = removal_paths(dir.path(), &multi, true);
         assert_eq!(dirs.last().unwrap(), dir.path());
+    }
+
+    #[test]
+    fn removal_takes_unfinished_files_by_their_qb_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let multi = meta(true, "Show");
+        std::fs::write(dir.path().join("a.mkv.!qB"), b"x").unwrap();
+        let (files, _) = removal_paths(dir.path(), &multi, false);
+        assert_eq!(files, [dir.path().join("a.mkv.!qB")]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_drives_with_a_recycle_bin_recycle() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(has_recycle_bin(dir.path()), "the temp folder is on a fixed drive");
+        // A drive letter nothing is mounted at.
+        let free = ('D'..='Z')
+            .rev()
+            .map(|l| PathBuf::from(format!("{l}:\\")))
+            .find(|root| !root.exists())
+            .expect("a free drive letter");
+        let file = free.join("x.bin");
+        assert!(!has_recycle_bin(&file));
+        let err = recycle(std::slice::from_ref(&file)).unwrap_err();
+        assert!(format!("{err:#}").contains("without a Recycle Bin"), "{err:#}");
     }
 
     #[test]
