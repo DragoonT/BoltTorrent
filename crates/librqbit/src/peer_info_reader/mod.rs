@@ -97,6 +97,7 @@ pub struct FetchedMetainfo {
 
 /// Fetches the info dict from one peer (ut_metadata), then the missing BEP 52 piece layers.
 /// With `known` the info dict is already there and only the layers are fetched.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn read_metainfo_from_peer(
     addr: SocketAddr,
     peer_id: Id20,

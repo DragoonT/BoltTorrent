@@ -377,7 +377,7 @@ impl V2Data {
                 Some((f.root, layer.iter().flatten().copied().collect()))
             })
             .collect();
-        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out.sort_by_key(|a| a.0);
         out.dedup_by(|a, b| a.0 == b.0);
         out
     }

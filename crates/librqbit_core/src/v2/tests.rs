@@ -14,7 +14,12 @@ macro_rules! fixture {
     };
 }
 
-fn load(bytes: &[u8]) -> crate::Result<(TorrentMetaV1Borrowed<'_>, ValidatedTorrentMetaV1Info<ByteBuf<'_>>)> {
+fn load(
+    bytes: &[u8],
+) -> crate::Result<(
+    TorrentMetaV1Borrowed<'_>,
+    ValidatedTorrentMetaV1Info<ByteBuf<'_>>,
+)> {
     let t = torrent_from_bytes(bytes).map_err(|_| crate::Error::V2InvalidTorrent)?;
     let mut v = t.info.data.clone().validate()?;
     v.attach_piece_layers(t.piece_layers.as_ref())?;
@@ -33,7 +38,10 @@ fn v2_single_file_hybrid() {
         "597b180c1a170a585dfc5e85d834d69013ceda174b8f357d5bb1a0ca509faf0a"
     );
     // It has v1 pieces too, so it is known by its SHA-1 hash.
-    assert_eq!(t.info_hash.as_string(), "c14199bbec64d0e9e439aa3b6b7639e666b86eca");
+    assert_eq!(
+        t.info_hash.as_string(),
+        "c14199bbec64d0e9e439aa3b6b7639e666b86eca"
+    );
     assert!(v.has_v1_hashes());
     let files: Vec<_> = v.iter_file_details().collect();
     assert_eq!(files.len(), 1);
@@ -90,11 +98,17 @@ fn v2_pure_multi_file_gets_pad_files() {
     let files: Vec<_> = v.iter_file_details().collect();
     let real: Vec<_> = files.iter().filter(|f| !f.attrs().padding).collect();
     assert_eq!(
-        real.iter().map(|f| f.filename.to_string()).collect::<Vec<_>>(),
+        real.iter()
+            .map(|f| f.filename.to_string())
+            .collect::<Vec<_>>(),
         ["stress_test0", "stress_test1", "stress_test2"]
     );
     // stress_test0 is a whole number of pieces, stress_test1 isn't: one pad, none at the end.
-    let pads: Vec<_> = files.iter().filter(|f| f.attrs().padding).map(|f| f.len).collect();
+    let pads: Vec<_> = files
+        .iter()
+        .filter(|f| f.attrs().padding)
+        .map(|f| f.len)
+        .collect();
     assert_eq!(pads, [1048576 - 200]);
     let v2 = v.v2().unwrap();
     assert_eq!(
@@ -122,7 +136,10 @@ fn v2_hybrid_torrents() {
         assert_eq!(v2.files.len(), 9);
     }
     let (t, _) = load(fixture!("v2_hybrid")).unwrap();
-    assert_eq!(t.info_hash.as_string(), "514c76c1f27ec61ca8b37851bcd1cbf0b26cf120");
+    assert_eq!(
+        t.info_hash.as_string(),
+        "514c76c1f27ec61ca8b37851bcd1cbf0b26cf120"
+    );
     assert_eq!(
         t.info_hash_v2.unwrap().as_string(),
         "518fbaf39b37020c896e8768a967da6d76bbd5ef7a02c761021b65a72c6cfa11"
@@ -161,20 +178,38 @@ fn v2_missing_piece_layers_are_allowed() {
 #[test]
 fn v2_invalid_torrents_are_rejected() {
     let bad: &[(&str, &[u8])] = &[
-        ("v2_mismatching_metadata", fixture!("v2_mismatching_metadata")),
+        (
+            "v2_mismatching_metadata",
+            fixture!("v2_mismatching_metadata"),
+        ),
         ("v2_bad_file_alignment", fixture!("v2_bad_file_alignment")),
         ("v2_no_power2_piece", fixture!("v2_no_power2_piece")),
         ("v2_piece_size", fixture!("v2_piece_size")),
         ("v2_invalid_piece_layer", fixture!("v2_invalid_piece_layer")),
-        ("v2_invalid_piece_layer_root", fixture!("v2_invalid_piece_layer_root")),
-        ("v2_unknown_piece_layer_entry", fixture!("v2_unknown_piece_layer_entry")),
-        ("v2_invalid_piece_layer_size", fixture!("v2_invalid_piece_layer_size")),
-        ("v2_non_multiple_piece_layer", fixture!("v2_non_multiple_piece_layer")),
+        (
+            "v2_invalid_piece_layer_root",
+            fixture!("v2_invalid_piece_layer_root"),
+        ),
+        (
+            "v2_unknown_piece_layer_entry",
+            fixture!("v2_unknown_piece_layer_entry"),
+        ),
+        (
+            "v2_invalid_piece_layer_size",
+            fixture!("v2_invalid_piece_layer_size"),
+        ),
+        (
+            "v2_non_multiple_piece_layer",
+            fixture!("v2_non_multiple_piece_layer"),
+        ),
         (
             "v2_piece_layer_invalid_file_hash",
             fixture!("v2_piece_layer_invalid_file_hash"),
         ),
-        ("v2_same_root_multi_piece", fixture!("v2_same_root_multi_piece")),
+        (
+            "v2_same_root_multi_piece",
+            fixture!("v2_same_root_multi_piece"),
+        ),
         ("v2_zero_root", fixture!("v2_zero_root")),
         ("v2_zero_root_small", fixture!("v2_zero_root_small")),
         ("v2_large_offset", fixture!("v2_large_offset")),
@@ -187,13 +222,20 @@ fn v2_invalid_torrents_are_rejected() {
             accepted.push(*name);
         }
     }
-    assert!(accepted.is_empty(), "accepted invalid torrents: {accepted:?}");
+    assert!(
+        accepted.is_empty(),
+        "accepted invalid torrents: {accepted:?}"
+    );
 }
 
 #[test]
 fn v2_reserialize_info_keeps_hash() {
     use crate::torrent_metainfo::TorrentMetaV1Info;
-    for bytes in [fixture!("v2_only"), fixture!("v2_hybrid"), fixture!("empty-files-2")] {
+    for bytes in [
+        fixture!("v2_only"),
+        fixture!("v2_hybrid"),
+        fixture!("empty-files-2"),
+    ] {
         let t = torrent_from_bytes(bytes).unwrap();
         let mut out = Vec::new();
         bencode::bencode_serialize_to_writer(&t.info.data, &mut out).unwrap();

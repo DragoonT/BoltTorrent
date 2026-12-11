@@ -171,7 +171,11 @@ impl V1Hasher {
             let room = (self.piece_length - self.in_piece) as usize;
             let take = room.min(data.len());
             self.hash.update(&data[..take]);
-            self.in_piece += take as u32;
+            // take <= room, which came from a u32.
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                self.in_piece += take as u32;
+            }
             data = &data[take..];
             if self.in_piece == self.piece_length {
                 let full = std::mem::replace(&mut self.hash, sha1w::Sha1::new());
@@ -184,6 +188,7 @@ impl V1Hasher {
     fn feed_zeros(&mut self, mut n: u64) {
         let zeros = [0u8; 16384];
         while n > 0 {
+            #[allow(clippy::cast_possible_truncation)]
             let take = n.min(zeros.len() as u64) as usize;
             self.feed(&zeros[..take]);
             n -= take as u64;
@@ -517,7 +522,7 @@ async fn create_torrent_raw<'a>(
 
     let pieces = if v1 { v1_hasher.finish() } else { Vec::new() };
     let piece_layers = v2.then(|| {
-        layers.sort_by(|a, b| a.0.cmp(&b.0));
+        layers.sort_by_key(|a| a.0);
         layers.dedup_by(|a, b| a.0 == b.0);
         PieceLayers(
             layers
@@ -601,7 +606,7 @@ fn announce_tiers(trackers: &[String], tiers: &[u32]) -> Vec<Vec<ByteBufOwned>> 
     let mut by_tier: BTreeMap<u32, Vec<ByteBufOwned>> = BTreeMap::new();
     for (i, t) in trackers.iter().enumerate() {
         let tier = if tiers.is_empty() {
-            i as u32
+            u32::try_from(i).unwrap_or(u32::MAX)
         } else {
             tiers.get(i).copied().unwrap_or(u32::MAX)
         };
@@ -813,7 +818,9 @@ mod tests {
         std::fs::create_dir_all(root.join("sub")).unwrap();
         std::fs::create_dir_all(root.join(".git")).unwrap();
         let data = |n: usize, seed: u8| -> Vec<u8> {
-            (0..n).map(|i| (i as u8).wrapping_mul(13).wrapping_add(seed)).collect()
+            (0..n)
+                .map(|i| u8::try_from(i % 256).unwrap().wrapping_mul(13).wrapping_add(seed))
+                .collect()
         };
         std::fs::write(root.join("a.bin"), data(100, 1)).unwrap();
         std::fs::write(root.join("empty"), b"").unwrap();
@@ -834,7 +841,7 @@ mod tests {
         for f in info.files.as_ref().unwrap() {
             let attr = f.attr.as_ref().map(|a| a.as_ref().to_vec()).unwrap_or_default();
             if attr == b"p" {
-                blob.extend(std::iter::repeat_n(0u8, f.length as usize));
+                blob.extend(std::iter::repeat_n(0u8, usize::try_from(f.length).unwrap()));
             } else {
                 let mut p = root.to_owned();
                 for c in &f.path {

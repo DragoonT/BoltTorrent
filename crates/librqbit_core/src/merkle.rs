@@ -100,12 +100,7 @@ pub fn split_hashes(bytes: &[u8]) -> Option<Vec<Hash32>> {
     if !bytes.len().is_multiple_of(32) {
         return None;
     }
-    Some(
-        bytes
-            .chunks_exact(32)
-            .map(|c| c.try_into().unwrap())
-            .collect(),
-    )
+    Some(bytes.as_chunks::<32>().0.to_vec())
 }
 
 /// A file's tree from its piece layer up: what a seeder needs to answer BEP 52 hash requests.
@@ -126,10 +121,7 @@ impl PieceTree {
         let mut layers = vec![layer];
         while layers.last().unwrap().len() > 1 {
             let below = layers.last().unwrap();
-            let next = below
-                .chunks(2)
-                .map(|p| hash_pair(&p[0], &p[1]))
-                .collect();
+            let next = below.chunks(2).map(|p| hash_pair(&p[0], &p[1])).collect();
             pad = hash_pair(&pad, &pad);
             layers.push(next);
         }
@@ -260,7 +252,11 @@ mod tests {
                 .iter()
                 .map(|p| piece_hash(p, piece_length, false))
                 .collect();
-            assert_eq!(root_from_piece_layer(&layer, piece_length), root, "len {len}");
+            assert_eq!(
+                root_from_piece_layer(&layer, piece_length),
+                root,
+                "len {len}"
+            );
             assert_eq!(PieceTree::new(&layer, piece_length).root(), root);
         }
     }
@@ -285,7 +281,10 @@ mod tests {
         // The whole layer in one request: no uncles.
         let all = tree.get_hashes(1, 0, 16, height - 1).unwrap();
         assert_eq!(all.len(), 16);
-        assert_eq!(&verify_hashes(&root, 16, 0, 16, &all).unwrap()[..11], &layer[..]);
+        assert_eq!(
+            &verify_hashes(&root, 16, 0, 16, &all).unwrap()[..11],
+            &layer[..]
+        );
         // Chunks of 4 with proofs up to the root: 2 uncles each.
         for index in [0u32, 4, 8, 12] {
             let got = tree.get_hashes(1, index, 4, height - 1).unwrap();

@@ -103,7 +103,12 @@ mod tests {
             .collect();
         // Without layers, then with them back: the same file as before.
         let stripped = torrent_bytes_with_piece_layers(orig, info, &[]).unwrap();
-        assert!(torrent_from_bytes(&stripped).unwrap().piece_layers.is_none());
+        assert!(
+            torrent_from_bytes(&stripped)
+                .unwrap()
+                .piece_layers
+                .is_none()
+        );
         let again = torrent_bytes_with_piece_layers(&stripped, info, &layers).unwrap();
         assert_eq!(&again[..], orig);
         assert_eq!(torrent_from_bytes(&again).unwrap().info_hash, t.info_hash);

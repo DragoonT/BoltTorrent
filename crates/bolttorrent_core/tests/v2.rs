@@ -123,7 +123,10 @@ async fn intake_downloads(format: TorrentFormat) {
     let info = engine.torrent_info(&hash).unwrap();
     assert_eq!(info.info_hash_v2.as_deref(), Some(v2_hash.as_str()));
     let link = engine.magnet_link(&hash).unwrap();
-    assert!(link.contains(&format!("xt=urn:btmh:1220{v2_hash}")), "{link}");
+    assert!(
+        link.contains(&format!("xt=urn:btmh:1220{v2_hash}")),
+        "{link}"
+    );
     assert_eq!(
         link.contains(&format!("xt=urn:btih:{hash}")),
         format == TorrentFormat::Hybrid,
@@ -171,7 +174,10 @@ async fn air_seeds_created_v2_and_hybrid_torrents() {
     make_folder(&source);
     let cfg = test_config(tmp.path());
     let engine = start(&cfg).await;
-    for (i, format) in [TorrentFormat::V2, TorrentFormat::Hybrid].into_iter().enumerate() {
+    for (i, format) in [TorrentFormat::V2, TorrentFormat::Hybrid]
+        .into_iter()
+        .enumerate()
+    {
         let output = tmp.path().join(format!("made-{i}.torrent"));
         let created = engine
             .create_torrent(CreateRequest {
@@ -229,7 +235,10 @@ async fn air_seeds_created_v2_and_hybrid_torrents() {
         engine.remove(&created.info_hash, false).await.unwrap();
     }
     for (i, (name, len)) in FILES.iter().enumerate() {
-        assert_eq!(std::fs::read(source.join(name)).unwrap(), noise(40 + i as u64, *len));
+        assert_eq!(
+            std::fs::read(source.join(name)).unwrap(),
+            noise(40 + i as u64, *len)
+        );
     }
     engine.shutdown().await;
 }

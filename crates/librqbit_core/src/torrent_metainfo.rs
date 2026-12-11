@@ -492,10 +492,7 @@ impl<BufType: AsRef<[u8]>> ValidatedTorrentMetaV1Info<BufType> {
                     actual: bytes.len(),
                 });
             }
-            let hashes = bytes
-                .chunks_exact(32)
-                .map(|c| <[u8; 32]>::try_from(c).unwrap())
-                .collect();
+            let hashes = bytes.as_chunks::<32>().0.to_vec();
             self.set_piece_layer(&root, hashes)?;
         }
         Ok(())

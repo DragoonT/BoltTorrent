@@ -209,6 +209,7 @@ impl<'a> FileOps<'a> {
         let mut buf = [0u8; merkle::BLOCK_SIZE as usize];
         let mut leaves = Vec::with_capacity(merkle::blocks_per_piece(v2.piece_length) as usize);
         while left > 0 {
+            #[allow(clippy::cast_possible_truncation)]
             let n = left.min(merkle::BLOCK_SIZE as u64) as usize;
             self.files
                 .pread_exact(f.file_index, pos, &mut buf[..n])

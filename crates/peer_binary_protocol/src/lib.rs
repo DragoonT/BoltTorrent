@@ -575,10 +575,7 @@ impl Message<'_> {
                 let mut bytes = Vec::with_capacity(n);
                 bytes.extend_from_slice(a);
                 bytes.extend_from_slice(b);
-                let hashes = bytes
-                    .chunks_exact(32)
-                    .map(|c| <[u8; 32]>::try_from(c).unwrap())
-                    .collect();
+                let hashes = bytes.as_chunks::<32>().0.to_vec();
                 Ok((Message::Hashes(Hashes { request, hashes }), total_len))
             }
             msg_id => Err(MessageDeserializeError::UnsupportedMessageId(msg_id)),

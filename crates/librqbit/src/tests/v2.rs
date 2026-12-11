@@ -52,7 +52,12 @@ const FILES: [&str; 5] = ["a.bin", "small.txt", "empty", "sub/b.bin", "sub/c.bin
 async fn seed(
     dir: &Path,
     format: TorrentFormat,
-) -> (Arc<Session>, ManagedTorrentHandle, crate::CreateTorrentResult, PathBuf) {
+) -> (
+    Arc<Session>,
+    ManagedTorrentHandle,
+    crate::CreateTorrentResult,
+    PathBuf,
+) {
     let root = make_release(dir);
     let session = session(dir).await;
     let (torrent, handle) = session
@@ -75,7 +80,12 @@ async fn seed(
     (session, handle, torrent, root)
 }
 
-async fn add(session: &Arc<Session>, add: AddTorrent<'static>, out: &Path, peer: SocketAddr) -> ManagedTorrentHandle {
+async fn add(
+    session: &Arc<Session>,
+    add: AddTorrent<'static>,
+    out: &Path,
+    peer: SocketAddr,
+) -> ManagedTorrentHandle {
     session
         .add_torrent(
             add,
@@ -146,7 +156,8 @@ async fn download(format: TorrentFormat, how: &str) {
     let saved = handle.with_metadata(|m| m.torrent_bytes.clone()).unwrap();
     let parsed = librqbit_core::torrent_metainfo::torrent_from_bytes(&saved).unwrap();
     let mut info = parsed.info.data.clone().validate().unwrap();
-    info.attach_piece_layers(parsed.piece_layers.as_ref()).unwrap();
+    info.attach_piece_layers(parsed.piece_layers.as_ref())
+        .unwrap();
     let from_magnet = matches!(how, "magnet" | "btmh");
     assert!(
         info.v2().unwrap().has_all_layers() || (format == TorrentFormat::Hybrid && from_magnet),
