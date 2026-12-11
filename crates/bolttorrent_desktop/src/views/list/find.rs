@@ -185,7 +185,11 @@ mod tests {
         )];
         let mut c = torrent("c", Kind::Intake, StateName::Seeding);
         c.trackers = vec![
-            tracker("tracker.opentrackr.org:1337", Some("tracker timed out"), None),
+            tracker(
+                "tracker.opentrackr.org:1337",
+                Some("tracker timed out"),
+                None,
+            ),
             tracker("open.demonii.com", None, Some("Please update your client")),
         ];
         let d = torrent("d", Kind::Intake, StateName::Seeding);

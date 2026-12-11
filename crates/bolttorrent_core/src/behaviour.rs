@@ -48,7 +48,10 @@ impl Behaviour {
     pub fn validated(mut self) -> anyhow::Result<Self> {
         for (name, t) in [
             ("peer connect timeout", &mut self.peer_connect_timeout_secs),
-            ("peer read/write timeout", &mut self.peer_read_write_timeout_secs),
+            (
+                "peer read/write timeout",
+                &mut self.peer_read_write_timeout_secs,
+            ),
         ] {
             if *t == Some(0) {
                 *t = None;
@@ -86,7 +89,10 @@ impl Behaviour {
                 .map(Duration::from_secs)
         };
         (
-            pick(self.peer_connect_timeout_secs, cfg.peer_connect_timeout_secs),
+            pick(
+                self.peer_connect_timeout_secs,
+                cfg.peer_connect_timeout_secs,
+            ),
             pick(
                 self.peer_read_write_timeout_secs,
                 cfg.peer_read_write_timeout_secs,
@@ -172,7 +178,11 @@ mod tests {
         assert_eq!(b.peer_read_write_timeout_secs, Some(20));
         assert_eq!(
             b.dht_bootstrap,
-            ["router.bittorrent.com:6881", "[2001:db8::1]:6881", "10.0.0.1:1"]
+            [
+                "router.bittorrent.com:6881",
+                "[2001:db8::1]:6881",
+                "10.0.0.1:1"
+            ]
         );
         for bad in ["router.bittorrent.com", "a:0", "a:70000", ":6881", "a b:1"] {
             assert!(check_node(bad).is_err(), "{bad}");
@@ -197,8 +207,14 @@ mod tests {
             peer_connect_timeout_secs: Some(3),
             ..Default::default()
         };
-        assert_eq!(own.timeouts(Kind::Intake, &cfg).0, Some(Duration::from_secs(3)));
-        assert_eq!(own.timeouts(Kind::Air, &cfg).0, Some(Duration::from_secs(3)));
+        assert_eq!(
+            own.timeouts(Kind::Intake, &cfg).0,
+            Some(Duration::from_secs(3))
+        );
+        assert_eq!(
+            own.timeouts(Kind::Air, &cfg).0,
+            Some(Duration::from_secs(3))
+        );
     }
 
     #[test]
@@ -207,8 +223,10 @@ mod tests {
             zone_identifier(None),
             "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=about:internet\r\n"
         );
-        assert!(zone_identifier(Some("https://example.org/a.torrent"))
-            .contains("HostUrl=https://example.org/a.torrent\r\n"));
+        assert!(
+            zone_identifier(Some("https://example.org/a.torrent"))
+                .contains("HostUrl=https://example.org/a.torrent\r\n")
+        );
         // A magnet link is no place to go back to.
         assert!(zone_identifier(Some("magnet:?xt=urn:btih:00")).contains("about:internet"));
     }

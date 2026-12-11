@@ -56,11 +56,17 @@ async fn resuming_the_session_restores_only_the_torrents_that_ran() {
     assert!(!engine.session_paused(Some(Kind::Intake)));
 
     // Air's session is not Intake's: pausing Air leaves the downloads alone.
-    assert_eq!(engine.pause_session(Some(Kind::Air), true).await.unwrap(), 0);
+    assert_eq!(
+        engine.pause_session(Some(Kind::Air), true).await.unwrap(),
+        0
+    );
     assert_eq!(row(&engine, &run_hash).state, SeedState::Downloading);
 
     assert_eq!(
-        engine.pause_session(Some(Kind::Intake), true).await.unwrap(),
+        engine
+            .pause_session(Some(Kind::Intake), true)
+            .await
+            .unwrap(),
         1
     );
     assert!(engine.session_paused(Some(Kind::Intake)));

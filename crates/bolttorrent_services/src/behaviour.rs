@@ -59,7 +59,10 @@ impl WindowBehaviour {
         self.refresh_ms = self.refresh_ms.clamp(DEFAULT_REFRESH_MS, 60_000);
         self.shutdown_timeout_secs = self.shutdown_timeout_secs.map(|s| s.clamp(1, 3600));
         if let Some(h) = &self.lock_hash {
-            anyhow::ensure!(parse_hash(h).is_some(), "The lock's password is not a known hash");
+            anyhow::ensure!(
+                parse_hash(h).is_some(),
+                "The lock's password is not a known hash"
+            );
         }
         self.log_file = self.log_file.tidied();
         Ok(self)
@@ -124,7 +127,10 @@ pub fn verify_password(hash: &str, password: &str) -> bool {
     };
     let mut got = [0u8; KEY_LEN];
     pbkdf2_hmac::<Sha512>(password.as_bytes(), &salt, rounds, &mut got);
-    got.iter().zip(key.iter()).fold(0u8, |d, (a, b)| d | (a ^ b)) == 0
+    got.iter()
+        .zip(key.iter())
+        .fold(0u8, |d, (a, b)| d | (a ^ b))
+        == 0
 }
 
 #[cfg(test)]
@@ -146,7 +152,13 @@ mod tests {
         let salt = |h: &str| h.split(':').nth(2).unwrap().to_owned();
         let again = hash_password("correct horse");
         assert_ne!(salt(&h), salt(&again));
-        for bad in ["", "plain", "pbkdf2-sha512:0:00:00", "pbkdf2-sha512:10:zz:00", "md5:1:00:00"] {
+        for bad in [
+            "",
+            "plain",
+            "pbkdf2-sha512:0:00:00",
+            "pbkdf2-sha512:10:zz:00",
+            "md5:1:00:00",
+        ] {
             assert!(!verify_password(bad, "x"), "{bad}");
         }
     }

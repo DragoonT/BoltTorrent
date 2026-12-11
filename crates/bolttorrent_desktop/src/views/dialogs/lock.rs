@@ -6,9 +6,8 @@
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, FontWeight, InteractiveElement as _,
-    IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription,
-    Window, div, px,
+    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
 };
 
 use crate::{
@@ -54,11 +53,7 @@ impl LockView {
         });
         self._sub = Some(cx.subscribe(&i, |this, _, ev: &InputEvent, cx| match ev {
             InputEvent::PressEnter { .. } => this.unlock(cx),
-            InputEvent::Change => {
-                if this.error.take().is_some() {
-                    cx.notify();
-                }
-            }
+            InputEvent::Change if this.error.take().is_some() => cx.notify(),
             _ => {}
         }));
         self.input = Some(i.clone());

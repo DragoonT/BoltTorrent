@@ -139,7 +139,9 @@ impl Sink {
         let mut guard = self.open.lock();
         let Some(o) = guard.as_mut() else { return };
         let text = format_line(line);
-        if o.cfg.backup && o.size > 0 && o.size + text.len() as u64 > u64::from(o.cfg.backup_kib) * 1024
+        if o.cfg.backup
+            && o.size > 0
+            && o.size + text.len() as u64 > u64::from(o.cfg.backup_kib) * 1024
         {
             // On a failure, logging about logging would only loop: the old file goes on.
             if let Ok(file) = rotate(&o.dir, SystemTime::now()) {
@@ -240,7 +242,8 @@ mod tests {
     fn nothing_is_written_while_off() {
         let dir = tempfile::tempdir().unwrap();
         let sink = Sink::default();
-        sink.configure(&LogFileSettings::default(), dir.path()).unwrap();
+        sink.configure(&LogFileSettings::default(), dir.path())
+            .unwrap();
         sink.write(&line("hello"));
         assert!(!dir.path().join("logs").exists());
     }
@@ -285,7 +288,12 @@ mod tests {
             sink.write(&line(&text));
         }
         assert!(backups(dir2.path()).is_empty());
-        assert!(std::fs::metadata(dir2.path().join(FILE_NAME)).unwrap().len() > 2048);
+        assert!(
+            std::fs::metadata(dir2.path().join(FILE_NAME))
+                .unwrap()
+                .len()
+                > 2048
+        );
     }
 
     #[test]
@@ -309,8 +317,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(delete_old(dir.path(), cfg.max_age(), now), 1);
-        assert_eq!(backups(dir.path()), ["bolttorrent.log.20261201-000000.000.bak"]);
-        assert!(dir.path().join("bolttorrent.log").exists(), "the live file stays");
+        assert_eq!(
+            backups(dir.path()),
+            ["bolttorrent.log.20261201-000000.000.bak"]
+        );
+        assert!(
+            dir.path().join("bolttorrent.log").exists(),
+            "the live file stays"
+        );
         assert!(dir.path().join("other.bak").exists(), "not ours");
         let days = LogFileSettings {
             keep: 3,

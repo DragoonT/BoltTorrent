@@ -152,7 +152,10 @@ mod tests {
         let names = |v: Vec<&Torrent>| v.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(affected(&list, FilterAct::Start)), ["b"]);
         assert_eq!(names(affected(&list, FilterAct::Stop)), ["a", "c"]);
-        assert_eq!(names(affected(&list, FilterAct::ForceStart)), ["a", "b", "e"]);
+        assert_eq!(
+            names(affected(&list, FilterAct::ForceStart)),
+            ["a", "b", "e"]
+        );
         assert_eq!(affected(&list, FilterAct::Remove).len(), 4);
     }
 }

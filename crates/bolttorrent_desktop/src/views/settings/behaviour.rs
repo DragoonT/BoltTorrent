@@ -75,7 +75,11 @@ pub(super) fn spec(key: Key) -> (u32, u32, String) {
     match key {
         Key::ConnTimeout | Key::RwTimeout => range(1, 3600, default),
         Key::RefreshMs => range(500, 60_000, default),
-        Key::ShutdownSecs => range(1, 3600, ("to wait as long as it takes", "ждать сколько нужно")),
+        Key::ShutdownSecs => range(
+            1,
+            3600,
+            ("to wait as long as it takes", "ждать сколько нужно"),
+        ),
         Key::LogBackupKib => range(1, 1024 * 1024, default),
         Key::LogKeep => range(1, 365, default),
         _ => (0, 0, String::new()),
@@ -164,13 +168,7 @@ impl SettingsView {
         if typed.chars().count() < 4 {
             self.set_error(
                 Key::LockPw,
-                Some(
-                    L(
-                        "Use at least 4 characters.",
-                        "Нужно хотя бы 4 символа.",
-                    )
-                    .to_owned(),
-                ),
+                Some(L("Use at least 4 characters.", "Нужно хотя бы 4 символа.").to_owned()),
                 cx,
             );
             return;
@@ -277,10 +275,11 @@ impl SettingsView {
                 |a| &mut a.behaviour.keep_awake_seeding,
             ),
         ];
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(L("Questions and the window", "Вопросы и окно"), true, p));
+        let mut body = div().flex().flex_col().child(ui::sub(
+            L("Questions and the window", "Вопросы и окно"),
+            true,
+            p,
+        ));
         for (id, on, title, text, flag) in app_toggles {
             body = body.child(ui::toggle_row(
                 ui::check_label(id, on, title, Some(text.to_owned().into()), p).on_click(
@@ -340,20 +339,21 @@ impl SettingsView {
         };
         let mut lock_row = div().flex().items_center().gap(px(8.)).child(boxed);
         if has {
-            lock_row = lock_row.child(
-                btn(
-                    "set-lock-clear",
-                    Btn::Caution,
-                    Size::Sm,
-                    None,
-                    L("Remove", "Убрать"),
-                    false,
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_app(cx, |a| a.behaviour.lock_hash = None)
-                })),
-            );
+            lock_row =
+                lock_row.child(
+                    btn(
+                        "set-lock-clear",
+                        Btn::Caution,
+                        Size::Sm,
+                        None,
+                        L("Remove", "Убрать"),
+                        false,
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.edit_app(cx, |a| a.behaviour.lock_hash = None)
+                    })),
+                );
         }
         body = body.child(
             ui::row(p)
@@ -490,7 +490,9 @@ impl SettingsView {
                     p,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_app(cx, |a| a.behaviour.log_file.enabled = !a.behaviour.log_file.enabled)
+                    this.edit_app(cx, |a| {
+                        a.behaviour.log_file.enabled = !a.behaviour.log_file.enabled
+                    })
                 })),
                 p,
             ));
@@ -527,7 +529,10 @@ impl SettingsView {
                 ui::check_label(
                     "set-log-backup",
                     lf.backup,
-                    L("Start a new file past a size", "Начинать новый файл по размеру"),
+                    L(
+                        "Start a new file past a size",
+                        "Начинать новый файл по размеру",
+                    ),
                     Some(
                         L(
                             "The full file is kept next to it as a backup.",
@@ -538,22 +543,30 @@ impl SettingsView {
                     p,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_app(cx, |a| a.behaviour.log_file.backup = !a.behaviour.log_file.backup)
+                    this.edit_app(cx, |a| {
+                        a.behaviour.log_file.backup = !a.behaviour.log_file.backup
+                    })
                 })),
                 p,
             ));
         if lf.backup {
-            body = body.child(self.number_row(
-                Key::LogBackupKib,
-                L("Back up after", "Копия после"),
-                L("65 KiB is qBittorrent's size.", "65 КиБ — размер qBittorrent.").into(),
-                Some(lf.backup_kib),
-                L("KiB", "КиБ"),
-                "65",
-                p,
-                window,
-                cx,
-            ));
+            body = body.child(
+                self.number_row(
+                    Key::LogBackupKib,
+                    L("Back up after", "Копия после"),
+                    L(
+                        "65 KiB is qBittorrent's size.",
+                        "65 КиБ — размер qBittorrent.",
+                    )
+                    .into(),
+                    Some(lf.backup_kib),
+                    L("KiB", "КиБ"),
+                    "65",
+                    p,
+                    window,
+                    cx,
+                ),
+            );
         }
         body = body.child(ui::toggle_row(
             ui::check_label(
@@ -591,7 +604,9 @@ impl SettingsView {
                 .collect();
             let chosen = units.iter().position(|u| *u == lf.unit).unwrap_or(1);
             let pick: OnPick<Self> = Rc::new(move |this: &mut Self, i, _, cx| {
-                let Some(u) = units.get(i).copied() else { return };
+                let Some(u) = units.get(i).copied() else {
+                    return;
+                };
                 this.edit_app(cx, move |a| a.behaviour.log_file.unit = u);
             });
             let open = self.menus.open == Some("set-log-unit");

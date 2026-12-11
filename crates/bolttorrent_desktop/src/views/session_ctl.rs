@@ -41,9 +41,8 @@ pub struct WindowState {
 
 /// Whether the session of `scope` (None: both) is paused: a torrent waits for it.
 pub fn session_paused(list: &[&Torrent], scope: Option<Kind>) -> bool {
-    list.iter().any(|t| {
-        scope.is_none_or(|k| t.kind == k) && t.pause_reason == Some(PauseReason::Session)
-    })
+    list.iter()
+        .any(|t| scope.is_none_or(|k| t.kind == k) && t.pause_reason == Some(PauseReason::Session))
 }
 
 /// Torrents that are downloading or seeding now (what "active" means when quitting).
@@ -64,23 +63,31 @@ pub fn pause_in(m: &mut AppModel, paused: bool, cx: &mut Context<AppModel>) {
         let scope = m.scope();
         let call = m.backend().pause_session(scope, paused);
         let what = if paused {
-            L("Couldn't pause the session", "Не удалось приостановить сессию")
+            L(
+                "Couldn't pause the session",
+                "Не удалось приостановить сессию",
+            )
         } else {
-            L("Couldn't resume the session", "Не удалось возобновить сессию")
+            L(
+                "Couldn't resume the session",
+                "Не удалось возобновить сессию",
+            )
         };
         let task = m.act(what, call, cx);
-        cx.spawn(async move |this: gpui_kit::WeakEntity<AppModel>, cx: &mut gpui_kit::AsyncApp| {
-            let Some(n) = task.await else { return };
-            let text = match (lang(), paused) {
-                (Lang::En, true) => format!("Session paused: {n} stopped"),
-                (Lang::En, false) => format!("Session resumed: {n} started again"),
-                (Lang::Ru, true) => format!("Сессия на паузе: остановлено {n}"),
-                (Lang::Ru, false) => format!("Сессия продолжена: снова запущено {n}"),
-            };
-            let _ = this.update(cx, |m, cx| {
-                m.toast(text, ToastTone::Ok, None, None, cx);
-            });
-        })
+        cx.spawn(
+            async move |this: gpui_kit::WeakEntity<AppModel>, cx: &mut gpui_kit::AsyncApp| {
+                let Some(n) = task.await else { return };
+                let text = match (lang(), paused) {
+                    (Lang::En, true) => format!("Session paused: {n} stopped"),
+                    (Lang::En, false) => format!("Session resumed: {n} started again"),
+                    (Lang::Ru, true) => format!("Сессия на паузе: остановлено {n}"),
+                    (Lang::Ru, false) => format!("Сессия продолжена: снова запущено {n}"),
+                };
+                let _ = this.update(cx, |m, cx| {
+                    m.toast(text, ToastTone::Ok, None, None, cx);
+                });
+            },
+        )
         .detach();
     }
 }

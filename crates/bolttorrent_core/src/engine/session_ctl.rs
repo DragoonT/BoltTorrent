@@ -170,7 +170,10 @@ impl Shared {
 /// the queue as the session's; resuming clears exactly those marks. Returns how many changed.
 pub(crate) fn mark_session(seeds: &mut [Seed], kind: Option<Kind>, paused: bool) -> usize {
     let mut n = 0;
-    for seed in seeds.iter_mut().filter(|s| kind.is_none_or(|k| s.kind == k)) {
+    for seed in seeds
+        .iter_mut()
+        .filter(|s| kind.is_none_or(|k| s.kind == k))
+    {
         if paused && session_may_stop(seed) {
             seed.set_pause_reason(Some(PauseReason::Session));
             n += 1;
@@ -225,7 +228,13 @@ mod tests {
         assert_eq!(reason(&seeds, "queued"), Some(PauseReason::Session));
         assert_eq!(reason(&seeds, "manual"), Some(PauseReason::Manual));
         assert_eq!(reason(&seeds, "air"), None, "only the tab asked for");
-        assert!(seeds.iter().find(|s| s.info_hash == "running").unwrap().paused);
+        assert!(
+            seeds
+                .iter()
+                .find(|s| s.info_hash == "running")
+                .unwrap()
+                .paused
+        );
         // Pausing again changes nothing; resuming gives back exactly the two.
         assert_eq!(mark_session(&mut seeds, Some(Kind::Intake), true), 0);
         assert_eq!(mark_session(&mut seeds, None, false), 2);
@@ -245,7 +254,11 @@ mod tests {
         ];
         let mut settings = EngineSettings::default();
         Shared::start_paused(&mut seeds, &settings);
-        assert!(seeds.iter().all(|s| s.pause_reason != Some(PauseReason::Session)));
+        assert!(
+            seeds
+                .iter()
+                .all(|s| s.pause_reason != Some(PauseReason::Session))
+        );
         settings.behaviour.start_paused = true;
         Shared::start_paused(&mut seeds, &settings);
         assert_eq!(seeds[0].pause_reason, Some(PauseReason::Session));

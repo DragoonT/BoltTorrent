@@ -154,7 +154,10 @@ impl SettingsView {
             (
                 "set-go-eta",
                 L("Seconds in time left", "Секунды в оставшемся времени"),
-                L("With the other figures of the list.", "Вместе с другими цифрами списка."),
+                L(
+                    "With the other figures of the list.",
+                    "Вместе с другими цифрами списка.",
+                ),
                 SettingsSection::General,
             ),
             (
