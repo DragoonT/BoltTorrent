@@ -711,7 +711,41 @@ impl Engine {
         let Some(live) = live else {
             return Ok(Vec::new());
         };
-        Ok(self.shared.peer_details(&live))
+        let meta = self.shared.metainfo(hash).ok();
+        Ok(self.shared.peer_details(&live, meta.as_deref()))
+    }
+
+    /// How many connected peers have each piece of a running torrent; empty while it is not
+    /// running.
+    pub fn piece_availability(&self, hash: &str) -> anyhow::Result<Vec<u32>> {
+        let kind = self.shared.seed(hash)?.kind;
+        Ok(
+            torrent_handle(self.shared.session(kind).as_ref(), hash)
+                .and_then(|h| h.live())
+                .map(|live| live.piece_availability())
+                .unwrap_or_default(),
+        )
+    }
+
+    /// The torrent's web seeds (BEP 19): the ones set from the window, else the .torrent's.
+    pub fn web_seeds(&self, hash: &str) -> anyhow::Result<Vec<String>> {
+        let seed = self.shared.seed(hash)?;
+        if let Some(list) = seed.web_seeds {
+            return Ok(list);
+        }
+        Ok(self.shared.metainfo(hash)?.web_seed_urls.clone())
+    }
+
+    /// Replaces the web seeds of an Intake torrent (Air never uses web seeds: they are HTTP
+    /// outside the adapter). A running torrent restarts to take them.
+    pub fn set_web_seeds(
+        &self,
+        hash: &str,
+        urls: Vec<String>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let hash = hash.to_owned();
+        self.on_rt(async move { sh.set_web_seeds(&hash, urls).await })
     }
 
     pub fn session_stats(&self) -> SessionStats {
@@ -739,6 +773,14 @@ impl Engine {
             totals.incoming += snap.counters.incoming;
             totals.blocked_incoming += snap.counters.blocked_incoming;
             totals.blocked_outgoing += snap.counters.blocked_outgoing;
+            totals.wasted_bytes += snap.counters.wasted_bytes;
+            totals.requests_answered += snap.counters.requests_answered;
+            totals.request_latency_ms_total += snap.counters.request_latency_ms;
+            let io = session.io_stats();
+            totals.io_queued_jobs += io.queued_jobs;
+            totals.io_queued_bytes += io.queued_bytes;
+            totals.io_started_jobs += io.started_jobs;
+            totals.io_wait_us_total += io.wait_us_total;
             if let Some(dht) = session.get_dht() {
                 let s = dht.stats();
                 let total_dht = totals.dht.get_or_insert_with(|| DhtStats {
@@ -752,6 +794,13 @@ impl Engine {
                     .outstanding_requests
                     .saturating_add(count(s.outstanding_requests));
             }
+        }
+        totals.announces_in_flight = librqbit::announces_in_flight();
+        {
+            let store = self.shared.store.lock();
+            let (up, down) = crate::peer_facts::all_time(&store.daily, &store.daily_archive);
+            totals.all_time_up = up;
+            totals.all_time_down = down;
         }
         totals
     }
@@ -1571,7 +1620,17 @@ impl Shared {
         }
     }
 
-    fn peer_details(&self, live: &librqbit::TorrentStateLive) -> Vec<PeerDetail> {
+    fn peer_details(
+        &self,
+        live: &librqbit::TorrentStateLive,
+        meta: Option<&Metainfo>,
+    ) -> Vec<PeerDetail> {
+        let total_bytes = meta.map_or(0, |m| m.total_bytes);
+        let file_name = |index: usize| -> Option<String> {
+            let m = meta?;
+            let pos = m.files.binary_search_by_key(&index, |f| f.index).ok()?;
+            m.files[pos].path.last().cloned()
+        };
         let snapshot = live.per_peer_stats_snapshot(PeerStatsFilter {
             state: PeerStatsFilterState::All,
         });
@@ -1588,7 +1647,32 @@ impl Shared {
                 uploaded_bytes: peer.counters.uploaded_bytes,
                 at,
             };
+            let connected = peer.conn_kind.is_some();
+            let flags = if connected {
+                crate::peer_facts::flags(&crate::peer_facts::FlagInput {
+                    am_interested: peer.am_interested,
+                    peer_choking: peer.peer_choking,
+                    peer_interested: peer.peer_interested,
+                    am_choking: false,
+                    incoming: peer.incoming,
+                    encrypted: peer.encrypted,
+                    utp: matches!(peer.conn_kind, Some(ConnectionKind::Utp)),
+                    sources: peer.sources,
+                })
+            } else {
+                String::new()
+            };
             rows.push(PeerDetail {
+                flags,
+                relevance: peer.relevance,
+                files: peer.files.iter().filter_map(|&i| file_name(i)).collect(),
+                contribution: crate::peer_facts::contribution(
+                    sample.uploaded_bytes,
+                    peer.progress,
+                    total_bytes,
+                ),
+                country: None,
+                host: None,
                 addr: key.1.clone(),
                 client: peer.client_name,
                 conn_kind: peer.conn_kind.map(|kind| {
@@ -2824,6 +2908,11 @@ impl Shared {
             initial_peers,
             storage_factory: intake.then(|| FilesystemStorageFactory::default().boxed()),
             super_seeding: seed.super_seeding,
+            web_seeds: if intake {
+                seed.web_seeds.clone()
+            } else {
+                None
+            },
             ..Default::default()
         };
         let checking = !options.paused || !options.defer_initial_check;
@@ -3343,6 +3432,30 @@ impl Shared {
             self.collect(seed.kind, session);
             session.update_trackers(&handle, urls).await.context(
                 "Saved, but the torrent could not switch to the new trackers. Pause and resume it",
+            )?;
+        }
+        self.finish_action(seed.kind, session.as_ref()).await
+    }
+
+    async fn set_web_seeds(&self, hash: &str, urls: Vec<String>) -> anyhow::Result<()> {
+        let _guard = self.op_lock.lock().await;
+        let seed = self.seed(hash)?;
+        ensure!(
+            seed.kind == Kind::Intake,
+            "Air does not use web seeds: they would go around the adapter"
+        );
+        let list = crate::web_seeds::clean_list(urls)?;
+        self.edit_seed(&seed.info_hash, |s| {
+            s.web_seeds = Some(list.clone());
+            Ok(())
+        })?;
+        let session = self.session(seed.kind);
+        if let (Some(session), Some(handle)) =
+            (&session, torrent_handle(session.as_ref(), &seed.info_hash))
+        {
+            self.collect(seed.kind, session);
+            session.update_web_seeds(&handle, list).await.context(
+                "Saved, but the torrent could not switch to the new web seeds. Pause and resume it",
             )?;
         }
         self.finish_action(seed.kind, session.as_ref()).await
@@ -4220,9 +4333,12 @@ impl Shared {
                 ratio_limit: seed.ratio_limit,
                 pause_reason: seed.pause_reason,
                 super_seeding: seed.super_seeding,
-                web_seeds: metadata
-                    .get(&seed.info_hash)
-                    .map_or(0, |meta| meta.web_seeds),
+                web_seeds: match &seed.web_seeds {
+                    Some(list) => u32::try_from(list.len()).unwrap_or(u32::MAX),
+                    None => metadata
+                        .get(&seed.info_hash)
+                        .map_or(0, |meta| meta.web_seeds),
+                },
                 ..TorrentRow::default()
             };
             if let Some(handle) = torrent_handle(session, &seed.info_hash) {
@@ -4266,6 +4382,9 @@ impl Shared {
                     if !seed.paused {
                         row.peers = snapshot_peers(&handle, previous, samples);
                     }
+                    row.availability = handle.live().and_then(|l| {
+                        crate::peer_facts::distributed_copies(&l.piece_availability())
+                    });
                 }
                 for t in handle.tracker_statuses() {
                     row.trackers.push(TrackerRow {

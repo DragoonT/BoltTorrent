@@ -303,6 +303,7 @@ impl TrackerComms {
         tracker_url: &Url,
         event: Option<tracker_comms_http::TrackerRequestEvent>,
     ) -> anyhow::Result<Duration> {
+        let _in_flight = crate::AnnounceInFlight::start();
         let stats = self.stats.get();
         let request = tracker_comms_http::TrackerRequest {
             info_hash: &self.info_hash,
@@ -445,6 +446,7 @@ impl TrackerComms {
     ) -> anyhow::Result<Duration> {
         use tracker_comms_udp::*;
 
+        let _in_flight = crate::AnnounceInFlight::start();
         let stats = self.stats.get();
         let request = AnnounceFields {
             info_hash: self.info_hash,

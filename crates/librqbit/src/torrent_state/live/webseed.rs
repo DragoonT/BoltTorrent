@@ -103,7 +103,8 @@ fn file_url(base: &url::Url, multi_file: bool, name: &str, path: &[String]) -> O
 
 impl TorrentStateLive {
     pub(crate) fn start_web_seeds(self: &Arc<Self>) {
-        if self.shared.web_seeds.is_empty() || self.shared.options.seed_only {
+        let web_seeds = self.shared.web_seeds.read().clone();
+        if web_seeds.is_empty() || self.shared.options.seed_only {
             return;
         }
         let Some(session) = self.shared.session.upgrade() else {
@@ -121,7 +122,7 @@ impl TorrentStateLive {
         let info = &self.metadata.info;
         let multi_file = info.info().files.is_some();
         let name = info.name().map(|n| n.into_owned()).unwrap_or_default();
-        for (idx, base) in self.shared.web_seeds.iter().enumerate() {
+        for (idx, base) in web_seeds.iter().enumerate() {
             let file_urls = info
                 .iter_file_details()
                 .map(|fd| {

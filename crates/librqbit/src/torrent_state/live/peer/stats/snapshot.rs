@@ -36,6 +36,41 @@ pub struct PeerStats {
     pub client_name: Option<String>,
     /// Share of all pieces held by this peer, when known.
     pub progress: Option<f32>,
+    /// The state of the connection behind qBittorrent's flags (all false while not connected).
+    pub incoming: bool,
+    pub am_interested: bool,
+    pub peer_choking: bool,
+    pub peer_interested: bool,
+    /// Where we learned of the peer: a mask of `PEER_SOURCE_*`.
+    pub sources: u8,
+    /// Of the pieces we lack, the share this peer has (qBittorrent's relevance); None while its
+    /// pieces are unknown.
+    pub relevance: Option<f32>,
+    /// The files (indices in the torrent) of the pieces we fetch from the peer now, or else of
+    /// the piece it last asked us for.
+    pub files: Vec<usize>,
+}
+
+/// Of the pieces missing from `ours`, the share `theirs` has; 0 when nothing is missing.
+pub fn relevance(
+    ours: &bitvec::slice::BitSlice<u8, bitvec::order::Msb0>,
+    theirs: &bitvec::slice::BitSlice<u8, bitvec::order::Msb0>,
+) -> f32 {
+    let mut missing = 0u32;
+    let mut has = 0u32;
+    for (i, have) in ours.iter().by_vals().enumerate() {
+        if !have {
+            missing += 1;
+            if theirs.get(i).is_some_and(|b| *b) {
+                has += 1;
+            }
+        }
+    }
+    if missing == 0 {
+        0.
+    } else {
+        has as f32 / missing as f32
+    }
 }
 
 impl From<&super::atomic::PeerCountersAtomic> for PeerCounters {
@@ -73,6 +108,13 @@ impl PeerStats {
                 .map(|pieces_have| pieces_have as f32 / total_pieces as f32)
         };
         Self {
+            incoming: live.is_some_and(|l| l.incoming),
+            am_interested: live.is_some_and(|l| l.am_interested),
+            peer_choking: live.is_some_and(|l| l.peer_choking),
+            peer_interested: live.is_some_and(|l| l.peer_interested),
+            sources: peer.sources,
+            relevance: None,
+            files: Vec::new(),
             counters: peer.stats.counters.as_ref().into(),
             state: state.name(),
             conn_kind: live.map(|l| l.connection_kind),
@@ -138,6 +180,19 @@ pub struct PeerStatsFilter {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn relevance_counts_what_we_lack() {
+        use bitvec::prelude::*;
+        let ours = bitvec![u8, Msb0; 1, 0, 0, 0, 1];
+        let theirs = bitvec![u8, Msb0; 1, 1, 0, 1, 0];
+        // We lack three pieces, the peer has two of them.
+        assert!((super::relevance(&ours, &theirs) - 2. / 3.).abs() < 1e-6);
+        let all = bitvec![u8, Msb0; 1, 1, 1, 1, 1];
+        assert_eq!(super::relevance(&all, &theirs), 0.);
+        let none = bitvec![u8, Msb0; 0, 0, 0, 0, 0];
+        assert_eq!(super::relevance(&none, &all), 1.);
+    }
+
     #[test]
     fn client_name_from_azureus_peer_id() {
         let mut id = [b'x'; 20];

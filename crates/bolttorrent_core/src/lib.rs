@@ -7,10 +7,12 @@
 pub mod adapter;
 pub mod config;
 pub mod engine;
+pub mod peer_facts;
 pub mod preflight;
 pub mod status;
 pub mod store;
 mod telemetry;
+pub mod web_seeds;
 
 pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};
 pub use config::{Config, DnsServer};

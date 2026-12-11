@@ -439,6 +439,10 @@ pub struct Seed {
     /// BEP 16 super seeding while this torrent has every piece.
     #[serde(default)]
     pub super_seeding: bool,
+    /// The web seeds (HTTP sources) as changed from the window (Intake). None = the .torrent
+    /// file's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_seeds: Option<Vec<String>>,
 }
 
 impl Seed {

@@ -89,6 +89,8 @@ pub(crate) struct Metainfo {
     pub pieces: u32,
     /// BEP 19 web seeds (http and https) in the file's `url-list`.
     pub web_seeds: u32,
+    /// The same web seeds, their URLs.
+    pub web_seed_urls: Vec<String>,
 }
 
 impl Metainfo {
@@ -125,7 +127,7 @@ impl Metainfo {
                 }
             }
         }
-        let web_seeds = meta
+        let web_seed_urls: Vec<String> = meta
             .url_list
             .iter()
             .filter_map(|u| std::str::from_utf8(u.as_ref()).ok())
@@ -133,7 +135,9 @@ impl Metainfo {
                 url::Url::parse(u.trim())
                     .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
             })
-            .count();
+            .map(|u| u.trim().to_owned())
+            .collect();
+        let web_seeds = web_seed_urls.len();
         let comment = meta.comment.as_ref().map(text);
         let created_by = meta.created_by.as_ref().map(text);
         let creation_unix = meta.creation_date.map(|d| d as u64);
@@ -185,6 +189,7 @@ impl Metainfo {
             piece_length: info.info().piece_length,
             pieces: info.lengths().total_pieces(),
             web_seeds: u32::try_from(web_seeds).unwrap_or(u32::MAX),
+            web_seed_urls,
         })
     }
 

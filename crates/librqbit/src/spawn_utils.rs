@@ -1,4 +1,8 @@
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+use std::time::Instant;
 use tokio::sync::Semaphore;
 
 /// A tool to limit the number of blocking threads used concurrently to prevent
@@ -10,6 +14,55 @@ use tokio::sync::Semaphore;
 pub struct BlockingSpawner {
     allow_block_in_place: bool,
     concurrent_block_in_place_semaphore: Arc<Semaphore>,
+    io: Arc<IoCounters>,
+}
+
+/// The disk jobs behind the semaphore, for the statistics.
+#[derive(Debug, Default)]
+struct IoCounters {
+    /// Jobs waiting for a place or running now.
+    queued: AtomicU64,
+    /// Bytes of the jobs that said their size (chunk reads and writes) waiting or running.
+    queued_bytes: AtomicU64,
+    /// Jobs that got a place, and how long they waited for it in all.
+    started: AtomicU64,
+    wait_us: AtomicU64,
+}
+
+/// Disk jobs now and their average wait.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IoStats {
+    pub queued_jobs: u64,
+    pub queued_bytes: u64,
+    pub started_jobs: u64,
+    /// Waited for a place, in all, microseconds.
+    pub wait_us_total: u64,
+}
+
+struct Queued<'a> {
+    io: &'a IoCounters,
+    bytes: u64,
+}
+
+impl Drop for Queued<'_> {
+    fn drop(&mut self) {
+        self.io.queued.fetch_sub(1, Ordering::Relaxed);
+        self.io.queued_bytes.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
+}
+
+impl IoCounters {
+    fn enter(&self, bytes: u64) -> Queued<'_> {
+        self.queued.fetch_add(1, Ordering::Relaxed);
+        self.queued_bytes.fetch_add(bytes, Ordering::Relaxed);
+        Queued { io: self, bytes }
+    }
+
+    fn started(&self, since: Instant) {
+        self.started.fetch_add(1, Ordering::Relaxed);
+        let us = since.elapsed().as_micros().min(u64::MAX as u128) as u64;
+        self.wait_us.fetch_add(us, Ordering::Relaxed);
+    }
 }
 
 impl BlockingSpawner {
@@ -25,6 +78,7 @@ impl BlockingSpawner {
             concurrent_block_in_place_semaphore: Arc::new(Semaphore::new(
                 max_blocking_threads.max(1),
             )),
+            io: Default::default(),
         }
     }
 
@@ -40,19 +94,62 @@ impl BlockingSpawner {
 
     /// like "block_in_place" but limit concurrency.
     pub async fn block_in_place_with_semaphore<F: FnOnce() -> R, R>(&self, f: F) -> R {
+        self.block_in_place_with_semaphore_sized(0, f).await
+    }
+
+    /// Like `block_in_place_with_semaphore`, for a job that moves `bytes` (counted in the
+    /// statistics' queued size).
+    pub async fn block_in_place_with_semaphore_sized<F: FnOnce() -> R, R>(
+        &self,
+        bytes: u64,
+        f: F,
+    ) -> R {
+        let _queued = self.io.enter(bytes);
+        let since = Instant::now();
         if self.allow_block_in_place {
             let _permit = self
                 .concurrent_block_in_place_semaphore
                 .acquire()
                 .await
                 .unwrap();
+            self.io.started(since);
             return tokio::task::block_in_place(f);
         }
 
+        self.io.started(since);
         f()
     }
 
     pub fn semaphore(&self) -> Arc<Semaphore> {
         self.concurrent_block_in_place_semaphore.clone()
+    }
+
+    pub fn io_stats(&self) -> IoStats {
+        IoStats {
+            queued_jobs: self.io.queued.load(Ordering::Relaxed),
+            queued_bytes: self.io.queued_bytes.load(Ordering::Relaxed),
+            started_jobs: self.io.started.load(Ordering::Relaxed),
+            wait_us_total: self.io.wait_us.load(Ordering::Relaxed),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn io_jobs_are_counted_while_they_run() {
+        let s = BlockingSpawner::new(1);
+        let inner = s.clone();
+        let seen = s
+            .block_in_place_with_semaphore_sized(100, || inner.io_stats())
+            .await;
+        assert_eq!(seen.queued_jobs, 1);
+        assert_eq!(seen.queued_bytes, 100);
+        let after = s.io_stats();
+        assert_eq!(after.queued_jobs, 0);
+        assert_eq!(after.queued_bytes, 0);
+        assert_eq!(after.started_jobs, 1);
     }
 }
