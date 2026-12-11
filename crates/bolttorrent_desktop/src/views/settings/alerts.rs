@@ -619,7 +619,7 @@ impl SettingsView {
         help = help.child(grid).child(ui::block_small(
             L(
                 "Each value stays one argument even with spaces; quotes around a parameter (\"%N\") work too. The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd and PowerShell are refused as the program: point it at an .exe, .cmd or .bat.",
-                "Каждое значение остаётся одним аргументом, даже с пробелами; кавычки вокруг параметра («\"%N\"») тоже работают. Значения приходят и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. cmd и PowerShell программой не принимаются: укажите .exe, .cmd или .bat.",
+                "Каждое значение остаётся одним аргументом, даже с пробелами; кавычки вокруг параметра, например \"%N\", тоже работают. Значения приходят и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. cmd и PowerShell программой не принимаются: укажите .exe, .cmd или .bat.",
             ),
             p.text_3,
         ).mt(px(6.)));
