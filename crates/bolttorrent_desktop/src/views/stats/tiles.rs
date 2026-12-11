@@ -48,10 +48,19 @@ pub fn records(r: &Records, skin: &Skin) -> Div {
     let traffic = |best: Option<data::Best<u64>>, note: &dyn Fn(NaiveDate) -> String| {
         best.map_or_else(none, |b| (format::bytes(b.value), note(b.date)))
     };
-    // "16–22 Nov", "30 Nov – 6 Dec"; one day alone is just its date.
+    // "16–22 Nov", "30 Nov – 6 Dec", "1 Dec 2025 – 1 Dec 2026" (a streak may last a year);
+    // one day alone is just its date.
     let span = |from: NaiveDate, to: NaiveDate| {
         if from == to {
             short_date(from)
+        } else if from.year() != to.year() {
+            format!(
+                "{} {} – {} {}",
+                short_date(from),
+                from.year(),
+                short_date(to),
+                to.year()
+            )
         } else if from.month() == to.month() {
             format!("{}–{} {}", from.day(), to.day(), format::month_short(from))
         } else {

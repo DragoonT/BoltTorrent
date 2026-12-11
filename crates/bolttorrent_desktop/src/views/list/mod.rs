@@ -116,13 +116,14 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 /// The open popup: a row's menu at a point, one of the two selects under its box, or the
-/// filters behind «More» (the chips from `from` on) under it.
+/// filters behind «More» (the chips the header could not show, `ListView::chips_shown` on)
+/// under it.
 #[derive(Clone, Debug, PartialEq)]
 enum PopupKind {
     Row { hash: String, at: Point<Pixels> },
     Sort,
     Category,
-    Filter { from: usize },
+    Filter,
 }
 
 impl PopupKind {
@@ -132,7 +133,7 @@ impl PopupKind {
             PopupKind::Row { .. } => 0,
             PopupKind::Sort => 1,
             PopupKind::Category => 2,
-            PopupKind::Filter { .. } => 3,
+            PopupKind::Filter => 3,
         }
     }
 }
@@ -207,6 +208,9 @@ pub struct ListView {
     cat: Cat,
     popup: Option<Popup>,
     popup_gone: Option<Gone>,
+    /// How many filter chips the header shows; the rest are in the «More» menu. Kept from the
+    /// last header drawn, so an open menu follows a tab switch or a resize.
+    chips_shown: usize,
     /// Where each popup is this frame (`POP_IDS`): 0 gone … 1 in place, `None` once it left.
     pops: [Option<f32>; 4],
     /// The keyboard moved last: the selected row shows the focus ring (`:focus-visible`), and
@@ -280,6 +284,7 @@ impl ListView {
             cat: Cat::All,
             popup: None,
             popup_gone: None,
+            chips_shown: 0,
             pops: [None; 4],
             kbd: false,
             hovered: None,
@@ -646,12 +651,12 @@ impl ListView {
                 let f = categories(m);
                 cat_menu(&f, &self.cat)
             }
-            PopupKind::Filter { from } => {
+            PopupKind::Filter => {
                 let all = m.list_torrents();
                 let chips = chip_list(m.scope(), m.cur_filter(), &all);
                 filter_menu(
                     m.scope(),
-                    chips.get(*from..).unwrap_or_default(),
+                    chips.get(self.chips_shown..).unwrap_or_default(),
                     m.cur_filter(),
                 )
             }
@@ -1050,6 +1055,16 @@ impl ListView {
         if !chips.is_empty() {
             // One row at every width: the chips that do not fit wait behind «More».
             let k = fit.chips.min(chips.len());
+            self.chips_shown = k;
+            // The window grew and every chip fits again: «More» and its menu go.
+            if k == chips.len()
+                && matches!(
+                    self.popup.as_ref().map(|x| &x.kind),
+                    Some(PopupKind::Filter)
+                )
+            {
+                self.close_popup(false, window, cx);
+            }
             let mut row = div()
                 .flex()
                 .flex_shrink_0()
@@ -1073,7 +1088,8 @@ impl ListView {
             }
             if k < chips.len() {
                 let hidden_on = on >= k;
-                let hidden_errors = errors.filter(|i| *i >= k && !hidden_on);
+                // The errors behind «More» light its dot unless they are the filter it shows.
+                let hidden_errors = errors.filter(|i| *i >= k && *i != on);
                 let (label, n) = if hidden_on {
                     (filter_label_in(f.scope, chips[on].0), Some(chips[on].1))
                 } else {
@@ -1081,7 +1097,7 @@ impl ListView {
                 };
                 let open = matches!(
                     self.popup.as_ref().map(|x| &x.kind),
-                    Some(PopupKind::Filter { .. })
+                    Some(PopupKind::Filter)
                 );
                 let card = self.popup_at(3, p, cx).map(|(card, ..)| card);
                 row = row.child(
@@ -1111,11 +1127,11 @@ impl ListView {
                                 move |this, _, window, cx| {
                                     if matches!(
                                         this.popup.as_ref().map(|x| &x.kind),
-                                        Some(PopupKind::Filter { .. })
+                                        Some(PopupKind::Filter)
                                     ) {
                                         this.close_popup(true, window, cx);
                                     } else {
-                                        this.open_popup(PopupKind::Filter { from: k }, window, cx);
+                                        this.open_popup(PopupKind::Filter, window, cx);
                                     }
                                 },
                             )),
@@ -1953,7 +1969,13 @@ fn head_fit(w: &HeadWidths) -> HeadFit {
             } else {
                 let gap = if k > 0 { 4. } else { 0. };
                 gap + if w.on >= k {
+                    // The chosen filter on «More», and the errors' dot beside it.
                     w.more_on
+                        + if w.errors.is_some_and(|i| i >= k && i != w.on) {
+                            12.
+                        } else {
+                            0.
+                        }
                 } else if w.errors.is_some_and(|i| i >= k) {
                     w.more_errors
                 } else {
