@@ -140,11 +140,11 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, &(len, padding))| {
-                let start = (offset / piece) as u32;
+                let start = u32::try_from(offset / piece).unwrap();
                 let end = if len == 0 {
                     start
                 } else {
-                    (offset + len).div_ceil(piece) as u32
+                    u32::try_from((offset + len).div_ceil(piece)).unwrap()
                 };
                 let fi = FileInfo {
                     relative_filename: i.to_string().into(),
@@ -160,7 +160,7 @@ mod tests {
                 fi
             })
             .collect();
-        let total = offset.div_ceil(piece) as u32;
+        let total = u32::try_from(offset.div_ceil(piece)).unwrap();
         let naive = |pieces: &[u32]| -> Vec<usize> {
             (0..files.len())
                 .filter(|&i| {
