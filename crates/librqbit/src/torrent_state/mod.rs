@@ -214,6 +214,14 @@ pub struct ManagedTorrentShared {
     pub(crate) super_seeding: AtomicBool,
     /// BEP 19 web seeds (http and https only), from the .torrent's `url-list`.
     pub(crate) web_seeds: Vec<url::Url>,
+    /// `PieceOrder` bits: sequential, first and last pieces first. Kept across pause.
+    pub(crate) piece_order: std::sync::atomic::AtomicU8,
+}
+
+impl ManagedTorrentShared {
+    pub(crate) fn piece_order(&self) -> crate::file_info::PieceOrder {
+        crate::file_info::PieceOrder::from_bits(self.piece_order.load(Ordering::SeqCst))
+    }
 }
 
 #[derive(Default)]
@@ -440,6 +448,24 @@ impl ManagedTorrent {
     pub fn set_high_priority_files(&self, files: &[usize]) {
         let g = self.locked.read();
         *self.shared.high_priority_files.write() = files.to_vec();
+        if let ManagedTorrentState::Live(live) = &g.state {
+            live.update_file_priorities();
+        }
+    }
+
+    /// How the pieces still needed are picked.
+    pub fn piece_order(&self) -> crate::file_info::PieceOrder {
+        self.shared.piece_order()
+    }
+
+    /// Download in order, and/or the first and last pieces of each file first (qBittorrent's
+    /// two options). Pieces a stream is waiting for still come first. Applies at once to a
+    /// live torrent, to the pieces picked from then on.
+    pub fn set_piece_order(&self, order: crate::file_info::PieceOrder) {
+        let g = self.locked.read();
+        self.shared
+            .piece_order
+            .store(order.to_bits(), Ordering::SeqCst);
         if let ManagedTorrentState::Live(live) = &g.state {
             live.update_file_priorities();
         }

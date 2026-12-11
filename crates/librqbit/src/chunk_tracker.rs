@@ -8,7 +8,7 @@ use tracing::{debug, trace};
 
 use crate::{
     bitv::{BitV, BoxBitV},
-    file_info::FileInfo,
+    file_info::{FileInfo, PieceOrder},
     type_aliases::{BF, BS, FileInfos, FilePriorities},
 };
 
@@ -42,6 +42,9 @@ pub struct ChunkTracker {
     // Quick to retrieve stats, that MUST be in sync with the BFs
     // above (have/selected).
     hns: HaveNeededSelected,
+
+    // Sequential and first-and-last-pieces-first (`iter_queued_pieces`).
+    piece_order: PieceOrder,
 }
 
 #[derive(Default, Debug, PartialEq, Eq, Clone, Copy)]
@@ -178,6 +181,7 @@ impl ChunkTracker {
             have: have_pieces,
             hns: HaveNeededSelected::default(),
             per_file_bytes: vec![0; file_infos.len()],
+            piece_order: PieceOrder::default(),
         };
         ct.recalculate_per_file_bytes(file_infos);
         ct.hns = ct.calc_hns();
@@ -233,16 +237,35 @@ impl ChunkTracker {
         hns
     }
 
+    pub(crate) fn set_piece_order(&mut self, order: PieceOrder) {
+        self.piece_order = order;
+    }
+
     pub(crate) fn iter_queued_pieces<'a>(
         &'a self,
         file_priorities: &'a FilePriorities,
         file_infos: &'a FileInfos,
     ) -> impl Iterator<Item = ValidPieceIndex> + 'a {
-        file_priorities
-            .iter()
-            .filter_map(|p| Some((*p, file_infos.get(*p)?)))
-            .filter(|(id, f)| self.per_file_bytes[*id] != f.len)
-            .flat_map(|(_id, f)| f.iter_piece_priorities())
+        let order = self.piece_order;
+        let wanted = move || {
+            file_priorities
+                .iter()
+                .filter_map(|p| Some((*p, file_infos.get(*p)?)))
+                .filter(|(id, f)| self.per_file_bytes[*id] != f.len)
+        };
+        // First and last pieces first: the ends of every wanted file before the rest.
+        let edges = wanted()
+            .filter(move |_| order.first_last)
+            .flat_map(|(_id, f)| f.edge_pieces());
+        let body = wanted().flat_map(move |(_id, f)| -> Box<dyn Iterator<Item = usize>> {
+            if order.sequential {
+                Box::new(f.piece_range_usize())
+            } else {
+                Box::new(f.iter_piece_priorities())
+            }
+        });
+        edges
+            .chain(body)
             .filter(|id| self.queue_pieces[*id])
             .filter_map(|id| id.try_into().ok())
             .filter_map(|id| self.lengths.validate_piece_index(id))

@@ -324,6 +324,10 @@ pub struct AddTorrentOptions {
     /// Start with super seeding (BEP 16) on. See `ManagedTorrent::set_super_seeding`.
     #[serde(default)]
     pub super_seeding: bool,
+
+    /// How pieces are picked from the start. See `ManagedTorrent::set_piece_order`.
+    #[serde(skip)]
+    pub piece_order: crate::file_info::PieceOrder,
 }
 
 pub struct ListOnlyResponse {
@@ -1631,6 +1635,7 @@ impl Session {
                 traffic: Default::default(),
                 super_seeding: std::sync::atomic::AtomicBool::new(opts.super_seeding),
                 web_seeds,
+                piece_order: std::sync::atomic::AtomicU8::new(opts.piece_order.to_bits()),
                 magnet_name: name,
                 client_name_and_version: self.client_name_and_version.clone(),
             });
