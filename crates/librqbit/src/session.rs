@@ -1396,7 +1396,7 @@ impl Session {
                 {
                     let magnet = Magnet::parse(&magnet)
                         .context("provided path is not a valid magnet URL")?;
-                    // BEP 52: a magnet with only a v2 hash (tmh) is known by it truncated
+                    // BEP 52: a magnet with only a v2 hash (`btmh`) is known by it truncated
                     // to 20 bytes; a hybrid one by its v1 hash.
                     let info_hash = magnet
                         .as_id20()

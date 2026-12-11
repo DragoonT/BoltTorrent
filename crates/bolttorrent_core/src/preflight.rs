@@ -89,6 +89,10 @@ pub(crate) struct Metainfo {
     pub pieces: u32,
     /// BEP 19 web seeds (http and https) in the file's `url-list`.
     pub web_seeds: u32,
+    /// BEP 52: the v2 info hash (lower-case hex, 64 digits) of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<String>,
+    /// BEP 52: a v2 torrent without v1 piece hashes (`info_hash` is the v2 hash truncated).
+    pub v2_only: bool,
 }
 
 impl Metainfo {
@@ -187,6 +191,8 @@ impl Metainfo {
             piece_length: info.info().piece_length,
             pieces: info.lengths().total_pieces(),
             web_seeds: u32::try_from(web_seeds).unwrap_or(u32::MAX),
+            info_hash_v2: meta.info_hash_v2.map(|h| h.as_string()),
+            v2_only: info.v2().is_some() && !info.has_v1_hashes(),
         })
     }
 

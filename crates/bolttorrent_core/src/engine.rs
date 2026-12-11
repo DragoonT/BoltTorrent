@@ -109,7 +109,7 @@ const DHT_BOOTSTRAP: [&str; 4] = [
 ];
 
 /// What `Engine::create_torrent` makes.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct CreateRequest {
     /// A file or a folder.
     pub path: PathBuf,
@@ -126,6 +126,18 @@ pub struct CreateRequest {
     pub output: PathBuf,
     /// Add it to Air right away, seeding from `path`.
     pub seed: bool,
+    /// v1 (default), v2 or hybrid (BEP 52).
+    pub format: librqbit::TorrentFormat,
+    /// The tier of each tracker in `trackers`. Empty: each tracker its own tier.
+    pub tracker_tiers: Vec<u32>,
+    /// BEP 19 web seeds (http, https).
+    pub web_seeds: Vec<String>,
+    /// `source` in the info dict (private trackers).
+    pub source: Option<String>,
+    /// Leave out files and folders whose names start with a dot.
+    pub ignore_dotfiles: bool,
+    /// v1 only: pad files put files of at least this many bytes at piece boundaries.
+    pub align_files_from: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +149,8 @@ pub struct Created {
     pub pieces: u32,
     /// The .torrent file written.
     pub file: PathBuf,
+    /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -860,6 +874,14 @@ impl Engine {
         self.shared.creating.lock().as_ref().map(|p| p.get())
     }
 
+    /// Stops the torrent being created; create_torrent then fails with "Torrent creation
+    /// cancelled" and writes nothing.
+    pub fn cancel_create(&self) {
+        if let Some(p) = self.shared.creating.lock().as_ref() {
+            p.cancel();
+        }
+    }
+
     /// Reads a file of the torrent while it is open in the session (Air or Intake). For a
     /// download the pieces under the read position are fetched first; a read waits for a piece
     /// that is not there yet (forever while the download is paused or its session is stopped).
@@ -1128,6 +1150,7 @@ impl Engine {
             piece_length: meta.piece_length,
             pieces: meta.pieces,
             private: meta.private,
+            info_hash_v2: meta.info_hash_v2.clone(),
         })
     }
 
@@ -1138,7 +1161,12 @@ impl Engine {
         let meta = self.shared.metainfo(hash)?;
         let encode =
             |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
-        let mut link = format!("magnet:?xt=urn:btih:{}", seed.info_hash);
+        // BEP 52: a hybrid torrent has both hashes in its link; a pure v2 one only `btmh`.
+        let mut link = match meta.info_hash_v2.as_deref() {
+            Some(v2) if meta.v2_only => format!("magnet:?xt=urn:btmh:1220{v2}"),
+            Some(v2) => format!("magnet:?xt=urn:btih:{}&xt=urn:btmh:1220{v2}", seed.info_hash),
+            None => format!("magnet:?xt=urn:btih:{}", seed.info_hash),
+        };
         if !meta.name.is_empty() {
             link.push_str("&dn=");
             link.push_str(&encode(&meta.name));
@@ -1687,18 +1715,30 @@ impl Shared {
             );
         }
         let mut trackers = Vec::new();
-        for tracker in req
-            .trackers
-            .iter()
-            .map(|t| t.trim())
-            .filter(|t| !t.is_empty())
-        {
+        let mut tracker_tiers = Vec::new();
+        for (i, tracker) in req.trackers.iter().enumerate() {
+            let tracker = tracker.trim();
+            if tracker.is_empty() {
+                continue;
+            }
             let url = url::Url::parse(tracker)
                 .ok()
                 .filter(|u| matches!(u.scheme(), "http" | "https" | "udp") && u.has_host());
             ensure!(url.is_some(), "Invalid tracker URL: {}", sanitize(tracker));
             if !trackers.iter().any(|t| t == tracker) {
                 trackers.push(tracker.to_owned());
+                // No tiers given: each tracker its own tier (as before).
+                tracker_tiers.push(req.tracker_tiers.get(i).copied().unwrap_or(i as u32));
+            }
+        }
+        let mut web_seeds = Vec::new();
+        for seed in req.web_seeds.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            let url = url::Url::parse(seed)
+                .ok()
+                .filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host());
+            ensure!(url.is_some(), "Invalid web seed URL: {}", sanitize(seed));
+            if !web_seeds.iter().any(|s| s == seed) {
+                web_seeds.push(seed.to_owned());
             }
         }
         if let Some(length) = req.piece_length {
@@ -1742,17 +1782,27 @@ impl Shared {
                     .filter(|c| !c.is_empty())
                     .map(str::to_owned),
                 progress: Some(progress),
-                web_seeds: Vec::new(),
+                web_seeds,
+                format: req.format,
+                tracker_tiers,
+                source: req.source.clone(),
+                ignore_dotfiles: req.ignore_dotfiles,
+                align_files_from: req.align_files_from,
             },
             &BlockingSpawner::new(1),
         )
         .await
-        .map_err(|e| anyhow!("Could not create torrent: {e:#}"))?;
+        .map_err(|e| {
+            if e.is::<librqbit::CreateTorrentCancelled>() {
+                anyhow!("Torrent creation cancelled")
+            } else {
+                anyhow!("Could not create torrent: {e:#}")
+            }
+        })?;
         let bytes = created.as_bytes()?;
-        let info = &created.meta.info.data;
-        let piece_length = info.piece_length;
-        let pieces = u32::try_from(info.pieces.as_ref().len() / 20).unwrap_or(u32::MAX);
+        let piece_length = created.meta.info.data.piece_length;
         let meta = Metainfo::from_torrent(created.meta)?;
+        let pieces = meta.pieces;
         let path = {
             let _guard = self.op_lock.lock().await;
             ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
@@ -1766,6 +1816,7 @@ impl Shared {
             .await??
         };
         let result = Created {
+            info_hash_v2: meta.info_hash_v2.clone(),
             info_hash: meta.info_hash,
             name: meta.name,
             total_bytes: meta.total_bytes,
@@ -2551,10 +2602,12 @@ impl Shared {
     ) -> anyhow::Result<ResolvedMagnet> {
         let url = url.trim();
         ensure!(url.starts_with("magnet:"), "Expected a magnet: link");
-        let hash = Magnet::parse(url)
-            .context("Invalid magnet link")?
+        // BEP 52: a link with only a v2 hash (`btmh`) is known by it truncated to 20 bytes.
+        let magnet = Magnet::parse(url).context("Invalid magnet link")?;
+        let hash = magnet
             .as_id20()
-            .context("Magnet link has no BitTorrent v1 info hash")?;
+            .or_else(|| magnet.as_id32().map(|h| h.truncate_for_dht()))
+            .context("Magnet link has no info hash")?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
         let timeout_message = "Could not fetch magnet metadata within 60 seconds";
         if preview {

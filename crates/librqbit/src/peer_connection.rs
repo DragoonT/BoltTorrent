@@ -187,7 +187,7 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         }
     }
 
-    /// See lt_info_hash.
+    /// See `alt_info_hash`.
     pub fn with_alt_info_hash(mut self, alt: Option<Id20>) -> Self {
         self.alt_info_hash = alt;
         self
