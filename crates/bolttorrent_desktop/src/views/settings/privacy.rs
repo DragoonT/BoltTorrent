@@ -226,7 +226,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(ui::sub(L("Watch folders", "Папки слежения"), true, p))
-            .child(self.watch_folders(app, p, cx))
+            .child(self.watch_folders(app, s, p, window, cx))
             .child(ui::sub(
                 L("Intake · finished downloads", "Приёмная · готовые загрузки"),
                 false,
@@ -251,7 +251,14 @@ impl SettingsView {
     /// `WatchFolders`. The app keeps the folders in `watch_dirs` with the first also in
     /// `watch_dir` (the demo keeps the first apart): the list is both, without repeats, and a
     /// change saves the whole list both ways.
-    fn watch_folders(&mut self, app: &AppSettings, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn watch_folders(
+        &mut self,
+        app: &AppSettings,
+        s: &EngineSettings,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let dirs = watched(app);
         let mut list = ui::list(true, p).when(!app.watch_enabled, |this| this.opacity(0.6));
         if dirs.is_empty() {
@@ -269,27 +276,38 @@ impl SettingsView {
                 format!("Stop watching {d}"),
                 format!("Перестать следить за {d}"),
             );
+            // The folder, then its own options under it (`watch_opts.rs`).
+            let options = self.watch_options(i, d, s, p, window, cx);
             list = list.child(
-                ui::item(i == last, p)
-                    .child(crate::theme::icon(glyph::FOLDER, 14., p.text_3))
-                    .child(ui::item_text(d.clone(), None, false, p))
+                div()
+                    .flex()
+                    .flex_col()
+                    .when(i != last, |this| this.border_b_1().border_color(p.line))
                     .child(
-                        ui::icon_btn(
-                            SharedString::from(format!("set-watch-del-{i}")),
-                            glyph::DELETE,
-                            label,
-                            p,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.edit_app(cx, |a| {
-                                let mut dirs = watched(a);
-                                if i < dirs.len() {
-                                    dirs.remove(i);
-                                }
-                                set_watched(a, dirs);
-                            })
-                        })),
-                    ),
+                        ui::item(true, p)
+                            .child(crate::theme::icon(glyph::FOLDER, 14., p.text_3))
+                            .child(ui::item_text(d.clone(), None, false, p))
+                            .child(
+                                ui::icon_btn(
+                                    SharedString::from(format!("set-watch-del-{i}")),
+                                    glyph::DELETE,
+                                    label,
+                                    p,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.edit_app(cx, |a| {
+                                            let mut dirs = watched(a);
+                                            if i < dirs.len() {
+                                                dirs.remove(i);
+                                            }
+                                            set_watched(a, dirs);
+                                        })
+                                    },
+                                )),
+                            ),
+                    )
+                    .child(options),
             );
         }
         ui::group(p)
@@ -303,8 +321,8 @@ impl SettingsView {
                     ),
                     Some(
                         L(
-                            "Each new .torrent in these folders is added to Intake and starts downloading to the download folder. The file is renamed to .added.",
-                            "Каждый новый .torrent в этих папках сам добавится в Приёмную и начнёт качаться в папку загрузок. Файл переименуется в .added.",
+                            "Each new .torrent in these folders is added to Intake and starts downloading to the download folder, or as a folder's own options below say.",
+                            "Каждый новый .torrent в этих папках сам добавится в Приёмную и начнёт качаться в папку загрузок — или как скажут настройки папки ниже.",
                         )
                         .to_owned()
                         .into(),
@@ -316,6 +334,7 @@ impl SettingsView {
                 })),
             )
             .child(list)
+            .child(div().ml(px(28.)).child(self.watch_after(s, p, cx)))
             .child(
                 ui::bar(true).child(
                     btn(

@@ -12,6 +12,7 @@ pub mod edit;
 pub mod gate;
 pub mod links;
 pub mod logs;
+pub mod quick;
 pub mod remove;
 
 use std::{collections::HashSet, path::PathBuf, rc::Rc};

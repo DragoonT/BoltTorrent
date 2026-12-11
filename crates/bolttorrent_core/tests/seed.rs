@@ -274,6 +274,7 @@ async fn retracker_is_hidden_and_never_queried_by_air_but_intake_announces() {
             only_files: None,
             start_paused: false,
             ratio_limit: None,
+            opts: Default::default(),
         })
         .await
         .unwrap();

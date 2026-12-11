@@ -173,10 +173,12 @@ pub enum SettingsSection {
     Appearance,
     /// Panels, docks, columns, tiles (`layout.rs`).
     Layout,
+    /// qBittorrent's adding and placing options (`downloads.rs`).
+    Downloads,
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 14] = [
+    pub const ALL: [SettingsSection; 15] = [
         SettingsSection::General,
         SettingsSection::Appearance,
         SettingsSection::Layout,
@@ -191,6 +193,7 @@ impl SettingsSection {
         SettingsSection::Access,
         SettingsSection::Logs,
         SettingsSection::Keys,
+        SettingsSection::Downloads,
     ];
 
     pub fn key(self) -> &'static str {
@@ -209,6 +212,7 @@ impl SettingsSection {
             SettingsSection::Keys => "keys",
             SettingsSection::Appearance => "appearance",
             SettingsSection::Layout => "layout",
+            SettingsSection::Downloads => "downloads",
         }
     }
 
@@ -232,6 +236,7 @@ impl SettingsSection {
             SettingsSection::Keys => L("Shortcuts", "Клавиши"),
             SettingsSection::Appearance => L("Appearance", "Оформление"),
             SettingsSection::Layout => L("Layout", "Раскладка"),
+            SettingsSection::Downloads => L("Downloads", "Загрузки"),
         }
     }
 }
@@ -913,6 +918,11 @@ impl AppModel {
 
     /// Files or links to add: the first opens the dialog, the rest wait their turn.
     pub fn receive(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
+        if crate::views::dialogs::quick::skips_dialog(self) {
+            // "Show the add dialog" is off: straight to Intake with the defaults.
+            crate::views::dialogs::quick::add_now(self, sources, cx);
+            return;
+        }
         let mut it = sources.into_iter();
         if self.gate.is_some() {
             self.inbox.extend(it);

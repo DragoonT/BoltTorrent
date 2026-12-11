@@ -407,6 +407,7 @@ pub(crate) mod tests {
             inactive_limit_mins: None,
             idle_secs: 0,
             share_action: crate::api::ShareAction::Stop,
+            auto_tmm: false,
         }
     }
 

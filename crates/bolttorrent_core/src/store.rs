@@ -118,6 +118,8 @@ pub struct EngineSettings {
     pub rules: crate::speed_rules::PeerRules,
     /// The Quiet mode's own upload and download limits.
     pub alt: crate::speed_rules::AltSpeed,
+    /// qBittorrent's options for adding torrents and placing their files (`adding.rs`).
+    pub adding: crate::adding::AddingSettings,
 }
 
 impl Default for EngineSettings {
@@ -154,6 +156,7 @@ impl Default for EngineSettings {
             share: Default::default(),
             rules: Default::default(),
             alt: Default::default(),
+            adding: crate::adding::AddingSettings::default(),
         }
     }
 }
@@ -475,6 +478,16 @@ pub struct Seed {
     /// (`share`).
     #[serde(default, skip_serializing_if = "crate::share::SeedShare::is_default")]
     pub share: crate::share::SeedShare,
+    /// How the files were placed in the chosen folder; None = as the torrent has it (all
+    /// downloads added before layouts existed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<crate::adding::ContentLayout>,
+    /// Automatic torrent management (Intake): the folder follows the category.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_tmm: bool,
+    /// Stop condition "files checked": paused once the check that is running ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stop_when_checked: bool,
 }
 
 impl Seed {

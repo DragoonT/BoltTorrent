@@ -5,6 +5,7 @@
 //! * `store` remembers what is being seeded.
 
 pub mod adapter;
+pub mod adding;
 pub mod config;
 pub mod disk;
 pub mod engine;
@@ -16,6 +17,10 @@ pub mod store;
 mod telemetry;
 
 pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};
+pub use adding::{
+    AddOptions, AddingSettings, ContentLayout, RemoveMode, StopCondition, TmmChange,
+    TorrentFileAfter, WatchFolder,
+};
 pub use config::{Config, DnsServer};
 pub use engine::{
     AddRequest, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview, PreviewFile,

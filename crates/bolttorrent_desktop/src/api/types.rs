@@ -152,6 +152,8 @@ pub struct Torrent {
     pub idle_secs: u64,
     /// What happens at the limits (in effect).
     pub share_action: ShareAction,
+    /// Automatic torrent management (Intake): the folder follows the category.
+    pub auto_tmm: bool,
 }
 
 /// Share limits, queue extras and rate-limit rules: the engine's own types.
@@ -309,7 +311,15 @@ pub struct EngineSettings {
     pub rules: PeerRules,
     /// The Quiet mode's own limits; None = as before (see `quiet_upload_bps`).
     pub alt: AltSpeed,
+    /// qBittorrent's options for adding torrents and placing their files (Settings →
+    /// Downloads), as the engine keeps them.
+    pub adding: AddingSettings,
 }
+
+pub use bolttorrent_core::{
+    AddOptions, AddingSettings, ContentLayout, RemoveMode, StopCondition, TmmChange,
+    TorrentFileAfter, WatchFolder,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AirReach {
@@ -572,6 +582,8 @@ pub struct AddRequest {
     pub only_files: Option<Vec<u32>>,
     pub start_paused: bool,
     pub ratio_limit: Option<f32>,
+    /// Layout, category, automatic mode, stop condition, queue place, skipping the check.
+    pub opts: AddOptions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

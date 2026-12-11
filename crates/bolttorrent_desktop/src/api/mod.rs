@@ -210,6 +210,11 @@ pub trait Backend: Send + Sync + 'static {
     fn set_alt_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Call<()>;
     /// A torrent's share limits: each global, none or its own, and its action (None = global).
     fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()>;
+    // ---- adding and placing (qBittorrent's Options → Downloads) ------------------------------
+    /// Replaces the adding options; the engine keeps the download folder of automatic mode.
+    fn set_adding(&self, adding: AddingSettings) -> Call<()>;
+    /// Automatic torrent management of one download (Intake).
+    fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.

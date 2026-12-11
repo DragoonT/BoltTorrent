@@ -646,6 +646,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         inactive_limit_mins: None,
         idle_secs: 0,
         share_action: ShareAction::Stop,
+        auto_tmm: false,
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the
@@ -960,6 +961,12 @@ impl State {
                 share: ShareSettings::default(),
                 rules: PeerRules::default(),
                 alt: AltSpeed::default(),
+                // A list of excluded names, so the add dialog shows a file skipped by them.
+                adding: AddingSettings {
+                    excluded_names: vec!["*.txt".into(), "Thumbs.db".into()],
+                    save_path: Some(DL.into()),
+                    ..AddingSettings::default()
+                },
             },
             app: AppSettings {
                 theme: opts.theme,
@@ -1875,7 +1882,23 @@ impl State {
             t.t.ratio_limit = None;
             t.t.queue_pos = None;
         } else {
-            t.t.folder = format!("{}\\{}", req.folder, t.t.name);
+            let a = &self.settings.adding;
+            t.t.auto_tmm = req.opts.auto_tmm.unwrap_or(a.auto_tmm);
+            t.t.category = req.opts.category.clone();
+            let base = match (&t.t.category, t.t.auto_tmm) {
+                (Some(c), true) => self
+                    .settings
+                    .categories
+                    .iter()
+                    .find(|x| &x.name == c)
+                    .and_then(|x| x.folder.clone())
+                    .unwrap_or_else(|| req.folder.clone()),
+                _ => req.folder.clone(),
+            };
+            t.t.folder = match req.opts.layout.unwrap_or(a.content_layout) {
+                ContentLayout::NoSubfolder => base,
+                _ => format!("{base}\\{}", t.t.name),
+            };
             t.t.state = if req.start_paused {
                 StateName::Paused
             } else {
@@ -1887,13 +1910,26 @@ impl State {
                 PauseReason::Queue
             });
             t.t.ratio_limit = req.ratio_limit;
-            t.t.queue_pos = Some(
-                self.torrents
-                    .iter()
-                    .filter_map(|x| x.t.queue_pos)
-                    .max()
-                    .map_or(0, |m| m + 1),
-            );
+            if req
+                .opts
+                .add_to_top
+                .unwrap_or(self.settings.adding.add_to_top)
+            {
+                for x in &mut self.torrents {
+                    if let Some(q) = &mut x.t.queue_pos {
+                        *q += 1;
+                    }
+                }
+                t.t.queue_pos = Some(0);
+            } else {
+                t.t.queue_pos = Some(
+                    self.torrents
+                        .iter()
+                        .filter_map(|x| x.t.queue_pos)
+                        .max()
+                        .map_or(0, |m| m + 1),
+                );
+            }
         }
         let hash = t.t.info_hash.clone();
         self.torrents.push(t);
@@ -3425,6 +3461,40 @@ impl Backend for DemoBackend {
                 bail!("Air only seeds, it has no pieces to download");
             }
             t.t.first_last_pieces = on;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_adding(&self, adding: AddingSettings) -> Call<()> {
+        self.now(|s| {
+            let save_path = s.settings.adding.save_path.clone();
+            s.settings.adding = AddingSettings {
+                save_path,
+                ..adding
+            };
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()> {
+        self.now(|s| {
+            let cats = s.settings.categories.clone();
+            let t = s.find(hash)?;
+            if t.t.kind == Kind::Air {
+                bail!("Automatic management is for downloads. Air seeds your files where they are");
+            }
+            t.t.auto_tmm = on;
+            if on
+                && let Some(folder) =
+                    t.t.category
+                        .as_ref()
+                        .and_then(|c| cats.iter().find(|x| &x.name == c))
+                        .and_then(|c| c.folder.clone())
+            {
+                t.t.folder = format!("{folder}\\{}", t.t.original_name);
+            }
             s.emit();
             Ok(())
         })

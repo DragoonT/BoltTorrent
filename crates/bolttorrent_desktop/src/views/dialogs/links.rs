@@ -200,6 +200,11 @@ impl LinksView {
         let folder = self.folder.trim().to_owned();
         let category = (!self.category.is_empty()).then(|| self.category.clone());
         let start_paused = !self.start_now;
+        // "Merge trackers" lets a link to a torrent already here add its trackers to it.
+        let merge = m
+            .snap
+            .as_deref()
+            .is_some_and(|s| s.settings.adding.merge_trackers);
         let total = links.len();
         self.busy = Some((0, total, String::new()));
         self.stop = false;
@@ -226,7 +231,7 @@ impl LinksView {
                 }
                 let result: anyhow::Result<()> = async {
                     let p = b.preview(source.clone(), None, Kind::Intake).await?;
-                    if let Some(k) = p.already {
+                    if let Some(k) = p.already.filter(|_| !merge) {
                         anyhow::bail!(
                             "{}",
                             match (lang(), k) {
@@ -237,22 +242,19 @@ impl LinksView {
                             }
                         );
                     }
-                    let hash = b
-                        .add(AddRequest {
-                            source,
-                            kind: Kind::Intake,
-                            folder: folder.clone(),
-                            only_files: None,
-                            start_paused,
-                            ratio_limit: ratio,
-                        })
-                        .await?;
-                    if let Some(cat) = &category {
-                        // Added either way; a category that did not stick is only a note.
-                        let _ = b
-                            .set_torrent_meta(&hash, None, Some(cat.clone()), Vec::new())
-                            .await;
-                    }
+                    b.add(AddRequest {
+                        source,
+                        kind: Kind::Intake,
+                        folder: folder.clone(),
+                        only_files: None,
+                        start_paused,
+                        ratio_limit: ratio,
+                        opts: crate::api::AddOptions {
+                            category: category.clone(),
+                            ..Default::default()
+                        },
+                    })
+                    .await?;
                     Ok(())
                 }
                 .await;
@@ -303,6 +305,10 @@ impl Render for LinksView {
             .as_deref()
             .map(|s| s.settings.categories.clone())
             .unwrap_or_default();
+        let add_stopped = m
+            .snap
+            .as_deref()
+            .is_some_and(|s| s.settings.adding.start_paused);
         self.focus.sync(open, window, cx);
         let text = self.ensure_text(window, cx);
         if open && !self.was_open {
@@ -311,7 +317,8 @@ impl Render for LinksView {
             text.update(cx, |s, cx| s.set_value(start, window, cx));
             self.folder = download_dir.unwrap_or_default();
             self.category.clear();
-            self.start_now = true;
+            // "Do not start the download automatically" (Settings → Downloads).
+            self.start_now = !add_stopped;
             self.error = None;
             self.failed.clear();
             self.menus.close();

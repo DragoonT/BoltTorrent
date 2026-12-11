@@ -183,6 +183,7 @@ impl Backend for LiveBackend {
                 only_files: req.only_files.map(indices),
                 start_paused: req.start_paused,
                 ratio_limit: req.ratio_limit,
+                opts: req.opts,
             })
             .await
         })
@@ -600,6 +601,15 @@ impl Backend for LiveBackend {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_share_limits(&hash, limits).await)
     }
+
+    fn set_adding(&self, adding: AddingSettings) -> Call<()> {
+        self.call(async move |s| s.set_adding(adding).await)
+    }
+
+    fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_auto_tmm(&hash, on).await)
+    }
 }
 
 fn indices(files: Vec<u32>) -> Vec<usize> {
@@ -717,6 +727,7 @@ fn convert_snapshot(
             share: settings.share.clone(),
             rules: settings.rules.clone(),
             alt: settings.alt,
+            adding: settings.adding.clone(),
         },
         sample: s.sample.map(|p| Sample {
             at_unix: p.at_unix,
@@ -772,6 +783,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         forced: t.forced,
         super_seeding: t.super_seeding,
         web_seeds: t.web_seeds,
+        auto_tmm: t.auto_tmm,
         copy_marks: t
             .copy_marks
             .iter()

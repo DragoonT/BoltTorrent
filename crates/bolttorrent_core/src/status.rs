@@ -222,6 +222,8 @@ pub struct TorrentRow {
     pub idle_secs: u64,
     /// What happens at the limits (in effect).
     pub share_action: crate::share::ShareAction,
+    /// Automatic torrent management: the folder follows the category.
+    pub auto_tmm: bool,
 }
 
 #[derive(Debug, Clone)]
