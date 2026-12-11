@@ -137,17 +137,39 @@ pub fn split_command(line: &str) -> Vec<String> {
 //   in it (`echo %1`) can still run part of a name; Settings shows `program_warning` then.
 
 /// Programs that read their command line, or the variables in it, as commands.
+/// `env`, `xargs` and `busybox` start whatever command their arguments name; `awk` and `sed`
+/// take their program text as an argument; `wmic` and `msbuild` run what they are given.
 const SHELLS: &[&str] = &[
     "cmd", "powershell", "pwsh", "powershell_ise", "conhost", "wt", "mshta", "rundll32",
-    "regsvr32", "forfiles", "schtasks", "runas",
+    "regsvr32", "forfiles", "schtasks", "runas", "env", "xargs", "busybox", "awk", "gawk",
+    "mawk", "nawk", "sed", "wmic", "msbuild",
+];
+
+/// WSL distribution launchers (`ubuntu2204.exe run ...`, `debian.exe -c ...`, `kali.exe`): they
+/// hand their command line to a Linux shell. Matched by the start of the file name.
+const WSL_LAUNCHERS: &[&str] = &[
+    "ubuntu", "debian", "kali", "opensuse", "sles", "suse", "oraclelinux", "almalinux",
+    "rockylinux", "fedoraremix", "fedora", "alpine", "archlinux", "arch", "pengwin", "wlinux",
+    "wslhost",
 ];
 
 /// Programs that run a script file with arguments, or code given in an argument.
 const SCRIPT_HOSTS: &[&str] = &[
     "wscript", "cscript", "wsl", "bash", "sh", "zsh", "dash", "fish", "python", "pythonw",
     "python3", "py", "pyw", "node", "deno", "bun", "perl", "ruby", "php", "lua", "tclsh",
-    "wish", "java", "javaw", "jshell", "osascript", "env", "busybox", "git-bash", "mintty",
+    "wish", "java", "javaw", "jshell", "osascript", "git-bash", "mintty", "rscript", "julia",
 ];
+
+/// A WSL distribution's launcher: one of `WSL_LAUNCHERS`, alone or followed by a version or
+/// an edition (`ubuntu22.04`, `opensuse-leap-15.6`, `oraclelinux_9_1`).
+fn is_wsl_launcher(stem: &str) -> bool {
+    WSL_LAUNCHERS.iter().any(|l| {
+        stem.strip_prefix(l).is_some_and(|rest| {
+            rest.is_empty()
+                || rest.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '_' | '.'))
+        })
+    })
+}
 
 /// The parameters whose value is text (a name, a path, a category...).
 const TEXT_PARAMS: &[char] = &['N', 'L', 'G', 'F', 'R', 'D', 'T'];
@@ -197,7 +219,7 @@ pub fn check_program(template: &str) -> Result<(), String> {
         .into_iter()
         .next()
         .unwrap_or_default();
-    if is_listed(&stem, SHELLS) {
+    if is_listed(&stem, SHELLS) || is_wsl_launcher(&stem) {
         return Err(format!(
             "{program}: {}",
             localize(
@@ -415,7 +437,9 @@ pub fn on_done(state: &Arc<AppState>, e: &Event) {
             .rt
             .spawn_blocking(move || toast(title, &text, icon.as_deref()));
     }
-    if let Some(p) = program.filter(|p| !p.trim().is_empty()) {
+    if let Some(p) = program.filter(|p| !p.trim().is_empty())
+        && !crate::programs::refused(&state.engine, &hash, &p)
+    {
         if let Some(target) = not_moved {
             tracing::warn!(
                 "\"{name}\" could not be moved to {}: the program gets its old folder {folder}",
@@ -559,6 +583,36 @@ mod tests {
             "pythonista.exe %N",
             "notify.exe \"%N\" \"%F\"",
         ] {
+            assert!(check_program(fine).is_ok(), "{fine}");
+        }
+        // programs that start commands or take program text from their arguments: refused
+        // whatever the arguments
+        for refused in [
+            "awk.exe -f x.awk",
+            r#"C:\msys64\usr\bin\gawk.exe "BEGIN{system(ARGV[1])}" %N"#,
+            "sed -e x",
+            "xargs notify",
+            "env notify.exe",
+            "busybox sh x",
+            "wmic process call create x",
+            r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\MSBuild.exe x.proj",
+            "ubuntu.exe run notify",
+            "Ubuntu2204.exe -c x",
+            "ubuntu22.04 run x",
+            "debian.exe run x",
+            "kali.exe -c x",
+            "openSUSE-Leap-15.6.exe run x",
+            "OracleLinux_9_1.exe run x",
+        ] {
+            assert!(check_program(refused).is_err(), "{refused}");
+        }
+        // R and Julia are script hosts: a script file is fine, names in arguments are not
+        assert!(check_program(r"Rscript.exe C:\Tools\done.R %H").is_ok());
+        assert!(check_program("Rscript -e \"x('%N')\"").is_err());
+        assert!(check_program("julia C:\\Tools\\done.jl").is_ok());
+        assert!(check_program("julia -e \"x(\\\"%N\\\")\"").is_err());
+        // names that only start like a launcher are not one
+        for fine in ["archive.exe %N", "kalimba.exe", "debianize-notes.exe %N", "sedona.exe %N"] {
             assert!(check_program(fine).is_ok(), "{fine}");
         }
         assert!(program_warning(r#""C:\Tools\done.cmd" "%N""#).is_some());

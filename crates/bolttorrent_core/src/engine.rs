@@ -1035,6 +1035,13 @@ impl Engine {
         self.shared.telemetry.lock().events()
     }
 
+    /// Writes a problem the app had with a torrent (a program it did not start) into the
+    /// journal as a torrent error, so the window shows it.
+    pub fn note_torrent_problem(&self, hash: &str, text: &str) {
+        let seed = self.shared.seed(hash).ok();
+        self.shared.event(EventKind::TorrentError, seed.as_ref(), text);
+    }
+
     /// Events newer than the caller's last revision, newest first.
     pub fn events_since(&self, revision: u64) -> (u64, Vec<Event>) {
         self.shared.telemetry.lock().events_since(revision)
