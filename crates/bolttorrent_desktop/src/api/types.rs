@@ -739,6 +739,9 @@ pub use bolttorrent_services::{Award, AwardGroup, AwardState, Tier, Unit};
 pub use bolttorrent_core::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};
 pub use bolttorrent_services::{AddressChoice, DynDnsService, WebUiSettings, WebUiStatus, WebUiView};
 
+/// Intake's I2P settings and the SAM session's state.
+pub use bolttorrent_core::{I2pSettings, I2pState, I2pView};
+
 /// One HTTP source of a torrent: a BEP 19 web seed or a BEP 17 HTTP seed.
 pub use bolttorrent_core::web_seeds::HttpSource;
 

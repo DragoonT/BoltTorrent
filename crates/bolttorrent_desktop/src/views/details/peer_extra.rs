@@ -180,10 +180,16 @@ impl DetailsView {
         let menu = self.extra.menu.as_ref()?;
         let vp = window.viewport_size();
         let addr = menu.addr.clone();
+        // An I2P peer: its b32 address (the short form is shown as its "host"), no IP to ban.
+        let i2p = addr.ends_with(".b32.i2p");
         let mut card = ui::popup_card("peer-menu", 200., true, p).child(
             ui::popup_item(
                 "peer-menu-copy",
-                L("Copy IP:port", "Копировать IP:порт"),
+                if i2p {
+                    L("Copy I2P address", "Копировать адрес I2P")
+                } else {
+                    L("Copy IP:port", "Копировать IP:порт")
+                },
                 false,
                 true,
                 p,
@@ -196,7 +202,7 @@ impl DetailsView {
                 }
             })),
         );
-        if let Some(host) = menu.host.clone() {
+        if let Some(host) = menu.host.clone().filter(|_| !i2p) {
             card = card.child(
                 ui::popup_item(
                     "peer-menu-host",
@@ -211,29 +217,33 @@ impl DetailsView {
                 })),
             );
         }
-        card = card.child(
-            ui::popup_item(
-                "peer-menu-ban",
-                L("Ban the peer", "Заблокировать пира"),
-                false,
-                true,
-                p,
+        card = card.when(!i2p, |card| {
+            card.child(
+                ui::popup_item(
+                    "peer-menu-ban",
+                    L("Ban the peer", "Заблокировать пира"),
+                    false,
+                    true,
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.extra.menu = None;
+                    let a = addr.clone();
+                    let ok = l2(
+                        format!("Banned {a}. Unban it in Settings → Privacy."),
+                        format!(
+                            "{a} заблокирован. Снять блокировку — в настройках, «Приватность»."
+                        ),
+                    );
+                    this.fire_then_toast(
+                        L("Couldn't ban the peer", "Не удалось заблокировать пира"),
+                        move |b| b.ban_peer(&a),
+                        ok,
+                        cx,
+                    );
+                })),
             )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.extra.menu = None;
-                let a = addr.clone();
-                let ok = l2(
-                    format!("Banned {a}. Unban it in Settings → Privacy."),
-                    format!("{a} заблокирован. Снять блокировку — в настройках, «Приватность»."),
-                );
-                this.fire_then_toast(
-                    L("Couldn't ban the peer", "Не удалось заблокировать пира"),
-                    move |b| b.ban_peer(&a),
-                    ok,
-                    cx,
-                );
-            })),
-        );
+        });
         let close = |this: &mut Self, cx: &mut Context<Self>| {
             this.extra.menu = None;
             cx.notify();

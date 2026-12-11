@@ -1192,6 +1192,8 @@ impl DetailsView {
                             .justify_center()
                             .text_color(p.text_3)
                             .opacity(0.)
+                            // An I2P peer has no IP address to ban: the place stays empty.
+                            .when(!addr.ends_with(".b32.i2p"), |d| d
                             .group_hover(SharedString::from(format!("panel-peer-{i}")), |s| {
                                 s.opacity(1.)
                             })
@@ -1216,7 +1218,7 @@ impl DetailsView {
                                     ok,
                                     cx,
                                 );
-                            })),
+                            }))),
                     ),
             );
         }

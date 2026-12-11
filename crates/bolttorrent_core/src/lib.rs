@@ -9,6 +9,7 @@ pub mod adding;
 pub mod config;
 pub mod disk;
 pub mod engine;
+pub mod i2p;
 pub mod netx;
 pub mod peer_facts;
 pub mod preflight;
@@ -32,6 +33,7 @@ pub use engine::{
     AddRequest, CreateRequest, Created, Engine, EngineOptions, FileStream, Preview, PreviewFile,
     Source, validate_proxy,
 };
+pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use netx::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};
 pub use preflight::{Analysis, analyze};
 pub use share::{LimitChoice, SeedLimits, ShareAction, ShareSettings};

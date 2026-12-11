@@ -83,6 +83,10 @@ pub trait PeerConnectionHandler {
 const CHOKED_READ_TIMEOUT: Duration = Duration::from_secs(150);
 /// BoltTorrent: keep-alives to a peer we choke.
 const CHOKED_KEEP_ALIVE: Duration = Duration::from_secs(4);
+/// BoltTorrent: least time to open a stream to an I2P peer.
+const I2P_CONNECT_TIMEOUT: Duration = Duration::from_secs(120);
+/// BoltTorrent: least read and write timeout over I2P.
+const I2P_READ_WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
 pub enum WriterRequest {
@@ -91,6 +95,9 @@ pub enum WriterRequest {
     UtPex(UtPex<ByteBufOwned>),
     ReadChunkRequest(ChunkInfo),
     Disconnect(anyhow::Result<()>),
+    /// BoltTorrent: an extended message with the peer's id for it and a ready bencoded body
+    /// (I2P PEX).
+    ExtendedRaw(u8, Vec<u8>),
 }
 
 #[serde_as]
@@ -175,13 +182,30 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         spawner: BlockingSpawner,
         connector: Arc<StreamConnector>,
     ) -> Self {
+        let mut options = options.unwrap_or_default();
+        if crate::i2p::is_i2p_addr(&addr) {
+            // BoltTorrent: an I2P stream takes long to open (tunnels, a lease set lookup) and
+            // every round trip crosses several hops.
+            options.connect_timeout = Some(
+                options
+                    .connect_timeout
+                    .unwrap_or_default()
+                    .max(I2P_CONNECT_TIMEOUT),
+            );
+            options.read_write_timeout = Some(
+                options
+                    .read_write_timeout
+                    .unwrap_or_default()
+                    .max(I2P_READ_WRITE_TIMEOUT),
+            );
+        }
         PeerConnection {
             handler,
             addr,
             info_hash,
             peer_id,
             spawner,
-            options: options.unwrap_or_default(),
+            options,
             connector,
             alt_info_hash: None,
         }
@@ -273,7 +297,12 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
             .connect_timeout
             .unwrap_or_else(|| Duration::from_secs(10));
 
-        let attempts = self.connector.encryption().outgoing_attempts();
+        // BoltTorrent: no MSE over I2P (as libtorrent), the stream is encrypted end to end.
+        let attempts: &[OutgoingAttempt] = if crate::i2p::is_i2p_addr(&self.addr) {
+            &[OutgoingAttempt::Plain]
+        } else {
+            self.connector.encryption().outgoing_attempts()
+        };
         for (n, attempt) in attempts.iter().copied().enumerate() {
             let now = Instant::now();
             let (ckind, read, write) = with_timeout(
@@ -420,7 +449,9 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
             // An empty name (anonymous mode) is not sent at all.
             let name = self.handler.client_name_and_version();
             my_extended.v = (!name.is_empty()).then_some(ByteBuf(name.as_bytes()));
-            my_extended.yourip = Some(self.addr.ip().into());
+            // BoltTorrent: an I2P peer has no IP (its stand-in address means nothing to it).
+            my_extended.yourip =
+                (!crate::i2p::is_i2p_addr(&self.addr)).then(|| self.addr.ip().into());
             self.handler
                 .update_my_extended_handshake(&mut my_extended)
                 .map_err(Error::Anyhow)?;
@@ -573,6 +604,20 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
 
                         uploaded_add = Some(chunk.size);
                         full_len
+                    }
+                    WriterRequest::ExtendedRaw(msg_id, body) => {
+                        // length, 20 (extended), the peer's id for the message, the body
+                        let total = 4 + 2 + body.len();
+                        if total > write_buf.len() {
+                            debug!("extended message too large ({total} bytes), not sent");
+                            continue;
+                        }
+                        let len = u32::try_from(2 + body.len()).unwrap_or(u32::MAX);
+                        write_buf[..4].copy_from_slice(&len.to_be_bytes());
+                        write_buf[4] = 20;
+                        write_buf[5] = msg_id;
+                        write_buf[6..total].copy_from_slice(&body);
+                        total
                     }
                     WriterRequest::Disconnect(res) => {
                         trace!("disconnect requested, closing writer");

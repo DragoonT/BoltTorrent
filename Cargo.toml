@@ -17,6 +17,7 @@ members = [
     "crates/bolttorrent",
     "crates/bolttorrent_services",
     "crates/bolttorrent_desktop",
+    "crates/i2p_sam",
 ]
 
 [workspace.package]
@@ -49,6 +50,7 @@ peer_binary_protocol = { path = "crates/peer_binary_protocol", package = "librqb
 sha1w = { path = "crates/sha1w", package = "librqbit-sha1-wrapper", version = "9.1.0", default-features = false }
 tracker_comms = { path = "crates/tracker_comms", package = "librqbit-tracker-comms", version = "9.1.0", default-features = false }
 librqbit-upnp = { path = "crates/upnp", version = "9.1.0" }
+i2p_sam = { path = "crates/i2p_sam", package = "librqbit-i2p-sam", version = "9.1.0" }
 
 # External crates
 axum = "0.8"

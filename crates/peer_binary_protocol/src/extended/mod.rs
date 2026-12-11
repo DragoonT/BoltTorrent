@@ -28,6 +28,9 @@ use super::MY_EXTENDED_UT_METADATA;
 pub struct PeerExtendedMessageIds {
     pub ut_metadata: Option<u8>,
     pub ut_pex: Option<u8>,
+    /// BoltTorrent: I2P peer exchange (libtorrent's `i2p_pex`), offered on I2P connections only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i2p_pex: Option<u8>,
 }
 
 impl PeerExtendedMessageIds {
@@ -35,6 +38,7 @@ impl PeerExtendedMessageIds {
         Self {
             ut_metadata: Some(MY_EXTENDED_UT_METADATA),
             ut_pex: Some(MY_EXTENDED_UT_PEX),
+            i2p_pex: None,
         }
     }
 }

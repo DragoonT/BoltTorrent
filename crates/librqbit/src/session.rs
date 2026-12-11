@@ -174,6 +174,8 @@ pub struct Session {
     ban_log: parking_lot::Mutex<HashMap<IpAddr, std::time::Instant>>,
     /// BoltTorrent: rate-limit exemptions, upload slots and request caps, changed at run time.
     pub(crate) peer_rules: Arc<crate::peer_rules::PeerRules>,
+    /// BoltTorrent: the SAM session, when I2P is on.
+    pub(crate) i2p: Option<Arc<crate::i2p::I2pRuntime>>,
 }
 
 /// A 40 character hex string is a v1 info hash. Checking the length alone
@@ -573,6 +575,9 @@ pub struct SessionOptions {
     pub accept_invalid_tracker_certs: bool,
     /// BoltTorrent: the peer connection rules at start; `Session::set_peer_rules` changes them.
     pub peer_rules: crate::peer_rules::PeerRulesConfig,
+    /// BoltTorrent: I2P peers and trackers through a SAM bridge. None = off (`.i2p` trackers
+    /// are then not asked at all).
+    pub i2p: Option<crate::i2p::I2pOptions>,
 }
 
 impl Default for SessionOptions {
@@ -611,6 +616,7 @@ impl Default for SessionOptions {
             max_concurrent_http_announces: None,
             accept_invalid_tracker_certs: false,
             peer_rules: Default::default(),
+            i2p: None,
         }
     }
 }
@@ -728,6 +734,12 @@ impl Session {
                 .peer_id
                 .unwrap_or_else(|| generate_azereus_style(*b"rQ", crate_version!()));
             let token = opts.cancellation_token.take().unwrap_or_default();
+            // BoltTorrent: the SAM session (its own plain sockets to the bridge, never the
+            // session's bound ones).
+            let i2p = opts
+                .i2p
+                .take()
+                .map(|o| crate::i2p::I2pRuntime::start(o, token.child_token()));
 
             #[cfg(feature = "disable-upload")]
             if opts.disable_upload {
@@ -903,6 +915,12 @@ impl Session {
                     )),
                     None => tracker_net,
                 };
+            // BoltTorrent: `.i2p` trackers over SAM, and never through DNS.
+            let tracker_net: Arc<dyn tracker_comms::TrackerNet> =
+                Arc::new(crate::i2p::I2pTrackerNet {
+                    inner: tracker_net,
+                    i2p: i2p.clone(),
+                });
 
             // Bound to an adapter, the DHT resolves its bootstrap names through the adapter's
             // DNS client too, never through the system resolver.
@@ -957,6 +975,7 @@ impl Session {
                     bind_device: bind_device.clone(),
                     ipv4_only: opts.ipv4_only,
                     encryption: opts.encryption,
+                    i2p: i2p.clone(),
                 })
                 .await
                 .context("error creating stream connector")?,
@@ -1056,7 +1075,27 @@ impl Session {
                 banned_ranges: ArcSwap::from_pointee(IpRanges::default()),
                 ban_log: Default::default(),
                 peer_rules: Arc::new(crate::peer_rules::PeerRules::new(opts.peer_rules)),
+                i2p,
             });
+
+            if let Some(rt) = session.i2p.clone() {
+                let acceptor =
+                    crate::i2p::I2pAcceptor::start(&rt, session.cancellation_token.child_token());
+                session.spawn(
+                    debug_span!(parent: session.rs(), "i2p_listen"),
+                    "i2p_listen",
+                    {
+                        let this = session.clone();
+                        async move {
+                            this.task_listener(
+                                acceptor,
+                                crate::listen::DEFAULT_MAX_PENDING_INCOMING_HANDSHAKE_CHECKS,
+                            )
+                            .await
+                        }
+                    },
+                );
+            }
 
             session.spawn(debug_span!(parent: session.rs(), "choker"), "choker", {
                 let weak = Arc::downgrade(&session);
@@ -1094,10 +1133,11 @@ impl Session {
                         },
                     );
                 }
-                if listen.enable_upnp_port_forwarding
-                    && let Some(announce_port) = listen.announce_port
-                {
-                    info!(port = announce_port, "starting UPnP port forwarder");
+                // The router maps the port we really listen on; a different port reported to
+                // trackers (`announce_port`) is for a forwarding made elsewhere (libtorrent).
+                if listen.enable_upnp_port_forwarding {
+                    let listen_port = listen.addr.port();
+                    info!(port = listen_port, "starting UPnP port forwarder");
                     let bind_device = bind_device.clone();
                     #[cfg(windows)]
                     let http = session
@@ -1107,9 +1147,9 @@ impl Session {
                     #[cfg(not(windows))]
                     let http = None;
                     session.spawn(
-                        debug_span!(parent: session.rs(), "upnp_forward", port = announce_port),
+                        debug_span!(parent: session.rs(), "upnp_forward", port = listen_port),
                         "upnp_forward",
-                        Self::task_upnp_port_forwarder(announce_port, bind_device, http),
+                        Self::task_upnp_port_forwarder(listen_port, bind_device, http),
                     );
                 }
             }
@@ -1180,7 +1220,8 @@ impl Session {
                 .fetch_add(1, Ordering::Relaxed);
             bail!("Incoming ip {incoming_ip} is in blocklist");
         }
-        if self.allowlist.as_ref().is_some_and(|l| !l.has(incoming_ip)) {
+        let over_i2p = matches!(kind, ConnectionKind::I2p);
+        if !over_i2p && self.allowlist.as_ref().is_some_and(|l| !l.has(incoming_ip)) {
             self.stats
                 .counters
                 .blocked_incoming
@@ -1194,7 +1235,8 @@ impl Session {
         let first = crate::mse::read_first_bytes(&mut reader, rwtimeout).await?;
         let (mut reader, writer, mse_hash, encrypted) =
             if crate::mse::looks_like_plain_handshake(&first) {
-                if !mode.accepts_plain() {
+                // Over I2P there is no MSE (the stream is encrypted end to end).
+                if !mode.accepts_plain() && !over_i2p {
                     bail!("refusing a plain connection: encryption is required");
                 }
                 let reader: BoxAsyncReadVectored =
@@ -1243,6 +1285,11 @@ impl Session {
             .find(|(_, t)| t.info_hash() == h.info_hash || t.alt_info_hash() == Some(h.info_hash))
             .map(|(id, t)| (*id, t.clone()))
             .with_context(|| format!("didn't find a matching torrent {:?}", h.info_hash))?;
+
+        // BoltTorrent: an I2P torrent without mixed mode takes only I2P peers, the others none.
+        if !self.peer_net_of(&torrent).allows(&addr) {
+            bail!("torrent {id} does not take peers from this network ({kind})");
+        }
 
         let live = torrent
             .live_wait_initializing(Duration::from_secs(5))
@@ -2092,7 +2139,17 @@ impl Session {
         tracker_tiers: HashMap<url::Url, usize>,
         alt_info_hash: Option<Id20>,
     ) -> Option<PeerStream> {
-        let public = discovery == PeerDiscovery::Public;
+        // BoltTorrent: an I2P torrent without mixed mode has no DHT, LSD or IP trackers; an IP
+        // torrent then asks no I2P tracker. Every peer below is checked against it.
+        let net = self.peer_net_for(trackers.iter());
+        trackers.retain(|t| {
+            if crate::i2p::is_i2p_tracker(t) {
+                net.i2p()
+            } else {
+                net.ip()
+            }
+        });
+        let public = discovery == PeerDiscovery::Public && net.ip();
         let dht_rx = if public {
             self.dht.as_ref().map(|dht| {
                 dht.get_peers(info_hash, if announce { self.announce_port } else { None })
@@ -2110,9 +2167,11 @@ impl Session {
             _ => dht_rx.map(|s| s.boxed()),
         };
 
+        // Local peers reach the port we listen on, not the one reported to trackers.
         let lsd_rx = if public {
             self.lsd.as_ref().map(|lsd| {
-                lsd.announce(info_hash, if announce { self.announce_port } else { None })
+                let port = self.listen_addr.map(|a| a.port()).or(self.announce_port);
+                lsd.announce(info_hash, if announce { port } else { None })
             })
         } else {
             None
@@ -2154,6 +2213,8 @@ impl Session {
         } else {
             Some(futures::stream::iter(initial_peers))
         };
+        let initial_peers_rx =
+            initial_peers_rx.map(|s| s.filter(move |a| std::future::ready(net.allows(a))));
         // Each source notes its peers on the way (the peer list's flags).
         let tag = |source: u8| {
             let session = Arc::downgrade(self);
@@ -2167,7 +2228,10 @@ impl Session {
             PEER_SOURCE_DHT, PEER_SOURCE_LSD, PEER_SOURCE_TRACKER,
         };
         let dht_rx = dht_rx.map(|s| s.inspect(tag(PEER_SOURCE_DHT)));
-        let tracker_rx = tracker_rx.map(|s| s.inspect(tag(PEER_SOURCE_TRACKER)));
+        let tracker_rx = tracker_rx.map(|s| {
+            s.filter(move |a| std::future::ready(net.allows(a)))
+                .inspect(tag(PEER_SOURCE_TRACKER))
+        });
         let lsd_rx = lsd_rx.map(|s| s.inspect(tag(PEER_SOURCE_LSD)));
         merge_two_optional_streams(
             merge_two_optional_streams(
@@ -2257,7 +2321,35 @@ impl Session {
     /// Whether connections to and from this address are refused: it is in the blocklist or
     /// banned.
     pub fn is_blocked(&self, ip: IpAddr) -> bool {
+        // BoltTorrent: an I2P peer's stand-in is no IP address; only a ban by hand applies.
+        if crate::i2p::is_i2p_ip(&ip) {
+            return self.banned.read().contains(&ip);
+        }
         self.blocklist.load().has(ip) || self.is_banned(ip)
+    }
+
+    /// BoltTorrent: the SAM session's state and our I2P address; None with I2P off.
+    pub fn i2p_status(&self) -> Option<crate::i2p::I2pStatus> {
+        self.i2p.as_ref().map(|rt| rt.sam.status())
+    }
+
+    /// BoltTorrent: which peers a list of trackers' torrent may use (`i2p::peer_net`).
+    pub fn peer_net_for<'a>(
+        &self,
+        trackers: impl IntoIterator<Item = &'a url::Url>,
+    ) -> crate::i2p::PeerNet {
+        crate::i2p::peer_net(self.i2p.as_ref().map(|rt| rt.mixed), trackers)
+    }
+
+    /// BoltTorrent: which peers the torrent may use.
+    pub fn peer_net_of(&self, torrent: &ManagedTorrentHandle) -> crate::i2p::PeerNet {
+        let trackers = torrent.shared().trackers.read();
+        self.peer_net_for(trackers.iter())
+    }
+
+    /// BoltTorrent: whether I2P PEX runs (I2P on and its PEX not turned off).
+    pub(crate) fn i2p_pex(&self) -> bool {
+        self.i2p.as_ref().is_some_and(|rt| rt.pex)
     }
 
     /// Banned by hand: the address itself or a banned range holding it.
@@ -2472,6 +2564,19 @@ impl Session {
                 bail!("no peer sent the v2 piece layers of this torrent")
             }
         }
+    }
+
+    /// The HTTP client the session's own UPnP uses: bound to its adapter (None when the
+    /// session is not bound). For another UPnP forwarder of the same network.
+    pub fn upnp_http(&self) -> Option<Arc<dyn librqbit_upnp::UpnpHttp>> {
+        #[cfg(windows)]
+        {
+            self.bound_net
+                .clone()
+                .map(|net| net as Arc<dyn librqbit_upnp::UpnpHttp>)
+        }
+        #[cfg(not(windows))]
+        None
     }
 
     /// Downloads a .torrent file over HTTP(S). In a session bound to an adapter the request

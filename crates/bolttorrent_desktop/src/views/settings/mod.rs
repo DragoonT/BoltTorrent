@@ -19,6 +19,7 @@ mod layout;
 mod limits;
 mod network;
 mod netx;
+mod i2p;
 mod peerlist;
 mod privacy;
 mod search;
@@ -231,7 +232,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "peers queue ratio time slots slow inactive idle share action remove super seeding requests outgoing country countries geoip flag host dns resolve очередь пиры порты предел слоты медленные простой суперсид запросы страна страны хост имена"
         }
         SettingsSection::Network => {
-            "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт nat-pmp natpmp tracker trackers embedded announce tier webtorrent трекер трекеры встроенный анонс уровень роутер проброс"
+            "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт nat-pmp natpmp tracker trackers embedded announce tier webtorrent трекер трекеры встроенный анонс уровень роутер проброс i2p sam b32 mixed tunnels pex router смешанный туннели маршрутизатор"
         }
         SettingsSection::Privacy => {
             "blocklist proxy socks anonymous ban range cidr прокси приватность анонимный блокировка диапазон"
@@ -363,6 +364,8 @@ pub struct SettingsView {
     alerts: alerts::AlertsPage,
     /// «Поиск»: search plugins, Python and the search tabs.
     plug: search_plugins::Page,
+    /// Intake's I2P (Network).
+    i2p: i2p::I2pPage,
 }
 
 impl SettingsView {
@@ -399,6 +402,7 @@ impl SettingsView {
             dl_page: downloads::Page::default(),
             alerts: alerts::AlertsPage::default(),
             plug: search_plugins::Page::default(),
+            i2p: i2p::I2pPage::default(),
         }
     }
 
@@ -425,6 +429,7 @@ impl SettingsView {
             SettingsSection::Network => {
                 self.load_adapters(cx);
                 self.load_net_extras(cx);
+                self.load_i2p(cx);
             }
             SettingsSection::Privacy => self.load_net_extras(cx),
             SettingsSection::Access => self.load_webui(cx),

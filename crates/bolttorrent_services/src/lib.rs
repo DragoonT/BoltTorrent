@@ -12,6 +12,7 @@ mod limits;
 mod logs;
 mod mailer;
 mod netx;
+mod i2p;
 mod notify;
 mod peerinfo;
 mod pieces;

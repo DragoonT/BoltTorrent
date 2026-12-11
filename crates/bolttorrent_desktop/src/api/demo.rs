@@ -21,6 +21,7 @@ use super::{Backend, BackendEvent, Call, ready, types::*};
 
 mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
+mod i2p;
 #[path = "demo_limits.rs"]
 mod limits;
 #[path = "demo_search.rs"]
@@ -2215,6 +2216,13 @@ impl State {
                 host: extra.host,
             });
         }
+        // I2P peers on running downloads (`demo/i2p.rs`).
+        i2p::add_peers(
+            &mut out,
+            seed,
+            t.kind == Kind::Intake && live > 0,
+            t.total_bytes,
+        );
         Ok(out)
     }
 
@@ -3778,6 +3786,14 @@ impl Backend for DemoBackend {
             view.status = demo_net_status(&settings, view.status.clone());
             view.settings = settings;
         }))
+    }
+
+    fn i2p(&self) -> Call<I2pView> {
+        ready(Ok(i2p::view()))
+    }
+
+    fn set_i2p(&self, settings: I2pSettings) -> Call<()> {
+        ready(i2p::set(settings))
     }
 
     fn set_sequential(&self, hash: &str, on: bool) -> Call<()> {

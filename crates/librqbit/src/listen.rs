@@ -213,3 +213,25 @@ impl Accept for Arc<UtpSocketUdp> {
         Ok((addr, (read, write)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// UPnP and local discovery use `addr`, trackers and the DHT `announce_port`: a port
+    /// reported to trackers never changes the one we listen on.
+    #[tokio::test]
+    async fn the_reported_port_is_kept_apart_from_the_listening_one() {
+        let opts = ListenerOptions {
+            listen_addr: "127.0.0.1:0".parse().unwrap(),
+            announce_port: Some(1),
+            ipv4_only: true,
+            enable_upnp_port_forwarding: true,
+            ..Default::default()
+        };
+        let r = opts.start(None, CancellationToken::new(), None).await.unwrap();
+        assert_eq!(r.announce_port, Some(1));
+        assert_ne!(r.addr.port(), 1);
+        assert!(r.tcp_socket.is_some());
+    }
+}

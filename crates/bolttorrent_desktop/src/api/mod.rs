@@ -271,6 +271,11 @@ pub trait Backend: Send + Sync + 'static {
     /// The search tabs and query history kept between restarts.
     fn search_session(&self) -> Call<SearchSession>;
     fn set_search_session(&self, s: SearchSession) -> Call<()>;
+    // ---- I2P (Intake, qBittorrent 5.3) ---------------------------------------------------------
+    /// I2P settings and what the SAM session is doing.
+    fn i2p(&self) -> Call<I2pView>;
+    /// Saves them; Intake's session restarts with them.
+    fn set_i2p(&self, settings: I2pSettings) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.

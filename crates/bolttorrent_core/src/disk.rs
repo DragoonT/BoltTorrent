@@ -266,9 +266,10 @@ impl DiskLayout {
         problems
     }
 
-    /// Moves file `index` to `rel` inside the torrent's folder, on disk too when the storage
-    /// has it open (keeping its `.!qB` ending, if it has one). Returns the old and the new
-    /// place on disk when a file was moved.
+    /// Moves file `index` to `rel` inside the torrent's folder, on disk too (keeping its `.!qB`
+    /// ending, if it has one). The storage may not have opened it yet (a paused or queued
+    /// download after a restart): then whichever of its names is on disk moves. Returns the
+    /// old and the new place on disk when a file was moved.
     pub(crate) fn rename(
         &self,
         index: usize,
@@ -279,22 +280,38 @@ impl DiskLayout {
             .get_mut(index)
             .and_then(Option::as_mut)
             .context("No such file in the torrent")?;
-        let moved = match &place.on_disk {
+        let moved = match place.on_disk.clone() {
             Some(current) => {
                 let full = self.folder.join(rel);
-                let target = if *current == with_incomplete_ext(&self.folder.join(&place.rel)) {
+                let target = if current == with_incomplete_ext(&self.folder.join(&place.rel)) {
                     with_incomplete_ext(&full)
                 } else {
                     full
                 };
-                rename_file(current, &target)?;
-                Some((current.clone(), target))
+                rename_file(&current, &target)?;
+                place.on_disk = Some(target.clone());
+                Some((current, target))
             }
-            None => None,
+            None => {
+                let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+                for (from, to) in both_names(&self.folder.join(&place.rel))
+                    .into_iter()
+                    .zip(both_names(&self.folder.join(rel)))
+                {
+                    if std::fs::symlink_metadata(&from).is_err() {
+                        continue;
+                    }
+                    if let Err(e) = rename_file(&from, &to) {
+                        for (from, to) in moved.iter().rev() {
+                            let _ = std::fs::rename(to, from);
+                        }
+                        return Err(e);
+                    }
+                    moved.push((from, to));
+                }
+                moved.into_iter().next()
+            }
         };
-        if let Some((_, target)) = &moved {
-            place.on_disk = Some(target.clone());
-        }
         place.rel = rel.to_owned();
         Ok(moved)
     }
@@ -623,5 +640,37 @@ mod tests {
         assert!(!dir.path().join("sub/b.bin.!qB").exists());
         layout.rename(0, Path::new("A.bin")).unwrap();
         assert_eq!(layout.on_disk(0).unwrap(), dir.path().join("A.bin"));
+    }
+
+    #[test]
+    fn files_not_opened_yet_are_renamed_on_disk() {
+        // A paused download after a restart: its storage never opened the files.
+        let dir = tempfile::tempdir().unwrap();
+        let m = meta(&["a.bin", "sub/b.bin", "c.bin"]);
+        let layout = DiskLayout::new(dir.path(), &m, false, true);
+        std::fs::write(dir.path().join("a.bin"), b"done").unwrap();
+        std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+        std::fs::write(dir.path().join("sub/b.bin.!qB"), b"part").unwrap();
+
+        let moved = layout.rename(0, Path::new("A movie.bin")).unwrap();
+        assert_eq!(
+            moved,
+            Some((dir.path().join("a.bin"), dir.path().join("A movie.bin")))
+        );
+        assert!(dir.path().join("A movie.bin").exists());
+        assert!(!dir.path().join("a.bin").exists());
+        assert_eq!(layout.on_disk(0), None, "still not opened");
+
+        layout.rename(1, Path::new("Extras/b.bin")).unwrap();
+        assert!(dir.path().join("Extras/b.bin.!qB").exists());
+        assert!(!dir.path().join("sub/b.bin.!qB").exists());
+
+        // Nothing on disk yet: only the name in the list changes.
+        assert_eq!(layout.rename(2, Path::new("d.bin")).unwrap(), None);
+        assert_eq!(layout.places.lock()[2].as_ref().unwrap().rel, Path::new("d.bin"));
+        assert_eq!(
+            layout.places.lock()[0].as_ref().unwrap().rel,
+            Path::new("A movie.bin")
+        );
     }
 }

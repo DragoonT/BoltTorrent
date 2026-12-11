@@ -4671,6 +4671,7 @@ dependencies = [
  "librqbit-core",
  "librqbit-dht",
  "librqbit-dualstack-sockets",
+ "librqbit-i2p-sam",
  "librqbit-lsd",
  "librqbit-peer-protocol",
  "librqbit-sha1-wrapper",
@@ -4819,6 +4820,21 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "librqbit-i2p-sam"
+version = "9.1.0"
+dependencies = [
+ "anyhow",
+ "crypto-hash",
+ "data-encoding",
+ "parking_lot",
+ "rand 0.10.3",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -7524,6 +7540,7 @@ dependencies = [
  "futures",
  "hex 0.4.3",
  "librqbit",
+ "librqbit-i2p-sam",
  "librqbit-upnp",
  "parking_lot",
  "rand 0.10.3",
