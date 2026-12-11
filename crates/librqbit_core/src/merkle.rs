@@ -76,13 +76,17 @@ pub fn block_hashes(data: &[u8]) -> Vec<Hash32> {
 /// `pieces root` covers `next_power_of_two(blocks)` leaves, so `whole_file` must be set for
 /// it. Every other piece is the root of a subtree of `blocks_per_piece` leaves.
 pub fn piece_hash(data: &[u8], piece_length: u32, whole_file: bool) -> Hash32 {
-    let leaves = block_hashes(data);
+    piece_hash_from_leaves(&block_hashes(data), piece_length, whole_file)
+}
+
+/// [`piece_hash`] from the hashes of the piece's 16 KiB blocks.
+pub fn piece_hash_from_leaves(leaves: &[Hash32], piece_length: u32, whole_file: bool) -> Hash32 {
     let width = if whole_file {
         leaves.len().max(1).next_power_of_two()
     } else {
-        blocks_per_piece(piece_length) as usize
+        (blocks_per_piece(piece_length) as usize).max(leaves.len().next_power_of_two())
     };
-    root_of_layer(&leaves, width, [0u8; 32])
+    root_of_layer(leaves, width, [0u8; 32])
 }
 
 /// The `pieces root` of a file from its piece layer (two pieces or more).

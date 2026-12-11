@@ -73,6 +73,7 @@ pub mod storage;
 mod stream_connect;
 mod torrent_state;
 mod type_aliases;
+mod v2_layers;
 mod vectored_traits;
 
 pub use error::{Error, Result};
@@ -80,7 +81,8 @@ pub use error::{Error, Result};
 pub use api::Api;
 pub use api_error::{ApiError, WithStatus, WithStatusError};
 pub use create_torrent_file::{
-    CreateTorrentOptions, CreateTorrentProgress, CreateTorrentResult, create_torrent,
+    CreateTorrentCancelled, CreateTorrentOptions, CreateTorrentProgress, CreateTorrentResult,
+    TorrentFormat, create_torrent,
 };
 pub use dht;
 pub use ip_ranges::IpRanges;

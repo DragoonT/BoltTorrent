@@ -43,6 +43,7 @@ pub mod peer;
 pub mod peers;
 pub mod stats;
 mod superseed;
+mod v2_hashes;
 mod webseed;
 pub(crate) mod choke;
 
@@ -527,7 +528,8 @@ impl TorrentStateLive {
             Some(options),
             self.shared.spawner.clone(),
             self.shared.connector.clone(),
-        );
+        )
+        .with_alt_info_hash(self.metadata.alt_info_hash());
         let requester = handler.task_peer_chunk_requester();
 
         let res = tokio::select! {
@@ -1266,6 +1268,10 @@ impl PeerConnectionHandler for &'_ PeerHandler {
                             format!("error sending metadata piece {metadata_piece_id}")
                         })?;
                 }
+            }
+            Message::HashRequest(req) => self.on_hash_request(req).context("on_hash_request")?,
+            Message::Hashes(_) | Message::HashReject(_) => {
+                trace!("BEP 52 hashes we did not ask for, ignoring")
             }
             Message::Extended(ExtendedMessage::UtPex(pex)) => {
                 if self.state.metadata.info.info().private {

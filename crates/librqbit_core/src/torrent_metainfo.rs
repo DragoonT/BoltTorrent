@@ -276,6 +276,10 @@ pub struct TorrentMetaV1Info<BufType> {
         skip_serializing_if = "Option::is_none"
     )]
     pub file_tree: Option<V2FileTree<BufType>>,
+
+    /// `source`: set by torrent creators for private trackers (it changes the info hash).
+    #[serde(default = "none", skip_serializing_if = "Option::is_none")]
+    pub source: Option<BufType>,
 }
 
 fn buf_is_empty<B: AsRef<[u8]>>(b: &B) -> bool {
@@ -963,6 +967,7 @@ where
             private: self.private,
             meta_version: self.meta_version,
             file_tree: self.file_tree.clone_to_owned(within_buffer),
+            source: self.source.clone_to_owned(within_buffer),
         }
     }
 }

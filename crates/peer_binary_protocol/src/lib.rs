@@ -12,7 +12,11 @@ use byteorder::{BE, ByteOrder};
 use bytes::Bytes;
 use clone_to_owned::CloneToOwned;
 use extended::PeerExtendedMessageIds;
-use librqbit_core::{constants::CHUNK_SIZE, hash_id::Id20, lengths::ChunkInfo};
+use librqbit_core::{
+    constants::CHUNK_SIZE,
+    hash_id::{Id20, Id32},
+    lengths::ChunkInfo,
+};
 use serde_derive::{Deserialize, Serialize};
 
 pub use crate::double_buf::DoubleBufHelper;
@@ -25,13 +29,20 @@ const PREAMBLE_LEN: usize = INTEGER_LEN + MSGID_LEN;
 const PIECE_MESSAGE_PREAMBLE_LEN: usize = PREAMBLE_LEN + INTEGER_LEN * 2;
 pub const PIECE_MESSAGE_DEFAULT_LEN: usize = PIECE_MESSAGE_PREAMBLE_LEN + CHUNK_SIZE as usize;
 
-// extended message ut_metadata request is the largest known message.
+// extended message ut_metadata request is the largest known message, or a BEP 52 `hashes`
+// answer to a request for 512 hashes with its uncle hashes.
 const MAX_MSG_LEN_LEN_JUST_IN_CASE_EXTRA: usize = 64;
-pub const MAX_MSG_LEN: usize = PREAMBLE_LEN
+const MAX_UT_METADATA_MSG_LEN: usize = PREAMBLE_LEN
     + 1
     + b"d8:msg_typei1e5:piecei42e10:total_sizei16384ee".len()
     + CHUNK_SIZE as usize
     + MAX_MSG_LEN_LEN_JUST_IN_CASE_EXTRA;
+const MAX_HASHES_MSG_LEN: usize = PREAMBLE_LEN + 32 + 4 * 4 + 32 * (512 + 64);
+pub const MAX_MSG_LEN: usize = if MAX_HASHES_MSG_LEN > MAX_UT_METADATA_MSG_LEN {
+    MAX_HASHES_MSG_LEN
+} else {
+    MAX_UT_METADATA_MSG_LEN
+};
 
 const PSTR_BT1: &str = "BitTorrent protocol";
 
@@ -47,6 +58,16 @@ const MSGID_REQUEST: MsgId = 6;
 const MSGID_PIECE: MsgId = 7;
 const MSGID_CANCEL: MsgId = 8;
 const MSGID_EXTENDED: MsgId = 20;
+// BEP 52 merkle hash transfer.
+const MSGID_HASH_REQUEST: MsgId = 21;
+const MSGID_HASHES: MsgId = 22;
+const MSGID_HASH_REJECT: MsgId = 23;
+
+/// The payload of a BEP 52 `hash request` (and of `hash reject`, which repeats it).
+const HASH_REQUEST_LEN: usize = 32 + INTEGER_LEN * 4;
+/// The most hashes one `hashes` message may carry here (BEP 52 asks for at most 512 per
+/// request; the uncle hashes come on top).
+pub const MAX_HASHES_PER_MESSAGE: usize = 512 + 64;
 
 pub const EXTENDED_UT_METADATA_KEY: &[u8] = b"ut_metadata";
 pub const MY_EXTENDED_UT_METADATA: u8 = 3;
@@ -69,6 +90,9 @@ impl MsgIdDebug {
             MSGID_PIECE => "piece",
             MSGID_CANCEL => "cancel",
             MSGID_EXTENDED => "extended",
+            MSGID_HASH_REQUEST => "hash_request",
+            MSGID_HASHES => "hashes",
+            MSGID_HASH_REJECT => "hash_reject",
             _ => return None,
         };
         Some(n)
@@ -229,6 +253,52 @@ pub enum Message<'a> {
     NotInterested,
     Piece(Piece<ByteBuf<'a>>),
     Extended(ExtendedMessage<ByteBuf<'a>>),
+    /// BEP 52 `hash request`.
+    HashRequest(HashRequest),
+    /// BEP 52 `hashes`: the request repeated, then the hashes.
+    Hashes(Hashes),
+    /// BEP 52 `hash reject`.
+    HashReject(HashRequest),
+}
+
+/// A BEP 52 `hash request`: `length` hashes of layer `base_layer` (counted from the 16 KiB
+/// leaves) of the tree with root `pieces_root`, from `index` on, with `proof_layers` uncle
+/// layers towards the root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HashRequest {
+    pub pieces_root: Id32,
+    pub base_layer: u32,
+    pub index: u32,
+    pub length: u32,
+    pub proof_layers: u32,
+}
+
+impl HashRequest {
+    fn serialize_unchecked_len(&self, buf: &mut [u8]) -> usize {
+        buf[0..32].copy_from_slice(&self.pieces_root.0);
+        buf[32..36].copy_from_slice(&self.base_layer.to_be_bytes());
+        buf[36..40].copy_from_slice(&self.index.to_be_bytes());
+        buf[40..44].copy_from_slice(&self.length.to_be_bytes());
+        buf[44..48].copy_from_slice(&self.proof_layers.to_be_bytes());
+        HASH_REQUEST_LEN
+    }
+
+    fn deserialize(b: &[u8; HASH_REQUEST_LEN]) -> Self {
+        Self {
+            pieces_root: Id32::new(b[0..32].try_into().unwrap()),
+            base_layer: BE::read_u32(&b[32..36]),
+            index: BE::read_u32(&b[36..40]),
+            length: BE::read_u32(&b[40..44]),
+            proof_layers: BE::read_u32(&b[44..48]),
+        }
+    }
+}
+
+/// A BEP 52 `hashes` message: the base layer hashes, then the uncle hashes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hashes {
+    pub request: HashRequest,
+    pub hashes: Vec<[u8; 32]>,
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -328,6 +398,27 @@ impl Message<'_> {
                 let msg_len = e.serialize(&mut out[PREAMBLE_LEN..], peer_extended_messages)?;
                 write_preamble!(msg_len as u32, MSGID_EXTENDED);
                 Ok(PREAMBLE_LEN + msg_len)
+            }
+            Message::HashRequest(r) | Message::HashReject(r) => {
+                check_len!(PREAMBLE_LEN + HASH_REQUEST_LEN);
+                let msg_id = match self {
+                    Message::HashRequest(..) => MSGID_HASH_REQUEST,
+                    _ => MSGID_HASH_REJECT,
+                };
+                write_preamble!(HASH_REQUEST_LEN as u32, msg_id);
+                r.serialize_unchecked_len(&mut out[PREAMBLE_LEN..]);
+                Ok(PREAMBLE_LEN + HASH_REQUEST_LEN)
+            }
+            Message::Hashes(h) => {
+                let payload = HASH_REQUEST_LEN + 32 * h.hashes.len();
+                check_len!(PREAMBLE_LEN + payload);
+                write_preamble!(payload as u32, MSGID_HASHES);
+                let mut pos = PREAMBLE_LEN + h.request.serialize_unchecked_len(&mut out[PREAMBLE_LEN..]);
+                for hash in &h.hashes {
+                    out[pos..pos + 32].copy_from_slice(hash);
+                    pos += 32;
+                }
+                Ok(pos)
             }
         }
     }
@@ -459,6 +550,37 @@ impl Message<'_> {
                 Message::Extended(ExtendedMessage::deserialize(buf.with_max_len(msg_len))?),
                 PREAMBLE_LEN + msg_len,
             )),
+            MSGID_HASH_REQUEST | MSGID_HASH_REJECT => {
+                check_msg_len!(48);
+                let r = HashRequest::deserialize(&buf.consume::<HASH_REQUEST_LEN>().unwrap());
+                let msg = if msg_id == MSGID_HASH_REQUEST {
+                    Message::HashRequest(r)
+                } else {
+                    Message::HashReject(r)
+                };
+                Ok((msg, total_len))
+            }
+            MSGID_HASHES => {
+                check_msg_len!(min 48);
+                let n = msg_len - HASH_REQUEST_LEN;
+                if n % 32 != 0 || n / 32 > MAX_HASHES_PER_MESSAGE {
+                    return Err(MessageDeserializeError::IncorrectMsgLen {
+                        received: len_prefix - 1,
+                        expected: (HASH_REQUEST_LEN + n / 32 * 32) as u32,
+                        msg_id: MsgIdDebug(msg_id),
+                    });
+                }
+                let request = HashRequest::deserialize(&buf.consume::<HASH_REQUEST_LEN>().unwrap());
+                let (a, b) = buf.consume_variable(n).unwrap();
+                let mut bytes = Vec::with_capacity(n);
+                bytes.extend_from_slice(a);
+                bytes.extend_from_slice(b);
+                let hashes = bytes
+                    .chunks_exact(32)
+                    .map(|c| <[u8; 32]>::try_from(c).unwrap())
+                    .collect();
+                Ok((Message::Hashes(Hashes { request, hashes }), total_len))
+            }
             msg_id => Err(MessageDeserializeError::UnsupportedMessageId(msg_id)),
         }
     }
@@ -692,6 +814,56 @@ mod tests {
             assert_eq!(slen, len);
             assert_eq!(buf[..len], tmp[..len]);
         }
+    }
+
+    #[test]
+    fn test_bep52_hash_messages_round_trip() {
+        let request = HashRequest {
+            pieces_root: Id32::new([7u8; 32]),
+            base_layer: 2,
+            index: 512,
+            length: 512,
+            proof_layers: 9,
+        };
+        let hashes = Hashes {
+            request,
+            hashes: (0..(512 + 3)).map(|i| [(i % 251) as u8; 32]).collect(),
+        };
+        for msg in [
+            Message::HashRequest(request),
+            Message::HashReject(request),
+            Message::Hashes(hashes.clone()),
+        ] {
+            let mut buf = vec![0u8; MAX_MSG_LEN];
+            let len = msg.serialize(&mut buf, &Default::default).unwrap();
+            match &msg {
+                Message::Hashes(_) => assert_eq!(len, 5 + 48 + 32 * 515),
+                _ => {
+                    assert_eq!(len, 5 + 48);
+                    // Wire layout: length prefix, id, root, base, index, length, proofs.
+                    assert_eq!(&buf[..5], &[0, 0, 0, 49, if matches!(msg, Message::HashRequest(_)) { 21 } else { 23 }]);
+                    assert_eq!(&buf[37..41], &2u32.to_be_bytes());
+                    assert_eq!(&buf[49..53], &9u32.to_be_bytes());
+                }
+            }
+            // Any split of the ring buffer reads the same message.
+            for split in [0, 3, 5, 20, len / 2, len - 1, len] {
+                let (a, b) = buf[..len].split_at(split);
+                let (back, blen) = Message::deserialize(a, b).unwrap();
+                assert_eq!(blen, len);
+                match (&msg, back) {
+                    (Message::HashRequest(x), Message::HashRequest(y))
+                    | (Message::HashReject(x), Message::HashReject(y)) => assert_eq!(*x, y),
+                    (Message::Hashes(x), Message::Hashes(y)) => assert_eq!(*x, y),
+                    (a, b) => panic!("{a:?} came back as {b:?}"),
+                }
+            }
+        }
+        // A `hashes` payload that is not whole hashes is refused.
+        let mut buf = vec![0u8; 5 + 48 + 33];
+        buf[0..4].copy_from_slice(&(1u32 + 48 + 33).to_be_bytes());
+        buf[4] = MSGID_HASHES;
+        assert!(Message::deserialize(&buf, &[]).is_err());
     }
 
     #[test]
