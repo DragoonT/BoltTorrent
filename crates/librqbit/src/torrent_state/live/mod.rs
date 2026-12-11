@@ -800,6 +800,26 @@ impl TorrentStateLive {
 
     pub fn per_peer_stats_snapshot(&self, filter: PeerStatsFilter) -> PeerStatsSnapshot {
         let total_pieces = self.lengths.total_pieces() as usize;
+        // Our pieces, for each peer's relevance; the sources the session saw in its stream.
+        let ours: Option<BF> = self
+            .lock_read("per_peer_have")
+            .get_chunks()
+            .ok()
+            .map(|c| c.get_have_pieces().as_slice().to_bitvec().into_boxed_bitslice());
+        let session = self.shared.session.upgrade();
+        let file_infos = &self.metadata.file_infos;
+        let files_of = |pieces: &mut dyn Iterator<Item = u32>| -> Vec<usize> {
+            let mut out: Vec<usize> = Vec::new();
+            for piece in pieces {
+                for (i, fi) in file_infos.iter().enumerate() {
+                    if !fi.attrs.padding && fi.piece_range.contains(&piece) && !out.contains(&i) {
+                        out.push(i);
+                    }
+                }
+            }
+            out.sort_unstable();
+            out
+        };
         PeerStatsSnapshot {
             peers: self
                 .peers
@@ -807,12 +827,53 @@ impl TorrentStateLive {
                 .iter()
                 .filter(|e| filter.state.matches(e.value().get_state()))
                 .map(|e| {
-                    (
-                        e.key().to_string(),
-                        PeerStats::from_peer(e.value(), total_pieces),
-                    )
+                    let mut stats = PeerStats::from_peer(e.value(), total_pieces);
+                    if let Some(s) = &session {
+                        stats.sources |= s.peer_sources_of(self.shared.info_hash, *e.key());
+                    }
+                    if let Some(live) = e.value().get_live() {
+                        if let (Some(ours), true) = (&ours, live.bitfield_known) {
+                            stats.relevance = Some(peer::stats::snapshot::relevance(
+                                &ours[..total_pieces.min(ours.len())],
+                                &live.bitfield,
+                            ));
+                        }
+                        let mut fetching = live.inflight_requests().map(|r| r.piece_index.get());
+                        stats.files = files_of(&mut fetching);
+                        if stats.files.is_empty() {
+                            stats.files = files_of(&mut live.last_requested_piece.into_iter());
+                        }
+                    }
+                    (e.key().to_string(), stats)
                 })
                 .collect(),
+        }
+    }
+
+    /// How many connected peers have each piece (the pieces availability bar).
+    pub fn piece_availability(&self) -> Vec<u32> {
+        let total = self.lengths.total_pieces() as usize;
+        let mut counts = vec![0u32; total];
+        for entry in self.peers.states.iter() {
+            let Some(live) = entry.value().get_live() else {
+                continue;
+            };
+            if let Some(bits) = live.bitfield.get(..total) {
+                for i in bits.iter_ones() {
+                    counts[i] += 1;
+                }
+            }
+        }
+        counts
+    }
+
+    /// Adds to the session's statistics, while the session is there.
+    pub(crate) fn on_session_counters(
+        &self,
+        f: impl FnOnce(&crate::session_stats::SessionCountersAtomic),
+    ) {
+        if let Some(session) = self.shared.session.upgrade() {
+            f(&session.stats.counters);
         }
     }
 
@@ -1244,6 +1305,8 @@ impl PeerConnectionHandler for &'_ PeerHandler {
             }
             Message::Have(h) => self.on_have(h),
             Message::NotInterested => {
+                trace!("peer is not interested");
+                self.state.peers.mark_peer_interested(self.addr, false);
                 // Only the upload slots use it (see choke.rs).
                 self.state.on_peer_interest(self.addr, false);
             }
@@ -1779,6 +1842,11 @@ impl PeerHandler {
             return Ok(());
         }
         self.state
+            .peers
+            .with_live_mut(self.addr, "last_requested_piece", |l| {
+                l.last_requested_piece = Some(request.index)
+            });
+        self.state
             .ratelimit_upload_tx
             .send((self.tx.clone(), chunk_info))?;
         Ok(())
@@ -1924,6 +1992,9 @@ impl PeerHandler {
                     .ok()
                     .ok_or(Error::PeerTaskDead)?;
                     current = new_value;
+                    h.state
+                        .peers
+                        .with_live_mut(h.addr, "am_interested", |l| l.am_interested = new_value);
                 }
                 Ok(())
             }
@@ -2067,6 +2138,9 @@ impl PeerHandler {
 
     fn on_i_am_choked(&self) {
         self.lock_flow_control("i_am_choked = true").i_am_choked = true;
+        self.state
+            .peers
+            .with_live_mut(self.addr, "peer_choking", |l| l.peer_choking = true);
         self.notify_request_slots_changed();
     }
 
@@ -2080,6 +2154,9 @@ impl PeerHandler {
     fn on_i_am_unchoked(&self) {
         trace!("we are unchoked");
         self.lock_flow_control("i_am_choked = false").i_am_choked = false;
+        self.state
+            .peers
+            .with_live_mut(self.addr, "peer_choking", |l| l.peer_choking = false);
         self.notify_request_slots_changed();
     }
 
@@ -2111,9 +2188,17 @@ impl PeerHandler {
             .peers
             .with_live_mut(self.addr, "inflight_requests.remove", |h| {
                 match h.remove_inflight_request(&chunk_info) {
-                    RemoveInflightRequestResult::Expected => Ok(true),
+                    RemoveInflightRequestResult::Expected(waited) => {
+                        self.state.on_session_counters(|c| {
+                            c.request_latency_ms(u64::try_from(waited.as_millis()).unwrap_or(u64::MAX));
+                            c.requests_answered(1);
+                        });
+                        Ok(true)
+                    }
                     RemoveInflightRequestResult::LateCanceled => {
                         trace!(?piece, "peer sent us a chunk we did not ask for");
+                        self.state
+                            .on_session_counters(|c| c.wasted_bytes(piece.len() as u64));
                         Ok(false)
                     }
                     RemoveInflightRequestResult::Unexpected => anyhow::bail!(
@@ -2161,6 +2246,7 @@ impl PeerHandler {
                             "in-flight piece {} was stolen by {}, ignoring",
                             chunk_info.piece_index, inflight.peer
                         );
+                        state.on_session_counters(|c| c.wasted_bytes(piece.len() as u64));
                         return Ok(());
                     }
                     None => {
@@ -2168,6 +2254,7 @@ impl PeerHandler {
                             "in-flight piece {} not found. it was probably completed by someone else",
                             chunk_info.piece_index
                         );
+                        state.on_session_counters(|c| c.wasted_bytes(piece.len() as u64));
                         return Ok(());
                     }
                 };
@@ -2208,6 +2295,7 @@ impl PeerHandler {
                     Some(ChunkMarkingResult::PreviouslyCompleted) => {
                         // TODO: we might need to send cancellations here.
                         debug!("piece={} was done by someone else, ignoring", piece.index);
+                        state.on_session_counters(|c| c.wasted_bytes(piece.len() as u64));
                         return Ok(());
                     }
                     Some(ChunkMarkingResult::NotCompleted) => None,
@@ -2251,6 +2339,8 @@ impl PeerHandler {
                         ?addr,
                         "checksum for piece={} did not validate. disconnecting peer.", index
                     );
+                    let piece_len = state.lengths.piece_length(chunk_info.piece_index) as u64;
+                    state.on_session_counters(|c| c.wasted_bytes(piece_len));
                     state
                         .lock_write("mark_piece_broken")
                         .get_pieces_mut()?
@@ -2265,7 +2355,7 @@ impl PeerHandler {
         self.state
             .shared
             .spawner
-            .block_in_place_with_semaphore(|| {
+            .block_in_place_with_semaphore_sized(piece.len() as u64, || {
                 write_to_disk(&self.state, self.addr, &self.counters, &piece, &chunk_info)
             })
             .await
@@ -2320,6 +2410,9 @@ impl PeerHandler {
                         error
                     })
                     .ok();
+                self.state.peers.with_peer_mut(peer.addr, "pex_source", |p| {
+                    p.sources |= peer::PEER_SOURCE_PEX;
+                });
             });
     }
 

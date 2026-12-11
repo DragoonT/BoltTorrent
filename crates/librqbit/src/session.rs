@@ -163,6 +163,8 @@ pub struct Session {
     pub ipv4_only: bool,
     pub peer_limit: Option<usize>,
     client_name_and_version: String,
+    /// Where the peer stream's addresses came from (trackers, DHT, local discovery).
+    peer_sources: crate::peer_sources::PeerSources,
 
     tracker_options: tracker_comms::TrackerOptions,
     /// Banned ranges (CIDR or from-to), replaced with `set_banned_ranges`.
@@ -253,6 +255,14 @@ fn compute_only_files(
     }
 }
 
+/// The web seeds (BEP 19) of a list: http and https URLs with a host, each once.
+fn parse_web_seeds<'a>(urls: impl Iterator<Item = &'a str>) -> Vec<url::Url> {
+    urls.filter_map(|u| url::Url::parse(u.trim()).ok())
+        .filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+        .unique()
+        .collect()
+}
+
 fn merge_two_optional_streams<T>(
     s1: Option<impl Stream<Item = T> + Unpin + Send + 'static>,
     s2: Option<impl Stream<Item = T> + Unpin + Send + 'static>,
@@ -334,6 +344,12 @@ pub struct AddTorrentOptions {
     #[serde(default)]
     pub super_seeding: bool,
 
+    /// These web seeds instead of the .torrent's `url-list` (BEP 19).
+    #[serde(default)]
+    pub web_seeds: Option<Vec<String>>,
+    /// These HTTP seeds instead of the .torrent's `httpseeds` (BEP 17).
+    #[serde(default)]
+    pub http_seeds: Option<Vec<String>>,
     /// The tier of each of `trackers`, in the same order (a missing one: its own tier).
     #[serde(default)]
     pub tracker_tiers: Option<Vec<usize>>,
@@ -1035,6 +1051,7 @@ impl Session {
                 banned: RwLock::new(HashSet::new()),
                 allowlist,
                 lsd,
+                peer_sources: Default::default(),
                 tracker_options: opts.tracker_options,
                 banned_ranges: ArcSwap::from_pointee(IpRanges::default()),
                 ban_log: Default::default(),
@@ -1539,15 +1556,13 @@ impl Session {
                             .filter_map(|u| std::str::from_utf8(u.as_ref()).ok()),
                     );
 
-                    let web_seeds = torrent
-                        .meta
-                        .url_list
-                        .iter()
-                        .filter_map(|u| std::str::from_utf8(u.as_ref()).ok())
-                        .filter_map(|u| url::Url::parse(u.trim()).ok())
-                        .filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
-                        .unique()
-                        .collect();
+                    let web_seeds = parse_web_seeds(
+                        torrent
+                            .meta
+                            .url_list
+                            .iter()
+                            .filter_map(|u| std::str::from_utf8(u.as_ref()).ok()),
+                    );
 
                     InternalAddResult {
                         info_hash: torrent.meta.info_hash,
@@ -1633,6 +1648,14 @@ impl Session {
             http_seeds,
             tracker_tiers,
         } = add_res;
+        let web_seeds = match opts.web_seeds.take() {
+            Some(list) => parse_web_seeds(list.iter().map(String::as_str)),
+            None => web_seeds,
+        };
+        let http_seeds = match opts.http_seeds.take() {
+            Some(list) => parse_web_seeds(list.iter().map(String::as_str)),
+            None => http_seeds,
+        };
 
         let start = !opts.paused && !opts.list_only;
         let reannounce = Arc::new(Notify::new());
@@ -1803,11 +1826,11 @@ impl Session {
                 tracker_failures: Default::default(),
                 traffic: Default::default(),
                 super_seeding: std::sync::atomic::AtomicBool::new(opts.super_seeding),
-                web_seeds,
+                web_seeds: parking_lot::RwLock::new(web_seeds),
                 piece_order: std::sync::atomic::AtomicU8::new(opts.piece_order.to_bits()),
                 magnet_name: name,
                 client_name_and_version: self.client_name_and_version.clone(),
-                http_seeds,
+                http_seeds: parking_lot::RwLock::new(http_seeds),
                 tracker_tiers: RwLock::new(tracker_tiers),
             });
 
@@ -1908,6 +1931,7 @@ impl Session {
             .torrents
             .remove(&id)
             .with_context(|| format!("torrent with id {id} did not exist"))?;
+        self.peer_sources.forget(removed.info_hash());
 
         if let Err(e) = removed.pause() {
             debug!("error pausing torrent before deletion: {e:#}")
@@ -1976,6 +2000,17 @@ impl Session {
 
         info!(id, "deleted torrent");
         Ok(())
+    }
+
+    /// Where the session's peer stream named this peer of the torrent (a mask of the peer
+    /// sources).
+    pub(crate) fn peer_sources_of(&self, info_hash: Id20, addr: SocketAddr) -> u8 {
+        self.peer_sources.of(info_hash, addr)
+    }
+
+    /// Queued and running disk jobs (the statistics' I/O queue).
+    pub fn io_stats(&self) -> crate::spawn_utils::IoStats {
+        self.spawner.io_stats()
     }
 
     pub fn make_peer_rx_managed_torrent(
@@ -2063,6 +2098,21 @@ impl Session {
         } else {
             Some(futures::stream::iter(initial_peers))
         };
+        // Each source notes its peers on the way (the peer list's flags).
+        let tag = |source: u8| {
+            let session = Arc::downgrade(self);
+            move |addr: &SocketAddr| {
+                if let Some(s) = session.upgrade() {
+                    s.peer_sources.note(info_hash, *addr, source);
+                }
+            }
+        };
+        use crate::torrent_state::live::peer::{
+            PEER_SOURCE_DHT, PEER_SOURCE_LSD, PEER_SOURCE_TRACKER,
+        };
+        let dht_rx = dht_rx.map(|s| s.inspect(tag(PEER_SOURCE_DHT)));
+        let tracker_rx = tracker_rx.map(|s| s.inspect(tag(PEER_SOURCE_TRACKER)));
+        let lsd_rx = lsd_rx.map(|s| s.inspect(tag(PEER_SOURCE_LSD)));
         merge_two_optional_streams(
             merge_two_optional_streams(
                 merge_two_optional_streams(dht_rx, tracker_rx),
@@ -2127,6 +2177,23 @@ impl Session {
             self.unpause(handle).await?;
         } else {
             self.try_update_persistence_metadata(handle).await;
+        }
+        Ok(())
+    }
+
+    /// Replaces the torrent's web seeds; a running torrent restarts to use them.
+    pub async fn update_web_seeds(
+        self: &Arc<Self>,
+        handle: &ManagedTorrentHandle,
+        web_seeds: Vec<String>,
+        http_seeds: Vec<String>,
+    ) -> anyhow::Result<()> {
+        *handle.shared.web_seeds.write() = parse_web_seeds(web_seeds.iter().map(String::as_str));
+        *handle.shared.http_seeds.write() =
+            parse_web_seeds(http_seeds.iter().map(String::as_str));
+        if handle.live().is_some() {
+            self.pause(handle).await?;
+            self.unpause(handle).await?;
         }
         Ok(())
     }

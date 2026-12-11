@@ -215,7 +215,10 @@ async fn one_upload_slot_serves_one_peer_at_a_time() {
     let (ga, gb) = (got(&ha), got(&hb));
     assert!(ga.max(gb) >= 64 * 1024, "the slot serves someone: {ga} {gb}");
     assert_eq!(ga.min(gb), 0, "the other one waits: {ga} {gb}");
-    // Lifting the cap lets the other one in at the next round.
+    // Lifting the cap lets the other one in at the next round. The rate limit goes too: at
+    // 32 KiB/s the first leecher's queued requests could keep the line busy for the whole wait
+    // under a loaded test run (a choked peer gets nothing either way, so this proves the same).
+    seed.ratelimits.set_upload_bps(None);
     seed.set_peer_rules(PeerRulesConfig::default());
     let end = Instant::now() + Duration::from_secs(15);
     while Instant::now() < end && got(&ha).min(got(&hb)) == 0 {

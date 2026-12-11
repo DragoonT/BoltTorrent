@@ -10,9 +10,9 @@
 use chrono::Datelike as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, PathBuilder, Pixels,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, fill, point,
-    prelude::FluentBuilder as _, px, relative, size,
+    Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
+    PathBuilder, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, div, fill, point, prelude::FluentBuilder as _, px, relative, size,
 };
 
 use crate::{
@@ -51,6 +51,7 @@ fn poll_tab(t: PaneTab) -> DetailsTab {
         PaneTab::Files => DetailsTab::Files,
         PaneTab::Options => DetailsTab::Options,
         PaneTab::Journal => DetailsTab::Journal,
+        PaneTab::Sources => DetailsTab::Sources,
     }
 }
 
@@ -120,7 +121,7 @@ fn reachable(t: &Torrent) -> f32 {
 
 /// Paints a bar of cells: `alpha(i)` of `color` per cell. New pieces do not flash: they arrive
 /// all the time while a torrent downloads, and the flashes kept the pane blinking.
-fn cell_bar(cells: Vec<f32>, color: Hsla, track: Hsla, floor: f32) -> impl IntoElement {
+pub(super) fn cell_bar(cells: Vec<f32>, color: Hsla, track: Hsla, floor: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |b: Bounds<Pixels>, (), window, _| {
@@ -257,6 +258,10 @@ impl DetailsView {
                 .max_w(px(640.))
                 .child(self.render_journal(&t, &p, cx))
                 .into_any_element(),
+            PaneTab::Sources => div()
+                .max_w(px(760.))
+                .child(self.render_sources(&t, window, &p, cx))
+                .into_any_element(),
         };
         let footer = (tab == PaneTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
@@ -356,9 +361,18 @@ impl DetailsView {
         };
         let share = crate::views::list::sort::share_of(t).0;
         let cells = self.piece_cells(t);
-        let avail = availability(t);
-        let have: Vec<f32> = cells.clone();
-        let reach = reachable(t);
+        let counts = self.extra.avail.clone().unwrap_or_default();
+        let avail = t
+            .availability
+            .map(f64::from)
+            .or_else(|| bolttorrent_core::peer_facts::distributed_copies(&counts).map(f64::from))
+            .unwrap_or_else(|| availability(t));
+        let have: Vec<f32> = if counts.is_empty() {
+            cells.clone()
+        } else {
+            super::peer_extra::shade(super::peer_extra::availability_cells(&counts, CELLS))
+        };
+        let reach = if counts.is_empty() { reachable(t) } else { 0. };
         let green = p.green.opacity(0.75);
 
         let s = text_scale();
@@ -400,7 +414,7 @@ impl DetailsView {
         // The facts, three columns of five (`.t-info`).
         let of = |a: String, b: String| l2(format!("{a} of {b}"), format!("{a} из {b}"));
         let left = match t.eta_secs.filter(|_| t.down_bps > 0) {
-            Some(s) => duration(s),
+            Some(s) => crate::format::eta(s),
             None if t.finished || t.kind == Kind::Air => "—".to_owned(),
             None => "∞".to_owned(),
         };
@@ -886,9 +900,20 @@ impl DetailsView {
         } else {
             PeerSort::Down
         };
-        let mut cols: Vec<(Option<PeerSort>, &str, f32, bool)> = vec![
+        let countries = rows.iter().any(|x| x.country.is_some());
+        let mut cols: Vec<(Option<PeerSort>, &str, f32, bool)> = Vec::new();
+        if countries {
+            cols.push((
+                Some(PeerSort::Country),
+                L("Country", "Страна"),
+                52. * s,
+                false,
+            ));
+        }
+        cols.extend([
             (Some(PeerSort::Addr), L("Address", "Адрес"), 168. * s, false),
             (Some(PeerSort::Client), L("Client", "Клиент"), 0., false),
+            (Some(PeerSort::Flags), L("Flags", "Флаги"), 104. * s, false),
             (
                 Some(PeerSort::Progress),
                 L("Progress", "Прогресс"),
@@ -899,8 +924,21 @@ impl DetailsView {
             (Some(PeerSort::Up), L("Up", "Отдача"), 78. * s, true),
             (Some(PeerSort::Got), L("Got", "Скачано"), 78. * s, true),
             (Some(PeerSort::Sent), L("Sent", "Отдано"), 78. * s, true),
+            (
+                Some(PeerSort::Relevance),
+                L("Relevance", "Нужность"),
+                74. * s,
+                true,
+            ),
+            (
+                Some(PeerSort::Contribution),
+                L("Contribution", "Наш вклад"),
+                84. * s,
+                true,
+            ),
+            (Some(PeerSort::Files), L("Files", "Файлы"), 150. * s, false),
             (None, L("Link", "Связь"), 64. * s, false),
-        ];
+        ]);
         // The lock, the ban button, the client's least room and a 10 px gap between cells.
         let need = |cols: &[(Option<PeerSort>, &str, f32, bool)]| {
             16. + 24.
@@ -908,11 +946,16 @@ impl DetailsView {
                 + 10. * (cols.len() + 1) as f32
                 + cols.iter().map(|c| c.2).sum::<f32>()
         };
-        let drops: [Option<PeerSort>; 4] = [
+        let drops: [Option<PeerSort>; 9] = [
+            Some(PeerSort::Files),
+            Some(PeerSort::Contribution),
+            Some(PeerSort::Relevance),
             Some(PeerSort::Sent),
             Some(PeerSort::Got),
+            Some(PeerSort::Flags),
             None,
             Some(theirs),
+            Some(PeerSort::Country),
         ];
         for d in drops {
             if need(&cols) <= room {
@@ -987,7 +1030,11 @@ impl DetailsView {
         for (i, x) in shown.into_iter().enumerate() {
             table = table.child(self.peer_line(i, x, &cols, p, cx, &cell, &line));
         }
-        body.child(head).child(table).into_any_element()
+        let menu = self.peer_menu_layer(window, p, cx);
+        body.child(head)
+            .child(table)
+            .children(menu)
+            .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1010,7 +1057,15 @@ impl DetailsView {
                 div().text_color(p.text_3).child("—")
             }
         };
+        let menu_peer = x.clone();
         let mut row = line(div())
+            .id(SharedString::from(format!("pane-peer-{i}")))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    this.open_peer_menu(ev.position, &menu_peer, cx)
+                }),
+            )
             .text_color(fg)
             .child(cell(16., false).child(if x.encrypted {
                 theme::svg_icon("lock", 12., p.green).into_any_element()
@@ -1020,7 +1075,63 @@ impl DetailsView {
         for (key, _, w, right) in cols {
             let c = cell(*w, *right);
             let content: AnyElement = match key {
-                Some(PeerSort::Addr) => div().truncate().child(x.addr.clone()).into_any_element(),
+                Some(PeerSort::Addr) => match &x.host {
+                    // A resolved name in the address's place, as qBittorrent shows it.
+                    Some(h) => div()
+                        .id(SharedString::from(format!("pane-host-{i}")))
+                        .truncate()
+                        .child(h.clone())
+                        .tooltip(ui::tip(x.addr.clone()))
+                        .into_any_element(),
+                    None => div().truncate().child(x.addr.clone()).into_any_element(),
+                },
+                Some(PeerSort::Country) => match &x.country {
+                    Some(c) => div()
+                        .id(SharedString::from(format!("pane-cc-{i}")))
+                        .font_family(theme::font_mono())
+                        .child(c.clone())
+                        .tooltip(ui::tip(super::peer_extra::country_tip(c)))
+                        .into_any_element(),
+                    None => div().text_color(p.text_3).child("—").into_any_element(),
+                },
+                Some(PeerSort::Flags) => div()
+                    .id(SharedString::from(format!("pane-flags-{i}")))
+                    .truncate()
+                    .font_family(theme::font_mono())
+                    .text_color(p.text_2)
+                    .child(x.flags.clone())
+                    .when(!x.flags.is_empty(), |d| {
+                        d.tooltip(ui::tip(super::peer_extra::flags_legend(&x.flags)))
+                    })
+                    .into_any_element(),
+                Some(PeerSort::Relevance) => match x.relevance {
+                    Some(v) => div()
+                        .child(super::peer_extra::pct1(f64::from(v)))
+                        .into_any_element(),
+                    None => div().text_color(p.text_3).child("—").into_any_element(),
+                },
+                Some(PeerSort::Contribution) => {
+                    if x.uploaded_bytes > 0 {
+                        div()
+                            .child(super::peer_extra::pct1(f64::from(x.contribution)))
+                            .into_any_element()
+                    } else {
+                        div().text_color(p.text_3).child("—").into_any_element()
+                    }
+                }
+                Some(PeerSort::Files) => {
+                    let f = super::peer_extra::files_text(&x);
+                    if f.is_empty() {
+                        div().text_color(p.text_3).child("—").into_any_element()
+                    } else {
+                        div()
+                            .id(SharedString::from(format!("pane-files-{i}")))
+                            .truncate()
+                            .child(f.clone())
+                            .tooltip(ui::tip(f))
+                            .into_any_element()
+                    }
+                }
                 Some(PeerSort::Client) => div()
                     .truncate()
                     .when(x.client.is_none(), |d| d.text_color(p.text_3))

@@ -464,6 +464,14 @@ pub struct Seed {
     /// BEP 16 super seeding while this torrent has every piece.
     #[serde(default)]
     pub super_seeding: bool,
+    /// The web seeds (HTTP sources, BEP 19) as changed from the window (Intake). None = the
+    /// .torrent file's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_seeds: Option<Vec<String>>,
+    /// The BEP 17 HTTP seeds as changed from the window, saved with `web_seeds`. None = the
+    /// .torrent file's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http_seeds: Option<Vec<String>>,
     /// Intake: pieces in the torrent's order (qBittorrent's "Download in sequential order").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sequential: bool,

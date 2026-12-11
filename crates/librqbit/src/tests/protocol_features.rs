@@ -402,6 +402,21 @@ mod web {
         let failed = files.failed.load(Ordering::Relaxed);
         assert!(failed <= 9, "the broken web seed was asked {failed} times");
 
+        // BoltTorrent's HTTP sources: both kinds are replaced at run time, each in its own list.
+        session
+            .update_web_seeds(
+                &handle,
+                vec![format!("http://127.0.0.1:{port}/files/")],
+                vec![format!("http://127.0.0.1:{port}/seed.php"), "ftp://x/".into()],
+            )
+            .await
+            .unwrap();
+        assert_eq!(handle.web_seeds().len(), 1);
+        assert_eq!(
+            handle.http_seeds(),
+            vec![url::Url::parse(&format!("http://127.0.0.1:{port}/seed.php")).unwrap()]
+        );
+
         session.stop().await;
         server.abort();
     }

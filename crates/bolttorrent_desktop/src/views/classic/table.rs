@@ -72,7 +72,14 @@ impl Col {
     fn right(self) -> bool {
         matches!(
             self,
-            Col::Size | Col::Seeds | Col::Peers | Col::Down | Col::Up | Col::Eta | Col::Ratio
+            Col::Size
+                | Col::Seeds
+                | Col::Peers
+                | Col::Down
+                | Col::Up
+                | Col::Eta
+                | Col::Ratio
+                | Col::Availability
         )
     }
 
@@ -80,7 +87,14 @@ impl Col {
     fn first_desc(self) -> bool {
         matches!(
             self,
-            Col::Size | Col::Progress | Col::Seeds | Col::Peers | Col::Down | Col::Up | Col::Ratio
+            Col::Size
+                | Col::Progress
+                | Col::Seeds
+                | Col::Peers
+                | Col::Down
+                | Col::Up
+                | Col::Ratio
+                | Col::Availability
         )
     }
 
@@ -211,6 +225,10 @@ fn cmp(col: Col, a: &Torrent, b: &Torrent) -> Ordering {
         Col::Up => a.up_bps.cmp(&b.up_bps),
         Col::Eta => eta(a).unwrap_or(u64::MAX).cmp(&eta(b).unwrap_or(u64::MAX)),
         Col::Ratio => f(crate::present::copies(a), crate::present::copies(b)),
+        Col::Availability => f(
+            a.availability.map_or(-1., f64::from),
+            b.availability.map_or(-1., f64::from),
+        ),
     }
 }
 
@@ -283,8 +301,16 @@ fn cell_text_of(
         Col::Down if running => (speed(t.down_bps), 0.),
         Col::Up if running => (speed(t.up_bps), 0.),
         Col::Down | Col::Up => ("—".to_owned(), 0.),
-        Col::Eta => (eta(t).map_or_else(|| no_eta(t).to_owned(), duration), 0.),
+        Col::Eta => (
+            eta(t).map_or_else(|| no_eta(t).to_owned(), crate::format::eta),
+            0.,
+        ),
         Col::Ratio => (two(crate::present::copies(t)), 0.),
+        Col::Availability => (
+            t.availability
+                .map_or_else(|| "—".to_owned(), |v| two(f64::from(v))),
+            0.,
+        ),
     }
 }
 
@@ -1072,7 +1098,7 @@ impl ClassicView {
                     Some(s) => {
                         // As the details pane says it; a column too narrow for both units
                         // keeps the larger one.
-                        let full = duration(s);
+                        let full = crate::format::eta(s);
                         let size = theme::fs(12.5).as_f32();
                         if ui::text_w(window, &full, size) <= w {
                             div().child(full).into_any_element()
@@ -1085,6 +1111,10 @@ impl ClassicView {
                 Col::Ratio => div()
                     .child(two(crate::present::copies(t)))
                     .into_any_element(),
+                Col::Availability => match t.availability {
+                    Some(v) => div().child(two(f64::from(v))).into_any_element(),
+                    None => muted("—".into()).into_any_element(),
+                },
             };
             row = row.child(cell.child(body));
         }

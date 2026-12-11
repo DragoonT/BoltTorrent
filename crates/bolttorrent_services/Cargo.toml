@@ -21,6 +21,8 @@ quick-xml.workspace = true
 encoding_rs.workspace = true
 regex.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+maxminddb = "0.33.0"
+flate2 = "1"
 
 [dev-dependencies]
 tempfile.workspace = true
@@ -32,6 +34,7 @@ tauri-winrt-notification = "0.8"
 version = "0.61"
 features = [
     "Win32_Foundation",
+    "Win32_Networking_WinSock",
     "Win32_Storage_FileSystem",
     "Win32_System_Power",
     "Win32_System_Registry",

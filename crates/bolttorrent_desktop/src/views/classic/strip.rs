@@ -32,6 +32,7 @@ pub fn tab_look(t: PaneTab) -> (&'static str, &'static str) {
         PaneTab::Speed => ("activity", L("Speed", "Скорость")),
         PaneTab::Options => ("sliders-horizontal", L("Options", "Параметры")),
         PaneTab::Journal => ("scroll-text", L("Journal", "Журнал")),
+        PaneTab::Sources => ("link", L("HTTP sources", "HTTP-источники")),
     }
 }
 
@@ -75,6 +76,7 @@ impl ClassicView {
                 PaneTab::Trackers => Some(t.trackers.len()),
                 PaneTab::Peers => Some(t.peers_connected as usize),
                 PaneTab::Files => files,
+                PaneTab::Sources if t.web_seeds > 0 => Some(t.web_seeds as usize),
                 _ => None,
             });
             let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
