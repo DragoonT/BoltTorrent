@@ -239,6 +239,8 @@ pub struct AppState {
     pub schedule: crate::schedule::Scheduler,
     pub achievements: crate::achievements::Achievements,
     settings_file: PathBuf,
+    /// Search plugins in qBittorrent's format (`plugins`).
+    pub plugins: crate::plugins::Plugins,
 }
 
 fn default_download_dir() -> String {
@@ -330,6 +332,7 @@ impl AppState {
             schedule: crate::schedule::Scheduler::load(&data_dir),
             achievements: crate::achievements::Achievements::load(&data_dir),
             settings_file,
+            plugins: crate::plugins::Plugins::load(&data_dir),
         }
     }
 
