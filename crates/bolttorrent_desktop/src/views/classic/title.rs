@@ -155,7 +155,7 @@ fn now(model: &gpui_kit::Entity<AppModel>, cx: &gpui_kit::App) -> Now {
         intake: m.mode == Kind::Intake,
         cursor,
         after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
-        session_paused: crate::views::session_ctl::session_paused(&m.list_torrents(), m.scope()),
+        session_paused: crate::views::session_ctl::session_paused(m),
     }
 }
 

@@ -79,6 +79,11 @@ impl crate::Services {
         self.state.engine.pause_session(kind, paused).await
     }
 
+    /// Whether the session of `kind` (or either) is paused; see `Engine::session_paused`.
+    pub fn session_paused(&self, kind: Option<bolttorrent_core::Kind>) -> bool {
+        self.state.engine.session_paused(kind)
+    }
+
     /// Start paused, Mark-of-the-Web and the Advanced options the engine honours.
     pub async fn set_engine_behaviour(
         &self,

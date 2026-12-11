@@ -908,6 +908,8 @@ struct State {
     rss_options: RssOptions,
     rss_folders: Vec<String>,
     alerts: Alerts,
+    /// The networks whose session is paused (`demo_window.rs`), as the engine keeps them.
+    paused_sessions: Vec<Kind>,
 }
 
 /// An event noted while the torrents are borrowed, logged right after.
@@ -1161,6 +1163,7 @@ impl State {
                 },
                 ..Default::default()
             },
+            paused_sessions: Vec::new(),
         };
 
         if scenario != Scenario::Empty {
@@ -4131,6 +4134,10 @@ impl Backend for DemoBackend {
         self.demo_pause_session(kind, paused)
     }
 
+    fn session_paused(&self, kind: Option<Kind>) -> bool {
+        self.demo_session_paused(kind)
+    }
+
     fn set_engine_behaviour(&self, behaviour: EngineBehaviour) -> Call<()> {
         self.demo_engine_behaviour(behaviour)
     }
@@ -4459,5 +4466,32 @@ mod tests {
             "distrowatch.com"
         );
         assert_eq!(encode_uri_component("a b/c"), "a%20b%2Fc");
+    }
+
+    #[test]
+    fn the_session_pause_is_the_engines_state_not_the_torrents() {
+        let d = demo(Scenario::Normal);
+        assert!(!d.session_paused(None));
+        d.pause_session(Some(Kind::Intake), true)
+            .now_or_never_result()
+            .unwrap();
+        assert!(d.session_paused(Some(Kind::Intake)) && d.session_paused(None));
+        assert!(!d.session_paused(Some(Kind::Air)));
+        // nothing waits for the pause any more (every torrent of the tab removed or paused by
+        // hand): the session is still paused, as in the engine
+        for x in d.state.lock().torrents.iter_mut() {
+            x.t.pause_reason = Some(PauseReason::Manual);
+        }
+        assert!(d.session_paused(Some(Kind::Intake)));
+        d.pause_session(None, false).now_or_never_result().unwrap();
+        assert!(!d.session_paused(None));
+        // pausing with nothing running still pauses it
+        let empty = demo(Scenario::Empty);
+        empty
+            .pause_session(Some(Kind::Air), true)
+            .now_or_never_result()
+            .unwrap();
+        assert!(empty.session_paused(Some(Kind::Air)));
+        assert!(!empty.session_paused(Some(Kind::Intake)));
     }
 }

@@ -11,7 +11,7 @@ use std::{
 use gpui_kit::{App, Context, Entity, Window};
 
 use crate::{
-    api::{Kind, PauseReason, StateName, Torrent},
+    api::{StateName, Torrent},
     format,
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection, ToastRun, ToastTone},
@@ -39,10 +39,10 @@ pub struct WindowState {
     pub logs_peers: bool,
 }
 
-/// Whether the session of `scope` (None: both) is paused: a torrent waits for it.
-pub fn session_paused(list: &[&Torrent], scope: Option<Kind>) -> bool {
-    list.iter()
-        .any(|t| scope.is_none_or(|k| t.kind == k) && t.pause_reason == Some(PauseReason::Session))
+/// Whether the session of the open tab (either in the merged one) is paused, as the engine
+/// keeps it: also when no torrent waits for the pause (paused with nothing running).
+pub fn session_paused(m: &AppModel) -> bool {
+    m.backend().session_paused(m.scope())
 }
 
 /// Torrents that are downloading or seeding now (what "active" means when quitting).
@@ -94,10 +94,7 @@ pub fn pause_in(m: &mut AppModel, paused: bool, cx: &mut Context<AppModel>) {
 
 /// Pauses the open tab's session, or resumes it when it is paused.
 pub fn toggle<V: 'static>(model: &Entity<AppModel>, cx: &mut Context<V>) {
-    let paused = {
-        let m = model.read(cx);
-        session_paused(&m.list_torrents(), m.scope())
-    };
+    let paused = session_paused(model.read(cx));
     pause(model, !paused, cx);
 }
 
@@ -255,17 +252,12 @@ pub fn take_snapshot(last: &mut Option<Instant>, every_ms: u32, now: Instant) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::views::list::sort::tests::torrent;
+    use crate::{api::Kind, views::list::sort::tests::torrent};
 
     #[test]
-    fn the_session_is_paused_while_a_torrent_waits_for_it() {
+    fn active_counts_downloads_and_seeds() {
         let a = torrent("a", Kind::Air, StateName::Seeding);
-        let mut i = torrent("i", Kind::Intake, StateName::Paused);
-        assert!(!session_paused(&[&a, &i], None));
-        i.pause_reason = Some(PauseReason::Session);
-        assert!(session_paused(&[&a, &i], None));
-        assert!(session_paused(&[&a, &i], Some(Kind::Intake)));
-        assert!(!session_paused(&[&a, &i], Some(Kind::Air)));
+        let i = torrent("i", Kind::Intake, StateName::Paused);
         let d = torrent("d", Kind::Intake, StateName::Downloading);
         assert_eq!(active(&[&a, &i, &d]), 2);
     }
