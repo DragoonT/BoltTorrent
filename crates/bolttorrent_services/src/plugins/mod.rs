@@ -441,7 +441,13 @@ impl Plugins {
     ) -> anyhow::Result<SearchPlugin> {
         let source = python::strip_quotes(source);
         let lower = source.to_ascii_lowercase();
-        let (id, text) = if lower.starts_with("http://") || lower.starts_with("https://") {
+        if lower.starts_with("http://") {
+            // a plugin is a program: over plain http anyone on the way could swap it
+            bail!(
+                "Plugins are installed only from https:// links or from a file on this computer"
+            );
+        }
+        let (id, text) = if lower.starts_with("https://") {
             let id = id_from_url(&source).context(
                 "The link must end with the plugin's file name, such as …/engines/eztv.py",
             )?;
@@ -828,21 +834,44 @@ pub fn id_from_url(url: &str) -> Option<String> {
     meta::valid_id(id).then(|| id.to_owned())
 }
 
+/// Largest plugin file.
+const MAX_PLUGIN_BYTES: usize = 2 * 1024 * 1024;
+
+/// A plugin's text over https only (a redirect to plain http is refused too), read piece by
+/// piece and given up as soon as it passes `MAX_PLUGIN_BYTES`.
 async fn fetch_text(http: &reqwest::Client, url: &str) -> anyhow::Result<String> {
-    let resp = http
+    // the tests' own server on this computer speaks plain http
+    let test_server = |u: &str| cfg!(test) && u.starts_with("http://127.0.0.1:");
+    if !url.to_ascii_lowercase().starts_with("https://") && !test_server(url) {
+        bail!("Plugins are installed only from https:// links or from a file on this computer");
+    }
+    let mut resp = http
         .get(url)
         .timeout(Duration::from_secs(30))
         .send()
         .await
         .map_err(crate::feed::http_error)?;
+    if resp.url().scheme() != "https" && !test_server(resp.url().as_str()) {
+        bail!("the link led to a plain http:// address; plugins come only over https");
+    }
     if !resp.status().is_success() {
         bail!("the server answered {}", resp.status());
     }
-    let bytes = resp.bytes().await.map_err(crate::feed::http_error)?;
-    if bytes.len() > 2 * 1024 * 1024 {
-        bail!("the file is too big for a search plugin");
+    let too_big = || anyhow::anyhow!("the file is too big for a search plugin");
+    if resp
+        .content_length()
+        .is_some_and(|n| n > MAX_PLUGIN_BYTES as u64)
+    {
+        return Err(too_big());
     }
-    String::from_utf8(bytes.to_vec()).context("the file isn't text")
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(crate::feed::http_error)? {
+        if bytes.len() + chunk.len() > MAX_PLUGIN_BYTES {
+            return Err(too_big());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    String::from_utf8(bytes).context("the file isn't text")
 }
 
 /// .torrent files plugins saved more than a day ago go.
@@ -1014,6 +1043,24 @@ mod tests {
         })
         .unwrap();
         assert!(Plugins::load(dir.path()).session().tabs.is_empty());
+    }
+
+    #[tokio::test]
+    async fn plugins_come_over_https_only_and_capped() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = Plugins::load(dir.path());
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let e = p
+            .install(&http, "http://plugins.example/engines/eztv.py")
+            .await
+            .unwrap_err();
+        assert!(format!("{e:#}").contains("https"), "{e:#}");
+        assert!(fetch_text(&http, "ftp://x.example/a.py").await.is_err());
+        // a body past the cap is given up while it streams
+        let big = "x".repeat(MAX_PLUGIN_BYTES + 10);
+        let base = crate::testserver::serve(move |_| crate::testserver::Reply::ok(&big)).await;
+        let e = fetch_text(&http, &format!("{base}/big.py")).await.unwrap_err();
+        assert!(format!("{e:#}").contains("too big"), "{e:#}");
     }
 
     #[test]

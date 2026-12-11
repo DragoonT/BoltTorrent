@@ -225,6 +225,11 @@ async fn plugins_search_download_and_update() {
     assert_eq!(std::fs::read_to_string(&fetched).unwrap(), "d4:infoe");
     assert!(fetched.starts_with(&dir.path().join("search").display().to_string()));
     assert!(p.download("nothere", "x").await.is_err());
+    // helpers.download_file fetches only web addresses: a result naming a local file is refused
+    let secret = src.path().join("secret.txt");
+    std::fs::write(&secret, "local data").unwrap();
+    let file_url = url::Url::from_file_path(&secret).unwrap().to_string();
+    assert!(p.download("faketwo", &file_url).await.is_err());
 
     // Updates from an index: fakeone 1.2 → 1.10 (a newer version, read loosely).
     let done = p.update_from(&http, &format!("{base}/")).await.unwrap();
