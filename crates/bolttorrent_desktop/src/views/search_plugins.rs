@@ -11,8 +11,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathPromptOptions,
-    Render, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity,
-    Window, div, prelude::FluentBuilder as _, px,
+    Render, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -50,7 +50,9 @@ pub fn fit_width(texts: &[&str], header: &str, min: f32, max: f32) -> f32 {
         .chain(std::iter::once(header.chars().count()))
         .max()
         .unwrap_or(0) as f32;
-    (longest * theme::fs(13.).as_f32() * 0.57 + 24.).clamp(min, max).round()
+    (longest * theme::fs(13.).as_f32() * 0.57 + 24.)
+        .clamp(min, max)
+        .round()
 }
 
 pub struct PluginsDialog {
@@ -141,7 +143,11 @@ impl PluginsDialog {
         }
         let call = self.model.read(cx).backend().set_plugin_enabled(&id, on);
         let task = self.model.update(cx, |m, cx| {
-            m.act(L("Couldn't change the plugin", "Не удалось изменить плагин"), call, cx)
+            m.act(
+                L("Couldn't change the plugin", "Не удалось изменить плагин"),
+                call,
+                cx,
+            )
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             task.await;
@@ -154,7 +160,11 @@ impl PluginsDialog {
     fn uninstall(&mut self, plugin: SearchPlugin, cx: &mut Context<Self>) {
         let call = self.model.read(cx).backend().uninstall_plugin(&plugin.id);
         let task = self.model.update(cx, |m, cx| {
-            m.act(L("Couldn't uninstall the plugin", "Не удалось удалить плагин"), call, cx)
+            m.act(
+                L("Couldn't uninstall the plugin", "Не удалось удалить плагин"),
+                call,
+                cx,
+            )
         });
         let name = plugin.display_name().to_owned();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -162,7 +172,10 @@ impl PluginsDialog {
             let _ = this.update(cx, |this, cx| {
                 if ok {
                     this.toast(
-                        l2(format!("\u{201c}{name}\u{201d} uninstalled"), format!("«{name}» удалён")),
+                        l2(
+                            format!("\u{201c}{name}\u{201d} uninstalled"),
+                            format!("«{name}» удалён"),
+                        ),
                         ToastTone::Ok,
                         cx,
                     );
@@ -185,14 +198,23 @@ impl PluginsDialog {
     }
 
     fn accept_warning(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(what) = self.pending.take() else { return };
+        let Some(what) = self.pending.take() else {
+            return;
+        };
         if let Some(v) = self.view.as_mut() {
             v.settings.warned = true;
             let s: PluginSettings = v.settings.clone();
             let call = self.model.read(cx).backend().set_plugin_settings(s);
             self.model
                 .update(cx, |m, cx| {
-                    m.act(L("Couldn't save the setting", "Не удалось сохранить настройку"), call, cx)
+                    m.act(
+                        L(
+                            "Couldn't save the setting",
+                            "Не удалось сохранить настройку",
+                        ),
+                        call,
+                        cx,
+                    )
                 })
                 .detach();
         }
@@ -206,7 +228,9 @@ impl PluginsDialog {
                 self.link_open = true;
                 self.link_err = None;
                 if let Some(s) = self.link.clone() {
-                    window.defer(cx, move |window, cx| s.update(cx, |s, cx| s.focus(window, cx)));
+                    window.defer(cx, move |window, cx| {
+                        s.update(cx, |s, cx| s.focus(window, cx))
+                    });
                 }
                 cx.notify();
             }
@@ -221,22 +245,27 @@ impl PluginsDialog {
             prompt: None,
         });
         let model = self.model.clone();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match rx.await {
-            Ok(Ok(Some(paths))) => {
-                if let Some(path) = paths.into_iter().next() {
-                    let path = path.to_string_lossy().into_owned();
-                    let _ = this.update(cx, |this, cx| this.install(path, cx));
+        cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match rx.await {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.into_iter().next() {
+                        let path = path.to_string_lossy().into_owned();
+                        let _ = this.update(cx, |this, cx| this.install(path, cx));
+                    }
                 }
-            }
-            Ok(Err(e)) => model.update(cx, |m, cx| {
-                m.failed(
-                    L("Couldn't open the file picker", "Не удалось открыть выбор файла"),
-                    &e,
-                    cx,
-                )
-            }),
-            _ => {}
-        })
+                Ok(Err(e)) => model.update(cx, |m, cx| {
+                    m.failed(
+                        L(
+                            "Couldn't open the file picker",
+                            "Не удалось открыть выбор файла",
+                        ),
+                        &e,
+                        cx,
+                    )
+                }),
+                _ => {}
+            },
+        )
         .detach();
     }
 
@@ -244,7 +273,14 @@ impl PluginsDialog {
         self.busy = true;
         let call = self.model.read(cx).backend().install_plugin(source);
         let task = self.model.update(cx, |m, cx| {
-            m.act(L("Couldn't install the plugin", "Не удалось установить плагин"), call, cx)
+            m.act(
+                L(
+                    "Couldn't install the plugin",
+                    "Не удалось установить плагин",
+                ),
+                call,
+                cx,
+            )
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let got = task.await;
@@ -277,7 +313,11 @@ impl PluginsDialog {
             .unwrap_or_default();
         let lower = url.to_ascii_lowercase();
         if !(lower.starts_with("http://") || lower.starts_with("https://"))
-            || !lower.split(['?', '#']).next().unwrap_or("").ends_with(".py")
+            || !lower
+                .split(['?', '#'])
+                .next()
+                .unwrap_or("")
+                .ends_with(".py")
         {
             self.link_err = Some(
                 L(
@@ -298,7 +338,10 @@ impl PluginsDialog {
         let call = self.model.read(cx).backend().update_plugins();
         let task = self.model.update(cx, |m, cx| {
             m.act(
-                L("Couldn't check for updates", "Не удалось проверить обновления"),
+                L(
+                    "Couldn't check for updates",
+                    "Не удалось проверить обновления",
+                ),
                 call,
                 cx,
             )
@@ -356,7 +399,14 @@ impl PluginsDialog {
                     };
                     let call = this.model.read(cx).backend().set_plugin_settings(s);
                     let task = this.model.update(cx, |m, cx| {
-                        m.act(L("Couldn't save the setting", "Не удалось сохранить настройку"), call, cx)
+                        m.act(
+                            L(
+                                "Couldn't save the setting",
+                                "Не удалось сохранить настройку",
+                            ),
+                            call,
+                            cx,
+                        )
                     });
                     cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                         task.await;
@@ -580,7 +630,9 @@ impl PluginsDialog {
     }
 
     fn link_row(&self, window: &Window, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let Some(s) = self.link.clone() else { return div() };
+        let Some(s) = self.link.clone() else {
+            return div();
+        };
         let focused = s.read(cx).focus_handle(cx).is_focused(window);
         div()
             .flex_shrink_0()
@@ -625,12 +677,20 @@ impl PluginsDialog {
                         }),
                     )
                     .child(
-                        btn("pl-link-no", Btn::Ghost, Size::Md, None, L("Cancel", "Отмена"), false, p)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.link_open = false;
-                                this.link_err = None;
-                                cx.notify();
-                            })),
+                        btn(
+                            "pl-link-no",
+                            Btn::Ghost,
+                            Size::Md,
+                            None,
+                            L("Cancel", "Отмена"),
+                            false,
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.link_open = false;
+                            this.link_err = None;
+                            cx.notify();
+                        })),
                     ),
             )
             .when_some(self.link_err.clone(), |d, e| d.child(field_err(e, p)))
@@ -700,7 +760,9 @@ impl PluginsDialog {
                         .text_size(theme::fs(12.))
                         .text_color(if x.error.is_some() { p.red } else { p.text_3 })
                         .child(match &x.error {
-                            Some(e) => l2(format!("Doesn't load: {e}"), format!("Не загружается: {e}")),
+                            Some(e) => {
+                                l2(format!("Doesn't load: {e}"), format!("Не загружается: {e}"))
+                            }
                             None => format!("{}.py", x.id),
                         }),
                 );
@@ -713,9 +775,15 @@ impl PluginsDialog {
                                 .cursor_pointer()
                                 .child(theme::check_box(on, false, p))
                                 .tooltip(tip(if on {
-                                    L("Searches: click to switch off", "Ищет: нажмите, чтобы выключить")
+                                    L(
+                                        "Searches: click to switch off",
+                                        "Ищет: нажмите, чтобы выключить",
+                                    )
                                 } else {
-                                    L("Off: click to switch on", "Выключен: нажмите, чтобы включить")
+                                    L(
+                                        "Off: click to switch on",
+                                        "Выключен: нажмите, чтобы включить",
+                                    )
                                 }))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.set_enabled(id.clone(), !on, cx)
@@ -751,9 +819,9 @@ impl PluginsDialog {
                                 false,
                                 p,
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.uninstall(gone.clone(), cx)
-                            })),
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.uninstall(gone.clone(), cx)),
+                            ),
                         ),
                     ),
             );
@@ -791,8 +859,21 @@ impl PluginsDialog {
                 .shadow(p.shadow_sm())
                 .text_size(theme::fs(13.))
                 .occlude()
-                .child(item("pl-fit", L("Resize columns to their contents", "Подогнать ширину колонок"), true, cx))
-                .child(item("pl-unfit", L("Default column widths", "Ширина колонок по умолчанию"), false, cx))
+                .child(item(
+                    "pl-fit",
+                    L(
+                        "Resize columns to their contents",
+                        "Подогнать ширину колонок",
+                    ),
+                    true,
+                    cx,
+                ))
+                .child(item(
+                    "pl-unfit",
+                    L("Default column widths", "Ширина колонок по умолчанию"),
+                    false,
+                    cx,
+                ))
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                     this.header_menu = false;
                     cx.notify();
@@ -820,14 +901,15 @@ impl Render for PluginsDialog {
                 InputState::new(window, cx)
                     .placeholder("https://raw.githubusercontent.com/\u{2026}/engines/name.py")
             });
-            self._subs.push(cx.subscribe(&s, |this, _, ev: &InputEvent, cx| match ev {
-                InputEvent::PressEnter { .. } => this.install_link(cx),
-                InputEvent::Change => {
-                    this.link_err = None;
-                    cx.notify();
-                }
-                _ => {}
-            }));
+            self._subs
+                .push(cx.subscribe(&s, |this, _, ev: &InputEvent, cx| match ev {
+                    InputEvent::PressEnter { .. } => this.install_link(cx),
+                    InputEvent::Change => {
+                        this.link_err = None;
+                        cx.notify();
+                    }
+                    _ => {}
+                }));
             self.link = Some(s);
         }
         if !open && self.shown {
@@ -848,7 +930,10 @@ impl Render for PluginsDialog {
         let body: AnyElement = match self.view.clone() {
             None if self.failed => empty_state(
                 glyph::WARNING,
-                L("Couldn't read the search plugins", "Не удалось прочитать поисковые плагины"),
+                L(
+                    "Couldn't read the search plugins",
+                    "Не удалось прочитать поисковые плагины",
+                ),
                 L(
                     "BoltTorrent's engine didn't answer. Try again in a moment.",
                     "Движок BoltTorrent не ответил. Повторите через минуту.",
@@ -857,8 +942,12 @@ impl Render for PluginsDialog {
                 &p,
             )
             .into_any_element(),
-            None => wait("pl-wait", L("Reading the plugins\u{2026}", "Читаем плагины\u{2026}"), &p)
-                .into_any_element(),
+            None => wait(
+                "pl-wait",
+                L("Reading the plugins\u{2026}", "Читаем плагины\u{2026}"),
+                &p,
+            )
+            .into_any_element(),
             Some(v) => {
                 let mut b = div()
                     .flex_1()
@@ -886,7 +975,9 @@ impl Render for PluginsDialog {
                 .flex_1()
                 .text_size(theme::fs(13.))
                 .text_color(p.text_2)
-                .when(self.busy, |d| d.child(L("Working\u{2026}", "Выполняем\u{2026}")))
+                .when(self.busy, |d| {
+                    d.child(L("Working\u{2026}", "Выполняем\u{2026}"))
+                })
                 .when(!self.busy && n > 0, |d| {
                     d.child(l2(
                         format!("{on} of {n} on"),
@@ -937,9 +1028,17 @@ impl Render for PluginsDialog {
                 "Сверяет с официальными плагинами qBittorrent и ставит новые версии",
             )))
             .into_any_element(),
-            btn("pl-close", Btn::Primary, Size::Md, None, L("Close", "Закрыть"), false, &p)
-                .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
-                .into_any_element(),
+            btn(
+                "pl-close",
+                Btn::Primary,
+                Size::Md,
+                None,
+                L("Close", "Закрыть"),
+                false,
+                &p,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
+            .into_any_element(),
         ];
         dialog(
             Frame {
@@ -980,7 +1079,12 @@ mod tests {
     #[test]
     fn columns_fit_their_texts_within_limits() {
         let narrow = fit_width(&["1.2"], "Version", 64., 160.);
-        let wide = fit_width(&["https://www.publicdomaintorrents.info"], "Site", 80., 420.);
+        let wide = fit_width(
+            &["https://www.publicdomaintorrents.info"],
+            "Site",
+            80.,
+            420.,
+        );
         assert!(narrow >= 64. && narrow < wide);
         assert_eq!(fit_width(&[&"x".repeat(500)], "Site", 80., 420.), 420.);
     }

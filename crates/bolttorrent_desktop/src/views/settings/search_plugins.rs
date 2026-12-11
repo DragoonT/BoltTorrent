@@ -63,7 +63,11 @@ impl SettingsView {
         .detach();
     }
 
-    fn save_plugin_settings(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut PluginSettings)) {
+    fn save_plugin_settings(
+        &mut self,
+        cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut PluginSettings),
+    ) {
         let Some(v) = &self.plug.view else { return };
         let mut next = v.settings.clone();
         edit(&mut next);
@@ -148,7 +152,9 @@ impl SettingsView {
                                     }
                                 }
                             } else {
-                                this.save_plugin_settings(cx, |s| s.python_path = t.trim().to_owned());
+                                this.save_plugin_settings(cx, |s| {
+                                    s.python_path = t.trim().to_owned()
+                                });
                             }
                         }
                         InputEvent::Change => {
@@ -203,7 +209,12 @@ impl SettingsView {
     }
 
     /// Search plugins, Python, history and tabs; the indexers follow.
-    pub(super) fn plugin_blocks(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn plugin_blocks(
+        &mut self,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let Some(v) = self.plug.view.clone() else {
             return div().child(ui::cs(L("Loading…", "Загрузка…"), true, p));
         };
@@ -264,7 +275,15 @@ impl SettingsView {
                 Some((SharedString::from(py_text), py_color)),
                 p,
             ))
-            .child(ui::input_box(&py_state, py_focused, false, true, Some(260.), 32., p))
+            .child(ui::input_box(
+                &py_state,
+                py_focused,
+                false,
+                true,
+                Some(260.),
+                32.,
+                p,
+            ))
             .when(!py_ok, |r| {
                 r.child(
                     btn(
@@ -295,8 +314,20 @@ impl SettingsView {
         };
         let bad = self.plug.history_err.is_some();
         let history_row = ui::row(p)
-            .child(ui::label(L("Queries to remember", "Сколько запросов помнить"), Some(h_line), p))
-            .child(ui::input_box(&h_state, h_focused, bad, false, Some(80.), 32., p));
+            .child(ui::label(
+                L("Queries to remember", "Сколько запросов помнить"),
+                Some(h_line),
+                p,
+            ))
+            .child(ui::input_box(
+                &h_state,
+                h_focused,
+                bad,
+                false,
+                Some(80.),
+                32.,
+                p,
+            ));
 
         let keep_tabs = self.plug_toggle(
             "set-plug-tabs",
@@ -352,7 +383,11 @@ impl SettingsView {
             .child(keep_tabs)
             .children(keep_results)
             .child(middle)
-            .child(ui::sub(L("Torznab indexers", "Индексаторы Torznab"), false, p))
+            .child(ui::sub(
+                L("Torznab indexers", "Индексаторы Torznab"),
+                false,
+                p,
+            ))
     }
 }
 

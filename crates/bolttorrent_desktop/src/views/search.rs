@@ -15,16 +15,16 @@ use std::{
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight,
-    InteractiveElement as _, InteractiveText, IntoElement, MouseButton, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
-    TextRun, UnderlineStyle, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    InteractiveElement as _, InteractiveText, IntoElement, MouseButton, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, TextRun,
+    UnderlineStyle, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 use bolttorrent_services::plugins::meta;
 
 use crate::{
     api::{
-        Indexer, IndexerError, Kind, PluginsView, PythonState, SavedFilter, SavedTab,
-        SearchResult, SearchSession, Source,
+        Indexer, IndexerError, Kind, PluginsView, PythonState, SavedFilter, SavedTab, SearchResult,
+        SearchSession, Source,
     },
     format::{bytes, when},
     i18n::{L, count},
@@ -36,8 +36,8 @@ use crate::{
             glyph_el, input_frame, select, spinner, tinted, tip, wait,
         },
         rss::{
-            cell, empty_state, full_date, fx_title, ibtn, l2, source_of, th, thead, tint_btn,
-            trow, unix_now,
+            cell, empty_state, full_date, fx_title, ibtn, l2, source_of, th, thead, tint_btn, trow,
+            unix_now,
         },
         search_filter as sf,
     },
@@ -285,8 +285,12 @@ impl SearchView {
                 tab.filter.text = t;
                 true
             }
-            FBox::SeedsMin => sf::parse_count(&t).map(|v| tab.filter.min_seeds = v).is_ok(),
-            FBox::SeedsMax => sf::parse_count(&t).map(|v| tab.filter.max_seeds = v).is_ok(),
+            FBox::SeedsMin => sf::parse_count(&t)
+                .map(|v| tab.filter.min_seeds = v)
+                .is_ok(),
+            FBox::SeedsMax => sf::parse_count(&t)
+                .map(|v| tab.filter.max_seeds = v)
+                .is_ok(),
             FBox::SizeMin => sf::parse_size(&t, tab.min_unit)
                 .map(|v| tab.filter.min_size = v)
                 .is_ok(),
@@ -521,7 +525,9 @@ impl SearchView {
                         let calls: Vec<_> = this
                             .tabs
                             .iter()
-                            .filter_map(|t| t.job.map(|j| (t.id, j, b.plugin_search_poll(j, t.next))))
+                            .filter_map(|t| {
+                                t.job.map(|j| (t.id, j, b.plugin_search_poll(j, t.next)))
+                            })
                             .collect();
                         if calls.is_empty() {
                             this.polling = false;
@@ -778,7 +784,8 @@ impl SearchView {
                     return;
                 };
                 this.indexers = Some(list);
-                let any_on = !this.enabled_indexers().is_empty() || !this.enabled_plugins().is_empty();
+                let any_on =
+                    !this.enabled_indexers().is_empty() || !this.enabled_plugins().is_empty();
                 this.focus_query = any_on;
                 // The demo starts with a query (`--q ubuntu`): type it and search, once.
                 let (demo, q) = {
@@ -1103,7 +1110,9 @@ impl SearchView {
             out = out.child(self.tab_strip(p, cx));
         }
         let Some(tab) = self.tabs.get(self.current) else {
-            return out.child(self.start_hint(indexers, plugins, p, cx)).into_any_element();
+            return out
+                .child(self.start_hint(indexers, plugins, p, cx))
+                .into_any_element();
         };
         let errors = tab.errors();
         if !errors.is_empty() {
@@ -1126,7 +1135,10 @@ impl SearchView {
         let rest = if empty && busy {
             wait(
                 "sx-searching",
-                L("Asking the engines\u{2026}", "Спрашиваем поисковики\u{2026}"),
+                L(
+                    "Asking the engines\u{2026}",
+                    "Спрашиваем поисковики\u{2026}",
+                ),
                 p,
             )
             .into_any_element()
@@ -1193,7 +1205,10 @@ impl SearchView {
         } else if rows.is_empty() {
             empty_state(
                 glyph::FILTER,
-                L("Every result is filtered out", "Фильтры скрыли все результаты"),
+                L(
+                    "Every result is filtered out",
+                    "Фильтры скрыли все результаты",
+                ),
                 L(
                     "Loosen the filters above to see them.",
                     "Ослабьте фильтры выше, чтобы их увидеть.",
@@ -1436,7 +1451,12 @@ impl SearchView {
                     })),
             );
         }
-        div().flex_shrink_0().flex().flex_col().child(bar).child(list)
+        div()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .child(bar)
+            .child(list)
     }
 
     /// `.fx-tabs`: a tab per search with its count; × or a middle click closes it.
@@ -1637,7 +1657,12 @@ impl SearchView {
             self.menus.open == Some("sx-in"),
         );
         let units = sf::unit_labels();
-        let unit = |id: &'static str, chosen: usize, max: bool, this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+        let unit = |id: &'static str,
+                    chosen: usize,
+                    max: bool,
+                    this: &mut Self,
+                    window: &mut Window,
+                    cx: &mut Context<Self>| {
             let open = this.menus.open == Some(id);
             select(
                 id,
@@ -1688,7 +1713,11 @@ impl SearchView {
             .items_center()
             .gap(px(8.))
             .mb(px(10.))
-            .child(div().text_color(p.text_3).child(glyph_el(glyph::FILTER, 12.)))
+            .child(
+                div()
+                    .text_color(p.text_3)
+                    .child(glyph_el(glyph::FILTER, 12.)),
+            )
             .child(self.small_box(FBox::Text, 180., window, p, cx))
             .child(label(L("Search in", "Искать")))
             .child(search_in)
@@ -1714,7 +1743,10 @@ impl SearchView {
             format!(
                 "{}. {}",
                 error.trim_end_matches('.'),
-                L("The plugin may be out of date: see ", "Возможно, плагин устарел: откройте ")
+                L(
+                    "The plugin may be out of date: see ",
+                    "Возможно, плагин устарел: откройте "
+                )
             )
         } else {
             format!(
@@ -1788,7 +1820,12 @@ impl SearchView {
             ))
     }
 
-    fn render_table(&self, rows: &[SearchResult], p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_table(
+        &self,
+        rows: &[SearchResult],
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         // The fixed columns as wide as their longest header or value, so the names take the
         // rest and wrap less; a long engine name is cut (its whole name on hover).
         const W_SIZE: f32 = 84.;
@@ -1823,11 +1860,29 @@ impl SearchView {
         };
         let head = thead(p)
             .child(th(L("Title", "Название"), None, false))
-            .child(sort_head(L("Size", "Размер"), SortKey::Size, W_SIZE, true, cx))
-            .child(sort_head(L("Seeders", "Сиды"), SortKey::Seeders, W_SEED, true, cx))
+            .child(sort_head(
+                L("Size", "Размер"),
+                SortKey::Size,
+                W_SIZE,
+                true,
+                cx,
+            ))
+            .child(sort_head(
+                L("Seeders", "Сиды"),
+                SortKey::Seeders,
+                W_SEED,
+                true,
+                cx,
+            ))
             .child(th(L("Leechers", "Личи"), Some(W_LEECH), true))
             .child(th(L("Engine", "Поисковик"), Some(W_ENGINE), false))
-            .child(sort_head(L("Date", "Дата"), SortKey::Date, W_DATE, false, cx))
+            .child(sort_head(
+                L("Date", "Дата"),
+                SortKey::Date,
+                W_DATE,
+                false,
+                cx,
+            ))
             .child(div().w(px(W_ACT)).flex_shrink_0());
         let dash = || "\u{2014}".to_owned();
         let mut body = div()

@@ -63,7 +63,11 @@ impl Runner {
     }
 
     /// Runs to the end (or the time limit): (exit ok, stdout, stderr).
-    async fn output(&self, args: &[&str], limit: Duration) -> anyhow::Result<(bool, String, String)> {
+    async fn output(
+        &self,
+        args: &[&str],
+        limit: Duration,
+    ) -> anyhow::Result<(bool, String, String)> {
         let child = self.command(args).spawn().context("Python didn't start")?;
         match tokio::time::timeout(limit, child.wait_with_output()).await {
             Ok(out) => {
@@ -88,7 +92,10 @@ impl Runner {
             .filter_map(|l| serde_json::from_str(l.trim()).ok())
             .collect();
         if list.is_empty() {
-            bail!("{}", last_line(&err).unwrap_or("the plugin runner gave no answer"));
+            bail!(
+                "{}",
+                last_line(&err).unwrap_or("the plugin runner gave no answer")
+            );
         }
         Ok(list)
     }
@@ -159,7 +166,8 @@ impl Runner {
 }
 
 fn path_str(p: &Path) -> anyhow::Result<&str> {
-    p.to_str().context("the data folder's path isn't valid Unicode")
+    p.to_str()
+        .context("the data folder's path isn't valid Unicode")
 }
 
 /// The last line a plugin wrote to stderr: a Python traceback ends with the error itself.

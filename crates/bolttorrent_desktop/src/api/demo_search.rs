@@ -43,16 +43,79 @@ fn plugin(id: &str, name: &str, version: &str, url: &str, cats: &[&str], on: boo
 
 /// (plugin, title, GB, seeds, leechers, days ago)
 const RESULTS: [(&str, &str, f64, u32, u32, u64); 11] = [
-    ("linuxtracker", "ubuntu-24.04.1-desktop-amd64.iso", 6.1, 2140, 37, 96),
-    ("linuxtracker", "ubuntu-24.10-live-server-amd64.iso", 2.7, 512, 9, 54),
-    ("linuxtracker", "kubuntu-24.04.1-desktop-amd64.iso", 4.2, 188, 4, 95),
-    ("linuxtracker", "Fedora-Workstation-Live-x86_64-43", 2.4, 1310, 21, 12),
-    ("linuxtracker", "debian-12.9.0-amd64-netinst.iso", 0.65, 377, 3, 30),
-    ("archiveorg", "Ubuntu 24.04 LTS Desktop (archive.org mirror)", 6.0, 41, 2, 120),
-    ("archiveorg", "Big Buck Bunny (2008) 1080p", 0.69, 233, 5, 800),
+    (
+        "linuxtracker",
+        "ubuntu-24.04.1-desktop-amd64.iso",
+        6.1,
+        2140,
+        37,
+        96,
+    ),
+    (
+        "linuxtracker",
+        "ubuntu-24.10-live-server-amd64.iso",
+        2.7,
+        512,
+        9,
+        54,
+    ),
+    (
+        "linuxtracker",
+        "kubuntu-24.04.1-desktop-amd64.iso",
+        4.2,
+        188,
+        4,
+        95,
+    ),
+    (
+        "linuxtracker",
+        "Fedora-Workstation-Live-x86_64-43",
+        2.4,
+        1310,
+        21,
+        12,
+    ),
+    (
+        "linuxtracker",
+        "debian-12.9.0-amd64-netinst.iso",
+        0.65,
+        377,
+        3,
+        30,
+    ),
+    (
+        "archiveorg",
+        "Ubuntu 24.04 LTS Desktop (archive.org mirror)",
+        6.0,
+        41,
+        2,
+        120,
+    ),
+    (
+        "archiveorg",
+        "Big Buck Bunny (2008) 1080p",
+        0.69,
+        233,
+        5,
+        800,
+    ),
     ("archiveorg", "Sintel (2010) 4K", 4.4, 187, 6, 700),
-    ("archiveorg", "Night of the Living Dead (1968)", 1.2, 96, 1, 900),
-    ("archiveorg", "Blender Open Movies collection", 64.0, 22, 8, 400),
+    (
+        "archiveorg",
+        "Night of the Living Dead (1968)",
+        1.2,
+        96,
+        1,
+        900,
+    ),
+    (
+        "archiveorg",
+        "Blender Open Movies collection",
+        64.0,
+        22,
+        8,
+        400,
+    ),
     ("archiveorg", "Elephants Dream (2006) HD", 0.82, 54, 0, 1000),
 ];
 
@@ -112,7 +175,11 @@ impl DemoPlugins {
                 filter: SavedFilter::default(),
             }],
             current: 0,
-            history: vec!["big buck bunny".into(), "sintel".into(), "debian netinst".into()],
+            history: vec![
+                "big buck bunny".into(),
+                "sintel".into(),
+                "debian netinst".into(),
+            ],
         };
         me
     }
@@ -153,7 +220,14 @@ impl DemoPlugins {
         if let Some(first) = name.get_mut(0..1) {
             first.make_ascii_uppercase();
         }
-        let p = plugin(id, &name, "1.0", &format!("https://{id}.example"), &["all"], true);
+        let p = plugin(
+            id,
+            &name,
+            "1.0",
+            &format!("https://{id}.example"),
+            &["all"],
+            true,
+        );
         self.plugins.retain(|x| x.id != id);
         self.plugins.push(p.clone());
         self.plugins.sort_by_key(|p| p.name.to_lowercase());
@@ -193,7 +267,9 @@ impl DemoPlugins {
                 let p = self.plugins.iter().find(|p| p.id == *pid);
                 p.is_some_and(|p| {
                     p.enabled && (category == "all" || p.categories.iter().any(|c| c == category))
-                }) && words.iter().all(|w| title.to_lowercase().contains(w.as_str()))
+                }) && words
+                    .iter()
+                    .all(|w| title.to_lowercase().contains(w.as_str()))
             })
             .map(|(pid, title, gb, seeds, leech, days)| {
                 let p = self.plugins.iter().find(|p| p.id == *pid);
@@ -332,7 +408,13 @@ mod tests {
         let job = d.start("night", "movies");
         std::thread::sleep(Duration::from_millis(50));
         d.stop(job);
-        assert!(d.poll(job, 0).unwrap().hits.iter().all(|h| h.indexer != "Public Domain Torrents"));
+        assert!(
+            d.poll(job, 0)
+                .unwrap()
+                .hits
+                .iter()
+                .all(|h| h.indexer != "Public Domain Torrents")
+        );
         assert_eq!(d.session.tabs[0].results.len(), 1);
         assert_eq!(d.update().len(), 1);
         assert!(d.update().is_empty());

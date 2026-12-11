@@ -113,7 +113,11 @@ async fn plugins_search_download_and_update() {
         } else if path == "/versions.txt" {
             Reply::ok("fakeone: 1.10\nfaketwo: 0.9\nother: 3.0\n")
         } else if path == "/fakeone.py" {
-            Reply::ok(&FAKE_ONE.replace("1.2", "1.10").replace("Fake One", "Fake One New"))
+            Reply::ok(
+                &FAKE_ONE
+                    .replace("1.2", "1.10")
+                    .replace("Fake One", "Fake One New"),
+            )
         } else if path == "/file.torrent" {
             Reply::ok("d4:infoe")
         } else {
@@ -145,7 +149,10 @@ async fn plugins_search_download_and_update() {
     // A file that isn't a plugin is refused and leaves nothing behind.
     let bad = src.path().join("notplugin.py");
     std::fs::write(&bad, "class notplugin:\n    pass\n").unwrap();
-    let e = p.install(&http, &bad.display().to_string()).await.unwrap_err();
+    let e = p
+        .install(&http, &bad.display().to_string())
+        .await
+        .unwrap_err();
     assert!(format!("{e:#}").contains("doesn't load"), "{e:#}");
     assert!(!dir.path().join("search/engines/notplugin.py").exists());
 
@@ -183,13 +190,20 @@ async fn plugins_search_download_and_update() {
         if page.running == 1 {
             break;
         }
-        assert!(Instant::now() < deadline, "only the slow one should be left");
+        assert!(
+            Instant::now() < deadline,
+            "only the slow one should be left"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     p.stop(job);
     let page = p.poll(job, 0).unwrap();
     assert_eq!(page.running, 0);
-    assert!(page.hits.iter().any(|h| h.title == "two x" && h.size.is_none()));
+    assert!(
+        page.hits
+            .iter()
+            .any(|h| h.title == "two x" && h.size.is_none())
+    );
     assert_eq!(page.errors.len(), 1, "{:?}", page.errors);
     assert_eq!(page.errors[0].indexer, "Broken");
     assert!(page.errors[0].error.contains("the site changed its pages"));
@@ -200,7 +214,10 @@ async fn plugins_search_download_and_update() {
     let page = finish(&p, p.start("x", "all", None).await.unwrap()).await;
     assert!(page.errors.is_empty());
     let own = p.download("fakeone", "https://site/t/1").await.unwrap();
-    assert_eq!(std::fs::read_to_string(&own).unwrap(), "own:https://site/t/1");
+    assert_eq!(
+        std::fs::read_to_string(&own).unwrap(),
+        "own:https://site/t/1"
+    );
     let fetched = p
         .download("faketwo", &format!("{base}/file.torrent"))
         .await
@@ -221,8 +238,16 @@ async fn plugins_search_download_and_update() {
     );
     let list = p.list().await;
     let one = list.iter().find(|x| x.id == "fakeone").unwrap();
-    assert_eq!((one.name.as_str(), one.version.as_str()), ("Fake One New", "1.10"));
-    assert!(p.update_from(&http, &format!("{base}/")).await.unwrap().is_empty());
+    assert_eq!(
+        (one.name.as_str(), one.version.as_str()),
+        ("Fake One New", "1.10")
+    );
+    assert!(
+        p.update_from(&http, &format!("{base}/"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
 
     p.uninstall("fakeone").await.unwrap();
     assert!(p.list().await.iter().all(|x| x.id != "fakeone"));

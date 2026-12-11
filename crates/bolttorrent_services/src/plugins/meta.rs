@@ -10,7 +10,14 @@ pub const CATEGORIES: [&str; 9] = [
 ];
 
 /// Names a plugin can't take: the runner's own modules sit next to the plugins.
-const RESERVED: [&str; 6] = ["helpers", "novaprinter", "sbnova", "socks", "nova2", "nova2dl"];
+const RESERVED: [&str; 6] = [
+    "helpers",
+    "novaprinter",
+    "sbnova",
+    "socks",
+    "nova2",
+    "nova2dl",
+];
 
 /// A category name as the plugins know it, or None for anything else.
 pub fn category(name: &str) -> Option<&'static str> {
@@ -157,7 +164,9 @@ pub fn parse_line(line: &str) -> Option<ResultLine> {
     if link.is_empty() {
         return None;
     }
-    let name = percent_decode(&parts[1..n - tail].join("|")).trim().to_owned();
+    let name = percent_decode(&parts[1..n - tail].join("|"))
+        .trim()
+        .to_owned();
     let t = &parts[n - tail..];
     let desc = t[4].trim().replace("%7C", "|");
     Some(ResultLine {
@@ -197,11 +206,17 @@ mod tests {
         assert_eq!(l.name, "Tears of Steel (2012) | 1080p");
         // Unknown numbers, no description page.
         let l = parse_line("http://e/t.torrent|A|-1|-1|-1|https://e|-1|-1").unwrap();
-        assert_eq!((l.size, l.seeds, l.leech, l.pub_unix), (None, None, None, None));
+        assert_eq!(
+            (l.size, l.seeds, l.leech, l.pub_unix),
+            (None, None, None, None)
+        );
         assert_eq!(l.desc_link, None);
         // An old plugin: no date, a bare "|" in the name.
         let l = parse_line("magnet:?x|Left | right|10|1|2|https://e|https://e/d").unwrap();
-        assert_eq!((l.name.as_str(), l.size, l.pub_unix), ("Left | right", Some(10), None));
+        assert_eq!(
+            (l.name.as_str(), l.size, l.pub_unix),
+            ("Left | right", Some(10), None)
+        );
         // Seeds as a float string, a "%" that isn't an escape.
         let l = parse_line("m|100% done|5|3.0|0|u|d|1.7e9").unwrap();
         assert_eq!((l.name.as_str(), l.seeds), ("100% done", Some(3)));
@@ -229,7 +244,8 @@ mod tests {
             Some("1.0.3")
         );
         assert_eq!(header_version("class x: pass\n"), None);
-        let v = parse_versions("eztv: 1.17\nlimetorrents: 4.11\n\n# x\nbad name: 1\njackett: 4.3\n");
+        let v =
+            parse_versions("eztv: 1.17\nlimetorrents: 4.11\n\n# x\nbad name: 1\njackett: 4.3\n");
         assert_eq!(
             v,
             [

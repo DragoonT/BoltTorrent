@@ -288,7 +288,11 @@ impl Plugins {
             .unwrap_or(python::Detected::Missing);
         match &d {
             python::Detected::Ok(f) => {
-                tracing::info!("Search plugins: Python {} at {}", f.version_text(), f.exe.display())
+                tracing::info!(
+                    "Search plugins: Python {} at {}",
+                    f.version_text(),
+                    f.exe.display()
+                )
             }
             other => tracing::info!("Search plugins: no usable Python ({other:?})"),
         }
@@ -430,7 +434,11 @@ impl Plugins {
 
     /// Installs `source` (a .py file's path or an http(s) link to one), replacing a plugin of
     /// the same name; a file that doesn't load as a plugin is refused and the old one stays.
-    pub async fn install(&self, http: &reqwest::Client, source: &str) -> anyhow::Result<SearchPlugin> {
+    pub async fn install(
+        &self,
+        http: &reqwest::Client,
+        source: &str,
+    ) -> anyhow::Result<SearchPlugin> {
         let source = python::strip_quotes(source);
         let lower = source.to_ascii_lowercase();
         let (id, text) = if lower.starts_with("http://") || lower.starts_with("https://") {
@@ -443,7 +451,10 @@ impl Plugins {
             let id = path
                 .file_stem()
                 .and_then(|s| s.to_str())
-                .filter(|_| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("py")))
+                .filter(|_| {
+                    path.extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("py"))
+                })
                 .context("Pick the plugin's .py file")?
                 .to_owned();
             let text = std::fs::read_to_string(&path)
@@ -460,7 +471,9 @@ impl Plugins {
             );
         }
         if !text.contains(&format!("class {id}")) {
-            bail!("The file has no class named \"{id}\": a plugin's file and its class share a name");
+            bail!(
+                "The file has no class named \"{id}\": a plugin's file and its class share a name"
+            );
         }
         let runner = self.runner().await?;
         let _g = self.edit.lock().await;
@@ -635,7 +648,12 @@ impl Plugins {
     }
 
     pub fn poll(&self, id: u64, from: usize) -> anyhow::Result<PluginSearchPage> {
-        let job = self.jobs.lock().get(&id).cloned().context("no such search")?;
+        let job = self
+            .jobs
+            .lock()
+            .get(&id)
+            .cloned()
+            .context("no such search")?;
         let j = job.lock();
         let from = from.min(j.hits.len());
         Ok(PluginSearchPage {
@@ -780,7 +798,10 @@ fn apply_info(list: &mut [SearchPlugin], info: anyhow::Result<Vec<serde_json::Va
                 c
             })
             .unwrap_or_default();
-        p.downloads = v.get("downloads").and_then(|x| x.as_bool()).unwrap_or(false);
+        p.downloads = v
+            .get("downloads")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false);
         p.error = None;
     }
 }
@@ -907,7 +928,10 @@ mod tests {
             id_from_url("https://raw.githubusercontent.com/x/y/master/nova3/engines/eztv.py"),
             Some("eztv".into())
         );
-        assert_eq!(id_from_url("https://e/p/my_site.py?raw=1#x"), Some("my_site".into()));
+        assert_eq!(
+            id_from_url("https://e/p/my_site.py?raw=1#x"),
+            Some("my_site".into())
+        );
         assert_eq!(id_from_url("https://e/p/my-site.py"), None);
         assert_eq!(id_from_url("https://e/p/"), None);
     }
@@ -966,7 +990,10 @@ mod tests {
         p.set_session(s.clone()).unwrap();
         let back = Plugins::load(dir.path()).session();
         assert_eq!(back.tabs.len(), 1);
-        assert!(back.tabs[0].results.is_empty(), "results are not kept by default");
+        assert!(
+            back.tabs[0].results.is_empty(),
+            "results are not kept by default"
+        );
         assert_eq!(back.history, ["ubuntu", "arch"]);
         p.set_settings(PluginSettings {
             keep_results: true,

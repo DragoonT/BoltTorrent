@@ -224,7 +224,10 @@ mod tests {
     #[test]
     fn labels_and_history() {
         assert_eq!(tab_label(" ubuntu ", 20), "ubuntu");
-        assert_eq!(tab_label("a very long query indeed", 10), "a very lo\u{2026}");
+        assert_eq!(
+            tab_label("a very long query indeed", 10),
+            "a very lo\u{2026}"
+        );
         let mut h = vec!["sintel".to_owned(), "Ubuntu".to_owned(), "arch".to_owned()];
         remember(&mut h, "ubuntu", 3);
         assert_eq!(h, ["ubuntu", "sintel", "arch"]);

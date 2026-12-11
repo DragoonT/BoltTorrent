@@ -12,7 +12,8 @@ use std::{
 /// qBittorrent 5's minimum.
 pub const MIN: (u32, u32, u32) = (3, 9, 0);
 
-const PROBE: &str = "import sys;print('.'.join(map(str,sys.version_info[:3])));print(sys.executable)";
+const PROBE: &str =
+    "import sys;print('.'.join(map(str,sys.version_info[:3])));print(sys.executable)";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
@@ -144,7 +145,11 @@ pub fn detect_with(
         .map(|p| std::env::split_paths(p).collect())
         .unwrap_or_default();
     let mut list: Vec<Candidate> = Vec::new();
-    if let Some(py) = dirs.iter().map(|d| d.join("py.exe")).find(|p| probe.is_file(p)) {
+    if let Some(py) = dirs
+        .iter()
+        .map(|d| d.join("py.exe"))
+        .find(|p| probe.is_file(p))
+    {
         list.push(Candidate::Launcher(py));
     }
     for d in &dirs {
@@ -164,12 +169,8 @@ pub fn detect_with(
     for c in &list {
         match ask(c, probe) {
             Some(f) if f.version >= MIN => return Detected::Ok(f),
-            Some(f) => {
-                if old.as_ref().is_none_or(|o| f.version > o.version) {
-                    old = Some(f);
-                }
-            }
-            None => {}
+            Some(f) if old.as_ref().is_none_or(|o| f.version > o.version) => old = Some(f),
+            _ => {}
         }
     }
     old.map_or(Detected::Missing, Detected::TooOld)
@@ -239,13 +240,14 @@ pub fn registry_pythons() -> Vec<PathBuf> {
             let base = format!("Software\\Python\\{company}");
             let mut tags = reg::subkeys(hive, view, &base);
             // Newest first: "3.13" before "3.9".
-            tags.sort_by(|a, b| parse_version(b).cmp(&parse_version(a)));
+            tags.sort_by_key(|t| std::cmp::Reverse(parse_version(t)));
             for tag in tags {
                 let key = format!("{base}\\{tag}\\InstallPath");
                 let exe = reg::string(hive, view, &key, "ExecutablePath")
                     .map(PathBuf::from)
                     .or_else(|| {
-                        reg::string(hive, view, &key, "").map(|d| PathBuf::from(d).join("python.exe"))
+                        reg::string(hive, view, &key, "")
+                            .map(|d| PathBuf::from(d).join("python.exe"))
                     });
                 if let Some(exe) = exe
                     && !out.contains(&exe)
@@ -380,7 +382,10 @@ mod tests {
 
     #[test]
     fn quotes_and_versions() {
-        assert_eq!(strip_quotes("  \"C:\\Py 3\\python.exe\" "), "C:\\Py 3\\python.exe");
+        assert_eq!(
+            strip_quotes("  \"C:\\Py 3\\python.exe\" "),
+            "C:\\Py 3\\python.exe"
+        );
         assert_eq!(strip_quotes("'\"C:\\x.exe\"'"), "C:\\x.exe");
         assert_eq!(strip_quotes("\""), "\"");
         assert_eq!(strip_quotes("C:\\a\"b"), "C:\\a\"b");
@@ -393,9 +398,18 @@ mod tests {
     #[test]
     fn the_configured_path_is_the_only_one_asked() {
         let fake = Fake::new(&[
-            ("C:\\Py39\\python.exe", Some("3.9.13\nC:\\Py39\\python.exe\n")),
-            ("C:\\Py38\\python.exe", Some("3.8.10\nC:\\Py38\\python.exe\n")),
-            ("C:\\Other\\python.exe", Some("3.12.0\nC:\\Other\\python.exe\n")),
+            (
+                "C:\\Py39\\python.exe",
+                Some("3.9.13\nC:\\Py39\\python.exe\n"),
+            ),
+            (
+                "C:\\Py38\\python.exe",
+                Some("3.8.10\nC:\\Py38\\python.exe\n"),
+            ),
+            (
+                "C:\\Other\\python.exe",
+                Some("3.12.0\nC:\\Other\\python.exe\n"),
+            ),
         ]);
         let p = path(&["C:\\Other"]);
         match detect_with("\"C:\\Py39\\python.exe\"", Some(&p), &[], &fake) {
@@ -421,8 +435,14 @@ mod tests {
     fn the_launcher_then_path_then_registry() {
         // The launcher answers with the real python.exe, which is then used directly.
         let fake = Fake::new(&[
-            ("C:\\Windows\\py.exe", Some("3.13.1\nC:\\Py313\\python.exe\n")),
-            ("C:\\Py312\\python.exe", Some("3.12.4\nC:\\Py312\\python.exe\n")),
+            (
+                "C:\\Windows\\py.exe",
+                Some("3.13.1\nC:\\Py313\\python.exe\n"),
+            ),
+            (
+                "C:\\Py312\\python.exe",
+                Some("3.12.4\nC:\\Py312\\python.exe\n"),
+            ),
         ]);
         let p = path(&["C:\\Py312", "C:\\Windows"]);
         assert_eq!(
@@ -434,9 +454,18 @@ mod tests {
         );
         // No launcher: PATH; the Store's stand-in is skipped.
         let fake = Fake::new(&[
-            ("C:\\U\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe", Some("3.14.0\nX\n")),
-            ("C:\\Py37\\python.exe", Some("3.7.9\nC:\\Py37\\python.exe\n")),
-            ("C:\\Py311\\python.exe", Some("3.11.2\nC:\\Py311\\python.exe\n")),
+            (
+                "C:\\U\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe",
+                Some("3.14.0\nX\n"),
+            ),
+            (
+                "C:\\Py37\\python.exe",
+                Some("3.7.9\nC:\\Py37\\python.exe\n"),
+            ),
+            (
+                "C:\\Py311\\python.exe",
+                Some("3.11.2\nC:\\Py311\\python.exe\n"),
+            ),
         ]);
         let p = path(&["C:\\U\\AppData\\Local\\Microsoft\\WindowsApps", "C:\\Py37"]);
         // Only an old one on PATH; the registry has a good one.
@@ -463,7 +492,10 @@ mod tests {
     fn the_registry_can_be_read() {
         // Whatever is installed here: the call must not fail, and what it lists ends in .exe.
         for p in registry_pythons() {
-            assert!(p.to_string_lossy().to_lowercase().ends_with(".exe"), "{p:?}");
+            assert!(
+                p.to_string_lossy().to_lowercase().ends_with(".exe"),
+                "{p:?}"
+            );
         }
     }
 }
