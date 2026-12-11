@@ -1721,18 +1721,31 @@ impl SearchView {
             .child(self.small_box(FBox::Text, 180., window, p, cx))
             .child(label(L("Search in", "Искать")))
             .child(search_in)
-            .child(div().w(px(6.)))
-            .child(label(L("Seeds", "Сиды")))
-            .child(self.small_box(FBox::SeedsMin, 54., window, p, cx))
-            .child(label("\u{2013}"))
-            .child(self.small_box(FBox::SeedsMax, 54., window, p, cx))
-            .child(div().w(px(6.)))
-            .child(label(L("Size", "Размер")))
-            .child(self.small_box(FBox::SizeMin, 58., window, p, cx))
-            .child(unit_lo)
-            .child(label("\u{2013}"))
-            .child(self.small_box(FBox::SizeMax, 58., window, p, cx))
-            .child(unit_hi)
+            // Each range wraps as a whole: never «from» on one line and «to» on the next.
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .ml(px(6.))
+                    .child(label(L("Seeds", "Сиды")))
+                    .child(self.small_box(FBox::SeedsMin, 54., window, p, cx))
+                    .child(label("\u{2013}"))
+                    .child(self.small_box(FBox::SeedsMax, 54., window, p, cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .ml(px(6.))
+                    .child(label(L("Size", "Размер")))
+                    .child(self.small_box(FBox::SizeMin, 58., window, p, cx))
+                    .child(unit_lo)
+                    .child(label("\u{2013}"))
+                    .child(self.small_box(FBox::SizeMax, 58., window, p, cx))
+                    .child(unit_hi),
+            )
             .children(reset)
     }
 

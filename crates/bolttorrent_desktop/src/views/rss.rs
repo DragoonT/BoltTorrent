@@ -2782,6 +2782,7 @@ impl RssView {
             let title = cell(None, false)
                 .child(
                     div()
+                        .min_w_0()
                         .flex()
                         .items_center()
                         .gap(px(6.))
@@ -2796,7 +2797,11 @@ impl RssView {
                                     .tooltip(tip(L("New", "Новая"))),
                             )
                         })
-                        .child(fx_title(it.title.clone(), it.downloaded || it.read, p)),
+                        .child(
+                            fx_title(it.title.clone(), it.downloaded || it.read, p)
+                                .min_w_0()
+                                .truncate(),
+                        ),
                 )
                 .when(self.feed.is_none(), |c| {
                     c.child(
@@ -3114,6 +3119,7 @@ impl RssView {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .gap(px(4.))
                             .child(
                                 btn(
@@ -3121,7 +3127,7 @@ impl RssView {
                                     Btn::Quiet,
                                     Size::Sm,
                                     Some(glyph::OPEN),
-                                    L("Import\u{2026}", "Загрузить\u{2026}"),
+                                    L("Import\u{2026}", "Импорт\u{2026}"),
                                     false,
                                     p,
                                 )
@@ -3133,7 +3139,7 @@ impl RssView {
                                     Btn::Quiet,
                                     Size::Sm,
                                     Some(glyph::SAVE),
-                                    L("Export\u{2026}", "Сохранить\u{2026}"),
+                                    L("Export\u{2026}", "Экспорт\u{2026}"),
                                     false,
                                     p,
                                 )

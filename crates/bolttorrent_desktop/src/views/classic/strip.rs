@@ -5,7 +5,8 @@
 //! pane's body is the docked details view.
 
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    AnyElement, Bounds, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, prelude::FluentBuilder as _,
     px,
 };
@@ -19,6 +20,8 @@ use super::{
 
 /// Where the selected torrent's name is drawn (`ClassicView::probes`).
 const NAME_PROBE: &str = "strip-name";
+/// The whole strip, for how much of the tabs fits (`render_strip`).
+const STRIP_PROBE: &str = "strip-all";
 /// The fewest letters of the name worth showing, before its ellipsis.
 const NAME_MIN_CHARS: usize = 4;
 
@@ -53,10 +56,87 @@ impl ClassicView {
             .as_deref()
             .and_then(|h| f.all.iter().find(|t| t.info_hash == h));
         let files = t.and_then(|t| self.details.read(cx).pane_files_count(&t.info_hash));
-        let narrow = window.viewport_size().width.as_f32() < 1100.;
+        let count_of = |tab: PaneTab| {
+            t.and_then(|t| match tab {
+                PaneTab::Trackers => Some(t.trackers.len()),
+                PaneTab::Peers => Some(t.peers_connected as usize),
+                PaneTab::Files => files,
+                PaneTab::Sources if t.web_seeds > 0 => Some(t.web_seeds as usize),
+                _ => None,
+            })
+            .filter(|n| *n > 0)
+        };
+        // How much the tabs need, with the dock, window and fold buttons after them: in full,
+        // with the closed tabs' icons gone, and with the closed tabs as icons alone. The
+        // strip's own width (measured as it is drawn) picks the first that fits, so a longer
+        // language, bigger text or a narrower pane never pushes the buttons out of the window.
+        let (label, small_text, icon) = (
+            theme::fs(12.5).as_f32(),
+            theme::fs(11.).as_f32(),
+            theme::fs(14.).as_f32(),
+        );
+        let mut need = [20. + 6. + 3. * 28. + 12., 0., 0.];
+        need[1] = need[0];
+        need[2] = need[0];
+        for tab in PaneTab::ALL {
+            let on = !folded && open == tab;
+            let (_, name) = tab_look(tab);
+            let mut text = 24. + ui::text_w(window, name, label);
+            if let Some(n) = count_of(tab) {
+                text += 6. + ui::text_w(window, &n.to_string(), small_text);
+            }
+            let with_icon = text + icon + 6.;
+            need[0] += with_icon + 2.;
+            need[1] += if on { with_icon } else { text } + 2.;
+            need[2] += if on { with_icon } else { 16. + icon } + 2.;
+        }
+        // What of the strip is inside the window: a pane pushed wider than the window by its
+        // content must not count its hidden part.
+        let room_of = |b: &Bounds<Pixels>, window: &Window| {
+            let inside = window.viewport_size().width.as_f32() - b.origin.x.as_f32();
+            b.size.width.as_f32().min(inside)
+        };
+        let strip_room = self
+            .probes
+            .borrow()
+            .get(STRIP_PROBE)
+            .map(|b| room_of(b, window));
+        let level = match strip_room {
+            Some(w) if w >= need[0] => 0,
+            Some(w) if w >= need[1] => 1,
+            Some(_) => 2,
+            // Before the first measure: by the window, as before.
+            None => usize::from(window.viewport_size().width.as_f32() < 1100.),
+        };
+        let narrow = level >= 1;
+        let strip_probes = self.probes.clone();
+        let strip_view = cx.entity_id();
+        let strip_measure = canvas(
+            move |bounds, window, _| {
+                strip_probes.borrow_mut().insert(STRIP_PROBE, bounds);
+                let w = room_of(&bounds, window);
+                let now = if w >= need[0] {
+                    0
+                } else if w >= need[1] {
+                    1
+                } else {
+                    2
+                };
+                if strip_room.is_none() || now != level {
+                    window.on_next_frame(move |_, cx| cx.notify(strip_view));
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
 
         let mut strip = div()
             .id("cl-strip")
+            .relative()
+            .child(strip_measure)
             .flex_shrink_0()
             .h(px(STRIP_H))
             .flex()
@@ -72,17 +152,11 @@ impl ClassicView {
         for tab in PaneTab::ALL {
             let on = !folded && open == tab;
             let (icon, name) = tab_look(tab);
-            let count = t.and_then(|t| match tab {
-                PaneTab::Trackers => Some(t.trackers.len()),
-                PaneTab::Peers => Some(t.peers_connected as usize),
-                PaneTab::Files => files,
-                PaneTab::Sources if t.web_seeds > 0 => Some(t.web_seeds as usize),
-                _ => None,
-            });
+            let count = count_of(tab);
             let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
             let hover_fg = p.text;
-            // Beside the table only the open tab says its name.
-            let icon_only = right && !on;
+            // Beside the table (or where the names don't fit) only the open tab says its name.
+            let icon_only = (right || level == 2) && !on;
             // The open tab is told by its frame and colour; every tab keeps one weight, so
             // switching moves no names.
             strip = strip.child(
@@ -110,7 +184,7 @@ impl ClassicView {
                     })
                     .when(!icon_only, |d| d.child(name))
                     .when(icon_only, |d| d.tooltip(tip(name)))
-                    .when_some(count.filter(|n| *n > 0 && !icon_only), |d, n| {
+                    .when_some(count.filter(|_| !icon_only), |d, n| {
                         d.child(
                             div()
                                 .text_size(theme::fs(11.))

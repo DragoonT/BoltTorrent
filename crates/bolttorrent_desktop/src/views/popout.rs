@@ -321,8 +321,24 @@ impl PopView {
     }
 
     /// Classic's pane tabs, for the details' window.
-    fn tabs(&self, p: &Palette, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn tabs(&self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let open = self.model.read(cx).pane_tab;
+        // A small window (or a longer language) can't hold every name: the tabs other than
+        // the open one keep their icons alone, with the name as a tooltip.
+        let need: f32 = 20.
+            + PaneTab::ALL
+                .iter()
+                .map(|t| {
+                    let w = classic::text_w_in(
+                        window,
+                        classic::tab_look(*t).1,
+                        theme::fs(12.5).as_f32(),
+                        FontWeight::MEDIUM,
+                    );
+                    24. + theme::fs(14.).as_f32() + 6. + w + 2.
+                })
+                .sum::<f32>();
+        let icons_only = need > window.viewport_size().width.as_f32();
         let mut strip = div()
             .flex_shrink_0()
             .h(px(classic::STRIP_H))
@@ -337,12 +353,13 @@ impl PopView {
             let (icon, name) = classic::tab_look(tab);
             let (hover_bg, hover_fg, press_bg) = (p.raise_2, p.text, p.raise_3);
             let ring = focus_ring(p);
+            let icon_only = icons_only && !on;
             strip = strip.child(
                 div()
                     .id(SharedString::from(format!("pop-tab-{tab:?}")))
                     .flex_shrink_0()
                     .h(px(28.))
-                    .px(px(11.))
+                    .px(px(if icon_only { 7. } else { 11. }))
                     .rounded(theme::r(7.))
                     .flex()
                     .items_center()
@@ -363,7 +380,8 @@ impl PopView {
                             .active(move |s| s.bg(press_bg))
                     })
                     .child(theme::svg_icon_inherit(icon, 14.))
-                    .child(name)
+                    .when(!icon_only, |d| d.child(name))
+                    .when(icon_only, |d| d.tooltip(tip(name)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.model.update(cx, |m, cx| m.set_pane_tab(tab, cx));
                     })),
@@ -469,7 +487,7 @@ impl Render for PopView {
                 .flex()
                 .flex_col()
                 .text_size(theme::fs(12.5))
-                .child(self.tabs(&p, cx))
+                .child(self.tabs(&p, window, cx))
                 .child(
                     div()
                         .flex_1()

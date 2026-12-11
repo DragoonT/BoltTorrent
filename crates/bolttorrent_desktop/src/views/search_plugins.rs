@@ -990,26 +990,28 @@ impl Render for PluginsDialog {
                 Btn::Ghost,
                 Size::Md,
                 Some(glyph::FOLDER),
-                L("Install from file\u{2026}", "Установить из файла\u{2026}"),
+                L("Install from file\u{2026}", "Из файла\u{2026}"),
                 !idle,
                 &p,
             )
             .when(idle, |b| {
                 b.on_click(cx.listener(|this, _, window, cx| this.ask(Pending::File, window, cx)))
             })
+            .tooltip(tip(L("Install a plugin from a .py file", "Установить плагин из файла .py")))
             .into_any_element(),
             btn(
                 "pl-link",
                 Btn::Ghost,
                 Size::Md,
                 Some(glyph::LINK),
-                L("Install from link\u{2026}", "Установить по ссылке\u{2026}"),
+                L("Install from link\u{2026}", "По ссылке\u{2026}"),
                 !idle,
                 &p,
             )
             .when(idle, |b| {
                 b.on_click(cx.listener(|this, _, window, cx| this.ask(Pending::Link, window, cx)))
             })
+            .tooltip(tip(L("Install a plugin from a link", "Установить плагин по ссылке")))
             .into_any_element(),
             btn(
                 "pl-update",
@@ -1048,7 +1050,7 @@ impl Render for PluginsDialog {
                 sub: Some(
                     L(
                         "Plugins in qBittorrent's format, run by your Python over the regular network. Right-click the list's header to fit its columns.",
-                        "Плагины в формате qBittorrent; их запускает ваш Python через обычную сеть. Правый щелчок по заголовку списка подгоняет колонки.",
+                        "Формат qBittorrent; плагины запускает ваш Python в обычной сети. Правый щелчок по шапке подгоняет колонки.",
                     )
                     .into(),
                 ),

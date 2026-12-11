@@ -774,7 +774,7 @@ impl SettingsView {
                 L("Anonymous mode", "Анонимный режим"),
                 L(
                     "Trackers and peers aren't told the client's name or version, the peer id has no client prefix, LSD is off and no IP address is reported. Some private trackers refuse unknown clients. The download session restarts.",
-                    "Трекеры и пиры не узнают название и версию клиента, в peer id нет его префикса, LSD выключен, IP-адрес трекерам не сообщается. Некоторые закрытые трекеры не пускают неизвестные клиенты. Сессия загрузок перезапустится.",
+                    "Трекеры и пиры не узнают название и версию клиента, в идентификаторе пира нет его префикса, LSD выключен, IP-адрес трекерам не сообщается. Некоторые закрытые трекеры не пускают неизвестные клиенты. Сессия загрузок перезапустится.",
                 ),
                 p,
                 cx,

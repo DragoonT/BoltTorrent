@@ -164,8 +164,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Внешний вид, язык интерфейса и папки хранения",
         ),
         SettingsSection::Windows => L(
-            "Startup behavior, system tray, notifications, and magnet associations",
-            "Автозапуск, трей, уведомления и привязка ссылок",
+            "Startup, system tray and magnet associations",
+            "Автозапуск, трей и привязка ссылок",
         ),
         SettingsSection::Speed => L(
             "Global bandwidth caps and reduced Quiet mode speed",
@@ -173,11 +173,11 @@ fn section_desc(s: SettingsSection) -> &'static str {
         ),
         SettingsSection::Schedule => L(
             "Automatic speed limits by hours and days of the week",
-            "Автоматическое переключение лимитов по расписанию",
+            "Пределы скорости по часам и дням недели",
         ),
         SettingsSection::Connections => L(
             "Concurrent downloads, peer slots, and default seeding limits",
-            "Очередь загрузок, лимиты пиров и правила раздачи",
+            "Очередь загрузок, пределы пиров и правила раздачи",
         ),
         SettingsSection::Network => L(
             "Strict Air VPN adapter binding, Intake routing, ports, and encryption",

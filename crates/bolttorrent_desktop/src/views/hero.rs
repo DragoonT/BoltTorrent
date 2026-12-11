@@ -33,7 +33,7 @@ use crate::{
     },
     app::CloseTop,
     format::{NB, ago, bytes, clock, duration, local, month_short, speed, speed_parts},
-    i18n::{L, Lang, count, lang},
+    i18n::{L, Lang, count, lang, plural},
     layout::Tile,
     model::{self, AppModel, Brush, SettingsSection},
     motion,
@@ -1097,7 +1097,7 @@ impl Render for HeroView {
                         AdapterInfo {
                             sub: format!("{} · {address}", adapter.to_uppercase()),
                             up: Some(true),
-                            status: L("Up · kill switch on", "Работает · защита включена")
+                            status: L("Up · kill switch on", "Работает · с защитой")
                                 .to_owned(),
                             note,
                             warn: unreachable,
@@ -1441,7 +1441,10 @@ impl Render for HeroView {
                         Some((
                             match lang() {
                                 Lang::En => format!("{seeding} seeding"),
-                                Lang::Ru => format!("раздаётся {seeding}"),
+                                Lang::Ru => format!(
+                                    "{} {seeding}",
+                                    plural(seeding as u64, ["", ""], ["раздаётся", "раздаются", "раздаются"])
+                                ),
                             },
                             false,
                         )),
@@ -1459,7 +1462,10 @@ impl Render for HeroView {
                         Some((
                             match lang() {
                                 Lang::En => format!("{at_once} at once · {waiting} waiting"),
-                                Lang::Ru => format!("по {at_once} · ждут {waiting}"),
+                                Lang::Ru => format!(
+                                    "по {at_once} · {} {waiting}",
+                                    plural(waiting as u64, ["", ""], ["ждёт", "ждут", "ждут"])
+                                ),
                             },
                             false,
                         )),

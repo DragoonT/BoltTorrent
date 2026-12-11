@@ -342,6 +342,8 @@ impl Render for LinksView {
 
         let focused = text.focus_handle(cx).contains_focused(window, cx);
         let area = input_frame(focused, self.error.is_some(), &p)
+            // A long link is cut short of the border, not under it.
+            .pr(px(10.))
             .font_family(theme::font_mono())
             .child(
                 Textarea::new(&text)

@@ -190,8 +190,8 @@ fn sep(_: &theme::Palette) -> gpui_kit::Div {
 
 fn kib(n: u32) -> String {
     match lang() {
-        Lang::En => format!("{n} KiB/s"),
-        Lang::Ru => format!("{n} КиБ/с"),
+        Lang::En => format!("{n} KB/s"),
+        Lang::Ru => format!("{n} КБ/с"),
     }
 }
 

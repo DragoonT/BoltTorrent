@@ -472,7 +472,7 @@ impl DetailsView {
                 let state = if x.error.is_some() {
                     L("error", "ошибка")
                 } else if x.contacted {
-                    "OK"
+                    L("OK", "работает")
                 } else {
                     L("waiting", "ждём")
                 };

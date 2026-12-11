@@ -1330,7 +1330,7 @@ impl Render for GateView {
         let sub: SharedString = match (&preview, &self.source) {
             (Some(pv), _) => pv.name.clone().into(),
             (None, Some(_)) => L("Getting the file list…", "получаем список файлов…").into(),
-            (None, None) => L("What are you adding?", "что добавляем?").into(),
+            (None, None) => L("What are you adding?", "Что добавляем?").into(),
         };
 
         // The body scrolls by itself (`Frame::body_scrolls`): a column the height of the room
@@ -1384,18 +1384,28 @@ impl Render for GateView {
             if let Some(pv) = preview.as_ref()
                 && let Some(v2) = &pv.info_hash_v2
             {
-                let text = if v2.starts_with(&pv.info_hash) {
-                    match lang() {
+                // One hash a line: the two together wrap in the middle of the v2 one.
+                let lines = if v2.starts_with(&pv.info_hash) {
+                    vec![match lang() {
                         Lang::En => format!("BitTorrent v2 · hash {v2}"),
                         Lang::Ru => format!("BitTorrent v2 · хеш {v2}"),
-                    }
+                    }]
                 } else {
-                    match lang() {
-                        Lang::En => format!("Hybrid v1 + v2 · v1 {} · v2 {v2}", pv.info_hash),
-                        Lang::Ru => format!("Гибрид v1 и v2 · v1 {} · v2 {v2}", pv.info_hash),
-                    }
+                    vec![
+                        match lang() {
+                            Lang::En => format!("Hybrid v1 + v2 · v1 {}", pv.info_hash),
+                            Lang::Ru => format!("Гибрид v1 и v2 · v1 {}", pv.info_hash),
+                        },
+                        format!("v2 {v2}"),
+                    ]
                 };
-                b = b.child(hint(text, &p));
+                b = b.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .children(lines.into_iter().map(|l| hint(l, &p).mt_0().truncate()))
+                        .mt(px(8.)),
+                );
             }
             if self.loading {
                 let text = match (&source, air) {
