@@ -52,6 +52,12 @@ impl PeerHandler {
     /// can't (an unknown file, a layer below the piece layer, a bad request, too many answers
     /// waiting for this peer).
     pub(super) async fn on_hash_request(&self, req: HashRequest) -> anyhow::Result<()> {
+        if self.state.metadata.info.v2().is_none() {
+            // A v1 torrent: BEP 52 messages are not ours to answer (as before v2 support),
+            // and nothing is queued for a peer that keeps sending them.
+            trace!(?req, "hash request for a v1 torrent, ignored");
+            return Ok(());
+        }
         let msg = match self.hash_answer(&req).await {
             Ok(hashes) => Message::Hashes(Hashes {
                 request: req,
@@ -164,17 +170,21 @@ mod tests {
         AddTorrentOptions, Session, SessionOptions, TorrentFormat, stream_connect::ConnectionKind,
     };
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn hash_requests_are_checked_and_answers_bounded() {
+    type Rx = tokio::sync::mpsc::UnboundedReceiver<WriterRequest>;
+
+    /// A session serving one file of 64 pieces of 16 KiB in `format`, and a peer handler for
+    /// a peer of it whose writer is `Rx`.
+    async fn serving(
+        format: TorrentFormat,
+    ) -> (tempfile::TempDir, Arc<Session>, Arc<super::super::TorrentStateLive>, PeerHandler, Rx) {
         let src = tempfile::tempdir().unwrap();
         let file = src.path().join("data.bin");
-        // 64 pieces of 16 KiB: a layer of 64 hashes.
         std::fs::write(&file, vec![3u8; 64 * 16384]).unwrap();
         let created = crate::create_torrent(
             &file,
             crate::CreateTorrentOptions {
                 piece_length: Some(16 * 1024),
-                format: TorrentFormat::V2,
+                format,
                 ..Default::default()
             },
             &crate::spawn_utils::BlockingSpawner::new(1),
@@ -209,10 +219,8 @@ mod tests {
             .live_wait_initializing(Duration::from_secs(5))
             .await
             .unwrap();
-        let root = state.metadata.info.v2().unwrap().files[0].root;
-
         let addr: SocketAddr = "127.0.0.1:1234".parse().unwrap();
-        let (tx, mut rx) = unbounded_channel();
+        let (tx, rx) = unbounded_channel();
         state.peers.add_if_not_seen(addr).unwrap();
         let counters = state
             .peers
@@ -246,7 +254,13 @@ mod tests {
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
         };
-        let req = |index, length, proof_layers| HashRequest {
+        (src, session, state, handler, rx)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn hash_requests_are_checked_and_answers_bounded() {
+        let (_src, session, state, handler, mut rx) = serving(TorrentFormat::V2).await;
+        let root = state.metadata.info.v2().unwrap().files[0].root;        let req = |index, length, proof_layers| HashRequest {
             pieces_root: Id32::new(root),
             base_layer: 0,
             index,
@@ -255,7 +269,7 @@ mod tests {
         };
         async fn answer_of(
             handler: &PeerHandler,
-            rx: &mut tokio::sync::mpsc::UnboundedReceiver<WriterRequest>,
+            rx: &mut Rx,
             r: HashRequest,
         ) -> Option<WriterRequest> {
             handler.on_hash_request(r).await.unwrap();
@@ -315,6 +329,28 @@ mod tests {
         }
         assert!(served(answer!(req(0, 8, 0))));
         assert_eq!(state.piece_trees.trees.lock().len(), 1);
+        session.stop().await;
+    }
+
+    /// A v1 torrent has no hashes to give: its peers' hash requests get no answer at all, so
+    /// nothing is queued for them (as before BEP 52 support).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn v1_torrents_leave_hash_requests_unanswered() {
+        let (_src, session, _state, handler, mut rx) = serving(TorrentFormat::V1).await;
+        for _ in 0..1000 {
+            handler
+                .on_hash_request(HashRequest {
+                    pieces_root: Id32::new([1; 32]),
+                    base_layer: 0,
+                    index: 0,
+                    length: 8,
+                    proof_layers: 0,
+                })
+                .await
+                .unwrap();
+        }
+        assert!(rx.try_recv().is_err());
+        assert_eq!(handler.bep52_queued.load(Ordering::Relaxed), 0);
         session.stop().await;
     }
 }
