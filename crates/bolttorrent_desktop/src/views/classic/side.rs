@@ -334,13 +334,15 @@ impl ClassicView {
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| "TorrentVPN".to_owned()),
         };
-        // In the user's order and names; merged, «all» first and the networks filter it.
+        // In the user's order and names; merged, «all» first and the networks filter it. «All»
+        // is no third network: it has the merged tab's icon, as «Все» of the statuses has its
+        // own, not a network's dot.
         let merged = m.merged();
         let net = self.net;
         let mut nets: Vec<Item> = Vec::new();
         if merged {
             nets.push(Item {
-                mark: Mark::Dot(p.text_3),
+                mark: Mark::Icon(TabId::All.icon(), p.text),
                 label: m.tab_name(TabId::All),
                 count: m.list_torrents().len(),
                 on: !stats && net.is_none(),

@@ -6,15 +6,21 @@
 
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, prelude::FluentBuilder as _,
+    px,
 };
 
 use crate::{i18n::L, layout::PaneDock, model::PaneTab, theme};
 
 use super::{
     ClassicView, Frame, STRIP_H,
-    ui::{tip, tok},
+    ui::{self, tip, tok},
 };
+
+/// Where the selected torrent's name is drawn (`ClassicView::probes`).
+const NAME_PROBE: &str = "strip-name";
+/// The fewest letters of the name worth showing, before its ellipsis.
+const NAME_MIN_CHARS: usize = 4;
 
 /// A pane tab's Lucide icon and name (also the tabs of the details' own window).
 pub fn tab_look(t: PaneTab) -> (&'static str, &'static str) {
@@ -161,9 +167,45 @@ impl ClassicView {
             (false, true) => "chevron-up",
             (false, false) => "chevron-down",
         };
+        // The name takes the room the tabs leave. Too little for a few letters and an ellipsis,
+        // it goes rather than shrink to a stray «…»; the room is measured as it is drawn, and a
+        // change of verdict draws the strip once more.
+        let name = t.filter(|_| !right).map(|t| t.name.clone());
+        let need = name.as_deref().map(|n| {
+            let head: String = n.chars().take(NAME_MIN_CHARS).collect();
+            let head = if n.chars().count() > NAME_MIN_CHARS {
+                format!("{head}…")
+            } else {
+                head
+            };
+            ui::text_w(window, &head, theme::fs(11.5).as_f32())
+        });
+        let fits = move |room: f32| need.is_some_and(|w| room >= w);
+        let room = self
+            .probes
+            .borrow()
+            .get(NAME_PROBE)
+            .map(|b| b.size.width.as_f32());
+        let show = room.is_some_and(fits);
+        let probes = self.probes.clone();
+        let view = cx.entity_id();
+        let measure = canvas(
+            move |bounds, window, _| {
+                probes.borrow_mut().insert(NAME_PROBE, bounds);
+                if fits(bounds.size.width.as_f32()) != show {
+                    window.on_next_frame(move |_, cx| cx.notify(view));
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
         strip
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_w_0()
                     .ml(px(12.))
@@ -171,14 +213,15 @@ impl ClassicView {
                     .justify_end()
                     .text_size(theme::fs(11.5))
                     .text_color(p.text_3)
-                    .when_some(t.filter(|_| !right), |d, t| {
+                    .child(measure)
+                    .when_some(name.filter(|_| show), |d, name| {
                         d.child(
                             div()
                                 .id("cl-strip-name")
                                 .min_w_0()
                                 .truncate()
-                                .child(t.name.clone())
-                                .tooltip(tip(t.name.clone())),
+                                .child(name.clone())
+                                .tooltip(tip(name)),
                         )
                     }),
             )

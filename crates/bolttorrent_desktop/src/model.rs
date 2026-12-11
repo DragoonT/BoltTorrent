@@ -668,9 +668,11 @@ impl AppModel {
     /// The toast of a failed call: "Couldn't …: reason." and, where the reason is known, what
     /// to do about it.
     pub fn failed(&mut self, what: &str, e: &anyhow::Error, cx: &mut Context<Self>) {
-        let why = format!("{e:#}");
+        let raw = format!("{e:#}");
+        let lower = raw.to_lowercase();
+        // The engine's reason in the reader's words, after the colon.
+        let why = crate::present::after_colon(&crate::present::engine_text(&raw));
         let why = why.trim_end_matches('.');
-        let lower = why.to_lowercase();
         let hint = if lower.contains("adapter") || lower.contains("адаптер") {
             L(
                 " Wait for the adapter and try again.",
@@ -698,9 +700,12 @@ impl AppModel {
             let ok = this.update(cx, |m, cx| match first {
                 Ok((snap, history, app, logs)) => m.connected(snap, history, app, logs, cx),
                 Err(e) => {
+                    let why = crate::present::after_colon(&crate::present::engine_text(&format!(
+                        "{e:#}"
+                    )));
                     let text = match lang() {
-                        Lang::En => format!("The engine did not answer: {e:#}"),
-                        Lang::Ru => format!("Движок не ответил: {e:#}"),
+                        Lang::En => format!("The engine did not answer: {why}"),
+                        Lang::Ru => format!("Движок не ответил: {why}"),
                     };
                     m.toast(text, ToastTone::Error, Some(0), None, cx);
                 }
@@ -1878,7 +1883,8 @@ impl AppModel {
             self.toast(text, ToastTone::Ok, Some(600), None, cx);
         }
         if all || which == "error" {
-            let e = anyhow::anyhow!("the tracker did not answer in time");
+            // What the engine answers when the torrent was removed meanwhile.
+            let e = anyhow::anyhow!("Torrent not found in the list");
             self.failed(L("Couldn't pause", "Не удалось поставить на паузу"), &e, cx);
         }
         if all || which == "countdown" {

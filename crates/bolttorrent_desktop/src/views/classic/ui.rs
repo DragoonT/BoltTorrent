@@ -40,12 +40,20 @@ pub fn probe(probes: Probes, key: &'static str) -> impl IntoElement {
 
 /// How wide `text` is in the body font at `size` px: whether a name fits its cell.
 pub fn text_w(window: &mut Window, text: &str, size: f32) -> f32 {
+    text_w_in(window, text, size, FontWeight::NORMAL)
+}
+
+/// [`text_w`] in another weight.
+pub fn text_w_in(window: &mut Window, text: &str, size: f32, weight: FontWeight) -> f32 {
     if text.is_empty() {
         return 0.;
     }
     let run = TextRun {
         len: text.len(),
-        font: gpui_kit::font(theme::font_text()),
+        font: gpui_kit::Font {
+            weight,
+            ..gpui_kit::font(theme::font_text())
+        },
         color: gpui_kit::black(),
         background_color: None,
         underline: None,
@@ -254,10 +262,10 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
         StateName::WaitingAdapter => l(p.gray, "clock", L("No adapter", "Ждёт адаптер")),
         StateName::WaitingNetwork => l(p.gray, "clock", L("No network", "Ждёт сеть")),
         StateName::Error => {
-            let missing = t.error.as_deref().is_some_and(|e| {
-                let e = e.to_lowercase();
-                e.contains("missing") || e.contains("не найден") || e.contains("нет файл")
-            });
+            let missing = t
+                .error
+                .as_deref()
+                .is_some_and(crate::present::files_missing);
             l(
                 p.red,
                 "triangle-alert",
@@ -271,21 +279,78 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
     }
 }
 
-/// Black or white, whichever reads better on `c`.
-pub fn ink_on(c: Hsla) -> Hsla {
+/// The near-black ink of a light fill.
+const DARK_INK: u32 = 0x111113;
+
+/// The relative luminance of `c` (WCAG): what a contrast is measured with.
+fn luminance(c: Hsla) -> f32 {
     let rgb = c.to_rgb();
-    let lum = 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b;
-    if lum > 0.55 {
-        gpui_kit::rgb(0x111113).into()
+    let lin = |v: f32| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b)
+}
+
+/// The contrast ratio of two colours, 1 to 21.
+fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Black or white, whichever contrasts more with `c`.
+pub fn ink_on(c: Hsla) -> Hsla {
+    let (white, dark) = (gpui_kit::white(), Hsla::from(gpui_kit::rgb(DARK_INK)));
+    if contrast(dark, c) > contrast(white, c) {
+        dark
     } else {
-        gpui_kit::white()
+        white
     }
 }
 
-/// `.t-prog`: a 16 px bar with its figure in the middle. The figure is drawn twice, in the
-/// text colour over the track and in the ink of the fill over the fill, the way a native
-/// progress bar does, so it reads at every value.
-pub fn progress(frac: f32, text: String, color: Hsla, width: f32, p: &Palette) -> Div {
+/// The least contrast a figure keeps on everything under it when it has one colour (WCAG's
+/// for bold text and controls).
+const ONE_INK_MIN: f32 = 3.;
+
+/// How a bar's figure is coloured.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Figure {
+    /// One colour for the whole figure.
+    One(Hsla),
+    /// The fill's edge runs under the figure and no one colour reads on both sides (a bright
+    /// fill on a dark track): the text colour with a rim of its opposite, the concept's
+    /// `text-shadow` halo, so the figure reads on the fill too and no digit is cut in two.
+    Halo,
+}
+
+/// The colour of a bar's figure, centred in `width` and `label_w` wide, with the fill ending at
+/// `edge`: see [`progress`].
+fn figure_ink(edge: f32, width: f32, label_w: f32, fill: Hsla, track: Hsla, text: Hsla) -> Figure {
+    // A pixel of air on each side: antialiased edges count as covered.
+    let (from, to) = ((width - label_w) / 2. - 1., (width + label_w) / 2. + 1.);
+    if edge <= from {
+        return Figure::One(text);
+    }
+    if edge >= to {
+        return Figure::One(ink_on(fill));
+    }
+    let worst = |c: Hsla| contrast(c, fill).min(contrast(c, track));
+    [text, gpui_kit::white(), Hsla::from(gpui_kit::rgb(DARK_INK))]
+        .into_iter()
+        .max_by(|a, b| worst(*a).total_cmp(&worst(*b)))
+        .filter(|c| worst(*c) >= ONE_INK_MIN)
+        .map_or(Figure::Halo, Figure::One)
+}
+
+/// `.t-prog`: a 16 px bar with its figure in the middle. `fill` is the colour as it shows
+/// (opaque); `label_w` is the figure's width. The figure is one colour, never a digit cut in
+/// two by the fill's edge: the fill's ink where the fill covers it, the text colour on the
+/// bare track, and while the edge runs under it a colour that reads on both, or the text
+/// colour with a halo where no colour does.
+pub fn progress(frac: f32, text: String, fill: Hsla, width: f32, label_w: f32, p: &Palette) -> Div {
     let t = tok(p);
     let frac = frac.clamp(0., 1.);
     let label = |c: Hsla| {
@@ -303,14 +368,13 @@ pub fn progress(frac: f32, text: String, color: Hsla, width: f32, p: &Palette) -
             .text_color(c)
             .child(text.clone())
     };
-    div()
+    let base = div()
         .relative()
         .w(px(width))
         .h(px(16.))
         .rounded(theme::r(5.))
         .bg(t.track)
         .overflow_hidden()
-        .child(label(p.text))
         .child(
             div()
                 .absolute()
@@ -319,10 +383,29 @@ pub fn progress(frac: f32, text: String, color: Hsla, width: f32, p: &Palette) -
                 .h_full()
                 .w(relative(frac))
                 .rounded(theme::r(5.))
-                .bg(color)
-                .overflow_hidden()
-                .child(label(ink_on(color))),
-        )
+                .bg(fill),
+        );
+    match figure_ink(width * frac, width, label_w, fill, t.track, p.text) {
+        Figure::One(ink) => base.child(label(ink)),
+        Figure::Halo => {
+            // The rim: the figure a pixel off in each of eight directions, under it.
+            let rim = ink_on(p.text).opacity(0.85);
+            let mut base = base;
+            for (dx, dy) in [
+                (-1., -1.),
+                (0., -1.),
+                (1., -1.),
+                (-1., 0.),
+                (1., 0.),
+                (-1., 1.),
+                (0., 1.),
+                (1., 1.),
+            ] {
+                base = base.child(label(rim).left(px(dx)).top(px(dy)));
+            }
+            base.child(label(p.text))
+        }
+    }
 }
 
 /// `s` in the reader's quotation marks: «…» in Russian, “…” in English.
@@ -362,25 +445,6 @@ pub fn two(v: f64) -> String {
     }
 }
 
-/// A short time left for a table cell: "2 h 59 m", "25 m", "40 s".
-pub fn short_eta(secs: u64) -> String {
-    let (h_, m_, s_, d_) = match lang() {
-        Lang::En => ("h", "m", "s", "d"),
-        Lang::Ru => ("ч", "м", "с", "д"),
-    };
-    let m = secs / 60;
-    let h = m / 60;
-    if secs < 60 {
-        format!("{secs} {s_}")
-    } else if m < 60 {
-        format!("{m} {m_}")
-    } else if h < 24 {
-        format!("{h} {h_} {} {m_}", m % 60)
-    } else {
-        format!("{} {d_} {} {h_}", h / 24, h % 24)
-    }
-}
-
 /// The colour of a category's tag, steady for its name.
 pub fn cat_color(name: &str, p: &Palette) -> Hsla {
     const DARK: [u32; 6] = [0xa78bfa, 0x60a5fa, 0xf59e0b, 0xf472b6, 0x34d399, 0xfb7185];
@@ -403,24 +467,71 @@ mod tests {
         set_lang(Lang::Ru);
         assert_eq!(grouped(1063), "1\u{a0}063");
         assert_eq!(two(0.0), "0,00");
-        assert_eq!(short_eta(3 * 3600 - 60), "2 ч 59 м");
         set_lang(Lang::En);
         assert_eq!(grouped(1_234_567), "1,234,567");
         assert_eq!(grouped(999), "999");
         assert_eq!(two(12.044), "12.04");
-        assert_eq!(short_eta(25 * 60), "25 m");
-        assert_eq!(short_eta(26 * 3600), "1 d 2 h");
     }
 
     #[test]
     fn ink_follows_the_fill() {
-        assert_eq!(
-            ink_on(gpui_kit::white()),
-            Hsla::from(gpui_kit::rgb(0x111113))
-        );
+        let dark = Hsla::from(gpui_kit::rgb(DARK_INK));
+        assert_eq!(ink_on(gpui_kit::white()), dark);
         assert_eq!(
             ink_on(Hsla::from(gpui_kit::rgb(0x2563eb))),
             gpui_kit::white()
         );
+        // The paused grey of the dark theme: white on it was faint.
+        assert_eq!(ink_on(Hsla::from(gpui_kit::rgb(0x8b8b94))), dark);
+    }
+
+    /// The figure is one colour and reads on what is under it, in every preset: on the fill,
+    /// on the bare track, and while the fill's edge runs under it.
+    #[test]
+    fn progress_figure_reads_at_every_fill() {
+        for preset in theme::PRESETS
+            .iter()
+            .filter(|p| p.look == crate::prefs::Look::Classic)
+        {
+            let p = Palette::of(
+                &preset.tokens,
+                preset.dark,
+                crate::api::Kind::Air,
+                false,
+                preset.look,
+                None,
+            );
+            let track = tok(&p).track;
+            let fills = [p.blue, p.green, p.gray, p.amber, p.red];
+            let dimmed = fills.map(|c| mix(c, track, 0.55));
+            for fill in fills.into_iter().chain(dimmed) {
+                let on = |edge: f32| figure_ink(edge, 128., 34., fill, track, p.text);
+                let one = |f: Figure| match f {
+                    Figure::One(c) => c,
+                    Figure::Halo => panic!("{} {fill:?}: a halo off the edge", preset.key),
+                };
+                assert!(
+                    contrast(one(on(128.)), fill) >= 4.,
+                    "{} {fill:?}",
+                    preset.key
+                );
+                assert!(contrast(one(on(0.)), track) >= 4., "{} track", preset.key);
+                // Under the edge: one colour that reads on both, or the text in its rim.
+                match on(64.) {
+                    Figure::One(c) => {
+                        assert!(contrast(c, fill).min(contrast(c, track)) >= ONE_INK_MIN)
+                    }
+                    Figure::Halo => {
+                        let rim = ink_on(p.text);
+                        assert!(contrast(p.text, rim) >= 4.5, "{}", preset.key);
+                        assert!(
+                            contrast(rim, fill) >= ONE_INK_MIN,
+                            "{} {fill:?}",
+                            preset.key
+                        );
+                    }
+                }
+            }
+        }
     }
 }

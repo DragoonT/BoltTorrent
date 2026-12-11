@@ -23,7 +23,7 @@ use crate::{
 
 use super::{
     ClassicView, Frame, Pop, TOOL_H, pop,
-    ui::{Btn, kbd, probe, tip, tok, tool_button, vsep},
+    ui::{self, Btn, kbd, probe, tip, tok, tool_button, vsep},
 };
 
 /// The common limits the speed menu offers, in KiB/s.
@@ -160,6 +160,9 @@ fn placeholder() -> &'static str {
     L("Filter torrents", "Фильтр раздач")
 }
 
+/// The filter box's key, written as everywhere else.
+const FIND_KEY: &str = "Ctrl+F";
+
 impl ClassicView {
     /// The filter box's state and its wiring to `AppModel::search`, made on the first draw.
     fn ensure_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
@@ -281,11 +284,12 @@ impl ClassicView {
                 )
             })
         }));
+        // It adds any link in the clipboard, a magnet one or not.
         let magnet = tool_button(
             "cl-magnet",
             Btn::Outline,
             "link",
-            labels.then_some(L("Magnet", "Магнет")),
+            labels.then_some(L("Link", "Ссылка")),
             true,
             &p,
         )
@@ -362,6 +366,22 @@ impl ClassicView {
         let state = self.ensure_search(window, cx);
         let focused = state.focus_handle(cx).is_focused(window);
         let empty = state.read(cx).value().trim().is_empty();
+        // Compact, the box is as wide as its placeholder and key need at the text size (never
+        // cut mid-word), up to its full width; it keeps that width while typing.
+        let find_w = if small {
+            let need = 10.
+                + 14.
+                + 8.
+                + 8.
+                + 8.
+                + 2.
+                + ui::text_w(window, placeholder(), theme::fs(12.5).as_f32())
+                + ui::text_w(window, FIND_KEY, theme::fs(10.5).as_f32())
+                + 12.;
+            need.clamp(180., 250.).ceil()
+        } else {
+            250.
+        };
         let find = div()
             .id("cl-find")
             .key_context(SEARCH)
@@ -372,7 +392,7 @@ impl ClassicView {
             }))
             .ml_auto()
             .flex_shrink_0()
-            .w(px(if small { 180. } else { 250. }))
+            .w(px(find_w))
             .h(px(32.))
             .rounded(theme::r(8.))
             .bg(tk.card)
@@ -395,7 +415,7 @@ impl ClassicView {
                         .text_size(theme::fs(12.5)),
                 ),
             )
-            .when(!focused && empty, |d| d.child(kbd("Ctrl F", &p)));
+            .when(!focused && empty, |d| d.child(kbd(FIND_KEY, &p)));
 
         // The speed limits; a click opens them in Settings.
         let kib = |k: Option<u32>| k.map_or_else(|| "∞".to_owned(), |k| speed(k as u64 * 1024));

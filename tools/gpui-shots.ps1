@@ -81,6 +81,9 @@ $views = [ordered]@{
     "air-journal"         = "open=details&pick=blender&tab=6"
     "air-journal-light"   = "open=details&pick=blender&tab=6&theme=light"
     "air-panel-light"     = "open=details&pick=ubuntu&theme=light"
+    # A torrent in error (its files changed): the panel and Classic's pane say why.
+    "air-error"           = "open=details&pick=dos"
+    "classic-error"       = "mode=air&look=classic&theme=dark&pick=dos"
     "intake-journal"      = "mode=intake&open=details&pick=arch&tab=6&theme=dark"
     "classic-journal"     = "mode=air&look=classic&theme=light&open=details&pick=blender&tab=6"
     "air-table-panel"     = "mode=air&view=table&open=details&pick=blender&tab=3"
