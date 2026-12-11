@@ -700,6 +700,11 @@ pub struct RssFeed {
     pub last_unix: Option<u64>,
     pub error: Option<String>,
     pub items: u32,
+    /// The folder it is in ("" = the top; levels joined by `\`).
+    pub folder: String,
+    pub unread: u32,
+    /// Fetches that failed in a row (each waits longer).
+    pub fails: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -711,10 +716,26 @@ pub struct RssItem {
     pub size: Option<u64>,
     pub pub_unix: Option<u64>,
     pub downloaded: bool,
+    /// The article's own page.
+    pub info_url: Option<String>,
+    /// Magnet and .torrent links in the article's text.
+    pub content_links: Vec<String>,
+    /// `link` is only a web page, not a torrent.
+    pub page_link: bool,
+    pub read: bool,
 }
+
+/// RSS settings besides the interval, feed list changes, and the notification and e-mail
+/// settings, as the services keep them.
+pub use bolttorrent_services::{Alerts, FeedOp, Mail, MailSecurity, RssOptions};
 
 pub use bolttorrent_services::{
     Found as SearchResponse, Hit as SearchResult, Indexer, IndexerError, Rule as RssRule,
+};
+/// Search plugins in qBittorrent's format (bolttorrent_services::plugins).
+pub use bolttorrent_services::{
+    PluginSearchPage, PluginSettings, PluginUpdated, PluginsView, PythonState, PythonStatus,
+    SavedFilter, SavedTab, SearchPlugin, SearchSession,
 };
 
 /// The achievements («Награды»): their catalogue and rules live in bolttorrent_services.

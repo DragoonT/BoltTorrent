@@ -56,6 +56,11 @@ $views = [ordered]@{
     # qBittorrent's adding and placing options («Загрузки»), in both looks.
     "settings-downloads"   = "open=settings&section=downloads&theme=dark"
     "settings-downloads-classic" = "look=classic&open=settings&section=downloads&theme=light"
+    # Notifications, programs, e-mail and the RSS options, in both looks.
+    "settings-notifications"     = "open=settings&section=notifications&theme=dark"
+    "settings-notifications-classic" = "look=classic&open=settings&section=notifications&theme=light"
+    "settings-rss"               = "open=settings&section=rss&theme=dark"
+    "rss-classic"                = "look=classic&mode=intake&open=rss&theme=light"
     "air-table"      = "mode=air&view=table"
     "intake-table"   = "mode=intake&view=table"
     "intake-bulk"    = "mode=intake&bulk=3"
@@ -76,6 +81,10 @@ $views = [ordered]@{
     "rss-rules"      = "mode=intake&open=rss&rss=rules"
     "rss-test"       = "mode=intake&open=rss&rss=test"
     "search-noidx"   = "mode=intake&open=search&indexers=none"
+    # Search plugins (qBittorrent's format): the dialog, and search in both looks.
+    "search-plugins" = "mode=intake&open=plugins"
+    "search-light"   = "mode=intake&open=search&q=ubuntu&theme=light"
+    "search-classic" = "look=classic&mode=intake&open=search&q=sintel&theme=light"
     "palette"        = "open=palette"
     "mini"           = "mode=intake&open=mini"
     "mini-air"       = "open=mini"

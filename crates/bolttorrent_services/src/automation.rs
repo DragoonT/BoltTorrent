@@ -28,7 +28,11 @@ pub fn start(state: &Arc<AppState>) {
     });
     let starts_with_notifications = {
         let settings = state.settings.lock();
-        settings.notify_done || settings.notify_adapter || settings.disk_guard
+        let a = state.alerts.get();
+        settings.notify_done
+            || settings.notify_adapter
+            || settings.disk_guard
+            || (a.show && (a.added || a.io_errors || a.tracker_errors))
     };
     if starts_with_notifications {
         notify::register_sender(state, true);
@@ -37,6 +41,7 @@ pub fn start(state: &Arc<AppState>) {
     let mut adapter_rev = st.engine.snapshot().events_rev;
     rt.spawn(async move {
         let mut done = DoneWatch::new(now_unix());
+        let mut alerts = crate::alerts::EventWatch::new(now_unix());
         let mut rx = st.engine.subscribe();
         loop {
             let rev = rx.borrow_and_update().events_rev;
@@ -46,6 +51,9 @@ pub fn start(state: &Arc<AppState>) {
                     e.name.as_deref().unwrap_or_default()
                 );
                 notify::on_done(&st, &e);
+            }
+            for e in alerts.take(rev, || st.engine.events()) {
+                crate::alerts::on_event(&st, &e);
             }
             if rev > adapter_rev {
                 let (latest, events) = st.engine.events_since(adapter_rev);

@@ -62,6 +62,7 @@ enum PaletteAction {
     ToggleMini,
     ToggleView,
     OpenSearch,
+    OpenSearchPlugins,
     OpenRss,
     OpenLogs,
     OpenSettings(Option<SettingsSection>),
@@ -339,6 +340,8 @@ fn section_svg(s: SettingsSection) -> &'static str {
         SettingsSection::Downloads => "download",
         SettingsSection::Behaviour => "mouse-pointer-click",
         SettingsSection::Advanced => "wrench",
+        SettingsSection::Notifications => "bell",
+        SettingsSection::Rss => "rss",
     }
 }
 
@@ -367,6 +370,8 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Downloads => super::settings::DOWNLOADS_KEYWORDS,
         SettingsSection::Behaviour => super::settings::BEHAVIOUR_KEYWORDS,
         SettingsSection::Advanced => super::settings::ADVANCED_KEYWORDS,
+        SettingsSection::Notifications => super::settings::ALERTS_KEYWORDS,
+        SettingsSection::Rss => super::settings::RSS_KEYWORDS,
     }
 }
 
@@ -477,6 +482,7 @@ impl PaletteView {
                 m.set_view(next, cx);
             }
             PaletteAction::OpenSearch => m.open_search(true, cx),
+            PaletteAction::OpenSearchPlugins => m.open_plugins(true, cx),
             PaletteAction::OpenRss => m.open_rss(true, cx),
             PaletteAction::OpenLogs => m.open_logs(true, cx),
             PaletteAction::Session(paused) => super::session_ctl::pause_in(m, paused, cx),
@@ -795,9 +801,16 @@ impl PaletteView {
             (
                 "search",
                 L("Search Torznab indexers…", "Поиск по индексаторам Torznab…"),
-                "search tracker indexer поиск трекер",
+                "search tracker indexer plugin поиск трекер плагин",
                 Some("Ctrl+K"),
                 PaletteAction::OpenSearch,
+            ),
+            (
+                "search",
+                L("Search plugins…", "Поисковые плагины…"),
+                "search plugins python nova engines install update поиск плагины питон установить обновить",
+                None,
+                PaletteAction::OpenSearchPlugins,
             ),
             (
                 "rss",

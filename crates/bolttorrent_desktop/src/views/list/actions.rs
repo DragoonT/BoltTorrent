@@ -80,6 +80,8 @@ actions!(
         ToggleSession,
         /// Ctrl+Alt+L: the window asks for the password before showing anything again
         LockWindow,
+        /// The search plugins dialog (qBittorrent's View → Search engine → Search plugins…)
+        OpenSearchPlugins,
     ]
 );
 
@@ -200,6 +202,9 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         ResumeSession => |m: &Entity<AppModel>, cx: &mut Context<V>| crate::views::session_ctl::pause(m, false, cx),
         ToggleSession => |m: &Entity<AppModel>, cx: &mut Context<V>| crate::views::session_ctl::toggle(m, cx),
         LockWindow => |m: &Entity<AppModel>, cx: &mut Context<V>| crate::views::session_ctl::lock(m, cx),
+        OpenSearchPlugins => |m: &Entity<AppModel>, cx: &mut Context<V>| {
+            m.update(cx, |m, cx| m.open_plugins(true, cx))
+        },
     )
 }
 

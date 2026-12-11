@@ -190,7 +190,7 @@ impl SettingsView {
                 "Окно открывается свёрнутым на панель задач.",
             )
         };
-        let toggles: [(&str, bool, &str, &str, Flag); 7] = [
+        let toggles: [(&str, bool, &str, &str, Flag); 5] = [
             (
                 "set-tray",
                 app.tray,
@@ -217,29 +217,6 @@ impl SettingsView {
                 L("Start minimized", "Запускать свёрнутым"),
                 tray_text,
                 |a| &mut a.start_minimized,
-            ),
-            (
-                "set-notify-adapter",
-                app.notify_adapter,
-                L("Notify when Air stops", "Сообщать, когда Эфир встал"),
-                L(
-                    "A Windows notification when the adapter disappears and Air stops seeding.",
-                    "Уведомление Windows, когда адаптер пропал и Эфир перестал раздавать.",
-                ),
-                |a| &mut a.notify_adapter,
-            ),
-            (
-                "set-notify-done",
-                app.notify_done,
-                L(
-                    "Notify when a download finishes",
-                    "Сообщать о готовой загрузке",
-                ),
-                L(
-                    "A Windows notification for each finished Intake download.",
-                    "Уведомление Windows о каждой готовой загрузке Приёмной.",
-                ),
-                |a| &mut a.notify_done,
             ),
             (
                 "set-keep-awake",
@@ -295,24 +272,13 @@ impl SettingsView {
                 cx,
             ));
         }
-        body = body.child(self.text_block(
-            Key::RunOnDone,
+        body = body.child(ui::cs(
             L(
-                "Run a program when a download finishes",
-                "Запускать программу после загрузки",
+                "Notifications, programs to run and e-mail are in Settings \u{2192} Notifications.",
+                "Уведомления, запуск программ и письма — в разделе «Уведомления».",
             ),
-            L(
-                "%N is the torrent's name, %F its folder, %H its info hash. Put quotes around each, since names have spaces. Empty means off.",
-                "%N — название раздачи, %F — её папка, %H — инфо-хеш. Берите каждый в кавычки: в названиях бывают пробелы. Пусто — выключено.",
-            )
-            .to_owned()
-            .into(),
-            app.run_on_done.clone(),
-            "\"C:\\Tools\\done.cmd\" \"%N\" \"%F\"",
-            None,
+            false,
             p,
-            window,
-            cx,
         ));
         body.child(ui::sub(L("File associations", "Связь с файлами"), false, p))
             .child(self.associations(p, cx))

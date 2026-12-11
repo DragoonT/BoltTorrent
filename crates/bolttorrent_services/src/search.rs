@@ -29,20 +29,30 @@ pub struct Indexer {
     pub enabled: bool,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Hit {
     pub title: String,
+    #[serde(default)]
     pub size: Option<u64>,
+    #[serde(default)]
     pub seeders: Option<u32>,
+    #[serde(default)]
     pub leechers: Option<u32>,
     /// A magnet or a .torrent address.
     pub link: String,
+    /// The Torznab indexer's name, or the search plugin's name for its site.
     pub indexer: String,
+    #[serde(default)]
     pub pub_unix: Option<u64>,
+    /// The result's description page.
+    #[serde(default)]
     pub info_url: Option<String>,
+    /// The search plugin that found it (its file name); None for Torznab.
+    #[serde(default)]
+    pub plugin: Option<String>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct IndexerError {
     pub indexer: String,
     pub error: String,
@@ -116,6 +126,7 @@ fn hit(item: feed::ParsedItem, indexer: &str) -> Hit {
         indexer: indexer.to_owned(),
         pub_unix: item.pub_unix,
         info_url: item.info_url,
+        plugin: None,
     }
 }
 

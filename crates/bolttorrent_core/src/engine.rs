@@ -68,6 +68,9 @@ use qb_disk::piece_order;
 /// Content layout, excluded names, stop conditions, automatic management and the rest of
 /// qBittorrent's adding options, as the engine applies them.
 mod placing;
+/// qBittorrent's content and root paths and current tracker, for external programs.
+mod program_values;
+pub use program_values::ProgramValues;
 
 /// The engine-wide options the window sets in one go (`Engine::set_engine_options`).
 #[derive(Debug, Clone, Default, PartialEq)]

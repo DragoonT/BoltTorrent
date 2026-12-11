@@ -41,6 +41,8 @@ pub mod popout;
 pub mod session_ctl;
 pub mod rss;
 pub mod search;
+pub mod search_filter;
+pub mod search_plugins;
 pub mod settings;
 pub mod side;
 pub mod stats;
