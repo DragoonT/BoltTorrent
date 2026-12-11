@@ -120,38 +120,128 @@ pub fn split_command(line: &str) -> Vec<String> {
     args
 }
 
-/// Shells that would read a torrent's name as commands of their own.
-const SHELLS: [&str; 6] = [
-    "cmd",
-    "cmd.exe",
-    "powershell",
-    "powershell.exe",
-    "pwsh",
-    "pwsh.exe",
+// How the user's program gets a torrent's values, and why some programs are refused.
+//
+// Every value is one argument of its own (never pasted into a command line), and all of them
+// come as BOLTTORRENT_* environment variables too. That is safe for an ordinary program
+// (`notify.exe "%F"`): it gets text. It is not safe for a program whose arguments are code: a
+// shell or a script host reads `x & del /q *` or `$(...)` in a torrent's name as a command.
+// So, by the program's file name (any case, with or without a path or .exe):
+// * `SHELLS` turn their whole command line, or the variables in it, into commands (cmd expands
+//   %BOLTTORRENT_NAME% before it parses; Windows Terminal and conhost start a command line;
+//   mshta, rundll32, regsvr32 and forfiles run what they are given): refused as the program.
+// * `SCRIPT_HOSTS` run a script file safely with arguments, but `-c`, `-e`, `-Command`... make an
+//   argument code: they may get no text value (%N %L %G %F %R %D %T) in their arguments; the
+//   script reads BOLTTORRENT_* instead. Numbers and hashes (%C %Z %I %J %K %H) are fine.
+// * A .cmd or .bat file is allowed (Windows passes it the values escaped), but a careless line
+//   in it (`echo %1`) can still run part of a name; Settings shows `program_warning` then.
+
+/// Programs that read their command line, or the variables in it, as commands.
+const SHELLS: &[&str] = &[
+    "cmd", "powershell", "pwsh", "powershell_ise", "conhost", "wt", "mshta", "rundll32",
+    "regsvr32", "forfiles", "schtasks", "runas",
 ];
 
-/// Refuses a command line whose program is cmd, PowerShell or pwsh (any case, with or without a
-/// path): a name like `x & del /q *` would run as a command there. A .cmd/.bat file is fine:
-/// Windows passes it the values escaped.
-pub fn check_program(template: &str) -> Result<(), String> {
-    let Some(program) = split_command(template.trim()).into_iter().next() else {
-        return Ok(());
-    };
+/// Programs that run a script file with arguments, or code given in an argument.
+const SCRIPT_HOSTS: &[&str] = &[
+    "wscript", "cscript", "wsl", "bash", "sh", "zsh", "dash", "fish", "python", "pythonw",
+    "python3", "py", "pyw", "node", "deno", "bun", "perl", "ruby", "php", "lua", "tclsh",
+    "wish", "java", "javaw", "jshell", "osascript", "env", "busybox", "git-bash", "mintty",
+];
+
+/// The parameters whose value is text (a name, a path, a category...).
+const TEXT_PARAMS: &[char] = &['N', 'L', 'G', 'F', 'R', 'D', 'T'];
+
+/// The program's file name without its folder and without `.exe` / `.com`, in lower case.
+fn program_stem(template: &str) -> Option<String> {
+    let program = split_command(template.trim()).into_iter().next()?;
     let file = program
         .rsplit(['\\', '/'])
         .next()
         .unwrap_or(&program)
         .trim()
         .to_ascii_lowercase();
-    if SHELLS.contains(&file.as_str()) {
+    let stem = file
+        .strip_suffix(".exe")
+        .or_else(|| file.strip_suffix(".com"))
+        .unwrap_or(&file)
+        .to_owned();
+    Some(stem)
+}
+
+fn is_listed(stem: &str, list: &[&str]) -> bool {
+    list.contains(&stem)
+        // python3.12, node22...
+        || list.iter().any(|l| {
+            stem.strip_prefix(l).is_some_and(|rest| {
+                !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit() || c == '.')
+            })
+        })
+}
+
+/// A text parameter (%N, %F...) somewhere in the arguments (not in the program's own path).
+fn text_param_in_args(template: &str) -> bool {
+    split_command(template.trim()).iter().skip(1).any(|a| {
+        let b: Vec<char> = a.chars().collect();
+        b.windows(2)
+            .any(|w| w[0] == '%' && TEXT_PARAMS.contains(&w[1]))
+    })
+}
+
+/// Refuses a command line that would let a torrent's name run as a command (see above).
+pub fn check_program(template: &str) -> Result<(), String> {
+    let Some(stem) = program_stem(template) else {
+        return Ok(());
+    };
+    let program = split_command(template.trim())
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    if is_listed(&stem, SHELLS) {
         return Err(format!(
-            "BoltTorrent does not start {program} for you: it would read the torrent's name as commands. \
-             Point it at an .exe or a .cmd/.bat file instead; that file gets the values as arguments \
-             and as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, \
-             BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS"
+            "{program}: {}",
+            localize(
+                "BoltTorrent does not start this program for you: it would read the torrent's name as commands. \
+                 Point it at an .exe or a .cmd/.bat file instead; that file gets the values as arguments \
+                 and as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, \
+                 BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS",
+                "BoltTorrent не запускает эту программу: она прочла бы название раздачи как команды. \
+                 Укажите .exe или файл .cmd/.bat; он получит значения в аргументах \
+                 и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, \
+                 BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS",
+            )
+        ));
+    }
+    if is_listed(&stem, SCRIPT_HOSTS) && text_param_in_args(template) {
+        return Err(format!(
+            "{program}: {}",
+            localize(
+                "this program can run its arguments as code, so it gets no names or paths in them \
+                 (%N, %F, %D, %R, %L, %G, %T). Let your script read BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, \
+                 BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS instead; %H, %I, %J, %K, %C and %Z \
+                 may stay",
+                "эта программа может выполнить свои аргументы как код, поэтому названия и пути \
+                 (%N, %F, %D, %R, %L, %G, %T) в них не передаются. Пусть скрипт читает переменные \
+                 BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS; \
+                 %H, %I, %J, %K, %C и %Z можно оставить",
+            )
         ));
     }
     Ok(())
+}
+
+/// A caution for Settings: the program is a .cmd or .bat script that gets text values (%N...)
+/// as arguments. Allowed, but `echo %1` there would run part of a name such as `a & b`.
+pub fn program_warning(template: &str) -> Option<&'static str> {
+    let first = split_command(template.trim()).into_iter().next()?;
+    let lower = first.to_ascii_lowercase();
+    let script = lower.ends_with(".cmd") || lower.ends_with(".bat");
+    (script && text_param_in_args(template)).then(|| {
+        localize(
+            "A .cmd or .bat script reads its arguments as text only when it quotes them: a line such as echo %1 would run part of a name like “a & b” as a command. Use \"%~1\" in quotes, or read BOLTTORRENT_NAME with delayed expansion (!BOLTTORRENT_NAME!).",
+            "Скрипт .cmd или .bat читает аргументы как текст, только если берёт их в кавычки: строка вроде echo %1 выполнит часть названия «a & b» как команду. Пишите \"%~1\" в кавычках или читайте BOLTTORRENT_NAME через отложенное раскрытие (!BOLTTORRENT_NAME!).",
+        )
+    })
 }
 
 /// A plain notification (the alerts of `alerts.rs`); nothing in background checks.
@@ -432,6 +522,48 @@ mod tests {
         ] {
             assert!(check_program(fine).is_ok(), "{fine}");
         }
+    }
+
+    #[test]
+    fn other_shells_and_script_hosts_get_no_names_as_code() {
+        for shell in [
+            "wt.exe cmd",
+            "conhost x",
+            r"C:\Windows\System32\mshta.exe vbscript:x",
+            "rundll32 x,y",
+            "forfiles /c x",
+            "runas /user:a x",
+        ] {
+            assert!(check_program(shell).is_err(), "{shell}");
+        }
+        // a name like $(rm -rf ~) or __import__('os').system(...) must not reach code
+        for host in [
+            "bash -c \"notify %N\"",
+            "wsl.exe notify \"%F\"",
+            "python -c \"print('%N')\"",
+            r"C:\Python312\python3.12.exe x.py %D",
+            "node -e \"x('%N')\"",
+            "wscript.exe x.vbs \"%N\"",
+            "CSCRIPT //nologo x.js %T",
+            "perl -e x %L",
+        ] {
+            let err = check_program(host).unwrap_err();
+            assert!(err.contains("BOLTTORRENT_NAME"), "{host}: {err}");
+        }
+        // the same programs with the values in variables, or with hashes and numbers only
+        for fine in [
+            "python C:\\Tools\\done.py",
+            "python C:\\Tools\\done.py %H %Z",
+            "wscript.exe C:\\Tools\\done.vbs %I",
+            "bash /home/me/done.sh",
+            "pythonista.exe %N",
+            "notify.exe \"%N\" \"%F\"",
+        ] {
+            assert!(check_program(fine).is_ok(), "{fine}");
+        }
+        assert!(program_warning(r#""C:\Tools\done.cmd" "%N""#).is_some());
+        assert!(program_warning(r#""C:\Tools\done.cmd" %H"#).is_none());
+        assert!(program_warning("notify.exe %N").is_none());
     }
 
     #[cfg(windows)]

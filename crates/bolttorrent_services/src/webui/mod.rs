@@ -94,8 +94,15 @@ impl WebUi {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        Self {
-            settings: Mutex::new(saved.settings.normalized()),
+        let mut settings = saved.settings.normalized();
+        // an older file kept the DynDNS password in plain text: encrypt it and rewrite the file
+        let plain_on_disk = !settings.dyndns_password.is_empty();
+        if plain_on_disk && let Err(e) = settings.seal_dyndns_password("") {
+            tracing::warn!("Web UI: could not encrypt the saved DynDNS password: {e:#}");
+            settings.dyndns_password.clear();
+        }
+        let web = Self {
+            settings: Mutex::new(settings),
             tags: Mutex::new(saved.tags),
             file,
             auth: auth::Auth::default(),
@@ -108,7 +115,11 @@ impl WebUi {
             searches: Mutex::new(Default::default()),
             creator: Arc::new(Mutex::new(Default::default())),
             air_cache: Mutex::new(None),
+        };
+        if plain_on_disk && let Err(e) = web.save() {
+            tracing::warn!("Web UI: could not rewrite webui.json: {e:#}");
         }
+        web
     }
 
     fn save(&self) -> anyhow::Result<()> {
@@ -133,15 +144,22 @@ impl WebUi {
     /// Keeps the settings (the password only as its hash) and restarts the listener when it
     /// has to.
     pub(crate) fn store_settings(&self, next: WebUiSettings) -> anyhow::Result<bool> {
-        let next = next.normalized();
+        let mut next = next.normalized();
         next.validate()?;
+        let saved = self.settings.lock().dyndns_password_dpapi.clone();
+        next.seal_dyndns_password(&saved)?;
         let mut cur = self.settings.lock();
         let restart = cur.listener_changed(&next);
+        let bypass_changed = cur.bypass_changed(&next);
         let before = std::mem::replace(&mut *cur, next);
         drop(cur);
         if let Err(e) = self.save() {
             *self.settings.lock() = before;
             return Err(e);
+        }
+        if bypass_changed {
+            // clients let in by the old rules keep nothing
+            self.auth.clear_clients();
         }
         Ok(restart)
     }
@@ -170,6 +188,24 @@ impl WebUi {
         *cache = Some((std::time::Instant::now(), ips.clone()));
         ips
     }
+
+    /// A connection with this local end came in through Air's adapter. Asked again for every
+    /// connection (no cache): every address the adapter has now, IPv4 and every IPv6 one
+    /// (link-local by its interface), and the addresses the engine's link sees.
+    pub(crate) fn arrived_on_air(&self, state: &AppState, local: std::net::SocketAddr) -> bool {
+        let ip = auth::canonical(local.ip());
+        if let bolttorrent_core::Link::Up { adapter, .. } = &state.engine.snapshot().link
+            && (adapter.ipv4.map(IpAddr::V4) == Some(ip) || adapter.ipv6.map(IpAddr::V6) == Some(ip))
+        {
+            return true;
+        }
+        let air_name = state.engine.config().interface.clone();
+        if bolttorrent_core::adapter::adapter_addresses(&air_name).is_some_and(|a| a.holds(local)) {
+            return true;
+        }
+        // and what was seen in the last few seconds (also where adapters cannot be listed)
+        self.air_addresses(state).contains(&ip)
+    }
 }
 
 fn air_addresses_now(state: &AppState) -> Vec<IpAddr> {
@@ -179,6 +215,13 @@ fn air_addresses_now(state: &AppState) -> Vec<IpAddr> {
         ips.extend(adapter.ipv6.map(IpAddr::V6));
     }
     let air_name = state.engine.config().interface.trim().to_owned();
+    if let Some(all) = bolttorrent_core::adapter::adapter_addresses(&air_name) {
+        for ip in all.addresses {
+            if !ips.contains(&ip) {
+                ips.push(ip);
+            }
+        }
+    }
     if !air_name.is_empty()
         && let Ok(rows) = state.engine.adapters()
     {

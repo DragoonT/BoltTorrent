@@ -42,19 +42,36 @@ pub fn wildcard_to_regex(w: &str) -> String {
             '*' => out.push_str(".*"),
             '?' => out.push('.'),
             '[' => {
-                // a set up to its closing bracket; a lone `[` is a plain character
-                if let Some(end) = chars[i + 1..]
-                    .iter()
-                    .position(|&c| c == ']')
-                    .map(|e| e + i + 1)
-                    && end > i + 1
+                // a set up to its closing bracket; a lone `[` is a plain character. As in Qt's
+                // wildcards, a `]` right after `[` (or `[!`) is a member, not the end.
+                let mut start = i + 1;
+                let negated = chars.get(start) == Some(&'!');
+                if negated {
+                    start += 1;
+                }
+                let search_from = if chars.get(start) == Some(&']') {
+                    start + 1
+                } else {
+                    start
+                };
+                if search_from <= chars.len()
+                    && let Some(end) = chars[search_from..]
+                        .iter()
+                        .position(|&c| c == ']')
+                        .map(|e| e + search_from)
+                    && end > start
                 {
                     out.push('[');
-                    let mut body: String = chars[i + 1..end].iter().collect();
-                    if let Some(rest) = body.strip_prefix('!') {
-                        body = format!("^{rest}");
+                    if negated {
+                        out.push('^');
                     }
-                    out.push_str(&body.replace('\\', "\\\\"));
+                    for &c in &chars[start..end] {
+                        // inside the set every character is itself (a range's `-` excepted)
+                        if matches!(c, '\\' | '[' | ']' | '&' | '~') {
+                            out.push('\\');
+                        }
+                        out.push(c);
+                    }
                     out.push(']');
                     i = end + 1;
                     continue;
@@ -65,6 +82,53 @@ pub fn wildcard_to_regex(w: &str) -> String {
         }
         i += 1;
     }
+    out
+}
+
+/// A piece of plain text as a wildcard that matches exactly it: `*`, `?`, `[`, `]` and `|`
+/// each go into a set of their own (`[*]`, `[[]`, `[]]`...).
+pub fn escape_wildcard(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '*' | '?' | '[' | ']' | '|' => {
+                out.push('[');
+                out.push(c);
+                out.push(']');
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// `text` split at each `|` that is not inside a `[...]` set.
+fn split_alternatives(text: &str) -> Vec<&str> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut out = Vec::new();
+    let (mut from, mut i) = (0usize, 0usize);
+    while i < chars.len() {
+        let (pos, c) = chars[i];
+        if c == '[' {
+            // skip a whole set, read as `wildcard_to_regex` reads it
+            let mut j = i + 1;
+            if chars.get(j).map(|x| x.1) == Some('!') {
+                j += 1;
+            }
+            if chars.get(j).map(|x| x.1) == Some(']') {
+                j += 1;
+            }
+            if let Some(end) = chars[j.min(chars.len())..].iter().position(|x| x.1 == ']') {
+                i = j + end + 1;
+                continue;
+            }
+        } else if c == '|' {
+            out.push(&text[from..pos]);
+            from = pos + 1;
+        }
+        i += 1;
+    }
+    out.push(&text[from..]);
     out
 }
 
@@ -105,7 +169,7 @@ impl Expr {
             return Ok(Self(vec![Alt::Regex(re)]));
         }
         let mut alts = Vec::new();
-        for alt in t.split('|') {
+        for alt in split_alternatives(t) {
             let words: Vec<&str> = alt.split_whitespace().collect();
             if words.is_empty() {
                 alts.push(Alt::Any);

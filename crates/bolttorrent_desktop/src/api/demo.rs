@@ -3894,6 +3894,7 @@ impl Backend for DemoBackend {
         ready(checked.map(|()| {
             let mut v = demo_webui().lock().unwrap_or_else(|e| e.into_inner());
             let has_password = v.has_password || password.is_some();
+            let has_dyndns_password = v.has_dyndns_password || !settings.dyndns_password.is_empty();
             let mut status = v.status.clone();
             status.listening = if settings.enabled {
                 vec![std::net::SocketAddr::from(([0, 0, 0, 0], settings.port))]
@@ -3902,6 +3903,7 @@ impl Backend for DemoBackend {
             };
             *v = WebUiView::new(settings, status, v.addresses.clone());
             v.has_password = has_password;
+            v.has_dyndns_password = has_dyndns_password;
         }))
     }
 

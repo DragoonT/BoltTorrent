@@ -48,7 +48,7 @@ pub use achievements::{
 pub use alerts::{Alerts, Mail, MailSecurity};
 pub use commands::TorrentExport;
 pub use logs::{LogLine, Logging};
-pub use notify::{APP_ID, ICON_PNG, set_notification_localizer};
+pub use notify::{APP_ID, ICON_PNG, program_warning, set_notification_localizer};
 pub use plugins::{
     PluginSearchPage, PluginSettings, PluginUpdated, PluginsView, PythonState, PythonStatus,
     SavedFilter, SavedTab, SearchPlugin, SearchSession,

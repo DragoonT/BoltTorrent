@@ -73,6 +73,56 @@ pub(crate) fn adapters(_air: &str) -> anyhow::Result<Vec<AdapterRow>> {
     anyhow::bail!("Listing network adapters is available only on Windows")
 }
 
+/// One adapter as Windows lists it at this moment: its interface indexes (IPv4 and IPv6) and
+/// every unicast address on it, link-local and not-yet-preferred IPv6 addresses included.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AdapterAddresses {
+    pub indexes: Vec<u32>,
+    pub addresses: Vec<std::net::IpAddr>,
+}
+
+impl AdapterAddresses {
+    /// A connection whose local end is `local` arrived through this adapter: one of its
+    /// addresses, or an IPv6 address scoped to its interface (link-local).
+    pub fn holds(&self, local: SocketAddr) -> bool {
+        let ip = match local.ip() {
+            std::net::IpAddr::V6(v6) => v6
+                .to_ipv4_mapped()
+                .map_or(std::net::IpAddr::V6(v6), std::net::IpAddr::V4),
+            v4 => v4,
+        };
+        if self.addresses.contains(&ip) {
+            return true;
+        }
+        matches!(local, SocketAddr::V6(v6) if v6.scope_id() != 0 && self.indexes.contains(&v6.scope_id()))
+    }
+}
+
+/// The adapter called `name` (its name or `{GUID}`) as it is now; None when it is not there or
+/// adapters cannot be listed.
+pub fn adapter_addresses(name: &str) -> Option<AdapterAddresses> {
+    if name.trim().is_empty() {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        let a = librqbit::dualstack::list_adapters()
+            .ok()?
+            .into_iter()
+            .find(|a| matches_name(a, name))?;
+        let mut indexes = vec![a.index];
+        if a.ipv6_index != 0 && a.ipv6_index != a.index {
+            indexes.push(a.ipv6_index);
+        }
+        Some(AdapterAddresses {
+            indexes,
+            addresses: a.all_addresses,
+        })
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 pub(crate) fn intake_binding(name: &str) -> anyhow::Result<IntakeBinding> {
     #[cfg(windows)]
     {
@@ -166,5 +216,32 @@ impl AdapterProbe for SystemProbe {
 impl AdapterProbe for SystemProbe {
     fn probe(&self) -> Result<AdapterInfo, String> {
         Err("Binding to a network adapter is available only on Windows".to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, SocketAddrV6};
+
+    #[test]
+    fn every_address_of_an_adapter_is_its_own() {
+        let air = AdapterAddresses {
+            indexes: vec![7],
+            addresses: vec![
+                IpAddr::from([10, 8, 0, 2]),
+                "fd00::2".parse().unwrap(),
+                "2001:db8::77".parse().unwrap(),
+            ],
+        };
+        assert!(air.holds("10.8.0.2:8080".parse().unwrap()));
+        assert!(air.holds("[::ffff:10.8.0.2]:8080".parse().unwrap()));
+        assert!(air.holds("[2001:db8::77]:8080".parse().unwrap()));
+        // a link-local address of its interface, even one not in the list
+        let ll = SocketAddrV6::new("fe80::1234".parse().unwrap(), 8080, 0, 7);
+        assert!(air.holds(SocketAddr::V6(ll)));
+        let other = SocketAddrV6::new("fe80::1234".parse().unwrap(), 8080, 0, 3);
+        assert!(!air.holds(SocketAddr::V6(other)));
+        assert!(!air.holds("192.168.1.5:8080".parse().unwrap()));
     }
 }

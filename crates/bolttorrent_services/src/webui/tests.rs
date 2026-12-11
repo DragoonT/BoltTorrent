@@ -137,6 +137,17 @@ impl T {
         (r.status().as_u16(), r.text().await.unwrap())
     }
 
+    async fn get_with(&self, path_and_query: &str, extra: &[(&str, &str)]) -> (u16, String) {
+        let r = self
+            .http
+            .get(format!("{}/api/v2/{path_and_query}", self.base))
+            .headers(self.headers(extra))
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), r.text().await.unwrap())
+    }
+
     async fn json(&self, path_and_query: &str) -> Value {
         let (s, b) = self.get(path_and_query).await;
         assert_eq!(s, 200, "{path_and_query}: {b}");
@@ -257,6 +268,14 @@ async fn sign_in_sessions_and_bans() {
     assert_eq!(t.get("app/webapiVersion").await.1, "2.16.2");
     // a changing call refuses GET
     assert_eq!(t.get("torrents/stop?hashes=all").await.0, 405);
+    for setter in [
+        "transfer/setSpeedLimitsMode?mode=1",
+        "torrents/setSequentialDownload?hashes=all&value=true",
+        "torrents/setFirstLastPiecePrio?hashes=all&value=true",
+    ] {
+        assert_eq!(t.get(setter).await.0, 405, "{setter}");
+    }
+    assert_eq!(t.get("transfer/speedLimitsMode").await.0, 200);
     // the session expires after its timeout
     tokio::time::sleep(Duration::from_millis(2300)).await;
     assert_eq!(t.get("app/version").await.0, 403);
@@ -359,6 +378,126 @@ async fn forwarded_for_is_trusted_only_from_listed_proxies() {
     s.trusted_proxies = "127.0.0.1".into();
     t.state.webui.store_settings(s).unwrap();
     assert_eq!(t.post_with("app/version", &[], &spoof).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forged_bypass_cookie_is_no_session() {
+    // 10.9.9.x needs no password; the test reaches it through a trusted proxy on 127.0.0.1
+    let t = start(|s| {
+        s.bypass_whitelist_enabled = true;
+        s.bypass_whitelist = "10.9.9.0/24".into();
+        s.reverse_proxy = true;
+        s.trusted_proxies = "127.0.0.1".into();
+    })
+    .await;
+    let bypassed = [("x-forwarded-for", "10.9.9.5")];
+    assert_eq!(t.post_with("app/version", &[], &bypassed).await.0, 200);
+    assert_eq!(t.get_with("sync/maindata?rid=0", &bypassed).await.0, 200);
+    // another client names the bypassed one's entry in its cookie: nothing
+    for forged in ["bypass:10.9.9.5", "10.9.9.5", "bypass:127.0.0.1"] {
+        let cookie = format!("SID={forged}");
+        let other = [("x-forwarded-for", "203.0.113.7"), ("cookie", cookie.as_str())];
+        assert_eq!(t.post_with("app/version", &[], &other).await.0, 403, "{forged}");
+        assert_eq!(t.get_with("sync/maindata?rid=0", &other).await.0, 403, "{forged}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_localhost_bypass_refuses_a_rebound_name() {
+    // the default server domains ("*") let any Host in for a signed-in client
+    let t = start(|s| s.bypass_local_auth = true).await;
+    let own = format!("127.0.0.1:{}", t.port);
+    assert_eq!(t.post_with("app/version", &[], &[("host", &own)]).await.0, 200);
+    let local = format!("localhost:{}", t.port);
+    assert_eq!(t.post_with("app/version", &[], &[("host", &local)]).await.0, 200);
+    // a page on evil.example whose name now points at 127.0.0.1 (DNS rebinding)
+    let rebound = format!("evil.example:{}", t.port);
+    assert_eq!(t.post_with("app/version", &[], &[("host", &rebound)]).await.0, 403);
+    // a real sign-in still works under any listed name, as in qBittorrent
+    let (status, _, headers) = t
+        .post_with(
+            "auth/login",
+            &[("username", "admin"), ("password", PASS)],
+            &[("host", &rebound)],
+        )
+        .await;
+    assert_eq!(status, 200);
+    let cookie = headers["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+    let signed_in = [("host", rebound.as_str()), ("cookie", cookie.as_str())];
+    assert_eq!(t.post_with("app/version", &[], &signed_in).await.0, 200);
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_dyndns_password_is_write_only_and_encrypted() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let secret = "dyn-secret-7731";
+    let (status, body) = t
+        .post(
+            "app/setPreferences",
+            &[("json", &format!(r#"{{"dyndns_username": "me", "dyndns_password": "{secret}"}}"#))],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let p = t.json("app/preferences").await;
+    assert_eq!(p["dyndns_username"], "me");
+    assert_eq!(p["dyndns_password"], "");
+    let file = std::fs::read_to_string(t.dir.path().join("data").join("webui.json")).unwrap();
+    assert!(!file.contains(secret));
+    let s = t.state.webui.settings.lock().clone();
+    assert_eq!(s.dyndns_password_plain().unwrap(), secret);
+    // sending the blank value back (as clients do) keeps it
+    let (status, _) = t
+        .post("app/setPreferences", &[("json", r#"{"dyndns_password": ""}"#)])
+        .await;
+    assert_eq!(status, 200);
+    let s = t.state.webui.settings.lock().clone();
+    assert_eq!(s.dyndns_password_plain().unwrap(), secret);
+    // an older file with the password in plain text is encrypted when it is read
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("webui.json"),
+        format!(r#"{{"settings": {{"dyndns_password": "{secret}"}}}}"#),
+    )
+    .unwrap();
+    let web = super::WebUi::load(dir.path());
+    assert_eq!(web.settings.lock().dyndns_password_plain().unwrap(), secret);
+    let file = std::fs::read_to_string(dir.path().join("webui.json")).unwrap();
+    assert!(!file.contains(secret), "{file}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_body_is_read_before_signing_in() {
+    let t = start(|_| {}).await;
+    // a large body to a call that needs a session: refused without reading it
+    let big = vec![b'a'; 2 * 1024 * 1024];
+    let r = t
+        .http
+        .post(format!("{}/api/v2/torrents/add", t.base))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(big.clone())
+        .send()
+        .await;
+    if let Ok(r) = r {
+        assert_eq!(r.status().as_u16(), 403);
+    }
+    // the sign-in itself takes only a small body
+    let r = t
+        .http
+        .post(format!("{}/api/v2/auth/login", t.base))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(big)
+        .send()
+        .await;
+    if let Ok(r) = r {
+        assert_eq!(r.status().as_u16(), 413);
+    }
+    // and a normal sign-in still works
+    let (status, body) = t
+        .post("auth/login", &[("username", "admin"), ("password", PASS)])
+        .await;
+    assert_eq!((status, body.as_str()), (200, "Ok."));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1015,6 +1154,50 @@ async fn creator_makes_hybrid_and_v2_and_the_session_pauses() {
         // two tiers
         assert!(matches!(root.get("announce-list"), Some(B::List(l)) if l.len() == 2));
     }
+    // the Web UI never adds to Air: seeding the new torrent is refused, nothing is made
+    let src = folder.display().to_string();
+    let (status, body) = t
+        .post("torrentcreator/addTask", &[("sourcePath", &src), ("startSeeding", "true")])
+        .await;
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("Air"), "{body}");
+    assert!(t.state.engine.snapshot().torrents.is_empty());
+    // an existing file is never overwritten
+    let taken = t.dir.path().join("taken.torrent");
+    std::fs::write(&taken, b"keep me").unwrap();
+    let taken_s = taken.display().to_string();
+    let (status, body) = t
+        .post(
+            "torrentcreator/addTask",
+            &[("sourcePath", &src), ("torrentFilePath", &taken_s)],
+        )
+        .await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(std::fs::read(&taken).unwrap(), b"keep me");
+    let (status, _) = t
+        .post(
+            "torrentcreator/addTask",
+            &[("sourcePath", &src), ("torrentFilePath", "relative.torrent")],
+        )
+        .await;
+    assert_eq!(status, 400);
+    // a new name is written
+    let fresh = t.dir.path().join("out").join("fresh.torrent");
+    let fresh_s = fresh.display().to_string();
+    let (status, body) = t
+        .post(
+            "torrentcreator/addTask",
+            &[("sourcePath", &src), ("torrentFilePath", &fresh_s)],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    for _ in 0..200 {
+        if std::fs::metadata(&fresh).is_ok_and(|m| m.len() > 0) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(super::bencode::parse(&std::fs::read(&fresh).unwrap()).is_some());
     // the whole session, as qBittorrent 5.3
     let (status, _) = t.post("transfer/pauseSession", &[]).await;
     assert_eq!(status, 204);

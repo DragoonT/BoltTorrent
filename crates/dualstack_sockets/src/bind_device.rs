@@ -115,6 +115,11 @@ mod windows_impl {
         pub up: bool,
         pub ipv4: Vec<Ipv4Addr>,
         pub ipv6: Vec<Ipv6Addr>,
+        /// Every unicast address, in any state, link-local ones included (what a listener on
+        /// "all addresses" may be reached on through this adapter).
+        pub all_addresses: Vec<std::net::IpAddr>,
+        /// The IPv6 interface index (the scope id of its link-local addresses).
+        pub ipv6_index: u32,
     }
 
     fn wide_to_string(p: *const u16) -> String {
@@ -183,10 +188,26 @@ mod windows_impl {
             }
             let mut ipv4 = Vec::new();
             let mut ipv6 = Vec::new();
+            let mut all_addresses: Vec<std::net::IpAddr> = Vec::new();
             let mut ua = a.FirstUnicastAddress;
             while !ua.is_null() {
                 let u = unsafe { &*ua };
                 let sa = u.Address.lpSockaddr as *const SOCKADDR;
+                if !sa.is_null() {
+                    match unsafe { (*sa).sa_family } {
+                        f if f == AF_INET => {
+                            let sin = unsafe { &*(sa as *const SOCKADDR_IN) };
+                            let octets = unsafe { sin.sin_addr.S_un.S_addr }.to_ne_bytes();
+                            all_addresses.push(Ipv4Addr::from(octets).into());
+                        }
+                        f if f == AF_INET6 => {
+                            let sin6 = unsafe { &*(sa as *const SOCKADDR_IN6) };
+                            all_addresses
+                                .push(Ipv6Addr::from(unsafe { sin6.sin6_addr.u.Byte }).into());
+                        }
+                        _ => {}
+                    }
+                }
                 if !sa.is_null() && u.DadState == DAD_PREFERRED {
                     match unsafe { (*sa).sa_family } {
                         f if f == AF_INET => {
@@ -245,6 +266,8 @@ mod windows_impl {
                 up: a.OperStatus == IF_OPER_STATUS_UP,
                 ipv4,
                 ipv6,
+                all_addresses,
+                ipv6_index: a.Ipv6IfIndex,
             });
             cur = a.Next;
         }

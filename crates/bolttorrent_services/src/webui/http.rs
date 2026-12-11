@@ -26,6 +26,14 @@ use crate::state::AppState;
 
 /// Largest request body (a batch of .torrent files).
 const MAX_BODY: usize = 64 * 1024 * 1024;
+/// The body of `auth/login` (a name and a password), read before the client is known.
+const MAX_LOGIN_BODY: usize = 64 * 1024;
+/// How long a body may take to arrive.
+const BODY_TIMEOUT: Duration = Duration::from_secs(300);
+const LOGIN_BODY_TIMEOUT: Duration = Duration::from_secs(10);
+/// Most connections at once, and from one address.
+const MAX_CONNECTIONS: usize = 64;
+const MAX_CONNECTIONS_PER_IP: usize = 16;
 
 const INDEX_HTML: &str = include_str!("assets/index.html");
 const APP_JS: &str = include_str!("assets/app.js");
@@ -103,6 +111,7 @@ pub async fn start(state: Arc<AppState>, settings: &WebUiSettings) -> anyhow::Re
         tasks: Vec::new(),
         addrs: Vec::new(),
     };
+    let limits = Arc::new(ConnLimits::default());
     for (i, addr) in binds.into_iter().enumerate() {
         let listener = match TcpListener::bind(addr).await {
             Ok(l) => l,
@@ -122,9 +131,51 @@ pub async fn start(state: Arc<AppState>, settings: &WebUiSettings) -> anyhow::Re
             state.clone(),
             tls.clone(),
             any,
+            limits.clone(),
         )));
     }
     Ok(running)
+}
+
+/// Connections open now, in all and by the client's address (the socket's, not a header's).
+#[derive(Default)]
+struct ConnLimits {
+    by_ip: parking_lot::Mutex<std::collections::HashMap<IpAddr, usize>>,
+}
+
+/// One open connection's place; it is given back when the connection ends.
+struct ConnSlot {
+    limits: Arc<ConnLimits>,
+    ip: IpAddr,
+}
+
+impl ConnLimits {
+    fn take(self: &Arc<Self>, ip: IpAddr) -> Option<ConnSlot> {
+        let ip = auth::ban_key(ip);
+        let mut by_ip = self.by_ip.lock();
+        let total: usize = by_ip.values().sum();
+        let mine = by_ip.get(&ip).copied().unwrap_or(0);
+        if total >= MAX_CONNECTIONS || mine >= MAX_CONNECTIONS_PER_IP {
+            return None;
+        }
+        *by_ip.entry(ip).or_default() += 1;
+        Some(ConnSlot {
+            limits: self.clone(),
+            ip,
+        })
+    }
+}
+
+impl Drop for ConnSlot {
+    fn drop(&mut self) {
+        let mut by_ip = self.limits.by_ip.lock();
+        if let Some(n) = by_ip.get_mut(&self.ip) {
+            *n -= 1;
+            if *n == 0 {
+                by_ip.remove(&self.ip);
+            }
+        }
+    }
 }
 
 async fn accept_loop(
@@ -132,6 +183,7 @@ async fn accept_loop(
     state: Arc<AppState>,
     tls: Option<tokio_rustls::TlsAcceptor>,
     any: bool,
+    limits: Arc<ConnLimits>,
 ) {
     let mut conns = tokio::task::JoinSet::new();
     loop {
@@ -143,13 +195,12 @@ async fn accept_loop(
         let Ok(local) = stream.local_addr() else {
             continue;
         };
+        let Some(slot) = limits.take(peer.ip()) else {
+            tracing::debug!("Web UI: too many connections, refused {peer}");
+            continue;
+        };
         // "All addresses" never includes Air's adapter: its traffic is for Air alone
-        if any
-            && state
-                .webui
-                .air_addresses(&state)
-                .contains(&auth::canonical(local.ip()))
-        {
+        if any && state.webui.arrived_on_air(&state, local) {
             tracing::debug!("Web UI: refused {peer} on Air's adapter address {local}");
             continue;
         }
@@ -161,6 +212,7 @@ async fn accept_loop(
         });
         let tls = tls.clone();
         conns.spawn(async move {
+            let _slot = slot;
             let _ = stream.set_nodelay(true);
             match tls {
                 Some(acceptor) => {
@@ -270,19 +322,22 @@ fn basic_auth(headers: &HeaderMap) -> Option<(String, String)> {
 /// Who is asking, after the checks.
 pub struct Caller {
     pub ip: IpAddr,
-    /// The session key when signed in (or bypassed); None otherwise.
-    pub session: Option<String>,
+    /// Who it is when signed in (or bypassed, or Basic auth); None otherwise.
+    pub session: Option<auth::SessionKey>,
 }
 
 async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
     let settings = conn.state.webui.settings.lock().clone();
     let (parts, body) = req.into_parts();
     let headers = &parts.headers;
-    let ip = auth::client_ip(
-        conn.peer.ip(),
-        header(headers, "x-forwarded-for"),
-        &settings,
-    );
+    // every X-Forwarded-For line, in order: a proxy may add its hop as a line of its own
+    let forwarded: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect();
+    let forwarded = (!forwarded.is_empty()).then(|| forwarded.join(","));
+    let ip = auth::client_ip(conn.peer.ip(), forwarded.as_deref(), &settings);
     let path = parts.uri.path().to_owned();
     let is_api = path.starts_with("/api/");
     let builtin = !settings.alt_webui_enabled;
@@ -316,15 +371,23 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
             break 'reply Reply::text(StatusCode::UNAUTHORIZED, "Unauthorized");
         }
         let web = &conn.state.webui;
-        let session = if auth::bypassed(ip, &settings) {
-            Some(web.auth.touch_bypass(ip))
-        } else if let Some(sid) = cookie(headers, auth::COOKIE)
+        if auth::bypassed(ip, &settings) && !auth::bypass_host_ok(host, &settings.domains) {
+            // a page on another site whose name now points here (DNS rebinding) gets no
+            // free pass: the bypass needs a Host that names this computer
+            tracing::warn!(
+                "Web UI: no bypass for {ip} with Host \"{}\" (not an address, localhost or a listed domain)",
+                host.unwrap_or("")
+            );
+        }
+        let session = if let Some(sid) = cookie(headers, auth::COOKIE)
             .filter(|sid| web.auth.touch(sid, settings.session_timeout_secs))
         {
-            Some(sid)
+            Some(auth::SessionKey::Sid(sid))
+        } else if auth::bypassed(ip, &settings) && auth::bypass_host_ok(host, &settings.domains) {
+            Some(web.auth.touch_bypass(ip, settings.session_timeout_secs))
         } else if let Some((u, p)) = basic_auth(headers) {
-            match web.auth.check_credentials(ip, &settings, &u, &p) {
-                Ok(()) => Some(web.auth.touch_bypass(ip)),
+            match web.auth.basic(ip, &settings, &u, &p).await {
+                Ok(key) => Some(key),
                 Err(auth::LoginError::Banned) => {
                     break 'reply Reply::text(
                         StatusCode::FORBIDDEN,
@@ -346,10 +409,30 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
         let caller = Caller { ip, session };
         if let Some(rest) = path.strip_prefix("/api/v2/") {
             let ctype = header(headers, "content-type").map(str::to_owned);
-            let body = match Limited::new(body, MAX_BODY).collect().await {
-                Ok(b) => b.to_bytes(),
-                Err(_) => {
-                    break 'reply Reply::text(StatusCode::PAYLOAD_TOO_LARGE, "Request too large");
+            // nobody may make the server read a body before signing in: only the sign-in
+            // itself gets a small one; the rest wait until the client is known
+            let (limit, wait) = if caller.session.is_some() {
+                (MAX_BODY, BODY_TIMEOUT)
+            } else if rest.trim_end_matches('/') == "auth/login" {
+                (MAX_LOGIN_BODY, LOGIN_BODY_TIMEOUT)
+            } else {
+                (0, Duration::ZERO)
+            };
+            let body = if limit == 0 {
+                drop(body);
+                Bytes::new()
+            } else {
+                match tokio::time::timeout(wait, Limited::new(body, limit).collect()).await {
+                    Ok(Ok(b)) => b.to_bytes(),
+                    Ok(Err(_)) => {
+                        break 'reply Reply::text(
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            "Request too large",
+                        );
+                    }
+                    Err(_) => {
+                        break 'reply Reply::text(StatusCode::REQUEST_TIMEOUT, "Request Timeout");
+                    }
                 }
             };
             let params = super::form::Params::parse(parts.uri.query(), ctype.as_deref(), &body);

@@ -34,8 +34,46 @@ def htmlentitydecode(s):
     return html.unescape(s)
 
 
+_WEB_SCHEMES = ('http', 'https')
+# The most a page or a .torrent may weigh.
+_MAX_BODY = 64 * 1024 * 1024
+
+
+def _check_web(url):
+    """Only web addresses: never file://, ftp:// or anything else a search result could name."""
+    scheme = urllib.parse.urlsplit(str(url)).scheme.lower()
+    if scheme not in _WEB_SCHEMES:
+        raise ValueError('only http and https addresses can be fetched, not %r' % (scheme or url))
+
+
+class _WebOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to another http or https address."""
+
+    def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+        _check_web(newurl)
+        return super().redirect_request(req, fp, code, msg, hdrs, newurl)
+
+
+def _opener(ssl_context):
+    # Built from scratch, so no file:// or ftp:// handler is in it at all.
+    handlers = [
+        urllib.request.ProxyHandler(),
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPSHandler(context=ssl_context),
+        urllib.request.HTTPDefaultErrorHandler(),
+        _WebOnlyRedirects(),
+        urllib.request.HTTPErrorProcessor(),
+    ]
+    opener = urllib.request.OpenerDirector()
+    for h in handlers:
+        opener.add_handler(h)
+    return opener
+
+
 def _fetch(url, custom_headers=None, request_data=None, ssl_context=None):
     """The answer and its body, unpacked when the server packed it."""
+    _check_web(url)
     hdrs = dict(headers)
     hdrs.update(custom_headers or {})
     data = request_data
@@ -44,8 +82,10 @@ def _fetch(url, custom_headers=None, request_data=None, ssl_context=None):
     elif isinstance(data, dict):
         data = urllib.parse.urlencode(data).encode('utf-8')
     req = urllib.request.Request(url, data=data, headers=hdrs)
-    resp = urllib.request.urlopen(req, timeout=30, context=ssl_context)
-    body = resp.read()
+    resp = _opener(ssl_context).open(req, timeout=30)
+    body = resp.read(_MAX_BODY + 1)
+    if len(body) > _MAX_BODY:
+        raise ValueError('the answer is too big')
     packed = (resp.headers.get('Content-Encoding') or '').lower()
     if packed == 'gzip' or body[:2] == b'\x1f\x8b':
         body = gzip.decompress(body)

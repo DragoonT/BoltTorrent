@@ -216,7 +216,28 @@ const POST_ONLY: &[&str] = &[
     "search/downloadTorrent",
     "torrentcreator/addTask",
     "torrentcreator/deleteTask",
+    "transfer/setSpeedLimitsMode",
+    "torrents/setSequentialDownload",
+    "torrents/setFirstLastPiecePrio",
 ];
+
+/// A call that changes something: on the list, or named like a setter (so a call added later
+/// cannot be reached by GET by mistake, from an `<img src>` on another site for example).
+fn post_only(rest: &str) -> bool {
+    const VERBS: &[&str] = &[
+        "set", "add", "remove", "delete", "create", "edit", "rename", "toggle", "ban",
+        "install", "uninstall", "enable", "update", "mark", "refresh", "move", "clone",
+        "increase", "decrease", "pause", "resume", "shutdown", "send",
+    ];
+    if POST_ONLY.contains(&rest) {
+        return true;
+    }
+    let name = rest.rsplit('/').next().unwrap_or(rest);
+    VERBS.iter().any(|v| {
+        name.strip_prefix(v)
+            .is_some_and(|tail| tail.is_empty() || tail.starts_with(|c: char| c.is_ascii_uppercase()))
+    })
+}
 
 pub async fn dispatch(
     conn: &Conn,
@@ -233,7 +254,7 @@ pub async fn dispatch(
     if *method != Method::GET && *method != Method::POST {
         return Reply::text(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed");
     }
-    if *method != Method::POST && POST_ONLY.contains(&rest) {
+    if *method != Method::POST && post_only(rest) {
         return Reply::text(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed");
     }
     let open = group == "auth" && name == "login";
@@ -248,7 +269,7 @@ pub async fn dispatch(
         p: params,
     };
     let result = match group {
-        "auth" => auth_call(&mut ctx, name),
+        "auth" => auth_call(&mut ctx, name).await,
         "app" => api_app::call(&mut ctx, name).await,
         "torrents" => api_torrents::call(&mut ctx, name).await,
         "sync" => sync_call(&ctx, name),
@@ -277,16 +298,22 @@ fn session_cookie(sid: &str, ctx: &Ctx) -> String {
     )
 }
 
-fn auth_call(ctx: &mut Ctx, name: &str) -> ApiResult {
+async fn auth_call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
     let web = &ctx.state.webui;
     match name {
         "login" => {
-            if auth::bypassed(ctx.caller.ip, ctx.settings) {
+            if auth::bypassed(ctx.caller.ip, ctx.settings)
+                && matches!(ctx.caller.session, Some(auth::SessionKey::Client(_)))
+            {
                 return Ok(Reply::text(StatusCode::OK, "Ok."));
             }
             let user = ctx.p.get("username").unwrap_or("").to_owned();
             let pass = ctx.p.get("password").unwrap_or("").to_owned();
-            match web.auth.login(ctx.caller.ip, ctx.settings, &user, &pass) {
+            match web
+                .auth
+                .login(ctx.caller.ip, ctx.settings, &user, &pass)
+                .await
+            {
                 Ok(sid) => {
                     let mut r = Reply::text(StatusCode::OK, "Ok.");
                     r.headers
@@ -305,9 +332,7 @@ fn auth_call(ctx: &mut Ctx, name: &str) -> ApiResult {
             }
         }
         "logout" => {
-            if let Some(sid) = &ctx.caller.session
-                && !sid.starts_with("bypass:")
-            {
+            if let Some(auth::SessionKey::Sid(sid)) = &ctx.caller.session {
                 web.auth.logout(sid);
             }
             let mut r = Reply::ok();
@@ -604,8 +629,8 @@ fn sync_reply(
     delta: impl FnOnce(&Value, &Value) -> Map<String, Value>,
 ) -> Reply {
     let rid = ctx.p.i64("rid").unwrap_or(0);
-    let sid = ctx.caller.session.clone().unwrap_or_default();
-    let out = ctx.state.webui.auth.with_memory(&sid, key, |mem| {
+    let who = ctx.caller.session.as_ref();
+    let out = ctx.state.webui.auth.with_memory(who, key, |mem| {
         let full = rid <= 0 || rid as u64 != mem.rid || mem.data.is_null();
         let mut out = if full {
             match data.clone() {

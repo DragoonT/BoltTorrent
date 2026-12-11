@@ -812,9 +812,38 @@ async fn creator(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 "hybrid" => TorrentFormat::Hybrid,
                 other => return Err(bad(format!("Invalid format: {other}"))),
             };
+            // BoltTorrent seeds the owner's own files only in Air, through its VPN adapter, and
+            // nothing from the Web UI may add to Air. Seeding them in Intake instead would show
+            // them on the regular network, which is what Air exists to prevent: refused.
+            if ctx.p.bool("startSeeding").unwrap_or(false) {
+                return Err(conflict(
+                    "BoltTorrent seeds your own files only in Air, and the Web UI cannot add torrents to Air. Create the torrent without startSeeding, then add the .torrent file to Air in BoltTorrent's window.",
+                ));
+            }
             let id = super::auth::random_token();
             let output = match ctx.p.text("torrentFilePath") {
-                Some(p) => PathBuf::from(p),
+                Some(p) => {
+                    let p = PathBuf::from(p);
+                    if !p.is_absolute() {
+                        return Err(bad("torrentFilePath must be a full path"));
+                    }
+                    // never overwrite a file: the name is taken now with an empty placeholder
+                    // that only this task replaces
+                    if let Some(dir) = p.parent() {
+                        std::fs::create_dir_all(dir).map_err(|e| conflict(format!("{e}")))?;
+                    }
+                    match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+                        Ok(_) => {}
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                            return Err(conflict(format!(
+                                "File already exists: {}",
+                                p.display()
+                            )));
+                        }
+                        Err(e) => return Err(conflict(format!("{}: {e}", p.display()))),
+                    }
+                    p
+                }
                 None => {
                     let dir = state.engine.data_dir().join("webui-created");
                     std::fs::create_dir_all(&dir).map_err(|e| conflict(format!("{e}")))?;
@@ -844,7 +873,8 @@ async fn creator(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 optimize_alignment: ctx.p.bool("optimizeAlignment").unwrap_or(false),
                 padded_limit: ctx.p.i64("paddedFileSizeLimit").unwrap_or(-1),
                 ignore_dotfiles: ctx.p.bool("ignoreDotfiles").unwrap_or(true),
-                seed: ctx.p.bool("startSeeding").unwrap_or(false),
+                // never true: see above
+                seed: false,
                 status: "Queued",
                 error: String::new(),
                 added: unix_now(),
@@ -859,7 +889,14 @@ async fn creator(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             let st = state.clone();
             state.rt.spawn(async move {
                 let _turn = turn.lock().await;
+                // the empty placeholder that held the name, when no torrent came of it
+                let drop_placeholder = |p: &std::path::Path| {
+                    if std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == 0) {
+                        let _ = std::fs::remove_file(p);
+                    }
+                };
                 if !st.webui.creator.lock().list.iter().any(|t| t.id == task.id) {
+                    drop_placeholder(&task.output);
                     return; // deleted while queued
                 }
                 set_task(&st, &task.id, |t| {
@@ -892,6 +929,9 @@ async fn creator(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                         align_files_from,
                     })
                     .await;
+                if r.is_err() {
+                    drop_placeholder(&task.output);
+                }
                 set_task(&st, &task.id, |t| {
                     t.finished = Some(unix_now());
                     match r {
