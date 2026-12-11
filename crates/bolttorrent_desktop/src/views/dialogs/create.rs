@@ -1,18 +1,20 @@
-//! Create a .torrent (components/Create.tsx) from a file or a folder, as rqbit's "create" does:
-//! trackers, piece size, comment, private flag, where to save it, and whether to seed it in Air
-//! right away. While it hashes, the progress is asked for every 400 ms.
+//! Create a .torrent (components/Create.tsx) from a file or a folder, with qBittorrent 5.3's
+//! options: format (v1, v2, hybrid), piece size, trackers in tiers (an empty line starts the
+//! next tier), web seeds, comment, source, private flag, leaving dot files out, aligning files
+//! to pieces (v1), where to save it, and whether to seed it in Air right away. While it hashes,
+//! the progress is asked for every 400 ms; the creation can be cancelled.
 
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncApp, Context, Entity, Focusable as _, FontWeight,
+    AnyElement, App, AppContext as _, AsyncApp, Context, Entity, Focusable as _, FontWeight,
     IntoElement, ParentElement as _, PathPromptOptions, Render, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
-    api::{CreateRequest, Created, Kind},
+    api::{CreateRequest, Created, Kind, TorrentFormat},
     format::{bytes, percent},
     i18n::{L, Lang, count, lang},
     model::{AppModel, ToastTone},
@@ -23,28 +25,86 @@ use crate::{
     },
 };
 
-/// The piece sizes of the select; None lets the engine choose.
-const PIECES: [Option<u64>; 6] = [
+/// The piece sizes of the select (16 KB to 64 MB, as qBittorrent); None lets the engine choose.
+const PIECES: [Option<u64>; 13] = [
     None,
+    Some(16 * 1024),
+    Some(32 * 1024),
+    Some(64 * 1024),
+    Some(128 * 1024),
     Some(256 * 1024),
+    Some(512 * 1024),
     Some(1024 * 1024),
+    Some(2 * 1024 * 1024),
     Some(4 * 1024 * 1024),
     Some(8 * 1024 * 1024),
     Some(16 * 1024 * 1024),
+    Some(32 * 1024 * 1024),
 ];
 
 fn piece_labels() -> Vec<String> {
+    PIECES
+        .iter()
+        .map(|p| match p {
+            None => L("automatic", "сам подберу").to_owned(),
+            Some(b) if *b < 1024 * 1024 => match lang() {
+                Lang::En => format!("{} KB", b / 1024),
+                Lang::Ru => format!("{} КБ", b / 1024),
+            },
+            Some(b) => match lang() {
+                Lang::En => format!("{} MB", b / (1024 * 1024)),
+                Lang::Ru => format!("{} МБ", b / (1024 * 1024)),
+            },
+        })
+        .collect()
+}
+
+/// The torrent formats of the select, in its order.
+const FORMATS: [TorrentFormat; 3] = [TorrentFormat::V1, TorrentFormat::Hybrid, TorrentFormat::V2];
+
+fn format_labels() -> Vec<String> {
     [
-        L("automatic", "сам подберу"),
-        L("256 KB", "256 КБ"),
-        L("1 MB", "1 МБ"),
-        L("4 MB", "4 МБ"),
-        L("8 MB", "8 МБ"),
-        L("16 MB", "16 МБ"),
+        L("v1 (any client)", "v1 (для любого клиента)"),
+        L("Hybrid (v1 + v2)", "Гибрид (v1 и v2)"),
+        L("v2 only", "Только v2"),
     ]
     .iter()
     .map(|s| s.to_string())
     .collect()
+}
+
+/// v1 "optimize alignment": pad files put files of at least this size at piece boundaries.
+const ALIGN: [Option<u64>; 4] = [None, Some(1), Some(1024 * 1024), Some(16 * 1024 * 1024)];
+
+fn align_labels() -> Vec<String> {
+    [
+        L("no", "нет"),
+        L("every file", "каждый файл"),
+        L("files over 1 MB", "файлы больше 1 МБ"),
+        L("files over 16 MB", "файлы больше 16 МБ"),
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// Trackers one per line; an empty line starts the next tier (qBittorrent's way).
+pub fn trackers_with_tiers(text: &str) -> (Vec<String>, Vec<u32>) {
+    let (mut list, mut tiers) = (Vec::new(), Vec::new());
+    let (mut tier, mut in_tier) = (0u32, false);
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() {
+            if in_tier {
+                tier += 1;
+                in_tier = false;
+            }
+            continue;
+        }
+        list.push(line.to_owned());
+        tiers.push(tier);
+        in_tier = true;
+    }
+    (list, tiers)
 }
 
 /// `^(https?|udp)://\S+$`, case-insensitive.
@@ -60,6 +120,7 @@ pub fn is_tracker(s: &str) -> bool {
 struct Errors {
     path: Option<String>,
     trackers: Option<String>,
+    web_seeds: Option<String>,
     form: Option<String>,
 }
 
@@ -67,6 +128,8 @@ struct Inputs {
     name: Entity<InputState>,
     trackers: Entity<TextareaState>,
     comment: Entity<InputState>,
+    web_seeds: Entity<InputState>,
+    source: Entity<InputState>,
 }
 
 pub struct CreateView {
@@ -78,6 +141,11 @@ pub struct CreateView {
     private: bool,
     piece: usize,
     seed: bool,
+    /// Index into `FORMATS`.
+    format: usize,
+    /// Index into `ALIGN` (v1 only).
+    align: usize,
+    ignore_dotfiles: bool,
     busy: bool,
     progress: Option<(u64, u64)>,
     errors: Errors,
@@ -99,6 +167,9 @@ impl CreateView {
             private: true,
             piece: 0,
             seed: true,
+            format: 0,
+            align: 0,
+            ignore_dotfiles: false,
             busy: false,
             progress: None,
             errors: Errors::default(),
@@ -119,7 +190,11 @@ impl CreateView {
                 .placeholder("http://bt.t-example.org/ann?pk=…")
         });
         let comment = cx.new(|cx| InputState::new(window, cx));
-        for s in [&name, &comment] {
+        let web_seeds = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("https://mirror.example/files/")
+        });
+        let source = cx.new(|cx| InputState::new(window, cx));
+        for s in [&name, &comment, &web_seeds, &source] {
             cx.observe(s, |_, _, cx| cx.notify()).detach();
         }
         cx.observe(&trackers, |_, _, cx| cx.notify()).detach();
@@ -127,6 +202,8 @@ impl CreateView {
             name,
             trackers,
             comment,
+            web_seeds,
+            source,
         });
     }
 
@@ -136,6 +213,9 @@ impl CreateView {
         self.private = true;
         self.piece = 0;
         self.seed = true;
+        self.format = 0;
+        self.align = 0;
+        self.ignore_dotfiles = false;
         self.busy = false;
         self.progress = None;
         self.errors = Errors::default();
@@ -145,6 +225,8 @@ impl CreateView {
             i.name.update(cx, |s, cx| s.set_value("", window, cx));
             i.trackers.update(cx, |s, cx| s.set_value("", window, cx));
             i.comment.update(cx, |s, cx| s.set_value("", window, cx));
+            i.web_seeds.update(cx, |s, cx| s.set_value("", window, cx));
+            i.source.update(cx, |s, cx| s.set_value("", window, cx));
         }
     }
 
@@ -202,16 +284,25 @@ impl CreateView {
         let Some(i) = &self.inputs else { return };
         let name = i.name.read(cx).value().trim().to_owned();
         let comment = i.comment.read(cx).value().trim().to_owned();
-        let list: Vec<String> = i
-            .trackers
+        let source = i.source.read(cx).value().trim().to_owned();
+        let (list, tiers) = trackers_with_tiers(&i.trackers.read(cx).value());
+        let web_seeds: Vec<String> = i
+            .web_seeds
             .read(cx)
             .value()
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
+            .split_whitespace()
             .map(str::to_owned)
             .collect();
         let mut e = Errors::default();
+        if let Some(bad) = web_seeds.iter().find(|w| {
+            let lower = w.to_ascii_lowercase();
+            !(lower.starts_with("http://") || lower.starts_with("https://")) || lower.len() < 10
+        }) {
+            e.web_seeds = Some(match lang() {
+                Lang::En => format!("A web seed address starts with http:// or https://: {bad}"),
+                Lang::Ru => format!("Адрес веб-сида начинается с http:// или https://: {bad}"),
+            });
+        }
         if self.path.is_empty() {
             e.path = Some(
                 L(
@@ -240,7 +331,7 @@ impl CreateView {
                 .to_owned(),
             );
         }
-        let bad = e.path.is_some() || e.trackers.is_some();
+        let bad = e.path.is_some() || e.trackers.is_some() || e.web_seeds.is_some();
         self.errors = e;
         cx.notify();
         if bad {
@@ -265,6 +356,16 @@ impl CreateView {
             comment: (!comment.is_empty()).then_some(comment),
             output: String::new(),
             seed: self.seed,
+            format: FORMATS[self.format],
+            tracker_tiers: tiers,
+            web_seeds,
+            source: (!source.is_empty()).then_some(source),
+            ignore_dotfiles: self.ignore_dotfiles,
+            align_files_from: if FORMATS[self.format] == TorrentFormat::V1 {
+                ALIGN[self.align]
+            } else {
+                None
+            },
         };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let output = match rx.await {
@@ -343,6 +444,17 @@ impl CreateView {
                             m.toast(text, ToastTone::Ok, None, None, cx);
                         });
                     }
+                    Err(err) if format!("{err:#}").contains("cancelled") => {
+                        model.update(cx, |m, cx| {
+                            m.toast(
+                                L("Creation cancelled", "Создание отменено").to_owned(),
+                                ToastTone::Info,
+                                None,
+                                None,
+                                cx,
+                            )
+                        });
+                    }
                     Err(err) => {
                         let why = format!("{err:#}");
                         let why = why.trim_end_matches('.');
@@ -402,6 +514,22 @@ impl CreateView {
                                     .child(done.info_hash.clone()),
                             ),
                     )
+                    .when_some(done.info_hash_v2.clone(), |d, v2| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(4.))
+                                .text_color(p.text_3)
+                                .child(L("v2 hash", "хеш v2"))
+                                .child(
+                                    div()
+                                        .font_family(theme::font_mono())
+                                        .text_size(theme::fs(12.))
+                                        .child(v2),
+                                ),
+                        )
+                    })
                     .child(div().text_color(p.text_3).child(done.file.clone())),
             )
             .into_any_element()
@@ -430,6 +558,7 @@ impl Render for CreateView {
         };
         let (name_s, trackers_s, comment_s) =
             (i.name.clone(), i.trackers.clone(), i.comment.clone());
+        let (seeds_s, source_s) = (i.web_seeds.clone(), i.source.clone());
         let busy = self.busy;
 
         let body = if let Some(done) = &self.done {
@@ -516,6 +645,54 @@ impl Render for CreateView {
                         .px_0()
                         .text_size(theme::fs(13.)),
                 );
+            let one_line = |s: &Entity<InputState>, bad: bool, window: &Window, cx: &App| {
+                input_frame(s.focus_handle(cx).contains_focused(window, cx), bad, &p)
+                    .h(px(32.))
+                    .px(px(10.))
+                    .child(
+                        Input::new(s)
+                            .appearance(false)
+                            .bordered(false)
+                            .h(px(30.))
+                            .px_0()
+                            .text_size(theme::fs(13.)),
+                    )
+            };
+            let seeds_box = one_line(&seeds_s, self.errors.web_seeds.is_some(), window, cx);
+            let source_box = one_line(&source_s, false, window, cx);
+            let formats = select(
+                "cr-format",
+                &format_labels(),
+                self.format,
+                32.,
+                &p,
+                window,
+                cx,
+                |this: &mut Self| &mut this.menus,
+                Rc::new(|this: &mut Self, i, _, cx| {
+                    this.format = i;
+                    cx.notify();
+                }),
+                self.menus.open == Some("cr-format"),
+            );
+            let v1 = FORMATS[self.format] == TorrentFormat::V1;
+            let align = v1.then(|| {
+                select(
+                    "cr-align",
+                    &align_labels(),
+                    self.align,
+                    32.,
+                    &p,
+                    window,
+                    cx,
+                    |this: &mut Self| &mut this.menus,
+                    Rc::new(|this: &mut Self, i, _, cx| {
+                        this.align = i;
+                        cx.notify();
+                    }),
+                    self.menus.open == Some("cr-align"),
+                )
+            });
             let pieces = select(
                 "cr-piece",
                 &piece_labels(),
@@ -536,8 +713,25 @@ impl Render for CreateView {
                 .flex_col()
                 .child(field(L("What to seed", "Что раздавать"), what, &p))
                 .child(field(L("Name", "Название"), name_box, &p))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        .child(field(L("Format", "Формат"), formats, &p))
+                        .child(field(L("Piece size", "Размер куска"), pieces, &p))
+                        .when_some(align, |d, align| {
+                            d.child(field(
+                                L("Align files to pieces", "Выравнивать файлы по кускам"),
+                                align,
+                                &p,
+                            ))
+                        }),
+                )
                 .child(field(
-                    L("Trackers, one per line", "Трекеры, по одному в строке"),
+                    L(
+                        "Trackers, one per line; an empty line starts the next tier",
+                        "Трекеры по одному в строке; пустая строка начинает следующий уровень",
+                    ),
                     trackers_box,
                     &p,
                 ));
@@ -551,13 +745,24 @@ impl Render for CreateView {
                     &p,
                 )),
             };
+            form = form.child(field(
+                L(
+                    "Web seeds: HTTP mirrors of the files, separated by spaces",
+                    "Веб-сиды: HTTP-зеркала файлов через пробел",
+                ),
+                seeds_box,
+                &p,
+            ));
+            if let Some(e) = &self.errors.web_seeds {
+                form = form.child(field_err(e.clone(), &p));
+            }
             form = form
                 .child(
                     div()
                         .flex()
                         .gap(px(12.))
-                        .child(field(L("Piece size", "Размер куска"), pieces, &p))
-                        .child(field(L("Comment", "Комментарий"), comment_box, &p).flex_1()),
+                        .child(field(L("Comment", "Комментарий"), comment_box, &p).flex_1())
+                        .child(field(L("Source", "Источник"), source_box, &p).w(px(170.))),
                 )
                 .child(
                     div().mt(px(12.)).flex().child(
@@ -573,6 +778,24 @@ impl Render for CreateView {
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.private = !this.private;
+                            cx.notify();
+                        })),
+                    ),
+                )
+                .child(
+                    div().mt(px(12.)).flex().child(
+                        check(
+                            "cr-dotfiles",
+                            self.ignore_dotfiles,
+                            false,
+                            L(
+                                "Leave out files and folders whose names start with a dot",
+                                "Не включать файлы и папки, чьё имя начинается с точки",
+                            ),
+                            &p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.ignore_dotfiles = !this.ignore_dotfiles;
                             cx.notify();
                         })),
                     ),
@@ -679,15 +902,30 @@ impl Render for CreateView {
                     Btn::Ghost,
                     Size::Md,
                     None,
-                    L("Cancel", "Отмена"),
-                    busy,
+                    if busy {
+                        L("Stop", "Остановить")
+                    } else {
+                        L("Cancel", "Отмена")
+                    },
+                    false,
                     &p,
                 )
-                .when(!busy, |b| {
-                    b.on_click(cx.listener(|this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if busy {
+                        // The hashing stops at its next block; `submit` sees "cancelled".
+                        this.model.update(cx, |m, cx| {
+                            let call = m.backend().cancel_create();
+                            m.act(
+                                L("Couldn't stop the creation", "Не удалось остановить создание"),
+                                call,
+                                cx,
+                            )
+                            .detach();
+                        });
+                    } else {
                         this.model.update(cx, |m, cx| m.open_create(false, cx));
-                    }))
-                })
+                    }
+                }))
                 .into_any_element(),
                 btn(
                     "cr-go",
@@ -724,7 +962,7 @@ impl Render for CreateView {
                 body,
                 footer: Some(footer),
                 at,
-                body_scrolls: false,
+                body_scrolls: true,
             },
             &self.focus.handle,
             &p,
@@ -746,5 +984,13 @@ mod tests {
         assert!(!is_tracker("bt.t-example.org/ann"));
         assert!(!is_tracker("http://"));
         assert!(!is_tracker("https://a b"));
+    }
+
+    #[test]
+    fn tracker_tiers_split_on_empty_lines() {
+        let (list, tiers) = trackers_with_tiers("\n http://a/1 \nudp://b:1\n\n\n http://c/3\n\n");
+        assert_eq!(list, ["http://a/1", "udp://b:1", "http://c/3"]);
+        assert_eq!(tiers, [0, 0, 1]);
+        assert_eq!(trackers_with_tiers(""), (vec![], vec![]));
     }
 }

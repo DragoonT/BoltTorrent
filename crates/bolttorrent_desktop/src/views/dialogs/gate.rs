@@ -1380,6 +1380,23 @@ impl Render for GateView {
                 s
             });
             b = b.child(Self::step(L("3 · Files", "3 · Файлы"), aside, &p));
+            // BEP 52: a v2 or hybrid torrent shows its hashes (qBittorrent's "Info hash v1/v2").
+            if let Some(pv) = preview.as_ref()
+                && let Some(v2) = &pv.info_hash_v2
+            {
+                let text = if v2.starts_with(&pv.info_hash) {
+                    match lang() {
+                        Lang::En => format!("BitTorrent v2 · hash {v2}"),
+                        Lang::Ru => format!("BitTorrent v2 · хеш {v2}"),
+                    }
+                } else {
+                    match lang() {
+                        Lang::En => format!("Hybrid v1 + v2 · v1 {} · v2 {v2}", pv.info_hash),
+                        Lang::Ru => format!("Гибрид v1 и v2 · v1 {} · v2 {v2}", pv.info_hash),
+                    }
+                };
+                b = b.child(hint(text, &p));
+            }
             if self.loading {
                 let text = match (&source, air) {
                     (Some(Source::Magnet(_)), true) => L(

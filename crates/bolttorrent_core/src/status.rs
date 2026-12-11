@@ -224,6 +224,8 @@ pub struct TorrentRow {
     pub share_action: crate::share::ShareAction,
     /// Automatic torrent management: the folder follows the category.
     pub auto_tmm: bool,
+    /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<String>,
 }
 
 #[derive(Debug, Clone)]

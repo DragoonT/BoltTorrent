@@ -408,7 +408,24 @@ pub(crate) mod tests {
             idle_secs: 0,
             share_action: crate::api::ShareAction::Stop,
             auto_tmm: false,
+            info_hash_v2: None,
         }
+    }
+
+    /// The search box finds a torrent by either of its hashes (BEP 52), also from a link.
+    #[test]
+    fn search_by_v1_or_v2_hash() {
+        let mut t = torrent("Hybrid", Kind::Intake, StateName::Seeding);
+        t.info_hash = "514c76c1f27ec61ca8b37851bcd1cbf0b26cf120".into();
+        t.info_hash_v2 =
+            Some("518fbaf39b37020c896e8768a967da6d76bbd5ef7a02c761021b65a72c6cfa11".into());
+        assert!(t.hash_matches("514C76C1"));
+        assert!(t.hash_matches("518fbaf39b37020c896e8768a967da6d76bbd5ef7a02c761021b65a72c6cfa11"));
+        assert!(t.hash_matches("magnet:?xt=urn:btmh:1220518fbaf39b37&dn=x"));
+        assert!(t.hash_matches("xt=urn:btih:514c76c1f27e"));
+        assert!(!t.hash_matches("514c7"), "too short");
+        assert!(!t.hash_matches("hybrid"));
+        assert!(!t.hash_matches("518fbb"));
     }
 
     fn names(v: &[&Torrent]) -> Vec<String> {

@@ -572,6 +572,11 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
     } else {
         None
     };
+    // BEP 52: the Fedora image is a hybrid v1 + v2 torrent in the demo.
+    let info_hash_v2 = s
+        .name
+        .contains("Fedora")
+        .then(|| format!("{info_hash}{}", &info_hash[..24]));
     let t = Torrent {
         info_hash,
         name: s.name.to_owned(),
@@ -647,6 +652,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         idle_secs: 0,
         share_action: ShareAction::Stop,
         auto_tmm: false,
+        info_hash_v2,
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the
@@ -870,6 +876,8 @@ struct State {
     sess_down: f64,
     log_lines: Vec<LogLine>,
     creating: Option<(u64, u64)>,
+    /// `cancel_create` was asked for while the made-up creation runs.
+    create_cancelled: bool,
     lost_since: Option<u64>,
     previews: HashMap<String, MockTorrent>,
     prio: HashMap<String, HashMap<u32, Priority>>,
@@ -1004,6 +1012,7 @@ impl State {
             sess_down: 9.8 * GB,
             log_lines: Vec::new(),
             creating: None,
+            create_cancelled: false,
             lost_since: None,
             previews: HashMap::new(),
             prio: HashMap::new(),
@@ -1849,6 +1858,7 @@ impl State {
             already: None,
             air,
             select_only: None,
+            info_hash_v2: t.t.info_hash_v2.clone(),
         }
     }
 
@@ -2197,6 +2207,10 @@ impl State {
             piece_length: piece,
             pieces: total.div_ceil(piece) as u32,
             file: req.output.clone(),
+            info_hash_v2: (req.format != TorrentFormat::V1).then(|| {
+                let more = make_hash(&mut self.r, &mut self.hash_n);
+                format!("{info_hash}{}", &more[..24])
+            }),
         };
         if req.seed {
             let leaked: &'static str = Box::leak(name.into_boxed_str());
@@ -2932,7 +2946,12 @@ impl Backend for DemoBackend {
             state.lock().creating = Some((0, total));
             for i in 1..=25u64 {
                 Delay::new(Duration::from_millis(100)).await;
-                state.lock().creating = Some((total * i / 25, total));
+                let mut s = state.lock();
+                if std::mem::take(&mut s.create_cancelled) {
+                    s.creating = None;
+                    anyhow::bail!("Torrent creation cancelled");
+                }
+                s.creating = Some((total * i / 25, total));
             }
             Ok(state.lock().create_finish(&req, total))
         })
@@ -2940,6 +2959,13 @@ impl Backend for DemoBackend {
 
     fn create_progress(&self) -> Call<Option<(u64, u64)>> {
         self.now(|s| Ok(s.creating))
+    }
+
+    fn cancel_create(&self) -> Call<()> {
+        self.now(|s| {
+            s.create_cancelled = s.creating.is_some();
+            Ok(())
+        })
     }
 
     fn open_in_player(&self, _hash: &str, _file_index: Option<u32>) -> Call<()> {
@@ -3189,6 +3215,7 @@ impl Backend for DemoBackend {
                     }
                     .into(),
                 ),
+                info_hash_v2: t.t.info_hash_v2.clone(),
                 creation_unix: Some(t.t.added_unix.saturating_sub(86400 * 3)),
                 piece_length: if t.t.total_bytes as f64 > 8.0 * GB {
                     (16.0 * MB) as u64

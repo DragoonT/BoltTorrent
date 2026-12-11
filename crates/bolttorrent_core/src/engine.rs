@@ -172,6 +172,8 @@ pub struct Preview {
     pub air: Option<Analysis>,
     /// The files a magnet link's `so=` chooses; None: all.
     pub select_only: Option<Vec<usize>>,
+    /// BEP 52: the v2 info hash of a v2 or hybrid torrent.
+    pub info_hash_v2: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -2715,6 +2717,7 @@ impl Shared {
             .flatten();
         Ok(Preview {
             select_only,
+            info_hash_v2: meta.info_hash_v2,
             info_hash: meta.info_hash,
             name: meta.name,
             total_bytes: meta.total_bytes,
@@ -4521,6 +4524,9 @@ impl Shared {
                 idle_secs: seed.share.idle_secs,
                 share_action: limits.action,
                 auto_tmm: seed.auto_tmm,
+                info_hash_v2: metadata
+                    .get(&seed.info_hash)
+                    .and_then(|meta| meta.info_hash_v2.clone()),
                 ..TorrentRow::default()
             };
             if let Some(handle) = torrent_handle(session, &seed.info_hash) {

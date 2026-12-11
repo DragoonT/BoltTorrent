@@ -416,6 +416,22 @@ fn ru_part(s: &str) -> Option<String> {
     let s = s.trim().trim_end_matches('.');
     const FIXED: &[(&str, &str)] = &[
         ("Engine stopped", "Движок остановлен"),
+        // BEP 52 (v2 and hybrid torrents) and the torrent creator.
+        ("Torrent creation cancelled", "Создание торрента отменено"),
+        ("Invalid web seed URL", "Неверный адрес веб-сида"),
+        ("Magnet link has no info hash", "В magnet-ссылке нет хеша"),
+        (
+            "no peer sent the v2 piece layers of this torrent",
+            "ни один пир не прислал хеши v2 этого торрента",
+        ),
+        (
+            "the peers did not send all piece layers",
+            "пиры прислали не все хеши v2",
+        ),
+        (
+            "a v2 torrent needs a piece size that is a power of two of at least 16 KiB",
+            "торренту v2 нужен размер куска — степень двойки, не меньше 16 КБ",
+        ),
         // Renaming files of a download (bolttorrent_core::disk) and the piece order.
         ("Type a name", "Введите имя"),
         (
