@@ -2670,6 +2670,39 @@ pub struct DemoBackend {
 }
 
 /// The extras as a fresh install has them, with the router answering NAT-PMP.
+/// The demo's Web UI: on, on every address, without HTTPS (so Settings shows its warning).
+fn demo_webui() -> &'static std::sync::Mutex<WebUiView> {
+    static WEBUI: std::sync::OnceLock<std::sync::Mutex<WebUiView>> = std::sync::OnceLock::new();
+    WEBUI.get_or_init(|| {
+        let settings = WebUiSettings {
+            enabled: true,
+            ..WebUiSettings::default()
+        };
+        let status = WebUiStatus {
+            listening: vec![
+                std::net::SocketAddr::from(([0, 0, 0, 0], 8080)),
+                std::net::SocketAddr::from(([0u16; 8], 8080)),
+            ],
+            ..WebUiStatus::default()
+        };
+        let choice = |address: &str, adapter: &str, air: bool| AddressChoice {
+            address: address.to_owned(),
+            adapter: adapter.to_owned(),
+            air,
+        };
+        let addresses = vec![
+            choice("*", "", false),
+            choice("127.0.0.1", "Loopback", false),
+            choice("::1", "Loopback", false),
+            choice("192.168.1.34", "Ethernet", false),
+            choice("10.8.0.2", "TorrentVPN", true),
+        ];
+        let mut view = WebUiView::new(settings, status, addresses);
+        view.has_password = true;
+        std::sync::Mutex::new(view)
+    })
+}
+
 fn demo_net_extras() -> NetExtrasView {
     NetExtrasView {
         settings: NetExtras {
@@ -3568,6 +3601,32 @@ impl Backend for DemoBackend {
             s.emit();
             Ok(())
         })
+    }
+
+    fn webui(&self) -> Call<WebUiView> {
+        ready(Ok(demo_webui().lock().map_or_else(|e| e.into_inner().clone(), |v| v.clone())))
+    }
+
+    fn set_webui(&self, settings: WebUiSettings, password: Option<String>) -> Call<()> {
+        let settings = settings.normalized();
+        let checked = settings.validate().and_then(|()| match &password {
+            Some(p) if p.chars().count() < 6 => {
+                bail!("The password must be at least 6 characters long")
+            }
+            _ => Ok(()),
+        });
+        ready(checked.map(|()| {
+            let mut v = demo_webui().lock().unwrap_or_else(|e| e.into_inner());
+            let has_password = v.has_password || password.is_some();
+            let mut status = v.status.clone();
+            status.listening = if settings.enabled {
+                vec![std::net::SocketAddr::from(([0, 0, 0, 0], settings.port))]
+            } else {
+                Vec::new()
+            };
+            *v = WebUiView::new(settings, status, v.addresses.clone());
+            v.has_password = has_password;
+        }))
     }
 
     fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()> {

@@ -48,6 +48,7 @@ impl SettingsView {
             window,
             cx,
         );
+        let web = self.webui_blocks(p, window, cx);
         div()
             .flex()
             .flex_col()
@@ -76,6 +77,7 @@ impl SettingsView {
                     .child(ui::label(L("Port", "Порт"), Some((port_line.into(), p.text_3)), p))
                     .child(port_box),
             )
+            .child(web)
     }
 
     pub(super) fn logs(

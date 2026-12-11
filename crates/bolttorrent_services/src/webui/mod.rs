@@ -46,7 +46,7 @@ use serde::{Deserialize, Serialize};
 use crate::state::AppState;
 
 pub use search::{SearchPlugin, SearchProvider, SearchResult};
-pub use settings::{DynDnsService, WebUiSettings, WebUiStatus, WebUiView};
+pub use settings::{AddressChoice, DynDnsService, WebUiSettings, WebUiStatus, WebUiView};
 
 /// The WebAPI version qBittorrent 5.3.1 reports.
 pub const WEBAPI_VERSION: &str = "2.16.2";

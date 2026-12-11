@@ -618,6 +618,14 @@ impl Backend for LiveBackend {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_auto_tmm(&hash, on).await)
     }
+
+    fn webui(&self) -> Call<WebUiView> {
+        self.call(async move |s| Ok(s.webui()))
+    }
+
+    fn set_webui(&self, settings: WebUiSettings, password: Option<String>) -> Call<()> {
+        self.call(async move |s| s.set_webui(settings, password).await)
+    }
 }
 
 fn indices(files: Vec<u32>) -> Vec<usize> {

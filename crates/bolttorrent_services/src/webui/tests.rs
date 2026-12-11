@@ -57,6 +57,7 @@ async fn start(edit: impl FnOnce(&mut WebUiSettings)) -> T {
         ..Default::default()
     };
     edit(&mut s);
+    let port = s.port;
     state.webui.store_settings(s).unwrap();
     super::sync(&state).await;
     assert!(
@@ -638,4 +639,28 @@ async fn air_refusals_keep_their_status_and_words() {
     assert_eq!(status, 409);
     assert!(body.contains("Air"), "{body}");
     assert!(folder.join("own.bin").exists());
+}
+
+/// Not a test: keeps a Web UI with two downloads on 127.0.0.1:18080 for a look in a browser
+/// (`cargo test -p bolttorrent-services --lib keep_running -- --ignored`).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn keep_running_for_a_manual_look() {
+    let port = 18080;
+    let mut t = start(|s| s.port = port).await;
+    t.login().await;
+    let save = t.dir.path().join("downloads").display().to_string();
+    let (a, _) = make_torrent("Debian netinst.iso", &[1u8; 70_000], "http://tracker.example/announce");
+    let (b, _) = make_torrent("Пример фильма.mkv", &[2u8; 20_000], "udp://tracker.example:1337/announce");
+    t.post("torrents/createCategory", &[("category", "films"), ("savePath", "")])
+        .await;
+    t.add_files(&[("a.torrent", a)], &[("savepath", &save), ("tags", "linux")])
+        .await;
+    t.add_files(
+        &[("b.torrent", b)],
+        &[("savepath", &save), ("category", "films"), ("stopped", "true")],
+    )
+    .await;
+    eprintln!("Web UI on http://127.0.0.1:{port}/ (admin / {PASS})");
+    tokio::time::sleep(Duration::from_secs(20 * 60)).await;
 }

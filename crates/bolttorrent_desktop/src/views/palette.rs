@@ -317,7 +317,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         }
         SettingsSection::Folders => "watch folders move автопапки перенос",
         SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы",
-        SettingsSection::Access => "webui api remote доступ порт",
+        SettingsSection::Access => "webui web ui qbittorrent vuetorrent sonarr api remote https dyndns доступ порт веб-интерфейс",
         SettingsSection::Logs => "diagnostics debug trace журнал отладка",
         SettingsSection::Keys => "hotkeys keyboard shortcuts клавиши",
         SettingsSection::Appearance => {

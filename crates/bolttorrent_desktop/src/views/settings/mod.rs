@@ -23,6 +23,7 @@ mod search;
 mod speed;
 mod ui;
 mod watch_opts;
+mod webui;
 
 use std::collections::HashMap;
 
@@ -223,7 +224,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "watch folder categories move incomplete unfinished .!qb preallocate disk space автопапки категории недокачанные незавершённые место диск"
         }
         SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы поиск",
-        SettingsSection::Access => "http api localhost loopback port доступ порт",
+        SettingsSection::Access => "http api localhost loopback port webui web ui qbittorrent vuetorrent sonarr radarr remote https password dyndns доступ порт веб-интерфейс пароль удалённый",
         SettingsSection::Logs => "log debug trace level журнал отладка",
         SettingsSection::Keys => "shortcuts hotkeys keyboard клавиши команды",
         SettingsSection::Appearance => {
@@ -333,6 +334,7 @@ pub struct SettingsView {
     row_drop: Option<(&'static str, usize, bool)>,
     /// Intake's network extras (Network and Privacy).
     net: netx::NetPage,
+    web: webui::WebPage,
     /// «Загрузки»: the box of excluded file names.
     dl_page: downloads::Page,
 }
@@ -367,6 +369,7 @@ impl SettingsView {
             look_page: appearance::Page::default(),
             row_drop: None,
             net: netx::NetPage::default(),
+            web: webui::WebPage::default(),
             dl_page: downloads::Page::default(),
         }
     }
@@ -396,6 +399,7 @@ impl SettingsView {
                 self.load_net_extras(cx);
             }
             SettingsSection::Privacy => self.load_net_extras(cx),
+            SettingsSection::Access => self.load_webui(cx),
             SettingsSection::Windows => self.load_associations(cx),
             SettingsSection::Search => self.load_indexers(window, cx),
             SettingsSection::Folders => {

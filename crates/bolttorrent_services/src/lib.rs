@@ -44,7 +44,8 @@ pub use server::is_media;
 pub use state::DEFAULT_DISK_GUARD_MIN_GB;
 pub use state::{AfterDone, AppSettings, merge_settings, saved_log_level, update_window_json};
 pub use webui::{
-    DynDnsService, SearchPlugin, SearchProvider, SearchResult, WebUiSettings, WebUiStatus,
+    AddressChoice, DynDnsService, SearchPlugin, SearchProvider, SearchResult, WebUiSettings,
+    WebUiStatus,
     WebUiView,
 };
 pub use winint::Assoc;
