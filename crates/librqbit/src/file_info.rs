@@ -41,6 +41,36 @@ impl FileInfo {
     }
 }
 
+/// The files (padding left out) that hold any of `pieces`, by index. Files lie in the torrent
+/// one after another, so their first pieces never go down: the files of a piece are found by a
+/// binary search, not by a walk over every file.
+pub(crate) fn files_of_pieces(
+    file_infos: &[FileInfo],
+    pieces: impl IntoIterator<Item = u32>,
+) -> Vec<usize> {
+    let mut pieces: Vec<u32> = pieces.into_iter().collect();
+    pieces.sort_unstable();
+    pieces.dedup();
+    let mut out = Vec::new();
+    for piece in pieces {
+        // The files that start at or before the piece; those that hold it are at the end.
+        let starting = file_infos.partition_point(|fi| fi.piece_range.start <= piece);
+        for (i, fi) in file_infos[..starting].iter().enumerate().rev() {
+            if fi.piece_range.contains(&piece) {
+                if !fi.attrs.padding {
+                    out.push(i);
+                }
+            } else if !fi.piece_range.is_empty() {
+                // A file that ends before the piece: every earlier one does too.
+                break;
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 fn edge_pieces(range: std::ops::Range<usize>) -> impl Iterator<Item = usize> {
     let n = range.len();
     let k = n.div_ceil(100).max(1).min(n);
@@ -85,6 +115,69 @@ mod tests {
         assert_eq!(it(0..2), vec![0, 1]);
         assert_eq!(it(0..3), vec![0, 2, 1]);
         assert_eq!(it(0..4), vec![0, 3, 1, 2]);
+    }
+
+    /// The binary search finds the same files as a walk over all of them, with empty files,
+    /// padding and files that share pieces.
+    #[test]
+    fn test_files_of_pieces() {
+        use super::{FileInfo, files_of_pieces};
+        let piece = 100u64;
+        // (length, padding)
+        let layout = [
+            (250, false),
+            (0, false),
+            (50, true),
+            (1, false),
+            (0, false),
+            (499, false),
+            (100, false),
+            (0, false),
+            (33, false),
+        ];
+        let mut offset = 0u64;
+        let files: Vec<FileInfo> = layout
+            .iter()
+            .enumerate()
+            .map(|(i, &(len, padding))| {
+                let start = (offset / piece) as u32;
+                let end = if len == 0 {
+                    start
+                } else {
+                    (offset + len).div_ceil(piece) as u32
+                };
+                let fi = FileInfo {
+                    relative_filename: i.to_string().into(),
+                    offset_in_torrent: offset,
+                    piece_range: start..end,
+                    attrs: librqbit_core::torrent_metainfo::FileDetailsAttrs {
+                        padding,
+                        ..Default::default()
+                    },
+                    len,
+                };
+                offset += len;
+                fi
+            })
+            .collect();
+        let total = offset.div_ceil(piece) as u32;
+        let naive = |pieces: &[u32]| -> Vec<usize> {
+            (0..files.len())
+                .filter(|&i| {
+                    !files[i].attrs.padding
+                        && pieces.iter().any(|p| files[i].piece_range.contains(p))
+                })
+                .collect()
+        };
+        for p in 0..total {
+            assert_eq!(files_of_pieces(&files, [p]), naive(&[p]), "piece {p}");
+        }
+        assert_eq!(
+            files_of_pieces(&files, [9, 2, 2, 0]),
+            naive(&[0, 2, 9]),
+            "several pieces, unsorted, repeated"
+        );
+        assert!(files_of_pieces(&files, []).is_empty());
     }
 
     #[test]

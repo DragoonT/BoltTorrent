@@ -262,7 +262,11 @@ impl TorrentStateLive {
             &paused.shared.high_priority_files.read(),
             piece_order,
         );
-        paused.chunk_tracker.set_piece_order(piece_order);
+        paused.chunk_tracker.set_piece_order(
+            piece_order,
+            &file_priorities,
+            &paused.metadata.file_infos,
+        );
 
         let (have_broadcast_tx, _) = tokio::sync::broadcast::channel(128);
 
@@ -843,16 +847,7 @@ impl TorrentStateLive {
         let session = self.shared.session.upgrade();
         let file_infos = &self.metadata.file_infos;
         let files_of = |pieces: &mut dyn Iterator<Item = u32>| -> Vec<usize> {
-            let mut out: Vec<usize> = Vec::new();
-            for piece in pieces {
-                for (i, fi) in file_infos.iter().enumerate() {
-                    if !fi.attrs.padding && fi.piece_range.contains(&piece) && !out.contains(&i) {
-                        out.push(i);
-                    }
-                }
-            }
-            out.sort_unstable();
-            out
+            crate::file_info::files_of_pieces(file_infos, pieces)
         };
         PeerStatsSnapshot {
             peers: self
@@ -978,9 +973,10 @@ impl TorrentStateLive {
             piece_order,
         );
         let mut g = self.lock_write("update_file_priorities");
+        let g: &mut TorrentStateLocked = &mut g;
         g.file_priorities = order;
         if let Some(pieces) = g.pieces.as_mut() {
-            pieces.set_piece_order(piece_order);
+            pieces.set_piece_order(piece_order, &g.file_priorities, &self.metadata.file_infos);
         }
     }
 
