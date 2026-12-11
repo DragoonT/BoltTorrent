@@ -229,6 +229,11 @@ pub trait Backend: Send + Sync + 'static {
     fn set_adding(&self, adding: AddingSettings) -> Call<()>;
     /// Automatic torrent management of one download (Intake).
     fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()>;
+    // ---- the qBittorrent-compatible Web UI ---------------------------------------------------
+    /// Its settings (never the password), what it is doing and the addresses it can use.
+    fn webui(&self) -> Call<WebUiView>;
+    /// Saves its settings; `password`: a new one (kept only as a hash), None keeps the old.
+    fn set_webui(&self, settings: WebUiSettings, password: Option<String>) -> Call<()>;
     // ---- the session and Behaviour (qBittorrent 5.3) ----------------------------------------
     /// Pauses or resumes the session of `kind` (None: both): resuming starts exactly the
     /// torrents the pause stopped. Returns how many changed.

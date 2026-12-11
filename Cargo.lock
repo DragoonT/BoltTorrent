@@ -7587,10 +7587,16 @@ name = "bolttorrent-services"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
+ "base64 0.23.1",
  "chrono",
  "encoding_rs",
  "flate2",
  "hex 0.4.3",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "lettre",
  "maxminddb",
  "parking_lot",
@@ -7601,6 +7607,7 @@ dependencies = [
  "regex",
  "reqwest",
  "rustls",
+ "rustls-pki-types",
  "bolttorrent-core",
  "serde",
  "serde_json",
@@ -7611,6 +7618,7 @@ dependencies = [
  "tokio-rustls",
  "tracing",
  "tracing-subscriber",
+ "url",
  "windows-sys 0.61.2",
 ]
 

@@ -749,6 +749,7 @@ pub use bolttorrent_services::{Award, AwardGroup, AwardState, Tier, Unit};
 
 /// Intake's network extras (qBittorrent 5.3), as the engine keeps them.
 pub use bolttorrent_core::{BanRule, NetExtras, NetExtrasStatus, NetExtrasView};
+pub use bolttorrent_services::{AddressChoice, DynDnsService, WebUiSettings, WebUiStatus, WebUiView};
 
 /// Intake's I2P settings and the SAM session's state.
 pub use bolttorrent_core::{I2pSettings, I2pState, I2pView};

@@ -659,6 +659,14 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_auto_tmm(&hash, on).await)
     }
 
+    fn webui(&self) -> Call<WebUiView> {
+        self.call(async move |s| Ok(s.webui()))
+    }
+
+    fn set_webui(&self, settings: WebUiSettings, password: Option<String>) -> Call<()> {
+        self.call(async move |s| s.set_webui(settings, password).await)
+    }
+
     fn pause_session(&self, kind: Option<Kind>, paused: bool) -> Call<usize> {
         let kind = kind.map(core::Kind::from);
         self.call(async move |s| s.pause_session(kind, paused).await)

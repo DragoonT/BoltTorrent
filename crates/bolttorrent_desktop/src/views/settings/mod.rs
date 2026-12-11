@@ -29,6 +29,7 @@ mod search_plugins;
 mod speed;
 mod ui;
 mod watch_opts;
+mod webui;
 
 use std::collections::HashMap;
 
@@ -195,8 +196,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Поисковые плагины, Python, вкладки поиска и индексаторы Torznab",
         ),
         SettingsSection::Access => L(
-            "Local loopback HTTP API server for integrations and players",
-            "Локальный HTTP API на 127.0.0.1 для интеграций и плеера",
+            "The local HTTP API, and the qBittorrent-compatible Web UI",
+            "Локальный HTTP API и веб-интерфейс, совместимый с qBittorrent",
         ),
         SettingsSection::Logs => L(
             "Log detail, the log file and the way to the live stream of engine messages",
@@ -266,7 +267,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Search => {
             "torznab jackett prowlarr indexers индексаторы поиск plugins python history tabs middle плагины питон история вкладки"
         }
-        SettingsSection::Access => "http api localhost loopback port доступ порт",
+        SettingsSection::Access => "http api localhost loopback port webui web ui qbittorrent vuetorrent sonarr radarr remote https password dyndns доступ порт веб-интерфейс пароль удалённый",
         SettingsSection::Logs => {
             "log debug trace level file backup rotate delete old журнал отладка файл копия удалять"
         }
@@ -386,6 +387,7 @@ pub struct SettingsView {
     row_drop: Option<(&'static str, usize, bool)>,
     /// Intake's network extras (Network and Privacy).
     net: netx::NetPage,
+    web: webui::WebPage,
     /// «Загрузки»: the box of excluded file names.
     dl_page: downloads::Page,
     /// «Уведомления» and «RSS».
@@ -426,6 +428,7 @@ impl SettingsView {
             look_page: appearance::Page::default(),
             row_drop: None,
             net: netx::NetPage::default(),
+            web: webui::WebPage::default(),
             dl_page: downloads::Page::default(),
             alerts: alerts::AlertsPage::default(),
             plug: search_plugins::Page::default(),
@@ -459,6 +462,7 @@ impl SettingsView {
                 self.load_i2p(cx);
             }
             SettingsSection::Privacy => self.load_net_extras(cx),
+            SettingsSection::Access => self.load_webui(cx),
             SettingsSection::Notifications | SettingsSection::Rss => self.load_alerts(cx),
             SettingsSection::Windows => self.load_associations(cx),
             SettingsSection::Search => {
