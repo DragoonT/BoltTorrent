@@ -45,6 +45,7 @@ pub mod api;
 mod api_error;
 mod bitv;
 mod bitv_factory;
+mod choker;
 #[cfg(windows)]
 mod bound_net;
 mod chunk_tracker;
@@ -61,6 +62,7 @@ mod mse;
 mod peer_connection;
 mod peer_info_reader;
 mod peer_sources;
+pub mod peer_rules;
 mod piece_tracker;
 mod read_buf;
 mod session;
@@ -89,6 +91,7 @@ pub use librqbit_core::spawn_utils::spawn as librqbit_spawn;
 pub use listen::{ListenerMode, ListenerOptions};
 pub use mse::EncryptionMode;
 pub use peer_connection::PeerConnectionOptions;
+pub use peer_rules::PeerRulesConfig;
 pub use session::{
     AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ListOnlyResponse,
     SUPPORTED_SCHEMES, Session, SessionOptions, SessionPersistenceConfig,

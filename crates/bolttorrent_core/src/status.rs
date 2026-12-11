@@ -239,6 +239,23 @@ pub struct TorrentRow {
     /// Distributed copies among the connected peers (qBittorrent's Availability); None while
     /// the torrent is not running.
     pub availability: Option<f32>,
+    /// Intake: pieces in order (qBittorrent's "Download in sequential order").
+    pub sequential: bool,
+    /// Intake: the first and last pieces of each file first.
+    pub first_last_pieces: bool,
+    /// Intake: downloading in the folder for incomplete downloads; moves here when finished.
+    pub final_folder: Option<PathBuf>,
+    /// The torrent's own choice for each share limit (global, none or its own value).
+    /// `ratio_limit` and `seed_time_limit_mins` are the limits in effect.
+    pub share: crate::share::SeedLimits,
+    /// The inactive seeding time limit in effect, minutes.
+    pub inactive_limit_mins: Option<u32>,
+    /// Seconds seeding without uploading.
+    pub idle_secs: u64,
+    /// What happens at the limits (in effect).
+    pub share_action: crate::share::ShareAction,
+    /// Automatic torrent management: the folder follows the category.
+    pub auto_tmm: bool,
 }
 
 #[derive(Debug, Clone)]

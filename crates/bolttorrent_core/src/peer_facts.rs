@@ -13,7 +13,7 @@ pub struct FlagInput {
     pub peer_choking: bool,
     /// The peer wants pieces from us.
     pub peer_interested: bool,
-    /// We do not answer the peer's requests now (the engine never chokes).
+    /// We do not answer the peer's requests now (the upload slots' choker).
     pub am_choking: bool,
     pub incoming: bool,
     pub encrypted: bool,

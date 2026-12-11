@@ -21,6 +21,8 @@ use super::{Backend, BackendEvent, Call, ready, types::*};
 
 mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
+#[path = "demo_limits.rs"]
+mod limits;
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MB: f64 = 1024.0 * 1024.0;
@@ -640,6 +642,15 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         up_hours: Vec::new(),
         availability: matches!(state, StateName::Seeding | StateName::Downloading)
             .then(|| (peers_n as f32 * 0.45 * 100.).round() / 100. + 0.37),
+        // The editing lessons are watched while they come in: pieces in order.
+        sequential: s.name.starts_with("Kdenlive"),
+        first_last_pieces: s.name.starts_with("Kdenlive"),
+        final_folder: None,
+        share: limits::demo_share(intake, s.ratio),
+        inactive_limit_mins: None,
+        idle_secs: 0,
+        share_action: ShareAction::Stop,
+        auto_tmm: false,
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the
@@ -948,6 +959,18 @@ impl State {
                 air_port: Some(51413),
                 intake_port: Some(6881),
                 intake_adapter: None,
+                preallocate: true,
+                incomplete_folder: Some("D:\\Downloads\\Incomplete".into()),
+                incomplete_ext: true,
+                share: ShareSettings::default(),
+                rules: PeerRules::default(),
+                alt: AltSpeed::default(),
+                // A list of excluded names, so the add dialog shows a file skipped by them.
+                adding: AddingSettings {
+                    excluded_names: vec!["*.txt".into(), "Thumbs.db".into()],
+                    save_path: Some(DL.into()),
+                    ..AddingSettings::default()
+                },
             },
             app: AppSettings {
                 theme: opts.theme,
@@ -1867,7 +1890,23 @@ impl State {
             t.t.ratio_limit = None;
             t.t.queue_pos = None;
         } else {
-            t.t.folder = format!("{}\\{}", req.folder, t.t.name);
+            let a = &self.settings.adding;
+            t.t.auto_tmm = req.opts.auto_tmm.unwrap_or(a.auto_tmm);
+            t.t.category = req.opts.category.clone();
+            let base = match (&t.t.category, t.t.auto_tmm) {
+                (Some(c), true) => self
+                    .settings
+                    .categories
+                    .iter()
+                    .find(|x| &x.name == c)
+                    .and_then(|x| x.folder.clone())
+                    .unwrap_or_else(|| req.folder.clone()),
+                _ => req.folder.clone(),
+            };
+            t.t.folder = match req.opts.layout.unwrap_or(a.content_layout) {
+                ContentLayout::NoSubfolder => base,
+                _ => format!("{base}\\{}", t.t.name),
+            };
             t.t.state = if req.start_paused {
                 StateName::Paused
             } else {
@@ -1879,13 +1918,26 @@ impl State {
                 PauseReason::Queue
             });
             t.t.ratio_limit = req.ratio_limit;
-            t.t.queue_pos = Some(
-                self.torrents
-                    .iter()
-                    .filter_map(|x| x.t.queue_pos)
-                    .max()
-                    .map_or(0, |m| m + 1),
-            );
+            if req
+                .opts
+                .add_to_top
+                .unwrap_or(self.settings.adding.add_to_top)
+            {
+                for x in &mut self.torrents {
+                    if let Some(q) = &mut x.t.queue_pos {
+                        *q += 1;
+                    }
+                }
+                t.t.queue_pos = Some(0);
+            } else {
+                t.t.queue_pos = Some(
+                    self.torrents
+                        .iter()
+                        .filter_map(|x| x.t.queue_pos)
+                        .max()
+                        .map_or(0, |m| m + 1),
+                );
+            }
         }
         let hash = t.t.info_hash.clone();
         self.torrents.push(t);
@@ -2804,7 +2856,9 @@ impl Backend for DemoBackend {
 
     fn set_ratio(&self, hash: &str, ratio: Option<f32>) -> Call<()> {
         self.now(|s| {
-            s.find(hash)?.t.ratio_limit = ratio;
+            let t = &mut s.find(hash)?.t;
+            t.ratio_limit = ratio;
+            t.share.ratio = limits::own_or_none(ratio);
             s.emit();
             Ok(())
         })
@@ -2829,6 +2883,7 @@ impl Backend for DemoBackend {
     fn set_default_ratio(&self, ratio: Option<f32>) -> Call<()> {
         self.now(|s| {
             s.settings.default_ratio_limit = ratio;
+            s.resolve_shares();
             s.emit();
             Ok(())
         })
@@ -3071,6 +3126,8 @@ impl Backend for DemoBackend {
             let t = s.find(hash)?;
             t.t.ratio_limit = ratio;
             t.t.seed_time_limit_mins = seed_time_mins;
+            t.t.share.ratio = limits::own_or_none(ratio);
+            t.t.share.seed_time_mins = limits::own_or_none(seed_time_mins);
             s.emit();
             Ok(())
         })
@@ -3156,6 +3213,7 @@ impl Backend for DemoBackend {
             x.blocklist_count = if o.blocklist.is_some() { 312_406 } else { 0 };
             x.blocklist = o.blocklist;
             x.intake_proxy = o.intake_proxy;
+            s.resolve_shares();
             s.emit();
             Ok(())
         })
@@ -3455,6 +3513,139 @@ impl Backend for DemoBackend {
             }
             Ok(())
         })
+    }
+
+    fn set_sequential(&self, hash: &str, on: bool) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            if t.t.kind == Kind::Air {
+                bail!("Air only seeds, it has no pieces to download");
+            }
+            t.t.sequential = on;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_first_last_pieces(&self, hash: &str, on: bool) -> Call<()> {
+        self.now(|s| {
+            let t = s.find(hash)?;
+            if t.t.kind == Kind::Air {
+                bail!("Air only seeds, it has no pieces to download");
+            }
+            t.t.first_last_pieces = on;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_adding(&self, adding: AddingSettings) -> Call<()> {
+        self.now(|s| {
+            let save_path = s.settings.adding.save_path.clone();
+            s.settings.adding = AddingSettings {
+                save_path,
+                ..adding
+            };
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()> {
+        self.now(|s| {
+            let cats = s.settings.categories.clone();
+            let t = s.find(hash)?;
+            if t.t.kind == Kind::Air {
+                bail!("Automatic management is for downloads. Air seeds your files where they are");
+            }
+            t.t.auto_tmm = on;
+            if on
+                && let Some(folder) =
+                    t.t.category
+                        .as_ref()
+                        .and_then(|c| cats.iter().find(|x| &x.name == c))
+                        .and_then(|c| c.folder.clone())
+            {
+                t.t.folder = format!("{folder}\\{}", t.t.original_name);
+            }
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()> {
+        self.now(|s| {
+            bolttorrent_core::disk::validate_file_name(&new_name)?;
+            let t = s.find(hash)?;
+            if t.t.kind == Kind::Air {
+                bail!("Files seeded in Air are never renamed. Air seeds your originals as they are");
+            }
+            let depth = from.len();
+            if depth == 0 {
+                bail!("Choose a file or a folder to rename");
+            }
+            let is_file = t.files.iter().any(|f| f.path == from);
+            let mut paths: Vec<Vec<String>> = t.files.iter().map(|f| f.path.clone()).collect();
+            let mut moved = 0;
+            for p in &mut paths {
+                let hit = if is_file {
+                    *p == from
+                } else {
+                    p.len() > depth && p[..depth] == from[..]
+                };
+                if hit {
+                    p[depth - 1] = new_name.clone();
+                    moved += 1;
+                }
+            }
+            if moved == 0 {
+                bail!("No such file or folder in the torrent");
+            }
+            let mut seen = HashSet::new();
+            for p in &paths {
+                if !seen.insert(p.join("\\").to_lowercase()) {
+                    bail!("The torrent already has a file named \"{}\"", p.join("\\"));
+                }
+            }
+            for (f, p) in t.files.iter_mut().zip(paths) {
+                f.path = p;
+            }
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_disk_options(
+        &self,
+        preallocate: bool,
+        incomplete_folder: Option<String>,
+        incomplete_ext: bool,
+    ) -> Call<()> {
+        self.now(|s| {
+            s.settings.preallocate = preallocate;
+            s.settings.incomplete_folder = incomplete_folder
+                .map(|f| f.trim().to_owned())
+                .filter(|f| !f.is_empty());
+            s.settings.incomplete_ext = incomplete_ext;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_share_settings(&self, share: ShareSettings) -> Call<()> {
+        self.demo_share_settings(share)
+    }
+
+    fn set_peer_rules(&self, rules: PeerRules) -> Call<()> {
+        self.demo_peer_rules(rules)
+    }
+
+    fn set_alt_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Call<()> {
+        self.demo_alt_limits(up_kib, down_kib)
+    }
+
+    fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()> {
+        self.demo_share_limits(hash, limits)
     }
 }
 

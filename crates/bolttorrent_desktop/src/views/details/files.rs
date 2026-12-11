@@ -134,8 +134,8 @@ impl DetailsView {
                     .text_color(p.text_3)
                     .child(if editable {
                         L(
-                            "Untick what you don't need — those files won't download. High priority files come first. ▶ plays a file while it downloads.",
-                            "Снимите галочки с ненужного — эти файлы не будут скачиваться. Файлы с высоким приоритетом качаются первыми. ▶ — смотреть, пока качается.",
+                            "Untick what you don't need — those files won't download. High priority files come first. ▶ plays a file while it downloads. The pencil renames a file or a folder on disk.",
+                            "Снимите галочки с ненужного — эти файлы не будут скачиваться. Файлы с высоким приоритетом качаются первыми. ▶ — смотреть, пока качается. Карандаш переименовывает файл или папку на диске.",
                         )
                     } else {
                         L(
@@ -465,6 +465,20 @@ impl DetailsView {
         let hover = p.raise;
         let tw_hover = p.raise_2;
 
+        // The folder's path in the torrent: its id counts the folders down to it.
+        let depth_in_torrent = node.id.matches('.').count();
+        let folder_path: Option<Vec<String>> = files
+            .first()
+            .and_then(|f| f.path.get(..depth_in_torrent))
+            .filter(|p| p.last() == Some(&node.name))
+            .map(<[String]>::to_vec);
+        let renaming = folder_path
+            .as_ref()
+            .filter(|_| tc.editable)
+            .and_then(|path| self.rename_field(path, window, p, cx));
+        let pencil = folder_path
+            .filter(|_| tc.editable && renaming.is_none())
+            .map(|path| self.rename_button(format!("ft-ren-{}", node.id), path, true, p, cx));
         let name = div()
             .flex()
             .items_center()
@@ -474,8 +488,19 @@ impl DetailsView {
                 crate::theme::svg_icon(if open { "folder-open" } else { "folder" }, 13., p.text_3)
                     .mr(px(2.)),
             )
-            .child(div().min_w_0().truncate().child(node.name.clone()));
-        let label: AnyElement = if tc.editable {
+            .child(div().min_w_0().truncate().child(node.name.clone()))
+            .children(pencil);
+        let label: AnyElement = if let Some(field) = renaming {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(check_box(all_on, some_on, p))
+                .child(field)
+                .into_any_element()
+        } else if tc.editable {
             div()
                 .id(SharedString::from(format!("ft-chk-{}", node.id)))
                 .flex_1()
@@ -572,7 +597,28 @@ impl DetailsView {
         };
         let hover = p.raise;
         let idx = f.index;
-        let label: AnyElement = if tc.editable {
+        // The file's own path (a filtered list shows it flattened).
+        let real = tc
+            .rows
+            .get(&idx)
+            .map_or_else(|| f.path.clone(), |r| r.path.clone());
+        let renaming = tc
+            .editable
+            .then(|| self.rename_field(&real, window, p, cx))
+            .flatten();
+        let label: AnyElement = if let Some(field) = renaming {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(check_box(on, false, p))
+                .child(field)
+                .into_any_element()
+        } else if tc.editable {
+            let pencil =
+                self.rename_button(format!("ft-ren-f{idx}"), real.clone(), false, p, cx);
             div()
                 .id(SharedString::from(format!("ft-chk-f{idx}")))
                 .flex_1()
@@ -595,7 +641,8 @@ impl DetailsView {
                                 .truncate()
                                 .text_color(if on { p.text } else { p.text_3 })
                                 .child(name.clone()),
-                        ),
+                        )
+                        .child(pencil),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.set_ticks(vec![idx], !on, cx)))
                 .into_any_element()

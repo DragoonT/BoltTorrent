@@ -71,7 +71,7 @@ fn sizes_match(base: &Path, files: &[(PathBuf, u64)]) -> usize {
         .count()
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Metainfo {
     pub info_hash: String,
     pub name: String,

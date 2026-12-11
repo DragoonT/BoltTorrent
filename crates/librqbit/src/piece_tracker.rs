@@ -20,15 +20,30 @@ use peer_binary_protocol::Piece;
 
 use crate::{
     chunk_tracker::{ChunkMarkingResult, ChunkTracker},
-    file_info::FileInfo,
+    file_info::{FileInfo, PieceOrder},
     type_aliases::{FileInfos, FilePriorities, PeerHandle},
 };
 
 /// The order in which files are looked at when a peer is given a queued piece: the
 /// high-priority files first, then the others, each group by file name (many torrents list
 /// their files in no particular order). Pieces a stream waits for are picked before either.
+#[cfg(test)]
 pub(crate) fn file_priority_order(file_infos: &FileInfos, high: &[usize]) -> FilePriorities {
+    file_priority_order_for(file_infos, high, PieceOrder::default())
+}
+
+/// `file_priority_order`, except that a sequential download takes the files in the torrent's
+/// own order (still high-priority files first).
+pub(crate) fn file_priority_order_for(
+    file_infos: &FileInfos,
+    high: &[usize],
+    piece_order: PieceOrder,
+) -> FilePriorities {
     let mut order: FilePriorities = (0..file_infos.len()).collect();
+    if piece_order.sequential {
+        order.sort_by_key(|id| !high.contains(id));
+        return order;
+    }
     order.sort_by_key(|id| {
         (
             !high.contains(id),
@@ -326,6 +341,11 @@ impl PieceTracker {
     /// Flush the have pieces bitfield to disk.
     pub fn flush_have_pieces(&mut self, flush_async: bool) -> anyhow::Result<()> {
         self.chunks.get_have_pieces_mut().flush(flush_async)
+    }
+
+    /// Sequential and first-and-last-pieces-first, for the pieces picked from now on.
+    pub fn set_piece_order(&mut self, order: PieceOrder) {
+        self.chunks.set_piece_order(order);
     }
 }
 
@@ -889,5 +909,68 @@ mod tests {
         let taken = take_all(&mut tracker, &file_infos, &order, Some(streamed));
         assert_eq!(taken[0], 2, "a piece a player waits for is first: {taken:?}");
         assert!(taken[1..5].iter().all(|p| (4..8).contains(p)), "{taken:?}");
+    }
+
+    /// Two files listed in the torrent as "b.bin" (pieces 0..4), then "a.bin" (4..8): the
+    /// name order and the torrent order differ.
+    fn two_files_named_backwards() -> (ChunkTracker, FileInfos) {
+        let (chunks, mut file_infos) = two_files();
+        file_infos[0].relative_filename = "b.bin".into();
+        file_infos[1].relative_filename = "a.bin".into();
+        (chunks, file_infos)
+    }
+
+    fn take_in_order(order: PieceOrder, high: &[usize], streamed: Option<u32>) -> Vec<u32> {
+        let (chunks, file_infos) = two_files_named_backwards();
+        let lengths = *chunks.get_lengths();
+        let files = file_priority_order_for(&file_infos, high, order);
+        let mut tracker = PieceTracker::new(chunks);
+        tracker.set_piece_order(order);
+        let streamed = streamed.map(|p| lengths.validate_piece_index(p).unwrap());
+        take_all(&mut tracker, &file_infos, &files, streamed)
+    }
+
+    #[test]
+    fn piece_order_default_sequential_and_first_last() {
+        let default = PieceOrder::default();
+        // By file name ("a.bin" = 4..8 first), each file's first and last piece first.
+        assert_eq!(
+            take_in_order(default, &[], None),
+            vec![4, 7, 5, 6, 0, 3, 1, 2]
+        );
+        let sequential = PieceOrder {
+            sequential: true,
+            first_last: false,
+        };
+        assert_eq!(
+            take_in_order(sequential, &[], None),
+            (0..8).collect::<Vec<_>>(),
+            "sequential: the torrent's order, piece after piece"
+        );
+        assert_eq!(
+            take_in_order(sequential, &[1], None),
+            vec![4, 5, 6, 7, 0, 1, 2, 3],
+            "a high-priority file still comes first"
+        );
+        let both = PieceOrder {
+            sequential: true,
+            first_last: true,
+        };
+        assert_eq!(
+            take_in_order(both, &[], None),
+            vec![0, 3, 4, 7, 1, 2, 5, 6],
+            "the ends of every file, then the rest in order"
+        );
+        let first_last = PieceOrder {
+            sequential: false,
+            first_last: true,
+        };
+        let taken = take_in_order(first_last, &[], None);
+        assert_eq!(&taken[..4], &[4, 7, 0, 3], "{taken:?}");
+        assert_eq!(
+            take_in_order(both, &[], Some(5)),
+            vec![5, 0, 3, 4, 7, 1, 2, 6],
+            "a piece a player waits for still comes first"
+        );
     }
 }

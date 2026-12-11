@@ -39,7 +39,7 @@ use crate::{
     views::tablo::anim,
 };
 
-use menu::{Cat, Entry, Pick, RowAct, cat_menu, filter_menu, row_menu, sort_menu};
+use menu::{Cat, Entry, Pick, RowAct, cat_menu, filter_menu, order_menu, row_menu, sort_menu};
 use sort::{
     filter_label_in, filters_in, order_key, passes_in, queue_numbers, sort_label, sorted_in,
     sorts_in,
@@ -120,7 +120,12 @@ pub fn bind_keys(cx: &mut App) {
 /// under it.
 #[derive(Clone, Debug, PartialEq)]
 enum PopupKind {
-    Row { hash: String, at: Point<Pixels> },
+    /// `order`: the menu shows the two piece-order toggles in its place ("Download order").
+    Row {
+        hash: String,
+        at: Point<Pixels>,
+        order: bool,
+    },
     Sort,
     Category,
     Filter,
@@ -642,9 +647,15 @@ impl ListView {
         };
         let m = self.model.read(cx);
         match &p.kind {
-            PopupKind::Row { hash, .. } => m
+            PopupKind::Row { hash, order, .. } => m
                 .torrent(hash)
-                .map(|t| row_menu(t, t.kind))
+                .map(|t| {
+                    if *order {
+                        order_menu(t)
+                    } else {
+                        row_menu(t, t.kind)
+                    }
+                })
                 .unwrap_or_default(),
             PopupKind::Sort => sort_menu(m.scope().unwrap_or(Kind::Intake), m.cur_sort()),
             PopupKind::Category => {
@@ -756,6 +767,21 @@ impl ListView {
             return;
         };
         let kind = self.popup.as_ref().map(|p| p.kind.clone());
+        if item.pick == Pick::Row(RowAct::PieceOrder)
+            && let Some(PopupKind::Row { hash, at, .. }) = kind
+        {
+            // The menu turns into the two toggles, in place.
+            if let Some(p) = &mut self.popup {
+                p.kind = PopupKind::Row {
+                    hash,
+                    at,
+                    order: true,
+                };
+                p.hi = Some(0);
+            }
+            cx.notify();
+            return;
+        }
         self.close_popup(true, window, cx);
         match (item.pick, kind) {
             (Pick::Sort(k), _) => self.model.update(cx, |m, cx| m.set_sort(k, cx)),
@@ -776,7 +802,15 @@ impl ListView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_popup(PopupKind::Row { hash, at }, window, cx);
+        self.open_popup(
+            PopupKind::Row {
+                hash,
+                at,
+                order: false,
+            },
+            window,
+            cx,
+        );
     }
 
     /// The open popup (`live`), or the one on its way out, which takes no keys or clicks. The

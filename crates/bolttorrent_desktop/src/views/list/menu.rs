@@ -42,6 +42,44 @@ pub enum RowAct {
     /// Air: seed from the folder the files were moved to by hand.
     Relocate,
     QueueBottom,
+    /// Opens the two piece-order toggles below (`order_menu`): Tablo's menu shows them in
+    /// its place, Classic's as a submenu.
+    PieceOrder,
+    /// qBittorrent's "Download in sequential order".
+    Sequential,
+    /// qBittorrent's "Download first and last pieces first".
+    FirstLast,
+}
+
+/// The piece order is for downloads that still fetch something.
+pub fn can_order(t: &Torrent) -> bool {
+    t.kind == Kind::Intake && !t.finished
+}
+
+pub fn sequential_label() -> &'static str {
+    L("Download in sequential order", "Качать по порядку")
+}
+
+pub fn first_last_label() -> &'static str {
+    L(
+        "Download first and last pieces first",
+        "Сначала начало и конец файлов",
+    )
+}
+
+/// The two toggles of "Download order", ticked when on.
+pub fn order_menu(t: &Torrent) -> Vec<Entry> {
+    let toggle = |label: &str, on: bool, act: RowAct| {
+        Entry::Item(Item {
+            glyph: None,
+            on,
+            ..row(label, glyph::SORT, act)
+        })
+    };
+    vec![
+        toggle(sequential_label(), t.sequential, RowAct::Sequential),
+        toggle(first_last_label(), t.first_last_pieces, RowAct::FirstLast),
+    ]
 }
 
 /// Whether a torrent has something to play in the owner's player now.
@@ -274,6 +312,14 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             RowAct::SuperSeed,
         )));
     }
+    if can_order(t) {
+        items.push(hinted(
+            L("Download order", "Порядок загрузки"),
+            glyph::SORT,
+            RowAct::PieceOrder,
+            "›",
+        ));
+    }
     if kind == Kind::Intake && !t.finished && t.queue_pos.is_some() {
         items.push(Entry::Sep);
         items.push(Entry::Item(Item {
@@ -468,6 +514,37 @@ mod tests {
         assert_eq!(got[0], "Keep seeding, no limit");
         assert!(!got.contains(&"Move up in queue".to_owned()));
         assert!(got.contains(&"Stop super seeding".to_owned()));
+        assert!(
+            !got.contains(&"Download order".to_owned()),
+            "nothing left to fetch, no order to choose"
+        );
+    }
+
+    #[test]
+    fn download_order_opens_two_ticked_toggles_for_downloads_only() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let mut t = torrent("x", Kind::Intake, StateName::Downloading);
+        t.queue_pos = Some(1);
+        let menu = row_menu(&t, Kind::Intake);
+        assert!(item(&menu, RowAct::PieceOrder).is_some());
+        t.sequential = true;
+        let order = order_menu(&t);
+        assert_eq!(
+            labels(&order),
+            [
+                "Download in sequential order",
+                "Download first and last pieces first"
+            ]
+        );
+        assert!(item(&order, RowAct::Sequential).unwrap().on);
+        assert!(!item(&order, RowAct::FirstLast).unwrap().on);
+        assert!(
+            item(&order, RowAct::Sequential).unwrap().glyph.is_none(),
+            "a tick, not an icon"
+        );
+        let air = torrent("a", Kind::Air, StateName::Seeding);
+        assert!(item(&row_menu(&air, Kind::Air), RowAct::PieceOrder).is_none());
     }
 
     #[test]
@@ -518,9 +595,10 @@ mod tests {
         let menu = row_menu(&t, Kind::Intake);
         let items = menu.iter().filter(|e| matches!(e, Entry::Item(_))).count();
         let seps = menu.len() - items;
-        // 30 px a line, 9 a separator, 8 of padding: under 960×640 with room to spare.
+        // 30 px a line, 9 a separator, 8 of padding: under 960×640 with room to spare. (The
+        // piece order is one line that opens its two toggles, not two lines here.)
         assert!(
-            items * 30 + seps * 9 + 8 <= 600,
+            items * 30 + seps * 9 + 8 <= 610,
             "{items} lines, {seps} separators"
         );
         set_lang(Lang::En);

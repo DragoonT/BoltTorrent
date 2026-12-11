@@ -447,7 +447,7 @@ async fn handle(
                 Source::File(PathBuf::from(text))
             };
             let folder = PathBuf::from(state.settings.lock().download_dir.clone());
-            let ratio = state.engine.snapshot().settings.default_ratio_limit;
+            let settings = state.engine.snapshot().settings.clone();
             let hash = state
                 .engine
                 .add_request(AddRequest {
@@ -455,8 +455,10 @@ async fn handle(
                     kind: Kind::Intake,
                     folder,
                     only_files: None,
-                    start_paused: false,
-                    ratio_limit: ratio,
+                    // "Do not start the download automatically" applies here too.
+                    start_paused: settings.adding.start_paused,
+                    ratio_limit: settings.default_ratio_limit,
+                    opts: Default::default(),
                 })
                 .await?;
             json(&mut stream, &serde_json::json!({ "info_hash": hash })).await

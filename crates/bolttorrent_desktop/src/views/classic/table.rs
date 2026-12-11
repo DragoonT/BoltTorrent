@@ -544,10 +544,35 @@ impl ClassicView {
         let seps = entries.iter().filter(|e| matches!(e, Entry::Sep)).count() + 1;
         let lines = (entries.len() + 1 - seps, seps);
         let view = cx.weak_entity();
-        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let order = crate::views::list::menu::order_menu(&t);
+        let menu = PopupMenu::build(window, cx, move |mut menu, window, cx| {
             for e in entries {
                 match e {
                     Entry::Sep => menu = menu.separator(),
+                    Entry::Item(it) if it.pick == Pick::Row(RowAct::PieceOrder) => {
+                        // "Download order ›": its two toggles, ticked when on.
+                        let (h, view, order) = (hash.clone(), view.clone(), order.clone());
+                        let icon = it
+                            .glyph
+                            .and_then(theme::svg_for_glyph)
+                            .map(|path| Icon::empty().path(path));
+                        menu = menu.submenu_with_icon(icon, it.label, window, cx, move |mut sub, _, _| {
+                            for e in &order {
+                                let Entry::Item(o) = e else { continue };
+                                let Pick::Row(act) = o.pick else { continue };
+                                let (h, view) = (h.clone(), view.clone());
+                                sub = sub.item(
+                                    PopupMenuItem::new(o.label.clone())
+                                        .checked(o.on)
+                                        .on_click(move |_, _, cx| {
+                                            let _ = view
+                                                .update(cx, |this, cx| this.run_row(act, &h, cx));
+                                        }),
+                                );
+                            }
+                            sub
+                        });
+                    }
                     Entry::Item(it) => {
                         let Pick::Row(act) = it.pick else { continue };
                         let (h, view) = (hash.clone(), view.clone());

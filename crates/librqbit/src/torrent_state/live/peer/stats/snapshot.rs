@@ -41,6 +41,8 @@ pub struct PeerStats {
     pub am_interested: bool,
     pub peer_choking: bool,
     pub peer_interested: bool,
+    /// We choke the peer: its requests are not served now (the upload slots' choker).
+    pub am_choking: bool,
     /// Where we learned of the peer: a mask of `PEER_SOURCE_*`.
     pub sources: u8,
     /// Of the pieces we lack, the share this peer has (qBittorrent's relevance); None while its
@@ -112,6 +114,7 @@ impl PeerStats {
             am_interested: live.is_some_and(|l| l.am_interested),
             peer_choking: live.is_some_and(|l| l.peer_choking),
             peer_interested: live.is_some_and(|l| l.peer_interested),
+            am_choking: live.is_some_and(|l| l.am_choking),
             sources: peer.sources,
             relevance: None,
             files: Vec::new(),

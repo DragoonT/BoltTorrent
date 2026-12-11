@@ -154,7 +154,9 @@ impl TorrentStateInitializing {
                     })
                     .enumerate()
                 {
-                    if fo.check_piece(piece_id).is_err() {
+                    // A piece that reads but does not match its hash is broken too, not only
+                    // one that cannot be read (`check_piece` gives Ok(false) for it).
+                    if !matches!(fo.check_piece(piece_id), Ok(true)) {
                         return true;
                     }
 

@@ -653,6 +653,7 @@ pub async fn apply_rules(state: &Arc<AppState>) {
                 only_files: None,
                 start_paused: p.paused,
                 ratio_limit: ratio,
+                opts: Default::default(),
             })
             .await;
         match res {

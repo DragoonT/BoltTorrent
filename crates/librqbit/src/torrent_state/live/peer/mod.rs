@@ -313,6 +313,10 @@ pub(crate) struct LivePeerState {
     pub peer_choking: bool,
     /// The piece the peer last asked us for.
     pub last_requested_piece: Option<u32>,
+    /// BoltTorrent upload slots: we choke this peer (its requests are not served).
+    pub am_choking: bool,
+    /// BoltTorrent upload slots: the peer said "interested" and not "not interested" since.
+    pub interested_msg: bool,
 }
 
 impl LivePeerState {
@@ -343,6 +347,8 @@ impl LivePeerState {
             am_interested: false,
             peer_choking: true,
             last_requested_piece: None,
+            am_choking: false,
+            interested_msg: false,
         }
     }
 

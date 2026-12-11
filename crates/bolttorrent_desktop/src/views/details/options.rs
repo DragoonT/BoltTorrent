@@ -131,22 +131,20 @@ impl DetailsView {
         let Some(i) = &self.inputs else {
             return div().into_any_element();
         };
-        let (name_s, tags_s, up_s, down_s, peers_s, seed_s) = (
+        let (name_s, tags_s, up_s, down_s, peers_s) = (
             i.name.clone(),
             i.tags.clone(),
             i.up.clone(),
             i.down.clone(),
             i.peers.clone(),
-            i.seed_time.clone(),
         );
         let intake = t.kind == Kind::Intake;
         let name = value(&name_s, cx);
         let tags = value(&tags_s, cx);
-        let (up, down, peers, seed) = (
+        let (up, down, peers) = (
             num(&value(&up_s, cx)),
             num(&value(&down_s, cx)),
             num(&value(&peers_s, cx)),
-            num(&value(&seed_s, cx)),
         );
         let tag_v = tag_list(&tags);
         let meta_dirty = name != t.display_name.clone().unwrap_or_default()
@@ -240,10 +238,17 @@ impl DetailsView {
             .child(field(
                 L("Name in the list", "Название в списке"),
                 boxed(&name_s, cx),
-                Some(L(
-                    "Files on disk keep their names.",
-                    "Файлы на диске не переименовываются.",
-                )),
+                Some(if intake {
+                    L(
+                        "Files on disk keep their names: the pencil by a file renames it.",
+                        "Файлы на диске не переименовываются: для этого есть карандаш у файла.",
+                    )
+                } else {
+                    L(
+                        "Files on disk keep their names.",
+                        "Файлы на диске не переименовываются.",
+                    )
+                }),
                 p,
             ));
         body = body.child(
@@ -388,66 +393,11 @@ impl DetailsView {
             }
         }
 
+        // Ratio, seeding time, inactive time and what happens at them (share.rs).
+        body = body.child(self.render_share(t, window, p, cx));
+
         if intake {
-            body = body.child(ui::h4(
-                L("Seeding after download", "Раздача после загрузки"),
-                18.,
-                p,
-            ));
-            let mut inline = div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(div().w(px(120.)).child(boxed(&seed_s, cx)));
-            let seed_bad = seed.is_err();
-            if let Ok(seed) = seed
-                && seed != t.seed_time_limit_mins
-            {
-                let (h, ratio) = (t.info_hash.clone(), t.ratio_limit);
-                inline = inline.child(
-                    button(
-                        "to-seed",
-                        Variant::Primary,
-                        true,
-                        None,
-                        L("Apply", "Применить"),
-                        false,
-                        p,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let h = h.clone();
-                        this.fire(
-                            L(
-                                "Couldn't set the seeding time",
-                                "Не удалось задать время раздачи",
-                            ),
-                            move |b| b.set_seed_limits(&h, ratio, seed),
-                            cx,
-                        );
-                    })),
-                );
-            }
-            body = body.child(field(
-                L("Stop after, minutes", "Остановить через, минут"),
-                inline,
-                Some(L(
-                    "Seeding stops at the ratio limit (on Overview) or after this time, whichever comes first. Empty = no time limit.",
-                    "Раздача остановится на пределе раздачи (на «Обзоре») или через это время — что наступит раньше. Пусто — без предела по времени.",
-                )),
-                p,
-            ));
-            if seed_bad {
-                body = body.child(
-                    div()
-                        .mt(px(4.))
-                        .text_size(crate::theme::fs(12.))
-                        .text_color(p.red)
-                        .child(L(
-                            "Enter a positive number, or leave empty for no limit.",
-                            "Введите положительное число или оставьте поле пустым — без предела.",
-                        )),
-                );
-            }
+            body = self.order_options(body, t, p, cx);
         }
 
         if t.kind == Kind::Air || t.finished {
@@ -547,8 +497,124 @@ impl DetailsView {
                         )
                         .child(mv),
                 );
+            // A one-file download has no Files tab in Tablo's panel: its file is renamed here.
+            if let Some([file]) = self.files.as_deref() {
+                let path = file.path.clone();
+                let line = match self.rename_field(&path, window, p, cx) {
+                    Some(field) => field,
+                    None => div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .py(px(2.))
+                        .pl(px(12.))
+                        .pr(px(4.))
+                        .rounded(crate::theme::r(8.))
+                        .bg(p.raise_2)
+                        .text_size(crate::theme::fs(12.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(path.join("\\")),
+                        )
+                        .child(self.rename_button("to-rename", path, false, p, cx))
+                        .into_any_element(),
+                };
+                body = body.child(div().mt(px(10.)).child(field(
+                    super::rename::file_name_label(),
+                    line,
+                    None,
+                    p,
+                )));
+            }
+            if let Some(to) = &t.final_folder {
+                // Kept in the folder for incomplete downloads until it is complete.
+                body = body.child(
+                    div()
+                        .mt(px(6.))
+                        .text_size(crate::theme::fs(12.))
+                        .line_height(crate::theme::fs(16.))
+                        .text_color(p.text_3)
+                        .child(super::l2(
+                            format!("When it is complete, it moves to {to}"),
+                            format!("Когда загрузится, переедет в {to}"),
+                        )),
+                );
+            }
+            // qBittorrent's Automatic Torrent Management, one download at a time.
+            let (h, on) = (t.info_hash.clone(), t.auto_tmm);
+            body = body.child(div().mt(px(8.)).child(
+                check_row(
+                    "to-tmm",
+                    on,
+                    L("Automatic management", "Автоуправление"),
+                    L(
+                        "The folder follows the category: its folder, else the download folder. Turned on, the files move there; a new category moves them again.",
+                        "Папка следует за категорией: её папка, иначе папка загрузок. Включите — файлы переедут туда; сменится категория — переедут снова.",
+                    ),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.fire(
+                        L(
+                            "Couldn't switch automatic management",
+                            "Не удалось переключить автоуправление",
+                        ),
+                        move |b| b.set_auto_tmm(&h, !on),
+                        cx,
+                    );
+                })),
+            ));
         }
         body.into_any_element()
+    }
+
+    /// "How it downloads" (Intake): qBittorrent's sequential order and first and last pieces
+    /// first, each a tick that applies at once.
+    fn order_options(&self, body: Div, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let (h, seq) = (t.info_hash.clone(), t.sequential);
+        let (h2, ends) = (t.info_hash.clone(), t.first_last_pieces);
+        let what = L(
+            "Couldn't change the download order",
+            "Не удалось сменить порядок загрузки",
+        );
+        body.child(ui::h4(L("Download order", "Порядок загрузки"), 18., p))
+            .child(
+                check_row(
+                    "to-seq",
+                    seq,
+                    crate::views::list::menu::sequential_label(),
+                    L(
+                        "Pieces come in order, from the start of each file to its end: you can watch while it downloads. Pieces a player waits for still come first.",
+                        "Куски приходят по порядку, от начала файла к концу: можно смотреть, пока качается. Куски, которых ждёт плеер, всё равно идут первыми.",
+                    ),
+                    p,
+                )
+                .mb(px(10.))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.fire(what, move |b| b.set_sequential(&h, !seq), cx);
+                })),
+            )
+            .child(
+                check_row(
+                    "to-ends",
+                    ends,
+                    crate::views::list::menu::first_last_label(),
+                    L(
+                        "The start and the end of each file come before the rest, so a player can open it early.",
+                        "Начало и конец каждого файла приходят раньше остального, и плеер может открыть файл заранее.",
+                    ),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h2.clone();
+                    this.fire(what, move |b| b.set_first_last_pieces(&h, !ends), cx);
+                })),
+            )
     }
 
     /// Asks for a folder and moves the files there.
