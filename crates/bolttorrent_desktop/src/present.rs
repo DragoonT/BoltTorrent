@@ -106,9 +106,11 @@ pub fn line(t: &Torrent, queue_no: Option<u32>) -> String {
     match t.state {
         StateName::Error => {
             // In the row's lower case, like the other lines; the details say it as a sentence.
+            // A torrent's error is its own (files, storage), not a tracker's: a path holding a
+            // network word must not read as "the tracker's address was not found".
             return t.error.as_deref().map_or_else(
                 || L("error", "ошибка").to_owned(),
-                |e| after_colon(&human_error(e)),
+                |e| after_colon(&engine_text(e)),
             );
         }
         StateName::Checking => {

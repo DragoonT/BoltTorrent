@@ -610,8 +610,8 @@ impl ClassicView {
             "BoltTorrent {} · {}",
             env!("CARGO_PKG_VERSION"),
             L(
-                "BitTorrent only through TorrentVPN",
-                "BitTorrent только через TorrentVPN",
+                "Air seeds only through TorrentVPN",
+                "Эфир раздаёт только через TorrentVPN",
             )
         );
         self.model

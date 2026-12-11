@@ -68,7 +68,7 @@ fn status(t: &Torrent, p: &Palette) -> (Hsla, bool, String, String) {
         } else {
             L("Error", "Ошибка")
         };
-        return (p.red, false, word.into(), crate::present::human_error(e));
+        return (p.red, false, word.into(), crate::present::engine_text(e));
     }
     match t.state {
         StateName::Paused | StateName::Done => (
@@ -1207,7 +1207,7 @@ impl DetailsView {
                     .text_color(p.red)
                     .text_size(theme::fs(12.5))
                     .line_height(theme::fs(17.))
-                    .child(crate::present::human_error(e)),
+                    .child(crate::present::engine_text(e)),
             );
         }
         let mut first = true;

@@ -601,7 +601,7 @@ impl DetailsView {
             .gap(px(10.));
         if let Some(e) = &t.error {
             // The engine's words in the user's language; the original stays in the tooltip.
-            let (said, raw) = (crate::present::human_error(e), e.clone());
+            let (said, raw) = (crate::present::engine_text(e), e.clone());
             body = body.child(
                 div()
                     .id("pane-error")
