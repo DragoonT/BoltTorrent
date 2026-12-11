@@ -21,7 +21,7 @@ use crate::{
 };
 
 use super::{
-    menu::{RowAct, can_super_seed, playable},
+    menu::{RowAct, can_order, can_super_seed, playable},
     sort::paused_now,
 };
 
@@ -547,6 +547,36 @@ pub(crate) fn run<V: 'static>(
                 ),
                 hashes(&|x| can_super_seed(x) && x.super_seeding != on),
                 move |b, h| b.set_super_seeding(h, on),
+                None,
+                cx,
+            );
+        }
+        // Its two toggles open in the menu itself.
+        RowAct::PieceOrder => {}
+        RowAct::Sequential => {
+            let on = !t.sequential;
+            bulk(
+                model,
+                L(
+                    "Couldn't change the download order",
+                    "Не удалось сменить порядок загрузки",
+                ),
+                hashes(&|x| can_order(x) && x.sequential != on),
+                move |b, h| b.set_sequential(h, on),
+                None,
+                cx,
+            );
+        }
+        RowAct::FirstLast => {
+            let on = !t.first_last_pieces;
+            bulk(
+                model,
+                L(
+                    "Couldn't change the download order",
+                    "Не удалось сменить порядок загрузки",
+                ),
+                hashes(&|x| can_order(x) && x.first_last_pieces != on),
+                move |b, h| b.set_first_last_pieces(h, on),
                 None,
                 cx,
             );

@@ -92,7 +92,7 @@ use crate::{
     peer_connection::{
         PeerConnection, PeerConnectionHandler, PeerConnectionOptions, WriterRequest,
     },
-    piece_tracker::{AcquireRequest, AcquireResult, PieceTracker, file_priority_order},
+    piece_tracker::{AcquireRequest, AcquireResult, PieceTracker, file_priority_order_for},
     session::CheckedIncomingConnection,
     session_stats::SessionStats,
     stream_connect::ConnectionKind,
@@ -233,7 +233,7 @@ impl TorrentStateLive {
     }
 
     pub(crate) fn new(
-        paused: TorrentStatePaused,
+        mut paused: TorrentStatePaused,
         fatal_errors_tx: tokio::sync::oneshot::Sender<anyhow::Error>,
         cancellation_token: CancellationToken,
     ) -> anyhow::Result<Arc<Self>> {
@@ -250,10 +250,13 @@ impl TorrentStateLive {
         let have_bytes = paused.chunk_tracker.get_hns().have_bytes;
         let lengths = *paused.chunk_tracker.get_lengths();
 
-        let file_priorities = file_priority_order(
+        let piece_order = paused.shared.piece_order();
+        let file_priorities = file_priority_order_for(
             &paused.metadata.file_infos,
             &paused.shared.high_priority_files.read(),
+            piece_order,
         );
+        paused.chunk_tracker.set_piece_order(piece_order);
 
         let (have_broadcast_tx, _) = tokio::sync::broadcast::channel(128);
 
@@ -849,11 +852,17 @@ impl TorrentStateLive {
 
     /// Rebuilds the file order of piece picking from the torrent's high-priority files.
     pub(crate) fn update_file_priorities(&self) {
-        let order = file_priority_order(
+        let piece_order = self.shared.piece_order();
+        let order = file_priority_order_for(
             &self.metadata.file_infos,
             &self.shared.high_priority_files.read(),
+            piece_order,
         );
-        self.lock_write("update_file_priorities").file_priorities = order;
+        let mut g = self.lock_write("update_file_priorities");
+        g.file_priorities = order;
+        if let Some(pieces) = g.pieces.as_mut() {
+            pieces.set_piece_order(piece_order);
+        }
     }
 
     /// Moves the cap on connected peers from `old` to `new`. Room above the old cap is

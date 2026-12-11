@@ -207,6 +207,12 @@ pub struct TorrentRow {
     pub super_seeding: bool,
     /// Web seeds (BEP 19) listed in the .torrent file; Intake downloads from them.
     pub web_seeds: u32,
+    /// Intake: pieces in order (qBittorrent's "Download in sequential order").
+    pub sequential: bool,
+    /// Intake: the first and last pieces of each file first.
+    pub first_last_pieces: bool,
+    /// Intake: downloading in the folder for incomplete downloads; moves here when finished.
+    pub final_folder: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]

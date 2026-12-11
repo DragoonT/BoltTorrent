@@ -105,6 +105,12 @@ pub struct EngineSettings {
     /// Protocol encryption (MSE) of each session's peer connections.
     pub air_encryption: EncryptionMode,
     pub intake_encryption: EncryptionMode,
+    /// Intake: reserve the full size of each wanted file on disk once it is checked.
+    pub preallocate: bool,
+    /// Intake: new downloads go here until finished, then move to their own folder.
+    pub incomplete_folder: Option<PathBuf>,
+    /// Intake: a file still downloading is named `<name>.!qB` (`disk::INCOMPLETE_EXT`).
+    pub incomplete_ext: bool,
 }
 
 impl Default for EngineSettings {
@@ -135,6 +141,9 @@ impl Default for EngineSettings {
             intake_proxy: None,
             air_encryption: EncryptionMode::Prefer,
             intake_encryption: EncryptionMode::Prefer,
+            preallocate: false,
+            incomplete_folder: None,
+            incomplete_ext: false,
         }
     }
 }
@@ -439,6 +448,19 @@ pub struct Seed {
     /// BEP 16 super seeding while this torrent has every piece.
     #[serde(default)]
     pub super_seeding: bool,
+    /// Intake: pieces in the torrent's order (qBittorrent's "Download in sequential order").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sequential: bool,
+    /// Intake: the first and last pieces of each file before the others.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_last_pieces: bool,
+    /// Intake: files renamed from the window, by file index: the new path inside `folder`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub renames: BTreeMap<usize, Vec<String>>,
+    /// Intake, while it downloads into the folder for incomplete downloads: the folder it
+    /// moves to when finished (multi-file torrents keep their own folder inside it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_folder: Option<PathBuf>,
 }
 
 impl Seed {

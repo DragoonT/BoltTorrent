@@ -197,6 +197,9 @@ $views = [ordered]@{
     "cl-empty"       = "mode=intake&look=classic&theme=dark&scenario=empty"
     "cl-large-light" = "look=classic&mode=intake&pick=arch&theme=light&appearance={'text_size':125}"
     "cl-large-right" = "look=classic&mode=intake&pick=arch&theme=dark&layout=classic-right&appearance={'text_size':125}"
+    # A download's piece order (on for the Kdenlive lessons in the demo), both looks.
+    "intake-order"   = "mode=intake&open=details&pick=kdenlive&tab=5"
+    "classic-order"  = "mode=intake&look=classic&theme=dark&open=details&pick=kdenlive&tab=5"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

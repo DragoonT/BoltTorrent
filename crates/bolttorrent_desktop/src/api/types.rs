@@ -137,6 +137,12 @@ pub struct Torrent {
     /// Bytes this torrent uploaded in each of the last 24 clock hours, oldest first; the last is
     /// the current hour so far. Empty when the engine has none.
     pub up_hours: Vec<u64>,
+    /// Intake: pieces in the torrent's order (qBittorrent's "Download in sequential order").
+    pub sequential: bool,
+    /// Intake: the first and last pieces of each file before the others.
+    pub first_last_pieces: bool,
+    /// Intake: downloading in the folder for incomplete downloads; moves here when finished.
+    pub final_folder: Option<String>,
 }
 
 /// The copy milestones the engine marks: 1, 2, 5, 10, 20, 50, … ×.
@@ -280,6 +286,11 @@ pub struct EngineSettings {
     pub intake_port: Option<u16>,
     /// None = follow Windows routing.
     pub intake_adapter: Option<String>,
+    /// Intake's disk options (qBittorrent: Options → Downloads): reserve wanted files' full size,
+    /// keep new downloads in a folder of their own until finished, `.!qB` on unfinished files.
+    pub preallocate: bool,
+    pub incomplete_folder: Option<String>,
+    pub incomplete_ext: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
