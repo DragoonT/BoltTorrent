@@ -255,6 +255,8 @@ pub struct AppState {
     settings_file: PathBuf,
     /// Notifications, e-mail and the "on added" program (`alerts.json`).
     pub alerts: crate::alerts::AlertStore,
+    /// Search plugins in qBittorrent's format (`plugins`).
+    pub plugins: crate::plugins::Plugins,
 }
 
 fn default_download_dir() -> String {
@@ -350,6 +352,7 @@ impl AppState {
             achievements: crate::achievements::Achievements::load(&data_dir),
             settings_file,
             alerts: crate::alerts::AlertStore::load(&data_dir),
+            plugins: crate::plugins::Plugins::load(&data_dir),
         }
     }
 

@@ -62,6 +62,7 @@ enum PaletteAction {
     ToggleMini,
     ToggleView,
     OpenSearch,
+    OpenSearchPlugins,
     OpenRss,
     OpenLogs,
     OpenSettings(Option<SettingsSection>),
@@ -439,6 +440,7 @@ impl PaletteView {
                 m.set_view(next, cx);
             }
             PaletteAction::OpenSearch => m.open_search(true, cx),
+            PaletteAction::OpenSearchPlugins => m.open_plugins(true, cx),
             PaletteAction::OpenRss => m.open_rss(true, cx),
             PaletteAction::OpenLogs => m.open_logs(true, cx),
             PaletteAction::OpenSettings(sec) => m.open_settings(true, sec, cx),
@@ -755,9 +757,16 @@ impl PaletteView {
             (
                 "search",
                 L("Search Torznab indexers…", "Поиск по индексаторам Torznab…"),
-                "search tracker indexer поиск трекер",
+                "search tracker indexer plugin поиск трекер плагин",
                 Some("Ctrl+K"),
                 PaletteAction::OpenSearch,
+            ),
+            (
+                "search",
+                L("Search plugins…", "Поисковые плагины…"),
+                "search plugins python nova engines install update поиск плагины питон установить обновить",
+                None,
+                PaletteAction::OpenSearchPlugins,
             ),
             (
                 "rss",

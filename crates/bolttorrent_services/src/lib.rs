@@ -15,9 +15,10 @@ mod netx;
 mod notify;
 mod peerinfo;
 mod pieces;
-mod programs;
+pub mod plugins;
 #[cfg(windows)]
 mod power;
+mod programs;
 mod rss;
 mod rss_match;
 mod rss_qb;
@@ -40,19 +41,23 @@ use tokio::{runtime::Handle, sync::broadcast};
 pub use achievements::{
     Award, AwardGroup, AwardRule, AwardState, Book, Facts, Metric, Observed, RULES, Tier, Unit,
 };
+pub use alerts::{Alerts, Mail, MailSecurity};
 pub use commands::TorrentExport;
 pub use logs::{LogLine, Logging};
 pub use notify::{APP_ID, ICON_PNG, set_notification_localizer};
-pub use rss::{RssFeed, RssItem, Rule, validate_pattern};
+pub use plugins::{
+    PluginSearchPage, PluginSettings, PluginUpdated, PluginsView, PythonState, PythonStatus,
+    SavedFilter, SavedTab, SearchPlugin, SearchSession,
+};
 pub use rss::{
     FOLDER_SEP, FeedOp, MAX_MAX_ARTICLES, PreviewItem, RssOptions, clean_folder, rule_preview,
     validate_expr,
 };
-pub use rss_qb::{export as rules_to_qb, import as rules_from_qb};
-pub use alerts::{Alerts, Mail, MailSecurity};
+pub use rss::{RssFeed, RssItem, Rule, validate_pattern};
 pub use rss_match::{
     DEFAULT_SMART_FILTERS, matches_episode_filter, valid_episode_filter, validate_smart_filters,
 };
+pub use rss_qb::{export as rules_to_qb, import as rules_from_qb};
 pub use schedule::Schedule;
 pub use search::{Found, Hit, Indexer, IndexerError};
 pub use server::is_media;

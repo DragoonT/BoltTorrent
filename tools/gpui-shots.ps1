@@ -81,6 +81,10 @@ $views = [ordered]@{
     "rss-rules"      = "mode=intake&open=rss&rss=rules"
     "rss-test"       = "mode=intake&open=rss&rss=test"
     "search-noidx"   = "mode=intake&open=search&indexers=none"
+    # Search plugins (qBittorrent's format): the dialog, and search in both looks.
+    "search-plugins" = "mode=intake&open=plugins"
+    "search-light"   = "mode=intake&open=search&q=ubuntu&theme=light"
+    "search-classic" = "look=classic&mode=intake&open=search&q=sintel&theme=light"
     "palette"        = "open=palette"
     "mini"           = "mode=intake&open=mini"
     "mini-air"       = "open=mini"
