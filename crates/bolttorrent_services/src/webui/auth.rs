@@ -592,7 +592,9 @@ mod tests {
         let s3 = auth.login(b, &settings, "admin", "rightpass").unwrap();
         assert!(!auth.touch(&s1, 3600));
         assert!(auth.touch(&s3, 3600));
+        assert_eq!(auth.session_count(), 2);
         auth.logout(&s3);
+        assert_eq!(auth.session_count(), 1);
         assert!(!auth.touch(&s3, 3600));
         assert_eq!(new_sid().len(), 32);
     }

@@ -153,6 +153,7 @@ pub struct AppView {
     create: Entity<CreateView>,
     remove: Entity<RemoveView>,
     add_peers: Entity<AddPeersView>,
+    session_stats: Entity<crate::views::dialogs::session_stats::SessionStatsView>,
     links: Entity<LinksView>,
     edit: Entity<EditView>,
     logs: Entity<LogsView>,
@@ -213,6 +214,9 @@ impl AppView {
             create: cx.new(|cx| CreateView::new(m.clone(), cx)),
             remove: cx.new(|cx| RemoveView::new(m.clone(), cx)),
             add_peers: cx.new(|cx| AddPeersView::new(m.clone(), cx)),
+            session_stats: cx.new(|cx| {
+                crate::views::dialogs::session_stats::SessionStatsView::new(m.clone(), cx)
+            }),
             links: cx.new(|cx| LinksView::new(m.clone(), cx)),
             edit: cx.new(|cx| EditView::new(m.clone(), cx)),
             logs: cx.new(|cx| LogsView::new(m.clone(), cx)),
@@ -688,6 +692,7 @@ impl Render for AppView {
             )
             .child(self.remove.clone())
             .child(self.add_peers.clone())
+            .child(self.session_stats.clone())
             .child(self.links.clone())
             .child(self.edit.clone())
             .child(self.gate.clone())

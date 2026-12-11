@@ -106,9 +106,9 @@ fn file_url(base: &url::Url, multi_file: bool, name: &str, path: &[String]) -> O
 
 impl TorrentStateLive {
     pub(crate) fn start_web_seeds(self: &Arc<Self>) {
-        if (self.shared.web_seeds.is_empty() && self.shared.http_seeds.is_empty())
-            || self.shared.options.seed_only
-        {
+        let web_seeds = self.shared.web_seeds.read().clone();
+        let http_seeds = self.shared.http_seeds.read().clone();
+        if (web_seeds.is_empty() && http_seeds.is_empty()) || self.shared.options.seed_only {
             return;
         }
         let Some(session) = self.shared.session.upgrade() else {
@@ -126,8 +126,8 @@ impl TorrentStateLive {
         let info = &self.metadata.info;
         let multi_file = info.info().files.is_some();
         let name = info.name().map(|n| n.into_owned()).unwrap_or_default();
-        let bep19 = self.shared.web_seeds.iter().map(|base| (base, false));
-        let bep17 = self.shared.http_seeds.iter().map(|base| (base, true));
+        let bep19 = web_seeds.iter().map(|base| (base, false));
+        let bep17 = http_seeds.iter().map(|base| (base, true));
         for (idx, (base, bep17)) in bep19.chain(bep17).enumerate() {
             let file_urls = if bep17 {
                 Vec::new()

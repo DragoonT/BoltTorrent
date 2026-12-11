@@ -112,6 +112,18 @@ pub struct PeerDetail {
     /// From the change of the counters since the previous `peers()` call for this torrent.
     pub down_bps: u64,
     pub up_bps: u64,
+    /// qBittorrent's flags ("D U I E H P"; `peer_facts::flags`); empty while not connected.
+    pub flags: String,
+    /// Of the pieces we lack, the share this peer has; None while unknown.
+    pub relevance: Option<f32>,
+    /// The files of the pieces moving with this peer now (their names).
+    pub files: Vec<String>,
+    /// How much of what the peer holds we sent it (qBittorrent 5.3).
+    pub contribution: f32,
+    /// Two letters (ISO 3166) of the peer's country, when "resolve peer countries" is on.
+    pub country: Option<String>,
+    /// The peer's host name, when "resolve peer host names" is on (Intake only).
+    pub host: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +165,23 @@ pub struct SessionStats {
     pub blocked_outgoing: u64,
     /// None when DHT is off.
     pub dht: Option<DhtStats>,
+    /// Downloaded and thrown away this session: pieces that failed their check, chunks that
+    /// came after another peer finished the piece.
+    pub wasted_bytes: u64,
+    /// Our requests to peers that got their answer, and how long they waited in all.
+    pub requests_answered: u64,
+    pub request_latency_ms_total: u64,
+    /// Disk jobs (chunk reads and writes) waiting or running, and their size.
+    pub io_queued_jobs: u64,
+    pub io_queued_bytes: u64,
+    /// Disk jobs that started, and how long they waited for a place in all.
+    pub io_started_jobs: u64,
+    pub io_wait_us_total: u64,
+    /// Tracker announces sent and not answered yet.
+    pub announces_in_flight: u32,
+    /// Everything sent and received since BoltTorrent kept its days (the daily totals).
+    pub all_time_up: u64,
+    pub all_time_down: u64,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -207,6 +236,9 @@ pub struct TorrentRow {
     pub super_seeding: bool,
     /// Web seeds (BEP 19) listed in the .torrent file; Intake downloads from them.
     pub web_seeds: u32,
+    /// Distributed copies among the connected peers (qBittorrent's Availability); None while
+    /// the torrent is not running.
+    pub availability: Option<f32>,
     /// Intake: pieces in order (qBittorrent's "Download in sequential order").
     pub sequential: bool,
     /// Intake: the first and last pieces of each file first.

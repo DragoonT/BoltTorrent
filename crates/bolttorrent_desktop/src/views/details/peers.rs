@@ -5,9 +5,9 @@
 use std::cmp::Ordering;
 
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
-    px,
+    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -31,6 +31,11 @@ pub enum PeerSort {
     Up,
     Got,
     Sent,
+    Country,
+    Flags,
+    Relevance,
+    Contribution,
+    Files,
 }
 
 /// Column widths; the table is wider than the drawer and scrolls sideways, as in React.
@@ -40,6 +45,10 @@ const W_HAS: f32 = 36.;
 const W_SPEED: f32 = 72.;
 const W_TOTAL: f32 = 66.;
 const W_ACT: f32 = 34.;
+const W_CC: f32 = 40.;
+const W_FLAGS: f32 = 100.;
+const W_PCT: f32 = 70.;
+const W_FILES: f32 = 150.;
 const PAD: f32 = 6.;
 
 fn state_word(s: &str) -> String {
@@ -68,11 +77,26 @@ pub fn sorted(rows: &[PeerDetail], key: PeerSort, all: bool) -> Vec<PeerDetail> 
             PeerSort::Up => -(p.up_bps as f64),
             PeerSort::Got => -(p.downloaded_bytes as f64),
             PeerSort::Sent => -(p.uploaded_bytes as f64),
-            PeerSort::Addr | PeerSort::Client => 0.,
+            PeerSort::Relevance => -(p.relevance.map(|x| x as f64).unwrap_or(-1.)),
+            PeerSort::Contribution => -(p.contribution as f64),
+            PeerSort::Addr
+            | PeerSort::Client
+            | PeerSort::Country
+            | PeerSort::Flags
+            | PeerSort::Files => 0.,
+        }
+    };
+    let text = |p: &PeerDetail| -> String {
+        match key {
+            PeerSort::Country => p.country.clone().unwrap_or_else(|| "~".to_owned()),
+            PeerSort::Flags => p.flags.clone(),
+            PeerSort::Files => p.files.join(", ").to_lowercase(),
+            _ => String::new(),
         }
     };
     v.sort_by(|a, b| match key {
         PeerSort::Addr => a.addr.to_lowercase().cmp(&b.addr.to_lowercase()),
+        PeerSort::Country | PeerSort::Flags | PeerSort::Files => text(a).cmp(&text(b)),
         PeerSort::Client => a
             .client
             .as_deref()
@@ -107,6 +131,7 @@ impl DetailsView {
     pub(super) fn render_peers(
         &mut self,
         t: &Torrent,
+        window: &Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -197,6 +222,7 @@ impl DetailsView {
         } else {
             PeerSort::Sent
         };
+        let countries = rows.iter().any(|x| x.country.is_some());
         let header = div()
             .flex()
             .py(px(6.))
@@ -204,6 +230,15 @@ impl DetailsView {
             .border_color(p.line)
             .text_size(theme::fs(12.))
             .font_weight(FontWeight::SEMIBOLD)
+            .when(countries, |d| {
+                d.child(th(
+                    PeerSort::Country,
+                    L("Country", "Страна"),
+                    W_CC,
+                    false,
+                    cx,
+                ))
+            })
             .child(th(PeerSort::Addr, L("Address", "Адрес"), W_ADDR, false, cx))
             .child(th(
                 PeerSort::Client,
@@ -227,18 +262,42 @@ impl DetailsView {
                 true,
                 cx,
             ))
+            .child(th(PeerSort::Flags, L("Flags", "Флаги"), W_FLAGS, false, cx))
+            .child(th(
+                PeerSort::Relevance,
+                L("Relevance", "Нужность"),
+                W_PCT,
+                true,
+                cx,
+            ))
+            .child(th(
+                PeerSort::Contribution,
+                L("Contribution", "Наш вклад"),
+                W_PCT + 14.,
+                true,
+                cx,
+            ))
+            .child(th(PeerSort::Files, L("Files", "Файлы"), W_FILES, false, cx))
             .child(cell(W_ACT, true));
+        let extra_w = W_FLAGS + W_PCT * 2. + 14. + W_FILES + if countries { W_CC } else { 0. };
 
         let mut table = div()
-            .w(px(W_ADDR + W_CLIENT + W_HAS + W_SPEED + W_TOTAL + W_ACT))
+            .w(px(W_ADDR
+                + W_CLIENT
+                + W_HAS
+                + W_SPEED
+                + W_TOTAL
+                + W_ACT
+                + extra_w))
             .flex()
             .flex_col()
             .text_size(theme::fs(12.))
             .line_height(theme::fs(17.))
             .child(header);
         for (i, x) in shown.into_iter().enumerate() {
-            table = table.child(self.peer_row(i, x, p, cx));
+            table = table.child(self.peer_row(i, x, countries, p, cx));
         }
+        let body = body.children(self.peer_menu_layer(window, p, cx));
         body.child(head)
             .child(
                 div()
@@ -251,7 +310,14 @@ impl DetailsView {
             .into_any_element()
     }
 
-    fn peer_row(&self, i: usize, x: PeerDetail, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn peer_row(
+        &self,
+        i: usize,
+        x: PeerDetail,
+        countries: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let live = x.state == "live";
         let dash = |v: u64, f: fn(u64) -> String| if v > 0 { f(v) } else { "—".to_owned() };
         let kind = x
@@ -281,9 +347,11 @@ impl DetailsView {
         }
         first = first.child(
             div()
+                .id(SharedString::from(format!("dt-addr-{i}")))
                 .font_family(theme::font_mono())
                 .text_size(theme::fs(12.))
-                .child(x.addr.clone()),
+                .child(x.host.clone().unwrap_or_else(|| x.addr.clone()))
+                .when(x.host.is_some(), |d| d.tooltip(ui::tip(x.addr.clone()))),
         );
         let client = match &x.client {
             Some(c) => div()
@@ -294,6 +362,49 @@ impl DetailsView {
                 .into_any_element(),
             None => div().text_color(p.text_3).child("—").into_any_element(),
         };
+        let menu_peer = x.clone();
+        let pct = |v: Option<f32>| match v {
+            Some(v) => super::peer_extra::pct1(f64::from(v)),
+            None => "—".to_owned(),
+        };
+        let files = super::peer_extra::files_text(&x);
+        let flags = x.flags.clone();
+        let tail = div()
+            .flex()
+            .child(
+                cell(W_FLAGS, false).child(
+                    div()
+                        .id(SharedString::from(format!("dt-flags-{i}")))
+                        .font_family(theme::font_mono())
+                        .text_color(p.text_2)
+                        .child(if flags.is_empty() {
+                            "—".to_owned()
+                        } else {
+                            flags.clone()
+                        })
+                        .when(!flags.is_empty(), |d| {
+                            d.tooltip(ui::tip(super::peer_extra::flags_legend(&flags)))
+                        }),
+                ),
+            )
+            .child(cell(W_PCT, true).child(pct(x.relevance)))
+            .child(
+                cell(W_PCT + 14., true)
+                    .child(pct((x.uploaded_bytes > 0).then_some(x.contribution))),
+            )
+            .child(
+                cell(W_FILES, false).overflow_hidden().child(
+                    div()
+                        .id(SharedString::from(format!("dt-files-{i}")))
+                        .truncate()
+                        .child(if files.is_empty() {
+                            "—".to_owned()
+                        } else {
+                            files.clone()
+                        })
+                        .when(!files.is_empty(), |d| d.tooltip(ui::tip(files.clone()))),
+                ),
+            );
         div()
             .id(SharedString::from(format!("dt-peer-{i}")))
             .flex()
@@ -301,6 +412,25 @@ impl DetailsView {
             .border_b_1()
             .border_color(p.line)
             .text_color(if live { p.text } else { p.text_3 })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    this.open_peer_menu(ev.position, &menu_peer, cx)
+                }),
+            )
+            .when(countries, |d| {
+                d.child(
+                    cell(W_CC, false).child(match &x.country {
+                        Some(c) => div()
+                            .id(SharedString::from(format!("dt-cc-{i}")))
+                            .font_family(theme::font_mono())
+                            .child(c.clone())
+                            .tooltip(ui::tip(super::peer_extra::country_tip(c)))
+                            .into_any_element(),
+                        None => div().text_color(p.text_3).child("—").into_any_element(),
+                    }),
+                )
+            })
             .child(
                 cell(W_ADDR, false)
                     .child(first)
@@ -321,6 +451,7 @@ impl DetailsView {
                     .child(format!("↓ {}", dash(x.downloaded_bytes, bytes)))
                     .child(sub(format!("↑ {}", dash(x.uploaded_bytes, bytes)), p)),
             )
+            .child(tail)
             .child(
                 cell(W_ACT, true).child(
                     ui::icon_button_roomy(
@@ -359,16 +490,34 @@ mod tests {
     fn peer(addr: &str, state: &str, up: u64) -> PeerDetail {
         PeerDetail {
             addr: addr.into(),
-            client: None,
             conn_kind: Some("tcp".into()),
             state: state.into(),
-            progress: None,
-            downloaded_bytes: 0,
-            uploaded_bytes: 0,
-            down_bps: 0,
             up_bps: up,
-            encrypted: false,
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_new_columns_sort_too() {
+        let mut a = peer("1.1.1.1:1", "live", 0);
+        a.relevance = Some(0.2);
+        a.country = Some("SE".into());
+        let mut b = peer("2.2.2.2:2", "live", 0);
+        b.relevance = Some(0.9);
+        b.country = Some("DE".into());
+        let c = peer("3.3.3.3:3", "live", 0);
+        let rows = vec![a, b, c];
+        let by =
+            |k| -> Vec<String> { sorted(&rows, k, true).into_iter().map(|p| p.addr).collect() };
+        assert_eq!(
+            by(PeerSort::Relevance),
+            ["2.2.2.2:2", "1.1.1.1:1", "3.3.3.3:3"]
+        );
+        // A peer without a country goes last.
+        assert_eq!(
+            by(PeerSort::Country),
+            ["2.2.2.2:2", "1.1.1.1:1", "3.3.3.3:3"]
+        );
     }
 
     #[test]

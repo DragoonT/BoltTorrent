@@ -210,7 +210,7 @@ fn cell_text(key: Key, t: &Torrent, q: Option<u32>, now: u64) -> String {
         Key::Done => percent(share_of(t).0),
         Key::Download => speed(t.down_bps),
         Key::Left => match t.eta_secs {
-            Some(s) if t.down_bps > 0 => duration(s),
+            Some(s) if t.down_bps > 0 => crate::format::eta(s),
             _ => "—".to_owned(),
         },
         Key::Shared => {

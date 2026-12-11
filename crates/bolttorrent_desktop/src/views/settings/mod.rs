@@ -18,6 +18,7 @@ mod layout;
 mod limits;
 mod network;
 mod netx;
+mod peerlist;
 mod privacy;
 mod search;
 mod speed;
@@ -201,7 +202,9 @@ fn section_desc(s: SettingsSection) -> &'static str {
 
 fn section_keywords(s: SettingsSection) -> &'static str {
     match s {
-        SettingsSection::General => "theme language dark light folder data тема язык папка",
+        SettingsSection::General => {
+            "theme language dark light folder data eta seconds time left тема язык папка секунды осталось"
+        }
         SettingsSection::Windows => {
             "tray startup launch notifications magnet associations трей автозапуск уведомления"
         }
@@ -212,7 +215,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "hours days calendar quiet weekdays weekends расписание часы дни будни выходные"
         }
         SettingsSection::Connections => {
-            "peers queue ratio time slots slow inactive idle share action remove super seeding requests outgoing очередь пиры порты предел слоты медленные простой суперсид запросы"
+            "peers queue ratio time slots slow inactive idle share action remove super seeding requests outgoing country countries geoip flag host dns resolve очередь пиры порты предел слоты медленные простой суперсид запросы страна страны хост имена"
         }
         SettingsSection::Network => {
             "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт nat-pmp natpmp tracker trackers embedded announce tier webtorrent трекер трекеры встроенный анонс уровень роутер проброс"
@@ -1490,11 +1493,17 @@ impl Render for SettingsView {
         };
         let s = &snap.settings;
         let body = match section {
-            SettingsSection::General => self.general(&app, &p, cx),
+            SettingsSection::General => {
+                let eta = self.eta_setting(&app, &p, cx);
+                self.general(&app, &p, cx).child(eta)
+            }
             SettingsSection::Windows => self.windows(&app, &p, window, cx),
             SettingsSection::Speed => self.speed(&app, s, &p, window, cx),
             SettingsSection::Schedule => self.schedule(&app, &p, window, cx),
-            SettingsSection::Connections => self.connections(s, &p, window, cx),
+            SettingsSection::Connections => {
+                let peers = self.peer_list(&app, &p, cx);
+                self.connections(s, &p, window, cx).child(peers)
+            }
             SettingsSection::Network => self.network(&app, &snap, &p, window, cx),
             SettingsSection::Privacy => self.privacy(s, &p, window, cx),
             SettingsSection::Folders => self.folders(&app, s, &p, window, cx),
@@ -1690,6 +1699,16 @@ fn same_path(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_peer_and_eta_settings_are_found_by_search() {
+        for q in ["geoip", "country", "страна", "dns", "host"] {
+            assert!(section_matches(SettingsSection::Connections, q), "{q}");
+        }
+        for q in ["eta", "seconds", "секунд"] {
+            assert!(section_matches(SettingsSection::General, q), "{q}");
+        }
+    }
 
     #[test]
     fn checks_of_typed_values() {

@@ -10,6 +10,7 @@ mod limits;
 mod logs;
 mod netx;
 mod notify;
+mod peerinfo;
 mod pieces;
 #[cfg(windows)]
 mod power;
