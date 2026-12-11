@@ -97,7 +97,9 @@ impl Metainfo {
         Self::from_torrent(meta)
     }
 
-    pub fn from_torrent<B: AsRef<[u8]>>(meta: librqbit::TorrentMetaV1<B>) -> anyhow::Result<Self> {
+    pub fn from_torrent<B: AsRef<[u8]> + Clone + From<librqbit::StaticBytes>>(
+        meta: librqbit::TorrentMetaV1<B>,
+    ) -> anyhow::Result<Self> {
         let mut tracker_hosts: Vec<_> = meta
             .iter_announce()
             .filter_map(|t| std::str::from_utf8(t.as_ref()).ok())

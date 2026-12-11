@@ -173,6 +173,24 @@ impl From<Bytes> for ByteBufOwned {
     }
 }
 
+/// Bytes that live for the whole program. Either buffer type can be made from them, which
+/// lets generic code build a value (e.g. a BEP 47 pad file's attribute "p") without knowing
+/// whether it holds borrowed or owned buffers.
+#[derive(Clone, Copy, Debug)]
+pub struct StaticBytes(pub &'static [u8]);
+
+impl From<StaticBytes> for ByteBuf<'_> {
+    fn from(b: StaticBytes) -> Self {
+        Self(b.0)
+    }
+}
+
+impl From<StaticBytes> for ByteBufOwned {
+    fn from(b: StaticBytes) -> Self {
+        Self(Bytes::from_static(b.0))
+    }
+}
+
 impl serde::ser::Serialize for ByteBuf<'_> {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where

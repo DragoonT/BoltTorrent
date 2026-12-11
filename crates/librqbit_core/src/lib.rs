@@ -5,6 +5,9 @@ mod error;
 pub mod hash_id;
 pub mod lengths;
 pub mod magnet;
+#[cfg(any(feature = "sha1-ring", feature = "sha1-crypto-hash"))]
+pub mod merkle;
+mod v2;
 pub mod peer_id;
 pub mod spawn_utils;
 pub mod speed_estimator;

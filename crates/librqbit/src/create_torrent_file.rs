@@ -222,6 +222,8 @@ async fn create_torrent_raw<'a>(
             sha1: None,
             symlink_path: None,
             private: options.private,
+            meta_version: None,
+            file_tree: None,
         },
         output_folder,
     })
@@ -300,6 +302,8 @@ pub async fn create_torrent<'a>(
             url_list,
             httpseeds: Vec::new(),
             info_hash,
+            piece_layers: None,
+            info_hash_v2: None,
         },
         output_folder: res.output_folder,
     })
