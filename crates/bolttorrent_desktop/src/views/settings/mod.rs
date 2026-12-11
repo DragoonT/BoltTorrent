@@ -13,6 +13,7 @@ mod access;
 mod appearance;
 mod general;
 mod layout;
+mod limits;
 mod network;
 mod privacy;
 mod search;
@@ -69,6 +70,17 @@ enum Key {
     CatName,
     /// The name the user gives a tab of the title bar (Layout).
     TabName(TabId),
+    // qBittorrent parity (limits.rs): Quiet mode limits, share limits, queue, slots.
+    AltUp,
+    AltDown,
+    Inactive,
+    MaxActive,
+    SlowDown,
+    SlowUp,
+    SlowSecs,
+    Slots,
+    SlotsTorrent,
+    PeerRequests,
 }
 
 /// A text box and what it last showed of the saved value (React's `useEffect(…, [value])`: a
@@ -181,9 +193,15 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Windows => {
             "tray startup launch notifications magnet associations трей автозапуск уведомления"
         }
-        SettingsSection::Speed => "limit upload download quiet bandwidth скорость лимит тихо",
-        SettingsSection::Schedule => "hours days calendar quiet расписание часы дни",
-        SettingsSection::Connections => "peers queue ratio time slots очередь пиры порты предел",
+        SettingsSection::Speed => {
+            "limit upload download quiet bandwidth alternative utp lan overhead скорость лимит тихо запасная локальная служебные"
+        }
+        SettingsSection::Schedule => {
+            "hours days calendar quiet weekdays weekends расписание часы дни будни выходные"
+        }
+        SettingsSection::Connections => {
+            "peers queue ratio time slots slow inactive idle share action remove super seeding requests outgoing очередь пиры порты предел слоты медленные простой суперсид запросы"
+        }
         SettingsSection::Network => {
             "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт"
         }
@@ -633,6 +651,7 @@ impl SettingsView {
                     );
                 }
             }
+            key if limits::owns(key) => self.save_limit_number(key, v, cx),
             _ => {}
         }
     }
@@ -1475,6 +1494,7 @@ fn number_value(key: Key, s: &EngineSettings, app: &AppSettings) -> Option<u32> 
         Key::Seeds => s.max_active_seeds,
         Key::SeedTime => s.default_seed_time_mins,
         Key::Downloads => Some(s.max_active_downloads),
+        key if limits::owns(key) => limits::value(key, s),
         _ => None,
     }
 }
@@ -1512,6 +1532,7 @@ fn number_spec(key: Key) -> (u32, u32, String) {
             .to_owned(),
         ),
         Key::Seeds => (1, 10_000, whole(10_000)),
+        key if limits::owns(key) => limits::spec(key),
         Key::SeedTime => (
             1,
             525_600,

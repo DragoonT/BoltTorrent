@@ -131,22 +131,20 @@ impl DetailsView {
         let Some(i) = &self.inputs else {
             return div().into_any_element();
         };
-        let (name_s, tags_s, up_s, down_s, peers_s, seed_s) = (
+        let (name_s, tags_s, up_s, down_s, peers_s) = (
             i.name.clone(),
             i.tags.clone(),
             i.up.clone(),
             i.down.clone(),
             i.peers.clone(),
-            i.seed_time.clone(),
         );
         let intake = t.kind == Kind::Intake;
         let name = value(&name_s, cx);
         let tags = value(&tags_s, cx);
-        let (up, down, peers, seed) = (
+        let (up, down, peers) = (
             num(&value(&up_s, cx)),
             num(&value(&down_s, cx)),
             num(&value(&peers_s, cx)),
-            num(&value(&seed_s, cx)),
         );
         let tag_v = tag_list(&tags);
         let meta_dirty = name != t.display_name.clone().unwrap_or_default()
@@ -388,67 +386,8 @@ impl DetailsView {
             }
         }
 
-        if intake {
-            body = body.child(ui::h4(
-                L("Seeding after download", "Раздача после загрузки"),
-                18.,
-                p,
-            ));
-            let mut inline = div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(div().w(px(120.)).child(boxed(&seed_s, cx)));
-            let seed_bad = seed.is_err();
-            if let Ok(seed) = seed
-                && seed != t.seed_time_limit_mins
-            {
-                let (h, ratio) = (t.info_hash.clone(), t.ratio_limit);
-                inline = inline.child(
-                    button(
-                        "to-seed",
-                        Variant::Primary,
-                        true,
-                        None,
-                        L("Apply", "Применить"),
-                        false,
-                        p,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let h = h.clone();
-                        this.fire(
-                            L(
-                                "Couldn't set the seeding time",
-                                "Не удалось задать время раздачи",
-                            ),
-                            move |b| b.set_seed_limits(&h, ratio, seed),
-                            cx,
-                        );
-                    })),
-                );
-            }
-            body = body.child(field(
-                L("Stop after, minutes", "Остановить через, минут"),
-                inline,
-                Some(L(
-                    "Seeding stops at the ratio limit (on Overview) or after this time, whichever comes first. Empty = no time limit.",
-                    "Раздача остановится на пределе раздачи (на «Обзоре») или через это время — что наступит раньше. Пусто — без предела по времени.",
-                )),
-                p,
-            ));
-            if seed_bad {
-                body = body.child(
-                    div()
-                        .mt(px(4.))
-                        .text_size(crate::theme::fs(12.))
-                        .text_color(p.red)
-                        .child(L(
-                            "Enter a positive number, or leave empty for no limit.",
-                            "Введите положительное число или оставьте поле пустым — без предела.",
-                        )),
-                );
-            }
-        }
+        // Ratio, seeding time, inactive time and what happens at them (share.rs).
+        body = body.child(self.render_share(t, window, p, cx));
 
         if t.kind == Kind::Air || t.finished {
             let (h, on) = (t.info_hash.clone(), t.super_seeding);
