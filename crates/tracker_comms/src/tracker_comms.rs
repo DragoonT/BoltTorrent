@@ -241,8 +241,9 @@ fn retry_delay(failures: u32) -> Duration {
 /// request is on its way is not lost.
 type Armed<'a> = Option<Pin<Box<Notified<'a>>>>;
 
-/// One torrent (as one peer) at one tracker.
-type StopKey = (Id20, Id20, Url);
+/// One torrent (as one peer: peer id and announced port) at one tracker. Two sessions (Air and
+/// Intake) never share a key: they listen on different ports.
+type StopKey = (Id20, Id20, u16, Url);
 
 /// "Stopped" announces on their way, across the process. A new announce of the same torrent by
 /// the same peer to the same tracker waits for it (a pause and resume, a tracker list or web
@@ -282,7 +283,7 @@ impl Drop for StopInFlight {
 async fn wait_for_stopped(key: &StopKey) {
     let pending = STOPPING.lock().get(key).cloned();
     if let Some(mut rx) = pending {
-        debug!(tracker = %key.2, "waiting for the \"stopped\" announce before this one");
+        debug!(tracker = %key.3, "waiting for the \"stopped\" announce before this one");
         // Nothing is ever sent: this ends when the sender is dropped.
         let _ = rx.changed().await;
     }
@@ -313,7 +314,7 @@ impl Drop for StopGuard {
         // them.
         let in_flight: Vec<StopInFlight> = announced
             .iter()
-            .map(|url| StopInFlight::start((comms.info_hash, comms.peer_id, url.clone())))
+            .map(|url| StopInFlight::start(comms.stop_key(url)))
             .collect();
         rt.spawn(async move {
             let all = announced
@@ -446,6 +447,10 @@ impl TrackerComms {
         }
     }
 
+    fn stop_key(&self, tracker: &Url) -> StopKey {
+        (self.info_hash, self.peer_id, self.announce_port, tracker.clone())
+    }
+
     /// Arms the "reannounce now" signal: a call to `reannounce` from now on ends the wait.
     fn arm(&self) -> Armed<'_> {
         let mut armed = self.reannounce.as_ref().map(|n| Box::pin(n.notified()));
@@ -513,7 +518,7 @@ impl TrackerComms {
             event,
             Some(tracker_comms_http::TrackerRequestEvent::Stopped)
         ) {
-            wait_for_stopped(&(self.info_hash, self.peer_id, tracker_url.clone())).await;
+            wait_for_stopped(&self.stop_key(tracker_url)).await;
         }
         let _in_flight = crate::AnnounceInFlight::start();
         let stats = self.stats.get();
@@ -674,7 +679,7 @@ impl TrackerComms {
 
         let stopping = event == Some(EVENT_STOPPED);
         if !stopping {
-            wait_for_stopped(&(self.info_hash, self.peer_id, tracker_url.clone())).await;
+            wait_for_stopped(&self.stop_key(tracker_url)).await;
         }
         let _in_flight = crate::AnnounceInFlight::start();
         let stats = self.stats.get();
