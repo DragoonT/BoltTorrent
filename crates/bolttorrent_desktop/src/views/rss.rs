@@ -422,11 +422,8 @@ fn new_rule(feed: Option<&str>) -> RssRule {
         name: String::new(),
         enabled: true,
         feeds: feed.map(|f| vec![f.to_owned()]).unwrap_or_default(),
-        must_contain: String::new(),
-        must_not_contain: String::new(),
-        category: None,
-        folder: None,
-        paused: false,
+        syntax: 1,
+        ..Default::default()
     }
 }
 

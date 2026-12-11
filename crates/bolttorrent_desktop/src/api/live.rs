@@ -618,6 +618,42 @@ impl Backend for LiveBackend {
         let hash = hash.to_owned();
         self.call(async move |s| s.set_auto_tmm(&hash, on).await)
     }
+
+    fn alerts(&self) -> Call<Alerts> {
+        self.call(async move |s| Ok(s.alerts()))
+    }
+
+    fn set_alerts(&self, alerts: Alerts, password: Option<String>) -> Call<()> {
+        self.call(async move |s| s.set_alerts(alerts, password))
+    }
+
+    fn send_test_mail(&self, mail: Mail, password: Option<String>) -> Call<String> {
+        self.call(async move |s| s.send_test_mail(mail, password).await)
+    }
+
+    fn rss_options(&self) -> Call<RssOptions> {
+        self.call(async move |s| Ok(s.rss_options()))
+    }
+
+    fn set_rss_options(&self, options: RssOptions) -> Call<()> {
+        self.call(async move |s| s.rss_set_options(options))
+    }
+
+    fn rss_folders(&self) -> Call<Vec<String>> {
+        self.call(async move |s| Ok(s.rss_folders()))
+    }
+
+    fn rss_feed_op(&self, op: FeedOp) -> Call<()> {
+        self.call(async move |s| s.rss_feed_op(op))
+    }
+
+    fn rss_rules_to_qb(&self, rules: Vec<RssRule>) -> Call<String> {
+        self.call(async move |s| s.rss_rules_to_qb(&rules))
+    }
+
+    fn rss_rules_from_qb(&self, json: String) -> Call<Vec<RssRule>> {
+        self.call(async move |s| s.rss_rules_from_qb(&json))
+    }
 }
 
 fn indices(files: Vec<u32>) -> Vec<usize> {
@@ -1180,6 +1216,9 @@ impl From<service::RssFeed> for RssFeed {
             last_unix: v.last_unix,
             error: v.error,
             items: v.items as u32,
+            folder: v.folder,
+            unread: v.unread as u32,
+            fails: v.fails,
         }
     }
 }
@@ -1194,6 +1233,10 @@ impl From<service::RssItem> for RssItem {
             size: v.size,
             pub_unix: v.pub_unix,
             downloaded: v.downloaded,
+            info_url: v.info_url,
+            content_links: v.content_links,
+            page_link: v.page_link,
+            read: v.read,
         }
     }
 }

@@ -26,6 +26,11 @@ pub struct ParsedItem {
     pub pub_unix: Option<u64>,
     pub seeders: Option<u32>,
     pub leechers: Option<u32>,
+    /// Magnet and .torrent links written in the article's text (description, content).
+    pub content_links: Vec<String>,
+    /// `link` is only the article's own address (no magnet, enclosure or .torrent link was
+    /// found): most likely a web page about the torrent rather than the torrent.
+    pub page_link: bool,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -50,6 +55,8 @@ struct Raw {
     seeders: Option<u32>,
     peers: Option<u32>,
     leechers: Option<u32>,
+    /// description, content:encoded, Atom content or summary: where torrent links hide.
+    content: String,
 }
 
 fn is_magnet(s: &str) -> bool {
@@ -64,9 +71,47 @@ fn is_http(s: &str) -> bool {
     l.starts_with("http://") || l.starts_with("https://")
 }
 
+/// Magnet links and links to .torrent files in an article's text (often HTML), first seen
+/// first, each once, at most 20.
+pub fn links_in_text(text: &str) -> Vec<String> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::RegexBuilder::new(
+            r#"magnet:\?[^\s"'<>]+|https?://[^\s"'<>]+?\.torrent(?:\?[^\s"'<>]*)?(?:$|[\s"'<>])"#,
+        )
+        .case_insensitive(true)
+        .build()
+        .expect("a fixed pattern")
+    });
+    let mut out: Vec<String> = Vec::new();
+    for m in re.find_iter(text) {
+        let l = m
+            .as_str()
+            .trim_end_matches(|c: char| c.is_whitespace() || "\"'<>".contains(c))
+            .replace("&amp;", "&");
+        if !l.is_empty() && !out.contains(&l) {
+            out.push(l);
+            if out.len() == 20 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// The address ends in .torrent (before its query).
+fn names_a_torrent(link: &str) -> bool {
+    let path = link.split(['?', '#']).next().unwrap_or(link);
+    path.to_ascii_lowercase().ends_with(".torrent")
+}
+
 impl Raw {
     fn finish(self) -> Option<ParsedItem> {
-        // a magnet anywhere wins (it needs no download), then the enclosure, then the item's link
+        let content_links = links_in_text(&self.content);
+        let content_magnet = content_links.iter().find(|l| is_magnet(l)).cloned();
+        let content_file = content_links.iter().find(|l| is_http(l)).cloned();
+        // a magnet anywhere wins (it needs no download), then the enclosure, then a link in the
+        // article's text, then the item's own link
         let link = [
             &self.magnet,
             &self.enclosure,
@@ -76,12 +121,20 @@ impl Raw {
         ]
         .into_iter()
         .find(|s| is_magnet(s))
+        .cloned()
+        .or_else(|| is_http(&self.enclosure).then(|| self.enclosure.clone()))
+        .or(content_magnet)
+        .or(content_file)
         .or_else(|| {
-            [&self.enclosure, &self.link_text, &self.alternate]
+            [&self.link_text, &self.alternate]
                 .into_iter()
                 .find(|s| is_http(s))
-        })
-        .cloned()?;
+                .cloned()
+        })?;
+        let page_link = !is_magnet(&link)
+            && link != self.enclosure
+            && !content_links.contains(&link)
+            && !names_a_torrent(&link);
         let info_url = [&self.comments, &self.alternate, &self.link_text, &self.guid]
             .into_iter()
             .find(|s| is_http(s) && **s != link)
@@ -105,6 +158,8 @@ impl Raw {
             pub_unix: parse_date(&self.date),
             seeders: self.seeders,
             leechers,
+            content_links,
+            page_link,
         })
     }
 }
@@ -398,6 +453,12 @@ fn on_text(
         "seeders" | "seeds" => raw.seeders = number(&value).or(raw.seeders),
         "leechers" => raw.leechers = number(&value).or(raw.leechers),
         "peers" => raw.peers = number(&value).or(raw.peers),
+        "description" | "encoded" | "content" | "summary" => {
+            if raw.content.len() < 64 * 1024 {
+                raw.content.push_str(&value);
+                raw.content.push('\n');
+            }
+        }
         _ => {}
     }
 }
@@ -589,6 +650,37 @@ mod tests {
         let f = parse(xml).unwrap();
         assert_eq!(f.items[0].guid, "Сериал-1");
         assert_eq!(f.items[0].link, "https://example.org/1.torrent");
+    }
+
+    #[test]
+    fn torrent_links_in_the_article_text_and_page_links() {
+        let xml = r#"<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+<item><title>In the text</title><link>https://site.example/topic/1</link>
+<description>&lt;p&gt;Get it: &lt;a href="https://site.example/files/One.torrent?k=1&amp;amp;x=2"&gt;torrent&lt;/a&gt;
+or &lt;a href='magnet:?xt=urn:btih:ee&amp;amp;dn=One'&gt;magnet&lt;/a&gt;&lt;/p&gt;</description></item>
+<item><title>Only a page</title><link>https://site.example/topic/2</link><description>No links.</description></item>
+<item><title>A file link</title><link>https://site.example/get/3.torrent</link></item>
+<item><title>Encoded</title><link>https://site.example/topic/4</link>
+<content:encoded><![CDATA[<a href="https://cdn.example/4.TORRENT">dl</a>]]></content:encoded></item>
+</channel></rss>"#;
+        let f = parse(xml).unwrap();
+        let a = &f.items[0];
+        assert_eq!(a.link, "magnet:?xt=urn:btih:ee&dn=One", "a magnet in the text wins");
+        assert_eq!(
+            a.content_links,
+            [
+                "https://site.example/files/One.torrent?k=1&x=2",
+                "magnet:?xt=urn:btih:ee&dn=One"
+            ]
+        );
+        assert_eq!(a.info_url.as_deref(), Some("https://site.example/topic/1"));
+        assert!(!a.page_link);
+        let b = &f.items[1];
+        assert_eq!(b.link, "https://site.example/topic/2");
+        assert!(b.page_link, "only the article's own page");
+        assert!(!f.items[2].page_link, "the link names a .torrent");
+        assert_eq!(f.items[3].link, "https://cdn.example/4.TORRENT");
+        assert!(!f.items[3].page_link);
     }
 
     #[test]
