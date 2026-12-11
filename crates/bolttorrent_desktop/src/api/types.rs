@@ -137,6 +137,8 @@ pub struct Torrent {
     /// Bytes this torrent uploaded in each of the last 24 clock hours, oldest first; the last is
     /// the current hour so far. Empty when the engine has none.
     pub up_hours: Vec<u64>,
+    /// Automatic torrent management (Intake): the folder follows the category.
+    pub auto_tmm: bool,
 }
 
 /// The copy milestones the engine marks: 1, 2, 5, 10, 20, 50, … ×.
@@ -280,7 +282,15 @@ pub struct EngineSettings {
     pub intake_port: Option<u16>,
     /// None = follow Windows routing.
     pub intake_adapter: Option<String>,
+    /// qBittorrent's options for adding torrents and placing their files (Settings →
+    /// Downloads), as the engine keeps them.
+    pub adding: AddingSettings,
 }
+
+pub use bolttorrent_core::{
+    AddOptions, AddingSettings, ContentLayout, RemoveMode, StopCondition, TmmChange,
+    TorrentFileAfter, WatchFolder,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AirReach {
@@ -543,6 +553,8 @@ pub struct AddRequest {
     pub only_files: Option<Vec<u32>>,
     pub start_paused: bool,
     pub ratio_limit: Option<f32>,
+    /// Layout, category, automatic mode, stop condition, queue place, skipping the check.
+    pub opts: AddOptions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -185,6 +185,12 @@ pub trait Backend: Send + Sync + 'static {
 
     /// Demo only: drop or bring back the adapter (Ctrl+Shift+L). The live engine ignores it.
     fn toggle_adapter(&self) {}
+
+    // ---- adding and placing (qBittorrent's Options → Downloads) ------------------------------
+    /// Replaces the adding options; the engine keeps the download folder of automatic mode.
+    fn set_adding(&self, adding: AddingSettings) -> Call<()>;
+    /// Automatic torrent management of one download (Intake).
+    fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.

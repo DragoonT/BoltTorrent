@@ -31,6 +31,9 @@ use crate::{
     },
 };
 
+/// qBittorrent's add options of the dialog (layout, stop condition, automatic management…).
+mod opts;
+
 /// A magnet or an http(s) link to a .torrent, as typed or pasted (`linkSource` of Gate.tsx).
 pub fn link_source(s: &str) -> Option<Source> {
     let t = s.trim();
@@ -135,6 +138,10 @@ pub struct GateView {
     /// Folders opened or closed by hand (the default: open down to the second level).
     toggled: HashSet<String>,
     menus: Menus,
+    /// qBittorrent's add options (Intake), set from Settings → Downloads for each new gate.
+    adding: opts::Choice,
+    /// Files the excluded names of the settings left out (shown as such in the tree).
+    excluded: BTreeSet<u32>,
 }
 
 const RATIOS: [Option<f32>; 5] = [Some(1.0), Some(1.5), Some(2.0), Some(3.0), None];
@@ -168,6 +175,8 @@ impl GateView {
             gate_gen: 0,
             toggled: HashSet::new(),
             menus: Menus::default(),
+            adding: Default::default(),
+            excluded: BTreeSet::new(),
         }
     }
 
@@ -225,6 +234,13 @@ impl GateView {
                     .unwrap_or(Some(2.0)),
             )
         };
+        let adding = self
+            .model
+            .read(cx)
+            .snap
+            .as_deref()
+            .map(|s| s.settings.adding.clone())
+            .unwrap_or_default();
         self.kind = g.kind;
         self.source = g.source;
         self.preview = None;
@@ -234,7 +250,9 @@ impl GateView {
         self.air_folder = None;
         self.folder = dir;
         self.category.clear();
-        self.start_now = true;
+        self.start_now = !adding.start_paused;
+        self.adding = opts::Choice::from_settings(&adding);
+        self.excluded.clear();
         self.ratio = ratio;
         self.busy = false;
         self.last_hash = None;
@@ -275,8 +293,22 @@ impl GateView {
                     Ok(p) => {
                         let same = this.last_hash.as_deref() == Some(p.info_hash.as_str());
                         this.last_hash = Some(p.info_hash.clone());
+                        // The excluded names of Settings → Downloads leave files unticked.
+                        this.excluded = match this.model.read(cx).snap.as_deref() {
+                            Some(s) => opts::excluded(&p, &s.settings.adding),
+                            None => BTreeSet::new(),
+                        };
                         if !(same && !this.sel.is_empty()) {
-                            this.sel = p.files.iter().map(|f| f.index).collect();
+                            this.sel = p
+                                .files
+                                .iter()
+                                .map(|f| f.index)
+                                .filter(|i| !this.excluded.contains(i))
+                                .collect();
+                            if this.sel.is_empty() {
+                                // Every file excluded: all ticked, the owner decides.
+                                this.sel = p.files.iter().map(|f| f.index).collect();
+                            }
                         }
                         this.preview = Some(p);
                     }
@@ -479,8 +511,15 @@ impl GateView {
                 .then(|| self.sel.iter().copied().collect()),
             start_paused: !air && !self.start_now,
             ratio_limit: if air { None } else { self.ratio },
+            opts: if air {
+                Default::default()
+            } else {
+                self.adding
+                    .options((!self.category.is_empty()).then(|| self.category.clone()))
+            },
         };
-        let category = (!air && !self.category.is_empty()).then(|| self.category.clone());
+        // Already here, with "merge trackers" on: the add only merges the trackers.
+        let merging = p.already.is_some();
         self.busy = true;
         cx.notify();
         let model = self.model.clone();
@@ -501,20 +540,11 @@ impl GateView {
                 }
             });
             let Some(hash) = hash else { return };
-            if let Some(cat) = category {
-                let t = model.update(cx, |m, cx| {
-                    let call = m
-                        .backend()
-                        .set_torrent_meta(&hash, None, Some(cat), Vec::new());
-                    m.act(
-                        L("Couldn't set the category", "Не удалось задать категорию"),
-                        call,
-                        cx,
-                    )
-                });
-                t.await;
-            }
             let text = match (lang(), air) {
+                _ if merging => match lang() {
+                    Lang::En => format!("“{}” is already here — its trackers were merged", p.name),
+                    Lang::Ru => format!("«{}» уже есть — трекеры объединены", p.name),
+                },
                 (Lang::En, true) => {
                     format!("“{}” — checking the files, then seeding in Air", p.name)
                 }
@@ -1117,6 +1147,20 @@ impl GateView {
                         )
                     },
                 )
+                // Left out by the excluded names of Settings → Downloads.
+                .when(
+                    editable && !on && self.excluded.contains(&f.index),
+                    |this| {
+                        this.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_size(theme::fs(11.))
+                                .whitespace_nowrap()
+                                .text_color(p.text_3)
+                                .child(L("excluded by name", "исключён по имени")),
+                        )
+                    },
+                )
                 .child(size_cell(bytes(f.length), p));
             out.push(row.into_any_element());
         }
@@ -1161,6 +1205,14 @@ impl Render for GateView {
         let p = tinted(&theme::colors(cx), self.kind);
         let air = self.kind == Kind::Air;
 
+        // "Merge trackers": a torrent already here can be added again for its trackers (not a
+        // private one, as in qBittorrent).
+        let merge_on = self
+            .model
+            .read(cx)
+            .snap
+            .as_deref()
+            .is_some_and(|s| s.settings.adding.merge_trackers);
         let (link_up, adapter, categories) = {
             let m = self.model.read(cx);
             let snap = m.snap.as_deref();
@@ -1225,11 +1277,13 @@ impl Render for GateView {
                 .as_ref()
                 .is_some_and(|c| c.files_found == c.files_total);
         let already = preview.as_ref().and_then(|p| p.already);
+        let merging = already.is_some() && merge_on && !preview.as_ref().is_some_and(|p| p.private);
         let ready = preview.is_some()
             && !self.loading
             && !self.busy
-            && already.is_none()
-            && if air {
+            && if already.is_some() {
+                merging
+            } else if air {
                 air_ready
             } else {
                 !self.sel.is_empty() && !self.folder.is_empty()
@@ -1353,21 +1407,31 @@ impl Render for GateView {
                 );
             }
             if let Some(k) = already {
-                b = b.child(note(
-                    true,
-                    if k == Kind::Air {
-                        L(
-                            "This torrent is already in Air.",
-                            "Эта раздача уже есть в Эфире.",
-                        )
-                    } else {
-                        L(
-                            "This torrent is already in Intake.",
-                            "Эта раздача уже есть в Приёмной.",
-                        )
-                    },
-                    &p,
-                ));
+                let here = if k == Kind::Air {
+                    L(
+                        "This torrent is already in Air.",
+                        "Эта раздача уже есть в Эфире.",
+                    )
+                } else {
+                    L(
+                        "This torrent is already in Intake.",
+                        "Эта раздача уже есть в Приёмной.",
+                    )
+                };
+                let more = if merging {
+                    L(
+                        " Its new trackers will be added to the ones it has.",
+                        " Новые трекеры добавятся к тем, что у неё есть.",
+                    )
+                } else if merge_on {
+                    L(
+                        " The trackers of a private torrent are not merged.",
+                        " Трекеры закрытой раздачи не объединяются.",
+                    )
+                } else {
+                    ""
+                };
+                b = b.child(note(true, format!("{here}{more}"), &p));
             }
             if preview.is_some() && !self.loading {
                 if air {
@@ -1454,10 +1518,25 @@ impl Render for GateView {
                             Lang::Ru => format!("Свободно {} — хватит", bytes(f)),
                         }
                         .into(),
-                        None => L(
-                            "A multi-file torrent goes into its own subfolder",
-                            "Многофайловая раздача ляжет в свою подпапку",
+                        None if self.adding.auto_tmm => L(
+                            "Automatic management: the folder of the category",
+                            "Автоуправление: папка категории",
                         )
+                        .into(),
+                        None => match self.adding.layout {
+                            crate::api::ContentLayout::Original => L(
+                                "A multi-file torrent goes into its own subfolder",
+                                "Многофайловая раздача ляжет в свою подпапку",
+                            ),
+                            crate::api::ContentLayout::Subfolder => L(
+                                "The torrent goes into a subfolder of its name",
+                                "Раздача ляжет в подпапку со своим именем",
+                            ),
+                            crate::api::ContentLayout::NoSubfolder => L(
+                                "The files go straight into this folder",
+                                "Файлы лягут прямо в эту папку",
+                            ),
+                        }
                         .into(),
                     };
                     b = b.child(folder_box(
@@ -1481,6 +1560,8 @@ impl Render for GateView {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.pick(true, cx, |this, f, cx| {
                                     this.folder = f;
+                                    // A folder chosen by hand: manual management.
+                                    this.adding.auto_tmm = false;
                                     this.load_free(cx);
                                     cx.notify();
                                 })
@@ -1653,6 +1734,8 @@ impl Render for GateView {
             );
             let label = if self.busy {
                 L("Starting…", "Запускаем…")
+            } else if merging {
+                L("Merge trackers", "Объединить трекеры")
             } else if air {
                 L("Seed", "Раздать")
             } else if self.start_now {
@@ -1763,6 +1846,19 @@ impl GateView {
                             this.load_free(cx);
                         }
                     }
+                    if this.adding.auto_tmm {
+                        // Automatic: the folder follows the category, the download folder
+                        // without one.
+                        let dir = this
+                            .model
+                            .read(cx)
+                            .app
+                            .as_ref()
+                            .map(|a| a.download_dir.clone())
+                            .unwrap_or_default();
+                        this.folder = opts::auto_folder(&cats, &this.category, &dir);
+                        this.load_free(cx);
+                    }
                     cx.notify();
                 }),
                 self.menus.open == Some("g-cat"),
@@ -1811,7 +1907,7 @@ impl GateView {
             }),
             self.menus.open == Some("g-ratio"),
         );
-        row.child(
+        let row = row.child(
             div()
                 .flex_shrink_0()
                 .flex()
@@ -1823,8 +1919,11 @@ impl GateView {
                     "Раздавать после загрузки до",
                 ))
                 .child(ratio),
-        )
-        .into_any_element()
+        );
+        div()
+            .child(row)
+            .child(self.render_more(categories, p, window, cx))
+            .into_any_element()
     }
 }
 

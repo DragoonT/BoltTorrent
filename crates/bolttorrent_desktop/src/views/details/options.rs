@@ -547,6 +547,31 @@ impl DetailsView {
                         )
                         .child(mv),
                 );
+            // qBittorrent's Automatic Torrent Management, one download at a time.
+            let (h, on) = (t.info_hash.clone(), t.auto_tmm);
+            body = body.child(div().mt(px(8.)).child(
+                check_row(
+                    "to-tmm",
+                    on,
+                    L("Automatic management", "Автоуправление"),
+                    L(
+                        "The folder follows the category: its folder, else the download folder. Turned on, the files move there; a new category moves them again.",
+                        "Папка следует за категорией: её папка, иначе папка загрузок. Включите — файлы переедут туда; сменится категория — переедут снова.",
+                    ),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.fire(
+                        L(
+                            "Couldn't switch automatic management",
+                            "Не удалось переключить автоуправление",
+                        ),
+                        move |b| b.set_auto_tmm(&h, !on),
+                        cx,
+                    );
+                })),
+            ));
         }
         body.into_any_element()
     }

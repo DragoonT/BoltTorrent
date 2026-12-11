@@ -11,6 +11,7 @@
 
 mod access;
 mod appearance;
+mod downloads;
 mod general;
 mod layout;
 mod network;
@@ -18,6 +19,7 @@ mod privacy;
 mod search;
 mod speed;
 mod ui;
+mod watch_opts;
 
 use std::collections::HashMap;
 
@@ -111,8 +113,11 @@ fn section_svg(s: SettingsSection) -> &'static str {
         SettingsSection::Keys => "keyboard",
         SettingsSection::Appearance => "palette",
         SettingsSection::Layout => "layout-dashboard",
+        SettingsSection::Downloads => "download",
     }
 }
+
+pub use downloads::DOWNLOADS_KEYWORDS;
 
 fn section_desc(s: SettingsSection) -> &'static str {
     match s {
@@ -172,6 +177,10 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Keyboard shortcuts across navigation, queue, and speed chart",
             "Горячие клавиши для навигации, очереди и графика скорости",
         ),
+        SettingsSection::Downloads => L(
+            "Adding torrents, where their files go, excluded names and removal",
+            "Добавление раздач, куда ложатся файлы, исключения и удаление",
+        ),
     }
 }
 
@@ -199,6 +208,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Layout => {
             "tabs rename merge panels columns dock tiles move вкладки переименовать объединить панели колонки плитки раскладка"
         }
+        SettingsSection::Downloads => DOWNLOADS_KEYWORDS,
     }
 }
 
@@ -218,6 +228,7 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
         (
             L("Transfers", "Передача"),
             &[
+                SettingsSection::Downloads,
                 SettingsSection::Speed,
                 SettingsSection::Schedule,
                 SettingsSection::Connections,
@@ -296,6 +307,8 @@ pub struct SettingsView {
     look_page: appearance::Page,
     /// «Раскладка»: where a line dragged by its grip would land (list, line, after it).
     row_drop: Option<(&'static str, usize, bool)>,
+    /// «Загрузки»: the box of excluded file names.
+    dl_page: downloads::Page,
 }
 
 impl SettingsView {
@@ -327,6 +340,7 @@ impl SettingsView {
             cat_error: None,
             look_page: appearance::Page::default(),
             row_drop: None,
+            dl_page: downloads::Page::default(),
         }
     }
 
@@ -1454,6 +1468,7 @@ impl Render for SettingsView {
             SettingsSection::Keys => access::keys(&p),
             SettingsSection::Appearance => self.appearance(&app, &p, window, cx),
             SettingsSection::Layout => self.layout(&app, &p, window, cx),
+            SettingsSection::Downloads => self.downloads(s, &p, window, cx),
         };
         let nav = self.nav(section, &p, window, cx);
         self.frame(section, nav, body, at, &p, window, cx)

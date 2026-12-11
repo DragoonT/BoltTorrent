@@ -281,7 +281,10 @@ async fn a_duplicate_merges_its_trackers_when_asked() {
         .into_iter()
         .map(|t| t.url)
         .collect();
-    assert!(urls.iter().any(|u| u.contains("extra.bolttorrent-test")), "{urls:?}");
+    assert!(
+        urls.iter().any(|u| u.contains("extra.bolttorrent-test")),
+        "{urls:?}"
+    );
     assert_eq!(urls.len(), 2, "the torrent's own tracker stays: {urls:?}");
     assert_eq!(engine.snapshot().torrents.len(), 1);
     engine.shutdown().await;
@@ -406,7 +409,10 @@ async fn completion_checks_again_and_copies_the_torrent_files() {
     let first = engine
         .add_request(bolttorrent_core::AddRequest {
             start_paused: true,
-            ..intake(Source::File(other.torrent_file.clone()), tmp.path().join("o"))
+            ..intake(
+                Source::File(other.torrent_file.clone()),
+                tmp.path().join("o"),
+            )
         })
         .await
         .unwrap();
@@ -419,7 +425,10 @@ async fn completion_checks_again_and_copies_the_torrent_files() {
         .unwrap();
     assert_eq!(row(&engine, &hash).queue_pos, Some(0));
     assert_eq!(row(&engine, &first).queue_pos, Some(1));
-    let copy_name = format!("{}.torrent", tor.source_file.file_name().unwrap().to_string_lossy());
+    let copy_name = format!(
+        "{}.torrent",
+        tor.source_file.file_name().unwrap().to_string_lossy()
+    );
     assert_eq!(
         std::fs::read(added_dir.join(&copy_name)).unwrap(),
         std::fs::read(&tor.torrent_file).unwrap(),
@@ -436,8 +445,14 @@ async fn completion_checks_again_and_copies_the_torrent_files() {
     wait_until("downloaded", 30, || row(&engine, &hash).finished).await;
     let before = checks(&engine);
     wait_until("checked once more", 20, || checks(&engine) > before).await;
-    wait_until("the finished copy", 10, || done_dir.join(&copy_name).is_file()).await;
-    assert!(row(&engine, &hash).finished, "still complete after the check");
+    wait_until("the finished copy", 10, || {
+        done_dir.join(&copy_name).is_file()
+    })
+    .await;
+    assert!(
+        row(&engine, &hash).finished,
+        "still complete after the check"
+    );
     assert_eq!(row(&engine, &hash).kind, Kind::Intake);
     engine.shutdown().await;
     source.stop().await;

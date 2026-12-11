@@ -274,8 +274,7 @@ pub fn parse_masks(text: &str) -> Vec<String> {
 }
 
 fn has_extension(name: &str) -> bool {
-    name.rfind('.')
-        .is_some_and(|i| i > 0 && i + 1 < name.len())
+    name.rfind('.').is_some_and(|i| i > 0 && i + 1 < name.len())
 }
 
 /// Wildcard match of a whole name: `*` any run, `?` one character, `[abc]`, `[a-z]` and
@@ -447,7 +446,10 @@ pub fn copy_torrent(dir: &Path, name: &str, bytes: &[u8]) -> anyhow::Result<Path
             }
         }
     }
-    anyhow::bail!("Could not find a free name for {name}.torrent in {}", dir.display())
+    anyhow::bail!(
+        "Could not find a free name for {name}.torrent in {}",
+        dir.display()
+    )
 }
 
 // ---- removing content --------------------------------------------------------------------------
@@ -534,7 +536,11 @@ mod tests {
 
     #[test]
     fn masks_match_names_and_folders_without_case() {
-        let masks = vec!["*.txt".to_owned(), "sample*".to_owned(), "[!a]b?".to_owned()];
+        let masks = vec![
+            "*.txt".to_owned(),
+            "sample*".to_owned(),
+            "[!a]b?".to_owned(),
+        ];
         assert!(is_excluded(&path("Show/readme.TXT"), &masks, false));
         assert!(is_excluded(&path("Show/Sample/clip.mkv"), &masks, false));
         assert!(is_excluded(&path("Show/cbx"), &masks, false));
@@ -558,7 +564,11 @@ mod tests {
         assert!(is_excluded(&path("d/name."), &[], true));
         assert!(!is_excluded(&path("d/README"), &[], false));
         assert!(!is_excluded(&path("d/a.bin"), &[], true));
-        let files = [(0, path("x/a.mkv")), (1, path("x/LICENSE")), (2, path("x/b.nfo"))];
+        let files = [
+            (0, path("x/a.mkv")),
+            (1, path("x/LICENSE")),
+            (2, path("x/b.nfo")),
+        ];
         let got = excluded_indices(
             files.iter().map(|(i, p)| (*i, p.as_slice())),
             &["*.nfo".to_owned()],
@@ -672,7 +682,10 @@ mod tests {
             category_folder(&cats, "Films/Old", Some(save)),
             Some(PathBuf::from("D:\\Films").join("Old"))
         );
-        assert_eq!(category_folder(&cats, "Music", Some(save)), Some(save.into()));
+        assert_eq!(
+            category_folder(&cats, "Music", Some(save)),
+            Some(save.into())
+        );
         assert_eq!(category_folder(&cats, "Music", None), None);
     }
 

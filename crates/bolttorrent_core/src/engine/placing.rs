@@ -8,9 +8,7 @@
 //! for Air before it gets here).
 
 use super::*;
-use crate::adding::{
-    self, AddingSettings, ContentLayout, RemoveMode, StopCondition, TmmChange,
-};
+use crate::adding::{self, AddingSettings, ContentLayout, RemoveMode, StopCondition, TmmChange};
 
 /// Work on completed downloads collected under the store's lock, done on the next tick.
 #[derive(Default)]
@@ -88,7 +86,11 @@ fn clean_adding(mut a: AddingSettings) -> anyhow::Result<AddingSettings> {
     a.excluded_names = adding::parse_masks(&a.excluded_names.join("\n"));
     let mut watch: Vec<adding::WatchFolder> = Vec::new();
     for mut w in std::mem::take(&mut a.watch) {
-        if w.folder.as_os_str().is_empty() || watch.iter().any(|x| adding::same_folder(&x.folder, &w.folder)) {
+        if w.folder.as_os_str().is_empty()
+            || watch
+                .iter()
+                .any(|x| adding::same_folder(&x.folder, &w.folder))
+        {
             continue;
         }
         w.save_path = folder(w.save_path, "a watch folder's downloads")?;
@@ -116,16 +118,28 @@ fn magnet_trackers(link: &str) -> Vec<String> {
 fn is_magnet(source: &Source) -> bool {
     let text = match source {
         Source::Magnet(s) | Source::Url(s) => s.as_str(),
-        Source::File(p) => return p.to_string_lossy().trim_start().to_ascii_lowercase().starts_with("magnet:"),
+        Source::File(p) => {
+            return p
+                .to_string_lossy()
+                .trim_start()
+                .to_ascii_lowercase()
+                .starts_with("magnet:");
+        }
     };
-    text.trim_start().to_ascii_lowercase().starts_with("magnet:")
+    text.trim_start()
+        .to_ascii_lowercase()
+        .starts_with("magnet:")
 }
 
 /// The folder a download in automatic mode belongs in: its category's, else the download
 /// folder. None while neither is known.
 fn auto_folder(settings: &EngineSettings, category: Option<&str>) -> Option<PathBuf> {
     match category {
-        Some(c) => adding::category_folder(&settings.categories, c, settings.adding.save_path.as_deref()),
+        Some(c) => adding::category_folder(
+            &settings.categories,
+            c,
+            settings.adding.save_path.as_deref(),
+        ),
         None => settings.adding.save_path.clone(),
     }
 }
@@ -345,8 +359,12 @@ impl Shared {
                 })
                 .await;
                 match copied {
-                    Ok(Ok(path)) => tracing::info!("Copied the .torrent file to {}", path.display()),
-                    Ok(Err(e)) => tracing::warn!("Could not copy the finished .torrent file: {e:#}"),
+                    Ok(Ok(path)) => {
+                        tracing::info!("Copied the .torrent file to {}", path.display())
+                    }
+                    Ok(Err(e)) => {
+                        tracing::warn!("Could not copy the finished .torrent file: {e:#}")
+                    }
                     Err(e) => tracing::warn!("Could not copy the finished .torrent file: {e}"),
                 }
             }
