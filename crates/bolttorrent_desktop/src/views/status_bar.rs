@@ -313,6 +313,7 @@ impl Render for StatusBarView {
             .border_t_1()
             .border_color(p.line)
             .text_size(theme::fs(11.5))
+            .font_features(theme::tnum())
             .text_color(p.text_3)
             .whitespace_nowrap()
             .overflow_hidden()

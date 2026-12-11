@@ -398,6 +398,7 @@ impl ListView {
                 .flex_shrink_0()
                 .h(px(34.))
                 .text_size(theme::fs(13.))
+                .font_features(theme::tnum())
                 .border_b_1()
                 .border_color(p.line)
                 .children(
@@ -538,7 +539,16 @@ impl ListView {
             .flex()
             .flex_col()
             .child(head)
-            .child(body.children(extra))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(body.children(extra))
+                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
+            )
             .into_any_element()
     }
 }

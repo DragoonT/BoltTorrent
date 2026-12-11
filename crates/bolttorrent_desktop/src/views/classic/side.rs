@@ -524,9 +524,7 @@ impl ClassicView {
         let mut add_cat = Some(add_cat);
         let mut side = div()
             .id("cl-side")
-            .flex_shrink_0()
-            .w(px(width))
-            .h_full()
+            .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.side_scroll)
             .bg(p.bg_2)
@@ -605,6 +603,16 @@ impl ClassicView {
                     .children(marker),
             );
         }
-        side.into_any_element()
+        div()
+            .relative()
+            .flex_shrink_0()
+            .w(px(width))
+            .h_full()
+            .child(side)
+            .children(crate::views::dialogs::scroll_thumb(
+                &self.side_scroll,
+                p.line_2,
+            ))
+            .into_any_element()
     }
 }

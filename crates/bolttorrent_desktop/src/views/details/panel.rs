@@ -434,12 +434,22 @@ impl DetailsView {
             .child(self.panel_tabs(&t, &tabs, files_n, window, &p, cx))
             .child(
                 div()
-                    .id("panel-body")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .child(body),
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("panel-body")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .pb(px(22.))
+                            .child(body),
+                    )
+                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
             )
             .children(files_apply)
             .child(self.panel_foot(&t, &p, cx))
@@ -558,7 +568,6 @@ impl DetailsView {
             UNIT,
             p.text_2,
         );
-        let ring = p.k.opacity(0.18);
 
         div()
             .flex_shrink_0()
@@ -628,22 +637,7 @@ impl DetailsView {
                     .text_size(theme::fs(12.5))
                     .line_height(theme::fs(16.))
                     .text_color(p.text_2)
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .size(px(8.))
-                            .rounded_full()
-                            .bg(dot)
-                            .when(glow, |d| {
-                                d.shadow(vec![gpui_kit::BoxShadow {
-                                    color: ring,
-                                    offset: point(px(0.), px(0.)),
-                                    blur_radius: px(0.),
-                                    spread_radius: px(3.),
-                                    inset: false,
-                                }])
-                            }),
-                    )
+                    .child(crate::motion::status_dot(8., dot, glow))
                     .child(
                         div()
                             .flex_shrink_0()
@@ -698,11 +692,23 @@ impl DetailsView {
         // The strip never runs past the column: with less room the gaps close up and the files'
         // count goes, then the tabs that are not open keep only their icon (the name is in the
         // tooltip), then the open one too. Six tabs at 125 % in a 300 px column still fit.
-        let (name_size, mark_size) = (theme::fs(12.5), theme::fs(11.));
+        let (name_size, compact_size, mark_size) =
+            (theme::fs(12.5), theme::fs(12.), theme::fs(11.));
         let icon = theme::fs(14.).as_f32();
         let names: Vec<f32> = tabs
             .iter()
-            .map(|k| text_width(window, super::tab_name(*k), name_size, FontWeight::MEDIUM))
+            .map(|k| text_width(window, super::panel_tab_name(*k), name_size, FontWeight::MEDIUM))
+            .collect();
+        let compact_names: Vec<f32> = tabs
+            .iter()
+            .map(|k| {
+                text_width(
+                    window,
+                    super::panel_tab_name(*k),
+                    compact_size,
+                    FontWeight::MEDIUM,
+                )
+            })
             .collect();
         let mark_w = |k: DetailsTab, window: &mut Window| -> f32 {
             mark(k)
@@ -719,6 +725,7 @@ impl DetailsView {
         let gaps = |g: f32| g * tabs.len().saturating_sub(1) as f32;
         let full: f32 = names.iter().sum::<f32>() + marks.iter().sum::<f32>() + gaps(13.);
         let tight: f32 = names.iter().sum::<f32>() + bang + gaps(10.);
+        let compact: f32 = compact_names.iter().sum::<f32>() + bang + gaps(8.);
         let open_w = tabs
             .iter()
             .position(|k| *k == self.tab)
@@ -732,15 +739,7 @@ impl DetailsView {
             + bang
             + gaps(8.);
         let room = self.room.unwrap_or(f32::MAX);
-        let level = if full <= room {
-            0
-        } else if tight <= room {
-            1
-        } else if icons_open <= room {
-            2
-        } else {
-            3
-        };
+        let level = panel_tabs_level(full, tight, compact, icons_open, room);
         let mut strip = div()
             .id("panel-tabs")
             .track_focus(&self.tabs_focus)
@@ -773,9 +772,9 @@ impl DetailsView {
             if level >= 1 && !err {
                 n = None;
             }
-            let icon_only = level == 3 || (level == 2 && !on);
-            let with_icon = level >= 2;
-            let name = super::tab_name(k);
+            let icon_only = level == 4 || (level == 3 && !on);
+            let with_icon = level >= 3;
+            let name = super::panel_tab_name(k);
             let (hover, line) = (p.text, p.line_2);
             strip = strip.child(
                 div()
@@ -794,7 +793,7 @@ impl DetailsView {
                     })
                     .gap(px(5.))
                     .whitespace_nowrap()
-                    .text_size(theme::fs(12.5))
+                    .text_size(theme::fs(if level == 2 { 12. } else { 12.5 }))
                     .line_height(theme::fs(15.))
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
@@ -2086,6 +2085,23 @@ fn peer_tip(x: &crate::api::PeerDetail) -> String {
     lines.join("\n")
 }
 
+/// Chooses the panel tab density level for available horizontal `room`:
+/// 0 full (12.5px + marks), 1 tight (12.5px + bang), 2 compact text (12px, 8px gap),
+/// 3 icons + active tab name, 4 all icons.
+fn panel_tabs_level(full: f32, tight: f32, compact: f32, icons_open: f32, room: f32) -> u8 {
+    if full <= room {
+        0
+    } else if tight <= room {
+        1
+    } else if compact <= room {
+        2
+    } else if icons_open <= room {
+        3
+    } else {
+        4
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2099,5 +2115,24 @@ mod tests {
             shown_tabs(Some(1))[..2],
             [DetailsTab::Overview, DetailsTab::Journal]
         );
+    }
+
+    #[test]
+    fn compact_tabs_level_and_sources_label() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(Lang::En);
+        assert_eq!(super::super::panel_tab_name(DetailsTab::Sources), "Sources");
+        crate::i18n::set_lang(Lang::Ru);
+        assert_eq!(
+            super::super::panel_tab_name(DetailsTab::Sources),
+            "Источники"
+        );
+        crate::i18n::set_lang(Lang::En);
+
+        assert_eq!(panel_tabs_level(380., 360., 335., 250., 400.), 0);
+        assert_eq!(panel_tabs_level(380., 360., 335., 250., 365.), 1);
+        assert_eq!(panel_tabs_level(380., 360., 335., 250., 345.), 2);
+        assert_eq!(panel_tabs_level(380., 360., 335., 250., 280.), 3);
+        assert_eq!(panel_tabs_level(380., 360., 335., 250., 210.), 4);
     }
 }

@@ -183,6 +183,14 @@ fn tab_name(t: DetailsTab) -> &'static str {
     }
 }
 
+/// Compact tab title used in Tablo's narrow panel strip so all Intake tabs fit as text.
+fn panel_tab_name(t: DetailsTab) -> &'static str {
+    match t {
+        DetailsTab::Sources => L("Sources", "Источники"),
+        _ => tab_name(t),
+    }
+}
+
 /// The icon a tab keeps where its name does not fit (the narrow column of the panel).
 fn tab_icon(t: DetailsTab) -> &'static str {
     match t {
@@ -1254,12 +1262,22 @@ impl Render for DetailsView {
             .child(self.render_tabs(&t, window, &p, cx))
             .child(
                 div()
-                    .id("dr-c")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .child(body),
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("dr-c")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .pb(px(16.))
+                            .child(body),
+                    )
+                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
             )
             .children(footer)
             // On its way out it is only a picture: a clear sheet over it takes the clicks.

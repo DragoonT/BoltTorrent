@@ -24,7 +24,9 @@ use crate::{
     model::{AppModel, SettingsSection, ToastTone},
     present::{EventTone, event_text, event_tone},
     theme::{self, Palette, glyph},
-    views::dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, dialog, glyph_el, tip},
+    views::dialogs::{
+        Btn, DialogFocus, Frame, Shown, Size, btn, dialog, glyph_el, scroll_thumb, tip,
+    },
 };
 
 /// The events that match the search (name or text), newest first as the engine keeps them.
@@ -250,10 +252,6 @@ impl LogsView {
             .overflow_y_scroll()
             .h(window.viewport_size().height * 0.52)
             .py(px(6.))
-            .rounded(theme::r(8.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.bg)
             .text_size(theme::fs(12.5))
             .line_height(theme::fs(18.));
         if shown.is_empty() {
@@ -339,7 +337,16 @@ impl LogsView {
                     ),
             );
         }
-        rows.into_any_element()
+        div()
+            .relative()
+            .rounded(theme::r(8.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.bg)
+            .overflow_hidden()
+            .child(rows)
+            .children(scroll_thumb(&self.events_scroll, p.line_2))
+            .into_any_element()
     }
 }
 
@@ -365,10 +372,6 @@ impl LogsView {
             .overflow_y_scroll()
             .h(window.viewport_size().height * 0.52)
             .py(px(6.))
-            .rounded(theme::r(8.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.bg)
             .font_family(theme::font_mono())
             .text_size(theme::fs(12.))
             .line_height(theme::fs(18.));
@@ -426,7 +429,16 @@ impl LogsView {
                     ),
             );
         }
-        rows.into_any_element()
+        div()
+            .relative()
+            .rounded(theme::r(8.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.bg)
+            .overflow_hidden()
+            .child(rows)
+            .children(scroll_thumb(&self.events_scroll, p.line_2))
+            .into_any_element()
     }
 }
 
@@ -573,10 +585,6 @@ impl Render for LogsView {
             .overflow_y_scroll()
             .h(window.viewport_size().height * 0.52)
             .py(px(6.))
-            .rounded(theme::r(8.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.bg)
             .font_family(theme::font_mono())
             .text_size(theme::fs(12.))
             .line_height(theme::fs(18.));
@@ -913,7 +921,16 @@ impl Render for LogsView {
             });
             self.render_events(&events_shown, empty, window, &p)
         } else {
-            rows.into_any_element()
+            div()
+                .relative()
+                .rounded(theme::r(8.))
+                .border_1()
+                .border_color(p.line)
+                .bg(p.bg)
+                .overflow_hidden()
+                .child(rows)
+                .children(scroll_thumb(&self.scroll, p.line_2))
+                .into_any_element()
         };
         let body = div().flex().flex_col().child(bar).child(list);
         dialog(

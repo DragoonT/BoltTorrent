@@ -990,6 +990,7 @@ impl ClassicView {
             .relative()
             .flex_shrink_0()
             .h(px(theme::row_h(ROW_H)))
+            .font_features(theme::tnum())
             .flex()
             .items_center()
             .gap(px(GAP))
@@ -1419,7 +1420,15 @@ impl ClassicView {
                 let highlighted = picked || (f.picked.is_empty() && cursor);
                 list = list.child(self.render_row(t, &cols, highlighted, cursor, &p, window, cx));
             }
-            list.into_any_element()
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(list)
+                .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
+                .into_any_element()
         };
 
         div()

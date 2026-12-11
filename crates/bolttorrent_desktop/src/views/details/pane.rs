@@ -297,12 +297,22 @@ impl DetailsView {
             .text_size(theme::fs(12.5))
             .child(
                 div()
-                    .id("pane-c")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .child(body),
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("pane-c")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .pb(px(16.))
+                            .child(body),
+                    )
+                    .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
             )
             .children(footer)
             .into_any_element()

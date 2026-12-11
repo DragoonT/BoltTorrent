@@ -44,7 +44,12 @@ pub fn button(
 ) -> Stateful<Div> {
     let white = gpui_kit::white();
     let (bg, fg, hover_bg, hover_fg): (Hsla, Hsla, Hsla, Hsla) = match variant {
-        Variant::Primary => (p.k, p.k_ink, mix(p.k, white, 0.88), p.k_ink),
+        Variant::Primary => (
+            p.k,
+            p.k_ink,
+            mix(p.k, if p.dark { white } else { gpui_kit::black() }, 0.88),
+            p.k_ink,
+        ),
         Variant::Ghost => (p.raise_2, p.text, p.raise_3, p.text),
         Variant::Quiet => (gpui_kit::transparent_black(), p.text_2, p.raise_2, p.text),
     };
@@ -278,7 +283,7 @@ pub fn select_box(
         .h(px(if small { 24. } else { 30. }))
         .pl(px(if small { 6. } else { 10. }))
         .pr(px(if small { 4. } else { 8. }))
-        .rounded(theme::r(6.))
+        .rounded(theme::r(if small { 6. } else { 7. }))
         .border_1()
         .border_color(border)
         .bg(bg)
@@ -362,7 +367,7 @@ pub fn input(state: &Entity<InputState>, focused: bool, p: &Palette) -> Div {
     div()
         .w_full()
         .h(px(32.))
-        .rounded(theme::r(6.))
+        .rounded(theme::r(7.))
         .bg(p.raise_2)
         .border_1()
         .border_color(if focused { p.k } else { p.line_2 })
@@ -387,7 +392,7 @@ pub fn textarea(state: &Entity<TextareaState>, focused: bool, p: &Palette) -> Di
     div()
         .w_full()
         .h(px(32.))
-        .rounded(theme::r(6.))
+        .rounded(theme::r(7.))
         .bg(p.raise_2)
         .border_1()
         .border_color(if focused { p.k } else { p.line_2 })

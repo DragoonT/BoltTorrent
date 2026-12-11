@@ -29,7 +29,7 @@ use crate::{
     i18n::{L, Lang, lang},
     model::{AppModel, Gate, ToastTone},
     motion, theme,
-    views::dialogs::{downloads_dir, scroll_fade},
+    views::dialogs::{downloads_dir, scroll_thumb},
 };
 
 pub(crate) use self::ui::focus_ring;
@@ -786,9 +786,7 @@ impl Render for StatsView {
             .gap(px(10.))
             .p(px(12.))
             .child(toolbar);
-        // The cards cut by the window's (or the status bar's) edge fade out there while more of
-        // the page is below, so the cut reads as "scroll on".
-        let fade = scroll_fade(&self.scroll, p.window_bg());
+        let thumb = scroll_thumb(&self.scroll, p.line_2);
         // The edge is read from the last layout: the page's first one is drawn once more.
         if self.scroll.bounds().size.height <= px(0.) {
             window.request_animation_frame();
@@ -801,7 +799,7 @@ impl Render for StatsView {
                 .flex()
                 .flex_col()
                 .child(page)
-                .children(fade)
+                .children(thumb)
         };
 
         if !moved {

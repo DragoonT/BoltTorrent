@@ -483,7 +483,7 @@ impl DetailsView {
                         .py(px(6.))
                         .pl(px(12.))
                         .pr(px(4.))
-                        .rounded(crate::theme::r(8.))
+                        .rounded(crate::theme::r(7.))
                         .bg(p.raise_2)
                         .text_size(crate::theme::fs(12.))
                         .child(
@@ -509,7 +509,7 @@ impl DetailsView {
                         .py(px(2.))
                         .pl(px(12.))
                         .pr(px(4.))
-                        .rounded(crate::theme::r(8.))
+                        .rounded(crate::theme::r(7.))
                         .bg(p.raise_2)
                         .text_size(crate::theme::fs(12.))
                         .child(

@@ -225,27 +225,6 @@ pub fn scroll_thumb(handle: &gpui_kit::ScrollHandle, color: Hsla) -> Option<Div>
     })
 }
 
-/// A soft edge over the last pixels of a list that scrolls, saying there is more past it; none
-/// when the list fits or sits at its end. Put it, absolute, in a relative box around the list
-/// (`bg`: the colour behind the list). The wheel notifies the view, so it follows the scroll.
-pub fn scroll_fade(handle: &gpui_kit::ScrollHandle, bg: Hsla) -> Option<Div> {
-    let max = handle.max_offset().y.as_f32();
-    let off = -handle.offset().y.as_f32();
-    (max > 1. && off < max - 1.).then(|| {
-        div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .bottom_0()
-            .h(px(28.))
-            .bg(gpui_kit::linear_gradient(
-                180.,
-                gpui_kit::linear_color_stop(bg.opacity(0.), 0.),
-                gpui_kit::linear_color_stop(bg, 1.),
-            ))
-    })
-}
-
 /// An icon button `visual` px to the eye on a `hit` px target: the target grows into the free
 /// space around it (negative margins keep the layout), the shades show on the visible square.
 #[allow(clippy::too_many_arguments)]
@@ -571,7 +550,12 @@ pub fn btn(
     let white = gpui_kit::white();
     let black = gpui_kit::black();
     let (bg, fg, hover_bg, hover_fg): (Hsla, Hsla, Hsla, Hsla) = match v {
-        Btn::Primary => (p.k, p.k_ink, theme::mix(p.k, white, 0.88), p.k_ink),
+        Btn::Primary => (
+            p.k,
+            p.k_ink,
+            theme::mix(p.k, if p.dark { white } else { black }, 0.88),
+            p.k_ink,
+        ),
         Btn::Ghost => (p.raise_2, p.text, p.raise_3, p.text),
         Btn::Quiet => (gpui_kit::transparent_black(), p.text_2, p.raise_2, p.text),
         Btn::Danger => (p.red, white, theme::mix(p.red, black, 0.85), white),

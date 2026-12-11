@@ -110,6 +110,7 @@ impl ListView {
         }
         // Tablo: one panel for all the rows, a hairline between them.
         div()
+            .relative()
             .flex_1()
             .min_h_0()
             .flex()
@@ -118,7 +119,9 @@ impl ListView {
             .border_1()
             .border_color(p.line)
             .bg(p.bg_2)
+            .overflow_hidden()
             .child(list.children(extra))
+            .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
             .into_any_element()
     }
 
@@ -245,19 +248,23 @@ impl ListView {
             pills.push(tag_pill(tag, false, p));
         }
         let room = self.scroll.bounds().size.width.as_f32() - ROW_FIXED;
-        let taken: f32 = pill_texts
-            .iter()
-            .map(|s| {
-                7. + PILL_PAD + text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL)
-            })
-            .sum();
-        let name_w = text_width(
-            window,
-            &t.name,
-            crate::theme::fs(13.5),
-            FontWeight::SEMIBOLD,
-        );
-        let cut = room > 0. && name_w > room - taken;
+        let cut = if room > 0. {
+            let taken: f32 = pill_texts
+                .iter()
+                .map(|s| {
+                    7. + PILL_PAD + text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL)
+                })
+                .sum();
+            let name_w = text_width(
+                window,
+                &t.name,
+                crate::theme::fs(13.5),
+                FontWeight::SEMIBOLD,
+            );
+            name_w > room - taken
+        } else {
+            false
+        };
         let story_shown = fit_story(window, &story, room);
         let name_line = div()
             .flex()
