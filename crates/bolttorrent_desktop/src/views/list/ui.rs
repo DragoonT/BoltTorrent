@@ -42,7 +42,12 @@ pub fn button(
     let white = gpui_kit::white();
     let black = gpui_kit::black();
     let (bg, fg, hover_bg, hover_fg): (Hsla, Hsla, Hsla, Hsla) = match variant {
-        Variant::Primary => (p.k, p.k_ink, mix(p.k, white, 0.88), p.k_ink),
+        Variant::Primary => (
+            p.k,
+            p.k_ink,
+            mix(p.k, if p.dark { white } else { black }, 0.88),
+            p.k_ink,
+        ),
         Variant::Tint if p.dark => (p.k.opacity(0.15), p.k, p.k.opacity(0.24), p.k),
         Variant::Tint => {
             let fg = mix(p.k, black, 0.75);

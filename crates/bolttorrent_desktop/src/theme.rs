@@ -929,7 +929,7 @@ fn accent_pair(c: Hsla, t: &Tokens, dark: bool, look: Look) -> (Hsla, Hsla) {
     }
     if look == Look::Tablo && contrast(c, bg) < 3.0 {
         let pill = hsla(t.text);
-        let ink = readable(c, pill, 4.5, gpui_kit::white());
+        let ink = readable(c, pill, 7.0, gpui_kit::white());
         return (pill, ink);
     }
     let k = readable(c, bg, 3.0, gpui_kit::black());
