@@ -12,15 +12,24 @@ pub struct LimitsConfig {
     pub download_bps: Option<NonZeroU32>,
 }
 
+/// A token bucket and its size (one second of the limit).
+struct Bucket {
+    rl: RateLimiter,
+    burst: NonZeroU32,
+}
+
 struct Limit {
-    limiter: ArcSwapOption<RateLimiter>,
+    limiter: ArcSwapOption<Bucket>,
     current_bps: std::sync::atomic::AtomicU32,
 }
 
 impl Limit {
-    fn new_inner(bps: Option<NonZeroU32>) -> Option<Arc<RateLimiter>> {
+    fn new_inner(bps: Option<NonZeroU32>) -> Option<Arc<Bucket>> {
         let bps = bps?;
-        Some(Arc::new(RateLimiter::direct(Quota::per_second(bps))))
+        Some(Arc::new(Bucket {
+            rl: RateLimiter::direct(Quota::per_second(bps)),
+            burst: bps,
+        }))
     }
 
     fn new(bps: Option<NonZeroU32>) -> Self {
@@ -33,8 +42,16 @@ impl Limit {
 
     async fn acquire(&self, size: NonZeroU32) -> crate::Result<()> {
         let lim = self.limiter.load().clone();
-        if let Some(rl) = lim.as_ref() {
-            rl.until_n_ready(size).await?;
+        if let Some(b) = lim.as_ref() {
+            // BoltTorrent: a limit below one request (a 16 KiB block at 8 KiB/s) used to fail
+            // the request outright ("insufficient capacity"), which ended the torrent's
+            // upload or download task; the bucket holds one second, so a bigger request is
+            // taken in parts of at most that.
+            let mut left = size.get();
+            while let Some(part) = NonZeroU32::new(left.min(b.burst.get())) {
+                b.rl.until_n_ready(part).await?;
+                left -= part.get();
+            }
         }
         Ok(())
     }
@@ -103,5 +120,30 @@ impl Limits {
             upload_bps: self.get_upload_bps(),
             download_bps: self.get_download_bps(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A request bigger than a second of the limit waits for it instead of failing.
+    #[tokio::test]
+    async fn a_request_above_the_limit_is_taken_in_parts() {
+        let limits = Limits::new(LimitsConfig {
+            upload_bps: NonZeroU32::new(1024),
+            download_bps: NonZeroU32::new(1024),
+        });
+        let t0 = std::time::Instant::now();
+        limits
+            .prepare_for_upload(NonZeroU32::new(2048).unwrap())
+            .await
+            .unwrap();
+        limits
+            .prepare_for_download(NonZeroU32::new(3072).unwrap())
+            .await
+            .unwrap_or_else(|e| panic!("{e:#}"));
+        // the first second is in the bucket already; the rest comes at the limit
+        assert!(t0.elapsed() >= std::time::Duration::from_millis(900));
     }
 }

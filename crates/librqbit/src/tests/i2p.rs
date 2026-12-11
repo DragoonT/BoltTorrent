@@ -248,34 +248,63 @@ async fn i2p_pex_tells_leechers_about_each_other() {
     let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
     let seeder = session(dirs[0].path(), &bridge, false).await;
     // Slow, so that the leechers are still connected when the PEX messages go out (a
-    // finished leecher lets the seeder go).
+    // finished leecher lets the seeder go): `a` alone would need about 48 s.
     seeder
         .ratelimits
-        .set_upload_bps(std::num::NonZeroU32::new(20 * 1024));
+        .set_upload_bps(std::num::NonZeroU32::new(8 * 1024));
     let a = session(dirs[1].path(), &bridge, false).await;
     let b = session(dirs[2].path(), &bridge, false).await;
     let (_h, torrent, _file) = seed(&seeder, dirs[0].path(), vec![TRACKER.into()]).await;
     let ha = leech(&a, torrent.clone(), dirs[1].path(), Vec::new()).await;
-    let hb = leech(&b, torrent, dirs[2].path(), Vec::new()).await;
     let b_b32 = b.i2p_status().unwrap().b32.unwrap();
     let a_b32 = a.i2p_status().unwrap().b32.unwrap();
-
-    // The first I2P PEX message goes 10 s after the handshake.
-    let mut found = false;
-    for _ in 0..120 {
-        let from_pex = |h: &ManagedTorrentHandle, other: &str| {
-            peers(h).iter().any(|(addr, _, sources)| {
-                crate::i2p::b32_of(addr).as_deref() == Some(other)
-                    && sources & crate::PEER_SOURCE_PEX != 0
+    let from_pex = |h: &ManagedTorrentHandle, other: &str| {
+        peers(h).iter().any(|(addr, _, sources)| {
+            crate::i2p::b32_of(addr).as_deref() == Some(other)
+                && sources & crate::PEER_SOURCE_PEX != 0
+        })
+    };
+    let show = |h: &ManagedTorrentHandle| {
+        peers(h)
+            .iter()
+            .map(|(addr, kind, sources)| {
+                format!("{addr} {kind:?} {sources:#x} {:?}", crate::i2p::b32_of(addr))
             })
-        };
-        if from_pex(&ha, &b_b32) || from_pex(&hb, &a_b32) {
+            .collect::<Vec<_>>()
+    };
+
+    // `a` comes alone and stays more than 10 s with only the seeder, so the seeder's first
+    // look for it finds nobody; `b` comes after that. `a` still hears of `b` 10 s after `b`
+    // came (it is looked at again every 10 s until it was told of someone), not a minute
+    // later.
+    let mut a_in = false;
+    for _ in 0..240 {
+        if peers(&ha).iter().any(|(addr, _, _)| crate::i2p::is_i2p_addr(addr)) {
+            a_in = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(125)).await;
+    }
+    assert!(a_in, "a never reached the seeder: {:?}", show(&ha));
+    tokio::time::sleep(Duration::from_secs(11)).await;
+    let hb = leech(&b, torrent, dirs[2].path(), Vec::new()).await;
+
+    // (a minute between looks would only tell `a` some 60 s after it came: past this wait)
+    let mut found = false;
+    for _ in 0..160 {
+        if from_pex(&ha, &b_b32) {
             found = true;
             break;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    assert!(found, "no leecher learned of the other by I2P PEX");
+    assert!(
+        found,
+        "a did not learn of b by I2P PEX; a's peers {:?}, b's peers {:?} (b learned of a: {})",
+        show(&ha),
+        show(&hb),
+        from_pex(&hb, &a_b32)
+    );
     a.stop().await;
     b.stop().await;
     seeder.stop().await;
