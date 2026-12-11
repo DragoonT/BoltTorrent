@@ -600,8 +600,12 @@ impl DetailsView {
             .flex_col()
             .gap(px(10.));
         if let Some(e) = &t.error {
+            // The engine's words in the user's language; the original stays in the tooltip.
+            let (said, raw) = (crate::present::human_error(e), e.clone());
             body = body.child(
                 div()
+                    .id("pane-error")
+                    .tooltip(ui::tip(raw))
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -613,7 +617,7 @@ impl DetailsView {
                     .border_color(p.red.opacity(0.3))
                     .text_color(p.red)
                     .child(theme::svg_icon("triangle-alert", 14., p.red))
-                    .child(div().min_w_0().child(e.clone())),
+                    .child(div().min_w_0().child(said)),
             );
         }
         if self.hash_copied {

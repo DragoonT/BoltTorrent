@@ -126,7 +126,7 @@ impl DetailsView {
                     .bg(ui::mix_over(p.red, gpui_kit::transparent_black(), 0.12))
                     .text_color(p.red)
                     .text_size(crate::theme::fs(13.))
-                    .child(e.clone()),
+                    .child(crate::present::human_error(e)),
             );
         }
         body = body
