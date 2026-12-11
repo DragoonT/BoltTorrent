@@ -217,3 +217,86 @@ async fn existing_data_is_not_sent_to_the_incomplete_folder() {
     assert_eq!(r.final_folder.as_deref(), Some(tmp.path().join("new").as_path()));
     engine.shutdown().await;
 }
+/// A magnet link's `so=` with excluded file names: the names skip files the link chose; when
+/// they leave none, the add is refused instead of fetching excluded files.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn magnet_selection_keeps_the_excluded_names() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let release = make_release(tmp.path(), &tracker.url()).await;
+    let torrent = write_torrent(tmp.path(), &release);
+    let seeder = librqbit::Session::new_with_opts(release.parent.clone(), local_peer_options())
+        .await
+        .unwrap();
+    let handle = seeder
+        .add_torrent(
+            librqbit::AddTorrent::from_bytes(release.torrent.clone()),
+            Some(librqbit::AddTorrentOptions {
+                overwrite: true,
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap()
+        .into_handle()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), handle.wait_until_completed())
+        .await
+        .unwrap()
+        .unwrap();
+    tracker.set_peer(&release.info_hash, seeder.listen_addr().unwrap().port());
+
+    let engine = start(&test_config(tmp.path())).await;
+    let adding = engine.snapshot().settings.adding.clone();
+    engine
+        .set_adding(AddingSettings {
+            excluded_names: vec!["*.txt".to_owned()],
+            ..adding
+        })
+        .await
+        .unwrap();
+    let preview = engine.preview(Source::File(torrent), None).await.unwrap();
+    let index = |name: &str| {
+        preview
+            .files
+            .iter()
+            .find(|f| f.path.last().map(String::as_str) == Some(name))
+            .unwrap()
+            .index
+    };
+    let (a, notes) = (index("a.bin"), index("notes.txt"));
+    let magnet = |so: String| {
+        let link = librqbit::Magnet::from_id20(
+            release.info_hash.parse().unwrap(),
+            vec![tracker.url()],
+            None,
+        );
+        Source::Magnet(format!("{link}&so={so}"))
+    };
+
+    let err = engine
+        .add_request(intake(magnet(notes.to_string()), tmp.path().join("dl")))
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("excluded name"), "{err:#}");
+    assert!(engine.snapshot().torrents.is_empty());
+
+    let hash = engine
+        .add_request(bolttorrent_core::AddRequest {
+            start_paused: true,
+            ..intake(magnet(format!("{a},{notes}")), tmp.path().join("dl"))
+        })
+        .await
+        .unwrap();
+    let chosen: Vec<usize> = engine
+        .files(&hash)
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.included)
+        .map(|f| f.index)
+        .collect();
+    assert_eq!(chosen, [a], "the link's choice without the excluded notes.txt");
+    engine.shutdown().await;
+    seeder.stop().await;
+}

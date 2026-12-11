@@ -2774,7 +2774,7 @@ impl Shared {
         .await??;
         let already = self.store.lock().find(&meta.info_hash).map(|s| s.kind);
         let select_only = (kind == Kind::Intake)
-            .then(|| magnet_select_only(&source_for_so, meta.files.len()))
+            .then(|| magnet_select_only(&source_for_so, &meta.files))
             .flatten();
         Ok(Preview {
             select_only,
@@ -2802,20 +2802,23 @@ impl Shared {
         // A magnet's `so=` chooses the files when the caller did not (read before the excluded
         // names fill `only_files`).
         let so = (req.kind == Kind::Intake && req.only_files.is_none() && !req.opts.files_chosen)
-            .then(|| magnet_select_only(&req.source, meta.files.len()))
+            .then(|| magnet_select_only(&req.source, &meta.files))
             .flatten();
         let plan = self.plan_add(&mut req, &meta)?;
         if req.kind == Kind::Intake {
             validate_ratio(req.ratio_limit)?;
             if let Some(so) = so {
-                // The excluded names still leave their files out of the chosen ones.
-                let mut files: Vec<usize> = match &req.only_files {
+                // The excluded names apply after the link's choice, as in qBittorrent (they
+                // skip files the selection took). When they leave nothing, the add is refused
+                // rather than fetching files the settings exclude.
+                let files: Vec<usize> = match &req.only_files {
                     Some(keep) => so.iter().copied().filter(|i| keep.contains(i)).collect(),
-                    None => so.clone(),
+                    None => so,
                 };
-                if files.is_empty() {
-                    files = so;
-                }
+                ensure!(
+                    !files.is_empty(),
+                    "Every file the magnet link chooses has an excluded name, so there is nothing to download"
+                );
                 req.only_files = Some(files);
             }
             if let Some(files) = &mut req.only_files {
@@ -5104,8 +5107,10 @@ async fn fetch_blocklist(source: &str) -> anyhow::Result<IpRanges> {
         })
 }
 
-/// The `so=` file selection of a magnet link, indices in range only.
-fn magnet_select_only(source: &Source, files: usize) -> Option<Vec<usize>> {
+/// The `so=` file selection of a magnet link (BEP 53). Its indices count every file of the
+/// .torrent, padding files included, like `PreviewFile::index`: only those of real files are
+/// kept (a padding file's index, or one past the end, is ignored).
+fn magnet_select_only(source: &Source, files: &[PreviewFile]) -> Option<Vec<usize>> {
     let link = match source {
         Source::Magnet(link) => link.as_str(),
         Source::File(path) => path.to_str()?,
@@ -5116,7 +5121,7 @@ fn magnet_select_only(source: &Source, files: usize) -> Option<Vec<usize>> {
         return None;
     }
     let mut so = Magnet::parse(link).ok()?.get_select_only()?;
-    so.retain(|&i| i < files);
+    so.retain(|&i| files.iter().any(|f| f.index == i));
     so.sort_unstable();
     so.dedup();
     (!so.is_empty()).then_some(so)
@@ -5539,6 +5544,29 @@ fn port_unavailable(e: &anyhow::Error) -> bool {
 mod tests {
     use super::*;
     use std::time::UNIX_EPOCH;
+
+    #[test]
+    fn magnet_so_counts_padding_files() {
+        // Files 0, 2 and 4 are real; 1 and 3 are padding.
+        let files: Vec<PreviewFile> = [0, 2, 4]
+            .into_iter()
+            .map(|index| PreviewFile {
+                index,
+                path: vec![format!("f{index}")],
+                length: 1,
+            })
+            .collect();
+        let link = |so: &str| {
+            Source::Magnet(format!(
+                "magnet:?xt=urn:btih:{}&so={so}",
+                "ab".repeat(20)
+            ))
+        };
+        assert_eq!(magnet_select_only(&link("4"), &files), Some(vec![4]));
+        assert_eq!(magnet_select_only(&link("1-4"), &files), Some(vec![2, 4]));
+        assert_eq!(magnet_select_only(&link("3"), &files), None, "padding only");
+        assert_eq!(magnet_select_only(&link("5,9"), &files), None);
+    }
 
     #[test]
     fn failed_moves_wait_longer_each_time() {

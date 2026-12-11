@@ -593,6 +593,12 @@ fn ru_part(s: &str) -> Option<String> {
     if let Some(name) = between("\"", "\" cannot be used as a name") {
         return Some(format!("«{name}» не годится в имя"));
     }
+    if s == "Every file the magnet link chooses has an excluded name, so there is nothing to download" {
+        return Some(
+            "Все файлы, выбранные в магнет-ссылке, попадают под исключённые имена — скачивать нечего"
+                .to_owned(),
+        );
+    }
     if let Some(path) = between(
         "",
         " is on a drive without a Recycle Bin, so nothing was deleted. Delete the files by hand, or choose Permanently for removed files in the settings",
