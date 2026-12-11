@@ -53,6 +53,9 @@ $views = [ordered]@{
     "settings-search"      = "open=settings&section=search"
     "settings-logs"        = "open=settings&section=logs"
     "settings-keys"        = "open=settings&section=keys"
+    # qBittorrent's adding and placing options («Загрузки»), in both looks.
+    "settings-downloads"   = "open=settings&section=downloads&theme=dark"
+    "settings-downloads-classic" = "look=classic&open=settings&section=downloads&theme=light"
     "air-table"      = "mode=air&view=table"
     "intake-table"   = "mode=intake&view=table"
     "intake-bulk"    = "mode=intake&bulk=3"
