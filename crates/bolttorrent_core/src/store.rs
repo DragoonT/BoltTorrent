@@ -111,6 +111,13 @@ pub struct EngineSettings {
     pub incomplete_folder: Option<PathBuf>,
     /// Intake: a file still downloading is named `<name>.!qB` (`disk::INCOMPLETE_EXT`).
     pub incomplete_ext: bool,
+    /// Share limit action, inactive seeding time, "match all", the overall queue cap and the
+    /// slow-torrent exemption (`share`).
+    pub share: crate::share::ShareSettings,
+    /// Rate-limit rules, upload slots and the per-peer request cap (`speed_rules`).
+    pub rules: crate::speed_rules::PeerRules,
+    /// The Quiet mode's own upload and download limits.
+    pub alt: crate::speed_rules::AltSpeed,
 }
 
 impl Default for EngineSettings {
@@ -144,6 +151,9 @@ impl Default for EngineSettings {
             preallocate: false,
             incomplete_folder: None,
             incomplete_ext: false,
+            share: Default::default(),
+            rules: Default::default(),
+            alt: Default::default(),
         }
     }
 }
@@ -461,6 +471,10 @@ pub struct Seed {
     /// moves to when finished (multi-file torrents keep their own folder inside it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub final_folder: Option<PathBuf>,
+    /// Which share limits follow the global ones, the inactive seeding time and the action
+    /// (`share`).
+    #[serde(default, skip_serializing_if = "crate::share::SeedShare::is_default")]
+    pub share: crate::share::SeedShare,
 }
 
 impl Seed {

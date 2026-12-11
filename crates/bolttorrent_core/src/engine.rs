@@ -299,7 +299,11 @@ struct Shared {
     retracker_skipped: Mutex<HashSet<String>>,
     /// Where the files of each download open in the Intake session are (`disk`).
     layouts: Mutex<HashMap<String, Arc<crate::disk::DiskLayout>>>,
+    /// Slow torrents and share-limit removals between ticks (`share`).
+    share_watch: Mutex<crate::share::Watch>,
 }
+
+mod limits_api;
 
 impl Engine {
     /// Starts Intake on `handle` and starts Air when the adapter is up.
@@ -405,6 +409,7 @@ impl Engine {
             udp_skipped: Mutex::new(HashSet::new()),
             retracker_skipped: Mutex::new(HashSet::new()),
             layouts: Mutex::new(HashMap::new()),
+            share_watch: Mutex::new(Default::default()),
         });
         // The list is known right away, so the window never flashes an empty list at startup.
         shared.publish();
@@ -623,10 +628,13 @@ impl Engine {
             }
             let session = sh.session(Kind::Intake);
             if let Some(s) = &session {
-                let down = kib_to_bps(after.download_limit_kib);
-                if kib_to_bps(before.download_limit_kib) != down {
+                let down = kib_to_bps(crate::speed_rules::download_kib(&after));
+                if kib_to_bps(crate::speed_rules::download_kib(&before)) != down {
                     s.ratelimits.set_download_bps(down);
                 }
+            }
+            if before.rules != after.rules {
+                sh.apply_peer_rules(&after);
             }
             sh.finish_action(Kind::Intake, session.as_ref()).await
         })
@@ -1872,6 +1880,8 @@ impl Shared {
             ipv4_only: !cfg.ipv6 || adapter.ipv6.is_none(),
             dns_servers: cfg.dns.iter().map(|d| d.0).collect(),
             shared_upload_limit: Some(self.upload_limiter.clone()),
+            // Before `encryption`: its lock of the store lasts to the end of this expression.
+            peer_rules: self.session_rules(Kind::Air),
             max_connected_peers: self.peer_limit_global(),
             encryption: self.store.lock().settings.air_encryption,
             ..Default::default()
@@ -2035,9 +2045,10 @@ impl Shared {
             listen: Some(listen),
             disable_local_service_discovery: !net.lsd,
             ratelimits: LimitsConfig {
-                download_bps: kib_to_bps(settings.download_limit_kib),
+                download_bps: kib_to_bps(crate::speed_rules::download_kib(&settings)),
                 ..Default::default()
             },
+            peer_rules: settings.rules.for_session(Kind::Intake),
             shared_upload_limit: Some(self.upload_limiter.clone()),
             max_connected_peers: settings.peer_limit_global.map(|n| n as usize),
             // Peers and HTTP trackers through the proxy; what cannot go through it is off
@@ -2700,7 +2711,7 @@ impl Shared {
         tokio::fs::write(&copy, &source.bytes)
             .await
             .with_context(|| format!("Could not save {}", copy.display()))?;
-        let (peer_limit, seed_time_limit_mins) = {
+        let (peer_limit, seed_time_limit_mins, default_ratio) = {
             let settings = &self.store.lock().settings;
             (
                 settings.peer_limit_default,
@@ -2709,6 +2720,7 @@ impl Shared {
                 } else {
                     None
                 },
+                settings.default_ratio_limit,
             )
         };
         let added_unix = unix_now();
@@ -2739,6 +2751,8 @@ impl Shared {
             final_folder,
             ..Seed::default()
         };
+        // A download added with the default limits follows the global ones (qBittorrent).
+        crate::share::follow_defaults(&mut seed, default_ratio);
         {
             let mut store = self.store.lock();
             if seed.kind == Kind::Intake {
@@ -2971,8 +2985,7 @@ impl Shared {
         self.edit_seed(hash, |seed| {
             if !paused && seed.pause_reason == Some(PauseReason::Ratio) {
                 // Resuming a finished one means seeding on without a limit.
-                seed.ratio_limit = None;
-                seed.seed_time_limit_mins = None;
+                seed.clear_share_limits();
             }
             if paused {
                 seed.forced = false;
@@ -3145,14 +3158,20 @@ impl Shared {
         validate_ratio(limit)?;
         let _guard = self.op_lock.lock().await;
         let metadata = self.metainfo(hash)?;
+        let settings = self.store.lock().settings.clone();
         self.edit_seed(hash, |seed| {
             ensure!(
                 seed.kind == Kind::Intake,
                 "The ratio limit is available only for downloads"
             );
             seed.ratio_limit = limit;
+            seed.share.ratio_global = false;
             if seed.pause_reason == Some(PauseReason::Ratio)
-                && !seed_limit_reached(seed, metadata.selected_bytes(seed.only_files.as_deref()))
+                && !seed_limit_reached(
+                    seed,
+                    metadata.selected_bytes(seed.only_files.as_deref()),
+                    &settings,
+                )
             {
                 seed.set_pause_reason(None);
             }
@@ -3171,6 +3190,7 @@ impl Shared {
         validate_ratio(ratio)?;
         let _guard = self.op_lock.lock().await;
         let metadata = self.metainfo(hash)?;
+        let settings = self.store.lock().settings.clone();
         self.edit_seed(hash, |seed| {
             ensure!(
                 seed.kind == Kind::Intake,
@@ -3178,8 +3198,14 @@ impl Shared {
             );
             seed.ratio_limit = ratio;
             seed.seed_time_limit_mins = seed_time_mins;
+            seed.share.ratio_global = false;
+            seed.share.seed_time_global = false;
             if seed.pause_reason == Some(PauseReason::Ratio)
-                && !seed_limit_reached(seed, metadata.selected_bytes(seed.only_files.as_deref()))
+                && !seed_limit_reached(
+                    seed,
+                    metadata.selected_bytes(seed.only_files.as_deref()),
+                    &settings,
+                )
             {
                 seed.set_pause_reason(None);
             }
@@ -3204,8 +3230,7 @@ impl Shared {
             if forced && seed.paused {
                 // Force start starts it, like resuming.
                 if seed.pause_reason == Some(PauseReason::Ratio) {
-                    seed.ratio_limit = None;
-                    seed.seed_time_limit_mins = None;
+                    seed.clear_share_limits();
                 }
                 seed.set_pause_reason(None);
             }
@@ -3838,6 +3863,7 @@ impl Shared {
         }
         self.publish();
         self.start_pending_moves();
+        self.start_share_removals();
     }
 
     /// Moves downloads that just finished to `move_completed_to`: one worker, one download
@@ -3998,6 +4024,7 @@ impl Shared {
                 .live
                 .as_ref()
                 .map_or(0, |live| live.snapshot.peer_stats.live);
+            let (up_before, seeding_before) = (seed.uploaded_total, seed.seeding_secs);
             telemetry.add_traffic(seed, handle.traffic_totals(), peers, at_unix);
 
             let obs = telemetry
@@ -4026,6 +4053,11 @@ impl Shared {
                 && stats.finished
                 && !handle.is_paused();
             obs.count_seeding(seed, seeding, now);
+            crate::share::count_idle(
+                seed,
+                seed.seeding_secs.saturating_sub(seeding_before),
+                seed.uploaded_total > up_before,
+            );
             if check_done {
                 telemetry.record_event(EventKind::CheckDone, Some(seed), "File check complete");
             }
@@ -4085,10 +4117,16 @@ impl Shared {
 
     async fn reconcile(&self, kind: Kind, session: Option<&Arc<Session>>) -> bool {
         let mut changed = false;
-        let (pause, resume) = {
+        let (pause, resume, superseed) = {
             let mut store = self.store.lock();
             let max_active = store.settings.max_active_downloads;
             let max_seeds = store.settings.max_active_seeds;
+            // Share limits, the overall queue cap and slow torrents (`share`).
+            let settings = store.settings.clone();
+            let share = &settings.share;
+            let total_ok = |total: u32| share.max_active_torrents.is_none_or(|max| total < max);
+            let mut watch = self.share_watch.lock();
+            let now = Instant::now();
             let metadata = self.metadata.lock();
             let errors = self.seed_errors.lock();
             let mut telemetry = self.telemetry.lock();
@@ -4097,61 +4135,100 @@ impl Shared {
                 .iter_mut()
                 .filter(|seed| seed.kind == kind)
                 .collect();
-            seeds.sort_by_key(|s| (s.finished_unix.is_none(), s.queue_pos));
+            // Downloads first: with a cap on all active torrents they get the places first.
+            seeds.sort_by_key(|s| (s.finished_unix.is_some(), s.queue_pos));
             let mut occupied = 0;
             let mut seeding = 0;
+            let mut total = 0u32;
             let mut pause = Vec::new();
             let mut resume = Vec::new();
+            let mut superseed = Vec::new();
             for seed in seeds {
                 let obs = telemetry.observed.get(&seed.info_hash);
                 let errored =
                     errors.contains_key(&seed.info_hash) || obs.is_some_and(|o| o.errored);
+                let seen_finished = obs.and_then(|o| o.finished);
                 let before = seed.pause_reason;
-                if seed.kind == Kind::Intake
-                    && !matches!(
-                        before,
-                        Some(PauseReason::Manual | PauseReason::Ratio | PauseReason::DiskGuard)
-                    )
-                {
+                let held = matches!(
+                    before,
+                    Some(PauseReason::Manual | PauseReason::Ratio | PauseReason::DiskGuard)
+                );
+                let selected_bytes = metadata
+                    .get(&seed.info_hash)
+                    .map_or(seed.total_bytes, |meta| {
+                        meta.selected_bytes(seed.only_files.as_deref())
+                    });
+                let mut stopped = false;
+                if !held && seed.finished_unix.is_some() {
+                    let limits = crate::share::resolve(seed, &settings);
+                    if let Some(hit) = crate::share::reached(seed, selected_bytes, &limits) {
+                        use crate::share::ShareAction;
+                        let text = match limits.action {
+                            ShareAction::SuperSeed if seed.super_seeding => None,
+                            ShareAction::SuperSeed => {
+                                seed.super_seeding = true;
+                                superseed.push(seed.info_hash.clone());
+                                changed = true;
+                                Some(format!("{} · super seeding on", hit.text()))
+                            }
+                            action => {
+                                seed.set_pause_reason(Some(PauseReason::Ratio));
+                                stopped = true;
+                                let files = action == ShareAction::RemoveWithFiles;
+                                if action != ShareAction::Stop {
+                                    watch.removals.push((seed.info_hash.clone(), files));
+                                }
+                                Some(match action {
+                                    ShareAction::Remove => format!("{} · removing", hit.text()),
+                                    ShareAction::RemoveWithFiles => {
+                                        format!("{} · removing with files", hit.text())
+                                    }
+                                    _ => hit.text().to_owned(),
+                                })
+                            }
+                        };
+                        if let Some(text) = text {
+                            telemetry.record_event(EventKind::RatioReached, Some(seed), &text);
+                        }
+                    }
+                }
+                if seed.kind == Kind::Intake && !held && !stopped {
                     // Until this session has looked at the pieces (new session, recheck), the
                     // stored state stands: a finished download must not take a queue slot or
                     // wait in the queue just because it has not been checked again yet.
-                    let finished = obs
-                        .and_then(|o| o.finished)
-                        .unwrap_or(seed.finished_unix.is_some());
-                    let selected_bytes = metadata
-                        .get(&seed.info_hash)
-                        .map_or(seed.total_bytes, |meta| {
-                            meta.selected_bytes(seed.only_files.as_deref())
-                        });
-                    if seed.finished_unix.is_some() && seed_limit_reached(seed, selected_bytes) {
-                        seed.set_pause_reason(Some(PauseReason::Ratio));
-                        telemetry.record_event(
-                            EventKind::RatioReached,
-                            Some(seed),
-                            if ratio_reached(seed, selected_bytes) {
-                                "Ratio limit reached"
-                            } else {
-                                "Seeding time limit reached"
-                            },
-                        );
-                    } else if errored || seed.forced {
+                    let finished = seen_finished.unwrap_or(seed.finished_unix.is_some());
+                    // Running slower than the thresholds for a while: takes no place.
+                    let rates = (before.is_none() && share.skip_slow)
+                        .then(|| live_rates(session, &seed.info_hash))
+                        .flatten();
+                    let slow = watch.slow(
+                        &seed.info_hash,
+                        rates.is_some(),
+                        rates.unwrap_or_default(),
+                        share,
+                        now,
+                    );
+                    if errored || seed.forced || slow {
                         // A forced one ignores the queues and takes no place in them.
                         seed.set_pause_reason(None);
                     } else if !finished {
-                        if occupied < max_active {
+                        if occupied < max_active && total_ok(total) {
                             occupied += 1;
+                            total += 1;
                             seed.set_pause_reason(None);
                         } else {
                             seed.set_pause_reason(Some(PauseReason::Queue));
                         }
-                    } else if max_seeds.is_none_or(|max| seeding < max) {
+                    } else if max_seeds.is_none_or(|max| seeding < max) && total_ok(total) {
                         // Finished and under its limits: seeds while there is a place.
                         seeding += 1;
+                        total += 1;
                         seed.set_pause_reason(None);
                     } else {
                         seed.set_pause_reason(Some(PauseReason::Queue));
                     }
+                } else {
+                    watch.forget(&seed.info_hash);
                 }
                 changed |= before != seed.pause_reason;
                 if let Some(handle) = torrent_handle(session, &seed.info_hash) {
@@ -4162,8 +4239,13 @@ impl Shared {
                     }
                 }
             }
-            (pause, resume)
+            (pause, resume, superseed)
         };
+        for hash in superseed {
+            if let Some(handle) = torrent_handle(session, &hash) {
+                handle.set_super_seeding(true);
+            }
+        }
         if let Some(session) = session {
             for (seed, handle) in pause {
                 if let Err(e) = session.pause(&handle).await {
@@ -4242,6 +4324,7 @@ impl Shared {
                 None => None,
             };
             let selected_bytes = selected_seed_bytes(seed, &metadata);
+            let limits = crate::share::resolve(seed, &settings);
             let mut row = TorrentRow {
                 info_hash: seed.info_hash.clone(),
                 name: seed.shown_name().to_owned(),
@@ -4250,7 +4333,7 @@ impl Shared {
                 up_limit_kib: seed.up_limit_kib,
                 down_limit_kib: seed.down_limit_kib,
                 peer_limit: seed.peer_limit,
-                seed_time_limit_mins: seed.seed_time_limit_mins,
+                seed_time_limit_mins: limits.seed_time_mins,
                 seeding_secs: seed.seeding_secs,
                 forced: seed.forced,
                 category: seed.category.clone(),
@@ -4276,7 +4359,7 @@ impl Shared {
                 first_copy_unix: seed.first_copy_unix,
                 copy_marks: seed.copy_marks.clone(),
                 up_hours: seed.up_hours.aligned(at_unix).to_vec(),
-                ratio_limit: seed.ratio_limit,
+                ratio_limit: limits.ratio,
                 pause_reason: seed.pause_reason,
                 super_seeding: seed.super_seeding,
                 web_seeds: metadata
@@ -4285,6 +4368,10 @@ impl Shared {
                 sequential: seed.sequential,
                 first_last_pieces: seed.first_last_pieces,
                 final_folder: seed.final_folder.clone(),
+                share: seed.share_limits(),
+                inactive_limit_mins: limits.inactive_mins,
+                idle_secs: seed.share.idle_secs,
+                share_action: limits.action,
                 ..TorrentRow::default()
             };
             if let Some(handle) = torrent_handle(session, &seed.info_hash) {
@@ -4421,13 +4508,24 @@ fn upload_limit(cfg: &Config, settings: &EngineSettings) -> Option<NonZeroU32> {
     kib_to_bps(match settings.speed_mode {
         SpeedMode::Full => full,
         SpeedMode::Quiet => {
-            Some(full.map_or(cfg.quiet_upload_kib, |full| full.min(cfg.quiet_upload_kib)))
+            let _ = full;
+            Some(crate::speed_rules::quiet_upload_kib(
+                settings,
+                cfg.quiet_upload_kib,
+            ))
         }
     })
 }
 
 fn torrent_handle(session: Option<&Arc<Session>>, hash: &str) -> Option<Arc<ManagedTorrent>> {
     session?.get(TorrentIdOrHash::Hash(hash.parse().ok()?))
+}
+
+/// (upload, download) bytes per second of a live torrent; None when it is not live.
+fn live_rates(session: Option<&Arc<Session>>, hash: &str) -> Option<(u64, u64)> {
+    let stats = torrent_handle(session, hash)?.stats();
+    let live = stats.live.as_ref()?;
+    Some((live.upload_speed.as_bytes(), live.download_speed.as_bytes()))
 }
 
 fn read_seed_metainfo(seed: &Seed) -> anyhow::Result<(Bytes, Metainfo)> {
@@ -4495,21 +4593,9 @@ fn selected_seed_bytes(seed: &Seed, metadata: &HashMap<String, Arc<Metainfo>>) -
         })
 }
 
-fn ratio_reached(seed: &Seed, selected_bytes: u64) -> bool {
-    selected_bytes > 0
-        && seed
-            .ratio_limit
-            .is_some_and(|r| seed.uploaded_total as f64 >= selected_bytes as f64 * f64::from(r))
-}
-
-fn seed_time_reached(seed: &Seed) -> bool {
-    seed.seed_time_limit_mins
-        .is_some_and(|mins| seed.seeding_secs >= u64::from(mins) * 60)
-}
-
-/// Seeding stops at whichever limit comes first.
-fn seed_limit_reached(seed: &Seed, selected_bytes: u64) -> bool {
-    ratio_reached(seed, selected_bytes) || seed_time_reached(seed)
+/// The torrent is due for its share limit action (`share`).
+fn seed_limit_reached(seed: &Seed, selected_bytes: u64, settings: &EngineSettings) -> bool {
+    crate::share::reached(seed, selected_bytes, &crate::share::resolve(seed, settings)).is_some()
 }
 
 /// The torrent's own speed limits for the library.

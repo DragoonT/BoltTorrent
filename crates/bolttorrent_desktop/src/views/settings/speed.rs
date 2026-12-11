@@ -9,7 +9,7 @@ use gpui_kit::{
 use super::{Key, SettingsView, tr, ui};
 use crate::{
     api::{AppSettings, EngineSettings},
-    format::{speed, weekday_short},
+    format::weekday_short,
     i18n::L,
     model::SettingsSection,
     theme::{Palette, glyph},
@@ -25,7 +25,6 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let quiet = speed(s.quiet_upload_bps);
         let sch = &app.schedule;
         let sch_line = if sch.enabled {
             tr(
@@ -62,18 +61,8 @@ impl SettingsView {
                 window,
                 cx,
             ))
-            .child(ui::row(p).child(ui::label(
-                L("Quiet mode", "Режим «Тихо»"),
-                Some((
-                    tr(
-                        format!("Upload at most {quiet}. It is changed in the settings file (the config.toml button in Network) and applies after a restart."),
-                        format!("Отдача не больше {quiet}. Значение меняется в файле настроек (кнопка «config.toml» в разделе «Сеть») и действует после перезапуска."),
-                    )
-                    .into(),
-                    p.text_3,
-                )),
-                p,
-            )))
+            // The Quiet mode's own limits (limits.rs).
+            .child(self.quiet_rows(s, p, window, cx))
             .child(
                 ui::row(p)
                     .child(ui::label(
@@ -96,6 +85,7 @@ impl SettingsView {
                         })),
                     ),
             )
+            .child(self.rate_rules(s, p, cx))
     }
 
     pub(super) fn schedule(
@@ -183,6 +173,7 @@ impl SettingsView {
                     .child(ui::label(L("Days", "Дни"), Some(days_line), p))
                     .child(days),
             )
+            .child(self.day_presets(&s.days, p, cx))
             .child(self.limit_row(
                 Key::SchUp,
                 L("Upload at that time", "Отдача в это время"),
@@ -358,6 +349,7 @@ impl SettingsView {
                 window,
                 cx,
             ))
+            .child(self.slot_rows(s, p, window, cx))
             .child(ui::sub(
                 L("Intake · download queue", "Приёмная · очередь загрузок"),
                 false,
@@ -378,6 +370,7 @@ impl SettingsView {
                 window,
                 cx,
             ))
+            .child(self.queue_extras(s, p, window, cx))
             .child(ui::sub(
                 L(
                     "Intake · seeding after download",
@@ -417,5 +410,6 @@ impl SettingsView {
                 window,
                 cx,
             ))
+            .child(self.share_rows(s, p, window, cx))
     }
 }

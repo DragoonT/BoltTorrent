@@ -112,6 +112,7 @@ $views = [ordered]@{
     "classic-peers"  = "mode=intake&look=classic&theme=light&open=details&pick=arch&tab=3"
     "classic-files"  = "mode=intake&look=classic&theme=dark&open=details&pick=kdenlive&tab=2"
     "classic-trackers" = "mode=intake&look=classic&theme=dark&open=details&pick=arch&tab=4"
+    "classic-options"  = "mode=intake&look=classic&theme=light&open=details&pick=arch&tab=5"
     "classic-narrow" = "mode=intake&look=classic&theme=dark&pick=arch"
     "classic-stats"  = "look=classic&theme=dark&open=stats"
     "classic-stats-light" = "look=classic&theme=light&open=stats"

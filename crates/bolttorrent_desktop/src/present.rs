@@ -765,15 +765,14 @@ pub fn event_text(e: &EngineEvent) -> String {
         _ => {}
     }
     if lang() == Lang::Ru {
+        if e.kind == EventKind::RatioReached {
+            return share_limit_ru(&e.text);
+        }
         let plain = match e.kind {
             EventKind::AdapterBack => Some("Адаптер снова на месте"),
             EventKind::CheckDone => Some("Файлы проверены"),
             EventKind::DownloadDone => Some("Скачано"),
             EventKind::FirstCopy => Some("Отдана первая полная копия"),
-            EventKind::RatioReached if e.text.starts_with("Seeding time") => {
-                Some("Раздача шла отведённое время")
-            }
-            EventKind::RatioReached => Some("Роздано до предела"),
             EventKind::Added => Some("Добавлено"),
             EventKind::Removed => Some("Убрано"),
             _ => None,
@@ -787,6 +786,28 @@ pub fn event_text(e: &EngineEvent) -> String {
         EventKind::PortFallback | EventKind::SessionError => engine_text(&e.text),
         _ => human_error(&e.text),
     }
+}
+
+/// A share limit event in Russian: which limit, and what was done ("Ratio limit reached ·
+/// removing" and the like, see `bolttorrent_core::share`).
+fn share_limit_ru(text: &str) -> String {
+    let limit = if text.starts_with("Seeding time") {
+        "Раздача шла отведённое время"
+    } else if text.starts_with("Inactive") {
+        "Раздача простаивала отведённое время"
+    } else {
+        "Роздано до предела"
+    };
+    let done = if text.ends_with("removing with files") {
+        " · убрано вместе с файлами"
+    } else if text.ends_with("removing") {
+        " · убрано из списка"
+    } else if text.ends_with("super seeding on") {
+        " · включён суперсид"
+    } else {
+        ""
+    };
+    format!("{limit}{done}")
 }
 
 /// Which events belong on the graph and the journal of a tab.

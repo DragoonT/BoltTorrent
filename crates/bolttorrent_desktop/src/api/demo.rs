@@ -19,6 +19,9 @@ use parking_lot::Mutex;
 
 use super::{Backend, BackendEvent, Call, ready, types::*};
 
+#[path = "demo_limits.rs"]
+mod limits;
+
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MB: f64 = 1024.0 * 1024.0;
 /// Seconds of history kept: half an hour.
@@ -639,6 +642,10 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         sequential: s.name.starts_with("Kdenlive"),
         first_last_pieces: s.name.starts_with("Kdenlive"),
         final_folder: None,
+        share: limits::demo_share(intake, s.ratio),
+        inactive_limit_mins: None,
+        idle_secs: 0,
+        share_action: ShareAction::Stop,
     };
     let mut t = t;
     // The milestones passed, spread over the days since it was added (the oldest before the
@@ -950,6 +957,9 @@ impl State {
                 preallocate: true,
                 incomplete_folder: Some("D:\\Downloads\\Incomplete".into()),
                 incomplete_ext: true,
+                share: ShareSettings::default(),
+                rules: PeerRules::default(),
+                alt: AltSpeed::default(),
             },
             app: AppSettings {
                 theme: opts.theme,
@@ -2764,7 +2774,9 @@ impl Backend for DemoBackend {
 
     fn set_ratio(&self, hash: &str, ratio: Option<f32>) -> Call<()> {
         self.now(|s| {
-            s.find(hash)?.t.ratio_limit = ratio;
+            let t = &mut s.find(hash)?.t;
+            t.ratio_limit = ratio;
+            t.share.ratio = limits::own_or_none(ratio);
             s.emit();
             Ok(())
         })
@@ -2789,6 +2801,7 @@ impl Backend for DemoBackend {
     fn set_default_ratio(&self, ratio: Option<f32>) -> Call<()> {
         self.now(|s| {
             s.settings.default_ratio_limit = ratio;
+            s.resolve_shares();
             s.emit();
             Ok(())
         })
@@ -3031,6 +3044,8 @@ impl Backend for DemoBackend {
             let t = s.find(hash)?;
             t.t.ratio_limit = ratio;
             t.t.seed_time_limit_mins = seed_time_mins;
+            t.t.share.ratio = limits::own_or_none(ratio);
+            t.t.share.seed_time_mins = limits::own_or_none(seed_time_mins);
             s.emit();
             Ok(())
         })
@@ -3116,6 +3131,7 @@ impl Backend for DemoBackend {
             x.blocklist_count = if o.blocklist.is_some() { 312_406 } else { 0 };
             x.blocklist = o.blocklist;
             x.intake_proxy = o.intake_proxy;
+            s.resolve_shares();
             s.emit();
             Ok(())
         })
@@ -3471,6 +3487,22 @@ impl Backend for DemoBackend {
             s.emit();
             Ok(())
         })
+    }
+
+    fn set_share_settings(&self, share: ShareSettings) -> Call<()> {
+        self.demo_share_settings(share)
+    }
+
+    fn set_peer_rules(&self, rules: PeerRules) -> Call<()> {
+        self.demo_peer_rules(rules)
+    }
+
+    fn set_alt_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Call<()> {
+        self.demo_alt_limits(up_kib, down_kib)
+    }
+
+    fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()> {
+        self.demo_share_limits(hash, limits)
     }
 }
 
