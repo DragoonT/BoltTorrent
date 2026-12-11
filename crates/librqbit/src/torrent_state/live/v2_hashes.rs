@@ -32,10 +32,13 @@ pub(super) const MAX_QUEUED_REPLIES: usize = 64;
 /// Layers this long or longer are made into a tree off the reader task.
 const BUILD_OFF_TASK_FROM: usize = 4096;
 
+/// A file's tree, built once by whoever asks first.
+type TreeCell = Arc<tokio::sync::OnceCell<Arc<PieceTree>>>;
+
 /// The trees of a torrent's files, by `pieces root`, built when first asked for.
 #[derive(Default)]
 pub(crate) struct PieceTreeCache {
-    trees: Mutex<HashMap<[u8; 32], Arc<tokio::sync::OnceCell<Arc<PieceTree>>>>>,
+    trees: Mutex<HashMap<[u8; 32], TreeCell>>,
 }
 
 /// Why a request is not answered with hashes.

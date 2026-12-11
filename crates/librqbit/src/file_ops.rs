@@ -534,7 +534,7 @@ mod tests {
         }
         fn pread_exact(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
             let files = self.files.read();
-            let o = offset as usize;
+            let o = usize::try_from(offset)?;
             buf.copy_from_slice(&files[file_id][o..o + buf.len()]);
             self.read.fetch_add(buf.len() as u64, Ordering::Relaxed);
             Ok(())
@@ -562,8 +562,8 @@ mod tests {
         let root = dir.path().join("t");
         std::fs::create_dir_all(&root).unwrap();
         // Sizes that need pad files between them.
-        let a: Vec<u8> = (0..3 * 16384 + 100).map(|i| (i * 7) as u8).collect();
-        let b: Vec<u8> = (0..16384 + 5).map(|i| (i * 13) as u8).collect();
+        let a: Vec<u8> = (0..3 * 16384 + 100u32).map(|i| (i * 7).to_le_bytes()[0]).collect();
+        let b: Vec<u8> = (0..16384 + 5u32).map(|i| (i * 13).to_le_bytes()[0]).collect();
         std::fs::write(root.join("a.bin"), &a).unwrap();
         std::fs::write(root.join("b.bin"), &b).unwrap();
         let created = crate::create_torrent(
