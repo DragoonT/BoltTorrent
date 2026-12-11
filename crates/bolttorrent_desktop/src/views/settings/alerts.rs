@@ -21,6 +21,15 @@ use crate::{
     views::dialogs::{Btn, Size, btn, input_frame, spinner},
 };
 
+/// A switch kept in the window's own settings: id, value, title, hint, the field.
+type AppToggle = (
+    &'static str,
+    bool,
+    &'static str,
+    &'static str,
+    fn(&mut AppSettings) -> &mut bool,
+);
+
 /// What the settings search finds Notifications by.
 pub const ALERTS_KEYWORDS: &str = "notifications notify added finished complete error tracker io e-mail email mail smtp ssl tls starttls password test external program run console parameters уведомления добавлена готова ошибка трекер почта письмо пароль проверка программа запуск консоль параметры";
 /// What the settings search finds RSS by.
@@ -94,15 +103,36 @@ pub fn parameters() -> [(&'static str, &'static str); 13] {
     [
         ("%N", L("torrent name", "название раздачи")),
         ("%L", L("category", "категория")),
-        ("%G", L("tags (separated by commas)", "метки (через запятую)")),
-        ("%F", L("content path (the file, or the torrent's folder)", "путь к содержимому (файл или папка раздачи)")),
-        ("%R", L("root path (the torrent's own folder)", "корневой путь (своя папка раздачи)")),
+        (
+            "%G",
+            L("tags (separated by commas)", "метки (через запятую)"),
+        ),
+        (
+            "%F",
+            L(
+                "content path (the file, or the torrent's folder)",
+                "путь к содержимому (файл или папка раздачи)",
+            ),
+        ),
+        (
+            "%R",
+            L(
+                "root path (the torrent's own folder)",
+                "корневой путь (своя папка раздачи)",
+            ),
+        ),
         ("%D", L("save path", "папка сохранения")),
         ("%C", L("number of files", "число файлов")),
         ("%Z", L("torrent size (bytes)", "размер раздачи (байты)")),
         ("%T", L("current tracker", "текущий трекер")),
         ("%I", L("info hash v1", "инфо-хеш v1")),
-        ("%J", L("info hash v2 (\u{201c}-\u{201d} when none)", "инфо-хеш v2 («-», если нет)")),
+        (
+            "%J",
+            L(
+                "info hash v2 (\u{201c}-\u{201d} when none)",
+                "инфо-хеш v2 («-», если нет)",
+            ),
+        ),
         ("%K", L("torrent ID", "ID раздачи")),
         ("%H", L("info hash (as before)", "инфо-хеш (как раньше)")),
     ]
@@ -379,6 +409,7 @@ impl SettingsView {
     }
 
     /// A switch of the notification settings.
+    #[allow(clippy::too_many_arguments)]
     fn a_toggle(
         &mut self,
         id: &'static str,
@@ -436,7 +467,11 @@ impl SettingsView {
         let mut body = div().flex().flex_col();
 
         // ---- notifications ------------------------------------------------------------------
-        body = body.child(ui::sub(L("Windows notifications", "Уведомления Windows"), true, p));
+        body = body.child(ui::sub(
+            L("Windows notifications", "Уведомления Windows"),
+            true,
+            p,
+        ));
         body = body.child(self.a_toggle(
             "set-al-show",
             a.show,
@@ -450,7 +485,7 @@ impl SettingsView {
             |a| a.show = !a.show,
         ));
         let dim = !a.show;
-        let app_toggles: [(&'static str, bool, &str, &str, fn(&mut AppSettings) -> &mut bool); 2] = [
+        let app_toggles: [AppToggle; 2] = [
             (
                 "set-notify-done",
                 app.notify_done,
@@ -540,21 +575,23 @@ impl SettingsView {
             false,
             p,
         ));
-        body = body.child(self.a_row(
-            ABox::OnAdded,
-            L("On torrent added", "При добавлении раздачи"),
-            L(
-                "Empty means off. A command line with parameters, see below.",
-                "Пусто — выключено. Командная строка с параметрами, см. ниже.",
-            )
-            .to_owned(),
-            "\"C:\\Tools\\added.cmd\" \"%N\" \"%L\"",
-            380.,
-            box_value(ABox::OnAdded, &a, &r, app),
-            p,
-            window,
-            cx,
-        ));
+        body = body.child(
+            self.a_row(
+                ABox::OnAdded,
+                L("On torrent added", "При добавлении раздачи"),
+                L(
+                    "Empty means off. A command line with parameters, see below.",
+                    "Пусто — выключено. Командная строка с параметрами, см. ниже.",
+                )
+                .to_owned(),
+                "\"C:\\Tools\\added.cmd\" \"%N\" \"%L\"",
+                380.,
+                box_value(ABox::OnAdded, &a, &r, app),
+                p,
+                window,
+                cx,
+            ),
+        );
         body = body.child(self.text_block(
             Key::RunOnDone,
             L("On torrent finished", "При завершении загрузки"),
@@ -664,21 +701,23 @@ impl SettingsView {
             window,
             cx,
         ));
-        body = body.child(self.a_row(
-            ABox::To,
-            L("To", "Кому"),
-            L(
-                "One or more addresses, separated by commas.",
-                "Один или несколько адресов через запятую.",
-            )
-            .to_owned(),
-            "me@example.org, family@example.org",
-            320.,
-            box_value(ABox::To, &a, &r, app),
-            p,
-            window,
-            cx,
-        ));
+        body = body.child(
+            self.a_row(
+                ABox::To,
+                L("To", "Кому"),
+                L(
+                    "One or more addresses, separated by commas.",
+                    "Один или несколько адресов через запятую.",
+                )
+                .to_owned(),
+                "me@example.org, family@example.org",
+                320.,
+                box_value(ABox::To, &a, &r, app),
+                p,
+                window,
+                cx,
+            ),
+        );
         body = body.child(self.a_row(
             ABox::Server,
             L("SMTP server", "SMTP-сервер"),
@@ -710,11 +749,9 @@ impl SettingsView {
         {
             let now = a.mail.security;
             sec = sec.child(
-                ui::seg_item(format!("set-al-sec-{i}"), label, v == now, p).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.save_alerts(cx, None, move |a| a.mail.security = v)
-                    }),
-                ),
+                ui::seg_item(format!("set-al-sec-{i}"), label, v == now, p).on_click(cx.listener(
+                    move |this, _, _, cx| this.save_alerts(cx, None, move |a| a.mail.security = v),
+                )),
             );
         }
         body = body.child(
@@ -770,7 +807,11 @@ impl SettingsView {
                     L("Not saved yet.", "Пока не сохранён.")
                 }
                 .to_owned(),
-                if saved { "••••••••" } else { "" },
+                if saved {
+                    "••••••••"
+                } else {
+                    ""
+                },
                 if saved { 284. } else { 320. },
                 String::new(),
                 p,
@@ -779,33 +820,33 @@ impl SettingsView {
             );
             if saved {
                 pw = pw.child(
-                    ui::icon_btn("set-al-pw-x", glyph::CANCEL, L("Forget the password", "Забыть пароль"), p)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.save_alerts(cx, Some(String::new()), |_| {})
-                        })),
+                    ui::icon_btn(
+                        "set-al-pw-x",
+                        glyph::CANCEL,
+                        L("Forget the password", "Забыть пароль"),
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.save_alerts(cx, Some(String::new()), |_| {})
+                    })),
                 );
             }
             body = body.child(pw);
         }
-        let mut test = div()
-            .mb(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(
-                btn(
-                    "set-al-test",
-                    Btn::Ghost,
-                    Size::Md,
-                    None,
-                    L("Send test e-mail", "Отправить проверочное письмо"),
-                    self.alerts.testing,
-                    p,
-                )
-                .when(!self.alerts.testing, |b| {
-                    b.on_click(cx.listener(|this, _, _, cx| this.send_test(cx)))
-                }),
-            );
+        let mut test = div().mb(px(8.)).flex().items_center().gap(px(10.)).child(
+            btn(
+                "set-al-test",
+                Btn::Ghost,
+                Size::Md,
+                None,
+                L("Send test e-mail", "Отправить проверочное письмо"),
+                self.alerts.testing,
+                p,
+            )
+            .when(!self.alerts.testing, |b| {
+                b.on_click(cx.listener(|this, _, _, cx| this.send_test(cx)))
+            }),
+        );
         if self.alerts.testing {
             test = test.child(spinner("set-al-testing", 14., p));
         }
@@ -869,10 +910,8 @@ impl SettingsView {
                             }
                         }
                     }
-                    InputEvent::Change => {
-                        if this.alerts.filters_error.take().is_some() {
-                            cx.notify();
-                        }
+                    InputEvent::Change if this.alerts.filters_error.take().is_some() => {
+                        cx.notify();
                     }
                     _ => {}
                 },
@@ -935,21 +974,26 @@ impl SettingsView {
             window,
             cx,
         ));
-        body = body.child(self.a_row(
-            ABox::MaxArticles,
-            L("Maximum number of articles per feed", "Сколько записей хранить в ленте"),
-            L(
-                "The newest are kept. 0 keeps none.",
-                "Хранятся самые новые. 0 — не хранить.",
-            )
-            .to_owned(),
-            "300",
-            120.,
-            box_value(ABox::MaxArticles, &a, &r, app),
-            p,
-            window,
-            cx,
-        ));
+        body = body.child(
+            self.a_row(
+                ABox::MaxArticles,
+                L(
+                    "Maximum number of articles per feed",
+                    "Сколько записей хранить в ленте",
+                ),
+                L(
+                    "The newest are kept. 0 keeps none.",
+                    "Хранятся самые новые. 0 — не хранить.",
+                )
+                .to_owned(),
+                "300",
+                120.,
+                box_value(ABox::MaxArticles, &a, &r, app),
+                p,
+                window,
+                cx,
+            ),
+        );
 
         body = body.child(ui::sub(L("Downloader", "Автозагрузка"), false, p));
         body = body.child(ui::toggle_row(
@@ -1101,7 +1145,9 @@ mod tests {
     #[test]
     fn every_parameter_is_explained() {
         let keys: Vec<&str> = parameters().iter().map(|(k, _)| *k).collect();
-        for k in ["%N", "%L", "%G", "%F", "%R", "%D", "%C", "%Z", "%T", "%I", "%J", "%K"] {
+        for k in [
+            "%N", "%L", "%G", "%F", "%R", "%D", "%C", "%Z", "%T", "%I", "%J", "%K",
+        ] {
             assert!(keys.contains(&k), "{k}");
         }
     }

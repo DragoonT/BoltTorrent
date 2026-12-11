@@ -453,11 +453,9 @@ fn on_text(
         "seeders" | "seeds" => raw.seeders = number(&value).or(raw.seeders),
         "leechers" => raw.leechers = number(&value).or(raw.leechers),
         "peers" => raw.peers = number(&value).or(raw.peers),
-        "description" | "encoded" | "content" | "summary" => {
-            if raw.content.len() < 64 * 1024 {
-                raw.content.push_str(&value);
-                raw.content.push('\n');
-            }
+        "description" | "encoded" | "content" | "summary" if raw.content.len() < 64 * 1024 => {
+            raw.content.push_str(&value);
+            raw.content.push('\n');
         }
         _ => {}
     }
@@ -665,7 +663,10 @@ or &lt;a href='magnet:?xt=urn:btih:ee&amp;amp;dn=One'&gt;magnet&lt;/a&gt;&lt;/p&
 </channel></rss>"#;
         let f = parse(xml).unwrap();
         let a = &f.items[0];
-        assert_eq!(a.link, "magnet:?xt=urn:btih:ee&dn=One", "a magnet in the text wins");
+        assert_eq!(
+            a.link, "magnet:?xt=urn:btih:ee&dn=One",
+            "a magnet in the text wins"
+        );
         assert_eq!(
             a.content_links,
             [

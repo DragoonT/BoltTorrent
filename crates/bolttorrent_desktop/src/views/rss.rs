@@ -739,13 +739,11 @@ impl RssView {
         let not = cx.new(|cx| InputState::new(window, cx).placeholder("beta|rc"));
         let episodes = cx.new(|cx| InputState::new(window, cx).placeholder("1x2;8-15;5;30-;"));
         let days = cx.new(|cx| InputState::new(window, cx).placeholder("0"));
-        let tags = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(L("series, hd", "сериалы, hd"))
-        });
+        let tags =
+            cx.new(|cx| InputState::new(window, cx).placeholder(L("series, hd", "сериалы, hd")));
         let rename = cx.new(|cx| InputState::new(window, cx));
-        let new_folder = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(L("Folder name", "Название папки"))
-        });
+        let new_folder = cx
+            .new(|cx| InputState::new(window, cx).placeholder(L("Folder name", "Название папки")));
         let subs = vec![
             cx.subscribe(&episodes, |this, s, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {
@@ -910,11 +908,7 @@ impl RssView {
                 match r {
                     Some((feeds, items, folders)) => {
                         this.failed = false;
-                        if this
-                            .folder
-                            .as_ref()
-                            .is_some_and(|f| !folders.contains(f))
-                        {
+                        if this.folder.as_ref().is_some_and(|f| !folders.contains(f)) {
                             this.folder = None;
                         }
                         this.feeds = Some(feeds);
@@ -1101,7 +1095,10 @@ impl RssView {
     fn feed_op(&mut self, op: FeedOp, cx: &mut Context<Self>) {
         let call = self.model.read(cx).backend().rss_feed_op(op);
         self.run(
-            L("Couldn't change the feed list", "Не удалось изменить список лент"),
+            L(
+                "Couldn't change the feed list",
+                "Не удалось изменить список лент",
+            ),
             call,
             cx,
             |this, _, cx| this.load(cx),
@@ -1165,7 +1162,12 @@ impl RssView {
 
     fn commit_new_folder(&mut self, cx: &mut Context<Self>) {
         let Some(i) = &self.inputs else { return };
-        let name = i.new_folder.read(cx).value().trim().replace(['\\', '/'], " ");
+        let name = i
+            .new_folder
+            .read(cx)
+            .value()
+            .trim()
+            .replace(['\\', '/'], " ");
         self.adding_folder = false;
         if name.trim().is_empty() {
             cx.notify();
@@ -1321,7 +1323,9 @@ impl RssView {
 
     /// Saves the rules shown (with unsaved edits) as qBittorrent's `download_rules.json`.
     fn export_rules(&mut self, cx: &mut Context<Self>) {
-        let Some(rules) = self.rules.clone() else { return };
+        let Some(rules) = self.rules.clone() else {
+            return;
+        };
         let dir = crate::views::dialogs::downloads_dir();
         let rx = cx.prompt_for_new_path(&dir, Some("download_rules.json"));
         let model = self.model.clone();
@@ -1794,13 +1798,7 @@ impl RssView {
                 .into_any_element()
             });
 
-        let unread_text = |n: u32| {
-            count(
-                u64::from(n),
-                ["new", "new"],
-                ["новая", "новые", "новых"],
-            )
-        };
+        let unread_text = |n: u32| count(u64::from(n), ["new", "new"], ["новая", "новые", "новых"]);
 
         // "All feeds" stays above the list, however far it scrolls (qBittorrent 5.3).
         let total_unread: u32 = feeds.iter().map(|f| f.unread).sum();
@@ -1814,16 +1812,19 @@ impl RssView {
             if total_unread > 0 {
                 line = format!("{line} \u{b7} {}", unread_text(total_unread));
             }
-            feed_shell("rss-f-all", on, p).flex_shrink_0().mb(px(2.)).child(
-                feed_button("rss-fb-all", p)
-                    .child(feed_name(L("All feeds", "Все ленты"), false, p))
-                    .child(feed_small(line, p))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.feed = None;
-                        this.folder = None;
-                        cx.notify();
-                    })),
-            )
+            feed_shell("rss-f-all", on, p)
+                .flex_shrink_0()
+                .mb(px(2.))
+                .child(
+                    feed_button("rss-fb-all", p)
+                        .child(feed_name(L("All feeds", "Все ленты"), false, p))
+                        .child(feed_small(line, p))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.feed = None;
+                            this.folder = None;
+                            cx.notify();
+                        })),
+                )
         });
 
         let mut list = div()
@@ -1841,13 +1842,13 @@ impl RssView {
             && let Some(i) = &self.inputs
         {
             let focused = i.new_folder.focus_handle(cx).contains_focused(window, cx);
-            list = list.child(
-                div()
-                    .flex_shrink_0()
-                    .px(px(2.))
-                    .py(px(4.))
-                    .child(text_box(&i.new_folder, focused, false, false, p)),
-            );
+            list = list.child(div().flex_shrink_0().px(px(2.)).py(px(4.)).child(text_box(
+                &i.new_folder,
+                focused,
+                false,
+                false,
+                p,
+            )));
         }
 
         for entry in tree(&self.folders, &feeds) {
@@ -1896,8 +1897,7 @@ impl RssView {
                             .child(feed_small(line, p).pl(px(18.)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.feed = None;
-                                this.folder = if this.folder.as_deref() == Some(p_click.as_str())
-                                {
+                                this.folder = if this.folder.as_deref() == Some(p_click.as_str()) {
                                     None
                                 } else {
                                     Some(p_click.clone())
@@ -1920,10 +1920,19 @@ impl RssView {
                             .pl(px(4. + depth as f32 * 14.))
                             .pb(px(4.))
                             .child(
-                                ibtn("rss-fo-ren", glyph::RENAME, 28., L("Rename", "Переименовать"), false, p)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                ibtn(
+                                    "rss-fo-ren",
+                                    glyph::RENAME,
+                                    28.,
+                                    L("Rename", "Переименовать"),
+                                    false,
+                                    p,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
                                         this.start_rename(Renaming::Folder(a.clone()), cx)
-                                    })),
+                                    },
+                                )),
                             )
                             .child(
                                 ibtn("rss-fo-up", glyph::UP, 28., L("Move up", "Выше"), false, p)
@@ -1932,10 +1941,17 @@ impl RssView {
                                     })),
                             )
                             .child(
-                                ibtn("rss-fo-down", glyph::DOWN, 28., L("Move down", "Ниже"), false, p)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.move_folder(c.clone(), false, cx)
-                                    })),
+                                ibtn(
+                                    "rss-fo-down",
+                                    glyph::DOWN,
+                                    28.,
+                                    L("Move down", "Ниже"),
+                                    false,
+                                    p,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| this.move_folder(c.clone(), false, cx),
+                                )),
                             )
                             .child(
                                 ibtn(
@@ -1971,10 +1987,12 @@ impl RssView {
                                     false,
                                     p,
                                 )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.folder = None;
-                                    this.feed_op(FeedOp::RemoveFolder(e.clone()), cx)
-                                })),
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.folder = None;
+                                        this.feed_op(FeedOp::RemoveFolder(e.clone()), cx)
+                                    },
+                                )),
                             );
                         shell = shell.child(tools);
                     }
@@ -2116,7 +2134,11 @@ impl RssView {
         if f.enabled && f.unread > 0 {
             state = format!(
                 "{state} \u{b7} {}",
-                count(u64::from(f.unread), ["new", "new"], ["новая", "новые", "новых"])
+                count(
+                    u64::from(f.unread),
+                    ["new", "new"],
+                    ["новая", "новые", "новых"]
+                )
             );
         }
         let when = match f.last_unix {
@@ -2193,9 +2215,9 @@ impl RssView {
                 } else {
                     L("Not checked", "Не проверяется")
                 }))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_enabled(id_t.clone(), !enabled, cx)
-                })),
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.set_enabled(id_t.clone(), !enabled, cx)),
+                ),
             )
             .child(if self.refreshing == Some(Some(f.id.clone())) {
                 div()
@@ -2215,7 +2237,9 @@ impl RssView {
                     p,
                 )
                 .when(!busy, |b| {
-                    b.on_click(cx.listener(move |this, _, _, cx| this.refresh(Some(id_r.clone()), cx)))
+                    b.on_click(
+                        cx.listener(move |this, _, _, cx| this.refresh(Some(id_r.clone()), cx)),
+                    )
                 })
                 .into_any_element()
             })
@@ -2292,10 +2316,17 @@ impl RssView {
                 .pr(px(6.))
                 .pb(px(6.))
                 .child(
-                    ibtn("rss-f-ren", glyph::RENAME, 28., L("Rename", "Переименовать"), false, p)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.start_rename(Renaming::Feed(a.clone()), cx)
-                        })),
+                    ibtn(
+                        "rss-f-ren",
+                        glyph::RENAME,
+                        28.,
+                        L("Rename", "Переименовать"),
+                        false,
+                        p,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.start_rename(Renaming::Feed(a.clone()), cx)
+                    })),
                 )
                 .child(
                     ibtn("rss-f-up", glyph::UP, 28., L("Move up", "Выше"), false, p).on_click(
@@ -2303,10 +2334,17 @@ impl RssView {
                     ),
                 )
                 .child(
-                    ibtn("rss-f-down", glyph::DOWN, 28., L("Move down", "Ниже"), false, p)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.move_feed(c.clone(), false, cx)
-                        })),
+                    ibtn(
+                        "rss-f-down",
+                        glyph::DOWN,
+                        28.,
+                        L("Move down", "Ниже"),
+                        false,
+                        p,
+                    )
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.move_feed(c.clone(), false, cx)),
+                    ),
                 )
                 .child(
                     ibtn(
@@ -2394,9 +2432,11 @@ impl RssView {
                                     false,
                                     p,
                                 )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.remove(id_x.clone(), name_x.clone(), cx)
-                                })),
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.remove(id_x.clone(), name_x.clone(), cx)
+                                    },
+                                )),
                             )
                             .child(
                                 btn(
@@ -2408,10 +2448,12 @@ impl RssView {
                                     false,
                                     p,
                                 )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.confirm = None;
-                                    cx.notify();
-                                })),
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.confirm = None;
+                                        cx.notify();
+                                    },
+                                )),
                             ),
                     ),
             );
@@ -2766,7 +2808,9 @@ impl RssView {
                             .child(names.get(&it.feed_id).cloned().unwrap_or_default()),
                     )
                 })
-                .when(has_links && !it.content_links.is_empty(), |c| c.child(links_line));
+                .when(has_links && !it.content_links.is_empty(), |c| {
+                    c.child(links_line)
+                });
             let date = match it.pub_unix {
                 Some(t) => div()
                     .id(("rss-date", i))
@@ -2785,44 +2829,47 @@ impl RssView {
             // only a web page opens it in the browser instead (qBittorrent 5.3); downloading
             // it anyway is the quiet button.
             let id_dl = item_id.clone();
-            let dl = if it.page_link && !it.downloaded {
-                let (url, id_p) = (it.link.clone(), item_id.clone());
-                tint_btn(
-                    SharedString::from(format!("rss-pg-{i}")),
-                    Size::Sm,
-                    Some(glyph::LINK),
-                    L("Open page", "Открыть"),
-                    false,
-                    p,
-                )
-                .tooltip(tip(L(
-                    "The feed gives a web page here, not a torrent: it opens in your browser",
-                    "Лента даёт здесь веб-страницу, а не торрент: она откроется в браузере",
-                )))
-                .on_click(cx.listener(move |this, _, _, cx| this.open_page(id_p.clone(), url.clone(), cx)))
-            } else if it.downloaded {
-                ibtn(
-                    SharedString::from(format!("rss-dl-{i}")),
-                    glyph::DOWNLOAD,
-                    28.,
-                    l2(
-                        format!("Download {} again", it.title),
-                        format!("Скачать {} ещё раз", it.title),
-                    ),
-                    false,
-                    p,
-                )
-            } else {
-                tint_btn(
-                    SharedString::from(format!("rss-dl-{i}")),
-                    Size::Sm,
-                    Some(glyph::DOWNLOAD),
-                    L("Download", "Скачать"),
-                    false,
-                    p,
-                )
-                .tooltip(tip(dl_label))
-            };
+            let dl =
+                if it.page_link && !it.downloaded {
+                    let (url, id_p) = (it.link.clone(), item_id.clone());
+                    tint_btn(
+                        SharedString::from(format!("rss-pg-{i}")),
+                        Size::Sm,
+                        Some(glyph::LINK),
+                        L("Open page", "Открыть"),
+                        false,
+                        p,
+                    )
+                    .tooltip(tip(L(
+                        "The feed gives a web page here, not a torrent: it opens in your browser",
+                        "Лента даёт здесь веб-страницу, а не торрент: она откроется в браузере",
+                    )))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_page(id_p.clone(), url.clone(), cx)
+                    }))
+                } else if it.downloaded {
+                    ibtn(
+                        SharedString::from(format!("rss-dl-{i}")),
+                        glyph::DOWNLOAD,
+                        28.,
+                        l2(
+                            format!("Download {} again", it.title),
+                            format!("Скачать {} ещё раз", it.title),
+                        ),
+                        false,
+                        p,
+                    )
+                } else {
+                    tint_btn(
+                        SharedString::from(format!("rss-dl-{i}")),
+                        Size::Sm,
+                        Some(glyph::DOWNLOAD),
+                        L("Download", "Скачать"),
+                        false,
+                        p,
+                    )
+                    .tooltip(tip(dl_label))
+                };
             let dl = if it.page_link && !it.downloaded {
                 dl
             } else {
@@ -3444,16 +3491,16 @@ impl RssView {
                 .flex()
                 .items_end()
                 .gap(px(12.))
-                .child(
-                    ed_field(
-                        L(
-                            "Ignore subsequent matches for (days)",
-                            "Не брать новые совпадения (дней)",
-                        ),
-                        div().w(px(120.)).child(text_box(&i.days, f_days, false, true, p)),
-                        p,
+                .child(ed_field(
+                    L(
+                        "Ignore subsequent matches for (days)",
+                        "Не брать новые совпадения (дней)",
                     ),
-                )
+                    div()
+                        .w(px(120.))
+                        .child(text_box(&i.days, f_days, false, true, p)),
+                    p,
+                ))
                 .child(
                     div()
                         .pb(px(8.))
@@ -3604,9 +3651,18 @@ impl RssView {
         // Tags and the content layout
         let layouts = [
             (None, L("As in Settings", "Как в настройках")),
-            (Some(ContentLayout::Original), L("Original", "Как в торренте")),
-            (Some(ContentLayout::Subfolder), L("Create subfolder", "Создать подпапку")),
-            (Some(ContentLayout::NoSubfolder), L("Don't create", "Без подпапки")),
+            (
+                Some(ContentLayout::Original),
+                L("Original", "Как в торренте"),
+            ),
+            (
+                Some(ContentLayout::Subfolder),
+                L("Create subfolder", "Создать подпапку"),
+            ),
+            (
+                Some(ContentLayout::NoSubfolder),
+                L("Don't create", "Без подпапки"),
+            ),
         ];
         let layout_names: Vec<String> = layouts.iter().map(|(_, n)| (*n).to_owned()).collect();
         let layout_now = layouts
@@ -3645,7 +3701,11 @@ impl RssView {
                     .flex_1()
                     .min_w_0(),
                 )
-                .child(ed_field(L("Content layout", "Раскладка файлов"), layout_select, p)),
+                .child(ed_field(
+                    L("Content layout", "Раскладка файлов"),
+                    layout_select,
+                    p,
+                )),
         );
         ed = ed.child(small_hint(
             L(
@@ -3678,8 +3738,7 @@ impl RssView {
         );
 
         // Test and delete
-        let test_off =
-            self.testing || must_err.is_some() || not_err.is_some() || ep_err.is_some();
+        let test_off = self.testing || must_err.is_some() || not_err.is_some() || ep_err.is_some();
         let tested = rule.clone();
         ed = ed.child(
             div()
@@ -4102,7 +4161,16 @@ mod tests {
             .collect();
         assert_eq!(
             shown,
-            ["0:[TV]", "1:[TV\\Shows]", "2:b", "1:d", "0:[Films]", "1:c", "0:a", "0:e"]
+            [
+                "0:[TV]",
+                "1:[TV\\Shows]",
+                "2:b",
+                "1:d",
+                "0:[Films]",
+                "1:c",
+                "0:a",
+                "0:e"
+            ]
         );
         assert_eq!(folder_name("TV\\Shows"), "Shows");
         assert!(in_folder("TV\\Shows", "TV") && !in_folder("TVx", "TV"));

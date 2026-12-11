@@ -380,14 +380,14 @@ pub fn on_event(state: &Arc<AppState>, e: &Event) {
                 );
             }
         }
-        EventKind::TrackerError => {
-            if a.show && a.tracker_errors && state.alerts.may_tell(&hash, 3, 3600, now_unix()) {
-                crate::notify::show(
-                    state,
-                    tr("Tracker error", "Ошибка трекера"),
-                    format!("{name}: {}", e.text),
-                );
-            }
+        EventKind::TrackerError
+            if a.show && a.tracker_errors && state.alerts.may_tell(&hash, 3, 3600, now_unix()) =>
+        {
+            crate::notify::show(
+                state,
+                tr("Tracker error", "Ошибка трекера"),
+                format!("{name}: {}", e.text),
+            );
         }
         _ => {}
     }
@@ -403,11 +403,13 @@ impl crate::Services {
         let before = self.state.alerts.get();
         self.state.alerts.set(next.clone(), password)?;
         let wants = next.show && (next.added || next.io_errors || next.tracker_errors);
-        if wants && !(before.show && (before.added || before.io_errors || before.tracker_errors))
-        {
+        if wants && !(before.show && (before.added || before.io_errors || before.tracker_errors)) {
             crate::notify::register_sender(&self.state, true);
         }
-        let _ = self.state.events.send(crate::ServiceEvent::AppSettingsChanged);
+        let _ = self
+            .state
+            .events
+            .send(crate::ServiceEvent::AppSettingsChanged);
         Ok(())
     }
 
@@ -460,7 +462,10 @@ mod tests {
         a.mail.password = Some("ignored".into());
         store.set(a.clone(), Some("hunter2 secret".into())).unwrap();
         let text = std::fs::read_to_string(dir.path().join("alerts.json")).unwrap();
-        assert!(!text.contains("hunter2") && !text.contains("ignored"), "{text}");
+        assert!(
+            !text.contains("hunter2") && !text.contains("ignored"),
+            "{text}"
+        );
         assert_eq!(store.for_window().mail.password.as_deref(), Some(""));
         assert_eq!(store.get().mail.username, "me");
         // None keeps it, across a restart
@@ -474,13 +479,18 @@ mod tests {
         m.from = "a@example.org".into();
         let o = outgoing(&m, None).unwrap();
         assert_eq!(o.login, Some(("me".into(), "hunter2 secret".into())));
-        assert_eq!(outgoing(&m, Some("typed")).unwrap().login.unwrap().1, "typed");
+        assert_eq!(
+            outgoing(&m, Some("typed")).unwrap().login.unwrap().1,
+            "typed"
+        );
         // an empty one removes it
         store.set(store.for_window(), Some(String::new())).unwrap();
         assert_eq!(store.for_window().mail.password, None);
         // a shell as the "on added" program is refused
-        let mut bad = Alerts::default();
-        bad.run_on_added = Some("cmd /c x".into());
+        let bad = Alerts {
+            run_on_added: Some("cmd /c x".into()),
+            ..Alerts::default()
+        };
         assert!(store.set(bad, None).is_err());
     }
 

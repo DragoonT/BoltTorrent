@@ -20,7 +20,8 @@ impl Engine {
     pub fn program_values(&self, hash: &str) -> anyhow::Result<ProgramValues> {
         let seed = self.shared.seed(hash)?;
         let meta = self.shared.metainfo(hash)?;
-        let root = crate::adding::content_folder(seed.layout.unwrap_or_default(), &meta, &seed.folder);
+        let root =
+            crate::adding::content_folder(seed.layout.unwrap_or_default(), &meta, &seed.folder);
         let own = crate::adding::own_folder(seed.layout, &meta);
         let content_path = match (meta.multi_file, meta.files.first()) {
             (false, Some(f)) => f.path.iter().fold(root.clone(), |p, part| p.join(part)),
@@ -30,7 +31,10 @@ impl Engine {
             content_path,
             root_path: own.then_some(root),
             files: meta.files.len(),
-            tracker: effective_trackers(&seed, &meta).into_iter().next().map(|t| t.url),
+            tracker: effective_trackers(&seed, &meta)
+                .into_iter()
+                .next()
+                .map(|t| t.url),
         })
     }
 }

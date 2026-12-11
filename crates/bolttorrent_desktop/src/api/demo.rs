@@ -2428,7 +2428,9 @@ impl State {
                 size: Some((size * GB) as u64),
                 pub_unix: Some(at(h)),
                 downloaded: i == 0,
-                info_url: Some(format!("https://distrowatch.com/table.php?distribution={i}")),
+                info_url: Some(format!(
+                    "https://distrowatch.com/table.php?distribution={i}"
+                )),
                 content_links: Vec::new(),
                 page_link: false,
                 read: i == 0 || h > 25,
@@ -2864,7 +2866,10 @@ fn demo_net_status(s: &NetExtras, mut status: NetExtrasStatus) -> NetExtrasStatu
         status.url_trackers = 0;
         status.url_fetched_unix = None;
     }
-    let mut mapped = vec!["TCP 51413 → 51413".to_owned(), "UDP 51413 → 51413".to_owned()];
+    let mut mapped = vec![
+        "TCP 51413 → 51413".to_owned(),
+        "UDP 51413 → 51413".to_owned(),
+    ];
     if s.tracker_enabled && s.tracker_port_forwarding {
         mapped.push(format!("TCP {0} → {0}", s.tracker_port));
     }
@@ -3818,16 +3823,22 @@ impl Backend for DemoBackend {
 
     fn rss_rules_to_qb(&self, rules: Vec<RssRule>) -> Call<String> {
         self.now(move |s| {
-            let feeds: Vec<(String, String)> =
-                s.feeds.iter().map(|f| (f.id.clone(), f.url.clone())).collect();
+            let feeds: Vec<(String, String)> = s
+                .feeds
+                .iter()
+                .map(|f| (f.id.clone(), f.url.clone()))
+                .collect();
             bolttorrent_services::rules_to_qb(&rules, &feeds)
         })
     }
 
     fn rss_rules_from_qb(&self, json: String) -> Call<Vec<RssRule>> {
         self.now(move |s| {
-            let feeds: Vec<(String, String)> =
-                s.feeds.iter().map(|f| (f.id.clone(), f.url.clone())).collect();
+            let feeds: Vec<(String, String)> = s
+                .feeds
+                .iter()
+                .map(|f| (f.id.clone(), f.url.clone()))
+                .collect();
             bolttorrent_services::rules_from_qb(&json, &feeds)
         })
     }
@@ -3837,7 +3848,9 @@ impl Backend for DemoBackend {
             bolttorrent_core::disk::validate_file_name(&new_name)?;
             let t = s.find(hash)?;
             if t.t.kind == Kind::Air {
-                bail!("Files seeded in Air are never renamed. Air seeds your originals as they are");
+                bail!(
+                    "Files seeded in Air are never renamed. Air seeds your originals as they are"
+                );
             }
             let depth = from.len();
             if depth == 0 {
@@ -3922,10 +3935,11 @@ impl<T> NowOrNever<T> for Call<T> {
 /// The feed list's folders, order and read marks, as the services keep them.
 fn demo_feed_op(s: &mut State, op: FeedOp) -> anyhow::Result<()> {
     const SEP: char = bolttorrent_services::FOLDER_SEP;
-    let within = |p: &str, f: &str| {
-        p == f || p.strip_prefix(f).is_some_and(|r| r.starts_with(SEP))
+    let within = |p: &str, f: &str| p == f || p.strip_prefix(f).is_some_and(|r| r.starts_with(SEP));
+    let parent = |p: &str| {
+        p.rsplit_once(SEP)
+            .map_or(String::new(), |(a, _)| a.to_owned())
     };
-    let parent = |p: &str| p.rsplit_once(SEP).map_or(String::new(), |(a, _)| a.to_owned());
     match op {
         FeedOp::AddFolder(path) => {
             let path = bolttorrent_services::clean_folder(&path);

@@ -403,7 +403,9 @@ fn wait_secs(every: u64, fails: u32) -> u64 {
         return every;
     }
     let factor = 1u64 << (fails - 1).min(10);
-    every.saturating_mul(factor).min(MAX_BACKOFF_SECS.max(every))
+    every
+        .saturating_mul(factor)
+        .min(MAX_BACKOFF_SECS.max(every))
 }
 
 /// BoltTorrent's rules before qBittorrent's syntax: each word of "must not contain" excluded on
@@ -842,8 +844,7 @@ impl Rss {
             .iter()
             .filter(|f| {
                 f.enabled
-                    && f
-                        .last_unix
+                    && f.last_unix
                         .is_none_or(|t| now >= t.saturating_add(wait_secs(every, f.fails)))
             })
             .map(|f| f.id.clone())
@@ -1003,8 +1004,7 @@ impl Rss {
         let mut out = Vec::new();
         for i in items {
             for j in &mut judges {
-                let Some(episodes) = j.take(&smart, repacks, &i.feed_id, &i.title, i.when())
-                else {
+                let Some(episodes) = j.take(&smart, repacks, &i.feed_id, &i.title, i.when()) else {
                     continue;
                 };
                 let r = j.rule;
@@ -1429,7 +1429,10 @@ mod tests {
             ..Default::default()
         };
         assert!(migrate_rule(&mut old));
-        assert_eq!(old.must_contain, "show s01", "must contain keeps its meaning");
+        assert_eq!(
+            old.must_contain, "show s01",
+            "must contain keeps its meaning"
+        );
         assert_eq!(old.must_not_contain, "720p|cam");
         assert!(!migrate_rule(&mut old), "once");
         let mut re = Rule {
@@ -1541,7 +1544,12 @@ mod tests {
         );
 
         // read marks: one, then the feed
-        let other = items.iter().find(|i| i.title == "Other").unwrap().id.clone();
+        let other = items
+            .iter()
+            .find(|i| i.title == "Other")
+            .unwrap()
+            .id
+            .clone();
         rss.feed_op(FeedOp::MarkRead {
             item: Some(other),
             feed: None,
@@ -1580,9 +1588,19 @@ mod tests {
                 title: None,
                 items: vec![
                     item("Show.S01E01.720p", "magnet:?xt=1", "1", Some(10 * day)),
-                    item("Show.S01E01.1080p", "magnet:?xt=2", "2", Some(10 * day + 60)),
+                    item(
+                        "Show.S01E01.1080p",
+                        "magnet:?xt=2",
+                        "2",
+                        Some(10 * day + 60),
+                    ),
                     item("Show.S01E02.720p", "magnet:?xt=3", "3", Some(11 * day)),
-                    item("Show.S01E01.REPACK.720p", "magnet:?xt=4", "4", Some(12 * day)),
+                    item(
+                        "Show.S01E01.REPACK.720p",
+                        "magnet:?xt=4",
+                        "4",
+                        Some(12 * day),
+                    ),
                 ],
             },
             20 * day,
@@ -1591,7 +1609,12 @@ mod tests {
             &b,
             ParsedFeed {
                 title: None,
-                items: vec![item("Show.S01E02.1080p", "magnet:?xt=5", "5", Some(11 * day + 5))],
+                items: vec![item(
+                    "Show.S01E02.1080p",
+                    "magnet:?xt=5",
+                    "5",
+                    Some(11 * day + 5),
+                )],
             },
             20 * day,
         );
@@ -1603,7 +1626,11 @@ mod tests {
         let titles: Vec<&str> = plan.iter().map(|p| p.title.as_str()).collect();
         assert_eq!(
             titles,
-            ["Show.S01E01.720p", "Show.S01E02.720p", "Show.S01E01.REPACK.720p"],
+            [
+                "Show.S01E01.720p",
+                "Show.S01E02.720p",
+                "Show.S01E01.REPACK.720p"
+            ],
             "one copy of each episode across feeds, and the repack"
         );
         assert_eq!(plan[0].episodes, ["1x1"]);
@@ -1670,9 +1697,15 @@ mod tests {
     fn folders_order_and_moves_are_kept() {
         let dir = tempfile::tempdir().unwrap();
         let rss = Rss::load(dir.path());
-        let a = rss.add_feed("https://example.org/a", Some("A".into())).unwrap();
-        let b = rss.add_feed("https://example.org/b", Some("B".into())).unwrap();
-        let c = rss.add_feed("https://example.org/c", Some("C".into())).unwrap();
+        let a = rss
+            .add_feed("https://example.org/a", Some("A".into()))
+            .unwrap();
+        let b = rss
+            .add_feed("https://example.org/b", Some("B".into()))
+            .unwrap();
+        let c = rss
+            .add_feed("https://example.org/c", Some("C".into()))
+            .unwrap();
         rss.feed_op(FeedOp::AddFolder("TV/Shows".into())).unwrap();
         assert_eq!(rss.folders(), ["TV", "TV\\Shows"]);
         assert!(rss.feed_op(FeedOp::AddFolder("TV".into())).is_err());
@@ -1747,7 +1780,11 @@ mod tests {
         assert_eq!(wait_secs(1800, 2), 3600);
         assert_eq!(wait_secs(1800, 3), 7200);
         assert_eq!(wait_secs(1800, 30), MAX_BACKOFF_SECS);
-        assert_eq!(wait_secs(7 * 86_400, 5), 7 * 86_400, "never shorter than the interval");
+        assert_eq!(
+            wait_secs(7 * 86_400, 5),
+            7 * 86_400,
+            "never shorter than the interval"
+        );
 
         let dir = tempfile::tempdir().unwrap();
         let rss = Rss::load(dir.path());

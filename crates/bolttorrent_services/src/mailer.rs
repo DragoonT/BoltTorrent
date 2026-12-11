@@ -68,9 +68,13 @@ pub fn server_and_port(text: &str, security: MailSecurity) -> anyhow::Result<(St
         bail!("Write the SMTP server, for example smtp.gmail.com");
     }
     if let Some(rest) = t.strip_prefix('[') {
-        let (host, after) = rest.split_once(']').context("The server address is not valid")?;
+        let (host, after) = rest
+            .split_once(']')
+            .context("The server address is not valid")?;
         let port = match after.strip_prefix(':') {
-            Some(p) => p.parse().context("The port is not a number from 1 to 65535")?,
+            Some(p) => p
+                .parse()
+                .context("The port is not a number from 1 to 65535")?,
             None => security.default_port(),
         };
         return Ok((host.to_owned(), port));
@@ -106,7 +110,9 @@ pub async fn send(o: &Outgoing, subject: &str, body: &str) -> anyhow::Result<()>
     for t in &o.to {
         b = b.to(mailbox(t, "recipient")?);
     }
-    let msg = b.body(body.to_owned()).context("Could not build the message")?;
+    let msg = b
+        .body(body.to_owned())
+        .context("Could not build the message")?;
     let tls = || -> anyhow::Result<TlsParameters> {
         TlsParameters::builder(o.host.clone())
             .dangerous_accept_invalid_certs(o.accept_invalid_certs)
@@ -314,7 +320,11 @@ mod tests {
         assert_eq!(g.from, "<bolttorrent@example.org>");
         assert_eq!(g.rcpt, ["<me@example.org>", "<you@example.org>"]);
         assert!(g.data.contains("Subject: [BoltTorrent] Done"), "{}", g.data);
-        assert!(g.data.contains("To: me@example.org, you@example.org"), "{}", g.data);
+        assert!(
+            g.data.contains("To: me@example.org, you@example.org"),
+            "{}",
+            g.data
+        );
         assert!(g.data.contains("Torrent name: Ubuntu"), "{}", g.data);
         let auth = g.auth.unwrap();
         assert!(auth.starts_with("AUTH PLAIN"), "{auth}");

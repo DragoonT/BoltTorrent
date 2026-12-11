@@ -41,7 +41,11 @@ impl Values {
         } else {
             (hash.clone(), "-".to_owned())
         };
-        let id = if hash.len() == 64 { hash[..40].to_owned() } else { hash.clone() };
+        let id = if hash.len() == 64 {
+            hash[..40].to_owned()
+        } else {
+            hash.clone()
+        };
         Self {
             name: row.name.clone(),
             category: row.category.clone().unwrap_or_default(),

@@ -21,7 +21,7 @@ fn to_hex(b: &[u8]) -> String {
 
 fn from_hex(s: &str) -> anyhow::Result<Vec<u8>> {
     let s = s.trim();
-    if s.len() % 2 != 0 || !s.bytes().all(|c| c.is_ascii_hexdigit()) {
+    if !s.len().is_multiple_of(2) || !s.bytes().all(|c| c.is_ascii_hexdigit()) {
         bail!("not hex");
     }
     (0..s.len())

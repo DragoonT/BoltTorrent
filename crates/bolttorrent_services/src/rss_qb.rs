@@ -202,7 +202,9 @@ pub fn import(json_text: &str, feeds: &[(String, String)]) -> anyhow::Result<Vec
                 text(p, "save_path"),
                 strings(p.get("tags")),
                 p.get("stopped").and_then(Value::as_bool).unwrap_or(false),
-                p.get("content_layout").and_then(Value::as_str).and_then(layout_of),
+                p.get("content_layout")
+                    .and_then(Value::as_str)
+                    .and_then(layout_of),
             ),
             _ => (
                 text(&o, "assignedCategory"),
@@ -231,7 +233,10 @@ pub fn import(json_text: &str, feeds: &[(String, String)]) -> anyhow::Result<Vec
             paused,
             use_regex: o.get("useRegex").and_then(Value::as_bool).unwrap_or(false),
             episode_filter: text(&o, "episodeFilter"),
-            smart_filter: o.get("smartFilter").and_then(Value::as_bool).unwrap_or(false),
+            smart_filter: o
+                .get("smartFilter")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             previously_matched: strings(o.get("previouslyMatchedEpisodes")),
             ignore_days: o
                 .get("ignoreDays")
@@ -324,7 +329,10 @@ mod tests {
     fn feeds() -> Vec<(String, String)> {
         vec![
             ("f1".into(), "https://tracker.example/rss/tv".into()),
-            ("f2".into(), "https://distrowatch.example/torrents.xml".into()),
+            (
+                "f2".into(),
+                "https://distrowatch.example/torrents.xml".into(),
+            ),
         ]
     }
 
@@ -335,7 +343,10 @@ mod tests {
         // priority 0 first
         let d = &rules[0];
         assert_eq!(d.name, "Distros");
-        assert!(!d.enabled && d.use_regex && d.paused, "older keys: addPaused");
+        assert!(
+            !d.enabled && d.use_regex && d.paused,
+            "older keys: addPaused"
+        );
         assert_eq!(d.feeds, ["f2"], "a single address instead of a list");
         assert_eq!(d.must_contain, r"^(fedora|debian).*\.iso");
         assert_eq!(d.last_match, None);
@@ -347,7 +358,10 @@ mod tests {
             ["f1", "https://other.example/feed.xml"],
             "an unknown feed keeps its address"
         );
-        assert_eq!((s.must_contain.as_str(), s.must_not_contain.as_str()), ("the show 1080p", "x265|hevc"));
+        assert_eq!(
+            (s.must_contain.as_str(), s.must_not_contain.as_str()),
+            ("the show 1080p", "x265|hevc")
+        );
         assert_eq!(s.episode_filter, "2x1-;");
         assert!(s.smart_filter && !s.use_regex && !s.paused);
         assert_eq!(s.previously_matched, ["2x1", "2x2"]);

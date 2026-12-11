@@ -19,7 +19,10 @@ pub const DEFAULT_SMART_FILTERS: [&str; 4] = [
 ];
 
 pub fn default_smart_filters() -> Vec<String> {
-    DEFAULT_SMART_FILTERS.iter().map(|s| (*s).to_owned()).collect()
+    DEFAULT_SMART_FILTERS
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect()
 }
 
 fn build(pattern: &str) -> Result<Regex, regex::Error> {
@@ -40,7 +43,10 @@ pub fn wildcard_to_regex(w: &str) -> String {
             '?' => out.push('.'),
             '[' => {
                 // a set up to its closing bracket; a lone `[` is a plain character
-                if let Some(end) = chars[i + 1..].iter().position(|&c| c == ']').map(|e| e + i + 1)
+                if let Some(end) = chars[i + 1..]
+                    .iter()
+                    .position(|&c| c == ']')
+                    .map(|e| e + i + 1)
                     && end > i + 1
                 {
                     out.push('[');
@@ -94,9 +100,8 @@ impl Expr {
         }
         if use_regex || is_slashed(t) {
             let p = if use_regex { t } else { &t[1..t.len() - 1] };
-            let re = build(p).with_context(|| {
-                format!("\"{what}\" is not a valid regular expression")
-            })?;
+            let re = build(p)
+                .with_context(|| format!("\"{what}\" is not a valid regular expression"))?;
             return Ok(Self(vec![Alt::Regex(re)]));
         }
         let mut alts = Vec::new();
@@ -190,7 +195,8 @@ pub fn matches_episode_filter(filter: &str, title: &str) -> bool {
             let ep_theirs = int(&c[2]);
             if let Some(from) = ep.strip_suffix('-') {
                 let from = int(from);
-                if (season_theirs == season_ours && ep_theirs >= from) || season_theirs > season_ours
+                if (season_theirs == season_ours && ep_theirs >= from)
+                    || season_theirs > season_ours
                 {
                     return true;
                 }
@@ -253,7 +259,10 @@ impl SmartFilter {
             .flatten()
             .map(|m| m.as_str())
             .filter(|s| !s.is_empty())
-            .map(|s| s.parse::<i32>().map_or_else(|_| s.to_owned(), |n| n.to_string()))
+            .map(|s| {
+                s.parse::<i32>()
+                    .map_or_else(|_| s.to_owned(), |n| n.to_string())
+            })
             .collect();
         (!parts.is_empty()).then(|| parts.join("x"))
     }
@@ -378,7 +387,13 @@ mod tests {
         ] {
             assert!(matches_episode_filter(f, yes), "{yes}");
         }
-        for no in ["Show S01E03", "Show S01E16", "Show S01E29", "Show s00e40", "Show"] {
+        for no in [
+            "Show S01E03",
+            "Show S01E16",
+            "Show S01E29",
+            "Show s00e40",
+            "Show",
+        ] {
             assert!(!matches_episode_filter(f, no), "{no}");
         }
         // a later season is not taken by a normal range
@@ -396,13 +411,19 @@ mod tests {
         let s = SmartFilter::new(&default_smart_filters()).unwrap();
         assert_eq!(s.episode("Show.S01E02.1080p").as_deref(), Some("1x2"));
         assert_eq!(s.episode("Show 1x02 HDTV").as_deref(), Some("1x2"));
-        assert_eq!(s.episode("News 2026.12.11 720p").as_deref(), Some("2026.12.11"));
+        assert_eq!(
+            s.episode("News 2026.12.11 720p").as_deref(),
+            Some("2026.12.11")
+        );
         assert_eq!(s.episode("News 11-12-2026").as_deref(), Some("11-12-2026"));
         assert_eq!(s.episode("A film (2026)"), None);
 
         // the second copy of an episode is refused, a REPACK of it is not, once
         let prev = vec!["1x2".to_owned()];
-        assert_eq!(s.check(&[], "Show.S01E02.720p", true), Some(vec!["1x2".into()]));
+        assert_eq!(
+            s.check(&[], "Show.S01E02.720p", true),
+            Some(vec!["1x2".into()])
+        );
         assert_eq!(s.check(&prev, "Show.S01E02.1080p", true), None);
         let rp = s.check(&prev, "Show.S01E02.REPACK.720p", true).unwrap();
         assert_eq!(rp, ["1x2-REPACK"]);
