@@ -590,13 +590,19 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         };
 
         let reader = async move {
-            loop {
-                let read_timeout = if self.handler.choked_by_us() {
+            // The timeout follows the choke state during the wait: a peer we choke while a
+            // read is pending gets the choked grace, not the normal timeout.
+            let read_timeout = || {
+                if self.handler.choked_by_us() {
                     rwtimeout.max(CHOKED_READ_TIMEOUT)
                 } else {
                     rwtimeout
-                };
-                let message = read_buf.read_message(&mut read, read_timeout).await?;
+                }
+            };
+            loop {
+                let message = read_buf
+                    .read_message_with(&mut read, &read_timeout, rwtimeout)
+                    .await?;
                 trace!("received: {:?}", &message);
 
                 tokio::task::yield_now().await;

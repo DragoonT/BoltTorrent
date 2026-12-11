@@ -12,6 +12,44 @@ use tokio::io::AsyncReadExt;
 // This should be greater than MAX_MSG_LEN
 const BUFLEN: usize = 0x8000; // 32kb
 
+/// BoltTorrent: runs `fut` until it ends or until it has run longer than `timeout()` says at
+/// that moment. `timeout()` is asked again when the deadline it gave passes and at least every
+/// `recheck`, so a timeout that grows or shrinks during the wait takes effect. The future is
+/// never dropped and polled again, so a read in it loses no data.
+#[cfg(not(feature = "miri"))]
+async fn with_changing_timeout<T>(
+    name: &'static str,
+    timeout: &impl Fn() -> Duration,
+    recheck: Duration,
+    fut: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    let start = tokio::time::Instant::now();
+    let recheck = recheck.max(Duration::from_millis(10));
+    let mut fut = std::pin::pin!(fut);
+    loop {
+        let now = tokio::time::Instant::now();
+        let deadline = start + timeout();
+        if now >= deadline {
+            return Err(Error::Timeout(name));
+        }
+        tokio::select! {
+            biased;
+            r = &mut fut => return r,
+            _ = tokio::time::sleep_until(deadline.min(now + recheck)) => {}
+        }
+    }
+}
+
+#[cfg(feature = "miri")]
+async fn with_changing_timeout<T>(
+    _name: &'static str,
+    _timeout: &impl Fn() -> Duration,
+    _recheck: Duration,
+    fut: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    fut.await
+}
+
 /// A ringbuffer for reading bittorrent messages from socket.
 /// Messages may thus span 2 slices (notably, Piece message and UtMetadata messages), which is reflected in their contents.
 pub struct ReadBuf {
@@ -157,6 +195,20 @@ impl ReadBuf {
         conn: &mut BoxAsyncReadVectored,
         timeout: Duration,
     ) -> Result<Message<'_>> {
+        self.read_message_with(conn, &|| timeout, timeout).await
+    }
+
+    /// BoltTorrent: like [`Self::read_message`], but the timeout of a wait for data may change
+    /// while the wait goes on (a peer we choke while a read is pending gets the longer
+    /// timeout of a choked peer, and the other way round). `timeout()` is asked again at
+    /// least every `recheck`; a wait ends with a timeout once it has lasted longer than
+    /// what `timeout()` says now.
+    pub async fn read_message_with(
+        &mut self,
+        conn: &mut BoxAsyncReadVectored,
+        timeout: &impl Fn() -> Duration,
+        recheck: Duration,
+    ) -> Result<Message<'_>> {
         loop {
             let err = {
                 // A workaround for borrow-checker not understanding early returns.
@@ -192,9 +244,10 @@ impl ReadBuf {
                                 need_additional_bytes: need_additional_bytes as u16,
                             });
                         }
-                        let size = with_timeout(
+                        let size = with_changing_timeout(
                             "reading",
                             timeout,
+                            recheck,
                             conn.read_vectored(&mut self.unfilled_ioslices())
                                 .map_err(Error::Write),
                         )
@@ -481,6 +534,64 @@ mod tests {
         };
 
         tokio::join!(reader, writer);
+    }
+
+    /// BoltTorrent: a read that started with the short timeout is not cut off at that timeout
+    /// when the timeout grows during the wait (a peer we choke while a read is pending), and
+    /// one that started with the long timeout ends soon after the timeout shrinks.
+    #[tokio::test]
+    async fn read_timeout_follows_changes_during_the_wait() {
+        use crate::vectored_traits::AsyncReadVectoredIntoCompat;
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        const SHORT: Duration = Duration::from_millis(300);
+        const LONG: Duration = Duration::from_secs(5);
+
+        // Grows: short at the start, long after 0.1 s; the message comes at 1 s.
+        let (mut w, r) = tokio::io::duplex(1024);
+        let mut r: BoxAsyncReadVectored = Box::new(r.into_vectored_compat());
+        let long = Arc::new(AtomicBool::new(false));
+        let flip = {
+            let long = long.clone();
+            async move {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                long.store(true, Ordering::Relaxed);
+                tokio::time::sleep(Duration::from_millis(900)).await;
+                let mut buf = [0u8; 16];
+                let len = Message::KeepAlive.serialize(&mut buf, &Default::default).unwrap();
+                w.write_all(&buf[..len]).await.unwrap();
+                w
+            }
+        };
+        let timeout = || if long.load(Ordering::Relaxed) { LONG } else { SHORT };
+        let mut rb = ReadBuf::new();
+        let (res, _w) = tokio::join!(rb.read_message_with(&mut r, &timeout, SHORT), flip);
+        assert!(matches!(res, Ok(Message::KeepAlive)), "{res:?}");
+
+        // Shrinks: long at the start, short after 0.1 s; nothing comes.
+        let (_w, r) = tokio::io::duplex(1024);
+        let mut r: BoxAsyncReadVectored = Box::new(r.into_vectored_compat());
+        let long = Arc::new(AtomicBool::new(true));
+        let start = tokio::time::Instant::now();
+        let flip = {
+            let long = long.clone();
+            async move {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                long.store(false, Ordering::Relaxed);
+            }
+        };
+        let timeout = || if long.load(Ordering::Relaxed) { LONG } else { SHORT };
+        let mut rb = ReadBuf::new();
+        let (res, ()) = tokio::join!(rb.read_message_with(&mut r, &timeout, SHORT), flip);
+        assert!(matches!(res, Err(crate::Error::Timeout(_))), "{res:?}");
+        let waited = start.elapsed();
+        assert!(
+            waited >= SHORT && waited < Duration::from_secs(2),
+            "waited {waited:?}"
+        );
     }
 
     /// A test to prove that unsafe usage in read_buf is not UB.
