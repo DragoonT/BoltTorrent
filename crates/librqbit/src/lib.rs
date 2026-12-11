@@ -61,6 +61,7 @@ mod merge_streams;
 mod mse;
 mod peer_connection;
 mod peer_info_reader;
+mod peer_sources;
 pub mod peer_rules;
 mod piece_tracker;
 mod read_buf;
@@ -105,6 +106,11 @@ pub use torrent_state::{
     TorrentStateLive, TorrentStats, TorrentStatsState, TrackerStatus,
 };
 pub use type_aliases::FileInfos;
+pub use torrent_state::live::peer::{
+    PEER_SOURCE_DHT, PEER_SOURCE_LSD, PEER_SOURCE_PEX, PEER_SOURCE_TRACKER,
+};
+pub use spawn_utils::IoStats;
+pub use tracker_comms::announces_in_flight;
 
 pub use buffers::*;
 pub use clone_to_owned::CloneToOwned;

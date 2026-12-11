@@ -12,6 +12,7 @@ mod options;
 mod overview;
 mod pane;
 mod panel;
+mod peer_extra;
 mod peers;
 mod pieces;
 mod rename;
@@ -153,6 +154,8 @@ pub struct DetailsView {
     chart_day: bool,
     /// Always drawn as the pane, whatever the look: the details' own window (`views::popout`).
     pub always_docked: bool,
+    /// The peer menu, the availability counts and the HTTP sources (`peer_extra.rs`).
+    extra: peer_extra::Extra,
     /// A file or folder being renamed in place (`rename.rs`).
     renaming: Option<rename::Renaming>,
 }
@@ -172,6 +175,7 @@ fn tab_name(t: DetailsTab) -> &'static str {
         DetailsTab::Trackers => L("Trackers", "Трекеры"),
         DetailsTab::Options => L("Options", "Настройки"),
         DetailsTab::Journal => L("Journal", "Журнал"),
+        DetailsTab::Sources => L("HTTP sources", "HTTP-источники"),
     }
 }
 
@@ -184,6 +188,7 @@ fn tab_icon(t: DetailsTab) -> &'static str {
         DetailsTab::Trackers => "globe",
         DetailsTab::Options => "sliders-horizontal",
         DetailsTab::Journal => "scroll-text",
+        DetailsTab::Sources => "link",
     }
 }
 
@@ -293,6 +298,7 @@ impl DetailsView {
             minutes: None,
             chart_day: false,
             always_docked: false,
+            extra: Default::default(),
             renaming: None,
         }
     }
@@ -369,6 +375,7 @@ impl DetailsView {
         self.moving = false;
         self.popup = None;
         self.popup_gone.set(None);
+        self.extra = Default::default();
         self.renaming = None;
     }
 
@@ -424,9 +431,17 @@ impl DetailsView {
                         } else {
                             None
                         };
+                        let avail = if haves.is_some() {
+                            b.piece_availability(&hash).await.ok()
+                        } else {
+                            None
+                        };
                         let ok = this.update(cx, |this, cx| {
                             if let Ok(m) = mins {
                                 this.minutes = Some(m);
+                            }
+                            if avail.is_some() {
+                                this.extra.avail = avail;
                             }
                             match haves {
                                 Some(Ok(h)) => {
@@ -454,7 +469,9 @@ impl DetailsView {
                         break;
                     }
                     let r = b.haves(&hash).await;
+                    let avail = b.piece_availability(&hash).await.ok();
                     let every = this.update(cx, |this, cx| {
+                        this.extra.avail = avail;
                         match r {
                             Ok(h) => {
                                 this.haves = Some(h);
@@ -509,6 +526,10 @@ impl DetailsView {
             )),
             DetailsTab::Trackers => {
                 self.load_trackers(cx);
+                None
+            }
+            DetailsTab::Sources => {
+                self.load_sources(cx);
                 None
             }
             // Options names a one-file download's file, to rename it there.
@@ -1188,10 +1209,11 @@ impl Render for DetailsView {
         let body = match self.tab {
             DetailsTab::Overview => self.render_overview(&t, &p, cx),
             DetailsTab::Files => self.render_files(&t, window, &p, cx),
-            DetailsTab::Peers => self.render_peers(&t, &p, cx),
+            DetailsTab::Peers => self.render_peers(&t, window, &p, cx),
             DetailsTab::Trackers => self.render_trackers(&t, window, &p, cx),
             DetailsTab::Options => self.render_options(&t, window, &p, cx),
             DetailsTab::Journal => self.render_journal(&t, &p, cx),
+            DetailsTab::Sources => self.render_sources(&t, window, &p, cx),
         };
         let footer = (self.tab == DetailsTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))

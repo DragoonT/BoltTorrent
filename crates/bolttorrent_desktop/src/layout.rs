@@ -116,6 +116,9 @@ pub enum Column {
     Up,
     Eta,
     Ratio,
+    /// Distributed copies among the connected peers (qBittorrent's Availability); hidden
+    /// until the user shows it, as in qBittorrent.
+    Availability,
 }
 
 /// The gap between cells and the padding at the table's sides.
@@ -127,7 +130,7 @@ pub const NAME_MIN: f32 = 150.;
 pub const COL_MAX: f32 = 420.;
 
 impl Column {
-    pub const ALL: [Column; 11] = [
+    pub const ALL: [Column; 12] = [
         Column::Num,
         Column::Name,
         Column::Size,
@@ -139,10 +142,12 @@ impl Column {
         Column::Up,
         Column::Eta,
         Column::Ratio,
+        Column::Availability,
     ];
 
     /// The columns a narrowing window lets go of, first to go first.
-    pub const DROP: [Column; 5] = [
+    pub const DROP: [Column; 6] = [
+        Column::Availability,
         Column::Ratio,
         Column::Peers,
         Column::Seeds,
@@ -164,6 +169,7 @@ impl Column {
             Column::Up => 68.,
             Column::Eta => 66.,
             Column::Ratio => 44.,
+            Column::Availability => 58.,
         }
     }
 
@@ -191,6 +197,7 @@ impl Column {
             Column::Up => L("Up", "Отдача"),
             Column::Eta => L("ETA", "Осталось"),
             Column::Ratio => L("Ratio", "Рейт."),
+            Column::Availability => L("Avail.", "Доступн."),
         }
     }
 
@@ -200,6 +207,7 @@ impl Column {
             Column::Num => L("Number in the list (#)", "Номер в списке (#)"),
             Column::Eta => L("Time left", "Осталось времени"),
             Column::Ratio => L("Ratio", "Рейтинг"),
+            Column::Availability => L("Availability", "Доступность"),
             Column::Down => L("Download speed", "Скорость приёма"),
             Column::Up => L("Upload speed", "Скорость отдачи"),
             c => c.label(),
@@ -342,7 +350,7 @@ impl Default for ClassicLayout {
     fn default() -> Self {
         Self {
             columns: Column::ALL.to_vec(),
-            hidden: Vec::new(),
+            hidden: vec![Column::Availability],
             widths: BTreeMap::new(),
             side: true,
             side_w: SIDE_W,
@@ -366,6 +374,17 @@ impl From<Value> for ClassicLayout {
         let mut l = Self::default();
         pick_list(&m, "columns", &mut l.columns);
         pick_list(&m, "hidden", &mut l.hidden);
+        // A layout saved before the Availability column gets it last and hidden, as new ones
+        // have it (a layout saved since lists every column).
+        let knew = matches!(m.get("columns"), Some(Value::Array(a))
+            if a.iter().any(|v| v.as_str() == Some("availability")));
+        if !knew {
+            l.columns.retain(|c| *c != Column::Availability);
+            l.columns.push(Column::Availability);
+            if !l.hidden.contains(&Column::Availability) {
+                l.hidden.push(Column::Availability);
+            }
+        }
         if let Some(Value::Object(w)) = m.get("widths") {
             l.widths = w
                 .iter()
@@ -910,7 +929,10 @@ mod tests {
             c.columns
         );
         assert_eq!(c.columns.len(), Column::ALL.len());
-        assert_eq!(c.columns.last(), Some(&Column::Eta));
+        // A column the file did not know yet comes last, hidden.
+        assert_eq!(c.columns.last(), Some(&Column::Availability));
+        assert_eq!(c.columns[c.columns.len() - 2], Column::Eta);
+        assert_eq!(c.hidden, [Column::Availability]);
         assert_eq!(c.widths.len(), 1);
         assert_eq!(c.width_of(Column::Size), 80.);
         assert_eq!(l.tablo.inspector, InspectorDock::Left);
@@ -940,12 +962,19 @@ mod tests {
         let mut c = ClassicLayout::default();
         c.toggle_column(Column::Name);
         c.toggle_column(Column::Seeds);
-        assert_eq!(c.hidden, [Column::Seeds]);
+        // Availability starts hidden, as in qBittorrent.
+        assert_eq!(c.hidden, [Column::Availability, Column::Seeds]);
         assert!(!c.shown().contains(&Column::Seeds));
         c.toggle_column(Column::Seeds);
-        assert!(c.hidden.is_empty());
+        assert_eq!(c.hidden, [Column::Availability]);
         let l = read(r#"{"classic": {"hidden": ["name", "eta", "eta"]}}"#);
-        assert_eq!(l.classic.hidden, [Column::Eta]);
+        assert_eq!(l.classic.hidden, [Column::Eta, Column::Availability]);
+        // Once the user shows it, the saved layout keeps it shown.
+        let mut c = ClassicLayout::default();
+        c.toggle_column(Column::Availability);
+        let saved = serde_json::to_value(&c).unwrap();
+        let back = ClassicLayout::from(saved);
+        assert!(back.shown().contains(&Column::Availability));
     }
 
     #[test]

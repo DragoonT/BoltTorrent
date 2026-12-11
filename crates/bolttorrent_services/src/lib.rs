@@ -13,6 +13,7 @@ mod logs;
 mod mailer;
 mod netx;
 mod notify;
+mod peerinfo;
 mod pieces;
 mod programs;
 #[cfg(windows)]
