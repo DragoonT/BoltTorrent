@@ -492,6 +492,15 @@ impl SettingsView {
                 .to_owned(),
             );
         }
+        if s.enabled && (s.bypass_local_auth || s.bypass_whitelist_enabled) {
+            warnings.push(
+                L(
+                    "Sign-in is skipped for some clients: every program there gets full control without a password. The skip works only when the address is an IP, localhost or a server domain written out in full (not a * pattern), so a web page cannot use it by pointing its own name at this computer.",
+                    "Для части клиентов вход не нужен: любая программа оттуда получает полный доступ без пароля. Обход действует, только если адрес — IP, localhost или домен сервера, записанный полностью (не шаблон с *), поэтому чужая веб-страница не сможет им воспользоваться, направив своё имя на этот компьютер.",
+                )
+                .to_owned(),
+            );
+        }
         if s.enabled && !view.has_password && !s.bypass_local_auth && !s.bypass_whitelist_enabled
         {
             warnings.push(

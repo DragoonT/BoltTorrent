@@ -137,6 +137,17 @@ impl T {
         (r.status().as_u16(), r.text().await.unwrap())
     }
 
+    async fn get_with(&self, path_and_query: &str, extra: &[(&str, &str)]) -> (u16, String) {
+        let r = self
+            .http
+            .get(format!("{}/api/v2/{path_and_query}", self.base))
+            .headers(self.headers(extra))
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), r.text().await.unwrap())
+    }
+
     async fn json(&self, path_and_query: &str) -> Value {
         let (s, b) = self.get(path_and_query).await;
         assert_eq!(s, 200, "{path_and_query}: {b}");
@@ -359,6 +370,86 @@ async fn forwarded_for_is_trusted_only_from_listed_proxies() {
     s.trusted_proxies = "127.0.0.1".into();
     t.state.webui.store_settings(s).unwrap();
     assert_eq!(t.post_with("app/version", &[], &spoof).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forged_bypass_cookie_is_no_session() {
+    // 10.9.9.x needs no password; the test reaches it through a trusted proxy on 127.0.0.1
+    let t = start(|s| {
+        s.bypass_whitelist_enabled = true;
+        s.bypass_whitelist = "10.9.9.0/24".into();
+        s.reverse_proxy = true;
+        s.trusted_proxies = "127.0.0.1".into();
+    })
+    .await;
+    let bypassed = [("x-forwarded-for", "10.9.9.5")];
+    assert_eq!(t.post_with("app/version", &[], &bypassed).await.0, 200);
+    assert_eq!(t.get_with("sync/maindata?rid=0", &bypassed).await.0, 200);
+    // another client names the bypassed one's entry in its cookie: nothing
+    for forged in ["bypass:10.9.9.5", "10.9.9.5", "bypass:127.0.0.1"] {
+        let cookie = format!("SID={forged}");
+        let other = [("x-forwarded-for", "203.0.113.7"), ("cookie", cookie.as_str())];
+        assert_eq!(t.post_with("app/version", &[], &other).await.0, 403, "{forged}");
+        assert_eq!(t.get_with("sync/maindata?rid=0", &other).await.0, 403, "{forged}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_localhost_bypass_refuses_a_rebound_name() {
+    // the default server domains ("*") let any Host in for a signed-in client
+    let t = start(|s| s.bypass_local_auth = true).await;
+    let own = format!("127.0.0.1:{}", t.port);
+    assert_eq!(t.post_with("app/version", &[], &[("host", &own)]).await.0, 200);
+    let local = format!("localhost:{}", t.port);
+    assert_eq!(t.post_with("app/version", &[], &[("host", &local)]).await.0, 200);
+    // a page on evil.example whose name now points at 127.0.0.1 (DNS rebinding)
+    let rebound = format!("evil.example:{}", t.port);
+    assert_eq!(t.post_with("app/version", &[], &[("host", &rebound)]).await.0, 403);
+    // a real sign-in still works under any listed name, as in qBittorrent
+    let (status, _, headers) = t
+        .post_with(
+            "auth/login",
+            &[("username", "admin"), ("password", PASS)],
+            &[("host", &rebound)],
+        )
+        .await;
+    assert_eq!(status, 200);
+    let cookie = headers["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+    let signed_in = [("host", rebound.as_str()), ("cookie", cookie.as_str())];
+    assert_eq!(t.post_with("app/version", &[], &signed_in).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_body_is_read_before_signing_in() {
+    let t = start(|_| {}).await;
+    // a large body to a call that needs a session: refused without reading it
+    let big = vec![b'a'; 2 * 1024 * 1024];
+    let r = t
+        .http
+        .post(format!("{}/api/v2/torrents/add", t.base))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(big.clone())
+        .send()
+        .await;
+    if let Ok(r) = r {
+        assert_eq!(r.status().as_u16(), 403);
+    }
+    // the sign-in itself takes only a small body
+    let r = t
+        .http
+        .post(format!("{}/api/v2/auth/login", t.base))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(big)
+        .send()
+        .await;
+    if let Ok(r) = r {
+        assert_eq!(r.status().as_u16(), 413);
+    }
+    // and a normal sign-in still works
+    let (status, body) = t
+        .post("auth/login", &[("username", "admin"), ("password", PASS)])
+        .await;
+    assert_eq!((status, body.as_str()), (200, "Ok."));
 }
 
 #[tokio::test(flavor = "multi_thread")]

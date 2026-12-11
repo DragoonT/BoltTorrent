@@ -196,6 +196,18 @@ impl WebUiSettings {
             || self.username != next.username
     }
 
+    /// Who is let in without a password (or by Basic credentials) changed.
+    pub fn bypass_changed(&self, next: &Self) -> bool {
+        self.bypass_local_auth != next.bypass_local_auth
+            || self.bypass_whitelist_enabled != next.bypass_whitelist_enabled
+            || self.bypass_whitelist != next.bypass_whitelist
+            || self.reverse_proxy != next.reverse_proxy
+            || self.trusted_proxies != next.trusted_proxies
+            || self.domains != next.domains
+            || self.password_hash != next.password_hash
+            || self.username != next.username
+    }
+
     pub fn custom_header_pairs(&self) -> Vec<(String, String)> {
         if !self.custom_headers_enabled {
             return Vec::new();
