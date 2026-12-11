@@ -70,7 +70,7 @@ fn box_value(b: WebBox, s: &WebUiSettings) -> String {
         WebBox::AltPath => s.alt_webui_path.clone(),
         WebBox::DynDomain => s.dyndns_domain.clone(),
         WebBox::DynUser => s.dyndns_username.clone(),
-        WebBox::DynPass => s.dyndns_password.clone(),
+        WebBox::DynPass => String::new(),
     }
 }
 
@@ -229,7 +229,7 @@ impl SettingsView {
         }
         let state = self.web.boxes[&b].clone();
         let focused = state.read(cx).focus_handle(cx).is_focused(window);
-        if !focused && b != WebBox::Pass && self.web.synced.get(&b) != Some(&value) {
+        if !focused && b != WebBox::Pass && b != WebBox::DynPass && self.web.synced.get(&b) != Some(&value) {
             state.update(cx, |s, cx| s.set_value(value.clone(), window, cx));
             self.web.synced.insert(b, value);
             self.web.errors.remove(&b);
@@ -262,6 +262,17 @@ impl SettingsView {
                     state.update(cx, |s, cx| s.set_value("", window, cx));
                 }
                 self.save_web(cx, Some(t), |_| {});
+            }
+            Ok(()) if b == WebBox::DynPass => {
+                // write-only, like the sign-in password: an empty box keeps the saved one
+                if t.is_empty() {
+                    return;
+                }
+                if let Some(state) = self.web.boxes.get(&WebBox::DynPass) {
+                    state.update(cx, |s, cx| s.set_value("", window, cx));
+                }
+                self.web.errors.remove(&b);
+                self.save_web(cx, None, move |s| *s = next);
             }
             Ok(()) => {
                 self.web.errors.remove(&b);
@@ -1006,12 +1017,20 @@ impl SettingsView {
         let dyn_pass = self.web_row(
             WebBox::DynPass,
             L("Password", "Пароль"),
-            L(
-                "The service needs it as it is, so this one is kept.",
-                "Сервису он нужен как есть, поэтому этот пароль хранится.",
-            )
-            .to_owned(),
-            "",
+            if view.has_dyndns_password {
+                L(
+                    "Set. Kept encrypted for your Windows user; type a new one to change it.",
+                    "Задан. Хранится зашифрованным для вашей учётной записи Windows; введите новый, чтобы сменить.",
+                )
+                .to_owned()
+            } else {
+                L(
+                    "The service needs it as it is, so it is kept, encrypted for your Windows user.",
+                    "Сервису он нужен как есть, поэтому он хранится — зашифрованным для вашей учётной записи Windows.",
+                )
+                .to_owned()
+            },
+            if view.has_dyndns_password { "••••••" } else { "" },
             180.,
             s,
             p,

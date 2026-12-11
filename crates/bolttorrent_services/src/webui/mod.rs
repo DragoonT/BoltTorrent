@@ -94,8 +94,15 @@ impl WebUi {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        Self {
-            settings: Mutex::new(saved.settings.normalized()),
+        let mut settings = saved.settings.normalized();
+        // an older file kept the DynDNS password in plain text: encrypt it and rewrite the file
+        let plain_on_disk = !settings.dyndns_password.is_empty();
+        if plain_on_disk && let Err(e) = settings.seal_dyndns_password("") {
+            tracing::warn!("Web UI: could not encrypt the saved DynDNS password: {e:#}");
+            settings.dyndns_password.clear();
+        }
+        let web = Self {
+            settings: Mutex::new(settings),
             tags: Mutex::new(saved.tags),
             file,
             auth: auth::Auth::default(),
@@ -108,7 +115,11 @@ impl WebUi {
             searches: Mutex::new(Default::default()),
             creator: Arc::new(Mutex::new(Default::default())),
             air_cache: Mutex::new(None),
+        };
+        if plain_on_disk && let Err(e) = web.save() {
+            tracing::warn!("Web UI: could not rewrite webui.json: {e:#}");
         }
+        web
     }
 
     fn save(&self) -> anyhow::Result<()> {
@@ -133,8 +144,10 @@ impl WebUi {
     /// Keeps the settings (the password only as its hash) and restarts the listener when it
     /// has to.
     pub(crate) fn store_settings(&self, next: WebUiSettings) -> anyhow::Result<bool> {
-        let next = next.normalized();
+        let mut next = next.normalized();
         next.validate()?;
+        let saved = self.settings.lock().dyndns_password_dpapi.clone();
+        next.seal_dyndns_password(&saved)?;
         let mut cur = self.settings.lock();
         let restart = cur.listener_changed(&next);
         let bypass_changed = cur.bypass_changed(&next);

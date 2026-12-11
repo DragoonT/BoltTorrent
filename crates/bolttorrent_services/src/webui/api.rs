@@ -216,7 +216,28 @@ const POST_ONLY: &[&str] = &[
     "search/downloadTorrent",
     "torrentcreator/addTask",
     "torrentcreator/deleteTask",
+    "transfer/setSpeedLimitsMode",
+    "torrents/setSequentialDownload",
+    "torrents/setFirstLastPiecePrio",
 ];
+
+/// A call that changes something: on the list, or named like a setter (so a call added later
+/// cannot be reached by GET by mistake, from an `<img src>` on another site for example).
+fn post_only(rest: &str) -> bool {
+    const VERBS: &[&str] = &[
+        "set", "add", "remove", "delete", "create", "edit", "rename", "toggle", "ban",
+        "install", "uninstall", "enable", "update", "mark", "refresh", "move", "clone",
+        "increase", "decrease", "pause", "resume", "shutdown", "send",
+    ];
+    if POST_ONLY.contains(&rest) {
+        return true;
+    }
+    let name = rest.rsplit('/').next().unwrap_or(rest);
+    VERBS.iter().any(|v| {
+        name.strip_prefix(v)
+            .is_some_and(|tail| tail.is_empty() || tail.starts_with(|c: char| c.is_ascii_uppercase()))
+    })
+}
 
 pub async fn dispatch(
     conn: &Conn,
@@ -233,7 +254,7 @@ pub async fn dispatch(
     if *method != Method::GET && *method != Method::POST {
         return Reply::text(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed");
     }
-    if *method != Method::POST && POST_ONLY.contains(&rest) {
+    if *method != Method::POST && post_only(rest) {
         return Reply::text(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed");
     }
     let open = group == "auth" && name == "login";

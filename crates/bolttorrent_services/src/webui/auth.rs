@@ -507,25 +507,28 @@ pub fn client_ip(peer: IpAddr, forwarded_for: Option<&str>, settings: &WebUiSett
     let Some(header) = forwarded_for else {
         return peer;
     };
-    let hops: Vec<IpAddr> = header
-        .split(',')
-        .map(str::trim)
-        .filter_map(|h| {
-            h.parse::<IpAddr>()
-                .ok()
-                .or_else(|| h.parse::<std::net::SocketAddr>().ok().map(|a| a.ip()))
-        })
-        .map(canonical)
-        .collect();
-    if hops.is_empty() {
-        return peer;
+    // Walk from the right (the hop the trusted proxy added) past the trusted proxies; the
+    // first other hop is the client. Everything left of it was written by the client itself
+    // and is never read. A hop that is not an address ends the walk at the last known one.
+    let mut client = peer;
+    for hop in header.split(',').map(str::trim).rev() {
+        if hop.is_empty() {
+            continue;
+        }
+        let Some(ip) = hop
+            .parse::<IpAddr>()
+            .ok()
+            .or_else(|| hop.parse::<std::net::SocketAddr>().ok().map(|a| a.ip()))
+            .map(canonical)
+        else {
+            return client;
+        };
+        client = ip;
+        if !in_list(&settings.trusted_proxies, ip) {
+            return ip;
+        }
     }
-    hops.iter()
-        .rev()
-        .find(|ip| !in_list(&settings.trusted_proxies, **ip))
-        .or(hops.first())
-        .copied()
-        .unwrap_or(peer)
+    client
 }
 
 /// The sign-in is skipped for this client.
@@ -718,6 +721,16 @@ mod tests {
         );
         assert_eq!(
             client_ip(ip("10.0.0.5"), Some("203.0.113.9, 10.0.0.5"), &s),
+            ip("203.0.113.9")
+        );
+        // a hop that is not an address: nothing left of it is believed
+        assert_eq!(
+            client_ip(ip("10.0.0.5"), Some("127.0.0.1, unknown"), &s),
+            ip("10.0.0.5")
+        );
+        // several header lines joined in order: still the right-most hop
+        assert_eq!(
+            client_ip(ip("10.0.0.5"), Some("127.0.0.1,203.0.113.9"), &s),
             ip("203.0.113.9")
         );
         // from anyone else the header is ignored

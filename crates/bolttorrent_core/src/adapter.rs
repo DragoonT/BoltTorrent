@@ -218,3 +218,30 @@ impl AdapterProbe for SystemProbe {
         Err("Binding to a network adapter is available only on Windows".to_owned())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, SocketAddrV6};
+
+    #[test]
+    fn every_address_of_an_adapter_is_its_own() {
+        let air = AdapterAddresses {
+            indexes: vec![7],
+            addresses: vec![
+                IpAddr::from([10, 8, 0, 2]),
+                "fd00::2".parse().unwrap(),
+                "2001:db8::77".parse().unwrap(),
+            ],
+        };
+        assert!(air.holds("10.8.0.2:8080".parse().unwrap()));
+        assert!(air.holds("[::ffff:10.8.0.2]:8080".parse().unwrap()));
+        assert!(air.holds("[2001:db8::77]:8080".parse().unwrap()));
+        // a link-local address of its interface, even one not in the list
+        let ll = SocketAddrV6::new("fe80::1234".parse().unwrap(), 8080, 0, 7);
+        assert!(air.holds(SocketAddr::V6(ll)));
+        let other = SocketAddrV6::new("fe80::1234".parse().unwrap(), 8080, 0, 3);
+        assert!(!air.holds(SocketAddr::V6(other)));
+        assert!(!air.holds("192.168.1.5:8080".parse().unwrap()));
+    }
+}

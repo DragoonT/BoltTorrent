@@ -67,10 +67,13 @@ async fn once(state: &Arc<AppState>, last_ip: &mut Option<String>) -> Result<(),
     if last_ip.as_deref() == Some(ip.as_str()) {
         return Ok(());
     }
+    let password = settings
+        .dyndns_password_plain()
+        .map_err(|e| format!("{e:#}"))?;
     let answer = state
         .http
         .get(update_url(&settings, &ip))
-        .basic_auth(&settings.dyndns_username, Some(&settings.dyndns_password))
+        .basic_auth(&settings.dyndns_username, Some(&password))
         .header(
             reqwest::header::USER_AGENT,
             format!("BoltTorrent/{}", env!("CARGO_PKG_VERSION")),

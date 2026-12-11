@@ -65,7 +65,13 @@ pub struct WebUiSettings {
     pub dyndns_service: DynDnsService,
     pub dyndns_domain: String,
     pub dyndns_username: String,
+    /// A new DynDNS password on its way in (from the window or the WebAPI); never written to
+    /// disk and never sent out. Empty: keep the saved one. An old file's plain password is read
+    /// here once and moved into `dyndns_password_dpapi`.
+    #[serde(skip_serializing)]
     pub dyndns_password: String,
+    /// The DynDNS password encrypted for this Windows user (DPAPI, hex), as the SMTP one.
+    pub dyndns_password_dpapi: String,
 }
 
 impl Default for WebUiSettings {
@@ -103,6 +109,7 @@ impl Default for WebUiSettings {
             dyndns_domain: "changeme.dyndns.org".to_owned(),
             dyndns_username: String::new(),
             dyndns_password: String::new(),
+            dyndns_password_dpapi: String::new(),
         }
     }
 }
@@ -196,6 +203,26 @@ impl WebUiSettings {
             || self.username != next.username
     }
 
+    /// A password typed in `dyndns_password` is encrypted into `dyndns_password_dpapi`; an empty
+    /// one keeps `saved` (the encrypted password kept so far).
+    pub fn seal_dyndns_password(&mut self, saved: &str) -> anyhow::Result<()> {
+        if self.dyndns_password.is_empty() {
+            self.dyndns_password_dpapi = saved.to_owned();
+        } else {
+            self.dyndns_password_dpapi = crate::dpapi::protect(&self.dyndns_password)?;
+            self.dyndns_password.clear();
+        }
+        Ok(())
+    }
+
+    /// The DynDNS password to send to the service.
+    pub fn dyndns_password_plain(&self) -> anyhow::Result<String> {
+        if self.dyndns_password_dpapi.is_empty() {
+            return Ok(String::new());
+        }
+        crate::dpapi::unprotect(&self.dyndns_password_dpapi)
+    }
+
     /// Who is let in without a password (or by Basic credentials) changed.
     pub fn bypass_changed(&self, next: &Self) -> bool {
         self.bypass_local_auth != next.bypass_local_auth
@@ -261,6 +288,8 @@ pub struct AddressChoice {
 pub struct WebUiView {
     pub settings: WebUiSettings,
     pub has_password: bool,
+    /// A DynDNS password is saved (it is never sent to the window).
+    pub has_dyndns_password: bool,
     pub status: WebUiStatus,
     pub addresses: Vec<AddressChoice>,
     /// The address to open in a browser on this computer.
@@ -277,6 +306,9 @@ impl WebUiView {
     ) -> Self {
         let has_password = !settings.password_hash.is_empty();
         settings.password_hash.clear();
+        let has_dyndns_password = !settings.dyndns_password_dpapi.is_empty();
+        settings.dyndns_password.clear();
+        settings.dyndns_password_dpapi.clear();
         let local_only = settings
             .address
             .parse::<IpAddr>()
@@ -286,6 +318,7 @@ impl WebUiView {
             plain_on_network: settings.enabled && !settings.https && !local_only,
             settings,
             has_password,
+            has_dyndns_password,
             status,
             addresses,
         }

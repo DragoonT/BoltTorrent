@@ -330,11 +330,14 @@ async fn handle(conn: &Conn, req: Request<Incoming>) -> Response<Full<Bytes>> {
     let settings = conn.state.webui.settings.lock().clone();
     let (parts, body) = req.into_parts();
     let headers = &parts.headers;
-    let ip = auth::client_ip(
-        conn.peer.ip(),
-        header(headers, "x-forwarded-for"),
-        &settings,
-    );
+    // every X-Forwarded-For line, in order: a proxy may add its hop as a line of its own
+    let forwarded: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect();
+    let forwarded = (!forwarded.is_empty()).then(|| forwarded.join(","));
+    let ip = auth::client_ip(conn.peer.ip(), forwarded.as_deref(), &settings);
     let path = parts.uri.path().to_owned();
     let is_api = path.starts_with("/api/");
     let builtin = !settings.alt_webui_enabled;

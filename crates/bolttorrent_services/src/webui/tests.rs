@@ -268,6 +268,14 @@ async fn sign_in_sessions_and_bans() {
     assert_eq!(t.get("app/webapiVersion").await.1, "2.16.2");
     // a changing call refuses GET
     assert_eq!(t.get("torrents/stop?hashes=all").await.0, 405);
+    for setter in [
+        "transfer/setSpeedLimitsMode?mode=1",
+        "torrents/setSequentialDownload?hashes=all&value=true",
+        "torrents/setFirstLastPiecePrio?hashes=all&value=true",
+    ] {
+        assert_eq!(t.get(setter).await.0, 405, "{setter}");
+    }
+    assert_eq!(t.get("transfer/speedLimitsMode").await.0, 200);
     // the session expires after its timeout
     tokio::time::sleep(Duration::from_millis(2300)).await;
     assert_eq!(t.get("app/version").await.0, 403);
@@ -417,6 +425,46 @@ async fn the_localhost_bypass_refuses_a_rebound_name() {
     let cookie = headers["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
     let signed_in = [("host", rebound.as_str()), ("cookie", cookie.as_str())];
     assert_eq!(t.post_with("app/version", &[], &signed_in).await.0, 200);
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_dyndns_password_is_write_only_and_encrypted() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let secret = "dyn-secret-7731";
+    let (status, body) = t
+        .post(
+            "app/setPreferences",
+            &[("json", &format!(r#"{{"dyndns_username": "me", "dyndns_password": "{secret}"}}"#))],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let p = t.json("app/preferences").await;
+    assert_eq!(p["dyndns_username"], "me");
+    assert_eq!(p["dyndns_password"], "");
+    let file = std::fs::read_to_string(t.dir.path().join("data").join("webui.json")).unwrap();
+    assert!(!file.contains(secret));
+    let s = t.state.webui.settings.lock().clone();
+    assert_eq!(s.dyndns_password_plain().unwrap(), secret);
+    // sending the blank value back (as clients do) keeps it
+    let (status, _) = t
+        .post("app/setPreferences", &[("json", r#"{"dyndns_password": ""}"#)])
+        .await;
+    assert_eq!(status, 200);
+    let s = t.state.webui.settings.lock().clone();
+    assert_eq!(s.dyndns_password_plain().unwrap(), secret);
+    // an older file with the password in plain text is encrypted when it is read
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("webui.json"),
+        format!(r#"{{"settings": {{"dyndns_password": "{secret}"}}}}"#),
+    )
+    .unwrap();
+    let web = super::WebUi::load(dir.path());
+    assert_eq!(web.settings.lock().dyndns_password_plain().unwrap(), secret);
+    let file = std::fs::read_to_string(dir.path().join("webui.json")).unwrap();
+    assert!(!file.contains(secret), "{file}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

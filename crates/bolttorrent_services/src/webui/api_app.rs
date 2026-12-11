@@ -414,7 +414,8 @@ pub fn preferences(state: &AppState) -> Map<String, Value> {
         "dyndns_enabled": web.dyndns_enabled,
         "dyndns_service": if web.dyndns_service == DynDnsService::NoIp { 1 } else { 0 },
         "dyndns_username": web.dyndns_username,
-        "dyndns_password": web.dyndns_password,
+        // write-only: a client can set it but never read it back
+        "dyndns_password": "",
         "dyndns_domain": web.dyndns_domain,
     })));
     m.extend(obj(json!({
