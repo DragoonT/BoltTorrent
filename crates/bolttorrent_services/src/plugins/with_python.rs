@@ -257,3 +257,61 @@ async fn plugins_search_download_and_update() {
     p.uninstall("fakeone").await.unwrap();
     assert!(p.list().await.iter().all(|x| x.id != "fakeone"));
 }
+
+/// helpers.py unpacks gzip and deflate a piece at a time and stops past its 64 MiB cap: a
+/// small packed answer cannot fill the memory.
+#[test]
+fn helpers_unpack_with_a_cap() {
+    let python::Detected::Ok(found) = python::detect("") else {
+        eprintln!("No usable Python on this computer: the unpacking check is skipped");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("helpers.py"), include_str!("py/helpers.py")).unwrap();
+    const CHECK: &str = r#"
+import sys, gzip, zlib
+sys.path.insert(0, sys.argv[1])
+import helpers
+cap = helpers._MAX_BODY
+small = b'hello ' * 1000
+assert helpers._unpack(gzip.compress(small), 'gzip') == small
+assert helpers._unpack(gzip.compress(small) + gzip.compress(b'x'), '') == small + b'x'
+assert helpers._unpack(zlib.compress(small), 'deflate') == small
+raw = zlib.compressobj(9, zlib.DEFLATED, -15)
+assert helpers._unpack(raw.compress(small) + raw.flush(), 'deflate') == small
+assert helpers._unpack(small, '') == small
+assert len(helpers._unpack(gzip.compress(b'\0' * cap), 'gzip')) == cap
+for packed, body in [('gzip', gzip.compress(b'\0' * (cap + 1))),
+                     ('deflate', zlib.compress(b'\0' * (cap + 1))),
+                     ('gzip', gzip.compress(b'\0' * (cap // 2)) * 3)]:
+    assert len(body) < 1000000
+    try:
+        helpers._unpack(body, packed)
+        raise SystemExit('a bomb was unpacked whole (%s)' % packed)
+    except ValueError as e:
+        assert 'too big' in str(e), e
+for broken in [gzip.compress(small)[:-12], b'\x1f\x8bnot gzip at all']:
+    try:
+        helpers._unpack(broken, 'gzip')
+        raise SystemExit('a broken answer was read')
+    except ValueError:
+        pass
+print('unpacked fine')
+"#;
+    let mut cmd = std::process::Command::new(&found.exe);
+    cmd.args(["-I", "-c", CHECK])
+        .arg(dir.path())
+        .stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = cmd.output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success() && text.contains("unpacked fine"), "{text}");
+}

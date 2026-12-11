@@ -541,7 +541,7 @@ impl Plugins {
         http: &reqwest::Client,
         base: &str,
     ) -> anyhow::Result<Vec<PluginUpdated>> {
-        let index = fetch_text(http, &format!("{base}versions.txt")).await?;
+        let index = fetch_update(http, &format!("{base}versions.txt")).await?;
         let remote = meta::parse_versions(&index);
         let installed = self.list().await;
         let mut done = Vec::new();
@@ -552,7 +552,7 @@ impl Plugins {
             if meta::cmp_versions(newer, &p.version) != std::cmp::Ordering::Greater {
                 continue;
             }
-            let text = fetch_text(http, &format!("{base}{}.py", p.id)).await?;
+            let text = fetch_update(http, &format!("{base}{}.py", p.id)).await?;
             let got = self.install_text(&p.id, &text).await?;
             done.push(PluginUpdated {
                 id: p.id.clone(),
@@ -874,6 +874,29 @@ async fn fetch_text(http: &reqwest::Client, url: &str) -> anyhow::Result<String>
     String::from_utf8(bytes).context("the file isn't text")
 }
 
+/// The same address over https, for a plain `http://` one.
+fn https_of(url: &str) -> Option<String> {
+    let scheme = url.get(..7)?;
+    scheme
+        .eq_ignore_ascii_case("http://")
+        .then(|| format!("https://{}", &url[7..]))
+}
+
+/// A file of a plugin update. A plain http:// address is read over https:// instead (a
+/// plugin is a program and plain http lets anyone on the way swap it); when that fails the
+/// update says it needs https rather than failing without a reason.
+async fn fetch_update(http: &reqwest::Client, url: &str) -> anyhow::Result<String> {
+    let plain_test_server = cfg!(test) && url.starts_with("http://127.0.0.1:");
+    let Some(secure) = https_of(url).filter(|_| !plain_test_server) else {
+        return fetch_text(http, url).await;
+    };
+    fetch_text(http, &secure).await.map_err(|e| {
+        anyhow::anyhow!(
+            "The update needs https: {url} is a plain http:// address and {secure} could not be read ({e:#})"
+        )
+    })
+}
+
 /// .torrent files plugins saved more than a day ago go.
 fn clean_downloads(dir: &Path) {
     let Ok(rd) = std::fs::read_dir(dir) else {
@@ -1061,6 +1084,32 @@ mod tests {
         let base = crate::testserver::serve(move |_| crate::testserver::Reply::ok(&big)).await;
         let e = fetch_text(&http, &format!("{base}/big.py")).await.unwrap_err();
         assert!(format!("{e:#}").contains("too big"), "{e:#}");
+    }
+
+    #[tokio::test]
+    async fn an_update_over_plain_http_is_tried_over_https() {
+        assert_eq!(
+            https_of("HTTP://site.example/engines/").as_deref(),
+            Some("https://site.example/engines/")
+        );
+        assert_eq!(https_of("https://site.example/a.py"), None);
+        assert_eq!(https_of("ftp://x"), None);
+        assert_eq!(https_of("http"), None);
+        // a plain http index on this computer: https is tried (nothing answers there) and the
+        // update says it needs https
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let base = format!("http://localhost:{port}");
+        let dir = tempfile::tempdir().unwrap();
+        let p = Plugins::load(dir.path());
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let e = p.update_from(&http, &format!("{base}/")).await.unwrap_err();
+        let text = format!("{e:#}");
+        assert!(text.contains("The update needs https"), "{text}");
+        assert!(text.contains("https://localhost:"), "{text}");
     }
 
     #[test]
