@@ -141,6 +141,8 @@ pub enum Cat {
     All,
     None,
     Named(String),
+    /// A line of the tracker filter (qBittorrent's), under the categories in the same select.
+    Tracker(super::find::TrackerFilter),
 }
 
 impl Cat {
@@ -149,6 +151,7 @@ impl Cat {
             Cat::All => true,
             Cat::None => t.category.is_none(),
             Cat::Named(c) => t.category.as_deref() == Some(c.as_str()),
+            Cat::Tracker(f) => f.passes(t),
         }
     }
 
@@ -157,6 +160,7 @@ impl Cat {
             Cat::All => L("All categories", "Все категории").to_owned(),
             Cat::None => L("No category", "Без категории").to_owned(),
             Cat::Named(c) => c.clone(),
+            Cat::Tracker(f) => f.label(),
         }
     }
 }
@@ -437,8 +441,13 @@ pub fn sort_menu(kind: Kind, current: SortKey) -> Vec<Entry> {
         .collect()
 }
 
-/// The choices of the category select: all, each category, none.
-pub fn cat_menu(cats: &[String], current: &Cat) -> Vec<Entry> {
+/// The choices of the category select: all, each category, none; then the tracker filter's
+/// lines with their counts (`find::tracker_groups`), when a torrent has a tracker.
+pub fn cat_menu(
+    cats: &[String],
+    current: &Cat,
+    trackers: &[(super::find::TrackerFilter, usize)],
+) -> Vec<Entry> {
     let mut v = vec![choice(
         Cat::All.label(),
         *current == Cat::All,
@@ -453,6 +462,19 @@ pub fn cat_menu(cats: &[String], current: &Cat) -> Vec<Entry> {
         *current == Cat::None,
         Pick::Cat(Cat::None),
     ));
+    if !trackers.is_empty() {
+        v.push(Entry::Sep);
+        for (f, n) in trackers {
+            let cat = Cat::Tracker(f.clone());
+            v.push(Entry::Item(Item {
+                count: Some(*n),
+                ..match choice(f.label(), *current == cat, Pick::Cat(cat)) {
+                    Entry::Item(i) => i,
+                    Entry::Sep => unreachable!("a choice is an item"),
+                }
+            }));
+        }
+    }
     v
 }
 
@@ -662,8 +684,24 @@ mod tests {
         let s = sort_menu(Kind::Air, SortKey::Name);
         assert_eq!(s.len(), 6);
         assert!(matches!(&s[1], Entry::Item(i) if i.on));
-        let c = cat_menu(&["Linux".to_owned()], &Cat::None);
+        let c = cat_menu(&["Linux".to_owned()], &Cat::None, &[]);
         assert_eq!(labels(&c), ["All categories", "Linux", "No category"]);
         assert!(matches!(&c[2], Entry::Item(i) if i.on));
+        // The tracker filter follows the categories, with its counts.
+        use crate::views::list::find::TrackerFilter;
+        let picked = Cat::Tracker(TrackerFilter::Site("t-example.org".into()));
+        let c = cat_menu(
+            &[],
+            &picked,
+            &[
+                (TrackerFilter::Trackerless, 1),
+                (TrackerFilter::Site("t-example.org".into()), 3),
+            ],
+        );
+        assert_eq!(
+            labels(&c),
+            ["All categories", "No category", "—", "Trackerless", "t-example.org"]
+        );
+        assert!(matches!(&c[4], Entry::Item(i) if i.on && i.count == Some(3)));
     }
 }

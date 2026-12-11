@@ -72,6 +72,8 @@ actions!(
         RemoveSelected,
         /// Edit → Select all
         SelectAll,
+        /// Edit → Invert selection (Ctrl+Shift+A)
+        InvertSelection,
         /// Edit → Up / Down in the queue
         QueueUpSelected,
         QueueDownSelected,
@@ -109,6 +111,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("delete", RemoveSelected, Some(ROOT)),
         KeyBinding::new("ctrl-a", SelectAll, Some(ROOT)),
+        KeyBinding::new("ctrl-shift-a", InvertSelection, Some(ROOT)),
         KeyBinding::new("alt-up", QueueUpSelected, Some(ROOT)),
         KeyBinding::new("alt-down", QueueDownSelected, Some(ROOT)),
         KeyBinding::new("ctrl-j", TogglePane, Some(ROOT)),
@@ -1015,6 +1018,17 @@ impl Render for ClassicView {
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 let all = this.rows.clone();
                 this.model.update(cx, |m, cx| m.set_picked(all, cx));
+            }))
+            .on_action(cx.listener(|this, _: &InvertSelection, _, cx| {
+                // Nothing picked: the selected row counts as the one picked.
+                let m = this.model.read(cx);
+                let picked = if m.picked.is_empty() {
+                    m.selected.get(m.mode).iter().cloned().collect()
+                } else {
+                    m.picked.clone()
+                };
+                let next = crate::views::list::find::inverted(&this.rows, &picked);
+                this.model.update(cx, |m, cx| m.set_picked(next, cx));
             }))
             .on_action(
                 cx.listener(|this, _: &QueueUpSelected, _, cx| this.queue_selected(true, cx)),

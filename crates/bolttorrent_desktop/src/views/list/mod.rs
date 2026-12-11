@@ -76,6 +76,8 @@ actions!(
         RowMenu,
         /// Ctrl+A
         PickAll,
+        /// Ctrl+Shift+A: the picked rows turned inside out
+        InvertPicked,
         /// Esc with several picked
         ClearPicked,
         /// Esc in the search box: empty it and go back to the list
@@ -106,6 +108,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("menu", RowMenu, Some(LIST)),
         KeyBinding::new("shift-f10", RowMenu, Some(LIST)),
         KeyBinding::new("ctrl-a", PickAll, Some(LIST)),
+        KeyBinding::new("ctrl-shift-a", InvertPicked, Some(LIST)),
         KeyBinding::new("escape", ClearPicked, Some(LIST)),
         KeyBinding::new("escape", SearchEscape, Some(SEARCH)),
         KeyBinding::new("up", MenuPrev, Some(MENU)),
@@ -667,7 +670,7 @@ impl ListView {
             PopupKind::Sort => sort_menu(m.scope().unwrap_or(Kind::Intake), m.cur_sort()),
             PopupKind::Category => {
                 let f = categories(m);
-                cat_menu(&f, &self.cat)
+                cat_menu(&f, &self.cat, &tracker_lines(m))
             }
             PopupKind::Filter => {
                 let all = m.list_torrents();
@@ -1391,9 +1394,11 @@ impl ListView {
         );
         let sort_labels: Vec<&str> = sorts_in(f.scope).into_iter().map(sort_label).collect();
         let sort_w = fit_width(window, &sort_labels);
-        let cat_w = (!f.cats.is_empty()).then(|| {
+        let trackers = tracker_lines(self.model.read(cx));
+        let cat_w = (!f.cats.is_empty() || !trackers.is_empty()).then(|| {
             let mut labels: Vec<String> = vec![Cat::All.label(), Cat::None.label()];
             labels.extend(f.cats.iter().cloned());
+            labels.extend(trackers.iter().map(|(t, _)| t.label()));
             let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
             fit_width(window, &refs)
         });
@@ -1952,6 +1957,15 @@ fn categories(m: &AppModel) -> Vec<String> {
     cats
 }
 
+/// The tracker filter's lines of the open tab (none while no torrent has a tracker).
+fn tracker_lines(m: &AppModel) -> Vec<(find::TrackerFilter, usize)> {
+    let all = m.list_torrents();
+    if all.iter().all(|t| t.trackers.is_empty()) {
+        return Vec::new();
+    }
+    find::tracker_groups(&all, 8)
+}
+
 /// The chips of the header in their order, each with its count: All, the chosen one, and the
 /// others that have something in them.
 fn chip_list(scope: Option<Kind>, current: Filter, all: &[&Torrent]) -> Vec<(Filter, usize)> {
@@ -2306,6 +2320,16 @@ impl Render for ListView {
                 .on_action(cx.listener(|this, _: &PickAll, _, cx| {
                     let all = this.rows.clone();
                     this.set_picked(all, cx);
+                }))
+                .on_action(cx.listener(|this, _: &InvertPicked, _, cx| {
+                    let m = this.model.read(cx);
+                    let picked = if m.picked.is_empty() {
+                        m.selected.get(m.mode).iter().cloned().collect()
+                    } else {
+                        m.picked.clone()
+                    };
+                    let next = find::inverted(&this.rows, &picked);
+                    this.set_picked(next, cx);
                 }))
                 .on_action(cx.listener(|this, _: &ClearPicked, _, cx| {
                     if this.model.read(cx).picked.is_empty() {

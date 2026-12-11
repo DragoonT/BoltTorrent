@@ -32,18 +32,18 @@ use crate::{
     views::list::{
         actions::{
             self as row_actions, AddFromClipboard, AddLinks, AddPeersTo, AfterDoneNothing,
-            AfterDoneShutdown, AfterDoneSleep, CopyHash, CopyMagnet, CopyName, EditTorrents,
-            ForceStart, OpenFolder, OpenQueueSettings, OpenSpeedSettings, PauseAll, PlayTorrent,
-            QueueBottom, QueueTop, Reannounce, Recheck, ResumeAll, SaveTorrentFile, SetLocation,
-            ShowEvents, SuperSeed,
+            AfterDoneShutdown, AfterDoneSleep, CopyComment, CopyContentPath, CopyHash, CopyMagnet,
+            CopyName, EditTorrents, ForceStart, LockWindow, OpenFolder, OpenQueueSettings,
+            OpenSpeedSettings, PauseAll, PlayTorrent, QueueBottom, QueueTop, Reannounce, Recheck,
+            ResumeAll, SaveTorrentFile, SetLocation, ShowEvents, SuperSeed, ToggleSession,
         },
         menu::{can_super_seed, force_label, playable, super_seed_label},
     },
 };
 
 use super::{
-    About, ClassicView, LookClassic, LookTablo, PauseSelected, QueueDownSelected, QueueUpSelected,
-    Quit, RemoveSelected, SelectAll, ShowKeys, StartSelected, TITLE_H, TogglePane,
+    About, ClassicView, InvertSelection, LookClassic, LookTablo, PauseSelected, QueueDownSelected,
+    QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowKeys, StartSelected, TITLE_H, TogglePane,
 };
 
 /// The mark (`.t-logo`): "Sb" on a rounded square in the text colour.
@@ -128,6 +128,8 @@ struct Now {
     /// The torrent the toggles read: the selected one, else the first picked.
     cursor: Option<Torrent>,
     after: AfterDone,
+    /// The open tab's session is paused (Edit → Pause the session is ticked).
+    session_paused: bool,
 }
 
 fn now(model: &gpui_kit::Entity<AppModel>, cx: &gpui_kit::App) -> Now {
@@ -151,6 +153,7 @@ fn now(model: &gpui_kit::Entity<AppModel>, cx: &gpui_kit::App) -> Now {
         intake: m.mode == Kind::Intake,
         cursor,
         after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
+        session_paused: crate::views::session_ctl::session_paused(&m.list_torrents(), m.scope()),
     }
 }
 
@@ -270,6 +273,11 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             Line::Sep,
             item(L("Start all", "Запустить все"), "circle-play", ResumeAll),
             item(L("Pause all", "Пауза для всех"), "circle-pause", PauseAll),
+            check(
+                L("Pause the session", "Приостановить сессию"),
+                n.session_paused,
+                ToggleSession,
+            ),
             Line::Sep,
             item_if(
                 L("Up in the queue", "Выше в очереди"),
@@ -297,6 +305,11 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             ),
             Line::Sep,
             item(L("Select all", "Выделить все"), "list-checks", SelectAll),
+            item(
+                L("Invert selection", "Обратить выделение"),
+                "arrow-left-right",
+                InvertSelection,
+            ),
             item(L("Find…", "Найти…"), "search", FindTorrent),
         ],
         Menu::Torrent => vec![
@@ -358,24 +371,27 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 t.is_some_and(playable),
             ),
             Line::Sep,
-            item_if(
-                L("Copy name", "Скопировать название"),
-                "copy",
-                CopyName,
-                any,
-            ),
-            item_if(
-                L("Copy magnet link", "Скопировать magnet-ссылку"),
-                "link",
-                CopyMagnet,
-                any,
-            ),
-            item_if(
-                L("Copy info hash", "Скопировать хеш"),
-                "hash",
-                CopyHash,
-                any,
-            ),
+            Line::Sub {
+                label: L("Copy", "Скопировать").to_owned(),
+                icon: "copy",
+                lines: vec![
+                    item_if(L("Name", "Название"), "copy", CopyName, any),
+                    item_if(L("Info hash v1", "Инфо-хеш v1"), "hash", CopyHash, any),
+                    item_if(L("Magnet link", "Magnet-ссылка"), "link", CopyMagnet, any),
+                    item_if(
+                        L("Comment", "Комментарий"),
+                        "message-square",
+                        CopyComment,
+                        any,
+                    ),
+                    item_if(
+                        L("Content path", "Путь к содержимому"),
+                        "folder",
+                        CopyContentPath,
+                        any,
+                    ),
+                ],
+            },
         ],
         Menu::View => vec![
             check(
@@ -422,6 +438,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 ToggleMini,
             ),
             check(L("Quiet upload", "Тихая отдача"), n.quiet, ToggleQuiet),
+            item(L("Lock BoltTorrent", "Заблокировать BoltTorrent"), "lock", LockWindow),
             Line::Sep,
             Line::Sub {
                 label: L("When downloads finish", "Когда всё скачается").to_owned(),
@@ -773,6 +790,7 @@ mod tests {
             intake: mode == Kind::Intake,
             cursor,
             after: AfterDone::Sleep,
+            session_paused: false,
         }
     }
 
@@ -833,6 +851,11 @@ mod tests {
             CopyName.name(),
             CopyMagnet.name(),
             CopyHash.name(),
+            CopyComment.name(),
+            CopyContentPath.name(),
+            ToggleSession.name(),
+            LockWindow.name(),
+            InvertSelection.name(),
             SaveTorrentFile.name(),
             AddTorrent.name(),
             AddFromClipboard.name(),

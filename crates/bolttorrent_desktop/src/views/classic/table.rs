@@ -108,6 +108,9 @@ impl Col {
 pub struct Sort {
     pub col: Col,
     pub desc: bool,
+    /// The column sorted by before, which orders the ties (qBittorrent 5.3's secondary sort
+    /// column), and its way.
+    pub then: Option<(Col, bool)>,
 }
 
 impl Default for Sort {
@@ -115,22 +118,25 @@ impl Default for Sort {
         Sort {
             col: Col::Num,
             desc: false,
+            then: None,
         }
     }
 }
 
 impl Sort {
-    /// A click on a header: the same column turns round, another starts its own way.
+    /// A click on a header: the same column turns round, another starts its own way and the
+    /// one before orders its ties.
     fn click(self, col: Col) -> Sort {
         if self.col == col {
             Sort {
-                col,
                 desc: !self.desc,
+                ..self
             }
         } else {
             Sort {
                 col,
                 desc: col.first_desc(),
+                then: (self.col != Col::Num).then_some((self.col, self.desc)),
             }
         }
     }
@@ -232,13 +238,21 @@ fn cmp(col: Col, a: &Torrent, b: &Torrent) -> Ordering {
     }
 }
 
-/// The rows in the order of `sort`; ties keep the engine's order (`base`).
+/// The rows in the order of `sort`; ties go by the column sorted before, then keep the
+/// engine's order (`base`).
 pub fn order<'a>(base: &[&'a Torrent], sort: Sort) -> Vec<&'a Torrent> {
     let mut v = base.to_vec();
-    v.sort_by(|a, b| cmp(sort.col, a, b));
-    if sort.desc {
-        v.reverse();
-    }
+    let Some((then, then_desc)) = sort.then else {
+        v.sort_by(|a, b| cmp(sort.col, a, b));
+        if sort.desc {
+            v.reverse();
+        }
+        return v;
+    };
+    let way = |o: Ordering, desc: bool| if desc { o.reverse() } else { o };
+    v.sort_by(|a, b| {
+        way(cmp(sort.col, a, b), sort.desc).then_with(|| way(cmp(then, a, b), then_desc))
+    });
     v
 }
 
@@ -545,13 +559,23 @@ impl ClassicView {
         let lines = (entries.len() + 1 - seps, seps);
         let view = cx.weak_entity();
         let order = crate::views::list::menu::order_menu(&t);
+        let copies = crate::views::list::menu::copy_menu();
         let menu = PopupMenu::build(window, cx, move |mut menu, window, cx| {
             for e in entries {
                 match e {
                     Entry::Sep => menu = menu.separator(),
-                    Entry::Item(it) if it.pick == Pick::Row(RowAct::PieceOrder) => {
-                        // "Download order ›": its two toggles, ticked when on.
-                        let (h, view, order) = (hash.clone(), view.clone(), order.clone());
+                    Entry::Item(it)
+                        if it.pick == Pick::Row(RowAct::PieceOrder)
+                            || it.pick == Pick::Row(RowAct::CopyMenu) =>
+                    {
+                        // "Download order ›": its two toggles, ticked when on; "Copy ›": what
+                        // to copy.
+                        let order = if it.pick == Pick::Row(RowAct::CopyMenu) {
+                            copies.clone()
+                        } else {
+                            order.clone()
+                        };
+                        let (h, view) = (hash.clone(), view.clone());
                         let icon = it
                             .glyph
                             .and_then(theme::svg_for_glyph)
@@ -1507,23 +1531,45 @@ mod tests {
             s,
             Sort {
                 col: Col::Down,
-                desc: true
+                desc: true,
+                then: None,
             }
         );
         assert_eq!(
             s.click(Col::Down),
             Sort {
                 col: Col::Down,
-                desc: false
+                desc: false,
+                then: None,
             }
         );
+        // Another column: the one before orders its ties.
         assert_eq!(
             s.click(Col::Name),
             Sort {
                 col: Col::Name,
-                desc: false
+                desc: false,
+                then: Some((Col::Down, true)),
             }
         );
+    }
+
+    #[test]
+    fn ties_go_by_the_column_sorted_before() {
+        let mut a = torrent("a", Kind::Intake, StateName::Downloading);
+        a.down_bps = 5;
+        let mut b = torrent("b", Kind::Intake, StateName::Downloading);
+        b.down_bps = 9;
+        let mut c = torrent("c", Kind::Intake, StateName::Paused);
+        c.down_bps = 7;
+        let base = [&a, &b, &c];
+        let names = |v: Vec<&Torrent>| v.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        // By speed, then by status: the two downloading ones keep the speed order.
+        let s = Sort::default().click(Col::Down).click(Col::Status);
+        assert_eq!(s.then, Some((Col::Down, true)));
+        assert_eq!(names(order(&base, s)), ["b", "a", "c"]);
+        // Turned round, the status goes the other way, the ties still by speed.
+        assert_eq!(names(order(&base, s.click(Col::Status))), ["c", "b", "a"]);
     }
 
     #[test]
@@ -1538,12 +1584,14 @@ mod tests {
         let down = Sort {
             col: Col::Down,
             desc: true,
+            then: None,
         };
         assert_eq!(names(order(&base, down)), ["b", "a", "c"]);
         assert_eq!(names(order(&base, Sort::default())), ["a", "b", "c"]);
         let status = Sort {
             col: Col::Status,
             desc: false,
+            then: None,
         };
         assert_eq!(names(order(&base, status)), ["a", "b", "c"]);
     }
