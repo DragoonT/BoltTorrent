@@ -87,7 +87,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | mini | stats | look |
                              stats-window | details-window | links | edit | events |
-                             achievements | sessionstats
+                             achievements | sessionstats | plugins
   --pick <text>              the torrent whose name contains this text
   --tab <1-7>                the details tab: overview, files, peers, trackers, options, journal,
                              http sources
@@ -213,7 +213,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 21] = [
+                const OPEN: [&str; 22] = [
                     "details",
                     "gate",
                     "settings",
@@ -235,6 +235,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "events",
                     "achievements",
                     "sessionstats",
+                    "plugins",
                 ];
                 let v = value("what to open")?;
                 if !OPEN.contains(&v.as_str()) {

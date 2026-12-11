@@ -704,6 +704,11 @@ pub struct RssItem {
 pub use bolttorrent_services::{
     Found as SearchResponse, Hit as SearchResult, Indexer, IndexerError, Rule as RssRule,
 };
+/// Search plugins in qBittorrent's format (bolttorrent_services::plugins).
+pub use bolttorrent_services::{
+    PluginSearchPage, PluginSettings, PluginUpdated, PluginsView, PythonState, PythonStatus,
+    SavedFilter, SavedTab, SearchPlugin, SearchSession,
+};
 
 /// The achievements («Награды»): their catalogue and rules live in bolttorrent_services.
 pub use bolttorrent_services::{Award, AwardGroup, AwardState, Tier, Unit};
