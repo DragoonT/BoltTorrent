@@ -553,15 +553,28 @@ impl Plugins {
         only: Option<Vec<String>>,
     ) -> anyhow::Result<u64> {
         let cat = meta::category(category).unwrap_or("all");
-        let plugins: Vec<SearchPlugin> = self
+        let chosen: Vec<SearchPlugin> = self
             .list()
             .await
             .into_iter()
-            .filter(|p| p.error.is_none())
             .filter(|p| match &only {
                 Some(ids) => ids.contains(&p.id),
                 None => p.enabled,
             })
+            .collect();
+        // Plugins that don't load are named in the errors rather than left out silently.
+        let broken: Vec<IndexerError> = chosen
+            .iter()
+            .filter_map(|p| {
+                p.error.as_ref().map(|e| IndexerError {
+                    indexer: p.display_name().to_owned(),
+                    error: format!("the plugin doesn't load ({e})"),
+                })
+            })
+            .collect();
+        let plugins: Vec<SearchPlugin> = chosen
+            .into_iter()
+            .filter(|p| p.error.is_none())
             .filter(|p| cat == "all" || p.categories.iter().any(|c| c == cat))
             .collect();
         let runner = if plugins.is_empty() {
@@ -571,7 +584,7 @@ impl Plugins {
         };
         let job = Arc::new(Mutex::new(Job {
             hits: Vec::new(),
-            errors: Vec::new(),
+            errors: broken,
             running: plugins.len() as u32,
             tasks: Vec::new(),
             finished: plugins.is_empty().then(Instant::now),

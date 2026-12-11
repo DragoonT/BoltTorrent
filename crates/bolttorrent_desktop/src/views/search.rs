@@ -1851,7 +1851,7 @@ impl SearchView {
             let page = r.info_url.clone().map(|url| {
                 ibtn(
                     ("sx-page", i),
-                    glyph::LINK,
+                    glyph::OPEN,
                     28.,
                     L("Open the description page", "Открыть страницу описания"),
                     false,

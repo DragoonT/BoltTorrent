@@ -97,7 +97,7 @@ impl DemoPlugins {
                         "AttributeError: type object 'oldindex' has no attribute 'supported_categories'"
                             .into(),
                     ),
-                    ..plugin("oldindex", "", "0.9", "", &[], true)
+                    ..plugin("oldindex", "", "0.9", "", &[], false)
                 },
             ],
             jobs: Vec::new(),
@@ -274,10 +274,13 @@ impl DemoPlugins {
         let errors = self
             .plugins
             .iter()
-            .filter(|p| p.enabled && p.error.is_some() && t >= Duration::from_millis(400))
+            .filter(|p| p.enabled && p.error.is_some())
             .map(|p| IndexerError {
                 indexer: p.id.clone(),
-                error: "The plugin doesn't load: open Search plugins to see why".into(),
+                error: format!(
+                    "the plugin doesn't load ({})",
+                    p.error.clone().unwrap_or_default()
+                ),
             })
             .collect();
         let from = from.min(shown.len());

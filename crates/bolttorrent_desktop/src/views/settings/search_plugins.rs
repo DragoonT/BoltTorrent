@@ -245,8 +245,9 @@ impl SettingsView {
 
         let (py_line, py_small, py_ok) = python_line(&v);
         let py_text = match py_small {
-            Some(sm) if !py_ok || s.python_path.trim().is_empty() => format!("{py_line}. {sm}"),
-            _ => py_line,
+            Some(sm) if py_ok => tr(format!("{py_line}: {sm}"), format!("{py_line}: {sm}")),
+            Some(sm) => format!("{py_line}. {sm}"),
+            None => py_line,
         };
         let py_color: Hsla = if py_ok { p.text_3 } else { p.amber };
         let py_state = self.plug_box(

@@ -70,6 +70,8 @@ actions!(
         /// Settings → Speed, Settings → Connections (queue and seeding)
         OpenSpeedSettings,
         OpenQueueSettings,
+        /// The search plugins dialog (qBittorrent's View → Search engine → Search plugins…)
+        OpenSearchPlugins,
     ]
 );
 
@@ -181,6 +183,9 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         },
         OpenQueueSettings => |m: &Entity<AppModel>, cx: &mut Context<V>| {
             m.update(cx, |m, cx| m.open_settings(true, Some(SettingsSection::Connections), cx))
+        },
+        OpenSearchPlugins => |m: &Entity<AppModel>, cx: &mut Context<V>| {
+            m.update(cx, |m, cx| m.open_plugins(true, cx))
         },
     )
 }

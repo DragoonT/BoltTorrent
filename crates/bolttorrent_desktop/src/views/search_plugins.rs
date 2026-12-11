@@ -898,7 +898,7 @@ impl Render for PluginsDialog {
                 "pl-file",
                 Btn::Ghost,
                 Size::Md,
-                Some(glyph::OPEN),
+                Some(glyph::FOLDER),
                 L("Install from file\u{2026}", "Установить из файла\u{2026}"),
                 !idle,
                 &p,
