@@ -659,7 +659,7 @@ impl ListView {
                 .torrent(hash)
                 .map(|t| {
                     if *copy {
-                        menu::copy_menu()
+                        menu::copy_menu(t)
                     } else if *order {
                         order_menu(t)
                     } else {

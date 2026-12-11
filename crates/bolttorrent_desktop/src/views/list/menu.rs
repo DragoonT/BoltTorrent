@@ -56,11 +56,13 @@ pub enum RowAct {
     CopyComment,
     /// Where the torrent's content is on disk (qBittorrent's "Copy content path").
     CopyPath,
+    /// The BEP 52 info hash of a v2 or hybrid torrent.
+    CopyHashV2,
 }
 
-/// "Copy ›" (qBittorrent 5.3): name, info hash, magnet link, comment, content path. rqbit
-/// knows BitTorrent v1 only, so there is no v2 hash to copy.
-pub fn copy_menu() -> Vec<Entry> {
+/// "Copy ›" (qBittorrent 5.3): name, info hashes v1 and v2, magnet link, comment, content
+/// path. "Info hash v2" works only for a v2 or hybrid torrent (BEP 52).
+pub fn copy_menu(t: &Torrent) -> Vec<Entry> {
     vec![
         hinted(
             L("Name", "Название"),
@@ -73,6 +75,14 @@ pub fn copy_menu() -> Vec<Entry> {
             glyph::COPY,
             RowAct::CopyHash,
         )),
+        Entry::Item(Item {
+            disabled: t.info_hash_v2.is_none(),
+            ..row(
+                L("Info hash v2", "Инфо-хеш v2"),
+                glyph::COPY,
+                RowAct::CopyHashV2,
+            )
+        }),
         hinted(
             L("Magnet link", "Magnet-ссылка"),
             glyph::LINK,
@@ -605,7 +615,7 @@ mod tests {
         let mut t = torrent("x", Kind::Intake, StateName::Downloading);
         t.queue_pos = Some(2);
         let mut menu = row_menu(&t, Kind::Intake);
-        menu.extend(copy_menu());
+        menu.extend(copy_menu(&t));
         for (act, key) in [
             (RowAct::PauseResume, "Space"),
             (RowAct::Force, "Ctrl+Shift+F"),
@@ -666,15 +676,21 @@ mod tests {
             Some("›")
         );
         assert_eq!(
-            labels(&copy_menu()),
+            labels(&copy_menu(&t)),
             [
                 "Name",
                 "Info hash v1",
+                "Info hash v2",
                 "Magnet link",
                 "Comment",
                 "Content path"
             ]
         );
+        // The v2 hash only for a v2 or hybrid torrent.
+        assert!(item(&copy_menu(&t), RowAct::CopyHashV2).unwrap().disabled);
+        let mut v2 = t.clone();
+        v2.info_hash_v2 = Some("ab".repeat(32));
+        assert!(!item(&copy_menu(&v2), RowAct::CopyHashV2).unwrap().disabled);
     }
 
     #[test]
