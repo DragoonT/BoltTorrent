@@ -266,6 +266,8 @@ pub struct TrackerStatus {
     pub error: Option<String>,
     pub interval: Option<Duration>,
     pub ok_count: u32,
+    /// The "warning message" of the last successful announce, if it had one.
+    pub warning: Option<String>,
 }
 
 impl ManagedTorrentShared {
@@ -288,10 +290,12 @@ impl ManagedTorrentShared {
                 seeders,
                 leechers,
                 interval,
+                warning,
                 ..
             } => {
                 st.last_ok = Some(now);
                 st.error = None;
+                st.warning = warning;
                 st.seeders = seeders.or(st.seeders);
                 st.leechers = leechers.or(st.leechers);
                 st.interval = Some(interval);

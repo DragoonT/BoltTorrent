@@ -24,6 +24,8 @@ use qb::{demo_peer_extra, demo_piece_availability};
 mod i2p;
 #[path = "demo_limits.rs"]
 mod limits;
+#[path = "demo_window.rs"]
+mod window;
 #[path = "demo_search.rs"]
 mod search_plugins;
 
@@ -197,6 +199,7 @@ fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Track
                         "tracker timed out after 20 s".to_owned()
                     }),
                     contacted: true,
+                    warning: None,
                 }
             } else {
                 let seeders = 4.0 + r.below(60.0);
@@ -211,6 +214,9 @@ fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Track
                     next_announce_secs: Some(next as u64),
                     error: None,
                     contacted: true,
+                    // A tracker that answers with a warning (the tracker filter's "Warning").
+                    warning: (host == "bt2.t-example.org")
+                        .then(|| "Please update your client to the latest version".to_owned()),
                 }
             }
         })
@@ -989,6 +995,7 @@ impl State {
                     save_path: Some(DL.into()),
                     ..AddingSettings::default()
                 },
+                behaviour: Default::default(),
             },
             app: AppSettings {
                 theme: opts.theme,
@@ -1025,6 +1032,14 @@ impl State {
                 resolve_peer_countries: true,
                 resolve_peer_hosts: true,
                 eta_seconds: false,
+                // The log file on in the demo, so Settings → Log shows its options.
+                behaviour: crate::api::WindowBehaviour {
+                    log_file: bolttorrent_services::log_file::LogFileSettings {
+                        enabled: true,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
             },
             sess_up: 6.2 * GB,
             sess_down: 9.8 * GB,
@@ -1481,6 +1496,16 @@ impl State {
                 LogLevel::Warn,
                 "tracker_comms",
                 "bt.t-example.org: tracker timed out after 20 s",
+            ),
+            (
+                LogLevel::Info,
+                "librqbit::session",
+                "Banned peer 192.0.2.4: incoming connection refused",
+            ),
+            (
+                LogLevel::Info,
+                "librqbit::torrent_state::live",
+                "Banned peer 198.51.100.17: not connecting to it",
             ),
             (LogLevel::Error, "bolttorrent_core::engine", &dos),
         ];
@@ -4098,6 +4123,14 @@ impl Backend for DemoBackend {
 
     fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()> {
         self.demo_share_limits(hash, limits)
+    }
+
+    fn pause_session(&self, kind: Option<Kind>, paused: bool) -> Call<usize> {
+        self.demo_pause_session(kind, paused)
+    }
+
+    fn set_engine_behaviour(&self, behaviour: EngineBehaviour) -> Call<()> {
+        self.demo_engine_behaviour(behaviour)
     }
 }
 

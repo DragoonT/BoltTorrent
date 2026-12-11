@@ -1,0 +1,189 @@
+//! The lock (qBittorrent's "Lock qBittorrent", here Ctrl+Alt+L): the whole window is covered
+//! by a plain page with a password box; nothing of the list shows until the password matches
+//! the hash kept in the settings (`bolttorrent_services::behaviour`). Seeding and downloading go
+//! on underneath.
+
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::{
+    AppContext as _, Context, Entity, Focusable as _, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
+};
+
+use crate::{
+    i18n::L,
+    model::AppModel,
+    theme,
+    views::{
+        classic::mark,
+        dialogs::{Btn, Size, btn, field_err, input_frame},
+        session_ctl,
+    },
+};
+
+pub struct LockView {
+    model: Entity<AppModel>,
+    input: Option<Entity<InputState>>,
+    _sub: Option<Subscription>,
+    error: Option<String>,
+    /// The lock was on last frame: the box takes the focus when it comes.
+    was_locked: bool,
+}
+
+impl LockView {
+    pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        Self {
+            model,
+            input: None,
+            _sub: None,
+            error: None,
+            was_locked: false,
+        }
+    }
+
+    fn ensure_input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
+        if let Some(i) = &self.input {
+            return i.clone();
+        }
+        let i = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(L("Password", "Пароль"))
+        });
+        self._sub = Some(cx.subscribe(&i, |this, _, ev: &InputEvent, cx| match ev {
+            InputEvent::PressEnter { .. } => this.unlock(cx),
+            InputEvent::Change if this.error.take().is_some() => cx.notify(),
+            _ => {}
+        }));
+        self.input = Some(i.clone());
+        i
+    }
+
+    fn unlock(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.input.clone() else {
+            return;
+        };
+        let typed = input.read(cx).value().to_string();
+        let hash = self
+            .model
+            .read(cx)
+            .app
+            .as_ref()
+            .and_then(|a| a.behaviour.lock_hash.clone());
+        let ok = match &hash {
+            Some(h) => bolttorrent_services::behaviour::verify_password(h, &typed),
+            // The password was taken away meanwhile: nothing to keep the lock on.
+            None => true,
+        };
+        if ok {
+            self.error = None;
+            self.model
+                .update(cx, |m, cx| session_ctl::set_locked(m, false, cx));
+        } else {
+            self.error = Some(
+                L(
+                    "Wrong password. Try again.",
+                    "Пароль не подошёл. Попробуйте ещё раз.",
+                )
+                .to_owned(),
+            );
+            cx.notify();
+        }
+    }
+}
+
+impl Render for LockView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let locked = self.model.read(cx).win.locked;
+        let input = self.ensure_input(window, cx);
+        if locked != self.was_locked {
+            self.was_locked = locked;
+            // Every lock starts with an empty box; the typed password never stays in it.
+            self.error = None;
+            input.update(cx, |s, cx| s.set_value("", window, cx));
+            if locked {
+                let f = input.read(cx).focus_handle(cx);
+                window.defer(cx, move |window, cx| window.focus(&f, cx));
+            }
+        }
+        if !locked {
+            return div().into_any_element();
+        }
+        let p = theme::colors(cx);
+        let focused = input.read(cx).focus_handle(cx).is_focused(window);
+        let bad = self.error.is_some();
+        let card = div()
+            .w(px(360.))
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(14.))
+            .child(mark(&p, 44.))
+            .child(
+                div()
+                    .font_family(theme::font_display())
+                    .text_size(theme::fs(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(L("BoltTorrent is locked", "BoltTorrent заблокирован")),
+            )
+            .child(
+                div()
+                    .text_center()
+                    .text_size(theme::fs(13.))
+                    .line_height(theme::fs(18.))
+                    .text_color(p.text_2)
+                    .child(L(
+                        "Seeding and downloads go on. Enter the password to see the window.",
+                        "Раздача и загрузки идут. Введите пароль, чтобы открыть окно.",
+                    )),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        input_frame(focused, bad, &p).flex_1().min_w_0().child(
+                            Input::new(&input)
+                                .appearance(false)
+                                .bordered(false)
+                                .mask_toggle()
+                                .h(px(34.))
+                                .text_size(theme::fs(14.)),
+                        ),
+                    )
+                    .child(
+                        btn(
+                            "lock-unlock",
+                            Btn::Primary,
+                            Size::Md,
+                            None,
+                            L("Unlock", "Открыть"),
+                            false,
+                            &p,
+                        )
+                        .h(px(36.))
+                        .on_click(cx.listener(|this, _, _, cx| this.unlock(cx))),
+                    ),
+            )
+            .children(self.error.clone().map(|e| field_err(e, &p)));
+        div()
+            .id("lock-screen")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .occlude()
+            .bg(p.window_bg())
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(px(24.))
+            .child(card)
+            .into_any_element()
+    }
+}

@@ -49,6 +49,47 @@ pub enum RowAct {
     Sequential,
     /// qBittorrent's "Download first and last pieces first".
     FirstLast,
+    /// Opens "Copy ›" (`copy_menu`): Tablo's menu shows it in its place, Classic's as a
+    /// submenu.
+    CopyMenu,
+    /// The comment of the .torrent.
+    CopyComment,
+    /// Where the torrent's content is on disk (qBittorrent's "Copy content path").
+    CopyPath,
+}
+
+/// "Copy ›" (qBittorrent 5.3): name, info hash, magnet link, comment, content path. rqbit
+/// knows BitTorrent v1 only, so there is no v2 hash to copy.
+pub fn copy_menu() -> Vec<Entry> {
+    vec![
+        hinted(
+            L("Name", "Название"),
+            glyph::COPY,
+            RowAct::CopyName,
+            "Ctrl+C",
+        ),
+        Entry::Item(row(
+            L("Info hash v1", "Инфо-хеш v1"),
+            glyph::COPY,
+            RowAct::CopyHash,
+        )),
+        hinted(
+            L("Magnet link", "Magnet-ссылка"),
+            glyph::LINK,
+            RowAct::CopyMagnet,
+            "Ctrl+Shift+C",
+        ),
+        Entry::Item(row(
+            L("Comment", "Комментарий"),
+            glyph::COPY,
+            RowAct::CopyComment,
+        )),
+        Entry::Item(row(
+            L("Content path", "Путь к содержимому"),
+            glyph::FOLDER,
+            RowAct::CopyPath,
+        )),
+    ]
 }
 
 /// The piece order is for downloads that still fetch something.
@@ -100,6 +141,8 @@ pub enum Cat {
     All,
     None,
     Named(String),
+    /// A line of the tracker filter (qBittorrent's), under the categories in the same select.
+    Tracker(super::find::TrackerFilter),
 }
 
 impl Cat {
@@ -108,6 +151,7 @@ impl Cat {
             Cat::All => true,
             Cat::None => t.category.is_none(),
             Cat::Named(c) => t.category.as_deref() == Some(c.as_str()),
+            Cat::Tracker(f) => f.passes(t),
         }
     }
 
@@ -116,6 +160,7 @@ impl Cat {
             Cat::All => L("All categories", "Все категории").to_owned(),
             Cat::None => L("No category", "Без категории").to_owned(),
             Cat::Named(c) => c.clone(),
+            Cat::Tracker(f) => f.label(),
         }
     }
 }
@@ -267,18 +312,7 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
     }
     items.extend([
         Entry::Sep,
-        hinted(
-            L("Copy name", "Скопировать название"),
-            glyph::COPY,
-            RowAct::CopyName,
-            "Ctrl+C",
-        ),
-        hinted(
-            L("Copy magnet link", "Скопировать magnet-ссылку"),
-            glyph::LINK,
-            RowAct::CopyMagnet,
-            "Ctrl+Shift+C",
-        ),
+        hinted(L("Copy", "Скопировать"), glyph::COPY, RowAct::CopyMenu, "›"),
         hinted(
             L("Save .torrent…", "Сохранить .torrent…"),
             glyph::SAVE,
@@ -407,8 +441,13 @@ pub fn sort_menu(kind: Kind, current: SortKey) -> Vec<Entry> {
         .collect()
 }
 
-/// The choices of the category select: all, each category, none.
-pub fn cat_menu(cats: &[String], current: &Cat) -> Vec<Entry> {
+/// The choices of the category select: all, each category, none; then the tracker filter's
+/// lines with their counts (`find::tracker_groups`), when a torrent has a tracker.
+pub fn cat_menu(
+    cats: &[String],
+    current: &Cat,
+    trackers: &[(super::find::TrackerFilter, usize)],
+) -> Vec<Entry> {
     let mut v = vec![choice(
         Cat::All.label(),
         *current == Cat::All,
@@ -423,6 +462,19 @@ pub fn cat_menu(cats: &[String], current: &Cat) -> Vec<Entry> {
         *current == Cat::None,
         Pick::Cat(Cat::None),
     ));
+    if !trackers.is_empty() {
+        v.push(Entry::Sep);
+        for (f, n) in trackers {
+            let cat = Cat::Tracker(f.clone());
+            v.push(Entry::Item(Item {
+                count: Some(*n),
+                ..match choice(f.label(), *current == cat, Pick::Cat(cat)) {
+                    Entry::Item(i) => i,
+                    Entry::Sep => unreachable!("a choice is an item"),
+                }
+            }));
+        }
+    }
     v
 }
 
@@ -470,8 +522,7 @@ mod tests {
                 "Open folder",
                 "Play in your player",
                 "—",
-                "Copy name",
-                "Copy magnet link",
+                "Copy",
                 "Save .torrent…",
                 "—",
                 "Set location…",
@@ -553,7 +604,8 @@ mod tests {
         set_lang(Lang::En);
         let mut t = torrent("x", Kind::Intake, StateName::Downloading);
         t.queue_pos = Some(2);
-        let menu = row_menu(&t, Kind::Intake);
+        let mut menu = row_menu(&t, Kind::Intake);
+        menu.extend(copy_menu());
         for (act, key) in [
             (RowAct::PauseResume, "Space"),
             (RowAct::Force, "Ctrl+Shift+F"),
@@ -605,14 +657,51 @@ mod tests {
     }
 
     #[test]
+    fn copy_opens_name_hash_magnet_comment_and_path() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let t = torrent("x", Kind::Intake, StateName::Seeding);
+        assert_eq!(
+            item(&row_menu(&t, Kind::Intake), RowAct::CopyMenu).and_then(|i| i.hint),
+            Some("›")
+        );
+        assert_eq!(
+            labels(&copy_menu()),
+            [
+                "Name",
+                "Info hash v1",
+                "Magnet link",
+                "Comment",
+                "Content path"
+            ]
+        );
+    }
+
+    #[test]
     fn selects_mark_the_current_choice() {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::En);
         let s = sort_menu(Kind::Air, SortKey::Name);
         assert_eq!(s.len(), 6);
         assert!(matches!(&s[1], Entry::Item(i) if i.on));
-        let c = cat_menu(&["Linux".to_owned()], &Cat::None);
+        let c = cat_menu(&["Linux".to_owned()], &Cat::None, &[]);
         assert_eq!(labels(&c), ["All categories", "Linux", "No category"]);
         assert!(matches!(&c[2], Entry::Item(i) if i.on));
+        // The tracker filter follows the categories, with its counts.
+        use crate::views::list::find::TrackerFilter;
+        let picked = Cat::Tracker(TrackerFilter::Site("t-example.org".into()));
+        let c = cat_menu(
+            &[],
+            &picked,
+            &[
+                (TrackerFilter::Trackerless, 1),
+                (TrackerFilter::Site("t-example.org".into()), 3),
+            ],
+        );
+        assert_eq!(
+            labels(&c),
+            ["All categories", "No category", "—", "Trackerless", "t-example.org"]
+        );
+        assert!(matches!(&c[4], Entry::Item(i) if i.on && i.count == Some(3)));
     }
 }

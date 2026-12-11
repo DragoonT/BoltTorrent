@@ -45,6 +45,9 @@ pub struct ChunkTracker {
 
     // Sequential and first-and-last-pieces-first (`iter_queued_pieces`).
     piece_order: PieceOrder,
+    // With first-and-last-pieces-first: every file's end pieces, in the file order last given
+    // to `set_piece_order`.
+    edge_pieces: Vec<usize>,
 }
 
 #[derive(Default, Debug, PartialEq, Eq, Clone, Copy)]
@@ -182,6 +185,7 @@ impl ChunkTracker {
             hns: HaveNeededSelected::default(),
             per_file_bytes: vec![0; file_infos.len()],
             piece_order: PieceOrder::default(),
+            edge_pieces: Vec::new(),
         };
         ct.recalculate_per_file_bytes(file_infos);
         ct.hns = ct.calc_hns();
@@ -237,8 +241,25 @@ impl ChunkTracker {
         hns
     }
 
-    pub(crate) fn set_piece_order(&mut self, order: PieceOrder) {
+    /// The piece order, and the file order (`file_priorities`) that [`Self::iter_queued_pieces`]
+    /// will be given from now on: with "first and last pieces first", the files' end pieces
+    /// are listed here once, not walked file by file at each pick.
+    pub(crate) fn set_piece_order(
+        &mut self,
+        order: PieceOrder,
+        file_priorities: &FilePriorities,
+        file_infos: &FileInfos,
+    ) {
         self.piece_order = order;
+        self.edge_pieces = if order.first_last {
+            file_priorities
+                .iter()
+                .filter_map(|p| file_infos.get(*p))
+                .flat_map(|f| f.edge_pieces())
+                .collect()
+        } else {
+            Vec::new()
+        };
     }
 
     pub(crate) fn iter_queued_pieces<'a>(
@@ -253,10 +274,9 @@ impl ChunkTracker {
                 .filter_map(|p| Some((*p, file_infos.get(*p)?)))
                 .filter(|(id, f)| self.per_file_bytes[*id] != f.len)
         };
-        // First and last pieces first: the ends of every wanted file before the rest.
-        let edges = wanted()
-            .filter(move |_| order.first_last)
-            .flat_map(|(_id, f)| f.edge_pieces());
+        // First and last pieces first: the ends of every file before the rest (the ends of a
+        // finished file are not queued any more).
+        let edges = self.edge_pieces.iter().copied();
         let body = wanted().flat_map(move |(_id, f)| -> Box<dyn Iterator<Item = usize>> {
             if order.sequential {
                 Box::new(f.piece_range_usize())

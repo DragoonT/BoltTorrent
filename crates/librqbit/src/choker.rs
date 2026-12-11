@@ -3,7 +3,8 @@
 //! the best ones stay unchoked: for a torrent still downloading, the peers that sent us the most
 //! since the last round (tit for tat); for a finished one, those we sent the most (they take
 //! the data fastest). Every third round each torrent gives one of its slots to a peer picked at
-//! random (the optimistic unchoke), so a newcomer gets a chance to show its speed.
+//! random (the optimistic unchoke), so a newcomer gets a chance to show its speed. Under the
+//! session's cap, optimistic unchokes are sure of at most a fifth of the slots (at least one).
 //!
 //! Without a cap nothing is choked, as in rqbit: every peer is unchoked when it connects.
 
@@ -108,7 +109,16 @@ impl Choker {
         self.optimistic
             .retain(|hash, _| torrents.iter().any(|t| t.info_hash == *hash));
         if session_slots > 0 && wanted.len() > session_slots {
-            // The best of all torrents; the optimistic ones first, as above.
+            // The best of all torrents. Optimistic unchokes keep a place ahead of the others
+            // only in a fifth of the slots (at least one, like libtorrent); with many torrents
+            // each one has its own, and the rest compete by score like any peer.
+            let optimistic_slots = (session_slots / 5).max(1);
+            let mut optimistic: Vec<usize> = (0..wanted.len()).filter(|&i| wanted[i].0).collect();
+            // A random choice among them (the tiebreak is random).
+            optimistic.sort_by_key(|&i| wanted[i].2);
+            for &i in optimistic.iter().skip(optimistic_slots) {
+                wanted[i].0 = false;
+            }
             wanted.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
             wanted.truncate(session_slots);
         }
@@ -242,6 +252,42 @@ mod tests {
             picked.contains(&(a, SocketAddr::from(([10, 0, 0, 1], 2)))),
             "the peer that sent us data"
         );
+    }
+
+    /// With more torrents than session slots, the optimistic unchokes (one per torrent) do not
+    /// take every slot: a fifth of them at most (at least one), the rest go by score.
+    #[test]
+    fn optimistic_unchokes_take_only_a_fifth_of_the_session_slots() {
+        let mut choker = Choker::default();
+        let torrents = |uploaded: u64| -> Vec<TorrentPeers> {
+            (1..=10u8)
+                .map(|i| TorrentPeers {
+                    info_hash: Id20::new([i; 20]),
+                    finished: true,
+                    peers: vec![
+                        // Port 1 is unchoked and takes data; 2 and 3 wait (optimistic picks).
+                        ChokeCandidate {
+                            choked: false,
+                            ..peer(1, true, uploaded * u64::from(i), 0)
+                        },
+                        peer(2, true, 0, 0),
+                        peer(3, true, 0, 0),
+                    ],
+                })
+                .collect()
+        };
+        choker.decide(&torrents(0), 5, 0);
+        let picked = choker.decide(&torrents(1_000_000), 5, 0);
+        assert_eq!(picked.len(), 5);
+        let optimistic = picked.iter().filter(|k| k.1.port() != 1).count();
+        assert!(optimistic <= 1, "{optimistic} optimistic of 5: {picked:?}");
+        // The regular slots go to the peers that took the most.
+        for i in 7..=10u8 {
+            assert!(
+                picked.contains(&(Id20::new([i; 20]), SocketAddr::from(([10, 0, 0, 1], 1)))),
+                "torrent {i}'s fast peer: {picked:?}"
+            );
+        }
     }
 
     #[test]

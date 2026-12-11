@@ -53,6 +53,18 @@ mod imp {
             }
         }
 
+        /// The icon's tooltip says when the window is locked.
+        pub fn set_locked(&self, locked: bool) {
+            if let Some(icon) = &self.icon {
+                let tip = if locked {
+                    L("BoltTorrent — locked", "BoltTorrent — заблокирован")
+                } else {
+                    "BoltTorrent"
+                };
+                let _ = icon.set_tooltip(Some(tip));
+            }
+        }
+
         /// Called on the GPUI thread: the tray's hidden window uses its Win32 message loop.
         pub fn sync(
             &mut self,
@@ -209,6 +221,8 @@ mod imp {
         pub fn sync(&mut self, _: &Services, _: bool, _: &Sender<WindowAction>, _: &Handle) {}
 
         pub fn sync_language(&self) {}
+
+        pub fn set_locked(&self, _: bool) {}
     }
 
     pub fn show_window() {}

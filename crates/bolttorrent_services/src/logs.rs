@@ -33,6 +33,8 @@ pub struct LogBuffer {
     fresh: Mutex<Vec<LogLine>>,
     /// Lines dropped from the front so far: the id of the first kept line (Web UI log).
     dropped: std::sync::atomic::AtomicU64,
+    /// The log file, when it is on (`log_file`).
+    pub file: crate::log_file::Sink,
 }
 
 impl LogBuffer {
@@ -56,6 +58,7 @@ impl LogBuffer {
     }
 
     fn push(&self, line: LogLine) {
+        self.file.write(&line);
         let mut lines = self.lines.lock();
         if lines.len() >= KEEP {
             lines.pop_front();

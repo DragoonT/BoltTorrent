@@ -11,6 +11,7 @@
 //! overlays of the root view.
 
 mod anim;
+mod filter_acts;
 pub mod picker;
 mod pop;
 mod side;
@@ -71,6 +72,8 @@ actions!(
         RemoveSelected,
         /// Edit → Select all
         SelectAll,
+        /// Edit → Invert selection (Ctrl+Shift+A)
+        InvertSelection,
         /// Edit → Up / Down in the queue
         QueueUpSelected,
         QueueDownSelected,
@@ -108,6 +111,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("delete", RemoveSelected, Some(ROOT)),
         KeyBinding::new("ctrl-a", SelectAll, Some(ROOT)),
+        KeyBinding::new("ctrl-shift-a", InvertSelection, Some(ROOT)),
         KeyBinding::new("alt-up", QueueUpSelected, Some(ROOT)),
         KeyBinding::new("alt-down", QueueDownSelected, Some(ROOT)),
         KeyBinding::new("ctrl-j", TogglePane, Some(ROOT)),
@@ -281,7 +285,7 @@ pub struct ClassicView {
     /// The sidebar's filters within the open network.
     status: Status,
     category: Option<String>,
-    tracker: Option<String>,
+    tracker: Option<crate::views::list::find::TrackerFilter>,
     /// The merged list's network filter (the sidebar's «Сеть» items); none: both.
     net: Option<Kind>,
     filters_for: Option<Kind>,
@@ -496,7 +500,8 @@ impl ClassicView {
             .filter_map(|h| by_hash.get(h.as_str()).copied())
             .filter(|t| {
                 self.passes(t)
-                    && (q.is_empty() || t.name.to_lowercase().contains(&q) || t.hash_matches(&q))
+                    && (crate::views::list::find::search_matches(t, &q)
+                        || (!q.is_empty() && t.hash_matches(&q)))
             })
             .cloned()
             .collect();
@@ -514,7 +519,7 @@ impl ClassicView {
             && self
                 .tracker
                 .as_ref()
-                .is_none_or(|s| t.trackers.iter().any(|x| site(&x.host) == *s))
+                .is_none_or(|f| f.passes(t))
     }
 
     /// The torrents an action of the toolbar or the menus works on: the picked rows, else the
@@ -1018,6 +1023,17 @@ impl Render for ClassicView {
                 let all = this.rows.clone();
                 this.model.update(cx, |m, cx| m.set_picked(all, cx));
             }))
+            .on_action(cx.listener(|this, _: &InvertSelection, _, cx| {
+                // Nothing picked: the selected row counts as the one picked.
+                let m = this.model.read(cx);
+                let picked = if m.picked.is_empty() {
+                    m.selected.get(m.mode).iter().cloned().collect()
+                } else {
+                    m.picked.clone()
+                };
+                let next = crate::views::list::find::inverted(&this.rows, &picked);
+                this.model.update(cx, |m, cx| m.set_picked(next, cx));
+            }))
             .on_action(
                 cx.listener(|this, _: &QueueUpSelected, _, cx| this.queue_selected(true, cx)),
             )
@@ -1038,7 +1054,9 @@ impl Render for ClassicView {
             .on_action(cx.listener(|this, _: &LookClassic, _, cx| {
                 this.model.update(cx, |m, cx| m.set_look(Look::Classic, cx));
             }))
-            .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
+            .on_action(cx.listener(|this, _: &Quit, _, cx| {
+                crate::views::session_ctl::quit(&this.model, cx)
+            }))
             .on_action(cx.listener(|this, _: &About, _, cx| this.about(cx)))
             .on_action(cx.listener(|this, _: &ShowKeys, _, cx| {
                 this.model.update(cx, |m, cx| {

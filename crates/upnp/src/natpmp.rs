@@ -254,12 +254,43 @@ pub struct NatPmpState {
     pub error: Option<String>,
 }
 
+/// The router's mapping table was lost since we last heard from it (RFC 6886 §3.6): its
+/// seconds-since-start epoch is behind what the time that passed says it should be (7/8 of it,
+/// for clocks that run slow, less 2 seconds).
+pub fn router_restarted(last_epoch: u32, elapsed: Duration, epoch: u32) -> bool {
+    let secs = u32::try_from(elapsed.as_secs()).unwrap_or(u32::MAX);
+    let expected = last_epoch.saturating_add(secs / 8 * 7 + secs % 8 * 7 / 8);
+    epoch < expected.saturating_sub(2)
+}
+
 /// Keeps `ports` forwarded on the gateway until `stop` ends, then removes them.
+///
+/// The mappings are renewed at half the lifetime the router granted (it may grant less than
+/// asked for). Between renewals the router's epoch is checked every `check_every`: a router
+/// that restarted (or whose external address changed) lost the mappings, and they are made
+/// again at once.
+///
+/// When the router forwards from another external port than the internal one, the mapping
+/// is shown as such ("TCP 51413 → 51414") and logged; the port told to trackers stays the
+/// listening one, as the session's announce port does not change while it runs.
 pub struct NatPmpForwarder {
     pub local: Ipv4Addr,
     pub gateway: SocketAddrV4,
     pub ports: Vec<(Protocol, u16)>,
     pub lifetime: u32,
+    /// The shortest wait before a renewal.
+    pub min_renew: Duration,
+    /// How often the router's epoch is checked between renewals.
+    pub check_every: Duration,
+}
+
+/// What a round learned beyond the state shown.
+#[derive(Clone, Copy, Debug, Default)]
+struct RoundInfo {
+    /// The router's epoch in its last answer.
+    epoch: Option<u32>,
+    /// The shortest lifetime it granted.
+    lifetime: Option<u32>,
 }
 
 impl NatPmpForwarder {
@@ -269,26 +300,36 @@ impl NatPmpForwarder {
             gateway: SocketAddrV4::new(gateway, NATPMP_PORT),
             ports,
             lifetime: DEFAULT_LIFETIME,
+            min_renew: Duration::from_secs(30),
+            check_every: Duration::from_secs(120),
         }
     }
 
     /// One round: the external address and every mapping.
-    async fn round(&self, client: &NatPmpClient) -> NatPmpState {
+    async fn round(&self, client: &NatPmpClient) -> (NatPmpState, RoundInfo) {
         let mut state = NatPmpState::default();
+        let mut info = RoundInfo::default();
         match client.external_address().await {
-            Ok(a) => state.external_ip = Some(a.ip),
+            Ok(a) => {
+                state.external_ip = Some(a.ip);
+                info.epoch = Some(a.epoch);
+            }
             Err(e) => {
                 state.error = Some(format!("{e:#}"));
-                return state;
+                return (state, info);
             }
         }
         for &(proto, port) in &self.ports {
             match client.map(proto, port, self.lifetime).await {
-                Ok(m) => state.mapped.push((proto, port, m.external_port)),
+                Ok(m) => {
+                    state.mapped.push((proto, port, m.external_port));
+                    info.epoch = Some(m.epoch);
+                    info.lifetime = Some(info.lifetime.map_or(m.lifetime, |l| l.min(m.lifetime)));
+                }
                 Err(e) => state.error = Some(format!("{} {port}: {e:#}", proto.name())),
             }
         }
-        state
+        (state, info)
     }
 
     pub async fn run_until(
@@ -296,14 +337,21 @@ impl NatPmpForwarder {
         stop: impl Future<Output = ()>,
         report: impl Fn(&NatPmpState) + Send,
     ) -> anyhow::Result<()> {
+        use tokio::time::Instant;
+
         let client = NatPmpClient::new(self.local, self.gateway).await?;
         tokio::pin!(stop);
         let mut last: Option<NatPmpState> = None;
-        loop {
-            let state = tokio::select! {
+        // The router's epoch in its last answer, and when it came.
+        let mut seen: Option<(u32, Instant)> = None;
+        'rounds: loop {
+            let (state, info) = tokio::select! {
                 s = self.round(&client) => s,
                 _ = &mut stop => break,
             };
+            if let Some(epoch) = info.epoch {
+                seen = Some((epoch, Instant::now()));
+            }
             if last.as_ref() != Some(&state) {
                 match &state.error {
                     None => info!(
@@ -313,18 +361,62 @@ impl NatPmpForwarder {
                     ),
                     Some(e) => warn!("NAT-PMP: {e}"),
                 }
+                for (proto, internal, external) in &state.mapped {
+                    if internal != external {
+                        warn!(
+                            "NAT-PMP: the router forwards {} from port {external}, not {internal}; \
+                             trackers are still told {internal}",
+                            proto.name()
+                        );
+                    }
+                }
                 report(&state);
             }
-            // Renewed at half the lifetime; a router that failed is asked again in a minute.
-            let next = if state.error.is_none() {
-                Duration::from_secs(u64::from(self.lifetime / 2).max(30))
+            // Renewed at half the lifetime the router granted; a router that failed is asked
+            // again in a minute.
+            let renew = if state.error.is_none() {
+                let granted = info.lifetime.unwrap_or(self.lifetime).min(self.lifetime);
+                Duration::from_secs(u64::from(granted / 2)).max(self.min_renew)
             } else {
                 Duration::from_secs(60)
             };
+            let renew_at = Instant::now() + renew;
+            let holds = state.error.is_none();
+            let external_ip = state.external_ip;
             last = Some(state);
-            tokio::select! {
-                _ = tokio::time::sleep(next) => {}
-                _ = &mut stop => break,
+            loop {
+                let next = (Instant::now() + self.check_every).min(renew_at);
+                tokio::select! {
+                    _ = tokio::time::sleep_until(next) => {}
+                    _ = &mut stop => break 'rounds,
+                }
+                if next >= renew_at {
+                    break;
+                }
+                if !holds {
+                    continue;
+                }
+                let answer = tokio::select! {
+                    a = client.external_address() => a,
+                    _ = &mut stop => break 'rounds,
+                };
+                match answer {
+                    Ok(a) => {
+                        let now = Instant::now();
+                        let restarted =
+                            seen.is_some_and(|(e, at)| router_restarted(e, now - at, a.epoch));
+                        seen = Some((a.epoch, now));
+                        if restarted || external_ip != Some(a.ip) {
+                            info!(
+                                restarted,
+                                external = %a.ip,
+                                "NAT-PMP: the router restarted or its address changed, forwarding again"
+                            );
+                            break;
+                        }
+                    }
+                    Err(e) => debug!("NAT-PMP: checking the router: {e:#}"),
+                }
             }
         }
         if let Some(state) = last {
@@ -343,7 +435,10 @@ impl NatPmpForwarder {
 mod tests {
     use std::{
         net::{Ipv4Addr, SocketAddrV4},
-        sync::{Arc, Mutex},
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicU32, Ordering},
+        },
         time::Duration,
     };
 
@@ -396,6 +491,15 @@ mod tests {
 
     /// A router on 127.0.0.1 that answers like a NAT-PMP gateway and remembers the requests.
     async fn fake_router() -> (SocketAddrV4, Arc<Mutex<Vec<Vec<u8>>>>) {
+        fake_router_with(Arc::new(AtomicU32::new(1)), None).await
+    }
+
+    /// The router answers with the epoch in `epoch` and grants `granted` seconds (else what
+    /// was asked for).
+    async fn fake_router_with(
+        epoch: Arc<AtomicU32>,
+        granted: Option<u32>,
+    ) -> (SocketAddrV4, Arc<Mutex<Vec<Vec<u8>>>>) {
         let sock = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let SocketAddr::V4(addr) = sock.local_addr().unwrap() else {
             unreachable!()
@@ -408,16 +512,22 @@ mod tests {
                 let (n, from) = sock.recv_from(&mut buf).await.unwrap();
                 let req = buf[..n].to_vec();
                 log.lock().unwrap().push(req.clone());
+                let e = epoch.load(Ordering::SeqCst).to_be_bytes();
                 let answer: Vec<u8> = match req[1] {
-                    0 => vec![0, 128, 0, 0, 0, 0, 0, 1, 198, 51, 100, 7],
+                    0 => vec![0, 128, 0, 0, e[0], e[1], e[2], e[3], 198, 51, 100, 7],
                     op => {
-                        let mut a = vec![0, 128 + op, 0, 0, 0, 0, 0, 1];
+                        let mut a = vec![0, 128 + op, 0, 0, e[0], e[1], e[2], e[3]];
                         a.extend_from_slice(&req[4..6]);
                         // Gives the next port when asked for one, 0 when removed.
                         let ext = u16::from_be_bytes([req[6], req[7]]);
                         let ext = if ext == 0 { 0 } else { ext + 1 };
                         a.extend_from_slice(&ext.to_be_bytes());
-                        a.extend_from_slice(&req[8..12]);
+                        let asked = u32::from_be_bytes([req[8], req[9], req[10], req[11]]);
+                        let lifetime = match granted {
+                            Some(g) if asked > 0 => g,
+                            _ => asked,
+                        };
+                        a.extend_from_slice(&lifetime.to_be_bytes());
                         a
                     }
                 };
@@ -435,6 +545,8 @@ mod tests {
             gateway: router,
             ports: vec![(Protocol::Tcp, 40000), (Protocol::Udp, 40000)],
             lifetime: DEFAULT_LIFETIME,
+            min_renew: Duration::from_secs(30),
+            check_every: Duration::from_secs(120),
         };
         let states = Arc::new(Mutex::new(Vec::new()));
         let got = states.clone();
@@ -467,6 +579,94 @@ mod tests {
         assert_eq!(seen.len(), 5, "{seen:?}");
         assert_eq!(seen[3], encode_map_request(Protocol::Tcp, 40000, 0, 0));
         assert_eq!(seen[4], encode_map_request(Protocol::Udp, 40000, 0, 0));
+    }
+
+    fn map_requests(seen: &Mutex<Vec<Vec<u8>>>) -> usize {
+        seen.lock().unwrap().iter().filter(|r| r[1] == 2).count()
+    }
+
+    #[test]
+    fn a_restart_shows_in_the_epoch() {
+        let min = Duration::from_secs(60);
+        // A minute later the epoch should be about a minute further.
+        assert!(!router_restarted(1000, min, 1060));
+        assert!(
+            !router_restarted(1000, min, 1051),
+            "a slow clock is allowed for"
+        );
+        assert!(router_restarted(1000, min, 30), "started again");
+        assert!(router_restarted(1000, Duration::ZERO, 900), "went back");
+        assert!(
+            !router_restarted(1000, Duration::ZERO, 999),
+            "two seconds of slack"
+        );
+    }
+
+    /// A router that grants less than asked for is renewed at half of what it granted.
+    #[tokio::test]
+    async fn renews_at_half_the_granted_lifetime() {
+        let (router, seen) = fake_router_with(Arc::new(AtomicU32::new(1)), Some(2)).await;
+        let fwd = NatPmpForwarder {
+            local: Ipv4Addr::LOCALHOST,
+            gateway: router,
+            ports: vec![(Protocol::Tcp, 40100)],
+            lifetime: DEFAULT_LIFETIME,
+            min_renew: Duration::from_millis(100),
+            check_every: Duration::from_secs(120),
+        };
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let task = tokio::spawn(fwd.run_until(
+            async move {
+                let _ = stop_rx.await;
+            },
+            |_| {},
+        ));
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        stop_tx.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        // Mapped at 0 s, renewed at 1 s and 2 s, then removed.
+        assert!(map_requests(&seen) >= 4, "{:?}", seen.lock().unwrap());
+    }
+
+    /// A router whose epoch went back lost its mappings: they are made again at once.
+    #[tokio::test]
+    async fn maps_again_when_the_router_restarted() {
+        let epoch = Arc::new(AtomicU32::new(5000));
+        let (router, seen) = fake_router_with(epoch.clone(), None).await;
+        let fwd = NatPmpForwarder {
+            local: Ipv4Addr::LOCALHOST,
+            gateway: router,
+            ports: vec![(Protocol::Tcp, 40200)],
+            lifetime: DEFAULT_LIFETIME,
+            min_renew: Duration::from_secs(30),
+            check_every: Duration::from_millis(100),
+        };
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let task = tokio::spawn(fwd.run_until(
+            async move {
+                let _ = stop_rx.await;
+            },
+            |_| {},
+        ));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(
+            map_requests(&seen),
+            1,
+            "no renewal before half the lifetime"
+        );
+        epoch.store(3, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(map_requests(&seen), 2, "mapped again after the restart");
+        stop_tx.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]

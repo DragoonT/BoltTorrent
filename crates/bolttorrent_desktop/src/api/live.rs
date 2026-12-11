@@ -667,6 +667,15 @@ impl Backend for LiveBackend {
         self.call(async move |s| s.set_webui(settings, password).await)
     }
 
+    fn pause_session(&self, kind: Option<Kind>, paused: bool) -> Call<usize> {
+        let kind = kind.map(core::Kind::from);
+        self.call(async move |s| s.pause_session(kind, paused).await)
+    }
+
+    fn set_engine_behaviour(&self, behaviour: EngineBehaviour) -> Call<()> {
+        self.call(async move |s| s.set_engine_behaviour(behaviour).await)
+    }
+
     fn alerts(&self) -> Call<Alerts> {
         self.call(async move |s| Ok(s.alerts()))
     }
@@ -874,6 +883,7 @@ fn convert_snapshot(
             rules: settings.rules.clone(),
             alt: settings.alt,
             adding: settings.adding.clone(),
+            behaviour: settings.behaviour.clone(),
         },
         sample: s.sample.map(|p| Sample {
             at_unix: p.at_unix,
@@ -973,6 +983,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
                 next_announce_secs: x.next_announce_secs,
                 error: x.error.clone(),
                 contacted: x.contacted,
+                warning: x.warning.clone(),
             })
             .collect(),
         pause_reason: t.pause_reason.map(Into::into),
@@ -1054,6 +1065,7 @@ impl From<core::PauseReason> for PauseReason {
             core::PauseReason::Queue => Self::Queue,
             core::PauseReason::Ratio => Self::Ratio,
             core::PauseReason::DiskGuard => Self::DiskGuard,
+            core::PauseReason::Session => Self::Session,
         }
     }
 }
@@ -1427,6 +1439,7 @@ impl From<service::AppSettings> for AppSettings {
             resolve_peer_countries: v.resolve_peer_countries,
             resolve_peer_hosts: v.resolve_peer_hosts,
             eta_seconds: v.eta_seconds,
+            behaviour: v.behaviour,
             theme: ThemePref::parse(&v.theme).unwrap_or_default(),
             after_done: v.after_done.into(),
             schedule: v.schedule.into(),
@@ -1460,6 +1473,7 @@ impl From<AppSettings> for service::AppSettings {
             resolve_peer_countries: v.resolve_peer_countries,
             resolve_peer_hosts: v.resolve_peer_hosts,
             eta_seconds: v.eta_seconds,
+            behaviour: v.behaviour,
             theme: v.theme.as_str().to_owned(),
             after_done: v.after_done.into(),
             schedule: v.schedule.into(),

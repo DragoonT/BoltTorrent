@@ -275,8 +275,8 @@ impl SettingsView {
                 r.limit_lan,
                 L("Peers on the local network", "Пиров в локальной сети"),
                 L(
-                    "Off: peers with local addresses (192.168.x.x, 10.x.x.x and the like) are not limited.",
-                    "Выключено — пиры с локальными адресами (192.168.x.x, 10.x.x.x и подобными) не ограничиваются.",
+                    "Off: peers with local addresses (192.168.x.x, 10.x.x.x and the like) are not limited. Air's limits always apply: its peers come through the VPN and can look local.",
+                    "Выключено — пиры с локальными адресами (192.168.x.x, 10.x.x.x и подобными) не ограничиваются. В Эфире пределы действуют всегда: его пиры приходят через VPN и могут выглядеть локальными.",
                 ),
                 p,
                 cx,

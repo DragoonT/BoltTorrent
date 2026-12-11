@@ -8,23 +8,40 @@ use std::collections::VecDeque;
 use librqbit_core::lengths::ChunkInfo;
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::peer_connection::WriterRequest;
+use crate::{peer_connection::WriterRequest, type_aliases::PeerHandle};
 
 type Tx = UnboundedSender<WriterRequest>;
 
-type Waiting = (Tx, VecDeque<ChunkInfo>);
-
-/// Each peer's waiting chunks; the peer at the front is served next.
-#[derive(Default)]
-pub(crate) struct UploadQueue {
-    peers: VecDeque<Waiting>,
-    /// The peer served last, with what it still waits for. It goes to the back of the line at
-    /// the next turn, behind the peers that asked while its chunk waited for the limit.
-    served: Option<Waiting>,
+/// A chunk request waiting for the upload limit.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct QueuedUpload {
+    pub chunk: ChunkInfo,
+    pub addr: PeerHandle,
+    /// The peer's choke epoch when it asked: a choke since voids the request.
+    pub epoch: u32,
 }
 
-impl UploadQueue {
-    pub(crate) fn push(&mut self, tx: Tx, chunk: ChunkInfo) {
+type Waiting<T> = (Tx, VecDeque<T>);
+
+/// Each peer's waiting chunks; the peer at the front is served next.
+pub(crate) struct UploadQueue<T = QueuedUpload> {
+    peers: VecDeque<Waiting<T>>,
+    /// The peer served last, with what it still waits for. It goes to the back of the line at
+    /// the next turn, behind the peers that asked while its chunk waited for the limit.
+    served: Option<Waiting<T>>,
+}
+
+impl<T> Default for UploadQueue<T> {
+    fn default() -> Self {
+        Self {
+            peers: VecDeque::new(),
+            served: None,
+        }
+    }
+}
+
+impl<T> UploadQueue<T> {
+    pub(crate) fn push(&mut self, tx: Tx, chunk: T) {
         let known = self
             .served
             .iter_mut()
@@ -42,7 +59,7 @@ impl UploadQueue {
 
     /// The next chunk, from the peer whose turn it is. The requests of a peer that is gone are
     /// dropped.
-    pub(crate) fn pop(&mut self) -> Option<(Tx, ChunkInfo)> {
+    pub(crate) fn pop(&mut self) -> Option<(Tx, T)> {
         if let Some(served) = self.served.take() {
             self.peers.push_back(served);
         }
@@ -78,7 +95,7 @@ mod tests {
         };
         let (a, _ra) = tokio::sync::mpsc::unbounded_channel();
         let (b, _rb) = tokio::sync::mpsc::unbounded_channel();
-        let mut q = UploadQueue::default();
+        let mut q = UploadQueue::<ChunkInfo>::default();
         for i in 0..6 {
             q.push(a.clone(), chunk(i));
         }
@@ -105,7 +122,7 @@ mod tests {
             .unwrap();
         let (a, ra) = tokio::sync::mpsc::unbounded_channel();
         let (b, _rb) = tokio::sync::mpsc::unbounded_channel();
-        let mut q = UploadQueue::default();
+        let mut q = UploadQueue::<ChunkInfo>::default();
         q.push(a, c0);
         q.push(b.clone(), c0);
         drop(ra);

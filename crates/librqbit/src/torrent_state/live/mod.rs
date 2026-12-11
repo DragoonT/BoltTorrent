@@ -216,8 +216,12 @@ pub struct TorrentStateLive {
 
     ratelimit_upload_tx: tokio::sync::mpsc::UnboundedSender<(
         tokio::sync::mpsc::UnboundedSender<WriterRequest>,
-        ChunkInfo,
+        upload_queue::QueuedUpload,
     )>,
+
+    /// BoltTorrent: peers not connected to because "seeding outgoing connections" was off, queued
+    /// again when it is turned back on.
+    held_back_outgoing: Mutex<HashSet<SocketAddr>>,
 }
 
 /// What a connected peer holds: a place under the torrent's cap and, when the session has
@@ -260,13 +264,17 @@ impl TorrentStateLive {
             &paused.shared.high_priority_files.read(),
             piece_order,
         );
-        paused.chunk_tracker.set_piece_order(piece_order);
+        paused.chunk_tracker.set_piece_order(
+            piece_order,
+            &file_priorities,
+            &paused.metadata.file_infos,
+        );
 
         let (have_broadcast_tx, _) = tokio::sync::broadcast::channel(128);
 
         let (ratelimit_upload_tx, ratelimit_upload_rx) = tokio::sync::mpsc::unbounded_channel::<(
             tokio::sync::mpsc::UnboundedSender<WriterRequest>,
-            ChunkInfo,
+            upload_queue::QueuedUpload,
         )>();
 
         let state = Arc::new(TorrentStateLive {
@@ -304,6 +312,7 @@ impl TorrentStateLive {
                 .map(|_| RwLock::new(()))
                 .collect(),
             ratelimit_upload_tx,
+            held_back_outgoing: Default::default(),
         });
 
         state.spawn(
@@ -457,7 +466,7 @@ impl TorrentStateLive {
         self: Arc<Self>,
         mut rx: tokio::sync::mpsc::UnboundedReceiver<(
             tokio::sync::mpsc::UnboundedSender<WriterRequest>,
-            ChunkInfo,
+            upload_queue::QueuedUpload,
         )>,
     ) -> crate::Result<()> {
         // BoltTorrent: the peers take turns (see upload_queue.rs), not first come first served.
@@ -473,9 +482,20 @@ impl TorrentStateLive {
                 queue.push(tx, ci);
                 continue;
             }
-            let Some((tx, ci)) = queue.pop() else {
+            let Some((tx, up)) = queue.pop() else {
                 continue;
             };
+            let upload_queue::QueuedUpload {
+                chunk: ci,
+                addr,
+                epoch,
+            } = up;
+            if !self.upload_still_wanted(addr, epoch) {
+                // We choked the peer since it asked: the request is void. Its writer drops it
+                // (and counts it off the peer's waiting requests) without spending the limit.
+                let _ = tx.send(WriterRequest::ReadChunkRequest(ci, epoch));
+                continue;
+            }
             tokio::select! {
                 _ = tx.closed() => {
                     continue;
@@ -504,7 +524,7 @@ impl TorrentStateLive {
                     .await;
                 }
             }
-            let _ = tx.send(WriterRequest::ReadChunkRequest(ci));
+            let _ = tx.send(WriterRequest::ReadChunkRequest(ci, epoch));
         }
     }
 
@@ -529,6 +549,8 @@ impl TorrentStateLive {
             client_name_and_version: self.shared.client_name_and_version().to_owned(),
             utp: AtomicBool::new(false),
             queued_uploads: AtomicUsize::new(0),
+            pex_started: AtomicBool::new(false),
+            i2p_pex_started: AtomicBool::new(false),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
         let options = PeerConnectionOptions {
@@ -596,6 +618,8 @@ impl TorrentStateLive {
             client_name_and_version: state.shared.client_name_and_version().to_owned(),
             utp: AtomicBool::new(false),
             queued_uploads: AtomicUsize::new(0),
+            pex_started: AtomicBool::new(false),
+            i2p_pex_started: AtomicBool::new(false),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
 
@@ -689,6 +713,7 @@ impl TorrentStateLive {
             {
                 debug!(?addr, "not connecting out: the torrent is finished");
                 state.peers.mark_peer_not_needed(addr);
+                state.held_back_outgoing.lock().insert(addr);
                 continue;
             }
 
@@ -840,16 +865,7 @@ impl TorrentStateLive {
         let session = self.shared.session.upgrade();
         let file_infos = &self.metadata.file_infos;
         let files_of = |pieces: &mut dyn Iterator<Item = u32>| -> Vec<usize> {
-            let mut out: Vec<usize> = Vec::new();
-            for piece in pieces {
-                for (i, fi) in file_infos.iter().enumerate() {
-                    if !fi.attrs.padding && fi.piece_range.contains(&piece) && !out.contains(&i) {
-                        out.push(i);
-                    }
-                }
-            }
-            out.sort_unstable();
-            out
+            crate::file_info::files_of_pieces(file_infos, pieces)
         };
         PeerStatsSnapshot {
             peers: self
@@ -975,9 +991,10 @@ impl TorrentStateLive {
             piece_order,
         );
         let mut g = self.lock_write("update_file_priorities");
+        let g: &mut TorrentStateLocked = &mut g;
         g.file_priorities = order;
         if let Some(pieces) = g.pieces.as_mut() {
-            pieces.set_piece_order(piece_order);
+            pieces.set_piece_order(piece_order, &g.file_priorities, &self.metadata.file_infos);
         }
     }
 
@@ -1169,6 +1186,22 @@ impl TorrentStateLive {
             .last();
     }
 
+    /// BoltTorrent: "seeding outgoing connections" was turned back on: the peers not connected to
+    /// while it was off are queued again (those that are still not needed for that reason).
+    pub(crate) fn reconnect_held_back_peers(&self) {
+        let held: Vec<SocketAddr> = self.held_back_outgoing.lock().drain().collect();
+        for addr in held {
+            let again = self.peers.with_peer_mut(addr, "reconnect_held_back", |p| {
+                p.reconnect_not_needed_peer(&self.peers)
+            });
+            if let Some(Some(to)) = again
+                && self.peer_queue_tx.send(to).is_err()
+            {
+                return;
+            }
+        }
+    }
+
     async fn task_send_pex_to_peer(
         self: Arc<Self>,
         this_peer_addr: SocketAddr,
@@ -1302,6 +1335,11 @@ struct PeerHandler {
     utp: AtomicBool,
     /// BoltTorrent: blocks this peer requested that are not sent yet (for the request cap).
     queued_uploads: AtomicUsize,
+    /// BoltTorrent: PEX to this peer is running (an extended handshake sent again by the peer
+    /// does not start it twice).
+    pex_started: AtomicBool,
+    /// BoltTorrent: I2P PEX to this peer is running (same reason as `pex_started`).
+    i2p_pex_started: AtomicBool,
 }
 
 impl PeerConnectionHandler for &'_ PeerHandler {
@@ -1498,6 +1536,7 @@ impl PeerConnectionHandler for &'_ PeerHandler {
 
         if let Some(id) = hs.m.i2p_pex.filter(|id| *id != 0)
             && self.i2p_pex_on()
+            && !self.i2p_pex_started.swap(true, Ordering::Relaxed)
         {
             spawn_with_cancel(
                 debug_span!(
@@ -1518,6 +1557,7 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         if !self.state.metadata.info.info().private
             && hs.m.ut_pex.is_some_and(|id| id != 0)
             && self.ut_pex_on()
+            && !self.pex_started.swap(true, Ordering::Relaxed)
         {
             spawn_with_cancel(
                 debug_span!(
@@ -1621,6 +1661,17 @@ impl PeerConnectionHandler for &'_ PeerHandler {
 
     fn choked_by_us(&self) -> bool {
         self.state.is_peer_choked(self.addr)
+    }
+
+    fn upload_still_wanted(&self, epoch: u32) -> bool {
+        self.state.upload_still_wanted(self.addr, epoch)
+    }
+
+    fn on_upload_dropped(&self) {
+        // Only the writer takes from the count, so it cannot go below zero.
+        if self.queued_uploads.load(Ordering::Relaxed) > 0 {
+            self.queued_uploads.fetch_sub(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -1888,11 +1939,12 @@ impl PeerHandler {
             );
         }
 
-        // BoltTorrent upload slots: a choked peer's requests are dropped (BEP 3).
-        if self.state.is_peer_choked(self.addr) {
+        // BoltTorrent upload slots: a choked peer's requests are dropped (BEP 3). Without the
+        // fast extension (BEP 6, not negotiated by this client) there is no reject message.
+        let Some(epoch) = self.state.upload_epoch(self.addr) else {
             trace!("request from a choked peer, dropped");
             return Ok(());
-        }
+        };
         // BoltTorrent: the cap on the requests one peer may have waiting with us.
         if let Some(cap) = self.max_peer_requests()
             && self.queued_uploads.load(Ordering::Relaxed) >= cap
@@ -1905,7 +1957,7 @@ impl PeerHandler {
         if self.rate_unlimited() {
             // BoltTorrent: "apply rate limit to µTP / to peers on LAN" is off for this peer.
             self.tx
-                .send(WriterRequest::ReadChunkRequest(chunk_info))
+                .send(WriterRequest::ReadChunkRequest(chunk_info, epoch))
                 .ok()
                 .context("peer writer closed")?;
             return Ok(());
@@ -1915,9 +1967,14 @@ impl PeerHandler {
             .with_live_mut(self.addr, "last_requested_piece", |l| {
                 l.last_requested_piece = Some(request.index)
             });
-        self.state
-            .ratelimit_upload_tx
-            .send((self.tx.clone(), chunk_info))?;
+        self.state.ratelimit_upload_tx.send((
+            self.tx.clone(),
+            upload_queue::QueuedUpload {
+                chunk: chunk_info,
+                addr: self.addr,
+                epoch,
+            },
+        ))?;
         Ok(())
     }
 
@@ -2598,6 +2655,8 @@ mod tests {
             client_name_and_version: String::new(),
             utp: AtomicBool::new(false),
             queued_uploads: AtomicUsize::new(0),
+            pex_started: AtomicBool::new(false),
+            i2p_pex_started: AtomicBool::new(false),
         };
         let addr = addr.to_string();
         let progress = || state.per_peer_stats_snapshot(Default::default()).peers[&addr].progress;
@@ -2689,6 +2748,8 @@ mod tests {
             client_name_and_version: String::new(),
             utp: AtomicBool::new(false),
             queued_uploads: AtomicUsize::new(0),
+            pex_started: AtomicBool::new(false),
+            i2p_pex_started: AtomicBool::new(false),
         };
         let piece = {
             let mut g = state.lock_write("test");

@@ -6,7 +6,7 @@
 //! it among the others, a right click offers the same and hiding it (Settings → «Раскладка»
 //! brings hidden ones back).
 
-use std::{collections::BTreeMap, rc::Rc};
+use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, Context, Div, DragMoveEvent, FontWeight, Hsla, InteractiveElement as _,
@@ -21,11 +21,14 @@ use crate::{
     model::SettingsSection,
     tabs::TabId,
     theme::{self, Palette},
-    views::{drag, list::sort},
+    views::{
+        drag,
+        list::find::{self, TrackerFilter},
+    },
 };
 
 use super::{
-    ClassicView, Frame, Pop, Status, site,
+    ClassicView, Frame, Pop, Status,
     ui::{self, cat_color, tok},
 };
 
@@ -56,6 +59,8 @@ struct Item {
     count: usize,
     on: bool,
     click: OnClick,
+    /// The torrents of a filter, for its right-click menu (start, stop, remove them all).
+    pass: Option<super::filter_acts::Pass>,
 }
 
 fn status_mark(s: Status, p: &Palette) -> Mark {
@@ -267,6 +272,7 @@ impl ClassicView {
                     .into_any_element(),
             };
             let click = it.click.clone();
+            let pass = it.pass.clone();
             list = list.child(
                 div()
                     .id(SharedString::from(format!("cl-side-{id}-{i}")))
@@ -292,7 +298,15 @@ impl ClassicView {
                             .text_color(p.text_3)
                             .child(it.count.to_string()),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| click(this, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| click(this, cx)))
+                    .when_some(pass, |d, pass| {
+                        d.on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                this.filter_menu(pass.clone(), ev.position, window, cx);
+                            }),
+                        )
+                    }),
             );
         }
         list
@@ -321,6 +335,7 @@ impl ClassicView {
                         cx.notify();
                     },
                 ),
+                pass: Some(Rc::new(move |t: &crate::api::Torrent| s.passes(t))),
             })
             .collect();
 
@@ -353,6 +368,7 @@ impl ClassicView {
                         cx.notify();
                     },
                 ),
+                pass: None,
             });
         }
         let order: Vec<Kind> = m.tabs().order.iter().filter_map(|t| t.kind()).collect();
@@ -375,6 +391,7 @@ impl ClassicView {
                         cx.notify();
                     },
                 ),
+                pass: None,
             });
         }
 
@@ -406,7 +423,11 @@ impl ClassicView {
                     .filter(|t| t.category.as_deref() == Some(c.as_str()))
                     .count();
                 let name = c.clone();
+                let of = c.clone();
                 Item {
+                    pass: Some(Rc::new(move |t: &crate::api::Torrent| {
+                        t.category.as_deref() == Some(of.as_str())
+                    })),
                     mark: Mark::Tag(cat_color(&c, &p)),
                     on: self.category.as_deref() == Some(c.as_str()),
                     label: c,
@@ -426,45 +447,44 @@ impl ClassicView {
             })
             .collect();
 
-        // Trackers, by site, the busiest first.
-        let mut sites: BTreeMap<String, usize> = BTreeMap::new();
-        for t in &f.all {
-            let mut mine: Vec<String> = t.trackers.iter().map(|x| site(&x.host)).collect();
-            mine.sort();
-            mine.dedup();
-            for s in mine {
-                *sites.entry(s).or_default() += 1;
-            }
+        // Trackers (qBittorrent's tracker filter): trackerless, tracker error, other error and
+        // warning, then the sites, the busiest first. The groups show once a torrent has a
+        // tracker; a group without torrents is faint but there, as in qBittorrent.
+        let refs: Vec<&crate::api::Torrent> = f.all.iter().collect();
+        let any_tracker = f.all.iter().any(|t| !t.trackers.is_empty());
+        let tracker_items: Vec<Item> = if any_tracker {
+            find::tracker_groups(&refs, 8)
+        } else {
+            Vec::new()
         }
-        let mut sites: Vec<(String, usize)> = sites.into_iter().collect();
-        sites.sort_by(|a, b| {
-            b.1.cmp(&a.1)
-                .then_with(|| sort::cmp_names(&a.0, &b.0, false))
-        });
-        let tracker_items: Vec<Item> = sites
-            .into_iter()
-            .take(8)
-            .map(|(s, count)| {
-                let name = s.clone();
-                Item {
-                    mark: Mark::Icon("globe", p.text_3),
-                    on: self.tracker.as_deref() == Some(s.as_str()),
-                    label: s,
-                    count,
-                    click: Rc::new(
-                        move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
-                            this.tracker = if this.tracker.as_deref() == Some(name.as_str()) {
-                                None
-                            } else {
-                                Some(name.clone())
-                            };
-                            this.model.update(cx, |m, cx| m.close_stats(cx));
-                            cx.notify();
-                        },
-                    ),
-                }
-            })
-            .collect();
+        .into_iter()
+        .map(|(tf, count)| {
+            let color = match &tf {
+                TrackerFilter::TrackerError | TrackerFilter::OtherError if count > 0 => p.red,
+                TrackerFilter::Warning if count > 0 => p.amber,
+                _ => p.text_3,
+            };
+            let (pick, of) = (tf.clone(), tf.clone());
+            Item {
+                mark: Mark::Icon(tf.icon(), color),
+                on: self.tracker.as_ref() == Some(&tf),
+                label: tf.label(),
+                count,
+                click: Rc::new(
+                    move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
+                        this.tracker = if this.tracker.as_ref() == Some(&pick) {
+                            None
+                        } else {
+                            Some(pick.clone())
+                        };
+                        this.model.update(cx, |m, cx| m.close_stats(cx));
+                        cx.notify();
+                    },
+                ),
+                pass: Some(Rc::new(move |t: &crate::api::Torrent| of.passes(t))),
+            }
+        })
+        .collect();
 
         let (hover, hover_bg, press_bg) = (p.text, p.raise_2, p.raise_3);
         // A 20 px target for a sign of a few pixels, as wide as the label line is high.

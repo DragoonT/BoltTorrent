@@ -225,6 +225,15 @@ pub fn root_name(t: &TorrentRow, info: &StaticInfo) -> Option<String> {
 }
 
 /// (save path, content path, download path) as qBittorrent names them.
+/// qBittorrent's `infohash_v1`: empty for a v2-only torrent, whose `hash` is its truncated v2
+/// hash.
+pub fn infohash_v1(t: &TorrentRow) -> String {
+    match &t.info_hash_v2 {
+        Some(v2) if v2.get(..40) == Some(t.info_hash.as_str()) => String::new(),
+        _ => t.info_hash.clone(),
+    }
+}
+
 pub fn paths(t: &TorrentRow, info: &StaticInfo) -> (String, String, String) {
     let folder = &t.folder;
     let (base, content) = match &info.single_file {
@@ -330,8 +339,8 @@ pub fn torrent_json(
         "inactive_seeding_time_limit",
         json!(limit_choice_u(t.share.inactive_mins)),
     );
-    put("infohash_v1", json!(t.info_hash));
-    put("infohash_v2", json!(""));
+    put("infohash_v1", json!(infohash_v1(t)));
+    put("infohash_v2", json!(t.info_hash_v2.clone().unwrap_or_default()));
     put("isPrivate", json!(info.private));
     put("private", json!(info.private));
     put("last_activity", json!(last_activity));

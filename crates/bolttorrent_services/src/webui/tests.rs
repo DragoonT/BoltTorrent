@@ -953,6 +953,80 @@ async fn mail_and_rss_preferences() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn creator_makes_hybrid_and_v2_and_the_session_pauses() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let folder = t.dir.path().join("made");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.bin"), vec![5u8; 50_000]).unwrap();
+    std::fs::write(folder.join(".hidden"), b"x").unwrap();
+    let make = |format: &'static str| {
+        let folder = folder.display().to_string();
+        (format, folder)
+    };
+    for (format, folder) in [make("v2"), make("hybrid")] {
+        let (status, body) = t
+            .post(
+                "torrentcreator/addTask",
+                &[
+                    ("sourcePath", &folder),
+                    ("format", format),
+                    ("trackers", "http://a.example/announce||http://b.example/announce"),
+                    ("urlSeeds", "http://ws.example/files/"),
+                    ("source", "TRACKERX"),
+                    ("private", "true"),
+                ],
+            )
+            .await;
+        assert_eq!(status, 200, "{body}");
+        let id = serde_json::from_str::<Value>(&body).unwrap()["taskID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut st = Value::Null;
+        for _ in 0..200 {
+            st = t.json(&format!("torrentcreator/status?taskID={id}")).await;
+            if st[0]["status"] == "Finished" || st[0]["status"] == "Failed" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(st[0]["status"], "Finished", "{st}");
+        assert_eq!(st[0]["format"], format);
+        assert_eq!(st[0]["source"], "TRACKERX");
+        assert_eq!(st[0]["urlSeeds"], serde_json::json!(["http://ws.example/files/"]));
+        assert_eq!(st[0]["ignoreDotfiles"], true);
+        let r = t
+            .http
+            .get(format!("{}/api/v2/torrentcreator/torrentFile?taskID={id}", t.base))
+            .headers(t.headers(&[]))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+        let bytes = r.bytes().await.unwrap();
+        let root = super::bencode::parse(&bytes).unwrap();
+        let info = root.get("info").unwrap();
+        assert!(matches!(info.get("meta version"), Some(B::Int(2))));
+        assert_eq!(info.get("pieces").is_some(), format == "hybrid");
+        assert!(matches!(info.get("source"), Some(B::Bytes(s)) if s == b"TRACKERX"));
+        assert!(matches!(info.get("private"), Some(B::Int(1))));
+        assert!(root.get("url-list").is_some());
+        // two tiers
+        assert!(matches!(root.get("announce-list"), Some(B::List(l)) if l.len() == 2));
+    }
+    // the whole session, as qBittorrent 5.3
+    let (status, _) = t.post("transfer/pauseSession", &[]).await;
+    assert_eq!(status, 204);
+    let main = t.json("sync/maindata?rid=0").await;
+    assert!(main["server_state"]["session_state"].is_boolean());
+    let (status, _) = t.post("transfer/resumeSession", &[]).await;
+    assert_eq!(status, 204);
+    let (status, _) = t.get("transfer/pauseSession").await;
+    assert_eq!(status, 405);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn web_seeds_and_availability() {
     let mut t = start(|_| {}).await;
     t.login().await;

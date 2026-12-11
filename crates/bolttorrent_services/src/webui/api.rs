@@ -148,6 +148,8 @@ const POST_ONLY: &[&str] = &[
     "transfer/setUploadLimit",
     "transfer/setSpeedLimits",
     "transfer/banPeers",
+    "transfer/pauseSession",
+    "transfer/resumeSession",
     "torrents/stop",
     "torrents/start",
     "torrents/pause",
@@ -442,6 +444,8 @@ pub fn server_state(state: &AppState) -> Map<String, Value> {
         "up_info_speed": snap.total_up_speed_bps,
         "up_rate_limit": up_limit,
         "use_alt_speed_limits": quiet,
+        // qBittorrent 5.3: true while the session is paused
+        "session_state": state.engine.session_paused(None),
         "write_cache_overload": "0",
     });
     match v {
@@ -834,6 +838,14 @@ async fn transfer_call(ctx: &Ctx<'_>, name: &str) -> ApiResult {
                 engine.ban_peer(&p).await?;
             }
             Ok(Reply::ok())
+        }
+        // qBittorrent 5.3: the whole session (Air and Intake); resuming starts exactly what the
+        // pause stopped. 204 whether anything changed or not, as in qBittorrent.
+        "pauseSession" | "resumeSession" => {
+            ctx.services()
+                .pause_session(None, name == "pauseSession")
+                .await?;
+            Ok(Reply::new(StatusCode::NO_CONTENT, "text/plain", ""))
         }
         _ => Err(not_found("Endpoint does not exist")),
     }

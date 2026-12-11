@@ -70,6 +70,16 @@ actions!(
         /// Settings → Speed, Settings → Connections (queue and seeding)
         OpenSpeedSettings,
         OpenQueueSettings,
+        /// Copy → Comment, Copy → Content path
+        CopyComment,
+        CopyContentPath,
+        /// Every torrent of the open tab stops and, later, exactly those start again (the
+        /// session's pause of qBittorrent 5.3); `ToggleSession` does whichever is due.
+        PauseSession,
+        ResumeSession,
+        ToggleSession,
+        /// Ctrl+Alt+L: the window asks for the password before showing anything again
+        LockWindow,
         /// The search plugins dialog (qBittorrent's View → Search engine → Search plugins…)
         OpenSearchPlugins,
     ]
@@ -82,7 +92,7 @@ const WINDOW: &str = "BoltTorrent";
 const LIST: &str = "TorrentList";
 
 /// The keystrokes, and how the menus write them.
-pub const KEYS: [(&str, &str); 14] = [
+pub const KEYS: [(&str, &str); 15] = [
     ("ctrl-shift-f", "Ctrl+Shift+F"),
     ("ctrl-shift-r", "Ctrl+Shift+R"),
     ("ctrl-shift-u", "Ctrl+Shift+U"),
@@ -97,6 +107,7 @@ pub const KEYS: [(&str, &str); 14] = [
     ("ctrl-c", "Ctrl+C"),
     ("alt-home", "Alt+Home"),
     ("alt-end", "Alt+End"),
+    ("ctrl-alt-l", "Ctrl+Alt+L"),
 ];
 
 pub fn bind_keys(cx: &mut App) {
@@ -116,6 +127,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(k(11), CopyName, Some(LIST)),
         KeyBinding::new(k(12), QueueTop, Some(LIST)),
         KeyBinding::new(k(13), QueueBottom, Some(LIST)),
+        KeyBinding::new(k(14), LockWindow, Some(WINDOW)),
     ]);
 }
 
@@ -184,6 +196,12 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         OpenQueueSettings => |m: &Entity<AppModel>, cx: &mut Context<V>| {
             m.update(cx, |m, cx| m.open_settings(true, Some(SettingsSection::Connections), cx))
         },
+        CopyComment => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::CopyComment, None, cx),
+        CopyContentPath => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::CopyPath, None, cx),
+        PauseSession => |m: &Entity<AppModel>, cx: &mut Context<V>| crate::views::session_ctl::pause(m, true, cx),
+        ResumeSession => |m: &Entity<AppModel>, cx: &mut Context<V>| crate::views::session_ctl::pause(m, false, cx),
+        ToggleSession => |m: &Entity<AppModel>, cx: &mut Context<V>| crate::views::session_ctl::toggle(m, cx),
+        LockWindow => |m: &Entity<AppModel>, cx: &mut Context<V>| crate::views::session_ctl::lock(m, cx),
         OpenSearchPlugins => |m: &Entity<AppModel>, cx: &mut Context<V>| {
             m.update(cx, |m, cx| m.open_plugins(true, cx))
         },
@@ -277,6 +295,50 @@ pub(crate) fn bulk<V: 'static>(
         model.update(cx, |m, cx| report(m, what, total, &errors, ok, cx));
     })
     .detach();
+}
+
+/// `bulk` from inside the model (a question's answer, `ask_remove`): the model is the one
+/// being updated, so it is reached through `cx`, not through its handle.
+pub(crate) fn bulk_in(
+    m: &AppModel,
+    what: &'static str,
+    hashes: Vec<String>,
+    make: impl Fn(&Arc<dyn Backend>, &str) -> Call<()> + 'static,
+    ok: Option<String>,
+    cx: &mut Context<AppModel>,
+) {
+    if hashes.is_empty() {
+        return;
+    }
+    let b = m.backend();
+    cx.spawn(async move |this: WeakEntity<AppModel>, cx: &mut AsyncApp| {
+        let total = hashes.len();
+        let mut errors = Vec::new();
+        for h in &hashes {
+            if let Err(e) = make(&b, h).await {
+                errors.push(e);
+            }
+        }
+        let _ = this.update(cx, |m, cx| report(m, what, total, &errors, ok, cx));
+    })
+    .detach();
+}
+
+/// Removes torrents from the list without asking (their files stay): "Confirm when
+/// removing" is off.
+pub(crate) fn remove_now(m: &AppModel, hashes: Vec<String>, cx: &mut Context<AppModel>) {
+    let ok = match lang() {
+        Lang::En => format!("Removed from the list: {}", hashes.len()),
+        Lang::Ru => format!("Убрано из списка: {}", hashes.len()),
+    };
+    bulk_in(
+        m,
+        L("Couldn't remove", "Не удалось убрать"),
+        hashes,
+        |b, h| b.remove(h, false),
+        Some(ok),
+        cx,
+    );
 }
 
 /// The toast after a command on `total` torrents.
@@ -512,14 +574,31 @@ pub(crate) fn run<V: 'static>(
             m.open_details(Some(h), Some(DetailsTab::Options), cx)
         }),
         RowAct::OpenFolder => reveal(model, &t, cx),
-        RowAct::Check => bulk(
-            model,
-            L("Couldn't start the check", "Не удалось начать проверку"),
-            hashes(&|_| true),
-            |b, h| b.recheck(h),
-            None,
-            cx,
-        ),
+        RowAct::Check => {
+            let list = hashes(&|_| true);
+            let what = L("Couldn't start the check", "Не удалось начать проверку");
+            let ask = model
+                .read(cx)
+                .app
+                .as_ref()
+                .is_some_and(|a| a.behaviour.confirm_recheck);
+            if ask {
+                // "Confirm torrent recheck" (Advanced): the check runs once answered.
+                let n = list.len();
+                let go: crate::model::ToastRun = std::rc::Rc::new(move |m, cx| {
+                    bulk_in(m, what, list.clone(), |b, h| b.recheck(h), None, cx)
+                });
+                model.update(cx, |m, cx| {
+                    crate::views::session_ctl::ask(
+                        m,
+                        crate::views::session_ctl::recheck_question(n, go),
+                        cx,
+                    )
+                });
+            } else {
+                bulk(model, what, list, |b, h| b.recheck(h), None, cx)
+            }
+        }
         RowAct::Announce => bulk(
             model,
             L("Couldn't announce", "Не удалось обратиться к трекерам"),
@@ -615,6 +694,21 @@ pub(crate) fn run<V: 'static>(
             copy(model, text.join("\n"), said, cx);
         }
         RowAct::CopyMagnet => copy_magnets(model, hashes(&|_| true), cx),
+        // Its choices open in the menu itself.
+        RowAct::CopyMenu => {}
+        RowAct::CopyPath => {
+            let text: Vec<String> = all
+                .iter()
+                .map(|x| content_path(x).display().to_string())
+                .collect();
+            let said = copied(
+                text.len(),
+                ("Content path copied", "Путь к содержимому скопирован"),
+                ("Content paths copied", "Скопировано путей"),
+            );
+            copy(model, text.join("\n"), said, cx);
+        }
+        RowAct::CopyComment => copy_comments(model, hashes(&|_| true), cx),
         RowAct::SaveTorrent if all.len() > 1 => {
             crate::views::dialogs::save_torrents_dialog(model.clone(), all, cx);
         }
@@ -679,6 +773,71 @@ pub(crate) fn run<V: 'static>(
             model.update(cx, |m, cx| m.ask_remove(Some(list), cx));
         }
     }
+}
+
+/// Where a torrent's content is: its own file or folder inside its folder (the name it was
+/// added with), else the folder itself (a torrent laid out without its subfolder).
+pub(crate) fn content_path(t: &Torrent) -> std::path::PathBuf {
+    let folder = std::path::Path::new(&t.folder);
+    let own = folder.join(&t.original_name);
+    if !t.original_name.is_empty() && own.exists() {
+        own
+    } else {
+        folder.to_path_buf()
+    }
+}
+
+/// The comments of the targets' .torrent files, one per line; those without one are skipped.
+fn copy_comments<V: 'static>(model: &Entity<AppModel>, hashes: Vec<String>, cx: &mut Context<V>) {
+    let model = model.clone();
+    let b = model.read(cx).backend();
+    cx.spawn(async move |_: WeakEntity<V>, cx: &mut AsyncApp| {
+        let total = hashes.len();
+        let mut comments = Vec::new();
+        let mut errors = Vec::new();
+        for h in &hashes {
+            match b.torrent_info(h).await {
+                Ok(info) => comments.extend(info.comment.filter(|c| !c.trim().is_empty())),
+                Err(e) => errors.push(e),
+            }
+        }
+        model.update(cx, |m, cx| {
+            if comments.is_empty() && errors.is_empty() {
+                m.toast(
+                    L(
+                        "The .torrent has no comment",
+                        "В .torrent нет комментария",
+                    )
+                    .to_owned(),
+                    ToastTone::Info,
+                    None,
+                    None,
+                    cx,
+                );
+                return;
+            }
+            if !comments.is_empty() {
+                cx.write_to_clipboard(ClipboardItem::new_string(comments.join("\n")));
+            }
+            let said = copied(
+                comments.len(),
+                ("Comment copied", "Комментарий скопирован"),
+                ("Comments copied", "Скопировано комментариев"),
+            );
+            report(
+                m,
+                L(
+                    "Couldn't read the comment",
+                    "Не удалось прочитать комментарий",
+                ),
+                total,
+                &errors,
+                Some(said),
+                cx,
+            );
+        });
+    })
+    .detach();
 }
 
 /// The magnet links of the targets, one per line, on the clipboard.

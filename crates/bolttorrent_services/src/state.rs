@@ -85,6 +85,10 @@ pub struct AppSettings {
     /// Times left with seconds ("1 min 20 s") instead of whole minutes.
     #[serde(default)]
     pub eta_seconds: bool,
+    /// Confirmations, the lock, the title's speeds, the log file and the rest of
+    /// qBittorrent's Behaviour that the window keeps (`behaviour.rs`).
+    #[serde(default)]
+    pub behaviour: crate::behaviour::WindowBehaviour,
 }
 
 fn enabled() -> bool {
@@ -174,6 +178,7 @@ struct Saved {
     resolve_peer_countries: bool,
     resolve_peer_hosts: bool,
     eta_seconds: bool,
+    behaviour: Option<crate::behaviour::WindowBehaviour>,
 }
 
 /// Serialises every read-modify-write of `window.json` across `AppState` and `Prefs`.
@@ -323,7 +328,18 @@ impl AppState {
             resolve_peer_countries: saved.resolve_peer_countries,
             resolve_peer_hosts: saved.resolve_peer_hosts,
             eta_seconds: saved.eta_seconds,
+            behaviour: saved
+                .behaviour
+                .and_then(|b| b.tidied().ok())
+                .unwrap_or_default(),
         };
+        if let Err(e) = logging
+            .buffer
+            .file
+            .configure(&settings.behaviour.log_file, &data_dir)
+        {
+            tracing::warn!("Could not open the log file: {e:#}");
+        }
         let quiet_upload_bps = u64::from(cfg.quiet_upload_kib) * 1024;
         Self {
             engine,
@@ -380,6 +396,15 @@ impl AppState {
             _ => "system".to_owned(),
         };
         let schedule = next.schedule.clone().normalized()?;
+        // Checked before anything changes; a log file that cannot be opened is refused.
+        let behaviour = next.behaviour.clone().tidied()?;
+        if behaviour.log_file != cur.behaviour.log_file {
+            let data_dir = PathBuf::from(&cur.data_dir);
+            self.logging
+                .buffer
+                .file
+                .configure(&behaviour.log_file, &data_dir)?;
+        }
         let watch_dirs = clean_dirs(&next.watch_dirs);
         let run_on_done = next
             .run_on_done
@@ -412,6 +437,7 @@ impl AppState {
         cur.resolve_peer_countries = next.resolve_peer_countries;
         cur.resolve_peer_hosts = next.resolve_peer_hosts;
         cur.eta_seconds = next.eta_seconds;
+        cur.behaviour = behaviour;
         if next.api_port >= 1024 {
             cur.api_port = next.api_port;
         }
@@ -441,6 +467,7 @@ impl AppState {
             resolve_peer_countries: cur.resolve_peer_countries,
             resolve_peer_hosts: cur.resolve_peer_hosts,
             eta_seconds: cur.eta_seconds,
+            behaviour: Some(cur.behaviour.clone()),
         };
         let value = serde_json::to_value(&saved)?;
         let serde_json::Value::Object(fields) = value else {

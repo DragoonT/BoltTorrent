@@ -6,7 +6,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use hyper::StatusCode;
 use serde_json::{Map, Value, json};
 
-use bolttorrent_core::{AddOptions, AddRequest, CreateRequest, Kind, Source};
+use bolttorrent_core::{AddOptions, AddRequest, CreateRequest, Kind, Source, TorrentFormat};
 
 use super::{
     api::{ApiResult, Ctx, bad, conflict, not_found},
@@ -708,7 +708,14 @@ pub struct CreatorTask {
     private: bool,
     piece_size: u32,
     comment: String,
+    /// As sent: an empty entry starts the next tier.
     trackers: Vec<String>,
+    url_seeds: Vec<String>,
+    source_field: String,
+    format: TorrentFormat,
+    optimize_alignment: bool,
+    padded_limit: i64,
+    ignore_dotfiles: bool,
     seed: bool,
     status: &'static str,
     error: String,
@@ -731,21 +738,50 @@ fn task_json(t: &CreatorTask, progress: f64) -> Value {
         "torrentFilePath": t.output.display().to_string(),
         "pieceSize": t.piece_size,
         "private": t.private,
-        "format": "v1",
-        "optimizeAlignment": false,
-        "paddedFileSizeLimit": -1,
+        "format": format_name(t.format),
+        "optimizeAlignment": t.optimize_alignment,
+        "paddedFileSizeLimit": t.padded_limit,
         "status": t.status,
         "comment": t.comment,
-        "source": "",
+        "source": t.source_field,
         "trackers": t.trackers,
-        "urlSeeds": [],
+        "urlSeeds": t.url_seeds,
         "timeAdded": t.added,
         "timeStarted": t.started,
         "timeFinished": t.finished,
         "progress": progress,
         "errorMessage": t.error,
-        "ignoreDotfiles": false,
+        "ignoreDotfiles": t.ignore_dotfiles,
     })
+}
+
+fn format_name(f: TorrentFormat) -> &'static str {
+    match f {
+        TorrentFormat::V1 => "v1",
+        TorrentFormat::V2 => "v2",
+        TorrentFormat::Hybrid => "hybrid",
+    }
+}
+
+/// qBittorrent's tracker list: one URL an entry, an empty entry starts the next tier.
+fn tracker_tiers(list: &[String]) -> (Vec<String>, Vec<u32>) {
+    let (mut urls, mut tiers, mut tier) = (Vec::new(), Vec::new(), 0u32);
+    for t in list {
+        if t.is_empty() {
+            if !urls.is_empty() {
+                tier += 1;
+            }
+        } else {
+            urls.push(t.clone());
+            tiers.push(tier);
+        }
+    }
+    (urls, tiers)
+}
+
+/// A list parameter: `|` or new lines between the entries, each trimmed.
+fn entries(raw: &str) -> Vec<String> {
+    raw.split(['\n', '|']).map(|s| s.trim().to_owned()).collect()
 }
 
 fn set_task(state: &AppState, id: &str, f: impl FnOnce(&mut CreatorTask)) {
@@ -769,17 +805,13 @@ async fn creator(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             if !std::path::Path::new(&source).exists() {
                 return Err(bad(format!("Path not found: {source}")));
             }
-            if let Some(f) = ctx.p.text("format")
-                && f != "v1"
-            {
-                return Err(bad("BoltTorrent makes v1 torrents only"));
-            }
-            if ctx.p.text("urlSeeds").is_some() {
-                return Err(bad("BoltTorrent does not put web seeds into new torrents"));
-            }
-            if ctx.p.text("source").is_some() {
-                return Err(bad("BoltTorrent does not write a \"source\" field"));
-            }
+            // qBittorrent (libtorrent 2) makes hybrid torrents unless told otherwise.
+            let format = match ctx.p.text("format").unwrap_or("hybrid") {
+                "v1" => TorrentFormat::V1,
+                "v2" => TorrentFormat::V2,
+                "hybrid" => TorrentFormat::Hybrid,
+                other => return Err(bad(format!("Invalid format: {other}"))),
+            };
             let id = super::auth::random_token();
             let output = match ctx.p.text("torrentFilePath") {
                 Some(p) => PathBuf::from(p),
@@ -789,14 +821,13 @@ async fn creator(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                     dir.join(format!("{id}.torrent"))
                 }
             };
-            let trackers: Vec<String> = ctx
-                .p
-                .get("trackers")
-                .unwrap_or("")
-                .split(['\n', '|'])
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-                .map(str::to_owned)
+            let mut trackers = entries(ctx.p.get("trackers").unwrap_or(""));
+            while trackers.last().is_some_and(String::is_empty) {
+                trackers.pop();
+            }
+            let url_seeds: Vec<String> = entries(ctx.p.get("urlSeeds").unwrap_or(""))
+                .into_iter()
+                .filter(|u| !u.is_empty())
                 .collect();
             let piece_size = ctx.p.i64("pieceSize").unwrap_or(0).max(0) as u32;
             let task = CreatorTask {
@@ -807,6 +838,12 @@ async fn creator(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 piece_size,
                 comment: ctx.p.get("comment").unwrap_or("").to_owned(),
                 trackers: trackers.clone(),
+                url_seeds,
+                source_field: ctx.p.get("source").unwrap_or("").trim().to_owned(),
+                format,
+                optimize_alignment: ctx.p.bool("optimizeAlignment").unwrap_or(false),
+                padded_limit: ctx.p.i64("paddedFileSizeLimit").unwrap_or(-1),
+                ignore_dotfiles: ctx.p.bool("ignoreDotfiles").unwrap_or(true),
                 seed: ctx.p.bool("startSeeding").unwrap_or(false),
                 status: "Queued",
                 error: String::new(),
@@ -829,19 +866,30 @@ async fn creator(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                     t.status = "Running";
                     t.started = Some(unix_now());
                 });
+                let (trackers, tracker_tiers) = tracker_tiers(&task.trackers);
+                // Pad files (libtorrent 1.2's "optimize alignment") exist in v1 only: -1 none,
+                // 0 every file, n files of at least n bytes.
+                let align_files_from = (task.format == TorrentFormat::V1
+                    && task.optimize_alignment
+                    && task.padded_limit >= 0)
+                    .then_some(task.padded_limit as u64);
                 let r = st
                     .engine
                     .create_torrent(CreateRequest {
                         path: PathBuf::from(&task.source),
                         name: None,
-                        trackers: task.trackers.clone(),
+                        trackers,
+                        tracker_tiers,
                         private: task.private,
                         piece_length: (task.piece_size > 0).then_some(task.piece_size),
                         comment: (!task.comment.is_empty()).then(|| task.comment.clone()),
                         output: task.output.clone(),
                         seed: task.seed,
-                        // v1, as before; the v2 / hybrid fields come with another branch
-                        ..CreateRequest::default()
+                        format: task.format,
+                        web_seeds: task.url_seeds.clone(),
+                        source: (!task.source_field.is_empty()).then(|| task.source_field.clone()),
+                        ignore_dotfiles: task.ignore_dotfiles,
+                        align_files_from,
                     })
                     .await;
                 set_task(&st, &task.id, |t| {

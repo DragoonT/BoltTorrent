@@ -55,6 +55,8 @@ struct TreeCtx<'a> {
     sel: &'a BTreeSet<u32>,
     editable: bool,
     hash: String,
+    /// The torrent's folder on disk (Copy path).
+    folder: String,
     p: &'a Palette,
     /// The column is narrow (Tablo's panel): a file takes two lines, its name and size on the
     /// first, its progress, priority and Play under them.
@@ -189,6 +191,7 @@ impl DetailsView {
             sel: &sel,
             editable,
             hash: t.info_hash.clone(),
+            folder: t.folder.clone(),
             p,
             narrow,
             act_w: match (editable, any_media) {
@@ -476,6 +479,14 @@ impl DetailsView {
             .as_ref()
             .filter(|_| tc.editable)
             .and_then(|path| self.rename_field(path, window, p, cx));
+        let copy = folder_path.as_ref().filter(|_| renaming.is_none()).map(|path| {
+            self.copy_path_button(
+                format!("ft-cp-{}", node.id),
+                super::copy_path::disk_path(&tc.folder, path),
+                p,
+                cx,
+            )
+        });
         let pencil = folder_path
             .filter(|_| tc.editable && renaming.is_none())
             .map(|path| self.rename_button(format!("ft-ren-{}", node.id), path, true, p, cx));
@@ -489,7 +500,8 @@ impl DetailsView {
                     .mr(px(2.)),
             )
             .child(div().min_w_0().truncate().child(node.name.clone()))
-            .children(pencil);
+            .children(pencil)
+            .children(copy);
         let label: AnyElement = if let Some(field) = renaming {
             div()
                 .flex_1()
@@ -619,6 +631,12 @@ impl DetailsView {
         } else if tc.editable {
             let pencil =
                 self.rename_button(format!("ft-ren-f{idx}"), real.clone(), false, p, cx);
+            let copy = self.copy_path_button(
+                format!("ft-cp-f{idx}"),
+                super::copy_path::disk_path(&tc.folder, &real),
+                p,
+                cx,
+            );
             div()
                 .id(SharedString::from(format!("ft-chk-f{idx}")))
                 .flex_1()
@@ -642,7 +660,8 @@ impl DetailsView {
                                 .text_color(if on { p.text } else { p.text_3 })
                                 .child(name.clone()),
                         )
-                        .child(pencil),
+                        .child(pencil)
+                        .child(copy),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.set_ticks(vec![idx], !on, cx)))
                 .into_any_element()
@@ -655,6 +674,12 @@ impl DetailsView {
                 .gap(px(6.))
                 .child(crate::theme::svg_icon(file_svg(&name), 12., p.text_3))
                 .child(div().min_w_0().truncate().child(name.clone()))
+                .child(self.copy_path_button(
+                    format!("ft-cp-f{idx}"),
+                    super::copy_path::disk_path(&tc.folder, &real),
+                    p,
+                    cx,
+                ))
                 .into_any_element()
         };
         let bar = share.filter(|_| on).map(|s| {
