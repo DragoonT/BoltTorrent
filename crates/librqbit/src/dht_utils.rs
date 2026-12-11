@@ -44,19 +44,21 @@ pub async fn read_metainfo_from_peer_receiver<A: Stream<Item = SocketAddr> + Unp
     let mut addrs = addrs_stream;
 
     let semaphore = tokio::sync::Semaphore::new(128);
+    // BEP 52: one fetch of the piece layers, shared by every peer asked.
+    let layers = Arc::new(peer_info_reader::SharedLayers::new(known));
 
     let read_info_guarded = |addr| {
         let semaphore = &semaphore;
         let connector = connector.clone();
         let client_name_and_version = client_name_and_version.clone();
-        let known = known.clone();
+        let layers = layers.clone();
         async move {
             let token = semaphore.acquire().await?;
             let ret = peer_info_reader::read_metainfo_from_peer(
                 addr,
                 peer_id,
                 info_hash,
-                known,
+                layers,
                 peer_connection_options,
                 // This shouldn't be called anyway as we aren't reading/writing to disk, so it's
                 // ok not to use a shared one.

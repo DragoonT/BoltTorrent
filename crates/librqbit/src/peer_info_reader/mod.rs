@@ -1,4 +1,8 @@
-use std::{collections::HashMap, net::SocketAddr, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    net::SocketAddr,
+    sync::Arc,
+};
 
 use bencode::from_bytes;
 use buffers::{ByteBuf, ByteBufOwned};
@@ -31,6 +35,11 @@ use crate::{
     stream_connect::{ConnectionKind, StreamConnector},
 };
 
+/// Hashes asked for in one BEP 52 hash request (libtorrent's limit).
+const HASHES_PER_REQUEST: u32 = 512;
+/// Hash requests one peer has outstanding at once.
+const LAYER_REQUEST_WINDOW: usize = 4;
+
 /// BEP 52: a file whose piece layer we still need, and how to ask for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LayerNeed {
@@ -45,21 +54,31 @@ impl LayerNeed {
         self.num_pieces.max(1).next_power_of_two()
     }
 
-    /// The hash requests that fetch the whole layer: one when it fits in 512 hashes, else
-    /// chunks of 512 with proofs up to the root.
+    /// Hashes per request: the whole layer when it fits in 512, else 512.
+    fn per_request(&self) -> u32 {
+        self.width().min(HASHES_PER_REQUEST)
+    }
+
+    /// The requests that fetch the whole layer.
+    fn num_requests(&self) -> u32 {
+        self.width() / self.per_request()
+    }
+
+    /// Request `i` of the layer: a chunk of hashes with proofs up to the root.
+    fn request(&self, i: u32) -> HashRequest {
+        let count = self.per_request();
+        HashRequest {
+            pieces_root: Id32::new(self.root),
+            base_layer: merkle::piece_layer_level(self.piece_length),
+            index: i * count,
+            length: count,
+            proof_layers: self.width().trailing_zeros().saturating_sub(1),
+        }
+    }
+
+    #[cfg(test)]
     fn requests(&self) -> Vec<HashRequest> {
-        let width = self.width();
-        let count = width.min(512);
-        let proof_layers = width.trailing_zeros().saturating_sub(1);
-        (0..width / count)
-            .map(|i| HashRequest {
-                pieces_root: Id32::new(self.root),
-                base_layer: merkle::piece_layer_level(self.piece_length),
-                index: i * count,
-                length: count,
-                proof_layers,
-            })
-            .collect()
+        (0..self.num_requests()).map(|i| self.request(i)).collect()
     }
 }
 
@@ -96,13 +115,14 @@ pub struct FetchedMetainfo {
 }
 
 /// Fetches the info dict from one peer (ut_metadata), then the missing BEP 52 piece layers.
-/// With `known` the info dict is already there and only the layers are fetched.
+/// The layers are shared by every peer asked for this torrent (`layers`); when they already
+/// hold the info dict, only the layers are fetched.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn read_metainfo_from_peer(
     addr: SocketAddr,
     peer_id: Id20,
     info_hash: Id20,
-    known: Option<(TorrentMetaV1Info<ByteBufOwned>, ByteBufOwned)>,
+    layers: Arc<SharedLayers>,
     peer_connection_options: Option<PeerConnectionOptions>,
     spawner: BlockingSpawner,
     connector: Arc<StreamConnector>,
@@ -117,10 +137,8 @@ pub(crate) async fn read_metainfo_from_peer(
         writer_tx,
         result_tx: Mutex::new(Some(result_tx)),
         locked: RwLock::new(None),
-        layers: Mutex::new(known.map(|(info, info_bytes)| {
-            let needs = layer_needs(&info);
-            LayerFetch::new(info, info_bytes, needs)
-        })),
+        layers,
+        mine: Mutex::new(HashSet::new()),
         client_name_and_version,
     };
     let connection = PeerConnection::new(
@@ -224,91 +242,139 @@ impl HandlerLocked {
 
 pub type TorrentAndInfoBytes = FetchedMetainfo;
 
-/// BEP 52 piece layers being fetched from this peer.
+/// One hash request of a layer: the file's root and the request's number in the layer.
+type ChunkId = ([u8; 32], u32);
+
+/// BEP 52 piece layers being fetched for one torrent, shared by every peer asked. Nothing is
+/// sized by the torrent's piece count up front: a chunk of hashes is stored when a peer has
+/// proven it, and each peer keeps only a few requests outstanding.
+pub(crate) struct SharedLayers {
+    state: Mutex<Option<LayerFetch>>,
+}
+
+impl SharedLayers {
+    /// With `known`, the info dict is there already and only the layers are wanted.
+    pub(crate) fn new(known: Option<(TorrentMetaV1Info<ByteBufOwned>, ByteBufOwned)>) -> Self {
+        Self {
+            state: Mutex::new(known.map(|(info, bytes)| LayerFetch::new(info, bytes))),
+        }
+    }
+
+    fn has_info(&self) -> bool {
+        self.state.lock().is_some()
+    }
+}
+
 struct LayerFetch {
     info: TorrentMetaV1Info<ByteBufOwned>,
     info_bytes: ByteBufOwned,
     needs: HashMap<[u8; 32], LayerNeed>,
-    /// root -> layer hashes (filled up to the layer width) as they come.
-    got: HashMap<[u8; 32], Vec<Option<[u8; 32]>>>,
-    outstanding: usize,
-    sent: bool,
+    /// Requests not proven yet.
+    missing: BTreeSet<ChunkId>,
+    /// Peers asking for each request now.
+    in_flight: HashMap<ChunkId, u32>,
+    /// root -> request number -> the proven hashes of the request (up to the file's end).
+    got: HashMap<[u8; 32], BTreeMap<u32, Vec<[u8; 32]>>>,
+    /// The result went to a caller.
+    finished: bool,
 }
 
 impl LayerFetch {
-    fn new(
-        info: TorrentMetaV1Info<ByteBufOwned>,
-        info_bytes: ByteBufOwned,
-        needs: Vec<LayerNeed>,
-    ) -> Self {
+    fn new(info: TorrentMetaV1Info<ByteBufOwned>, info_bytes: ByteBufOwned) -> Self {
+        let needs = layer_needs(&info);
+        let missing = needs
+            .iter()
+            .flat_map(|n| (0..n.num_requests()).map(move |i| (n.root, i)))
+            .collect();
         Self {
             info,
             info_bytes,
-            got: needs
-                .iter()
-                .map(|n| (n.root, vec![None; n.width() as usize]))
-                .collect(),
             needs: needs.into_iter().map(|n| (n.root, n)).collect(),
-            outstanding: 0,
-            sent: false,
+            missing,
+            in_flight: HashMap::new(),
+            got: HashMap::new(),
+            finished: false,
         }
     }
 
-    fn requests(&mut self) -> Vec<HashRequest> {
-        if self.sent {
-            return Vec::new();
-        }
-        self.sent = true;
-        let mut out: Vec<HashRequest> = self.needs.values().flat_map(|n| n.requests()).collect();
-        out.sort_by_key(|r| (r.pieces_root, r.index));
-        self.outstanding = out.len();
-        out
+    /// The next request for a peer that already asks for `mine`: one nobody asks for, else
+    /// (at the end) one another peer asks for too.
+    fn pick(&self, mine: &HashSet<ChunkId>) -> Option<ChunkId> {
+        let free = |c: &&ChunkId| !mine.contains(*c);
+        self.missing
+            .iter()
+            .filter(free)
+            .find(|c| self.in_flight.get(*c).copied().unwrap_or(0) == 0)
+            .or_else(|| self.missing.iter().find(free))
+            .copied()
     }
 
-    fn on_hashes(&mut self, req: &HashRequest, hashes: &[[u8; 32]]) -> anyhow::Result<()> {
-        let root = req.pieces_root.0;
-        let need = self
+    fn release(&mut self, c: &ChunkId) {
+        if let Some(n) = self.in_flight.get_mut(c) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                self.in_flight.remove(c);
+            }
+        }
+    }
+
+    /// Takes a peer's answer to request `c`.
+    fn on_hashes(&mut self, c: ChunkId, req: &HashRequest, hashes: &[[u8; 32]]) -> anyhow::Result<()> {
+        let need = *self
             .needs
-            .get(&root)
+            .get(&c.0)
             .ok_or_else(|| anyhow::anyhow!("hashes for a file we did not ask about"))?;
+        if *req != need.request(c.1) {
+            anyhow::bail!("hashes for another request than ours");
+        }
         let base = merkle::verify_hashes(
-            &root,
+            &c.0,
             need.width() as usize,
             req.index,
             req.length,
             hashes,
         )
         .ok_or_else(|| anyhow::anyhow!("the peer's piece layer hashes do not prove out"))?;
-        let slot = self.got.get_mut(&root).unwrap();
-        for (i, h) in base.iter().enumerate() {
-            if let Some(s) = slot.get_mut(req.index as usize + i) {
-                *s = Some(*h);
-            }
+        if self.missing.remove(&c) {
+            let keep = (need.num_pieces.saturating_sub(req.index) as usize).min(base.len());
+            self.got
+                .entry(c.0)
+                .or_default()
+                .insert(c.1, base[..keep].to_vec());
         }
-        self.outstanding = self.outstanding.saturating_sub(1);
         Ok(())
     }
 
     fn done(&self) -> bool {
-        self.sent && self.outstanding == 0
+        self.missing.is_empty()
     }
 
-    fn finish(self) -> anyhow::Result<FetchedMetainfo> {
+    /// The info dict with the layers fetched (once: later calls give None).
+    fn take_result(&mut self) -> Option<anyhow::Result<FetchedMetainfo>> {
+        if self.finished || !self.done() {
+            return None;
+        }
+        self.finished = true;
         let mut piece_layers = Vec::new();
+        let mut got = std::mem::take(&mut self.got);
         for (root, need) in &self.needs {
-            let got = &self.got[root];
-            let layer = got[..need.num_pieces as usize]
-                .iter()
-                .map(|h| h.ok_or_else(|| anyhow::anyhow!("a piece layer is incomplete")))
-                .collect::<anyhow::Result<Vec<_>>>()?;
+            let layer: Vec<[u8; 32]> = got
+                .remove(root)
+                .unwrap_or_default()
+                .into_values()
+                .flatten()
+                .collect();
+            if layer.len() != need.num_pieces as usize {
+                return Some(Err(anyhow::anyhow!("a piece layer is incomplete")));
+            }
             piece_layers.push((*root, layer));
         }
         piece_layers.sort_by_key(|(r, _)| *r);
-        Ok(FetchedMetainfo {
-            info: self.info,
-            info_bytes: self.info_bytes,
+        Some(Ok(FetchedMetainfo {
+            info: self.info.clone(),
+            info_bytes: self.info_bytes.clone(),
             piece_layers,
-        })
+        }))
     }
 }
 
@@ -322,8 +388,21 @@ struct Handler {
         >,
     >,
     locked: RwLock<Option<HandlerLocked>>,
-    layers: Mutex<Option<LayerFetch>>,
+    layers: Arc<SharedLayers>,
+    /// Layer requests this peer has outstanding.
+    mine: Mutex<HashSet<ChunkId>>,
     client_name_and_version: String,
+}
+
+impl Drop for Handler {
+    fn drop(&mut self) {
+        let mine = std::mem::take(&mut *self.mine.lock());
+        if let Some(fetch) = self.layers.state.lock().as_mut() {
+            for c in &mine {
+                fetch.release(c);
+            }
+        }
+    }
 }
 
 impl Handler {
@@ -339,22 +418,58 @@ impl Handler {
             .map_err(|_| anyhow::anyhow!("torrent info deserialized, but consumer closed"))
     }
 
-    /// Asks for the missing piece layers, or hands the result over when none are missing.
-    fn start_layers(&self) -> anyhow::Result<()> {
-        let mut g = self.layers.lock();
+    /// Hands the result over when every layer is there, else keeps this peer's window of
+    /// layer requests full.
+    fn pump_layers(&self) -> anyhow::Result<()> {
+        let mut g = self.layers.state.lock();
         let Some(fetch) = g.as_mut() else {
             return Ok(());
         };
-        if fetch.needs.is_empty() {
-            let fetch = g.take().unwrap();
+        if fetch.done() {
+            let result = fetch.take_result();
             drop(g);
-            return self.send_result(Ok(fetch.finish()?));
+            return match result {
+                Some(r) => self.send_result(Ok(r?)),
+                None => Ok(()),
+            };
         }
-        for r in fetch.requests() {
+        let mut mine = self.mine.lock();
+        let mut out = Vec::new();
+        while mine.len() < LAYER_REQUEST_WINDOW {
+            let Some(c) = fetch.pick(&mine) else {
+                break;
+            };
+            mine.insert(c);
+            *fetch.in_flight.entry(c).or_default() += 1;
+            out.push(fetch.needs[&c.0].request(c.1));
+        }
+        drop(mine);
+        drop(g);
+        for r in out {
             self.writer_tx
                 .send(WriterRequest::Message(Message::HashRequest(r)))?;
         }
         Ok(())
+    }
+
+    fn on_hashes(&self, req: &HashRequest, hashes: &[[u8; 32]]) -> anyhow::Result<()> {
+        {
+            let mut g = self.layers.state.lock();
+            let fetch = g
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("hashes we did not ask for"))?;
+            let need = fetch
+                .needs
+                .get(&req.pieces_root.0)
+                .ok_or_else(|| anyhow::anyhow!("hashes for a file we did not ask about"))?;
+            let c = (req.pieces_root.0, req.index / need.per_request());
+            if !self.mine.lock().remove(&c) {
+                anyhow::bail!("hashes we did not ask for");
+            }
+            fetch.release(&c);
+            fetch.on_hashes(c, req, hashes)?;
+        }
+        self.pump_layers()
     }
 }
 
@@ -408,27 +523,21 @@ impl PeerConnectionHandler for Handler {
                         });
                     match info {
                         Ok(info) => {
-                            let needs = layer_needs(&info);
-                            *self.layers.lock() =
-                                Some(LayerFetch::new(info, ByteBufOwned(buf), needs));
-                            self.start_layers()?;
+                            {
+                                // The info dict is checked against the info hash: another
+                                // peer's copy, if one came first, is the same.
+                                let mut g = self.layers.state.lock();
+                                if g.is_none() {
+                                    *g = Some(LayerFetch::new(info, ByteBufOwned(buf)));
+                                }
+                            }
+                            self.pump_layers()?;
                         }
                         Err(e) => self.send_result(Err(e))?,
                     }
                 }
             }
-            Message::Hashes(h) => {
-                let mut g = self.layers.lock();
-                let fetch = g
-                    .as_mut()
-                    .ok_or_else(|| anyhow::anyhow!("hashes we did not ask for"))?;
-                fetch.on_hashes(&h.request, &h.hashes)?;
-                if fetch.done() {
-                    let fetch = g.take().unwrap();
-                    drop(g);
-                    self.send_result(Ok(fetch.finish()?))?;
-                }
-            }
+            Message::Hashes(h) => self.on_hashes(&h.request, &h.hashes)?,
             Message::HashReject(r) => {
                 anyhow::bail!("the peer refused to send piece layer hashes ({r:?})")
             }
@@ -453,8 +562,8 @@ impl PeerConnectionHandler for Handler {
             .send(WriterRequest::Message(Message::Interested))?;
 
         // The info dict is known: only piece layers are wanted.
-        if self.layers.lock().is_some() {
-            return self.start_layers();
+        if self.layers.has_info() {
+            return self.pump_layers();
         }
 
         let metadata_size = match extended_handshake.metadata_size {
@@ -491,7 +600,11 @@ impl PeerConnectionHandler for Handler {
 
 #[cfg(test)]
 mod tests {
-    use super::LayerNeed;
+    use std::collections::HashSet;
+
+    use librqbit_core::merkle::{self, PieceTree};
+
+    use super::{LayerFetch, LayerNeed};
 
     #[test]
     fn layer_requests_cover_the_layer() {
@@ -513,5 +626,70 @@ mod tests {
         assert_eq!(r.len(), 2);
         assert_eq!(r[1].index, 512);
         assert!(r.iter().all(|r| r.length == 512 && r.proof_layers == 9 && r.base_layer == 6));
+    }
+
+    /// A pure v2 info dict of one file of `pieces` 16 KiB pieces with this piece layer.
+    fn v2_info(layer: &[[u8; 32]]) -> (
+        librqbit_core::torrent_metainfo::TorrentMetaV1Info<buffers::ByteBufOwned>,
+        buffers::ByteBufOwned,
+    ) {
+        use clone_to_owned::CloneToOwned;
+        let root = merkle::root_from_piece_layer(layer, 16384);
+        let length = layer.len() as u64 * 16384;
+        let mut b = format!("d9:file treed1:ad0:d6:lengthi{length}e11:pieces root32:").into_bytes();
+        b.extend_from_slice(&root);
+        b.extend_from_slice(b"eee12:meta versioni2e4:name1:a12:piece lengthi16384ee");
+        let bytes = bytes::Bytes::from(b);
+        let info: librqbit_core::torrent_metainfo::TorrentMetaV1Info<buffers::ByteBuf> =
+            bencode::from_bytes(&bytes).unwrap();
+        (info.clone_to_owned(Some(&bytes)), buffers::ByteBufOwned(bytes))
+    }
+
+    #[test]
+    fn layers_are_fetched_lazily_in_a_window_and_shared() {
+        // 2000 pieces: four requests of 512 hashes, nothing allocated for the layer up front.
+        let layer: Vec<[u8; 32]> = (0..2000u32).map(|i| merkle::sha256(&i.to_be_bytes())).collect();
+        let tree = PieceTree::new(&layer, 16384);
+        let (info, bytes) = v2_info(&layer);
+        let mut fetch = LayerFetch::new(info, bytes);
+        assert_eq!(fetch.missing.len(), 4);
+        assert!(fetch.got.is_empty());
+
+        // Two peers: the second gets the requests the first does not ask for.
+        let mut a = HashSet::new();
+        let mut b = HashSet::new();
+        for _ in 0..2 {
+            let c = fetch.pick(&a).unwrap();
+            a.insert(c);
+            *fetch.in_flight.entry(c).or_default() += 1;
+        }
+        let c = fetch.pick(&b).unwrap();
+        assert!(!a.contains(&c));
+        b.insert(c);
+        *fetch.in_flight.entry(c).or_default() += 1;
+
+        // Answers prove out against the root; a wrong one does not.
+        let root = fetch.needs.keys().next().copied().unwrap();
+        let need = fetch.needs[&root];
+        let mut all: Vec<_> = (0..4).map(|i| (root, i)).collect();
+        all.sort();
+        let req = need.request(0);
+        let mut bad = tree
+            .get_hashes(req.base_layer, req.index, req.length, req.proof_layers)
+            .unwrap();
+        bad[3][0] ^= 1;
+        assert!(fetch.on_hashes((root, 0), &req, &bad).is_err());
+        for (r, i) in all {
+            let req = need.request(i);
+            let hashes = tree
+                .get_hashes(req.base_layer, req.index, req.length, req.proof_layers)
+                .unwrap();
+            fetch.on_hashes((r, i), &req, &hashes).unwrap();
+        }
+        assert!(fetch.done());
+        let got = fetch.take_result().unwrap().unwrap();
+        assert_eq!(got.piece_layers, vec![(root, layer)]);
+        // Only one caller gets the result.
+        assert!(fetch.take_result().is_none());
     }
 }

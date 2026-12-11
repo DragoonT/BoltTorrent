@@ -281,3 +281,46 @@ async fn creating_a_torrent_can_be_cancelled() {
     assert_eq!(engine.create_progress(), None);
     engine.shutdown().await;
 }
+
+/// A saved torrent that declares more pieces than any client takes (here a pure v2 torrent
+/// of (2^31 - 1) pieces) is shown as an error when the list loads; nothing is sized by its
+/// piece count, and the engine keeps running.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_torrent_with_too_many_pieces_is_an_error_not_a_crash() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = test_config(tmp.path());
+    let mut bytes = format!(
+        "d4:infod9:file treed1:ad0:d6:lengthi{}e11:pieces root32:",
+        ((1u64 << 31) - 1) * 16384
+    )
+    .into_bytes();
+    bytes.extend_from_slice(&[7u8; 32]);
+    bytes.extend_from_slice(b"eee12:meta versioni2e4:name1:a12:piece lengthi16384eee");
+    let hash = librqbit::torrent_from_bytes(&bytes).unwrap().info_hash.as_string();
+    let file = tmp.path().join("huge.torrent");
+    std::fs::write(&file, &bytes).unwrap();
+    let folder = tmp.path().join("files");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut store = bolttorrent_core::store::Store::load(cfg.data_dir().join("seeds.json")).unwrap();
+    store.seeds.push(bolttorrent_core::store::Seed {
+        info_hash: hash.clone(),
+        name: "a".to_owned(),
+        folder,
+        torrent_file: file,
+        kind: Kind::Air,
+        ..Default::default()
+    });
+    store.save().unwrap();
+
+    let engine = start(&cfg).await;
+    wait_until("the torrent is an error", 20, || {
+        row(&engine, &hash).state == SeedState::Error
+    })
+    .await;
+    let error = row(&engine, &hash).error.unwrap_or_default();
+    assert!(error.contains("too many pieces"), "{error}");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(engine.snapshot().link.is_up(), "the engine keeps running");
+    engine.shutdown().await;
+}

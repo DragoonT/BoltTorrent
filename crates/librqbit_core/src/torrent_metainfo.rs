@@ -15,6 +15,9 @@ use crate::{
     lengths::Lengths,
 };
 
+/// The most pieces a torrent may have (libtorrent's default `max_pieces`, 0x200000).
+pub const MAX_PIECES: u32 = 0x20_0000;
+
 pub type TorrentMetaV1Borrowed<'a> = TorrentMetaV1<ByteBuf<'a>>;
 pub type TorrentMetaV1Owned = TorrentMetaV1<ByteBufOwned>;
 
@@ -751,12 +754,13 @@ impl<BufType: AsRef<[u8]> + Clone + From<StaticBytes>> TorrentMetaV1Info<BufType
         if !is_v2 && !self.has_v1_pieces() {
             return Err(Error::BadTorrentMissingPieces);
         }
-        if is_v2 {
+        // libtorrent's `max_pieces`: a torrent declaring more pieces is refused before anything
+        // is sized by its piece count (a v2 torrent has no pieces string to bound it).
+        if self.piece_length > 0 {
             let total: u64 = self
                 .iter_file_details_raw(encoding_rs::UTF_8)?
-                .map(|d| d.len)
-                .sum();
-            if total.div_ceil(self.piece_length as u64) > u32::MAX as u64 / 2 {
+                .fold(0u64, |acc, d| acc.saturating_add(d.len));
+            if total.div_ceil(self.piece_length as u64) > MAX_PIECES as u64 {
                 return Err(Error::BadTorrentTooManyPieces);
             }
         }
