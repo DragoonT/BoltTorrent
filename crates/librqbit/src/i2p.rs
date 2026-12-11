@@ -14,6 +14,8 @@
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
+use librqbit_core::hash_id::Id20;
+
 use anyhow::{Context, bail};
 use buffers::ByteBuf;
 use futures::future::BoxFuture;
@@ -73,10 +75,19 @@ pub(crate) struct I2pRuntime {
     pub sam: Arc<i2p_sam::SamManager>,
     pub mixed: bool,
     pub pex: bool,
+    /// Our peer ID towards I2P trackers and peers: the session's client prefix with its own
+    /// random part, so our I2P address can't be linked to our IP by the peer ID.
+    pub peer_id: Id20,
+}
+
+/// A peer ID for I2P from the session's one: the same client prefix (8 bytes, Azureus
+/// style), a new random rest.
+pub(crate) fn i2p_peer_id(clearnet: Id20) -> Id20 {
+    librqbit_core::peer_id::generate_peer_id(&clearnet.0[..8])
 }
 
 impl I2pRuntime {
-    pub fn start(opts: I2pOptions, cancel: CancellationToken) -> Arc<Self> {
+    pub fn start(opts: I2pOptions, cancel: CancellationToken, clearnet_peer_id: Id20) -> Arc<Self> {
         let sam = i2p_sam::SamManager::start(
             i2p_sam::SamConfig {
                 host: opts.sam_host,
@@ -90,6 +101,7 @@ impl I2pRuntime {
             sam,
             mixed: opts.mixed_mode,
             pex: opts.pex,
+            peer_id: i2p_peer_id(clearnet_peer_id),
         })
     }
 
@@ -270,8 +282,8 @@ impl tracker_comms::TrackerNet for I2pTrackerNet {
 }
 
 /// The announce URL for an I2P tracker: our destination as `ip=` (with `.i2p`, for older
-/// trackers) and the fake port, in place of whatever the session put there.
-pub(crate) fn i2p_announce_url(mut url: Url, ours: &Destination) -> Url {
+/// trackers), the fake port and our I2P peer ID, in place of whatever the session put there.
+pub(crate) fn i2p_announce_url(mut url: Url, ours: &Destination, peer_id: &Id20) -> Url {
     let Some(query) = url.query() else {
         return url;
     };
@@ -279,10 +291,13 @@ pub(crate) fn i2p_announce_url(mut url: Url, ours: &Destination) -> Url {
         .split('&')
         .filter(|p| {
             let key = p.split('=').next().unwrap_or_default();
-            !key.eq_ignore_ascii_case("ip") && !key.eq_ignore_ascii_case("port")
+            !key.eq_ignore_ascii_case("ip")
+                && !key.eq_ignore_ascii_case("port")
+                && !key.eq_ignore_ascii_case("peer_id")
         })
         .map(str::to_owned)
         .collect();
+    parts.push(format!("peer_id={}", urlencoding::encode_binary(&peer_id.0)));
     parts.push(format!("port={I2P_ANNOUNCE_PORT}"));
     parts.push(format!(
         "ip={}",
@@ -300,7 +315,7 @@ async fn i2p_http_get(rt: &I2pRuntime, url: Url) -> anyhow::Result<tracker_comms
     };
     let is_announce = url.query().is_some_and(|q| q.contains("info_hash="));
     let url = if is_announce {
-        i2p_announce_url(url, &ours)
+        i2p_announce_url(url, &ours, &rt.peer_id)
     } else {
         url
     };
@@ -518,9 +533,16 @@ mod tests {
             "http://tracker.i2p/a?info_hash=%01%02&peer_id=x&port=51413&ip=1.2.3.4&compact=1"
                 .parse()
                 .unwrap();
-        let out = i2p_announce_url(url, &ours);
+        let i2p_id = i2p_peer_id(Id20::new(*b"-rQ9100-abcdefghijkl"));
+        assert_eq!(&i2p_id.0[..8], b"-rQ9100-");
+        assert_ne!(&i2p_id.0[8..], b"abcdefghijkl");
+        let out = i2p_announce_url(url, &ours, &i2p_id);
         let q = out.query().unwrap();
         assert!(!q.contains("51413") && !q.contains("1.2.3.4"), "{q}");
+        // Our I2P peer ID, not the session's.
+        let ids: Vec<_> = q.split('&').filter_map(|p| p.strip_prefix("peer_id=")).collect();
+        assert_eq!(ids.len(), 1);
+        assert_eq!(urlencoding::decode_binary(ids[0].as_bytes()).into_owned(), i2p_id.0.to_vec());
         assert!(q.contains("port=6881"));
         assert!(q.contains("info_hash=%01%02"));
         let ip = q.split('&').find_map(|p| p.strip_prefix("ip=")).unwrap();

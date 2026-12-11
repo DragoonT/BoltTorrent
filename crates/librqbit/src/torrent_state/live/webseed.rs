@@ -83,6 +83,18 @@ fn host_of(url: &url::Url) -> String {
     url.host_str().unwrap_or_default().to_owned()
 }
 
+fn without_i2p_hosts(urls: Vec<url::Url>) -> Vec<url::Url> {
+    urls.into_iter()
+        .filter(|u| {
+            let i2p = crate::i2p::is_i2p_tracker(u);
+            if i2p {
+                debug!(host = %host_of(u), "I2P web seed skipped");
+            }
+            !i2p
+        })
+        .collect()
+}
+
 /// The URL of one file per BEP 19: a single-file torrent uses the URL as it is, or with the
 /// torrent's name appended when it ends with a slash; a multi-file torrent appends the
 /// name and the file's path.
@@ -121,7 +133,18 @@ impl TorrentStateLive {
             debug!("web seeds are not used in a session bound to a network device");
             return;
         };
+        // An I2P torrent (mixed mode off) never reaches the clearnet: no web seeds.
+        if session.peer_net_for(self.shared.trackers.read().iter()) == crate::i2p::PeerNet::I2pOnly
+        {
+            debug!("web seeds are not used by an I2P torrent");
+            return;
+        }
         drop(session);
+        // `.i2p` web seeds would need I2P HTTP; their names must never reach a DNS server.
+        let (web_seeds, http_seeds) = (
+            without_i2p_hosts(web_seeds),
+            without_i2p_hosts(http_seeds),
+        );
 
         let info = &self.metadata.info;
         let multi_file = info.info().files.is_some();
@@ -472,7 +495,18 @@ async fn fetch_piece_bep17(
 
 #[cfg(test)]
 mod tests {
-    use super::{bep17_url, file_url};
+    use super::{bep17_url, file_url, without_i2p_hosts};
+
+    #[test]
+    fn i2p_web_seeds_are_left_out() {
+        let u = |s: &str| url::Url::parse(s).unwrap();
+        let kept = without_i2p_hosts(vec![
+            u("http://seed.i2p/x"),
+            u("http://abc.b32.i2p/"),
+            u("https://example.org/f"),
+        ]);
+        assert_eq!(kept, vec![u("https://example.org/f")]);
+    }
 
     #[test]
     fn bep17_piece_urls() {

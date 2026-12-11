@@ -211,6 +211,12 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                     .max(I2P_READ_WRITE_TIMEOUT),
             );
         }
+        // BoltTorrent: I2P peers see our I2P peer ID, never the one IP peers see.
+        let peer_id = if crate::i2p::is_i2p_addr(&addr) {
+            connector.i2p_peer_id().unwrap_or(peer_id)
+        } else {
+            peer_id
+        };
         PeerConnection {
             handler,
             addr,

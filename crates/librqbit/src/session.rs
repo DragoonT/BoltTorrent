@@ -739,7 +739,7 @@ impl Session {
             let i2p = opts
                 .i2p
                 .take()
-                .map(|o| crate::i2p::I2pRuntime::start(o, token.child_token()));
+                .map(|o| crate::i2p::I2pRuntime::start(o, token.child_token(), peer_id));
 
             #[cfg(feature = "disable-upload")]
             if opts.disable_upload {
@@ -1270,7 +1270,8 @@ impl Session {
             .context("error reading handshake")?;
         trace!("received handshake from {addr}: {:?}", h);
 
-        if h.peer_id == self.peer_id {
+        if h.peer_id == self.peer_id || self.i2p.as_ref().is_some_and(|rt| h.peer_id == rt.peer_id)
+        {
             bail!("seems like we are connecting to ourselves, ignoring");
         }
         if mse_hash.is_some_and(|hash| hash != h.info_hash) {
