@@ -6,11 +6,38 @@
 
 mod common;
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use common::*;
-use bolttorrent_core::{Config, Engine, SeedState, Source};
+use librqbit::{CreateTorrentOptions, create_torrent, spawn_utils::BlockingSpawner};
+use bolttorrent_core::{AddingSettings, Config, Engine, Kind, SeedState, Source};
 use tokio::runtime::Handle;
+
+fn tracker_urls(engine: &Engine, hash: &str) -> Vec<String> {
+    engine
+        .trackers(hash)
+        .unwrap()
+        .into_iter()
+        .map(|t| t.url)
+        .collect()
+}
+
+/// Another .torrent of `file` with another tracker: the same info, so the same hash.
+async fn other_torrent(file: &Path, tracker: &str, out: &Path) {
+    let created = create_torrent(
+        file,
+        CreateTorrentOptions {
+            name: None,
+            trackers: vec![tracker.to_owned()],
+            piece_length: Some(64 * 1024),
+            ..Default::default()
+        },
+        &BlockingSpawner::new(2),
+    )
+    .await
+    .unwrap();
+    std::fs::write(out, created.as_bytes().unwrap()).unwrap();
+}
 
 async fn start(cfg: &Config) -> Engine {
     let engine = Engine::start(
@@ -75,4 +102,59 @@ async fn a_failed_move_to_the_final_folder_is_not_retried_every_tick() {
     assert!(incomplete.join("payload-21.bin").exists());
     engine.shutdown().await;
     source.stop().await;
+}
+
+/// With "merge trackers" on, a torrent Air seeds never gets trackers from an add to Intake,
+/// and a download in Intake never from an add to Air: both adds are refused as duplicates.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn duplicates_never_merge_trackers_across_air_and_intake() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let air = make_single(tmp.path(), 31, &tracker).await;
+    let engine = start(&test_config(tmp.path())).await;
+    let adding = engine.snapshot().settings.adding.clone();
+    engine
+        .set_adding(AddingSettings {
+            merge_trackers: true,
+            ..adding
+        })
+        .await
+        .unwrap();
+    engine.add(&air.torrent_file, tmp.path()).await.unwrap();
+    let before = tracker_urls(&engine, &air.hash);
+    let extra = "http://extra.bolttorrent-test.invalid/announce";
+    let magnet = format!(
+        "magnet:?xt=urn:btih:{}&tr={}",
+        air.hash,
+        url::form_urlencoded::byte_serialize(extra.as_bytes()).collect::<String>()
+    );
+    let err = engine
+        .add_request(intake(Source::Magnet(magnet), tmp.path().join("dl")))
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("already in the list"), "{err:#}");
+    assert_eq!(tracker_urls(&engine, &air.hash), before, "Air's trackers stay");
+    assert_eq!(row(&engine, &air.hash).kind, Kind::Air);
+
+    // The other way round: a download in Intake, then the same torrent for Air.
+    let root = tmp.path().join("other");
+    std::fs::create_dir_all(&root).unwrap();
+    let dl = make_single(&root, 32, &tracker).await;
+    let hash = engine
+        .add_request(bolttorrent_core::AddRequest {
+            start_paused: true,
+            ..intake(Source::File(dl.torrent_file.clone()), tmp.path().join("dl2"))
+        })
+        .await
+        .unwrap();
+    let before = tracker_urls(&engine, &hash);
+    let again = root.join("again.torrent");
+    other_torrent(&dl.source_file, extra, &again).await;
+    let err = engine.add(&again, &root).await.unwrap_err();
+    assert!(format!("{err:#}").contains("already in the list"), "{err:#}");
+    assert_eq!(tracker_urls(&engine, &hash), before, "Intake's trackers stay");
+    assert_eq!(row(&engine, &hash).kind, Kind::Intake);
+    assert_eq!(engine.snapshot().torrents.len(), 2);
+    engine.shutdown().await;
 }
