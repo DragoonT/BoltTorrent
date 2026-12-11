@@ -402,6 +402,39 @@ async fn a_forged_bypass_cookie_is_no_session() {
     }
 }
 
+#[test]
+fn air_adapter_list_is_read_again_after_a_second_or_a_link_change() {
+    use std::{net::Ipv4Addr, time::Instant};
+
+    use super::{AirLinkCache, AirLinkKey};
+    let key = AirLinkKey {
+        interface: "TorrentVPN".into(),
+        up: Some(("TorrentVPN".into(), 7, Some(Ipv4Addr::new(10, 8, 0, 6)), None)),
+    };
+    let t0 = Instant::now();
+    let c = AirLinkCache {
+        at: t0,
+        key: key.clone(),
+        addrs: None,
+    };
+    assert!(c.fresh(&key, t0 + Duration::from_millis(500)));
+    assert!(!c.fresh(&key, t0 + Duration::from_millis(1001)));
+    // the link moved to another address, went down, or another adapter was picked: at once
+    let mut moved = key.clone();
+    moved.up = Some(("TorrentVPN".into(), 7, Some(Ipv4Addr::new(10, 8, 0, 7)), None));
+    assert!(!c.fresh(&moved, t0));
+    let down = AirLinkKey {
+        up: None,
+        ..key.clone()
+    };
+    assert!(!c.fresh(&down, t0));
+    let other = AirLinkKey {
+        interface: "Wi-Fi".into(),
+        ..key
+    };
+    assert!(!c.fresh(&other, t0));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_whitelisted_subnet_uses_local_names_and_empty_sign_ins_never_ban() {
     // 10.9.9.x needs no password; the test reaches it through a trusted proxy on 127.0.0.1

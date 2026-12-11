@@ -85,6 +85,8 @@ pub struct WebUi {
     pub(crate) creator: Arc<Mutex<api_extra::CreatorTasks>>,
     /// Air's addresses, looked up at most every few seconds (`air_addresses`).
     air_cache: Mutex<Option<(std::time::Instant, Vec<IpAddr>)>>,
+    /// Air's adapter as last listed for `arrived_on_air`.
+    air_link: Mutex<Option<AirLinkCache>>,
 }
 
 impl WebUi {
@@ -115,6 +117,7 @@ impl WebUi {
             searches: Mutex::new(Default::default()),
             creator: Arc::new(Mutex::new(Default::default())),
             air_cache: Mutex::new(None),
+            air_link: Mutex::new(None),
         };
         if plain_on_disk && let Err(e) = web.save() {
             tracing::warn!("Web UI: could not rewrite webui.json: {e:#}");
@@ -189,22 +192,71 @@ impl WebUi {
         ips
     }
 
-    /// A connection with this local end came in through Air's adapter. Asked again for every
-    /// connection (no cache): every address the adapter has now, IPv4 and every IPv6 one
-    /// (link-local by its interface), and the addresses the engine's link sees.
+    /// A connection with this local end came in through Air's adapter. Asked for every
+    /// connection: the addresses the engine's link has now, every address the adapter has
+    /// (IPv4 and every IPv6 one, link-local by its interface; listed again after a second, or
+    /// at once when Air's link changed), and the addresses seen in the last few seconds. It
+    /// may block on the adapter list: call it off the async threads.
     pub(crate) fn arrived_on_air(&self, state: &AppState, local: std::net::SocketAddr) -> bool {
         let ip = auth::canonical(local.ip());
-        if let bolttorrent_core::Link::Up { adapter, .. } = &state.engine.snapshot().link
+        let up = match &state.engine.snapshot().link {
+            bolttorrent_core::Link::Up { adapter, .. } => Some(adapter.clone()),
+            _ => None,
+        };
+        if let Some(adapter) = &up
             && (adapter.ipv4.map(IpAddr::V4) == Some(ip) || adapter.ipv6.map(IpAddr::V6) == Some(ip))
         {
             return true;
         }
         let air_name = state.engine.config().interface.clone();
-        if bolttorrent_core::adapter::adapter_addresses(&air_name).is_some_and(|a| a.holds(local)) {
+        let key = AirLinkKey {
+            interface: air_name.clone(),
+            up: up.map(|a| (a.name, a.index, a.ipv4, a.ipv6)),
+        };
+        let addrs = {
+            // one lookup at a time: connections arriving together wait for it and share it
+            let mut cache = self.air_link.lock();
+            match cache.as_ref() {
+                Some(c) if c.fresh(&key, std::time::Instant::now()) => c.addrs.clone(),
+                _ => {
+                    let addrs = bolttorrent_core::adapter::adapter_addresses(&air_name);
+                    *cache = Some(AirLinkCache {
+                        at: std::time::Instant::now(),
+                        key,
+                        addrs: addrs.clone(),
+                    });
+                    addrs
+                }
+            }
+        };
+        if addrs.is_some_and(|a| a.holds(local)) {
             return true;
         }
         // and what was seen in the last few seconds (also where adapters cannot be listed)
         self.air_addresses(state).contains(&ip)
+    }
+}
+
+/// What Air's link is: a change of it makes the adapter list be read again at once.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct AirLinkKey {
+    interface: String,
+    up: Option<(String, u32, Option<std::net::Ipv4Addr>, Option<std::net::Ipv6Addr>)>,
+}
+
+/// Air's adapter as last listed (`arrived_on_air`).
+struct AirLinkCache {
+    at: std::time::Instant,
+    key: AirLinkKey,
+    addrs: Option<bolttorrent_core::adapter::AdapterAddresses>,
+}
+
+/// How long the adapter list of Air is used before it is read again.
+const AIR_LINK_FRESH: Duration = Duration::from_secs(1);
+
+impl AirLinkCache {
+    fn fresh(&self, key: &AirLinkKey, now: std::time::Instant) -> bool {
+        self.key == *key && now.saturating_duration_since(self.at) < AIR_LINK_FRESH
     }
 }
 
