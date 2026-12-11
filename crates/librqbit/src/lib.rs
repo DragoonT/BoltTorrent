@@ -76,6 +76,8 @@ mod torrent_state;
 mod type_aliases;
 mod v2_layers;
 mod vectored_traits;
+/// BoltTorrent: I2P peers and trackers through a SAM bridge.
+pub mod i2p;
 
 pub use error::{Error, Result};
 

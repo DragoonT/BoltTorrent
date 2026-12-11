@@ -122,6 +122,8 @@ pub struct EngineSettings {
     pub alt: crate::speed_rules::AltSpeed,
     /// qBittorrent's options for adding torrents and placing their files (`adding.rs`).
     pub adding: crate::adding::AddingSettings,
+    /// I2P for Intake through a SAM bridge (`i2p`); off by default.
+    pub i2p: crate::i2p::I2pSettings,
 }
 
 impl Default for EngineSettings {
@@ -160,6 +162,7 @@ impl Default for EngineSettings {
             rules: Default::default(),
             alt: Default::default(),
             adding: crate::adding::AddingSettings::default(),
+            i2p: Default::default(),
         }
     }
 }

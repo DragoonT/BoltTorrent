@@ -35,4 +35,5 @@ version = "0.61"
 features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_Shell"]
 
 [dev-dependencies]
+i2p_sam = { workspace = true, features = ["fake"] }
 tracing-subscriber = { workspace = true, features = ["fmt", "std", "env-filter"] }

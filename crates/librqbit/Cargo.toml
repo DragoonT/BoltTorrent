@@ -39,6 +39,7 @@ peer_binary_protocol.workspace = true
 sha1w.workspace = true
 dht.workspace = true
 librqbit-upnp.workspace = true
+i2p_sam.workspace = true
 
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "fs", "io-util"] }
 governor.workspace = true
@@ -100,3 +101,4 @@ pollster.workspace = true
 axum = { workspace = true, features = ["tokio", "http1"] }
 tracing-subscriber = { workspace = true, features = ["fmt", "std"] }
 tempfile.workspace = true
+i2p_sam = { workspace = true, features = ["fake"] }

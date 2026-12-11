@@ -681,6 +681,8 @@ impl SettingsView {
         // Trackers, embedded tracker, NAT-PMP (`netx`).
         let forwarding = s.intake_upnp && s.intake_proxy.is_none();
         let extras = self.net_blocks(forwarding, p, window, cx);
+        // I2P (`i2p.rs`).
+        let i2p = self.i2p_block(p, window, cx);
         body.child(
             ui::row(p)
                 .child(ui::label(L("Encryption", "Шифрование"), Some((enc_hint.into(), p.text_3)), p))
@@ -695,6 +697,7 @@ impl SettingsView {
             p,
         ))
         .child(extras)
+        .child(i2p)
     }
 
     /// "Set": fixes Air's port and empties the box, whatever the answer.

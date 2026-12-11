@@ -63,6 +63,7 @@ use crate::{
 };
 
 mod extras;
+mod i2p_api;
 mod qb_disk;
 use qb_disk::piece_order;
 /// Content layout, excluded names, stop conditions, automatic management and the rest of
@@ -1771,13 +1772,15 @@ impl Shared {
                 ),
                 country: None,
                 host: None,
-                addr: key.1.clone(),
+                // An I2P peer shows as its `.b32.i2p` address.
+                addr: crate::i2p::peer_address(&key.1).unwrap_or_else(|| key.1.clone()),
                 client: peer.client_name,
                 conn_kind: peer.conn_kind.map(|kind| {
                     match kind {
                         ConnectionKind::Tcp => "tcp",
                         ConnectionKind::Utp => "utp",
                         ConnectionKind::Socks => "socks",
+                        ConnectionKind::I2p => "i2p",
                     }
                     .to_owned()
                 }),
@@ -2257,6 +2260,8 @@ impl Shared {
         };
         // Anonymous mode, tracker behaviour (`extras.rs`).
         self.intake_extras(&mut opts, &settings);
+        // I2P (`i2p_api.rs`): Intake only.
+        opts.i2p = settings.i2p.session_options(&self.data_dir);
         opts
     }
 
