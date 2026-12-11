@@ -346,15 +346,17 @@ pub async fn serve(listener: TcpListener, state: Arc<TrackerState>, refuse_local
                 continue;
             }
         };
-        if stream
-            .local_addr()
-            .is_ok_and(|local| refuse_local(local.ip().to_canonical()))
-        {
-            trace!(%from, "embedded tracker: refused a connection on Air's adapter");
-            continue;
-        }
         let state = state.clone();
+        let refuse_local = refuse_local.clone();
         tokio::spawn(async move {
+            // Checked here, not in the accept loop: it may ask Windows for Air's address.
+            if stream
+                .local_addr()
+                .is_ok_and(|local| refuse_local(local.ip().to_canonical()))
+            {
+                trace!(%from, "embedded tracker: refused a connection on Air's adapter");
+                return;
+            }
             if let Err(e) = handle(stream, from, &state).await {
                 trace!(%from, "embedded tracker: {e:#}");
             }

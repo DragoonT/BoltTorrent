@@ -2359,6 +2359,19 @@ impl Session {
         }
     }
 
+    /// The HTTP client the session's own UPnP uses: bound to its adapter (None when the
+    /// session is not bound). For another UPnP forwarder of the same network.
+    pub fn upnp_http(&self) -> Option<Arc<dyn librqbit_upnp::UpnpHttp>> {
+        #[cfg(windows)]
+        {
+            self.bound_net
+                .clone()
+                .map(|net| net as Arc<dyn librqbit_upnp::UpnpHttp>)
+        }
+        #[cfg(not(windows))]
+        None
+    }
+
     /// Downloads a .torrent file over HTTP(S). In a session bound to an adapter the request
     /// and its DNS lookups go through the adapter only. The body size and the number of
     /// redirects are limited.
