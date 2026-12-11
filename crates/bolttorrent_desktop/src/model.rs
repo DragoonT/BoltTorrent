@@ -182,10 +182,15 @@ pub enum SettingsSection {
     Layout,
     /// qBittorrent's adding and placing options (`downloads.rs`).
     Downloads,
+    /// qBittorrent's Behaviour: confirmations, the lock, the title and the status bar, power,
+    /// the session (`settings/behaviour.rs`).
+    Behaviour,
+    /// qBittorrent's Advanced: only what the engine honours (`settings/advanced.rs`).
+    Advanced,
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 15] = [
+    pub const ALL: [SettingsSection; 17] = [
         SettingsSection::General,
         SettingsSection::Appearance,
         SettingsSection::Layout,
@@ -201,6 +206,8 @@ impl SettingsSection {
         SettingsSection::Logs,
         SettingsSection::Keys,
         SettingsSection::Downloads,
+        SettingsSection::Behaviour,
+        SettingsSection::Advanced,
     ];
 
     pub fn key(self) -> &'static str {
@@ -220,6 +227,8 @@ impl SettingsSection {
             SettingsSection::Appearance => "appearance",
             SettingsSection::Layout => "layout",
             SettingsSection::Downloads => "downloads",
+            SettingsSection::Behaviour => "behaviour",
+            SettingsSection::Advanced => "advanced",
         }
     }
 
@@ -244,6 +253,8 @@ impl SettingsSection {
             SettingsSection::Appearance => L("Appearance", "Оформление"),
             SettingsSection::Layout => L("Layout", "Раскладка"),
             SettingsSection::Downloads => L("Downloads", "Загрузки"),
+            SettingsSection::Behaviour => L("Behaviour", "Поведение"),
+            SettingsSection::Advanced => L("Advanced", "Дополнительно"),
         }
     }
 }

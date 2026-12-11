@@ -53,7 +53,12 @@ pub fn active(list: &[&Torrent]) -> usize {
 
 /// Pauses or resumes the session of the open tab (both in the merged one).
 pub fn pause<V: 'static>(model: &Entity<AppModel>, paused: bool, cx: &mut Context<V>) {
-    model.update(cx, |m, cx| {
+    model.update(cx, |m, cx| pause_in(m, paused, cx));
+}
+
+/// `pause` from inside the model (the palette).
+pub fn pause_in(m: &mut AppModel, paused: bool, cx: &mut Context<AppModel>) {
+    {
         let scope = m.scope();
         let call = m.backend().pause_session(scope, paused);
         let what = if paused {
@@ -75,7 +80,7 @@ pub fn pause<V: 'static>(model: &Entity<AppModel>, paused: bool, cx: &mut Contex
             });
         })
         .detach();
-    });
+    }
 }
 
 /// Pauses the open tab's session, or resumes it when it is paused.
@@ -89,7 +94,12 @@ pub fn toggle<V: 'static>(model: &Entity<AppModel>, cx: &mut Context<V>) {
 
 /// Ctrl+Alt+L: locks the window, or, without a password yet, opens the page to set one.
 pub fn lock<V: 'static>(model: &Entity<AppModel>, cx: &mut Context<V>) {
-    model.update(cx, |m, cx| {
+    model.update(cx, lock_in);
+}
+
+/// `lock` from inside the model (the palette).
+pub fn lock_in(m: &mut AppModel, cx: &mut Context<AppModel>) {
+    {
         let has = m
             .app
             .as_ref()
@@ -97,7 +107,7 @@ pub fn lock<V: 'static>(model: &Entity<AppModel>, cx: &mut Context<V>) {
         if has {
             set_locked(m, true, cx);
         } else {
-            m.open_settings(true, Some(SettingsSection::Windows), cx);
+            m.open_settings(true, Some(SettingsSection::Behaviour), cx);
             m.toast(
                 L(
                     "Set a password for the lock first",
@@ -110,7 +120,7 @@ pub fn lock<V: 'static>(model: &Entity<AppModel>, cx: &mut Context<V>) {
                 cx,
             );
         }
-    });
+    }
 }
 
 pub fn set_locked(m: &mut AppModel, locked: bool, cx: &mut Context<AppModel>) {
