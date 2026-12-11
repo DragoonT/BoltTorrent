@@ -15,7 +15,7 @@ pub struct PeerRules {
     pub limit_utp: bool,
     /// "Apply rate limit to transport overhead": message headers count against the limits.
     pub limit_overhead: bool,
-    /// "Apply rate limit to peers on LAN".
+    /// "Apply rate limit to peers on LAN" (Intake only: Air's limits always apply).
     pub limit_lan: bool,
     /// "Global maximum number of upload slots". None = every interested peer.
     pub upload_slots: Option<u32>,
@@ -65,7 +65,9 @@ impl PeerRules {
         librqbit::PeerRulesConfig {
             limit_utp: self.limit_utp,
             limit_overhead: self.limit_overhead,
-            limit_lan: self.limit_lan,
+            // Air's peers come in through a local reverse proxy or the tunnel and look local:
+            // the LAN exemption would free all of Air from its limits.
+            limit_lan: self.limit_lan || kind == Kind::Air,
             upload_slots: n(self.upload_slots),
             upload_slots_per_torrent: n(self.upload_slots_per_torrent),
             seeding_outgoing: self.seeding_outgoing || kind == Kind::Air,
@@ -148,6 +150,15 @@ mod tests {
         assert!(!off.for_session(Kind::Intake).seeding_outgoing);
         assert!(off.for_session(Kind::Air).seeding_outgoing);
         assert_eq!(off.for_session(Kind::Air).upload_slots, Some(8));
+        let lan_free = PeerRules {
+            limit_lan: false,
+            ..PeerRules::default()
+        };
+        assert!(!lan_free.for_session(Kind::Intake).limit_lan);
+        assert!(
+            lan_free.for_session(Kind::Air).limit_lan,
+            "Air's peers look local: its limits always apply"
+        );
         assert!(
             PeerRules {
                 max_peer_requests: Some(0),
