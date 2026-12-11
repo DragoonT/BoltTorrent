@@ -11,14 +11,18 @@
 
 mod access;
 mod appearance;
+mod disk;
+mod downloads;
 mod general;
 mod layout;
+mod limits;
 mod network;
 mod netx;
 mod privacy;
 mod search;
 mod speed;
 mod ui;
+mod watch_opts;
 
 use std::collections::HashMap;
 
@@ -70,6 +74,17 @@ enum Key {
     CatName,
     /// The name the user gives a tab of the title bar (Layout).
     TabName(TabId),
+    // qBittorrent parity (limits.rs): Quiet mode limits, share limits, queue, slots.
+    AltUp,
+    AltDown,
+    Inactive,
+    MaxActive,
+    SlowDown,
+    SlowUp,
+    SlowSecs,
+    Slots,
+    SlotsTorrent,
+    PeerRequests,
 }
 
 /// A text box and what it last showed of the saved value (React's `useEffect(…, [value])`: a
@@ -112,8 +127,11 @@ fn section_svg(s: SettingsSection) -> &'static str {
         SettingsSection::Keys => "keyboard",
         SettingsSection::Appearance => "palette",
         SettingsSection::Layout => "layout-dashboard",
+        SettingsSection::Downloads => "download",
     }
 }
+
+pub use downloads::DOWNLOADS_KEYWORDS;
 
 fn section_desc(s: SettingsSection) -> &'static str {
     match s {
@@ -173,6 +191,10 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Keyboard shortcuts across navigation, queue, and speed chart",
             "Горячие клавиши для навигации, очереди и графика скорости",
         ),
+        SettingsSection::Downloads => L(
+            "Adding torrents, where their files go, excluded names and removal",
+            "Добавление раздач, куда ложатся файлы, исключения и удаление",
+        ),
     }
 }
 
@@ -182,16 +204,24 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Windows => {
             "tray startup launch notifications magnet associations трей автозапуск уведомления"
         }
-        SettingsSection::Speed => "limit upload download quiet bandwidth скорость лимит тихо",
-        SettingsSection::Schedule => "hours days calendar quiet расписание часы дни",
-        SettingsSection::Connections => "peers queue ratio time slots очередь пиры порты предел",
+        SettingsSection::Speed => {
+            "limit upload download quiet bandwidth alternative utp lan overhead скорость лимит тихо запасная локальная служебные"
+        }
+        SettingsSection::Schedule => {
+            "hours days calendar quiet weekdays weekends расписание часы дни будни выходные"
+        }
+        SettingsSection::Connections => {
+            "peers queue ratio time slots slow inactive idle share action remove super seeding requests outgoing очередь пиры порты предел слоты медленные простой суперсид запросы"
+        }
         SettingsSection::Network => {
             "vpn adapter kill switch dht utp upnp lsd encryption port адаптер сеть шифрование порт nat-pmp natpmp tracker trackers embedded announce tier webtorrent трекер трекеры встроенный анонс уровень роутер проброс"
         }
         SettingsSection::Privacy => {
             "blocklist proxy socks anonymous ban range cidr прокси приватность анонимный блокировка диапазон"
         }
-        SettingsSection::Folders => "watch folder categories move автопапки категории",
+        SettingsSection::Folders => {
+            "watch folder categories move incomplete unfinished .!qb preallocate disk space автопапки категории недокачанные незавершённые место диск"
+        }
         SettingsSection::Search => "torznab jackett prowlarr indexers индексаторы поиск",
         SettingsSection::Access => "http api localhost loopback port доступ порт",
         SettingsSection::Logs => "log debug trace level журнал отладка",
@@ -202,6 +232,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         SettingsSection::Layout => {
             "tabs rename merge panels columns dock tiles move вкладки переименовать объединить панели колонки плитки раскладка"
         }
+        SettingsSection::Downloads => DOWNLOADS_KEYWORDS,
     }
 }
 
@@ -221,6 +252,7 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
         (
             L("Transfers", "Передача"),
             &[
+                SettingsSection::Downloads,
                 SettingsSection::Speed,
                 SettingsSection::Schedule,
                 SettingsSection::Connections,
@@ -301,6 +333,8 @@ pub struct SettingsView {
     row_drop: Option<(&'static str, usize, bool)>,
     /// Intake's network extras (Network and Privacy).
     net: netx::NetPage,
+    /// «Загрузки»: the box of excluded file names.
+    dl_page: downloads::Page,
 }
 
 impl SettingsView {
@@ -333,6 +367,7 @@ impl SettingsView {
             look_page: appearance::Page::default(),
             row_drop: None,
             net: netx::NetPage::default(),
+            dl_page: downloads::Page::default(),
         }
     }
 
@@ -643,6 +678,7 @@ impl SettingsView {
                     );
                 }
             }
+            key if limits::owns(key) => self.save_limit_number(key, v, cx),
             _ => {}
         }
     }
@@ -1464,6 +1500,7 @@ impl Render for SettingsView {
             SettingsSection::Keys => access::keys(&p),
             SettingsSection::Appearance => self.appearance(&app, &p, window, cx),
             SettingsSection::Layout => self.layout(&app, &p, window, cx),
+            SettingsSection::Downloads => self.downloads(s, &p, window, cx),
         };
         let nav = self.nav(section, &p, window, cx);
         self.frame(section, nav, body, at, &p, window, cx)
@@ -1485,6 +1522,7 @@ fn number_value(key: Key, s: &EngineSettings, app: &AppSettings) -> Option<u32> 
         Key::Seeds => s.max_active_seeds,
         Key::SeedTime => s.default_seed_time_mins,
         Key::Downloads => Some(s.max_active_downloads),
+        key if limits::owns(key) => limits::value(key, s),
         _ => None,
     }
 }
@@ -1522,6 +1560,7 @@ fn number_spec(key: Key) -> (u32, u32, String) {
             .to_owned(),
         ),
         Key::Seeds => (1, 10_000, whole(10_000)),
+        key if limits::owns(key) => limits::spec(key),
         Key::SeedTime => (
             1,
             525_600,

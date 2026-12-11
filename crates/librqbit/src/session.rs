@@ -170,6 +170,8 @@ pub struct Session {
     /// When each banned address was last written to the log, so a peer that keeps knocking
     /// is logged once an hour.
     ban_log: parking_lot::Mutex<HashMap<IpAddr, std::time::Instant>>,
+    /// BoltTorrent: rate-limit exemptions, upload slots and request caps, changed at run time.
+    pub(crate) peer_rules: Arc<crate::peer_rules::PeerRules>,
 }
 
 /// A 40 character hex string is a v1 info hash. Checking the length alone
@@ -335,6 +337,10 @@ pub struct AddTorrentOptions {
     /// The tier of each of `trackers`, in the same order (a missing one: its own tier).
     #[serde(default)]
     pub tracker_tiers: Option<Vec<usize>>,
+
+    /// How pieces are picked from the start. See `ManagedTorrent::set_piece_order`.
+    #[serde(skip)]
+    pub piece_order: crate::file_info::PieceOrder,
 }
 
 pub struct ListOnlyResponse {
@@ -549,6 +555,8 @@ pub struct SessionOptions {
     pub max_concurrent_http_announces: Option<usize>,
     /// Accept HTTPS trackers whose certificate does not check out.
     pub accept_invalid_tracker_certs: bool,
+    /// BoltTorrent: the peer connection rules at start; `Session::set_peer_rules` changes them.
+    pub peer_rules: crate::peer_rules::PeerRulesConfig,
 }
 
 impl Default for SessionOptions {
@@ -586,6 +594,7 @@ impl Default for SessionOptions {
             tracker_options: Default::default(),
             max_concurrent_http_announces: None,
             accept_invalid_tracker_certs: false,
+            peer_rules: Default::default(),
         }
     }
 }
@@ -1029,6 +1038,12 @@ impl Session {
                 tracker_options: opts.tracker_options,
                 banned_ranges: ArcSwap::from_pointee(IpRanges::default()),
                 ban_log: Default::default(),
+                peer_rules: Arc::new(crate::peer_rules::PeerRules::new(opts.peer_rules)),
+            });
+
+            session.spawn(debug_span!(parent: session.rs(), "choker"), "choker", {
+                let weak = Arc::downgrade(&session);
+                crate::choker::run(weak, session.peer_rules.clone())
             });
 
             if let Some(mut listen) = listen_result {
@@ -1789,6 +1804,7 @@ impl Session {
                 traffic: Default::default(),
                 super_seeding: std::sync::atomic::AtomicBool::new(opts.super_seeding),
                 web_seeds,
+                piece_order: std::sync::atomic::AtomicU8::new(opts.piece_order.to_bits()),
                 magnet_name: name,
                 client_name_and_version: self.client_name_and_version.clone(),
                 http_seeds,
@@ -2183,8 +2199,33 @@ impl Session {
         }
     }
 
+    /// BoltTorrent: changes the peer connection rules at once (no restart).
+    pub fn set_peer_rules(&self, rules: crate::peer_rules::PeerRulesConfig) {
+        self.peer_rules.set(rules);
+    }
+
+    pub fn peer_rules(&self) -> crate::peer_rules::PeerRulesConfig {
+        self.peer_rules.get()
+    }
+
     pub async fn clear_fastresume(&self, hash: Id20) -> anyhow::Result<()> {
         self.bitv_factory.clear(TorrentIdOrHash::Hash(hash)).await
+    }
+
+    /// Saves "every piece verified" as a torrent's piece data before it is added (BoltTorrent's
+    /// "skip hash check"). Its first check then reads only a sample of the pieces, as for any
+    /// saved data, and falls back to the full check when the sample does not match. Without
+    /// persistence it does nothing.
+    pub async fn assume_complete(&self, hash: Id20, pieces: u32) -> anyhow::Result<()> {
+        let pieces = pieces as usize;
+        let mut bits = crate::type_aliases::BF::from_boxed_slice(
+            vec![0xffu8; pieces.div_ceil(8)].into_boxed_slice(),
+        );
+        bits[pieces..].fill(false);
+        self.bitv_factory
+            .store_initial_check(TorrentIdOrHash::Hash(hash), bits)
+            .await?;
+        Ok(())
     }
 
     /// The HTTP client for web seeds: the session's own, on the regular network (through

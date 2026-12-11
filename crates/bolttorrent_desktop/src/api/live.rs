@@ -183,6 +183,7 @@ impl Backend for LiveBackend {
                 only_files: req.only_files.map(indices),
                 start_paused: req.start_paused,
                 ratio_limit: req.ratio_limit,
+                opts: req.opts,
             })
             .await
         })
@@ -564,6 +565,59 @@ impl Backend for LiveBackend {
     fn set_net_extras(&self, settings: NetExtras) -> Call<()> {
         self.call(async move |s| s.set_net_extras(settings).await)
     }
+
+    fn set_sequential(&self, hash: &str, on: bool) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_sequential(&hash, on).await)
+    }
+
+    fn set_first_last_pieces(&self, hash: &str, on: bool) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_first_last_pieces(&hash, on).await)
+    }
+
+    fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.rename_path(&hash, from, new_name).await)
+    }
+
+    fn set_disk_options(
+        &self,
+        preallocate: bool,
+        incomplete_folder: Option<String>,
+        incomplete_ext: bool,
+    ) -> Call<()> {
+        self.call(async move |s| {
+            s.set_disk_options(preallocate, incomplete_folder, incomplete_ext)
+                .await
+        })
+    }
+
+    fn set_share_settings(&self, share: ShareSettings) -> Call<()> {
+        self.call(async move |s| s.set_share_settings(share).await)
+    }
+
+    fn set_peer_rules(&self, rules: PeerRules) -> Call<()> {
+        self.call(async move |s| s.set_peer_rules(rules).await)
+    }
+
+    fn set_alt_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Call<()> {
+        self.call(async move |s| s.set_alt_limits(up_kib, down_kib).await)
+    }
+
+    fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_share_limits(&hash, limits).await)
+    }
+
+    fn set_adding(&self, adding: AddingSettings) -> Call<()> {
+        self.call(async move |s| s.set_adding(adding).await)
+    }
+
+    fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.set_auto_tmm(&hash, on).await)
+    }
 }
 
 fn indices(files: Vec<u32>) -> Vec<usize> {
@@ -672,6 +726,16 @@ fn convert_snapshot(
             air_encryption: settings.air_encryption.into(),
             intake_encryption: settings.intake_encryption.into(),
             intake_adapter: settings.intake_adapter.clone(),
+            preallocate: settings.preallocate,
+            incomplete_folder: settings
+                .incomplete_folder
+                .as_ref()
+                .map(|p| p.display().to_string()),
+            incomplete_ext: settings.incomplete_ext,
+            share: settings.share.clone(),
+            rules: settings.rules.clone(),
+            alt: settings.alt,
+            adding: settings.adding.clone(),
         },
         sample: s.sample.map(|p| Sample {
             at_unix: p.at_unix,
@@ -727,6 +791,7 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         forced: t.forced,
         super_seeding: t.super_seeding,
         web_seeds: t.web_seeds,
+        auto_tmm: t.auto_tmm,
         copy_marks: t
             .copy_marks
             .iter()
@@ -736,6 +801,13 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
             })
             .collect(),
         up_hours: t.up_hours.clone(),
+        sequential: t.sequential,
+        first_last_pieces: t.first_last_pieces,
+        final_folder: t.final_folder.as_ref().map(|p| p.display().to_string()),
+        share: t.share,
+        inactive_limit_mins: t.inactive_limit_mins,
+        idle_secs: t.idle_secs,
+        share_action: t.share_action,
         kind: t.kind.into(),
         state,
         check_fraction,

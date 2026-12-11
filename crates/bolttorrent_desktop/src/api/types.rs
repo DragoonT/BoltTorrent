@@ -137,7 +137,27 @@ pub struct Torrent {
     /// Bytes this torrent uploaded in each of the last 24 clock hours, oldest first; the last is
     /// the current hour so far. Empty when the engine has none.
     pub up_hours: Vec<u64>,
+    /// Intake: pieces in the torrent's order (qBittorrent's "Download in sequential order").
+    pub sequential: bool,
+    /// Intake: the first and last pieces of each file before the others.
+    pub first_last_pieces: bool,
+    /// Intake: downloading in the folder for incomplete downloads; moves here when finished.
+    pub final_folder: Option<String>,
+    /// Its own choice for each share limit (global, none, own); `ratio_limit` and
+    /// `seed_time_limit_mins` are the limits in effect.
+    pub share: SeedLimits,
+    /// The inactive seeding time limit in effect, minutes.
+    pub inactive_limit_mins: Option<u32>,
+    /// Seconds seeding without uploading.
+    pub idle_secs: u64,
+    /// What happens at the limits (in effect).
+    pub share_action: ShareAction,
+    /// Automatic torrent management (Intake): the folder follows the category.
+    pub auto_tmm: bool,
 }
+
+/// Share limits, queue extras and rate-limit rules: the engine's own types.
+pub use bolttorrent_core::{AltSpeed, LimitChoice, PeerRules, SeedLimits, ShareAction, ShareSettings};
 
 /// The copy milestones the engine marks: 1, 2, 5, 10, 20, 50, … ×.
 pub const COPY_MILESTONES: [u32; 10] = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
@@ -280,7 +300,26 @@ pub struct EngineSettings {
     pub intake_port: Option<u16>,
     /// None = follow Windows routing.
     pub intake_adapter: Option<String>,
+    /// Intake's disk options (qBittorrent: Options → Downloads): reserve wanted files' full size,
+    /// keep new downloads in a folder of their own until finished, `.!qB` on unfinished files.
+    pub preallocate: bool,
+    pub incomplete_folder: Option<String>,
+    pub incomplete_ext: bool,
+    /// Share limit action, inactive seeding time, match all, overall queue cap, slow torrents.
+    pub share: ShareSettings,
+    /// Rate-limit rules, upload slots, outgoing connections of seeds, requests per peer.
+    pub rules: PeerRules,
+    /// The Quiet mode's own limits; None = as before (see `quiet_upload_bps`).
+    pub alt: AltSpeed,
+    /// qBittorrent's options for adding torrents and placing their files (Settings →
+    /// Downloads), as the engine keeps them.
+    pub adding: AddingSettings,
 }
+
+pub use bolttorrent_core::{
+    AddOptions, AddingSettings, ContentLayout, RemoveMode, StopCondition, TmmChange,
+    TorrentFileAfter, WatchFolder,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AirReach {
@@ -545,6 +584,8 @@ pub struct AddRequest {
     pub only_files: Option<Vec<u32>>,
     pub start_paused: bool,
     pub ratio_limit: Option<f32>,
+    /// Layout, category, automatic mode, stop condition, queue place, skipping the check.
+    pub opts: AddOptions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -29,5 +29,10 @@ bytes.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tempfile.workspace = true
 
+# "Remove with files" to the Recycle Bin (SHFileOperationW).
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.61"
+features = ["Win32_Foundation", "Win32_UI_Shell"]
+
 [dev-dependencies]
 tracing-subscriber = { workspace = true, features = ["fmt", "std", "env-filter"] }

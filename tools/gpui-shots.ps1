@@ -53,6 +53,9 @@ $views = [ordered]@{
     "settings-search"      = "open=settings&section=search"
     "settings-logs"        = "open=settings&section=logs"
     "settings-keys"        = "open=settings&section=keys"
+    # qBittorrent's adding and placing options («Загрузки»), in both looks.
+    "settings-downloads"   = "open=settings&section=downloads&theme=dark"
+    "settings-downloads-classic" = "look=classic&open=settings&section=downloads&theme=light"
     "air-table"      = "mode=air&view=table"
     "intake-table"   = "mode=intake&view=table"
     "intake-bulk"    = "mode=intake&bulk=3"
@@ -112,6 +115,7 @@ $views = [ordered]@{
     "classic-peers"  = "mode=intake&look=classic&theme=light&open=details&pick=arch&tab=3"
     "classic-files"  = "mode=intake&look=classic&theme=dark&open=details&pick=kdenlive&tab=2"
     "classic-trackers" = "mode=intake&look=classic&theme=dark&open=details&pick=arch&tab=4"
+    "classic-options"  = "mode=intake&look=classic&theme=light&open=details&pick=arch&tab=5"
     "classic-narrow" = "mode=intake&look=classic&theme=dark&pick=arch"
     "classic-stats"  = "look=classic&theme=dark&open=stats"
     "classic-stats-light" = "look=classic&theme=light&open=stats"
@@ -197,6 +201,9 @@ $views = [ordered]@{
     "cl-empty"       = "mode=intake&look=classic&theme=dark&scenario=empty"
     "cl-large-light" = "look=classic&mode=intake&pick=arch&theme=light&appearance={'text_size':125}"
     "cl-large-right" = "look=classic&mode=intake&pick=arch&theme=dark&layout=classic-right&appearance={'text_size':125}"
+    # A download's piece order (on for the Kdenlive lessons in the demo), both looks.
+    "intake-order"   = "mode=intake&open=details&pick=kdenlive&tab=5"
+    "classic-order"  = "mode=intake&look=classic&theme=dark&open=details&pick=kdenlive&tab=5"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

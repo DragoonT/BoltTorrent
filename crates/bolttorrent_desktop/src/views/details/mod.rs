@@ -14,6 +14,8 @@ mod pane;
 mod panel;
 mod peers;
 mod pieces;
+mod rename;
+mod share;
 mod trackers;
 mod ui;
 
@@ -60,6 +62,8 @@ const DRAWER_TRAVEL: f32 = 36.;
 enum Popup {
     Category,
     Priority(u32),
+    /// What happens at the share limits (Options).
+    ShareAction,
 }
 
 /// The text boxes of Options and the tracker editor; made on the first draw, which has the
@@ -71,6 +75,9 @@ struct Inputs {
     down: Entity<InputState>,
     peers: Entity<InputState>,
     seed_time: Entity<InputState>,
+    /// Own ratio and inactive seeding time (Options › Share limits).
+    ratio: Entity<InputState>,
+    idle: Entity<InputState>,
     trackers: Entity<TextareaState>,
     /// The Files tab's filter.
     files_q: Entity<InputState>,
@@ -146,6 +153,8 @@ pub struct DetailsView {
     chart_day: bool,
     /// Always drawn as the pane, whatever the look: the details' own window (`views::popout`).
     pub always_docked: bool,
+    /// A file or folder being renamed in place (`rename.rs`).
+    renaming: Option<rename::Renaming>,
 }
 
 fn unix_now() -> u64 {
@@ -284,6 +293,7 @@ impl DetailsView {
             minutes: None,
             chart_day: false,
             always_docked: false,
+            renaming: None,
         }
     }
 
@@ -359,6 +369,7 @@ impl DetailsView {
         self.moving = false;
         self.popup = None;
         self.popup_gone.set(None);
+        self.renaming = None;
     }
 
     /// The open select's choices go: they leave the way they came.
@@ -500,7 +511,12 @@ impl DetailsView {
                 self.load_trackers(cx);
                 None
             }
-            DetailsTab::Options | DetailsTab::Journal => None,
+            // Options names a one-file download's file, to rename it there.
+            DetailsTab::Options => {
+                self.reload_files(cx);
+                None
+            }
+            DetailsTab::Journal => None,
         };
     }
 
@@ -656,6 +672,8 @@ impl DetailsView {
         let down = make(cx);
         let peers = make(cx);
         let seed_time = make(cx);
+        let ratio = make(cx);
+        let idle = make(cx);
         let files_q = make(cx);
         files_q.update(cx, |s, cx| {
             s.set_placeholder(L("Find a file", "Найти файл"), window, cx)
@@ -676,6 +694,8 @@ impl DetailsView {
             down,
             peers,
             seed_time,
+            ratio,
+            idle,
             trackers,
             files_q,
         });
@@ -693,7 +713,15 @@ impl DetailsView {
         self.inputs_for = Some(want);
         let Some(i) = &self.inputs else { return };
         let num = |n: Option<u32>| n.map(|v| v.to_string()).unwrap_or_default();
-        let fields: [(&Entity<InputState>, String, String); 6] = [
+        let own_ratio = match t.share.ratio {
+            crate::api::LimitChoice::Own(r) => format!("{r:.1}"),
+            _ => String::new(),
+        };
+        let own_idle = match t.share.inactive_mins {
+            crate::api::LimitChoice::Own(m) => m.to_string(),
+            _ => String::new(),
+        };
+        let fields: [(&Entity<InputState>, String, String); 8] = [
             (
                 &i.name,
                 t.display_name.clone().unwrap_or_default(),
@@ -708,6 +736,8 @@ impl DetailsView {
             (&i.down, num(t.down_limit_kib), "∞".into()),
             (&i.peers, num(t.peer_limit), "∞".into()),
             (&i.seed_time, num(t.seed_time_limit_mins), "∞".into()),
+            (&i.ratio, own_ratio, "2.0".into()),
+            (&i.idle, own_idle, "60".into()),
         ];
         for (s, value, placeholder) in fields {
             s.update(cx, |s, cx| {

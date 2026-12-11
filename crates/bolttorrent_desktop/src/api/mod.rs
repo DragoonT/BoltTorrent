@@ -191,6 +191,35 @@ pub trait Backend: Send + Sync + 'static {
     /// behaviour, and what NAT-PMP and the embedded tracker are doing.
     fn net_extras(&self) -> Call<NetExtrasView>;
     fn set_net_extras(&self, settings: NetExtras) -> Call<()>;
+    // ---- how a download fetches and stores its data (Intake) -------------------------------
+    /// Pieces in the torrent's order (qBittorrent's "Download in sequential order").
+    fn set_sequential(&self, hash: &str, on: bool) -> Call<()>;
+    /// The first and last pieces of each file before the others.
+    fn set_first_last_pieces(&self, hash: &str, on: bool) -> Call<()>;
+    /// Renames a file, or a folder (every file under it): `from` is its path as `files` gives it.
+    fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()>;
+    /// Preallocation, the folder for incomplete downloads (None = off) and the `.!qB` ending.
+    fn set_disk_options(
+        &self,
+        preallocate: bool,
+        incomplete_folder: Option<String>,
+        incomplete_ext: bool,
+    ) -> Call<()>;
+    // ---- share limits, queue extras, rate-limit rules ----------------------------------------
+    /// The share limit action, inactive seeding time, match all, the overall queue cap and the
+    /// slow-torrent exemption.
+    fn set_share_settings(&self, share: ShareSettings) -> Call<()>;
+    /// Rate-limit rules, upload slots, outgoing connections of seeds and requests per peer.
+    fn set_peer_rules(&self, rules: PeerRules) -> Call<()>;
+    /// The Quiet mode's upload and download limits, KiB/s; None = as before.
+    fn set_alt_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Call<()>;
+    /// A torrent's share limits: each global, none or its own, and its action (None = global).
+    fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> Call<()>;
+    // ---- adding and placing (qBittorrent's Options → Downloads) ------------------------------
+    /// Replaces the adding options; the engine keeps the download folder of automatic mode.
+    fn set_adding(&self, adding: AddingSettings) -> Call<()>;
+    /// Automatic torrent management of one download (Intake).
+    fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()>;
 }
 
 /// A ready answer, for implementations that know it at once.

@@ -107,6 +107,21 @@ pub struct EngineSettings {
     pub intake_encryption: EncryptionMode,
     /// Intake's trackers, NAT-PMP, anonymous mode, embedded tracker (`netx`).
     pub net: crate::netx::NetExtras,
+    /// Intake: reserve the full size of each wanted file on disk once it is checked.
+    pub preallocate: bool,
+    /// Intake: new downloads go here until finished, then move to their own folder.
+    pub incomplete_folder: Option<PathBuf>,
+    /// Intake: a file still downloading is named `<name>.!qB` (`disk::INCOMPLETE_EXT`).
+    pub incomplete_ext: bool,
+    /// Share limit action, inactive seeding time, "match all", the overall queue cap and the
+    /// slow-torrent exemption (`share`).
+    pub share: crate::share::ShareSettings,
+    /// Rate-limit rules, upload slots and the per-peer request cap (`speed_rules`).
+    pub rules: crate::speed_rules::PeerRules,
+    /// The Quiet mode's own upload and download limits.
+    pub alt: crate::speed_rules::AltSpeed,
+    /// qBittorrent's options for adding torrents and placing their files (`adding.rs`).
+    pub adding: crate::adding::AddingSettings,
 }
 
 impl Default for EngineSettings {
@@ -138,6 +153,13 @@ impl Default for EngineSettings {
             air_encryption: EncryptionMode::Prefer,
             intake_encryption: EncryptionMode::Prefer,
             net: Default::default(),
+            preallocate: false,
+            incomplete_folder: None,
+            incomplete_ext: false,
+            share: Default::default(),
+            rules: Default::default(),
+            alt: Default::default(),
+            adding: crate::adding::AddingSettings::default(),
         }
     }
 }
@@ -442,6 +464,33 @@ pub struct Seed {
     /// BEP 16 super seeding while this torrent has every piece.
     #[serde(default)]
     pub super_seeding: bool,
+    /// Intake: pieces in the torrent's order (qBittorrent's "Download in sequential order").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sequential: bool,
+    /// Intake: the first and last pieces of each file before the others.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_last_pieces: bool,
+    /// Intake: files renamed from the window, by file index: the new path inside `folder`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub renames: BTreeMap<usize, Vec<String>>,
+    /// Intake, while it downloads into the folder for incomplete downloads: the folder it
+    /// moves to when finished (multi-file torrents keep their own folder inside it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_folder: Option<PathBuf>,
+    /// Which share limits follow the global ones, the inactive seeding time and the action
+    /// (`share`).
+    #[serde(default, skip_serializing_if = "crate::share::SeedShare::is_default")]
+    pub share: crate::share::SeedShare,
+    /// How the files were placed in the chosen folder; None = as the torrent has it (all
+    /// downloads added before layouts existed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<crate::adding::ContentLayout>,
+    /// Automatic torrent management (Intake): the folder follows the category.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_tmm: bool,
+    /// Stop condition "files checked": paused once the check that is running ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stop_when_checked: bool,
 }
 
 impl Seed {

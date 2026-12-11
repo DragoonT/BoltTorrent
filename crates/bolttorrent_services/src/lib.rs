@@ -6,9 +6,11 @@ mod commands;
 mod content;
 mod feed;
 mod files;
+mod limits;
 mod logs;
 mod netx;
 mod notify;
+mod pieces;
 #[cfg(windows)]
 mod power;
 mod rss;
@@ -143,6 +145,7 @@ async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
     let token = server::token();
     let (port, _) = server::start_player(state.clone(), token.clone()).await?;
     *state.streams.lock() = Some(server::Streams { port, token });
+    sync_save_path(state).await;
     state.rt.spawn(watch::run(state.clone()));
     if let Err(e) = sync_api(state).await {
         tracing::warn!("Could not start local API: {e:#}");
@@ -177,6 +180,16 @@ async fn start_tasks(state: &Arc<AppState>) -> anyhow::Result<()> {
     });
     achievements::start(state);
     Ok(())
+}
+
+/// Tells the engine the download folder, where downloads in automatic mode without a category
+/// folder go (it acts only when the folder changed).
+async fn sync_save_path(state: &Arc<AppState>) {
+    let dir = state.settings.lock().download_dir.clone();
+    let dir = (!dir.trim().is_empty()).then(|| std::path::PathBuf::from(dir.trim()));
+    if let Err(e) = state.engine.set_save_path(dir).await {
+        tracing::warn!("Downloads in automatic mode did not follow the new download folder: {e:#}");
+    }
 }
 
 /// Turns the local API on or off to match the settings (also after a port change).

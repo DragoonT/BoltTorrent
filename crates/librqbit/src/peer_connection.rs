@@ -66,7 +66,23 @@ pub trait PeerConnectionHandler {
     fn client_name_and_version(&self) -> &str {
         crate::client_name_and_version()
     }
+    /// BoltTorrent upload slots: the peer is unchoked as soon as it connects (rqbit's way).
+    fn unchoke_at_start(&self) -> bool {
+        true
+    }
+    /// BoltTorrent upload slots: we choke this peer. It may stay silent while it waits for a
+    /// slot, so it gets a longer read timeout, and keep-alives often enough that a peer with
+    /// a short timeout (rqbit's 10 s) keeps the connection.
+    fn choked_by_us(&self) -> bool {
+        false
+    }
 }
+
+/// BoltTorrent: how long a peer we choke may stay silent (libtorrent sends keep-alives every
+/// two minutes at most).
+const CHOKED_READ_TIMEOUT: Duration = Duration::from_secs(150);
+/// BoltTorrent: keep-alives to a peer we choke.
+const CHOKED_KEEP_ALIVE: Duration = Duration::from_secs(4);
 
 #[derive(Debug)]
 pub enum WriterRequest {
@@ -428,14 +444,16 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                 trace!("sent bitfield");
             }
 
-            let len = Message::Unchoke.serialize(&mut *write_buf, &Default::default)?;
-            with_timeout(
-                "writing",
-                rwtimeout,
-                write.write_all(&write_buf[..len]).map_err(Error::Write),
-            )
-            .await?;
-            trace!("sent unchoke");
+            if self.handler.unchoke_at_start() {
+                let len = Message::Unchoke.serialize(&mut *write_buf, &Default::default)?;
+                with_timeout(
+                    "writing",
+                    rwtimeout,
+                    write.write_all(&write_buf[..len]).map_err(Error::Write),
+                )
+                .await?;
+                trace!("sent unchoke");
+            }
 
             let mut broadcast_closed = false;
 
@@ -457,7 +475,14 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
                             },
                             _ => continue
                         },
-                        r = timeout(keep_alive_interval, outgoing_chan.recv()) => match r {
+                        r = timeout(
+                            if self.handler.choked_by_us() {
+                                keep_alive_interval.min(CHOKED_KEEP_ALIVE)
+                            } else {
+                                keep_alive_interval
+                            },
+                            outgoing_chan.recv(),
+                        ) => match r {
                             Ok(Some(msg)) => msg,
                             Ok(None) => {
                                 return Err(Error::TorrentIsNotLive);
@@ -566,7 +591,12 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
 
         let reader = async move {
             loop {
-                let message = read_buf.read_message(&mut read, rwtimeout).await?;
+                let read_timeout = if self.handler.choked_by_us() {
+                    rwtimeout.max(CHOKED_READ_TIMEOUT)
+                } else {
+                    rwtimeout
+                };
+                let message = read_buf.read_message(&mut read, read_timeout).await?;
                 trace!("received: {:?}", &message);
 
                 tokio::task::yield_now().await;

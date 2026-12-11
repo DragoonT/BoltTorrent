@@ -400,6 +400,14 @@ pub(crate) mod tests {
             web_seeds: 0,
             copy_marks: Vec::new(),
             up_hours: Vec::new(),
+            sequential: false,
+            first_last_pieces: false,
+            final_folder: None,
+            share: crate::api::SeedLimits::default(),
+            inactive_limit_mins: None,
+            idle_secs: 0,
+            share_action: crate::api::ShareAction::Stop,
+            auto_tmm: false,
         }
     }
 

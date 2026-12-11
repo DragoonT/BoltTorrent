@@ -298,6 +298,7 @@ fn section_svg(s: SettingsSection) -> &'static str {
         SettingsSection::Keys => "keyboard",
         SettingsSection::Appearance => "palette",
         SettingsSection::Layout => "layout-dashboard",
+        SettingsSection::Downloads => "download",
     }
 }
 
@@ -323,6 +324,7 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "theme colors accent font size density тема цвет шрифт размер оформление"
         }
         SettingsSection::Layout => "panels columns dock tiles move панели колонки плитки раскладка",
+        SettingsSection::Downloads => super::settings::DOWNLOADS_KEYWORDS,
     }
 }
 
