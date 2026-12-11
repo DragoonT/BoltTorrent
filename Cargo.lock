@@ -4616,6 +4616,7 @@ dependencies = [
  "librqbit-core",
  "librqbit-dht",
  "librqbit-dualstack-sockets",
+ "librqbit-i2p-sam",
  "librqbit-lsd",
  "librqbit-peer-protocol",
  "librqbit-sha1-wrapper",

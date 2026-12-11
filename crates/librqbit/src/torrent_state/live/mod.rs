@@ -44,6 +44,7 @@ pub mod peers;
 pub mod stats;
 mod superseed;
 mod webseed;
+mod i2p_pex;
 pub(crate) mod choke;
 
 use std::{
@@ -653,6 +654,16 @@ impl TorrentStateLive {
                 continue;
             }
 
+            // BoltTorrent: I2P peers only for torrents that take them, IP peers only for those
+            // that take those (`i2p::PeerNet`).
+            if !session
+                .peer_net_for(state.shared.trackers.read().iter())
+                .allows(&addr)
+            {
+                debug!(?addr, "skipping a peer of a network this torrent does not use");
+                continue;
+            }
+
             // BoltTorrent: "seeding outgoing connections" is off; such peers can still come in.
             if !session.peer_rules.seeding_outgoing() && state.is_finished_and_no_active_streams()
             {
@@ -1174,6 +1185,8 @@ impl TorrentStateLive {
                 connected.extend(
                     live_peers
                         .difference(&peer_view_of_live_peers)
+                        // BoltTorrent: I2P peers go only into I2P PEX.
+                        .filter(|a| !crate::i2p::is_i2p_addr(a))
                         .take(MAX_SENT_PEERS)
                         .copied(),
                 );
@@ -1342,6 +1355,11 @@ impl PeerConnectionHandler for &'_ PeerHandler {
                     self.on_pex_message(pex);
                 }
             }
+            Message::Extended(ExtendedMessage::Dyn(crate::i2p::MY_EXTENDED_I2P_PEX, msg))
+                if self.i2p_pex_on() =>
+            {
+                self.on_i2p_pex(&msg);
+            }
             message => {
                 warn!(
                     id = self.state.shared.id,
@@ -1454,7 +1472,29 @@ impl PeerConnectionHandler for &'_ PeerHandler {
             }
         }
 
-        if !self.state.metadata.info.info().private && hs.m.ut_pex.is_some_and(|id| id != 0) {
+        if let Some(id) = hs.m.i2p_pex.filter(|id| *id != 0)
+            && self.i2p_pex_on()
+        {
+            spawn_with_cancel(
+                debug_span!(
+                    parent: self.state.shared.span.clone(),
+                    "sending_i2p_pex_to_peer",
+                    peer = ?self.addr,
+                ),
+                format!(
+                    "[{}][addr={}]sending_i2p_pex_to_peer",
+                    self.state.shared.id, self.addr
+                ),
+                self.cancel_token.clone(),
+                self.state
+                    .clone()
+                    .task_send_i2p_pex_to_peer(self.addr, self.tx.clone(), id),
+            );
+        }
+        if !self.state.metadata.info.info().private
+            && hs.m.ut_pex.is_some_and(|id| id != 0)
+            && self.ut_pex_on()
+        {
             spawn_with_cancel(
                 debug_span!(
                     parent: self.state.shared.span.clone(),
@@ -1472,7 +1512,9 @@ impl PeerConnectionHandler for &'_ PeerHandler {
             );
         }
         // Lets update outgoing Socket address for incoming connection
+        // (BoltTorrent: not for an I2P peer, which is reached by its destination only).
         if self.incoming
+            && !crate::i2p::is_i2p_addr(&self.addr)
             && let Some(port) = hs.port()
         {
             let peer_ip = hs.ip_addr().unwrap_or(self.addr.ip());
@@ -1525,8 +1567,11 @@ impl PeerConnectionHandler for &'_ PeerHandler {
         &self,
         handshake: &mut ExtendedHandshake<ByteBuf>,
     ) -> anyhow::Result<()> {
-        if self.state.metadata.info.info().private {
+        if self.state.metadata.info.info().private || !self.ut_pex_on() {
             handshake.m.ut_pex = Some(0);
+        }
+        if self.i2p_pex_on() {
+            handshake.m.i2p_pex = Some(crate::i2p::MY_EXTENDED_I2P_PEX);
         }
         let info_bytes = &self.state.metadata.info_bytes;
         if !info_bytes.is_empty()

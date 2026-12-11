@@ -21,6 +21,9 @@ pub enum ConnectionKind {
     Utp,
     #[serde(rename = "socks")]
     Socks,
+    /// BoltTorrent: a stream through the I2P SAM bridge.
+    #[serde(rename = "i2p")]
+    I2p,
 }
 
 impl std::fmt::Display for ConnectionKind {
@@ -29,6 +32,7 @@ impl std::fmt::Display for ConnectionKind {
             ConnectionKind::Tcp => f.write_str("tcp"),
             ConnectionKind::Utp => f.write_str("uTP"),
             ConnectionKind::Socks => f.write_str("socks"),
+            ConnectionKind::I2p => f.write_str("I2P"),
         }
     }
 }
@@ -71,6 +75,8 @@ pub(crate) struct StreamConnectorArgs {
     pub bind_device: Option<BindDevice>,
     pub ipv4_only: bool,
     pub encryption: EncryptionMode,
+    /// BoltTorrent: streams to I2P peers (their stand-in addresses).
+    pub i2p: Option<Arc<crate::i2p::I2pRuntime>>,
 }
 
 impl SocksProxyConfig {
@@ -129,7 +135,8 @@ gen_stats!(PerFamilyAtomic PerFamilySnapshot, [], [
 gen_stats!(ConnectStatsAtomic ConnectStatsSnapshot, [], [
     socks PerFamilyAtomic PerFamilySnapshot,
     tcp PerFamilyAtomic PerFamilySnapshot,
-    utp PerFamilyAtomic PerFamilySnapshot
+    utp PerFamilyAtomic PerFamilySnapshot,
+    i2p PerFamilyAtomic PerFamilySnapshot
 ]);
 
 #[derive(Debug)]
@@ -143,6 +150,7 @@ pub(crate) struct StreamConnector {
     stats: ConnectStatsAtomic,
     ipv4_only: bool,
     encryption: EncryptionMode,
+    i2p: Option<Arc<crate::i2p::I2pRuntime>>,
 }
 
 impl StreamConnector {
@@ -171,6 +179,7 @@ impl StreamConnector {
             stats: Default::default(),
             ipv4_only: config.ipv4_only,
             encryption: config.encryption,
+            i2p: config.i2p,
         })
     }
 
@@ -184,6 +193,7 @@ impl StreamConnector {
             ConnectionKind::Tcp => &self.stats.tcp,
             ConnectionKind::Utp => &self.stats.utp,
             ConnectionKind::Socks => &self.stats.socks,
+            ConnectionKind::I2p => &self.stats.i2p,
         };
         if is_v6 { &stat.v6 } else { &stat.v4 }
     }
@@ -234,6 +244,22 @@ impl StreamConnector {
                 "invalid peer address (port 0): {}",
                 addr
             )));
+        }
+
+        // BoltTorrent: an I2P peer's stand-in address goes through SAM, never TCP/uTP/proxy.
+        if crate::i2p::is_i2p_addr(&addr) {
+            let Some(i2p) = self.i2p.as_ref() else {
+                return Err(Error::Anyhow(anyhow::anyhow!(
+                    "{addr} stands for an I2P peer and I2P is off"
+                )));
+            };
+            let stream = self
+                .with_stat(ConnectionKind::I2p, false, i2p.connect(addr))
+                .await
+                .map_err(Error::Anyhow)?;
+            let (r, w) = stream.into_split();
+            debug!(?addr, "connected over I2P");
+            return Ok((ConnectionKind::I2p, Box::new(r), Box::new(w)));
         }
 
         if self.ipv4_only && addr.is_ipv6() {

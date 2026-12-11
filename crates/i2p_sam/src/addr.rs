@@ -32,9 +32,14 @@ static REGISTRY: LazyLock<Mutex<HashMap<SocketAddr, KnownPeer>>> =
 
 /// Whether the address is an I2P peer's stand-in.
 pub fn is_i2p(addr: &SocketAddr) -> bool {
-    match addr {
-        SocketAddr::V4(a) => a.ip().octets()[0] & 0xF0 == 0xF0,
-        SocketAddr::V6(_) => false,
+    is_i2p_ip(&addr.ip())
+}
+
+/// Whether the IP is in the stand-ins' range.
+pub fn is_i2p_ip(ip: &std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(a) => a.octets()[0] & 0xF0 == 0xF0,
+        std::net::IpAddr::V6(_) => false,
     }
 }
 

@@ -405,6 +405,12 @@ impl Drop for FakeI2pTracker {
 
 impl FakeI2pTracker {
     pub async fn start() -> anyhow::Result<Self> {
+        Self::start_with(false).await
+    }
+
+    /// With only_first, every announce hears only of the first peer that announced (the
+    /// others have to find each other another way, such as PEX).
+    pub async fn start_with(only_first: bool) -> anyhow::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
         let seen: Arc<Mutex<Vec<SeenAnnounce>>> = Default::default();
@@ -422,7 +428,7 @@ impl FakeI2pTracker {
                     let seen = seen.clone();
                     let swarms = swarms.clone();
                     tokio::spawn(async move {
-                        if let Err(e) = tracker_request(sock, seen, swarms).await {
+                        if let Err(e) = tracker_request(sock, seen, swarms, only_first).await {
                             tracing::debug!("fake I2P tracker: {e:#}");
                         }
                     });
@@ -471,6 +477,7 @@ async fn tracker_request(
     mut sock: TcpStream,
     seen: Arc<Mutex<Vec<SeenAnnounce>>>,
     swarms: Arc<Mutex<HashMap<Vec<u8>, Vec<Destination>>>>,
+    only_first: bool,
 ) -> anyhow::Result<()> {
     let mut req = Vec::new();
     let mut buf = [0u8; 4096];
@@ -517,7 +524,8 @@ async fn tracker_request(
         {
             list.push(me.clone());
         }
-        list.iter().filter(|d| Some(*d) != me.as_ref()).cloned().collect()
+        let shown = if only_first { &list[..list.len().min(1)] } else { &list[..] };
+        shown.iter().filter(|d| Some(*d) != me.as_ref()).cloned().collect()
     };
 
     let mut body = Vec::new();
