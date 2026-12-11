@@ -419,7 +419,9 @@ pub(crate) fn rewrite_i2p_peers(body: &[u8]) -> Option<Vec<u8>> {
     match peers {
         BencodeValue::Bytes(b) => {
             for hash in b.0.as_chunks::<32>().0 {
-                push(i2p_sam::addr::remember_hash(*hash));
+                if let Some(addr) = i2p_sam::addr::remember_hash(*hash) {
+                    push(addr);
+                }
             }
         }
         BencodeValue::List(list) => {

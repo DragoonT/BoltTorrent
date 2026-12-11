@@ -556,6 +556,7 @@ impl TorrentStateLive {
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
+            i2p_pex_taken_at: Mutex::new(None),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
         let options = PeerConnectionOptions {
@@ -626,6 +627,7 @@ impl TorrentStateLive {
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
+            i2p_pex_taken_at: Mutex::new(None),
         };
         let _token_guard = handler.cancel_token.clone().drop_guard();
 
@@ -1348,6 +1350,8 @@ struct PeerHandler {
     i2p_pex_started: AtomicBool,
     /// BoltTorrent: BEP 52 replies queued to this peer and not written yet (`v2_hashes`).
     bep52_queued: AtomicUsize,
+    /// BoltTorrent: when an I2P PEX message from this peer was last taken (`i2p_pex`).
+    i2p_pex_taken_at: Mutex<Option<Instant>>,
 }
 
 impl PeerConnectionHandler for &'_ PeerHandler {
@@ -2670,6 +2674,7 @@ mod tests {
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
+            i2p_pex_taken_at: Mutex::new(None),
         };
         let addr = addr.to_string();
         let progress = || state.per_peer_stats_snapshot(Default::default()).peers[&addr].progress;
@@ -2764,6 +2769,7 @@ mod tests {
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
+            i2p_pex_taken_at: Mutex::new(None),
         };
         let piece = {
             let mut g = state.lock_write("test");

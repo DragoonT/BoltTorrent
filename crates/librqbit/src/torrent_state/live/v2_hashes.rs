@@ -152,7 +152,7 @@ impl PeerHandler {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::{
         net::SocketAddr,
         sync::atomic::{AtomicBool, AtomicUsize},
@@ -170,11 +170,11 @@ mod tests {
         AddTorrentOptions, Session, SessionOptions, TorrentFormat, stream_connect::ConnectionKind,
     };
 
-    type Rx = tokio::sync::mpsc::UnboundedReceiver<WriterRequest>;
+    pub(in super::super) type Rx = tokio::sync::mpsc::UnboundedReceiver<WriterRequest>;
 
     /// A session serving one file of 64 pieces of 16 KiB in `format`, and a peer handler for
     /// a peer of it whose writer is `Rx`.
-    async fn serving(
+    pub(in super::super) async fn serving(
         format: TorrentFormat,
     ) -> (tempfile::TempDir, Arc<Session>, Arc<super::super::TorrentStateLive>, PeerHandler, Rx) {
         let src = tempfile::tempdir().unwrap();
@@ -253,6 +253,7 @@ mod tests {
             pex_started: AtomicBool::new(false),
             i2p_pex_started: AtomicBool::new(false),
             bep52_queued: AtomicUsize::new(0),
+            i2p_pex_taken_at: Mutex::new(None),
         };
         (src, session, state, handler, rx)
     }

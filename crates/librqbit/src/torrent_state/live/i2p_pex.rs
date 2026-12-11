@@ -9,6 +9,9 @@ use crate::i2p::{I2P_PEX_MAX_PEERS, PeerNet, i2p_pex_added, i2p_pex_message, is_
 
 /// Most peers taken from one incoming message.
 const MAX_TAKEN: usize = 200;
+/// Least time between two incoming messages taken from one peer (libtorrent sends one a
+/// minute); messages that come sooner are ignored.
+const MIN_INTERVAL: Duration = Duration::from_secs(45);
 
 impl TorrentStateLive {
     /// Live I2P peers of the torrent but `except`.
@@ -96,8 +99,19 @@ impl PeerHandler {
     }
 
     pub(super) fn on_i2p_pex(&self, msg: &bencode::BencodeValue<ByteBuf<'_>>) {
+        {
+            let mut last = self.i2p_pex_taken_at.lock();
+            let now = Instant::now();
+            if last.is_some_and(|t| now.duration_since(t) < MIN_INTERVAL) {
+                debug!("I2P PEX: a message too soon after the last one, ignored");
+                return;
+            }
+            *last = Some(now);
+        }
         for hash in i2p_pex_added(msg).into_iter().take(MAX_TAKEN) {
-            let addr = i2p_sam::addr::remember_hash(hash);
+            let Some(addr) = i2p_sam::addr::remember_hash(hash) else {
+                continue;
+            };
             if addr == self.addr {
                 continue;
             }
@@ -109,5 +123,43 @@ impl PeerHandler {
                 p.sources |= peer::PEER_SOURCE_PEX;
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::TorrentFormat;
+
+    use super::super::v2_hashes::tests::serving;
+
+    fn pex_of(hashes: &[[u8; 32]]) -> Vec<u8> {
+        crate::i2p::i2p_pex_message(hashes, &[])
+    }
+
+    /// One I2P PEX message is taken from a peer per interval; a flood in between is ignored.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn i2p_pex_from_one_peer_is_rate_limited() {
+        let (_src, session, state, handler, _rx) = serving(TorrentFormat::V1).await;
+        let first: Vec<[u8; 32]> = (0..3u8).map(|i| [0x40 + i; 32]).collect();
+        let second: Vec<[u8; 32]> = (0..3u8).map(|i| [0x60 + i; 32]).collect();
+        let known = |h: &[u8; 32]| {
+            state
+                .peers
+                .states
+                .iter()
+                .any(|e| i2p_sam::addr::lookup(e.key()).is_some_and(|k| &k.hash == h))
+        };
+        let body = pex_of(&first);
+        handler.on_i2p_pex(&bencode::dyn_from_bytes(&body).unwrap());
+        assert!(first.iter().all(known));
+        let body = pex_of(&second);
+        handler.on_i2p_pex(&bencode::dyn_from_bytes(&body).unwrap());
+        assert!(!second.iter().any(known), "too soon: ignored");
+        // After the interval it is taken again.
+        *handler.i2p_pex_taken_at.lock() =
+            Some(std::time::Instant::now() - super::MIN_INTERVAL - std::time::Duration::from_secs(1));
+        handler.on_i2p_pex(&bencode::dyn_from_bytes(&body).unwrap());
+        assert!(second.iter().all(known));
+        session.stop().await;
     }
 }
