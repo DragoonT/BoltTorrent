@@ -221,7 +221,7 @@ impl SettingsView {
                 ),
                 L(
                     "New downloads are added paused. Also for watch folders, links and the local API.",
-                    "Новые загрузки добавляются на паузе. Так же для папок слежения, ссылок и локального API.",
+                    "Новые загрузки добавляются на паузе. Также для папок слежения, ссылок и локального API.",
                 ),
                 |a| &mut a.start_paused,
             ),

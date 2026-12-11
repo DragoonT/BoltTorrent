@@ -60,7 +60,8 @@ fn peers_n(n: u32) -> String {
 }
 
 /// The state in a line: the dot's colour (and whether it glows), the word, and what goes after.
-fn status(t: &Torrent, p: &Palette) -> (Hsla, bool, String, String) {
+/// `place` is the place in line among the queued torrents, as the list counts it.
+fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, String) {
     let air = t.kind == Kind::Air;
     if let Some(e) = &t.error {
         let word = if air {
@@ -107,8 +108,8 @@ fn status(t: &Torrent, p: &Palette) -> (Hsla, bool, String, String) {
             p.text_3,
             false,
             L("Queued", "В очереди").into(),
-            t.queue_pos
-                .map(|q| l2(format!("number {}", q + 1), format!("№ {}", q + 1)))
+            place
+                .map(|q| l2(format!("number {q}"), format!("№ {q}")))
                 .unwrap_or_default(),
         ),
         StateName::Downloading => {
@@ -433,7 +434,14 @@ impl DetailsView {
             self.model.read(cx).kind_name(t.kind).to_uppercase(),
             what.to_uppercase()
         );
-        let (dot, glow, word, rest) = status(t, p);
+        let place = {
+            let m = self.model.read(cx);
+            crate::views::list::sort::queue_numbers(&m.list_torrents())
+                .into_iter()
+                .find(|(h, _)| *h == t.info_hash)
+                .map(|(_, n)| n)
+        };
+        let (dot, glow, word, rest) = status(t, place, p);
         let red = t.error.is_some();
 
         // The big figure: the copies given away, or the share while it downloads or checks.
@@ -1027,7 +1035,7 @@ impl DetailsView {
                 .child(th(L("Has", "Есть"), Some(has_w)))
                 .child(th(
                     if intake {
-                        L("Gets ↓", "Даёт ↓")
+                        L("Gives ↓", "Даёт ↓")
                     } else {
                         L("We send ↑", "Отдаём ↑")
                     },
@@ -1037,10 +1045,17 @@ impl DetailsView {
         );
         for (i, x) in shown.into_iter().enumerate() {
             let live = x.state == "live";
+            // TCP as is, uTP in its own spelling.
             let kind = x
                 .conn_kind
                 .as_deref()
-                .map(str::to_uppercase)
+                .map(|k| {
+                    if k.eq_ignore_ascii_case("utp") {
+                        "uTP".to_owned()
+                    } else {
+                        k.to_uppercase()
+                    }
+                })
                 .unwrap_or_default();
             let mut second = div()
                 .flex()

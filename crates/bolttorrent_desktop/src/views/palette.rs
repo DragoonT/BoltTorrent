@@ -284,6 +284,15 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             RowAct::Options,
         ),
     ];
+    if t.info_hash_v2.is_some() {
+        out.push((
+            "hash",
+            L("Copy info hash v2", "Скопировать хеш v2").to_owned(),
+            "copy info hash v2 bep52 скопировать хеш",
+            None,
+            RowAct::CopyHashV2,
+        ));
+    }
     if can_super_seed(t) {
         out.push((
             "upload",

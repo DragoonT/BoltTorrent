@@ -579,7 +579,7 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
     } else if contains_any(s.name, &["linux", "fedora", "arch", "debian", "godot"]) {
         Some("Linux".to_owned())
     } else if s.content == ContentHint::Video {
-        Some("Video".to_owned())
+        Some(crate::i18n::L("Video", "Видео").to_owned())
     } else {
         None
     };
@@ -970,7 +970,7 @@ impl State {
                         folder: Some("D:\\Downloads\\Linux".into()),
                     },
                     Category {
-                        name: "Video".into(),
+                        name: crate::i18n::L("Video", "Видео").into(),
                         folder: Some("E:\\Video".into()),
                     },
                 ],

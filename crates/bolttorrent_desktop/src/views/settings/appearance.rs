@@ -297,7 +297,7 @@ impl SettingsView {
                             .text_size(theme::fs(9.5))
                             .font_weight(FontWeight::BOLD)
                             .text_color(q.k_ink)
-                            .child("12%"),
+                            .child(L("12%", "12 %")),
                     ),
             )
             .child(

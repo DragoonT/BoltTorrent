@@ -32,7 +32,8 @@ use crate::{
     views::list::{
         actions::{
             self as row_actions, AddFromClipboard, AddLinks, AddPeersTo, AfterDoneNothing,
-            AfterDoneShutdown, AfterDoneSleep, CopyComment, CopyContentPath, CopyHash, CopyMagnet,
+            AfterDoneShutdown, AfterDoneSleep, CopyComment, CopyContentPath, CopyHash, CopyHashV2,
+            CopyMagnet,
             CopyName, EditTorrents, ForceStart, LockWindow, OpenFolder, OpenQueueSettings,
             OpenSpeedSettings, PauseAll, PlayTorrent, QueueBottom, QueueTop, Reannounce, Recheck,
             ResumeAll, SaveTorrentFile, SetLocation, ShowEvents, SuperSeed, ToggleSession,
@@ -383,6 +384,12 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 lines: vec![
                     item_if(L("Name", "Название"), "copy", CopyName, any),
                     item_if(L("Info hash v1", "Инфо-хеш v1"), "hash", CopyHash, any),
+                    item_if(
+                        L("Info hash v2", "Инфо-хеш v2"),
+                        "hash",
+                        CopyHashV2,
+                        t.is_some_and(|t| t.info_hash_v2.is_some()),
+                    ),
                     item_if(L("Magnet link", "Magnet-ссылка"), "link", CopyMagnet, any),
                     item_if(
                         L("Comment", "Комментарий"),
@@ -857,6 +864,7 @@ mod tests {
             CopyName.name(),
             CopyMagnet.name(),
             CopyHash.name(),
+            CopyHashV2.name(),
             CopyComment.name(),
             CopyContentPath.name(),
             ToggleSession.name(),
@@ -901,6 +909,10 @@ mod tests {
         assert!(
             got.iter().any(|i| i.0 == "Play in your player" && i.2),
             "nothing to play in a torrent of other files"
+        );
+        assert!(
+            got.iter().any(|i| i.0 == "Info hash v2" && i.2),
+            "a v1 torrent has no v2 hash"
         );
         // Air has no queue.
         for i in items(&lines(Menu::Edit, &n)) {

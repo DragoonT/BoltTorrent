@@ -499,7 +499,7 @@ impl Render for EditView {
         );
         let remove_box = self.text_box(
             &b_remove,
-            L("e.g. old", "например, old").to_owned(),
+            L("e.g. old", "например, старое").to_owned(),
             false,
             window,
             cx,

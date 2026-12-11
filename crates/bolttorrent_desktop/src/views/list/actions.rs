@@ -82,6 +82,8 @@ actions!(
         LockWindow,
         /// The search plugins dialog (qBittorrent's View → Search engine → Search plugins…)
         OpenSearchPlugins,
+        /// Copy → Info hash v2 (a v2 or hybrid torrent)
+        CopyHashV2,
     ]
 );
 
@@ -205,6 +207,7 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         OpenSearchPlugins => |m: &Entity<AppModel>, cx: &mut Context<V>| {
             m.update(cx, |m, cx| m.open_plugins(true, cx))
         },
+        CopyHashV2 => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::CopyHashV2, None, cx),
     )
 }
 
@@ -692,6 +695,21 @@ pub(crate) fn run<V: 'static>(
                 ("Info hashes copied", "Скопировано хешей"),
             );
             copy(model, text.join("\n"), said, cx);
+        }
+        // BEP 52: only the v2 and hybrid torrents among the targets have one.
+        RowAct::CopyHashV2 => {
+            let text = all
+                .iter()
+                .filter_map(|x| x.info_hash_v2.as_deref())
+                .collect::<Vec<_>>();
+            if !text.is_empty() {
+                let said = copied(
+                    text.len(),
+                    ("Info hash v2 copied", "Хеш v2 скопирован"),
+                    ("Info hashes v2 copied", "Скопировано хешей v2"),
+                );
+                copy(model, text.join("\n"), said, cx);
+            }
         }
         RowAct::CopyMagnet => copy_magnets(model, hashes(&|_| true), cx),
         // Its choices open in the menu itself.

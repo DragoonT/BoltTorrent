@@ -384,10 +384,11 @@ impl DetailsView {
             .gap(px(12.))
             .text_size(crate::theme::fs(13.))
             .text_color(p.text_2)
-            .child(L(
+            // The words wrap rather than push the buttons past the column's edge.
+            .child(div().flex_1().min_w_0().child(L(
                 "After download, seed up to",
                 "Раздавать после загрузки до",
-            ))
+            )))
             .child(seg)
             .into_any_element()
     }

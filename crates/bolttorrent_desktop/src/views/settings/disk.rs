@@ -155,6 +155,8 @@ impl SettingsView {
                     ))
                     .child(acts),
             )
-            .child(ui::group(p).child(ext).child(prealloc))
+            // Cards as on every page: 8 px apart, no group rule.
+            .child(ui::toggle_row(ext, p))
+            .child(ui::toggle_row(prealloc, p))
     }
 }

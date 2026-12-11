@@ -280,7 +280,7 @@ impl SettingsView {
             let state = cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .rows(3)
-                    .placeholder("X-Example: value")
+                    .placeholder("X-Example: 1")
             });
             self.web.subs.push(cx.subscribe_in(
                 &state,
@@ -367,17 +367,20 @@ impl SettingsView {
         let state = self.web_box(b, box_value(b, s), placeholder, window, cx);
         let focused = state.read(cx).focus_handle(cx).is_focused(window);
         let error = self.web.errors.get(&b).cloned();
-        let line: (SharedString, Hsla) = match &error {
-            Some(e) => (e.clone().into(), p.red),
-            None => (hint.into(), p.text_3),
+        // A row without a description has its title alone, centred like the field.
+        let line: Option<(SharedString, Hsla)> = match &error {
+            Some(e) => Some((e.clone().into(), p.red)),
+            None if hint.is_empty() => None,
+            None => Some((hint.into(), p.text_3)),
         };
         ui::row(p)
-            .child(ui::label(title.to_owned(), Some(line), p))
+            .child(ui::label(title.to_owned(), line, p))
             .child(ui::input_box(
                 &state,
                 focused,
                 error.is_some(),
-                true,
+                // Plain text as in every other settings field (the API's port above).
+                false,
                 Some(width),
                 32.,
                 p,

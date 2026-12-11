@@ -76,7 +76,7 @@ impl SettingsView {
             L("First DHT nodes", "Первые узлы DHT"),
             L(
                 "host:port, separated by commas. Used when the DHT starts with nothing known; empty: the built-in list. Takes effect after a restart.",
-                "хост:порт через запятую. Нужны, когда DHT начинает с нуля; пусто — встроенный список. Действует после перезапуска.",
+                "Хост:порт через запятую. Нужны, когда DHT начинает с нуля; пусто — встроенный список. Действует после перезапуска.",
             )
             .into(),
             Some(nodes),

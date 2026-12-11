@@ -585,7 +585,7 @@ impl SettingsView {
                     ),
             )
             .child(ui::row(p).child(ui::label(
-                L("Can peers reach Air?", "Достучатся ли пиры до Эфира"),
+                L("Can peers reach Air?", "Достучатся ли пиры до Эфира?"),
                 Some((reach_text.into(), if reach_bad { p.amber } else { p.text_3 })),
                 p,
             )))

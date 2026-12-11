@@ -16,7 +16,7 @@ use bolttorrent_services::log_file::AgeUnit;
 use super::{Key, SettingsView, fmt_num, tr, ui};
 use crate::{
     api::{AppSettings, EngineBehaviour, EngineSettings},
-    i18n::{L, Lang, lang},
+    i18n::{L, Lang, lang, plural},
     model::{SettingsSection, ToastTone},
     theme::{Palette, glyph},
     views::dialogs::{Btn, OnPick, Size, btn, select},
@@ -555,12 +555,12 @@ impl SettingsView {
                     Key::LogBackupKib,
                     L("Back up after", "Копия после"),
                     L(
-                        "65 KiB is qBittorrent's size.",
-                        "65 КиБ — размер qBittorrent.",
+                        "65 KB, as qBittorrent does by default.",
+                        "65 КБ — как в qBittorrent по умолчанию.",
                     )
                     .into(),
                     Some(lf.backup_kib),
-                    L("KiB", "КиБ"),
+                    L("KB", "КБ"),
                     "65",
                     p,
                     window,
@@ -594,10 +594,16 @@ impl SettingsView {
             let labels: Vec<String> = units
                 .iter()
                 .map(|u| {
+                    // In agreement with the number beside it: 1 month, 2 months.
+                    let n = u64::from(lf.keep);
                     match u {
-                        AgeUnit::Days => L("days", "дней"),
-                        AgeUnit::Months => L("months", "месяцев"),
-                        AgeUnit::Years => L("years", "лет"),
+                        AgeUnit::Days => plural(n, ["day", "days"], ["день", "дня", "дней"]),
+                        AgeUnit::Months => plural(
+                            n,
+                            ["month", "months"],
+                            ["месяц", "месяца", "месяцев"],
+                        ),
+                        AgeUnit::Years => plural(n, ["year", "years"], ["год", "года", "лет"]),
                     }
                     .to_owned()
                 })

@@ -45,7 +45,7 @@ fn reason(what: &str) -> String {
         ("incoming connection refused", Lang::Ru) => "входящее соединение отклонено".to_owned(),
         ("incoming connection refused", Lang::En) => "incoming connection refused".to_owned(),
         ("not connecting to it", _) => {
-            L("not connected to", "соединение не устанавливается").to_owned()
+            L("we don't connect to it", "соединение не устанавливается").to_owned()
         }
         (other, _) => other.to_owned(),
     }
@@ -89,7 +89,7 @@ mod tests {
                 Banned {
                     at_ms: 3,
                     ip: "2001:db8::1".into(),
-                    why: "not connected to".into()
+                    why: "we don't connect to it".into()
                 },
             ]
         );

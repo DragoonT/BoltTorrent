@@ -559,7 +559,7 @@ impl ClassicView {
         let lines = (entries.len() + 1 - seps, seps);
         let view = cx.weak_entity();
         let order = crate::views::list::menu::order_menu(&t);
-        let copies = crate::views::list::menu::copy_menu();
+        let copies = crate::views::list::menu::copy_menu(&t);
         let menu = PopupMenu::build(window, cx, move |mut menu, window, cx| {
             for e in entries {
                 match e {
@@ -588,6 +588,7 @@ impl ClassicView {
                                 sub = sub.item(
                                     PopupMenuItem::new(o.label.clone())
                                         .checked(o.on)
+                                        .disabled(o.disabled)
                                         .on_click(move |_, _, cx| {
                                             let _ = view
                                                 .update(cx, |this, cx| this.run_row(act, &h, cx));
