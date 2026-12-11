@@ -3,6 +3,8 @@
 mod achievements;
 mod alerts;
 mod automation;
+pub mod behaviour;
+pub mod log_file;
 mod commands;
 mod content;
 mod dpapi;
@@ -159,7 +161,22 @@ impl Services {
             }
         }
         self.state.achievements.flush();
-        self.state.engine.shutdown().await;
+        // "Session shutdown timeout" (Advanced): None waits as long as closing takes.
+        let limit = self.state.settings.lock().behaviour.shutdown_timeout_secs;
+        match limit {
+            Some(secs) => {
+                // The list is saved first, so a cut-short close never loses it.
+                self.state.engine.save_now();
+                let wait = Duration::from_secs(u64::from(secs));
+                if tokio::time::timeout(wait, self.state.engine.shutdown())
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!("The sessions did not close in {secs} s: quitting anyway");
+                }
+            }
+            None => self.state.engine.shutdown().await,
+        }
     }
 }
 

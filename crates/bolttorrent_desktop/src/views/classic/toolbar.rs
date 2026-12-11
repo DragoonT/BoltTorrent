@@ -361,6 +361,21 @@ impl ClassicView {
             .when(can_down, |b| {
                 b.on_click(cx.listener(|this, _, _, cx| this.queue_selected(false, cx)))
             });
+        // qBittorrent 5.3's "Open destination folder" (the selected torrent's, as Ctrl+E).
+        let can_open = can_remove;
+        let open_dir = tool_button("cl-open-dir", Btn::Icon, "folder-open", None, can_open, &p)
+            .tooltip(tip(L(
+                "Open destination folder (Ctrl+E)",
+                "Открыть папку назначения (Ctrl+E)",
+            )))
+            .when(can_open, |b| {
+                b.on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(t) = this.cursor(cx).or_else(|| this.targets(cx).into_iter().next())
+                    {
+                        crate::views::list::actions::reveal(&this.model, &t, cx);
+                    }
+                }))
+            });
 
         // The filter box.
         let state = self.ensure_search(window, cx);
@@ -515,6 +530,8 @@ impl ClassicView {
             .child(vsep(&p))
             .child(up)
             .child(down)
+            .child(vsep(&p))
+            .child(open_dir)
             .child(find)
             .child(limits)
             .child(settings_btn)

@@ -79,6 +79,9 @@ enum PaletteAction {
     AddLinks,
     Events,
     AfterDone(AfterDone),
+    /// Pauses (true) or resumes the open tab's session (`views::session_ctl`).
+    Session(bool),
+    Lock,
 }
 
 struct PaletteItem {
@@ -110,6 +113,27 @@ fn more_actions(after: AfterDone) -> Vec<Command<PaletteAction>> {
             "events journal history adapter tracker события журнал история",
             Some("Ctrl+Shift+E"),
             PaletteAction::Events,
+        ),
+        (
+            "circle-pause",
+            L("Pause the session", "Приостановить сессию").to_owned(),
+            "session pause stop everything сессия пауза остановить всё",
+            None,
+            PaletteAction::Session(true),
+        ),
+        (
+            "circle-play",
+            L("Resume the session", "Продолжить сессию").to_owned(),
+            "session resume start сессия продолжить",
+            None,
+            PaletteAction::Session(false),
+        ),
+        (
+            "lock",
+            L("Lock BoltTorrent", "Заблокировать BoltTorrent").to_owned(),
+            "lock password блокировка пароль закрыть",
+            Some("Ctrl+Alt+L"),
+            PaletteAction::Lock,
         ),
     ];
     for (v, title) in [
@@ -209,6 +233,20 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             RowAct::CopyHash,
         ),
         (
+            "message-square",
+            L("Copy comment", "Скопировать комментарий").to_owned(),
+            "copy comment скопировать комментарий",
+            None,
+            RowAct::CopyComment,
+        ),
+        (
+            "folder",
+            L("Copy content path", "Скопировать путь к содержимому").to_owned(),
+            "copy content path folder скопировать путь папка",
+            None,
+            RowAct::CopyPath,
+        ),
+        (
             "save",
             L("Save .torrent…", "Сохранить .torrent…").to_owned(),
             "save export torrent file сохранить экспорт",
@@ -300,6 +338,8 @@ fn section_svg(s: SettingsSection) -> &'static str {
         SettingsSection::Appearance => "palette",
         SettingsSection::Layout => "layout-dashboard",
         SettingsSection::Downloads => "download",
+        SettingsSection::Behaviour => "mouse-pointer-click",
+        SettingsSection::Advanced => "wrench",
         SettingsSection::Notifications => "bell",
         SettingsSection::Rss => "rss",
     }
@@ -328,6 +368,8 @@ fn section_keywords(s: SettingsSection) -> &'static str {
         }
         SettingsSection::Layout => "panels columns dock tiles move панели колонки плитки раскладка",
         SettingsSection::Downloads => super::settings::DOWNLOADS_KEYWORDS,
+        SettingsSection::Behaviour => super::settings::BEHAVIOUR_KEYWORDS,
+        SettingsSection::Advanced => super::settings::ADVANCED_KEYWORDS,
         SettingsSection::Notifications => super::settings::ALERTS_KEYWORDS,
         SettingsSection::Rss => super::settings::RSS_KEYWORDS,
     }
@@ -443,6 +485,8 @@ impl PaletteView {
             PaletteAction::OpenSearchPlugins => m.open_plugins(true, cx),
             PaletteAction::OpenRss => m.open_rss(true, cx),
             PaletteAction::OpenLogs => m.open_logs(true, cx),
+            PaletteAction::Session(paused) => super::session_ctl::pause_in(m, paused, cx),
+            PaletteAction::Lock => super::session_ctl::lock_in(m, cx),
             PaletteAction::OpenSettings(sec) => m.open_settings(true, sec, cx),
             PaletteAction::PauseAll(k) | PaletteAction::ResumeAll(k) => {
                 let paused = matches!(action, PaletteAction::PauseAll(_));

@@ -31,6 +31,8 @@ pub struct LogBuffer {
     lines: Mutex<VecDeque<LogLine>>,
     /// Lines not yet sent to the page.
     fresh: Mutex<Vec<LogLine>>,
+    /// The log file, when it is on (`log_file`).
+    pub file: crate::log_file::Sink,
 }
 
 impl LogBuffer {
@@ -43,6 +45,7 @@ impl LogBuffer {
     }
 
     fn push(&self, line: LogLine) {
+        self.file.write(&line);
         let mut lines = self.lines.lock();
         if lines.len() >= KEEP {
             lines.pop_front();

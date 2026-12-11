@@ -167,6 +167,9 @@ pub struct AppView {
     toasts: Entity<ToastsView>,
     classic: Entity<ClassicView>,
     picker: Entity<LookPicker>,
+    /// A question before quitting or checking, and the lock over everything.
+    confirm: Entity<crate::views::dialogs::confirm::ConfirmView>,
+    lock: Entity<crate::views::dialogs::lock::LockView>,
     /// Tells the model whether the window is on screen (`AppModel::shown`).
     _visibility: gpui_kit::Subscription,
 }
@@ -231,6 +234,8 @@ impl AppView {
             toasts: cx.new(|cx| ToastsView::new(m.clone(), cx)),
             classic: cx.new(|cx| ClassicView::new(m.clone(), d, s, cx)),
             picker: cx.new(|cx| LookPicker::new(m.clone(), cx)),
+            confirm: cx.new(|cx| crate::views::dialogs::confirm::ConfirmView::new(m.clone(), cx)),
+            lock: cx.new(|cx| crate::views::dialogs::lock::LockView::new(m.clone(), cx)),
             model,
             _visibility: visibility,
         };
@@ -458,6 +463,8 @@ impl Render for AppView {
         let _prof = crate::prof::probe("app");
         let p = theme::colors(cx);
         let model = self.model.clone();
+        // "Show speed in title bar" (Behaviour).
+        crate::views::session_ctl::sync_title(window, &model, cx);
         let (ready, look, stats_open) = {
             let m = self.model.read(cx);
             (m.snap.is_some(), m.look(), m.stats_open)
@@ -707,8 +714,10 @@ impl Render for AppView {
             .child(self.plugins.clone())
             .child(self.achievements.clone())
             .child(self.palette.clone())
+            .child(self.confirm.clone())
             .child(self.toasts.clone())
             .child(self.picker.clone())
+            .child(self.lock.clone())
             .child(crate::smooth::layer())
     }
 }
@@ -844,16 +853,22 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
 
             mini::init(cx, opened.into(), model.clone(), o.offscreen);
             crate::views::popout::init(cx, opened.into(), model.clone(), o.offscreen);
+            let close_model = model.clone();
             let main_target = opened
                 .update(cx, |_, window, cx| {
                     if !o.offscreen {
-                        window.on_window_should_close(cx, |_, cx| {
+                        window.on_window_should_close(cx, move |_, cx| {
                             let tray_active = cx
                                 .try_global::<tray::Tray>()
                                 .is_some_and(tray::Tray::active);
                             if mini::keep_after_main_close(cx, tray_active) {
                                 cx.spawn(async |_: &mut AsyncApp| tray::hide_window())
                                     .detach();
+                                return false;
+                            }
+                            // Closing quits here: "Confirm on exit" asks first.
+                            if crate::views::session_ctl::exit_needs_asking(close_model.read(cx)) {
+                                close_model.update(cx, crate::views::session_ctl::ask_exit);
                                 return false;
                             }
                             true
@@ -948,6 +963,15 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                                 cx.update(|cx| live.sync_tray(offscreen, cx));
                             }
                             WindowAction::Quit => {
+                                // "Confirm on exit" (Behaviour): the window comes up and asks.
+                                let ask = cx.update(|cx| {
+                                    crate::views::session_ctl::exit_needs_asking(model.read(cx))
+                                });
+                                if ask && !offscreen {
+                                    cx.update(mini::show_main);
+                                    model.update(cx, crate::views::session_ctl::ask_exit);
+                                    continue;
+                                }
                                 cx.update(|cx| cx.quit());
                                 break;
                             }

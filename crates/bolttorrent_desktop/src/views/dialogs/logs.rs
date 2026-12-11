@@ -129,6 +129,8 @@ pub struct LogsView {
     /// The event journal is on screen instead of the log.
     events: bool,
     events_scroll: ScrollHandle,
+    /// The refused banned addresses are on screen (`logs_peers`).
+    peers: bool,
     /// How many of the newest matching lines are drawn: the log keeps 2000, and drawing all
     /// of them on every snapshot cost more than the rest of the window.
     limit: usize,
@@ -154,6 +156,7 @@ impl LogsView {
             at_bottom: true,
             events: false,
             events_scroll: ScrollHandle::new(),
+            peers: false,
             limit: LOG_PAGE,
         }
     }
@@ -180,7 +183,14 @@ impl LogsView {
     fn copy(&mut self, cx: &mut Context<Self>) {
         let text = {
             let m = self.model.read(cx);
-            if self.events {
+            if self.peers {
+                let lines = self.frozen.as_deref().unwrap_or(&m.log_lines);
+                super::logs_peers::banned(lines, &self.q)
+                    .iter()
+                    .map(|b| format!("{} {} {}", time(b.at_ms), b.ip, b.why))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else if self.events {
                 filter_events(&m.events, &self.q)
                     .iter()
                     .map(|e| event_line(e))
@@ -333,6 +343,93 @@ impl LogsView {
     }
 }
 
+/// The lines on screen: the frozen ones while the stream is paused.
+fn lines_now<'a>(this: &'a LogsView, cx: &'a gpui_kit::App) -> &'a [LogLine] {
+    this.frozen
+        .as_deref()
+        .unwrap_or(&this.model.read(cx).log_lines)
+}
+
+impl LogsView {
+    /// The Peers page: time, address and why, oldest first.
+    fn render_peers(
+        &self,
+        shown: &[super::logs_peers::Banned],
+        none_at_all: bool,
+        window: &Window,
+        p: &Palette,
+    ) -> AnyElement {
+        let mut rows = div()
+            .id("peers-box")
+            .track_scroll(&self.events_scroll)
+            .overflow_y_scroll()
+            .h(window.viewport_size().height * 0.52)
+            .py(px(6.))
+            .rounded(theme::r(8.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.bg)
+            .font_family(theme::font_mono())
+            .text_size(theme::fs(12.))
+            .line_height(theme::fs(18.));
+        if shown.is_empty() {
+            rows = rows.child(if none_at_all {
+                empty_note(
+                    L("No peers refused", "Отказов пока нет"),
+                    L(
+                        "Addresses banned in Settings → Privacy show up here when the engine turns them away.",
+                        "Здесь появятся адреса, запрещённые в настройках, раздел «Приватность», когда движок им откажет.",
+                    ),
+                    None,
+                    p,
+                )
+            } else {
+                empty_note(
+                    L("No peers match", "Ничего не подходит"),
+                    L("Try another word.", "Попробуйте другое слово."),
+                    None,
+                    p,
+                )
+            });
+        }
+        let hover = p.raise;
+        for (i, b) in shown.iter().enumerate() {
+            rows = rows.child(
+                div()
+                    .id(("pr", i))
+                    .flex()
+                    .gap(px(10.))
+                    .px(px(12.))
+                    .py(px(1.))
+                    .hover(move |s| s.bg(hover))
+                    .child(
+                        div()
+                            .w(px(64.))
+                            .flex_shrink_0()
+                            .text_color(p.text_3)
+                            .child(time(b.at_ms)),
+                    )
+                    .child(
+                        div()
+                            .w(px(260.))
+                            .flex_shrink_0()
+                            .truncate()
+                            .text_color(p.red)
+                            .child(b.ip.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(p.text_2)
+                            .child(b.why.clone()),
+                    ),
+            );
+        }
+        rows.into_any_element()
+    }
+}
+
 /// What an empty list says, in its middle: what belongs there, one line on it, and what to do.
 fn empty_note(
     title: &'static str,
@@ -433,12 +530,19 @@ impl Render for LogsView {
             self.at_bottom = true;
             self.shown = 0;
             self.events = false;
+            self.peers = false;
             self.limit = LOG_PAGE;
         }
         // "Events" from a menu, the palette or Ctrl+Shift+E: the journal page, once.
         if self.model.read(cx).logs_events {
             self.model.update(cx, |m, _| m.logs_events = false);
             self.events = true;
+            self.peers = false;
+        }
+        if self.model.read(cx).win.logs_peers {
+            self.model.update(cx, |m, _| m.win.logs_peers = false);
+            self.events = false;
+            self.peers = true;
         }
         let m = self.model.read(cx);
         let events_shown: Vec<EngineEvent> = filter_events(&m.events, &self.q)
@@ -628,6 +732,9 @@ impl Render for LogsView {
             )));
         }
         let events = self.events;
+        let peers = self.peers;
+        // The level buttons and the pause belong to the log itself.
+        let log_page = !events && !peers;
         let mut pages = div()
             .flex()
             .flex_shrink_0()
@@ -636,12 +743,14 @@ impl Render for LogsView {
             .rounded(theme::r(8.))
             .bg(p.raise_2);
         for (id, label, on) in [
-            ("pg-log", L("Log", "Журнал"), !events),
+            ("pg-log", L("Log", "Журнал"), log_page),
             ("pg-events", L("Events", "События"), events),
+            ("pg-peers", L("Peers", "Пиры"), peers),
         ] {
             pages = pages.child(seg(id, label, on, &p).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.events = id == "pg-events";
+                    this.peers = id == "pg-peers";
                     cx.notify();
                 },
             )));
@@ -652,7 +761,7 @@ impl Render for LogsView {
             .gap(px(10.))
             .mb(px(10.))
             .child(pages)
-            .when(!events, |d| d.child(seg_box))
+            .when(log_page, |d| d.child(seg_box))
             .child(
                 // `.search`
                 div()
@@ -692,7 +801,7 @@ impl Render for LogsView {
                     ),
             )
             .child(div().flex_1())
-            .when(!events, |d| {
+            .when(log_page, |d| {
                 d.child(
                     btn(
                         "logs-pause",
@@ -717,7 +826,13 @@ impl Render for LogsView {
                 )
             });
 
-        let (n, total) = if events {
+        let banned = super::logs_peers::banned(lines_now(self, cx), &self.q);
+        let (n, total) = if peers {
+            (
+                banned.len(),
+                super::logs_peers::banned(lines_now(self, cx), "").len(),
+            )
+        } else if events {
             (events_shown.len(), events_total)
         } else {
             (n, total)
@@ -758,7 +873,9 @@ impl Render for LogsView {
             .into_any_element(),
         ];
 
-        let list = if events {
+        let list = if peers {
+            self.render_peers(&banned, total == 0, window, &p)
+        } else if events {
             let empty = events_shown.is_empty().then(|| {
                 if events_total == 0 {
                     empty_note(
@@ -803,14 +920,21 @@ impl Render for LogsView {
             Frame {
                 id: "logs",
                 width: 980.,
-                title: if events {
+                title: if peers {
+                    L("Refused peers", "Отклонённые пиры")
+                } else if events {
                     L("Event journal", "Журнал событий")
                 } else {
                     L("App log", "Журнал программы")
                 }
                 .into(),
                 sub: Some(
-                    if events {
+                    if peers {
+                        L(
+                            "Banned addresses the engine refused, each at most once an hour.",
+                            "Запрещённые адреса, которым движок отказал; каждый не чаще раза в час.",
+                        )
+                    } else if events {
                         L(
                             "What happened to the adapter and the torrents, newest first.",
                             "Что происходило с адаптером и раздачами, сначала новое.",

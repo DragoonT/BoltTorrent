@@ -182,6 +182,11 @@ pub enum SettingsSection {
     Layout,
     /// qBittorrent's adding and placing options (`downloads.rs`).
     Downloads,
+    /// qBittorrent's Behaviour: confirmations, the lock, the title and the status bar, power,
+    /// the session (`settings/behaviour.rs`).
+    Behaviour,
+    /// qBittorrent's Advanced: only what the engine honours (`settings/advanced.rs`).
+    Advanced,
     /// Notifications, e-mail on completion and external programs (`alerts.rs`).
     Notifications,
     /// RSS fetching, auto-download and the smart episode filter (`rss_opts.rs`).
@@ -189,7 +194,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 17] = [
+    pub const ALL: [SettingsSection; 19] = [
         SettingsSection::General,
         SettingsSection::Appearance,
         SettingsSection::Layout,
@@ -205,6 +210,8 @@ impl SettingsSection {
         SettingsSection::Logs,
         SettingsSection::Keys,
         SettingsSection::Downloads,
+        SettingsSection::Behaviour,
+        SettingsSection::Advanced,
         SettingsSection::Notifications,
         SettingsSection::Rss,
     ];
@@ -226,6 +233,8 @@ impl SettingsSection {
             SettingsSection::Appearance => "appearance",
             SettingsSection::Layout => "layout",
             SettingsSection::Downloads => "downloads",
+            SettingsSection::Behaviour => "behaviour",
+            SettingsSection::Advanced => "advanced",
             SettingsSection::Notifications => "notifications",
             SettingsSection::Rss => "rss",
         }
@@ -252,6 +261,8 @@ impl SettingsSection {
             SettingsSection::Appearance => L("Appearance", "Оформление"),
             SettingsSection::Layout => L("Layout", "Раскладка"),
             SettingsSection::Downloads => L("Downloads", "Загрузки"),
+            SettingsSection::Behaviour => L("Behaviour", "Поведение"),
+            SettingsSection::Advanced => L("Advanced", "Дополнительно"),
             SettingsSection::Notifications => L("Notifications", "Уведомления"),
             SettingsSection::Rss => L("RSS", "RSS"),
         }
@@ -456,6 +467,8 @@ pub struct AppModel {
     /// The main window is on screen (not hidden in the tray, minimized or covered): the views'
     /// own loads (piece maps, peers, files) wait while it is not.
     pub shown: bool,
+    /// The lock, the open question and the refresh interval (`views::session_ctl`).
+    pub win: crate::views::session_ctl::WindowState,
 }
 
 impl EventEmitter<UiEvent> for AppModel {}
@@ -542,6 +555,7 @@ impl AppModel {
             start: Some(start),
             layout_save: None,
             shown: true,
+            win: Default::default(),
         };
         // A layout change still waiting for its save is written before the app goes.
         cx.on_app_quit(|m: &mut AppModel, _| {
@@ -803,6 +817,22 @@ impl AppModel {
     fn on_event(&mut self, ev: BackendEvent, cx: &mut Context<Self>) {
         match ev {
             BackendEvent::Snapshot(s) => {
+                // A refresh interval longer than the engine's (Advanced): the graph keeps
+                // every second, the rest of the window waits.
+                let every = self.app.as_ref().map_or(
+                    bolttorrent_services::behaviour::DEFAULT_REFRESH_MS,
+                    |a| a.behaviour.refresh_ms,
+                );
+                if self.snap.is_some()
+                    && !crate::views::session_ctl::take_snapshot(
+                        &mut self.win.snap_at,
+                        every,
+                        std::time::Instant::now(),
+                    )
+                {
+                    self.history = with_sample(self.history.take(), &s);
+                    return;
+                }
                 crate::format::set_eta_seconds(self.app.as_ref().is_some_and(|a| a.eta_seconds));
                 self.history = with_sample(self.history.take(), &s);
                 if self.events_rev != Some(s.events_rev) {
@@ -1239,6 +1269,17 @@ impl AppModel {
     }
 
     pub fn ask_remove(&mut self, hashes: Option<Vec<String>>, cx: &mut Context<Self>) {
+        // "Confirm when removing" off (qBittorrent): removed from the list at once, the files
+        // stay.
+        if let Some(list) = &hashes
+            && self
+                .app
+                .as_ref()
+                .is_some_and(|a| !a.behaviour.confirm_remove)
+        {
+            crate::views::list::actions::remove_now(self, list.clone(), cx);
+            return;
+        }
         self.removing = hashes;
         cx.notify();
     }
@@ -1367,6 +1408,28 @@ impl AppModel {
             || self.editing.is_some()
             || self.achievements_open
             || self.plugins_open
+            || self.win.confirm.is_some()
+            || self.win.locked
+    }
+
+    /// Every dialog closes at once (the lock comes over the window).
+    pub fn close_all_dialogs(&mut self, cx: &mut Context<Self>) {
+        self.palette_open = false;
+        self.gate = None;
+        self.settings_open = false;
+        self.removing = None;
+        self.logs_open = false;
+        self.rss_open = false;
+        self.search_open = false;
+        self.create_open = false;
+        self.add_peers_for = None;
+        self.session_stats_open = false;
+        self.links = None;
+        self.editing = None;
+        self.achievements_open = false;
+        self.plugins_open = false;
+        self.win.confirm = None;
+        cx.notify();
     }
 
     /// Closes the dialog on top, if one is open (in the order they are drawn, top first).
@@ -1873,6 +1936,18 @@ impl AppModel {
                 self.logs_events = true;
             }
             Some("palette") => self.palette_open = true,
+            Some("lock") => self.win.locked = true,
+            Some("confirm") => {
+                let n = crate::views::session_ctl::active(&self.list_torrents());
+                self.win.confirm = Some(crate::views::session_ctl::exit_question(
+                    n,
+                    std::rc::Rc::new(|_, _| {}),
+                ));
+            }
+            Some("logpeers") => {
+                self.logs_open = true;
+                self.win.logs_peers = true;
+            }
             Some("look") => self.picking_look = true,
             Some("achievements") => self.achievements_open = true,
             // "player": the in-window player is gone; Play opens the owner's player.

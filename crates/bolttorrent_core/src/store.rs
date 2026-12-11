@@ -22,6 +22,9 @@ pub enum PauseReason {
     Queue,
     Ratio,
     DiskGuard,
+    /// Stopped by the pause of the whole session (`Engine::pause_session`): resuming the
+    /// session starts exactly these again.
+    Session,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,6 +127,9 @@ pub struct EngineSettings {
     pub adding: crate::adding::AddingSettings,
     /// I2P for Intake through a SAM bridge (`i2p`); off by default.
     pub i2p: crate::i2p::I2pSettings,
+    /// Start paused, Mark-of-the-Web, and the advanced knobs the engine honours
+    /// (`behaviour.rs`).
+    pub behaviour: crate::behaviour::Behaviour,
 }
 
 impl Default for EngineSettings {
@@ -163,6 +169,7 @@ impl Default for EngineSettings {
             alt: Default::default(),
             adding: crate::adding::AddingSettings::default(),
             i2p: Default::default(),
+            behaviour: crate::behaviour::Behaviour::default(),
         }
     }
 }

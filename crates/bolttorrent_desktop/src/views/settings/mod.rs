@@ -10,8 +10,10 @@
 //! `access` (Access, Log, Shortcuts); the pieces they share are in `ui`.
 
 mod access;
+mod advanced;
 mod alerts;
 mod appearance;
+mod behaviour;
 mod disk;
 mod downloads;
 mod general;
@@ -89,6 +91,17 @@ enum Key {
     Slots,
     SlotsTorrent,
     PeerRequests,
+    // Behaviour and Advanced (behaviour.rs): timeouts, refresh, quitting, the log file.
+    ConnTimeout,
+    RwTimeout,
+    RefreshMs,
+    ShutdownSecs,
+    LogBackupKib,
+    LogKeep,
+    /// The first DHT nodes (text).
+    DhtNodes,
+    /// The lock's new password (Enter saves its hash).
+    LockPw,
 }
 
 /// A text box and what it last showed of the saved value (React's `useEffect(…, [value])`: a
@@ -132,11 +145,14 @@ fn section_svg(s: SettingsSection) -> &'static str {
         SettingsSection::Appearance => "palette",
         SettingsSection::Layout => "layout-dashboard",
         SettingsSection::Downloads => "download",
+        SettingsSection::Behaviour => "mouse-pointer-click",
+        SettingsSection::Advanced => "wrench",
         SettingsSection::Notifications => "bell",
         SettingsSection::Rss => "rss",
     }
 }
 
+pub use advanced::{ADVANCED_KEYWORDS, BEHAVIOUR_KEYWORDS};
 pub use alerts::{ALERTS_KEYWORDS, RSS_KEYWORDS};
 pub use downloads::DOWNLOADS_KEYWORDS;
 
@@ -183,8 +199,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Локальный HTTP API на 127.0.0.1 для интеграций и плеера",
         ),
         SettingsSection::Logs => L(
-            "Log detail and the way to the live stream of engine messages",
-            "Подробность журнала и переход к живому потоку событий",
+            "Log detail, the log file and the way to the live stream of engine messages",
+            "Подробность журнала, файл журнала и переход к живому потоку событий",
         ),
         SettingsSection::Appearance => L(
             "Theme presets, accent colour, fonts, text size and density",
@@ -201,6 +217,14 @@ fn section_desc(s: SettingsSection) -> &'static str {
         SettingsSection::Downloads => L(
             "Adding torrents, where their files go, excluded names and removal",
             "Добавление раздач, куда ложатся файлы, исключения и удаление",
+        ),
+        SettingsSection::Behaviour => L(
+            "Questions before removing and quitting, the lock, the title, the session",
+            "Вопросы перед удалением и выходом, блокировка, заголовок, сессия",
+        ),
+        SettingsSection::Advanced => L(
+            "Peer timeouts, DHT nodes, refresh interval and quitting",
+            "Тайм-ауты пиров, узлы DHT, обновление окна и выход",
         ),
         SettingsSection::Notifications => L(
             "Windows notifications, programs to run, and e-mail when a download finishes",
@@ -243,7 +267,9 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "torznab jackett prowlarr indexers индексаторы поиск plugins python history tabs middle плагины питон история вкладки"
         }
         SettingsSection::Access => "http api localhost loopback port доступ порт",
-        SettingsSection::Logs => "log debug trace level журнал отладка",
+        SettingsSection::Logs => {
+            "log debug trace level file backup rotate delete old журнал отладка файл копия удалять"
+        }
         SettingsSection::Keys => "shortcuts hotkeys keyboard клавиши команды",
         SettingsSection::Appearance => {
             "theme colors accent font size density тема цвет шрифт размер оформление"
@@ -252,6 +278,8 @@ fn section_keywords(s: SettingsSection) -> &'static str {
             "tabs rename merge panels columns dock tiles move вкладки переименовать объединить панели колонки плитки раскладка"
         }
         SettingsSection::Downloads => DOWNLOADS_KEYWORDS,
+        SettingsSection::Behaviour => advanced::BEHAVIOUR_KEYWORDS,
+        SettingsSection::Advanced => advanced::ADVANCED_KEYWORDS,
         SettingsSection::Notifications => ALERTS_KEYWORDS,
         SettingsSection::Rss => RSS_KEYWORDS,
     }
@@ -267,6 +295,7 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
                 SettingsSection::Appearance,
                 SettingsSection::Layout,
                 SettingsSection::Windows,
+                SettingsSection::Behaviour,
                 SettingsSection::Notifications,
                 SettingsSection::Folders,
             ],
@@ -292,6 +321,7 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
                 SettingsSection::Access,
                 SettingsSection::Logs,
                 SettingsSection::Keys,
+                SettingsSection::Advanced,
             ],
         ),
     ]
@@ -572,6 +602,8 @@ impl SettingsView {
             | Key::SchFrom
             | Key::SchTo
             | Key::ApiPort
+            | Key::DhtNodes
+            | Key::LockPw
             | Key::TabName(_) => false,
             _ => number_check(key, t).is_err(),
         };
@@ -601,6 +633,12 @@ impl SettingsView {
             }
             Key::Blocklist | Key::Proxy | Key::RunOnDone => self.commit_text(key, cx),
             Key::TabName(t) => self.commit_tab_name(t, cx),
+            Key::DhtNodes => self.commit_dht_nodes(cx),
+            Key::LockPw => {
+                if enter {
+                    self.commit_lock_password(window, cx);
+                }
+            }
             _ => self.commit_number(key, cx),
         }
     }
@@ -716,6 +754,7 @@ impl SettingsView {
                 }
             }
             key if limits::owns(key) => self.save_limit_number(key, v, cx),
+            key if behaviour::owns(key) => self.save_behaviour_number(key, v, cx),
             _ => {}
         }
     }
@@ -1543,11 +1582,16 @@ impl Render for SettingsView {
                 .child(self.plugin_blocks(&p, window, cx))
                 .child(self.indexers(&p, window, cx)),
             SettingsSection::Access => self.access(&app, &p, window, cx),
-            SettingsSection::Logs => self.logs(&app, &p, window, cx),
+            SettingsSection::Logs => {
+                let file = self.log_file(&app, &p, window, cx);
+                self.logs(&app, &p, window, cx).child(file)
+            }
             SettingsSection::Keys => access::keys(&p),
             SettingsSection::Appearance => self.appearance(&app, &p, window, cx),
             SettingsSection::Layout => self.layout(&app, &p, window, cx),
             SettingsSection::Downloads => self.downloads(s, &p, window, cx),
+            SettingsSection::Behaviour => self.behaviour(&app, s, &p, window, cx),
+            SettingsSection::Advanced => self.advanced(&app, s, &p, window, cx),
             SettingsSection::Notifications => self.notifications(&app, &p, window, cx),
             SettingsSection::Rss => self.rss_settings(&app, &p, window, cx),
         };
@@ -1572,6 +1616,7 @@ fn number_value(key: Key, s: &EngineSettings, app: &AppSettings) -> Option<u32> 
         Key::SeedTime => s.default_seed_time_mins,
         Key::Downloads => Some(s.max_active_downloads),
         key if limits::owns(key) => limits::value(key, s),
+        key if behaviour::owns(key) => behaviour::value(key, s, app),
         _ => None,
     }
 }
@@ -1610,6 +1655,7 @@ fn number_spec(key: Key) -> (u32, u32, String) {
         ),
         Key::Seeds => (1, 10_000, whole(10_000)),
         key if limits::owns(key) => limits::spec(key),
+        key if behaviour::owns(key) => behaviour::spec(key),
         Key::SeedTime => (
             1,
             525_600,

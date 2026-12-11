@@ -229,6 +229,12 @@ pub trait Backend: Send + Sync + 'static {
     fn set_adding(&self, adding: AddingSettings) -> Call<()>;
     /// Automatic torrent management of one download (Intake).
     fn set_auto_tmm(&self, hash: &str, on: bool) -> Call<()>;
+    // ---- the session and Behaviour (qBittorrent 5.3) ----------------------------------------
+    /// Pauses or resumes the session of `kind` (None: both): resuming starts exactly the
+    /// torrents the pause stopped. Returns how many changed.
+    fn pause_session(&self, kind: Option<Kind>, paused: bool) -> Call<usize>;
+    /// Start paused, Mark-of-the-Web, peer timeouts and DHT entry points.
+    fn set_engine_behaviour(&self, behaviour: EngineBehaviour) -> Call<()>;
     // ---- notifications, e-mail, external programs and RSS (qBittorrent 5.3 / 5.4) -----------
     /// The password of the e-mail settings only says whether one is saved (`Some("")`).
     fn alerts(&self) -> Call<Alerts>;

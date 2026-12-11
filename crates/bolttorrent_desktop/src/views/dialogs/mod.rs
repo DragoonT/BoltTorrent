@@ -7,11 +7,14 @@
 //! `.chk`, `.select`, `.input`, `.spin`, `.g-folder`, `.g-err`, `.cs` and `.field-err`.
 
 pub mod add_peers;
+pub mod confirm;
 pub mod create;
 pub mod edit;
 pub mod gate;
 pub mod links;
+pub mod lock;
 pub mod logs;
+pub mod logs_peers;
 pub mod quick;
 pub mod remove;
 pub mod session_stats;
