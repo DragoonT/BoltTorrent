@@ -437,7 +437,10 @@ pub struct Seed {
     pub copy_marks_since: Option<u64>,
     #[serde(default, skip_serializing_if = "HourRing::is_empty")]
     pub up_hours: HourRing,
-    #[serde(default)]
+    /// Saved as an older build reads it: a pause by the session's pause is written as a
+    /// manual one plus `session_paused` (an older build refuses the whole file over a reason
+    /// it does not know). Both forms are read.
+    #[serde(default, serialize_with = "pause_reason_compat")]
     pub pause_reason: Option<PauseReason>,
     #[serde(default)]
     pub magnet: Option<String>,
@@ -509,12 +512,28 @@ pub struct Seed {
     /// Stop condition "files checked": paused once the check that is running ends.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stop_when_checked: bool,
+    /// Paused by the session's pause (`pause_reason` is then saved as `manual`, see there).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub session_paused: bool,
+}
+
+/// `PauseReason::Session` goes to the file as `manual` (with `Seed::session_paused`).
+fn pause_reason_compat<S: serde::Serializer>(
+    reason: &Option<PauseReason>,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    let saved = match reason {
+        Some(PauseReason::Session) => Some(PauseReason::Manual),
+        other => *other,
+    };
+    saved.serialize(s)
 }
 
 impl Seed {
     pub(crate) fn set_pause_reason(&mut self, reason: Option<PauseReason>) {
         self.pause_reason = reason;
         self.paused = reason.is_some();
+        self.session_paused = reason == Some(PauseReason::Session);
     }
 
     /// The name shown in the list and the journal.
@@ -562,9 +581,11 @@ impl Store {
         };
         store.path = path;
         for seed in &mut store.seeds {
-            let reason = seed
-                .pause_reason
-                .or(seed.paused.then_some(PauseReason::Manual));
+            let reason = match seed.pause_reason {
+                // Saved for older builds as a manual pause with the session's mark.
+                Some(PauseReason::Manual) if seed.session_paused => Some(PauseReason::Session),
+                reason => reason.or(seed.paused.then_some(PauseReason::Manual)),
+            };
             seed.set_pause_reason(reason);
         }
         store.trim_daily();
@@ -868,5 +889,64 @@ mod tests {
         assert_eq!((settings.dht, settings.utp), (Some(true), Some(false)));
         assert!(settings.intake_dht && settings.intake_lsd && settings.intake_upnp);
         assert!(!settings.intake_utp);
+    }
+
+    /// A torrent paused by the session's pause is saved so that an older build (which knows
+    /// no `session` reason) still reads the file: as a manual pause plus `session_paused`.
+    /// Both that and the `session` form are read back as the session's pause.
+    #[test]
+    fn session_pause_is_saved_as_older_builds_read_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seeds.json");
+        let mut s = Store::load(path.clone()).unwrap();
+        let mut seed = Seed {
+            info_hash: "abcd".into(),
+            name: "Release".into(),
+            ..Default::default()
+        };
+        seed.set_pause_reason(Some(PauseReason::Session));
+        let mut other = seed.clone();
+        other.info_hash = "ef01".into();
+        other.set_pause_reason(Some(PauseReason::Manual));
+        s.seeds = vec![seed, other];
+        s.save().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("\"session\""), "{text}");
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["seeds"][0]["pause_reason"], "manual");
+        assert_eq!(v["seeds"][0]["session_paused"], true);
+        assert!(v["seeds"][1].get("session_paused").is_none());
+
+        // What a build before the session's pause knew.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        #[allow(dead_code)]
+        enum OldReason {
+            Manual,
+            Queue,
+            Ratio,
+            DiskGuard,
+        }
+        #[derive(serde::Deserialize)]
+        #[allow(dead_code)]
+        struct OldSeed {
+            pause_reason: Option<OldReason>,
+        }
+        #[derive(serde::Deserialize)]
+        #[allow(dead_code)]
+        struct OldStore {
+            seeds: Vec<OldSeed>,
+        }
+        serde_json::from_str::<OldStore>(&text).expect("an older build reads the file");
+
+        let back = Store::load(path.clone()).unwrap();
+        assert_eq!(back.seeds[0].pause_reason, Some(PauseReason::Session));
+        assert_eq!(back.seeds[1].pause_reason, Some(PauseReason::Manual));
+        // The form this build wrote before: still read.
+        let old = text.replacen("\"manual\"", "\"session\"", 1).replace(",\"session_paused\":true", "");
+        std::fs::write(&path, old).unwrap();
+        let back = Store::load(path).unwrap();
+        assert_eq!(back.seeds[0].pause_reason, Some(PauseReason::Session));
+        assert!(back.seeds[0].session_paused && back.seeds[0].paused);
     }
 }
