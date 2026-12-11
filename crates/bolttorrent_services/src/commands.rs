@@ -118,7 +118,23 @@ impl Services {
     }
 
     pub fn peers(&self, hash: &str) -> Result<Vec<PeerDetail>> {
-        self.state.engine.peers(hash)
+        let mut rows = self.state.engine.peers(hash)?;
+        crate::peerinfo::enrich(&self.state, hash, &mut rows);
+        Ok(rows)
+    }
+
+    /// How many connected peers have each piece; empty while the torrent is not running.
+    pub fn piece_availability(&self, hash: &str) -> Result<Vec<u32>> {
+        self.state.engine.piece_availability(hash)
+    }
+
+    /// The torrent's HTTP sources (web seeds).
+    pub fn web_seeds(&self, hash: &str) -> Result<Vec<String>> {
+        self.state.engine.web_seeds(hash)
+    }
+
+    pub async fn set_web_seeds(&self, hash: &str, urls: Vec<String>) -> Result<()> {
+        self.state.engine.set_web_seeds(hash, urls).await
     }
 
     pub fn session_stats(&self) -> SessionStats {

@@ -8,6 +8,7 @@ mod feed;
 mod files;
 mod logs;
 mod notify;
+mod peerinfo;
 #[cfg(windows)]
 mod power;
 mod rss;
