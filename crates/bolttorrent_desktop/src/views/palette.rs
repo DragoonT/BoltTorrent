@@ -2,11 +2,13 @@
 //! settings sections, modeled after Raycast / Linear / Zed.
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use std::{cell::Cell, rc::Rc};
+
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    div, point, prelude::FluentBuilder as _, px,
+    canvas, div, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -330,6 +332,13 @@ pub struct PaletteView {
     was_open: bool,
     selected: usize,
     scroll: ScrollHandle,
+    /// Rows wait below the list's bottom edge (as last painted): its foot fades out.
+    below: Rc<Cell<bool>>,
+}
+
+/// Whether a list scrolled by `scroll` has rows below its bottom edge.
+fn rows_below(scroll: &ScrollHandle) -> bool {
+    (scroll.max_offset().y + scroll.offset().y).as_f32() > 1.
 }
 
 impl PaletteView {
@@ -345,6 +354,7 @@ impl PaletteView {
             was_open: false,
             selected: 0,
             scroll: ScrollHandle::new(),
+            below: Rc::default(),
         }
     }
 
@@ -937,9 +947,9 @@ impl gpui_kit::Render for PaletteView {
 
         let p = theme::colors(cx);
         let items = self.build_items(&p, cx);
-        let count = items.len();
-        if count > 0 && self.selected >= count {
-            self.selected = count - 1;
+        let found = items.len();
+        if found > 0 && self.selected >= found {
+            self.selected = found - 1;
         }
         let actions_for_keys: Vec<PaletteAction> = items.iter().map(|i| i.action.clone()).collect();
         let selected_idx = self.selected;
@@ -990,7 +1000,7 @@ impl gpui_kit::Render for PaletteView {
 
         // Where each item sits among the list's children (group titles come between them), for
         // the arrow keys to scroll the right row into view.
-        let mut child_ix: Vec<usize> = Vec::with_capacity(count);
+        let mut child_ix: Vec<usize> = Vec::with_capacity(found);
         if items.is_empty() {
             list = list.child(
                 div()
@@ -1146,6 +1156,53 @@ impl gpui_kit::Render for PaletteView {
             }
         }
 
+        // A row cut by the list's bottom edge fades out into it: more waits below. The fade
+        // follows the scroll (a canvas after the list sees where it ended up and draws again
+        // when that changed); at the end of the list it is gone and the last row shows whole.
+        let below = self.below.get();
+        let watch = {
+            let (scroll, cell) = (self.scroll.clone(), self.below.clone());
+            let view = cx.entity().downgrade();
+            canvas(
+                move |_, window, _| {
+                    let now = rows_below(&scroll);
+                    if cell.get() != now {
+                        cell.set(now);
+                        window.on_next_frame(move |_, cx| {
+                            let _ = view.update(cx, |_, cx| cx.notify());
+                        });
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
+        let surface = p.surface;
+        let list = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .child(list)
+            .when(below, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(28.))
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(surface.opacity(0.), 0.),
+                            linear_color_stop(surface, 1.),
+                        )),
+                )
+            })
+            .child(watch);
+
         let footer = div()
             .px(px(14.))
             .py(px(8.))
@@ -1161,12 +1218,11 @@ impl gpui_kit::Render for PaletteView {
                 "↑↓ Navigate · ↵ Run · Esc Close",
                 "↑↓ Выбор · ↵ Выполнить · Esc Закрыть",
             ))
-            .child(
-                div()
-                    .font_family(theme::font_mono())
-                    .text_size(theme::fs(10.5))
-                    .child(format!("{count}")),
-            );
+            .child(div().child(count(
+                found as u64,
+                ["result", "results"],
+                ["результат", "результата", "результатов"],
+            )));
 
         let card = div()
             .id("palette-dlg")

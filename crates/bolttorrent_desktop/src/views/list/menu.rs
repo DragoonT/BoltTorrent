@@ -6,11 +6,11 @@
 use crate::{
     api::{ContentHint, Kind, StateName, Torrent},
     i18n::L,
-    model::SortKey,
+    model::{Filter, SortKey},
     theme::glyph,
 };
 
-use super::sort::{paused_now, sort_label, sorts};
+use super::sort::{filter_label_in, paused_now, sort_label, sorts};
 
 /// What a torrent command does. The row menu offers most of them; the rest (`CopyHash`,
 /// `QueueBottom`) come from Classic's menu bar, the palette and the keyboard.
@@ -88,6 +88,7 @@ pub enum Pick {
     Row(RowAct),
     Sort(SortKey),
     Cat(Cat),
+    Filter(Filter),
 }
 
 /// One line of the popup (`MenuItem` of Menu.tsx); `on` marks the chosen value of a select.
@@ -96,6 +97,8 @@ pub struct Item {
     pub label: String,
     pub glyph: Option<char>,
     pub hint: Option<&'static str>,
+    /// A filter's count, faint on the right as on its chip.
+    pub count: Option<usize>,
     pub danger: bool,
     pub disabled: bool,
     pub on: bool,
@@ -122,6 +125,7 @@ fn row(label: &str, g: char, act: RowAct) -> Item {
         label: label.to_owned(),
         glyph: Some(g),
         hint: None,
+        count: None,
         danger: false,
         disabled: false,
         on: false,
@@ -321,11 +325,32 @@ fn choice(label: String, on: bool, pick: Pick) -> Entry {
         label,
         glyph: None,
         hint: None,
+        count: None,
         danger: false,
         disabled: false,
         on,
         pick,
     })
+}
+
+/// The filters a narrow header has no room for as chips (`chips` from the first hidden one),
+/// with their counts.
+pub fn filter_menu(scope: Option<Kind>, chips: &[(Filter, usize)], current: Filter) -> Vec<Entry> {
+    chips
+        .iter()
+        .map(|&(f, n)| {
+            Entry::Item(Item {
+                label: filter_label_in(scope, f).to_owned(),
+                glyph: None,
+                hint: None,
+                count: Some(n),
+                danger: false,
+                disabled: false,
+                on: f == current,
+                pick: Pick::Filter(f),
+            })
+        })
+        .collect()
 }
 
 /// The choices of the sort select.

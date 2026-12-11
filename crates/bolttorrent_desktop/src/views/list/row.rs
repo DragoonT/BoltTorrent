@@ -258,6 +258,7 @@ impl ListView {
             FontWeight::SEMIBOLD,
         );
         let cut = room > 0. && name_w > room - taken;
+        let story_shown = fit_story(window, &story, room);
         let name_line = div()
             .flex()
             .items_center()
@@ -291,7 +292,7 @@ impl ListView {
                     .text_size(crate::theme::fs(12.))
                     .line_height(crate::theme::fs(16.))
                     .text_color(if tn == Tone::Red { p.red } else { p.text_3 })
-                    .child(story.clone())
+                    .child(story_shown)
                     .when(tips, |d| d.tooltip(tip(story))),
             );
 
@@ -539,6 +540,26 @@ const MARK_H: f32 = 28.;
 const ROW_FIXED: f32 = 14. + 18. + STRIP_W + 48. + 104. + 12. + 4. * 13.;
 /// A pill's padding and hairline, beyond its text.
 const PILL_PAD: f32 = 14.;
+
+/// A row's second line in `room`: whole facts from the start (they are split by «·») and «…»
+/// for the rest, rather than a fact cut in the middle. A line whose first fact does not fit is
+/// left to be cut with "…" as it is; the tooltip has it all.
+fn fit_story(window: &mut Window, story: &str, room: f32) -> String {
+    let w = |window: &mut Window, s: &str| {
+        text_width(window, s, crate::theme::fs(12.), FontWeight::NORMAL)
+    };
+    if room <= 0. || w(window, story) <= room {
+        return story.to_owned();
+    }
+    let facts: Vec<&str> = story.split(" · ").collect();
+    for n in (1..facts.len()).rev() {
+        let short = format!("{} · …", facts[..n].join(" · "));
+        if w(window, &short) <= room {
+            return short;
+        }
+    }
+    story.to_owned()
+}
 
 /// How full a row's strip is without a piece map: the check's progress while it checks,
 /// else the share of the wanted bytes here.

@@ -22,11 +22,15 @@ use crate::{
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection},
     motion,
+    present::engine_text,
     tabs::TabId,
     theme::{self, Palette, glyph, size},
     views::{
         drag,
-        tablo::anim::{self, hit_area, pressed},
+        tablo::{
+            anim::{self, hit_area, pressed},
+            text_width,
+        },
     },
 };
 
@@ -308,7 +312,7 @@ fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> gpui_
 }
 
 /// What the pill says about the network of the open tab: colours (text, background, border),
-/// glyph, label, tooltip.
+/// glyph, label, the label short (for a narrow bar), tooltip.
 struct Pill {
     color: Hsla,
     bg: Hsla,
@@ -316,27 +320,31 @@ struct Pill {
     spin: bool,
     glyph: char,
     label: String,
+    short: String,
     tip: String,
 }
 
 fn pill(p: &Palette, m: &AppModel) -> Pill {
     let snap = m.snap.as_deref();
-    let tinted = |c: Hsla, bg: f32, border: f32, glyph, label: String, tip: String| Pill {
-        color: c,
-        bg: c.opacity(bg),
-        border: c.opacity(border),
-        spin: false,
-        glyph,
-        label,
-        tip,
-    };
-    let wait = |label: &str, tip: String| Pill {
+    let tinted =
+        |c: Hsla, bg: f32, border: f32, glyph, label: String, short: &str, tip: String| Pill {
+            color: c,
+            bg: c.opacity(bg),
+            border: c.opacity(border),
+            spin: false,
+            glyph,
+            label,
+            short: short.to_owned(),
+            tip,
+        };
+    let wait = |label: &str, short: &str, tip: String| Pill {
         color: p.text_2,
         bg: p.raise_2,
         border: p.line,
         spin: true,
         glyph: glyph::CLOCK,
         label: label.to_owned(),
+        short: short.to_owned(),
         tip,
     };
     let port = |n: Option<u16>| match (n, lang()) {
@@ -348,10 +356,14 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
         return match snap.map(|s| &s.intake_link) {
             None | Some(IntakeLink::Starting { .. }) => {
                 let reason = match snap.map(|s| &s.intake_link) {
-                    Some(IntakeLink::Starting { reason }) => reason.clone(),
+                    Some(IntakeLink::Starting { reason }) => engine_text(reason),
                     _ => String::new(),
                 };
-                wait(L("Starting downloads…", "Запускаем загрузки…"), reason)
+                wait(
+                    L("Starting downloads…", "Запускаем загрузки…"),
+                    L("Starting…", "Запуск…"),
+                    reason,
+                )
             }
             Some(IntakeLink::Error { reason }) => tinted(
                 p.red,
@@ -363,7 +375,8 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                     "Загрузки остановлены · см. журнал",
                 )
                 .to_owned(),
-                reason.clone(),
+                L("Downloads stopped", "Загрузки остановлены"),
+                engine_text(reason),
             ),
             Some(IntakeLink::Up { listen_port }) => {
                 let s = &snap.expect("an up link has a snapshot").settings;
@@ -375,7 +388,8 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                 .into_iter()
                 .filter_map(|(on, name)| on.then_some(name))
                 .collect();
-                let mut label = L("Regular network", "Обычная сеть").to_owned();
+                let short = L("Regular network", "Обычная сеть");
+                let mut label = short.to_owned();
                 for e in extras {
                     label.push_str(" · ");
                     label.push_str(e);
@@ -389,13 +403,14 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                         "Загрузки идут через обычный интернет, а не через VPN{port}. Без адаптера они не останавливаются."
                     ),
                 };
-                tinted(p.blue, 0.11, 0.32, glyph::GLOBE, label, tip)
+                tinted(p.blue, 0.11, 0.32, glyph::GLOBE, label, short, tip)
             }
         };
     }
     match snap.map(|s| &s.link) {
         None | Some(Link::Starting { .. }) => wait(
             L("Checking TorrentVPN…", "Проверяем TorrentVPN…"),
+            L("Checking…", "Проверка…"),
             L(
                 "BoltTorrent is looking for the adapter",
                 "BoltTorrent ищет адаптер",
@@ -412,7 +427,8 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                 "Нет адаптера · обмен остановлен",
             )
             .to_owned(),
-            reason.clone(),
+            L("No adapter", "Нет адаптера"),
+            engine_text(reason),
         ),
         Some(Link::Up {
             adapter,
@@ -428,7 +444,7 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                     ),
                 ),
                 Lang::Ru => (
-                    format!("Только {adapter} · killswitch"),
+                    format!("Только через {adapter}"),
                     format!(
                         "Эфир идёт только через {adapter} ({where_}). Если адаптер пропадёт, Эфир сразу остановится, а загрузки в Приёмной продолжатся."
                     ),
@@ -441,10 +457,125 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                 0.32,
                 glyph::LOCK,
                 label,
+                adapter,
                 tip,
             )
         }
     }
+}
+
+/// The air between the parts of the bar, and the room the empty stretch keeps at the least.
+const GAP: f32 = 12.;
+const SPACER: f32 = 8.;
+/// The network pill at its narrowest with some text left in it; below this it keeps its dot.
+const NET_MIN: f32 = 96.;
+/// A tab's name is never cut below this.
+const TAB_MIN: f32 = 48.;
+/// A tab's name at its longest (a name of the user's).
+const TAB_MAX: f32 = 180.;
+
+/// How wide the parts of the bar are at full size, in the user's font and text size.
+#[derive(Clone, Debug, Default)]
+struct Widths {
+    /// The drag area's room for its parts (the window less its padding and the window buttons).
+    room: f32,
+    /// The mark with the demo badge, and the name beside them with its gap.
+    brand: f32,
+    name: f32,
+    /// The switch's frame and every tab's padding and icon; each tab's name and its count.
+    tabs_frame: f32,
+    tabs: Vec<(f32, f32)>,
+    /// The command box without its word and shortcut, and each of those with its gap.
+    palette: f32,
+    word: f32,
+    kbd: f32,
+    /// The network pill with its whole label, its short label, and its dot alone.
+    net_full: f32,
+    net_short: f32,
+    net_dot: f32,
+    /// Quiet, the theme and Settings (the gaps between them are among the bar's seven).
+    tools: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Net {
+    Full,
+    Short,
+    Dot,
+}
+
+/// What the bar keeps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fit {
+    net: Net,
+    kbd: bool,
+    word: bool,
+    name: bool,
+    counts: bool,
+    /// The widest a tab's name may be.
+    tab_max: f32,
+}
+
+/// A narrow window or big text: the bar gives way in a planned order. The network status
+/// shortens (and is cut with "…" at the last), then keeps only its dot; the command box drops
+/// its shortcut, then its word; the name beside the mark goes; the tabs drop their counts, and
+/// at last their names are cut short. The tabs and the window buttons always stay.
+fn fit(w: &Widths) -> Fit {
+    let mut f = Fit {
+        net: Net::Full,
+        kbd: true,
+        word: true,
+        name: true,
+        counts: true,
+        tab_max: TAB_MAX,
+    };
+    let tabs = |f: &Fit| -> f32 {
+        w.tabs_frame
+            + w.tabs
+                .iter()
+                .map(|(label, count)| label.min(f.tab_max) + if f.counts { *count } else { 0. })
+                .sum::<f32>()
+    };
+    let rest = |f: &Fit| -> f32 {
+        w.brand
+            + if f.name { w.name } else { 0. }
+            + tabs(f)
+            + w.palette
+            + if f.word { w.word } else { 0. }
+            + if f.kbd { w.kbd } else { 0. }
+            + w.tools
+            + SPACER
+            + GAP * 7.
+    };
+    if w.room <= 0. {
+        return f;
+    }
+    let left = w.room - rest(&f);
+    if left >= w.net_full {
+        return f;
+    }
+    if left >= w.net_short.min(NET_MIN) {
+        f.net = Net::Short;
+        return f;
+    }
+    f.net = Net::Dot;
+    let fits = |f: &Fit| rest(f) + w.net_dot <= w.room;
+    let steps: [fn(&mut Fit); 4] = [
+        |f| f.kbd = false,
+        |f| f.word = false,
+        |f| f.name = false,
+        |f| f.counts = false,
+    ];
+    for drop in steps {
+        if fits(&f) {
+            return f;
+        }
+        drop(&mut f);
+    }
+    while !fits(&f) && f.tab_max > TAB_MIN {
+        f.tab_max = (f.tab_max - 4.).max(TAB_MIN);
+    }
+    f
 }
 
 impl Render for TitleBarView {
@@ -462,19 +593,84 @@ impl Render for TitleBarView {
         let settings_open = m.settings_open;
         let pill = pill(&p, m);
         let maximized = window.is_maximized();
+        let tabs = m.tabs().clone();
+        let shown = tabs.shown();
+        let count_of = |t: TabId| match t {
+            TabId::Air => busy[0],
+            TabId::Intake => busy[1],
+            TabId::All => busy[0] + busy[1],
+            TabId::Stats => 0,
+        };
+
+        // What still fits (`fit`), from the widths of the parts as they are drawn below.
+        let renaming_tab = self.rename.as_ref().map(|(t, _, _)| *t);
+        let fit = {
+            let tw = |window: &mut Window, s: &str, size: f32, weight: FontWeight| {
+                text_width(window, s, theme::fs(size), weight)
+            };
+            let n = shown.len().min(3) as f32;
+            let dot = if pill.spin { 10. } else { 6. };
+            let quiet = if quiet_on {
+                9. * 2. + 2. + 14. + 5. + tw(window, L("Quiet", "Тихо"), 12., FontWeight::SEMIBOLD)
+            } else {
+                34.
+            };
+            let mut tab_widths = Vec::new();
+            for &t in shown.iter().take(3) {
+                let label = if renaming_tab == Some(t) {
+                    150.
+                } else {
+                    tw(window, &tabs.name(t), 13., FontWeight::MEDIUM)
+                };
+                let c = count_of(t);
+                let count = if c > 0 {
+                    8. + tw(window, &c.to_string(), 11., FontWeight::MEDIUM)
+                } else {
+                    0.
+                };
+                tab_widths.push((label, count));
+            }
+            fit(&Widths {
+                // A few pixels of slack for the rounding of the layout.
+                room: window.viewport_size().width.as_f32()
+                    - 16.
+                    - GAP
+                    - 3. * size::CAPTION_BUTTON
+                    - 4.,
+                brand: 16.
+                    + if demo {
+                        10. + 12. + tw(window, L("DEMO", "ДЕМО"), 10., FontWeight::BOLD)
+                    } else {
+                        0.
+                    },
+                name: 10. + tw(window, "BoltTorrent", 13., FontWeight::SEMIBOLD),
+                tabs_frame: 8. + 2. + 6. + 2. * (n - 1.).max(0.) + n * (10. + 12. + 13. + 8.),
+                tabs: tab_widths,
+                palette: 34.,
+                word: 8. + tw(window, L("Commands", "Команды"), 12., FontWeight::NORMAL),
+                kbd: 8. + 12. + tw(window, "Ctrl+P", 10.5, FontWeight::MEDIUM),
+                net_full: 16. + dot + 8. + tw(window, &pill.label, 11.5, FontWeight::MEDIUM),
+                net_short: 16. + dot + 8. + tw(window, &pill.short, 11.5, FontWeight::MEDIUM),
+                net_dot: 16. + dot,
+                tools: quiet + 2. * 34.,
+            })
+        };
 
         let brand = div()
             .flex()
+            .flex_shrink_0()
             .items_center()
             .gap(px(10.))
             .child(logo(&p))
-            .child(
-                div()
-                    .text_size(theme::fs(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
-                    .child("BoltTorrent"),
-            )
+            .when(fit.name, |d| {
+                d.child(
+                    div()
+                        .text_size(theme::fs(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child("BoltTorrent"),
+                )
+            })
             .when(demo, |this| {
                 this.child(
                     div()
@@ -503,8 +699,6 @@ impl Render for TitleBarView {
         if !cx.has_active_drag() {
             self.tab_drop = None;
         }
-        let tabs = m.tabs().clone();
-        let shown = tabs.shown();
         let active = shown.iter().position(|t| *t == m.active_tab());
         let switch_at = self.switch_at.get();
         let tab_at = active.map(|i| self.tabs_at[i].get());
@@ -544,12 +738,7 @@ impl Render for TitleBarView {
         for (slot, &t) in shown.iter().enumerate().take(3) {
             let on = Some(slot) == active;
             let name = tabs.name(t);
-            let count = match t {
-                TabId::Air => busy[0],
-                TabId::Intake => busy[1],
-                TabId::All => busy[0] + busy[1],
-                TabId::Stats => 0,
-            };
+            let count = count_of(t);
             let what = match t {
                 TabId::Air => L("Seed your own files", "Раздача своих файлов"),
                 TabId::Intake => L("Downloads", "Загрузки"),
@@ -597,7 +786,7 @@ impl Render for TitleBarView {
                     )
                     .into_any_element(),
                 _ => div()
-                    .max_w(px(180.))
+                    .max_w(px(fit.tab_max))
                     .truncate()
                     .child(name.clone())
                     .into_any_element(),
@@ -650,7 +839,7 @@ impl Render for TitleBarView {
                     })
                     .child(icon)
                     .child(label)
-                    .when(count > 0, |this| {
+                    .when(count > 0 && fit.counts, |this| {
                         this.child(
                             div()
                                 .text_size(theme::fs(11.))
@@ -708,6 +897,7 @@ impl Render for TitleBarView {
         });
         let switch = div()
             .ml(px(8.))
+            .flex_shrink_0()
             .relative()
             .flex()
             .gap(px(2.))
@@ -729,6 +919,18 @@ impl Render for TitleBarView {
         let _ = (pill.bg, pill.border, pill.glyph);
         let ok = pill.color != p.red && !pill.spin;
         let net_fg = if pill.color == p.red { p.red } else { p.text_2 };
+        // Short of room the pill says less; the tooltip then starts with what it would say.
+        let (net_label, net_tip) = match fit.net {
+            Net::Full => (Some(pill.label), pill.tip),
+            Net::Short | Net::Dot => {
+                let tip = if pill.tip.is_empty() {
+                    pill.label
+                } else {
+                    format!("{}. {}", pill.label, pill.tip)
+                };
+                ((fit.net == Net::Short).then_some(pill.short), tip)
+            }
+        };
         let net = div()
             .id("tb-pill")
             .occlude()
@@ -747,13 +949,14 @@ impl Render for TitleBarView {
             .cursor_pointer()
             .hover(move |s| s.text_color(p.text))
             .active(move |s| s.text_color(p.text).bg(p.raise_2))
-            .child(if pill.spin {
+            .child(div().flex_shrink_0().child(if pill.spin {
                 motion::spinner("tb-pill-spin", 10., p.text_2).into_any_element()
             } else {
                 motion::status_dot(6., if ok { p.k } else { p.red }, ok).into_any_element()
-            })
-            .child(pill.label)
-            .when(!pill.tip.is_empty(), |this| this.tooltip(tip(pill.tip)))
+            }))
+            // At the last the label is cut with "…" rather than by the button beside it.
+            .children(net_label.map(|l| div().min_w_0().truncate().child(l)))
+            .when(!net_tip.is_empty(), |this| this.tooltip(tip(net_tip)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| {
                     m.open_settings(true, Some(SettingsSection::Network), cx)
@@ -761,11 +964,17 @@ impl Render for TitleBarView {
             }));
 
         let (tool_hover_bg, tool_hover_fg) = (p.raise_2, p.text);
+        // Short of room it drops its shortcut, then its word: a square with the magnifier.
         let palette_face = div()
             .flex_shrink_0()
             .h(px(28.))
-            .pl(px(10.))
-            .pr(px(8.))
+            .map(|d| {
+                if fit.word {
+                    d.pl(px(10.)).pr(px(8.))
+                } else {
+                    d.w(px(34.)).justify_center()
+                }
+            })
             .rounded(theme::r(8.))
             .border_1()
             .border_color(p.line)
@@ -775,20 +984,22 @@ impl Render for TitleBarView {
             .text_size(theme::fs(12.))
             .text_color(p.text_3)
             .child(theme::svg_icon_inherit("search", 12.))
-            .child(L("Commands", "Команды"))
-            .child(
-                div()
-                    .px(px(5.))
-                    .py(px(1.))
-                    .rounded(theme::r(4.))
-                    .border_1()
-                    .border_color(p.line_2)
-                    .text_size(theme::fs(10.5))
-                    .line_height(theme::fs(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.text_2)
-                    .child("Ctrl+P"),
-            );
+            .when(fit.word, |d| d.child(L("Commands", "Команды")))
+            .when(fit.word && fit.kbd, |d| {
+                d.child(
+                    div()
+                        .px(px(5.))
+                        .py(px(1.))
+                        .rounded(theme::r(4.))
+                        .border_1()
+                        .border_color(p.line_2)
+                        .text_size(theme::fs(10.5))
+                        .line_height(theme::fs(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.text_2)
+                        .child("Ctrl+P"),
+                )
+            });
         let palette_btn = tool(
             "tb-palette",
             palette_face,
@@ -1023,16 +1234,19 @@ impl Render for TitleBarView {
                     .id("tb-drag")
                     .flex_1()
                     .min_w_0()
+                    // `fit` keeps the parts within it; should a few pixels still be short,
+                    // they are cut here and never run over the window buttons.
+                    .overflow_hidden()
                     .h_full()
                     .flex()
                     .items_center()
-                    .gap_3()
-                    .pl_4()
+                    .gap(px(GAP))
+                    .pl(px(16.))
                     .window_control_area(WindowControlArea::Drag)
                     .child(brand)
                     .child(switch)
                     .child(palette_btn)
-                    .child(div().flex_1().min_w(px(8.)))
+                    .child(div().flex_1().min_w(px(SPACER)))
                     .child(net)
                     .child(quiet_btn)
                     .child(theme_btn)
@@ -1040,5 +1254,55 @@ impl Render for TitleBarView {
             )
             .child(caps)
             .children(menu_el)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn widths(room: f32) -> Widths {
+        Widths {
+            room,
+            brand: 60.,
+            name: 70.,
+            tabs_frame: 150.,
+            tabs: vec![(40., 16.), (70., 16.), (80., 0.)],
+            palette: 34.,
+            word: 60.,
+            kbd: 50.,
+            net_full: 220.,
+            net_short: 110.,
+            net_dot: 22.,
+            tools: 126.,
+        }
+    }
+
+    /// Everything but the network pill: 60 + 70 + 150 + 190 + 32 + 34 + 60 + 50 + 126 + 92.
+    const REST: f32 = 864.;
+
+    #[test]
+    fn the_bar_gives_way_in_its_order() {
+        let all = fit(&widths(REST + 220.));
+        assert_eq!(all.net, Net::Full);
+        assert!(all.kbd && all.word && all.name && all.counts);
+        // The status shortens, then is cut down to its narrowest, then keeps its dot.
+        assert_eq!(fit(&widths(REST + 219.)).net, Net::Short);
+        assert_eq!(fit(&widths(REST + NET_MIN)).net, Net::Short);
+        let dot = fit(&widths(REST + NET_MIN - 1.));
+        assert_eq!((dot.net, dot.kbd), (Net::Dot, true));
+        // Then the shortcut, the word, the name and the counts go, in that order.
+        let f = fit(&widths(REST + 22. - 50.));
+        assert_eq!((f.kbd, f.word, f.name), (false, true, true));
+        let f = fit(&widths(REST + 22. - 110.));
+        assert_eq!((f.word, f.name), (false, true));
+        let f = fit(&widths(REST + 22. - 180.));
+        assert_eq!((f.name, f.counts), (false, true));
+        let f = fit(&widths(REST + 22. - 212.));
+        assert_eq!((f.counts, f.tab_max), (false, TAB_MAX));
+        // At the last the names are cut, never below their least.
+        let f = fit(&widths(REST + 22. - 232.));
+        assert!(f.tab_max < 80. && f.tab_max >= TAB_MIN, "{}", f.tab_max);
+        assert_eq!(fit(&widths(100.)).tab_max, TAB_MIN);
     }
 }

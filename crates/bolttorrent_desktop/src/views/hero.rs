@@ -32,12 +32,12 @@ use crate::{
         AfterDone, EngineEvent, EventKind, History, IntakeLink, Kind, Link, StateName, WindowShare,
     },
     app::CloseTop,
-    format::{bytes, clock, duration, speed, speed_parts},
+    format::{NB, ago, bytes, clock, duration, local, month_short, speed, speed_parts},
     i18n::{L, Lang, count, lang},
     layout::Tile,
     model::{self, AppModel, Brush, SettingsSection},
     motion,
-    present::{EventTone, event_for, event_text, event_tone},
+    present::{EventTone, after_colon, engine_text, event_for, event_text, event_tone},
     theme::{self, Palette},
     views::{
         dialogs::tip,
@@ -46,6 +46,7 @@ use crate::{
             anim,
             figure::{figure, split_sign, with_unit},
             meters::{self, Snap},
+            text_width,
         },
     },
 };
@@ -204,15 +205,6 @@ fn today_key() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
-fn weekday() -> &'static str {
-    use chrono::Datelike as _;
-    let i = chrono::Local::now().weekday().num_days_from_monday() as usize;
-    match lang() {
-        Lang::En => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i],
-        Lang::Ru => ["пн", "вт", "ср", "чт", "пт", "сб", "вс"][i],
-    }
-}
-
 /// "18.7 GB" as ("18.7", "GB").
 pub(super) fn split_unit(s: String) -> (String, String) {
     match s.rsplit_once([' ', crate::format::NB]) {
@@ -240,16 +232,16 @@ fn days(daily: &[crate::api::DayTotal], n: usize, up: bool) -> Vec<f32> {
     vals.into_iter().map(|v| v as f32 / top).collect()
 }
 
-/// When a time was: the clock today, else the day and the clock.
-fn when(t: u64) -> String {
-    use chrono::TimeZone as _;
-    let Some(at) = chrono::Local.timestamp_opt(t as i64, 0).single() else {
-        return clock(t, false);
-    };
-    if at.date_naive() == chrono::Local::now().date_naive() {
-        format!("{} {}", L("today", "сегодня"), at.format("%H:%M"))
+/// Since when, after "since": the clock today, else the day and the month ("00:04", "9 Dec" /
+/// "9 дек"), as the rest of the window writes dates.
+fn since(t: u64, now: u64) -> String {
+    use chrono::Datelike as _;
+    let (at, today) = (local(t), local(now));
+    if at.date_naive() == today.date_naive() {
+        clock(t, false)
     } else {
-        at.format("%d.%m %H:%M").to_string()
+        let date = at.date_naive();
+        format!("{}{NB}{}", date.day(), month_short(date))
     }
 }
 
@@ -280,6 +272,8 @@ impl Axis {
 struct Scene {
     cols: Vec<Option<f64>>,
     peak: f64,
+    /// Nothing moved in the whole half hour.
+    empty: bool,
     lost: Vec<bool>,
     hover: Option<usize>,
     /// The pitch of the columns, already whole device pixels.
@@ -291,7 +285,9 @@ struct Scene {
 }
 
 /// The columns: one a pitch, two device pixels of air between them, a faint ghost of the full
-/// height behind each (the board's panel). A stretch without the adapter is a red floor.
+/// height behind each (the board's panel). A stretch without the adapter is a red floor. A half
+/// hour with no traffic at all shows only the floor of each column: a row of full-height ghosts
+/// and nothing in them read as a chart at its top.
 fn paint_columns(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
     let snap = Snap::new(window);
     let n = s.cols.len();
@@ -306,6 +302,14 @@ fn paint_columns(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
         if s.lost.get(x).copied().unwrap_or(false) {
             snap.rect(window, [x0, top, x1, bottom], r, s.red.opacity(0.1));
             snap.rect(window, [x0, bottom - 2., x1, bottom], [0.; 4], s.red);
+            continue;
+        }
+        if s.empty {
+            let floor = Hsla {
+                a: (s.off.a * 2.).min(1.),
+                ..s.off
+            };
+            snap.rect(window, [x0, bottom - 2., x1, bottom], [0.; 4], floor);
             continue;
         }
         snap.rect(window, [x0, top, x1, bottom], r, s.off);
@@ -738,8 +742,21 @@ fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Div {
 }
 
 /// A figure `size` px high and its unit, side by side on the figure's baseline.
-pub(super) fn readout(digits: Div, unit: String, size: f32, p: &Palette) -> Div {
+pub(super) fn readout(digits: Div, unit: impl Into<SharedString>, size: f32, p: &Palette) -> Div {
     with_unit(digits, size, unit, UNIT, p.text_2)
+}
+
+/// The room inside a small tile: its width less its padding and hairline.
+const SMALL_ROOM: f32 = TILE_W - 2. * 14. - 2.;
+
+/// How wide a small tile's figure and its unit are drawn (`readout` at `SMALL`).
+fn readout_width(window: &mut Window, num: &str, unit: &str) -> f32 {
+    let figure = text_width(window, num, theme::fs(SMALL), FontWeight::SEMIBOLD);
+    if unit.is_empty() {
+        return figure;
+    }
+    let gap = (SMALL * 0.13).round().max(3.);
+    figure + gap + text_width(window, unit, theme::fs(UNIT), FontWeight::MEDIUM)
 }
 
 /// The line at the bottom of a small tile: a label and a bold value; a `mono` value is an
@@ -972,7 +989,9 @@ impl Render for HeroView {
         let session_down = (mode == Kind::Intake && !snap.is_some_and(|s| s.intake_link.is_up()))
             .then(|| match snap.map(|s| &s.intake_link) {
                 Some(IntakeLink::Error { reason }) => match lang() {
+                    // The engine's reason in the reader's words, after the colon.
                     Lang::Ru => {
+                        let reason = after_colon(&engine_text(reason));
                         format!("Сессия загрузок остановилась: {reason}. BoltTorrent повторит сам.")
                     }
                     Lang::En => {
@@ -1063,15 +1082,16 @@ impl Render for HeroView {
                                     duration(back_at.saturating_sub(lost_at).max(1)),
                                     clock(lost_at, false)
                                 ),
+                                // "в" keeps to its time: it never hangs at a line's end.
                                 Lang::Ru => format!(
-                                    "Пропадал на {} в {}, вернулся сам",
+                                    "Пропадал на {} в{NB}{}, вернулся сам",
                                     duration(back_at.saturating_sub(lost_at).max(1)),
                                     clock(lost_at, false)
                                 ),
                             })
                         } else {
                             reach.up_since_unix.map(|t| {
-                                format!("{} {}", L("Steady since", "Без сбоев с"), when(t))
+                                format!("{} {}", L("Steady since", "Без сбоев с"), since(t, now))
                             })
                         };
                         AdapterInfo {
@@ -1085,7 +1105,7 @@ impl Render for HeroView {
                         }
                     }
                     Some((Link::Waiting { .. }, reach)) => {
-                        let ago = m
+                        let gone = m
                             .events
                             .iter()
                             .filter(|e| e.kind == EventKind::AdapterLost)
@@ -1096,15 +1116,16 @@ impl Render for HeroView {
                             up: Some(false),
                             status: L("No adapter · Air stopped", "Адаптера нет · Эфир стоит")
                                 .to_owned(),
-                            note: Some(match (lang(), ago) {
+                            // Two lines at the most: the tile's footer stays on the row's line.
+                            note: Some(match (lang(), gone) {
                                 (Lang::En, Some(a)) => {
                                     format!("Gone for {a}; resumes when it is back")
                                 }
                                 (Lang::Ru, Some(a)) => {
-                                    format!("Нет уже {a}; продолжим, когда вернётся")
+                                    format!("Нет уже {a}. Вернётся{NB}— продолжим")
                                 }
                                 (Lang::En, None) => "Resumes when it is back".to_owned(),
-                                (Lang::Ru, None) => "Продолжим, когда вернётся".to_owned(),
+                                (Lang::Ru, None) => format!("Вернётся{NB}— продолжим"),
                             }),
                             warn: false,
                             incoming: reach.incoming,
@@ -1145,6 +1166,7 @@ impl Render for HeroView {
         let scene = Scene {
             cols,
             peak,
+            empty: !has_data,
             lost,
             hover: hover_col,
             pitch,
@@ -1325,15 +1347,12 @@ impl Render for HeroView {
             .child(tile_head(
                 L("Today", "Сегодня"),
                 Some((
-                    format!(
-                        "{} · {}",
-                        if mode == Kind::Air {
-                            L("sent", "отдано")
-                        } else {
-                            L("received", "принято")
-                        },
-                        weekday()
-                    ),
+                    if mode == Kind::Air {
+                        L("sent since midnight", "отдано с полуночи")
+                    } else {
+                        L("received since midnight", "принято с полуночи")
+                    }
+                    .to_owned(),
                     false,
                 )),
                 false,
@@ -1376,16 +1395,25 @@ impl Render for HeroView {
                     window,
                     cx,
                 );
-                let (eta_num, eta_unit) = match eta {
+                let (eta_num, eta_unit, eta_short) = match eta {
                     Some(s) if s < 3600 => (
                         s.div_ceil(60).max(1).to_string(),
-                        L("min left", "мин осталось").to_owned(),
+                        L("min left", "мин осталось"),
+                        L("min", "мин"),
                     ),
                     Some(s) => (
                         format!("{}:{:02}", s / 3600, (s % 3600) / 60),
-                        L("h left", "ч осталось").to_owned(),
+                        L("h left", "ч осталось"),
+                        L("h", "ч"),
                     ),
-                    None => ("—".to_owned(), String::new()),
+                    None => ("—".to_owned(), "", ""),
+                };
+                // Big text or a narrow font: the unit keeps its first word rather than running
+                // into the tile's edge.
+                let eta_unit = if readout_width(window, &eta_num, eta_unit) <= SMALL_ROOM {
+                    eta_unit
+                } else {
+                    eta_short
                 };
                 let eta_led = figure(
                     "hero-eta",
@@ -1498,7 +1526,40 @@ impl Render for HeroView {
                     None => p.text_3,
                 };
                 let warn = adapter.warn;
-                // Tighter than the other tiles: a lost adapter needs two lines of status and three
+                // The status on one line when it fits; else it breaks where its «·» is, each part
+                // on a line of its own, never a word left alone on the second.
+                let status_room = SMALL_ROOM - 6. - 7.;
+                let status_lines: Vec<String> = if text_width(
+                    window,
+                    &adapter.status,
+                    theme::fs(12.),
+                    FontWeight::SEMIBOLD,
+                ) <= status_room
+                {
+                    vec![adapter.status.clone()]
+                } else {
+                    adapter.status.split(" · ").map(str::to_owned).collect()
+                };
+                // The first full copy as the rest of the window writes a time ("ср в 02:12",
+                // "2 окт"), or shorter ("ср") when the line has no room for it.
+                let first_label = L("first full copy", "первая копия");
+                let first_copy = first_copy.map_or_else(
+                    || "—".to_owned(),
+                    |t| {
+                        let now = now_unix();
+                        let long = ago(t, now);
+                        let need =
+                            text_width(window, first_label, theme::fs(11.), FontWeight::NORMAL)
+                                + 6.
+                                + text_width(window, &long, theme::fs(11.), FontWeight::SEMIBOLD);
+                        if need <= SMALL_ROOM {
+                            long
+                        } else {
+                            crate::format::when(t, now)
+                        }
+                    },
+                );
+                // Tighter than the other tiles: a lost adapter needs two lines of status and two
                 // of note.
                 let adapter_tile =
                     tile(&p)
@@ -1534,7 +1595,7 @@ impl Render for HeroView {
                                         } else {
                                             p.text
                                         })
-                                        .child(adapter.status),
+                                        .children(status_lines.into_iter().map(|l| div().child(l))),
                                 ),
                         )
                         .children(adapter.note.map(|n| {
@@ -1574,12 +1635,7 @@ impl Render for HeroView {
                         &p,
                     ))
                     .child(readout(copies_led, copies_unit, SMALL, &p))
-                    .child(tile_foot(
-                        L("first full copy", "первая копия"),
-                        first_copy.map_or_else(|| "—".to_owned(), when),
-                        false,
-                        &p,
-                    ));
+                    .child(tile_foot(first_label, first_copy, false, &p));
                 vec![
                     (Tile::Adapter, adapter_tile.into_any_element()),
                     (Tile::Copies, copies_tile.into_any_element()),
@@ -1950,21 +2006,34 @@ fn bubble(
             .child(t)
     };
     let plain = |t: String| div().child(t);
-    let mut first = div().flex().flex_wrap().gap(px(4.)).child(bold(format!(
-        "{}–{}",
-        clock(brush.from, false),
-        clock(brush.to, false)
-    )));
+    // The line wraps only between its facts, and a separator stays at the end of the fact
+    // before it: a wrapped line never starts with «·».
+    let fact = || div().flex().gap(px(4.));
+    let mut first = div().flex().flex_wrap().gap(px(4.)).child(
+        fact()
+            .child(bold(format!(
+                "{}–{}",
+                clock(brush.from, false),
+                clock(brush.to, false)
+            )))
+            .child(plain("·".to_owned())),
+    );
     if mode == Kind::Air {
-        first = first
-            .child(plain(format!("· {}", L("sent", "ушло"))))
-            .child(bold(bytes(sum)));
+        first = first.child(
+            fact()
+                .child(plain(L("sent", "ушло").to_owned()))
+                .child(bold(bytes(sum))),
+        );
     } else {
         first = first
-            .child(plain(format!("· {}", L("received", "пришло"))))
-            .child(bold(bytes(sum)))
+            .child(
+                fact()
+                    .child(plain(L("received", "пришло").to_owned()))
+                    .child(bold(bytes(sum)))
+                    .child(plain("·".to_owned())),
+            )
             .child(plain(format!(
-                "· {} {}",
+                "{} {}",
                 L("to disk", "на диск"),
                 bytes(sum_disk)
             )));
