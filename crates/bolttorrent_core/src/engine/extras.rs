@@ -148,6 +148,8 @@ impl Shared {
         };
         opts.max_concurrent_http_announces = Some(net.max_http_announces.max(1) as usize);
         opts.accept_invalid_tracker_certs = !net.validate_https_trackers;
+        // Reported to trackers and the DHT only (libtorrent's `announce_port`); UPnP, NAT-PMP
+        // and local discovery keep the port Intake really listens on.
         if net.announce_port != 0
             && let Some(listen) = opts.listen.as_mut()
         {

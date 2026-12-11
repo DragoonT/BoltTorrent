@@ -1094,10 +1094,11 @@ impl Session {
                         },
                     );
                 }
-                if listen.enable_upnp_port_forwarding
-                    && let Some(announce_port) = listen.announce_port
-                {
-                    info!(port = announce_port, "starting UPnP port forwarder");
+                // The router maps the port we really listen on; a different port reported to
+                // trackers (`announce_port`) is for a forwarding made elsewhere (libtorrent).
+                if listen.enable_upnp_port_forwarding {
+                    let listen_port = listen.addr.port();
+                    info!(port = listen_port, "starting UPnP port forwarder");
                     let bind_device = bind_device.clone();
                     #[cfg(windows)]
                     let http = session
@@ -1107,9 +1108,9 @@ impl Session {
                     #[cfg(not(windows))]
                     let http = None;
                     session.spawn(
-                        debug_span!(parent: session.rs(), "upnp_forward", port = announce_port),
+                        debug_span!(parent: session.rs(), "upnp_forward", port = listen_port),
                         "upnp_forward",
-                        Self::task_upnp_port_forwarder(announce_port, bind_device, http),
+                        Self::task_upnp_port_forwarder(listen_port, bind_device, http),
                     );
                 }
             }
@@ -2054,9 +2055,11 @@ impl Session {
             None
         };
 
+        // Local peers reach the port we listen on, not the one reported to trackers.
         let lsd_rx = if public {
             self.lsd.as_ref().map(|lsd| {
-                lsd.announce(info_hash, if announce { self.announce_port } else { None })
+                let port = self.listen_addr.map(|a| a.port()).or(self.announce_port);
+                lsd.announce(info_hash, if announce { port } else { None })
             })
         } else {
             None
