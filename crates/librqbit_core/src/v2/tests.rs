@@ -275,3 +275,19 @@ fn v2_too_many_pieces_is_refused() {
         Err(crate::Error::BadTorrentTooManyPieces)
     ));
 }
+
+/// A v1 torrent is bounded by its pieces string (20 bytes a piece, inside the metadata size
+/// cap), so the v2 piece cap does not apply: one with more than `MAX_PIECES` pieces loads.
+#[test]
+fn v1_above_the_v2_piece_cap_still_loads() {
+    let pieces = crate::torrent_metainfo::MAX_PIECES as u64 + 1;
+    let length = pieces * 16384;
+    let n = usize::try_from(pieces * 20).unwrap();
+    let mut b = format!("d4:infod6:lengthi{length}e4:name1:a12:piece lengthi16384e6:pieces{n}:")
+        .into_bytes();
+    b.resize(b.len() + n, 3u8);
+    b.extend_from_slice(b"ee");
+    let t = torrent_from_bytes(&b).unwrap();
+    let v = t.info.data.clone().validate().unwrap();
+    assert_eq!(u64::from(v.lengths().total_pieces()), pieces);
+}
