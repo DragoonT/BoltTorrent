@@ -671,6 +671,7 @@ pub struct RssView {
     focus_next: Option<Field>,
     menus: Menus,
     ed_scroll: ScrollHandle,
+    rules_scroll: ScrollHandle,
     feeds_scroll: ScrollHandle,
     items_scroll: ScrollHandle,
     /// Every folder of the feed list, in the user's order.
@@ -718,6 +719,7 @@ impl RssView {
             focus_next: None,
             menus: Menus::default(),
             ed_scroll: ScrollHandle::new(),
+            rules_scroll: ScrollHandle::new(),
             feeds_scroll: ScrollHandle::new(),
             items_scroll: ScrollHandle::new(),
             folders: Vec::new(),
@@ -3109,70 +3111,84 @@ impl RssView {
             );
         }
         let left = div()
-            .id("rr-list")
+            .relative()
             .w(px(220.))
             .flex_shrink_0()
             .min_h_0()
-            .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .child(list)
-            .child(
-                div().flex().child(
-                    btn(
-                        "rr-add",
-                        Btn::Ghost,
-                        Size::Sm,
-                        Some(glyph::ADD),
-                        L("Add rule", "Добавить правило"),
-                        false,
-                        p,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.add_rule(cx))),
-                ),
-            )
             .child(
                 div()
-                    .mt(px(4.))
+                    .id("rr-list")
+                    .track_scroll(&self.rules_scroll)
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
-                    .child(small_hint(
-                        L("qBittorrent's rule files", "Файлы правил qBittorrent"),
-                        p,
-                    ))
+                    .gap(px(8.))
+                    .child(list)
+                    .child(
+                        div().flex().child(
+                            btn(
+                                "rr-add",
+                                Btn::Ghost,
+                                Size::Sm,
+                                Some(glyph::ADD),
+                                L("Add rule", "Добавить правило"),
+                                false,
+                                p,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.add_rule(cx))),
+                        ),
+                    )
                     .child(
                         div()
+                            .mt(px(4.))
                             .flex()
-                            .flex_wrap()
-                            .gap(px(4.))
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(small_hint(
+                                L("qBittorrent's rule files", "Файлы правил qBittorrent"),
+                                p,
+                            ))
                             .child(
-                                btn(
-                                    "rr-import",
-                                    Btn::Quiet,
-                                    Size::Sm,
-                                    Some(glyph::OPEN),
-                                    L("Import\u{2026}", "Импорт\u{2026}"),
-                                    false,
-                                    p,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| this.import_rules(cx))),
-                            )
-                            .child(
-                                btn(
-                                    "rr-export",
-                                    Btn::Quiet,
-                                    Size::Sm,
-                                    Some(glyph::SAVE),
-                                    L("Export\u{2026}", "Экспорт\u{2026}"),
-                                    false,
-                                    p,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| this.export_rules(cx))),
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(4.))
+                                    .child(
+                                        btn(
+                                            "rr-import",
+                                            Btn::Quiet,
+                                            Size::Sm,
+                                            Some(glyph::OPEN),
+                                            L("Import\u{2026}", "Импорт\u{2026}"),
+                                            false,
+                                            p,
+                                        )
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.import_rules(cx)),
+                                        ),
+                                    )
+                                    .child(
+                                        btn(
+                                            "rr-export",
+                                            Btn::Quiet,
+                                            Size::Sm,
+                                            Some(glyph::SAVE),
+                                            L("Export\u{2026}", "Экспорт\u{2026}"),
+                                            false,
+                                            p,
+                                        )
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.export_rules(cx)),
+                                        ),
+                                    ),
                             ),
                     ),
-            );
+            )
+            .children(scroll_thumb(&self.rules_scroll, p.line_2));
         let right = match self.rule() {
             Some(r) => self.render_editor(r.clone(), window, p, cx),
             None => div()
@@ -3674,8 +3690,8 @@ impl RssView {
         if cats.is_empty() {
             ed = ed.child(small_hint(
                 L(
-                    "Categories are made in Settings \u{2192} Folders.",
-                    "Категории создаются в настройках, раздел «Папки».",
+                    "Categories are made in Settings \u{2192} Downloads.",
+                    "Категории создаются в настройках, раздел «Загрузки».",
                 ),
                 p,
             ));
@@ -3887,7 +3903,16 @@ impl RssView {
             }
             ed = ed.child(box_);
         }
-        ed.into_any_element()
+        div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(ed)
+            .children(scroll_thumb(&self.ed_scroll, p.line_2))
+            .into_any_element()
     }
 
     /// `.dlg-f`: how often feeds are checked, the unsaved note, Save rules, Close.

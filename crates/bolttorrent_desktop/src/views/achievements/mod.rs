@@ -386,6 +386,7 @@ pub struct AchievementsView {
     picked_at: Option<Instant>,
     filter: Filter,
     scroll: ScrollHandle,
+    detail_scroll: ScrollHandle,
 }
 
 impl AchievementsView {
@@ -399,6 +400,7 @@ impl AchievementsView {
             picked_at: None,
             filter: Filter::All,
             scroll: ScrollHandle::new(),
+            detail_scroll: ScrollHandle::new(),
         }
     }
 
@@ -412,6 +414,7 @@ impl AchievementsView {
         if self.picked != Some(a) {
             self.picked = Some(a);
             self.picked_at = Some(Instant::now());
+            self.detail_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
             cx.notify();
         }
     }
@@ -493,6 +496,7 @@ impl Render for AchievementsView {
             self.picked = asked;
             self.picked_at = None;
             self.filter = Filter::All;
+            self.detail_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
             // Opened at a badge (a toast, the Statistics tile): its section comes into view.
             let section = asked
                 .and_then(|a| AwardGroup::ALL.iter().position(|g| *g == a.rule().group))
@@ -505,6 +509,7 @@ impl Render for AchievementsView {
             .is_none_or(|a| !list.iter().any(|s| s.award == a))
         {
             self.picked = first_pick(&list);
+            self.detail_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
         }
         let classic = p.look == Look::Classic;
         let radius = if classic { 6. } else { 12. };
@@ -701,7 +706,7 @@ impl Render for AchievementsView {
         let detail = self
             .picked
             .and_then(|a| list.iter().find(|s| s.award == a))
-            .map(|s| detail(s, &list, fade, &p, cx));
+            .map(|s| detail(s, &list, fade, &self.detail_scroll, &p, cx));
 
         // The dialog's header and its room around it take that much of the window's height:
         // the grid scrolls, not the dialog.
@@ -751,6 +756,7 @@ fn detail(
     s: &AwardState,
     list: &[AwardState],
     fade: f32,
+    detail_scroll: &ScrollHandle,
     p: &Palette,
     cx: &mut Context<AchievementsView>,
 ) -> AnyElement {
@@ -863,62 +869,74 @@ fn detail(
     });
 
     div()
-        .id("ach-detail")
+        .relative()
         .w(px(DETAIL_W))
         .flex_shrink_0()
+        .min_h_0()
         .flex()
         .flex_col()
-        .items_center()
-        .gap(px(12.))
-        .p(px(18.))
         .rounded(theme::r(if classic { 6. } else { 14. }))
         .bg(panel)
         .border_1()
         .border_color(p.line)
-        .overflow_y_scroll()
-        // Picking another award is quick and frequent: the panel's content only fades in.
+        .overflow_hidden()
         .child(
             div()
-                .opacity(fade)
-                .child(badge(s.award, Shown::of(s), 104., panel)),
-        )
-        .child(
-            div()
-                .opacity(fade)
+                .id("ach-detail")
+                .track_scroll(detail_scroll)
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(4.))
-                .text_center()
+                .gap(px(12.))
+                .p(px(18.))
+                // Picking another award is quick and frequent: the panel's content only fades in.
                 .child(
                     div()
-                        .text_size(theme::fs(11.5))
-                        .text_color(match s.tier {
-                            Some(t) if !hidden => tier_color(t, p),
-                            _ => p.text_3,
-                        })
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(kicker.join(" · ")),
+                        .opacity(fade)
+                        .child(badge(s.award, Shown::of(s), 104., panel)),
                 )
                 .child(
                     div()
-                        .font_family(theme::font_display())
-                        .text_size(theme::fs(19.))
-                        .line_height(theme::fs(24.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text)
-                        .child(copy::name(s)),
+                        .opacity(fade)
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_center()
+                        .child(
+                            div()
+                                .text_size(theme::fs(11.5))
+                                .text_color(match s.tier {
+                                    Some(t) if !hidden => tier_color(t, p),
+                                    _ => p.text_3,
+                                })
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(kicker.join(" · ")),
+                        )
+                        .child(
+                            div()
+                                .font_family(theme::font_display())
+                                .text_size(theme::fs(19.))
+                                .line_height(theme::fs(24.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child(copy::name(s)),
+                        )
+                        .child(
+                            div()
+                                .text_size(theme::fs(13.))
+                                .line_height(theme::fs(18.))
+                                .text_color(p.text_2)
+                                .child(copy::rule_text(s)),
+                        ),
                 )
-                .child(
-                    div()
-                        .text_size(theme::fs(13.))
-                        .line_height(theme::fs(18.))
-                        .text_color(p.text_2)
-                        .child(copy::rule_text(s)),
-                ),
+                .child(div().w_full().pt(px(4.)).opacity(fade).child(state_line))
+                .children(steps.map(|s| div().w_full().pt(px(4.)).opacity(fade).child(s))),
         )
-        .child(div().w_full().pt(px(4.)).opacity(fade).child(state_line))
-        .children(steps.map(|s| div().w_full().pt(px(4.)).opacity(fade).child(s)))
+        .children(dialogs::scroll_thumb(detail_scroll, p.line_2))
         .into_any_element()
 }
 

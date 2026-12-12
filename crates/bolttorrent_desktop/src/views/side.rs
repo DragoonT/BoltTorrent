@@ -15,9 +15,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, App, AppContext as _, BoxShadow, Context, Div, Entity, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Window, anchored, deferred, div,
-    point, prelude::FluentBuilder as _, px, rgba,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window, anchored,
+    deferred, div, point, prelude::FluentBuilder as _, px, rgba,
 };
 
 use crate::{
@@ -41,6 +41,8 @@ pub struct SideView {
     /// The "Seed up to" list is open, and where it is this frame as it comes and goes.
     ratio_open: bool,
     ratio_v: Option<f32>,
+    journal_scroll: ScrollHandle,
+    side_scroll: ScrollHandle,
 }
 
 impl SideView {
@@ -52,6 +54,8 @@ impl SideView {
             heatmap,
             ratio_open: false,
             ratio_v: None,
+            journal_scroll: ScrollHandle::new(),
+            side_scroll: ScrollHandle::new(),
         }
     }
 }
@@ -114,6 +118,7 @@ fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palet
                         div()
                             .flex_shrink_0()
                             .text_size(theme::fs(12.))
+                            .font_features(theme::tnum())
                             .text_color(p.text_3)
                             .whitespace_nowrap()
                             .child(a),
@@ -320,6 +325,7 @@ impl SideView {
         } else {
             let mut list = div()
                 .id("journal")
+                .track_scroll(&self.journal_scroll)
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
@@ -329,7 +335,18 @@ impl SideView {
             for (i, r) in rows.into_iter().enumerate() {
                 list = list.child(self.journal_row(i, r, p, cx));
             }
-            list.into_any_element()
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(list)
+                .children(crate::views::dialogs::scroll_thumb(
+                    &self.journal_scroll,
+                    p.line_2,
+                ))
+                .into_any_element()
         };
         card(L("Journal", "Журнал"), Some("scroll-text"), aside, p)
             .flex_1()
@@ -614,6 +631,7 @@ impl SideView {
                     .flex()
                     .justify_center()
                     .font_weight(FontWeight::BOLD)
+                    .font_features(theme::tnum())
                     .text_color(p.text)
                     .child(n.to_string()),
             )
@@ -635,50 +653,66 @@ impl SideView {
 
         // The column scrolls when the window is too short for all three cards.
         div()
-            .id("side")
+            .relative()
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .flex()
+            .flex_col()
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
+                    .id("side")
+                    .track_scroll(&self.side_scroll)
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
                     .child(
-                        card(
-                            L("When done", "После завершения"),
-                            Some("power"),
-                            Some(when_aside),
-                            p,
-                        )
-                        .child(after_seg)
-                        .child(note(when_note, p)),
-                    )
-                    .child(
-                        card(L("Queue", "Очередь"), Some("layers"), None, p)
-                            .child(kv(L("Downloads at once", "Качать одновременно"), p).child(stepper))
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.))
                             .child(
-                                kv(L("Seed up to", "Раздавать до"), p)
-                                    .child(self.ratio_select(limit, p, cx)),
+                                card(
+                                    L("When done", "После завершения"),
+                                    Some("power"),
+                                    Some(when_aside),
+                                    p,
+                                )
+                                .child(after_seg)
+                                .child(note(when_note, p)),
                             )
-                            .child(note(
-                                L(
-                                    "After a download, BoltTorrent seeds until it has sent this much. Applies to new downloads; change it for one in its Details.",
-                                    "После загрузки раздаём, пока не отдадим столько. Для новых загрузок; у каждой меняется в «Подробнее».",
-                                ),
-                                p,
-                            )),
-                    )
-                    .child(
-                        card(
-                            L("Done", "Готово"),
-                            Some("circle-check"),
-                            done_aside,
-                            p,
-                        )
-                        .child(self.library(tiles, p, cx)),
+                            .child(
+                                card(L("Queue", "Очередь"), Some("layers"), None, p)
+                                    .child(
+                                        kv(L("Downloads at once", "Качать одновременно"), p)
+                                            .child(stepper),
+                                    )
+                                    .child(
+                                        kv(L("Seed up to", "Раздавать до"), p)
+                                            .child(self.ratio_select(limit, p, cx)),
+                                    )
+                                    .child(note(
+                                        L(
+                                            "After a download, BoltTorrent seeds until it has sent this much. Applies to new downloads; change it for one in its Details.",
+                                            "После загрузки раздаём, пока не отдадим столько. Для новых загрузок; у каждой меняется в «Подробнее».",
+                                        ),
+                                        p,
+                                    )),
+                            )
+                            .child(
+                                card(
+                                    L("Done", "Готово"),
+                                    Some("circle-check"),
+                                    done_aside,
+                                    p,
+                                )
+                                .child(self.library(tiles, p, cx)),
+                            ),
                     ),
             )
+            .children(crate::views::dialogs::scroll_thumb(
+                &self.side_scroll,
+                p.line_2,
+            ))
             .into_any_element()
     }
 

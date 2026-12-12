@@ -143,6 +143,7 @@ pub struct GateView {
     adding: opts::Choice,
     /// Files the excluded names of the settings left out (shown as such in the tree).
     excluded: BTreeSet<u32>,
+    body_scroll: ScrollHandle,
     files_scroll: ScrollHandle,
 }
 
@@ -179,6 +180,7 @@ impl GateView {
             menus: Menus::default(),
             adding: Default::default(),
             excluded: BTreeSet::new(),
+            body_scroll: ScrollHandle::new(),
             files_scroll: ScrollHandle::new(),
         }
     }
@@ -1198,6 +1200,8 @@ impl Render for GateView {
         if gate != self.seen {
             self.seen = gate.clone();
             if let Some(g) = gate.clone() {
+                self.body_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+                self.files_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
                 self.reset(g, window, cx);
             } else {
                 self.gate_gen += 1;
@@ -1344,7 +1348,8 @@ impl Render for GateView {
         let scroll_body = || {
             div()
                 .id("g-body")
-                .flex_shrink(1.)
+                .track_scroll(&self.body_scroll)
+                .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
                 .flex()
@@ -1355,10 +1360,9 @@ impl Render for GateView {
         // The file list: up to six rows, down to three when the room is short.
         let mut files_list = None;
         let mut opts = None;
-        let body = if self.source.is_none() {
+        let inner_body = if self.source.is_none() {
             scroll_body()
                 .child(self.render_source(&p, window, cx))
-                .into_any_element()
         } else {
             let source = self.source.clone();
             // Below the default window's height the two choices give up their second line (it
@@ -1725,7 +1729,7 @@ impl Render for GateView {
                         .flex_shrink(1.)
                         // Three rows of 30 px, its padding and border.
                         .min_h(px(100.))
-                        .max_h(px(190.))
+                        .max_h(px(160.))
                         .rounded(theme::r(8.))
                         .border_1()
                         .border_color(p.line)
@@ -1757,8 +1761,16 @@ impl Render for GateView {
                 .child(b)
                 .children(files_list)
                 .children(opts)
-                .into_any_element()
         };
+        let body = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(inner_body)
+            .children(scroll_thumb(&self.body_scroll, p.line_2))
+            .into_any_element();
 
         let footer = self.source.as_ref().map(|source| {
             let mut f = vec![

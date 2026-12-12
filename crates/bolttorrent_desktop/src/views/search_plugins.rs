@@ -11,8 +11,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathPromptOptions,
-    Render, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
-    prelude::FluentBuilder as _, px,
+    Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -23,7 +23,7 @@ use crate::{
     views::{
         dialogs::{
             Btn, DialogFocus, Frame, Shown, Size, btn, dialog, field_err, glyph_el, input_frame,
-            tinted, tip, wait,
+            scroll_thumb, tinted, tip, wait,
         },
         rss::{cell, empty_state, ibtn, l2, th, thead, trow},
         search::PYTHON_DOWNLOAD,
@@ -71,6 +71,7 @@ pub struct PluginsDialog {
     /// Version and site columns as wide as their texts.
     fitted: bool,
     header_menu: bool,
+    scroll: ScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -91,6 +92,7 @@ impl PluginsDialog {
             pending: None,
             fitted: false,
             header_menu: false,
+            scroll: ScrollHandle::new(),
             _subs: Vec::new(),
         }
     }
@@ -738,6 +740,7 @@ impl PluginsDialog {
             );
         let mut body = div()
             .id("pl-rows")
+            .track_scroll(&self.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -791,11 +794,15 @@ impl PluginsDialog {
                         ),
                     )
                     .child(cell(None, false).child(name))
-                    .child(cell(Some(wv), false).child(if x.version.is_empty() {
-                        "\u{2014}".to_owned()
-                    } else {
-                        x.version.clone()
-                    }))
+                    .child(
+                        cell(Some(wv), false)
+                            .font_features(theme::tnum())
+                            .child(if x.version.is_empty() {
+                                "\u{2014}".to_owned()
+                            } else {
+                                x.version.clone()
+                            }),
+                    )
                     .child(
                         cell(Some(ws), false).child(
                             div()
@@ -886,7 +893,16 @@ impl PluginsDialog {
             .flex()
             .flex_col()
             .child(head)
-            .child(body)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(body)
+                    .children(scroll_thumb(&self.scroll, p.line_2)),
+            )
             .children(menu)
             .into_any_element()
     }
@@ -974,6 +990,7 @@ impl Render for PluginsDialog {
             div()
                 .flex_1()
                 .text_size(theme::fs(13.))
+                .font_features(theme::tnum())
                 .text_color(p.text_2)
                 .when(self.busy, |d| {
                     d.child(L("Working\u{2026}", "Выполняем\u{2026}"))
