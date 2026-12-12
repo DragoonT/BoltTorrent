@@ -2,13 +2,12 @@
 //! settings sections, modeled after Raycast / Linear / Zed.
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    canvas, div, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px,
+    div, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -398,13 +397,6 @@ pub struct PaletteView {
     was_open: bool,
     selected: usize,
     scroll: ScrollHandle,
-    /// Rows wait below the list's bottom edge (as last painted): its foot fades out.
-    below: Rc<Cell<bool>>,
-}
-
-/// Whether a list scrolled by `scroll` has rows below its bottom edge.
-fn rows_below(scroll: &ScrollHandle) -> bool {
-    (scroll.max_offset().y + scroll.offset().y).as_f32() > 1.
 }
 
 impl PaletteView {
@@ -420,7 +412,6 @@ impl PaletteView {
             was_open: false,
             selected: 0,
             scroll: ScrollHandle::new(),
-            below: Rc::default(),
         }
     }
 
@@ -1144,6 +1135,7 @@ impl gpui_kit::Render for PaletteView {
                 list = list.child(
                     div()
                         .id(SharedString::from(format!("pal-item-{idx}")))
+                        .relative()
                         .px(px(10.))
                         .py(px(8.))
                         .rounded(theme::r(8.))
@@ -1154,20 +1146,25 @@ impl gpui_kit::Render for PaletteView {
                         .border_1()
                         .map(|this| {
                             if active {
-                                this.bg(p.k.opacity(0.14))
-                                    .border_color(p.k.opacity(0.32))
-                                    .shadow(vec![gpui_kit::BoxShadow {
-                                        color: p.k,
-                                        offset: point(px(2.), px(0.)),
-                                        blur_radius: px(0.),
-                                        spread_radius: px(0.),
-                                        inset: true,
-                                    }])
+                                this.bg(if p.dark { p.raise_2 } else { p.menu })
+                                    .border_color(p.line_2)
                             } else {
                                 this.border_color(gpui_kit::transparent_black())
                                     .hover(move |s| s.bg(hover_bg))
                                     .active(move |s| s.bg(press_bg))
                             }
+                        })
+                        .when(active, |d| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .left(px(3.))
+                                    .top(px(8.))
+                                    .bottom(px(8.))
+                                    .w(px(2.5))
+                                    .rounded_full()
+                                    .bg(p.k),
+                            )
                         })
                         .child(
                             div()
@@ -1232,52 +1229,15 @@ impl gpui_kit::Render for PaletteView {
             }
         }
 
-        // A row cut by the list's bottom edge fades out into it: more waits below. The fade
-        // follows the scroll (a canvas after the list sees where it ended up and draws again
-        // when that changed); at the end of the list it is gone and the last row shows whole.
-        let below = self.below.get();
-        let watch = {
-            let (scroll, cell) = (self.scroll.clone(), self.below.clone());
-            let view = cx.entity().downgrade();
-            canvas(
-                move |_, window, _| {
-                    let now = rows_below(&scroll);
-                    if cell.get() != now {
-                        cell.set(now);
-                        window.on_next_frame(move |_, cx| {
-                            let _ = view.update(cx, |_, cx| cx.notify());
-                        });
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-        };
-        let surface = p.surface;
+        if self.scroll.bounds().size.height <= px(0.) {
+            window.request_animation_frame();
+        }
         let list = div()
             .relative()
             .flex()
             .flex_col()
             .child(list)
-            .when(below, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .h(px(28.))
-                        .bg(linear_gradient(
-                            180.,
-                            linear_color_stop(surface.opacity(0.), 0.),
-                            linear_color_stop(surface, 1.),
-                        )),
-                )
-            })
-            .child(watch);
+            .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2));
 
         let footer = div()
             .px(px(14.))

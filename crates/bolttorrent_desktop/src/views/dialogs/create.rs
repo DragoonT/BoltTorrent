@@ -9,8 +9,9 @@ use std::{rc::Rc, time::Duration};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Entity, Focusable as _, FontWeight,
-    IntoElement, ParentElement as _, PathPromptOptions, Render, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -21,7 +22,8 @@ use crate::{
     theme::{self, glyph},
     views::dialogs::{
         Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, downloads_dir, field,
-        field_err, file_safe, folder_box, hint, input_frame, leaf, note, select, tinted, wait,
+        field_err, file_safe, folder_box, hint, input_frame, leaf, note, scroll_thumb, select,
+        tinted, wait,
     },
 };
 
@@ -151,6 +153,7 @@ pub struct CreateView {
     errors: Errors,
     done: Option<Created>,
     menus: Menus,
+    scroll: ScrollHandle,
     /// The name box's placeholder: the leaf of the chosen path.
     name_ph: String,
 }
@@ -175,6 +178,7 @@ impl CreateView {
             errors: Errors::default(),
             done: None,
             menus: Menus::default(),
+            scroll: ScrollHandle::new(),
             name_ph: String::new(),
         }
     }
@@ -632,7 +636,7 @@ impl Render for CreateView {
                     .font_family(theme::font_mono())
                     .text_size(theme::fs(13.))
                     .line_height(theme::fs(19.))
-                    .h(px(3. * 19. + 16.)),
+                    .h(px(2.4 * 19. + 16.)),
             );
             let comment_box = input_frame(cm_focused, false, &p)
                 .h(px(32.))
@@ -765,7 +769,7 @@ impl Render for CreateView {
                         .child(field(L("Source", "Источник"), source_box, &p).w(px(170.))),
                 )
                 .child(
-                    div().mt(px(12.)).flex().child(
+                    div().mt(px(8.)).flex().child(
                         check(
                             "cr-private",
                             self.private,
@@ -783,7 +787,7 @@ impl Render for CreateView {
                     ),
                 )
                 .child(
-                    div().mt(px(12.)).flex().child(
+                    div().mt(px(8.)).flex().child(
                         check(
                             "cr-dotfiles",
                             self.ignore_dotfiles,
@@ -801,7 +805,7 @@ impl Render for CreateView {
                     ),
                 )
                 .child(
-                    div().mt(px(12.)).flex().child(
+                    div().mt(px(8.)).flex().child(
                         check(
                             "cr-seed",
                             self.seed,
@@ -947,6 +951,27 @@ impl Render for CreateView {
             ]
         };
 
+        let scroll_body = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id("cr-body")
+                    .track_scroll(&self.scroll)
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(24.))
+                    .py(px(8.))
+                    .pb(px(14.))
+                    .child(body),
+            )
+            .children(scroll_thumb(&self.scroll, p.line_2))
+            .into_any_element();
+
         dialog(
             Frame {
                 id: "create",
@@ -959,10 +984,10 @@ impl Render for CreateView {
                     )
                     .into(),
                 ),
-                body,
+                body: scroll_body,
                 footer: Some(footer),
                 at,
-                body_scrolls: false,
+                body_scrolls: true,
             },
             &self.focus.handle,
             &p,

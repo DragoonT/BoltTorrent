@@ -12,8 +12,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
-    div, prelude::FluentBuilder as _, px,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -25,7 +25,8 @@ use crate::{
     views::{
         dialogs::{
             self, Btn, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog, field_err,
-            folder_box, glyph_el, hint, input_frame, note, rich, select, tinted, tip, wait,
+            folder_box, glyph_el, hint, input_frame, note, rich, scroll_thumb, select, tinted, tip,
+            wait,
         },
         tree::{Node, TreeFile, build as build_tree},
     },
@@ -142,6 +143,7 @@ pub struct GateView {
     adding: opts::Choice,
     /// Files the excluded names of the settings left out (shown as such in the tree).
     excluded: BTreeSet<u32>,
+    files_scroll: ScrollHandle,
 }
 
 const RATIOS: [Option<f32>; 5] = [Some(1.0), Some(1.5), Some(2.0), Some(3.0), None];
@@ -177,6 +179,7 @@ impl GateView {
             menus: Menus::default(),
             adding: Default::default(),
             excluded: BTreeSet::new(),
+            files_scroll: ScrollHandle::new(),
         }
     }
 
@@ -1182,6 +1185,7 @@ fn size_cell(text: String, p: &Palette) -> Div {
         .whitespace_nowrap()
         .text_size(theme::fs(12.))
         .font_weight(FontWeight::NORMAL)
+        .font_features(theme::tnum())
         .text_color(p.text_3)
         .child(text)
 }
@@ -1380,31 +1384,50 @@ impl Render for GateView {
                 s
             });
             b = b.child(Self::step(L("3 · Files", "3 · Файлы"), aside, &p));
-            // BEP 52: a v2 or hybrid torrent shows its hashes (qBittorrent's "Info hash v1/v2").
+            // BEP 52: a v2 or hybrid torrent shows its hashes on one scannable line (full hashes
+            // sit in the tooltip).
             if let Some(pv) = preview.as_ref()
                 && let Some(v2) = &pv.info_hash_v2
             {
-                // One hash a line: the two together wrap in the middle of the v2 one.
-                let lines = if v2.starts_with(&pv.info_hash) {
-                    vec![match lang() {
-                        Lang::En => format!("BitTorrent v2 · hash {v2}"),
-                        Lang::Ru => format!("BitTorrent v2 · хеш {v2}"),
-                    }]
-                } else {
-                    vec![
+                let short = |s: &str| {
+                    let end = s.char_indices().nth(8).map_or(s.len(), |(i, _)| i);
+                    format!("{}…", &s[..end])
+                };
+                let (label, full) = if v2.starts_with(&pv.info_hash) {
+                    (
                         match lang() {
-                            Lang::En => format!("Hybrid v1 + v2 · v1 {}", pv.info_hash),
-                            Lang::Ru => format!("Гибрид v1 и v2 · v1 {}", pv.info_hash),
+                            Lang::En => format!("BitTorrent v2 · hash {}", short(v2)),
+                            Lang::Ru => format!("BitTorrent v2 · хеш {}", short(v2)),
                         },
                         format!("v2 {v2}"),
-                    ]
+                    )
+                } else {
+                    (
+                        match lang() {
+                            Lang::En => format!(
+                                "Hybrid v1 + v2 · v1 {} · v2 {}",
+                                short(&pv.info_hash),
+                                short(v2)
+                            ),
+                            Lang::Ru => format!(
+                                "Гибрид v1 и v2 · v1 {} · v2 {}",
+                                short(&pv.info_hash),
+                                short(v2)
+                            ),
+                        },
+                        format!("v1 {}\nv2 {v2}", pv.info_hash),
+                    )
                 };
                 b = b.child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .children(lines.into_iter().map(|l| hint(l, &p).mt_0().truncate()))
-                        .mt(px(8.)),
+                        .id("g-bep52")
+                        .mt(px(6.))
+                        .font_family(theme::font_mono())
+                        .text_size(theme::fs(11.5))
+                        .text_color(p.text_3)
+                        .truncate()
+                        .child(label)
+                        .tooltip(tip(full)),
                 );
             }
             if self.loading {
@@ -1698,17 +1721,27 @@ impl Render for GateView {
                 self.tree_rows(&top, 0, !air, &statuses, &p, cx, &mut rows);
                 files_list = Some(
                     div()
-                        .id("g-files")
+                        .relative()
                         .flex_shrink(1.)
-                        // Three rows of 30 px, its padding and border.
-                        .min_h(px(100.))
-                        .max_h(px(190.))
-                        .overflow_y_scroll()
-                        .py(px(4.))
                         .rounded(theme::r(8.))
                         .border_1()
                         .border_color(p.line)
-                        .children(rows),
+                        .overflow_hidden()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .id("g-files")
+                                .track_scroll(&self.files_scroll)
+                                .flex_1()
+                                // Three rows of 30 px, its padding and border.
+                                .min_h(px(100.))
+                                .max_h(px(190.))
+                                .overflow_y_scroll()
+                                .py(px(4.))
+                                .children(rows),
+                        )
+                        .children(scroll_thumb(&self.files_scroll, p.line_2)),
                 );
                 if !air {
                     opts = Some(div().flex_shrink_0().child(self.render_opts(
@@ -1731,6 +1764,7 @@ impl Render for GateView {
                 div()
                     .flex_1()
                     .text_size(theme::fs(13.))
+                    .font_features(theme::tnum())
                     .text_color(p.text_2)
                     .child(summary.clone())
                     .into_any_element(),

@@ -593,8 +593,8 @@ impl Render for LogsView {
                 empty_note(
                     L("Nothing logged yet", "Пока ничего нет"),
                     L(
-                        "Engine messages show up here as they come. How much is written is set in Settings → Log.",
-                        "Сообщения движка появляются здесь по ходу работы. Сколько писать, задаётся в настройках, раздел «Журнал».",
+                        "Engine messages show up here as they come. How much is written is set in Settings → Advanced.",
+                        "Сообщения движка появляются здесь по ходу работы. Сколько писать, задаётся в настройках, раздел «Дополнительно».",
                     ),
                     Some(
                         btn(
@@ -958,8 +958,8 @@ impl Render for LogsView {
                         )
                     } else {
                         L(
-                            "Engine messages, live. Set the detail level in Settings → Log.",
-                            "Сообщения движка вживую. Подробность меняется в настройках, раздел «Журнал».",
+                            "Engine messages, live. Set the detail level in Settings → Advanced.",
+                            "Сообщения движка вживую. Подробность меняется в настройках, раздел «Дополнительно».",
                         )
                     }
                     .into(),

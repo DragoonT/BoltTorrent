@@ -591,7 +591,14 @@ pub fn btn(
         .text_color(fg)
         .map(|this| {
             if disabled {
-                this.opacity(0.45)
+                match v {
+                    Btn::Primary => this
+                        .bg(p.raise_2)
+                        .border_1()
+                        .border_color(p.line)
+                        .text_color(p.text_3),
+                    _ => this.opacity(0.45),
+                }
             } else {
                 this.cursor_pointer()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))

@@ -693,7 +693,7 @@ impl DetailsView {
         // count goes, then the tabs that are not open keep only their icon (the name is in the
         // tooltip), then the open one too. Six tabs at 125 % in a 300 px column still fit.
         let (name_size, compact_size, mark_size) =
-            (theme::fs(12.5), theme::fs(12.), theme::fs(11.));
+            (theme::fs(12.5), theme::fs(11.5), theme::fs(11.));
         let icon = theme::fs(14.).as_f32();
         let names: Vec<f32> = tabs
             .iter()
@@ -725,7 +725,7 @@ impl DetailsView {
         let gaps = |g: f32| g * tabs.len().saturating_sub(1) as f32;
         let full: f32 = names.iter().sum::<f32>() + marks.iter().sum::<f32>() + gaps(13.);
         let tight: f32 = names.iter().sum::<f32>() + bang + gaps(10.);
-        let compact: f32 = compact_names.iter().sum::<f32>() + bang + gaps(8.);
+        let compact: f32 = compact_names.iter().sum::<f32>() + bang + gaps(6.);
         let open_w = tabs
             .iter()
             .position(|k| *k == self.tab)
@@ -756,13 +756,14 @@ impl DetailsView {
             }))
             .flex_shrink_0()
             .mt(px(12.))
-            .px(px(16.))
+            .px(px(if level == 2 { 12. } else { 16. }))
             .border_b_1()
             .border_color(p.line)
             .flex()
             .gap(px(match level {
                 0 => 13.,
                 1 => 10.,
+                2 => 6.,
                 _ => 8.,
             }))
             .overflow_x_scroll();
@@ -793,7 +794,7 @@ impl DetailsView {
                     })
                     .gap(px(5.))
                     .whitespace_nowrap()
-                    .text_size(theme::fs(if level == 2 { 12. } else { 12.5 }))
+                    .text_size(theme::fs(if level == 2 { 11.5 } else { 12.5 }))
                     .line_height(theme::fs(15.))
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
@@ -2086,14 +2087,14 @@ fn peer_tip(x: &crate::api::PeerDetail) -> String {
 }
 
 /// Chooses the panel tab density level for available horizontal `room`:
-/// 0 full (12.5px + marks), 1 tight (12.5px + bang), 2 compact text (12px, 8px gap),
+/// 0 full (12.5px + marks), 1 tight (12.5px + bang), 2 compact text (11.5px, 6px gap, 12px pad),
 /// 3 icons + active tab name, 4 all icons.
 fn panel_tabs_level(full: f32, tight: f32, compact: f32, icons_open: f32, room: f32) -> u8 {
     if full <= room {
         0
     } else if tight <= room {
         1
-    } else if compact <= room {
+    } else if compact <= room + 8. {
         2
     } else if icons_open <= room {
         3
@@ -2131,7 +2132,7 @@ mod tests {
 
         assert_eq!(panel_tabs_level(380., 360., 335., 250., 400.), 0);
         assert_eq!(panel_tabs_level(380., 360., 335., 250., 365.), 1);
-        assert_eq!(panel_tabs_level(380., 360., 335., 250., 345.), 2);
+        assert_eq!(panel_tabs_level(380., 360., 335., 250., 330.), 2);
         assert_eq!(panel_tabs_level(380., 360., 335., 250., 280.), 3);
         assert_eq!(panel_tabs_level(380., 360., 335., 250., 210.), 4);
     }
