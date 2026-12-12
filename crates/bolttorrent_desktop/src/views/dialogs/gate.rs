@@ -1723,6 +1723,9 @@ impl Render for GateView {
                     div()
                         .relative()
                         .flex_shrink(1.)
+                        // Three rows of 30 px, its padding and border.
+                        .min_h(px(100.))
+                        .max_h(px(190.))
                         .rounded(theme::r(8.))
                         .border_1()
                         .border_color(p.line)
@@ -1734,9 +1737,7 @@ impl Render for GateView {
                                 .id("g-files")
                                 .track_scroll(&self.files_scroll)
                                 .flex_1()
-                                // Three rows of 30 px, its padding and border.
-                                .min_h(px(100.))
-                                .max_h(px(190.))
+                                .min_h_0()
                                 .overflow_y_scroll()
                                 .py(px(4.))
                                 .children(rows),

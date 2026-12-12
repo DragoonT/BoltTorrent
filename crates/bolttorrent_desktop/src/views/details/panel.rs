@@ -2123,11 +2123,13 @@ mod tests {
         let _g = crate::i18n::TEST_LOCK.lock();
         crate::i18n::set_lang(Lang::En);
         assert_eq!(super::super::panel_tab_name(DetailsTab::Sources), "Sources");
+        assert_eq!(super::super::panel_tab_name(DetailsTab::Options), "Options");
         crate::i18n::set_lang(Lang::Ru);
         assert_eq!(
             super::super::panel_tab_name(DetailsTab::Sources),
             "Источники"
         );
+        assert_eq!(super::super::panel_tab_name(DetailsTab::Options), "Опции");
         crate::i18n::set_lang(Lang::En);
 
         assert_eq!(panel_tabs_level(380., 360., 335., 250., 400.), 0);

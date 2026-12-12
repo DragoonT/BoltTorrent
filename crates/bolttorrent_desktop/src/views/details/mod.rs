@@ -186,6 +186,7 @@ fn tab_name(t: DetailsTab) -> &'static str {
 /// Compact tab title used in Tablo's narrow panel strip so all Intake tabs fit as text.
 fn panel_tab_name(t: DetailsTab) -> &'static str {
     match t {
+        DetailsTab::Options => L("Options", "Опции"),
         DetailsTab::Sources => L("Sources", "Источники"),
         _ => tab_name(t),
     }
