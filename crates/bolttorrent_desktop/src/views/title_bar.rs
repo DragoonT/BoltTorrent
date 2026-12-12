@@ -843,6 +843,7 @@ impl Render for TitleBarView {
                         this.child(
                             div()
                                 .text_size(theme::fs(11.))
+                                .font_features(theme::tnum())
                                 .text_color(p.text_3)
                                 .child(count.to_string()),
                         )

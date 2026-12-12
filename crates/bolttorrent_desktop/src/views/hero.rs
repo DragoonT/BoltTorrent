@@ -1719,6 +1719,7 @@ impl Render for HeroView {
             .h(px(H))
             .w_full()
             .flex_shrink_0()
+            .font_features(theme::tnum())
             .child(measure)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
             .on_action(cx.listener(|this, _: &CloseTop, window, cx| {
@@ -1866,6 +1867,7 @@ fn render_compact_hero(
         .h(px(COMPACT_H))
         .w_full()
         .flex_shrink_0()
+        .font_features(theme::tnum())
         .bg(p.bg_2)
         .border_b_1()
         .border_color(p.line)

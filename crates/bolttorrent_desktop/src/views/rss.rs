@@ -27,7 +27,8 @@ use crate::{
     theme::{self, Palette, glyph},
     views::dialogs::{
         Btn, DIALOG_EDGE, DIALOG_TOP, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog,
-        field_err, glyph_el, input_frame, press_shade, select, spinner, tinted, tip, wait,
+        field_err, glyph_el, input_frame, press_shade, scroll_thumb, select, spinner, tinted, tip,
+        wait,
     },
 };
 
@@ -297,6 +298,7 @@ pub(crate) fn trow(id: impl Into<gpui_kit::ElementId>, p: &Palette) -> Stateful<
         .border_color(p.line)
         .text_size(theme::fs(13.))
         .line_height(theme::fs(18.))
+        .font_features(theme::tnum())
         .hover(move |s| s.bg(hover))
 }
 
@@ -669,6 +671,8 @@ pub struct RssView {
     focus_next: Option<Field>,
     menus: Menus,
     ed_scroll: ScrollHandle,
+    feeds_scroll: ScrollHandle,
+    items_scroll: ScrollHandle,
     /// Every folder of the feed list, in the user's order.
     folders: Vec<String>,
     /// The folder whose items are shown (then `feed` is None).
@@ -714,6 +718,8 @@ impl RssView {
             focus_next: None,
             menus: Menus::default(),
             ed_scroll: ScrollHandle::new(),
+            feeds_scroll: ScrollHandle::new(),
+            items_scroll: ScrollHandle::new(),
             folders: Vec::new(),
             folder: None,
             renaming: None,
@@ -1829,6 +1835,7 @@ impl RssView {
 
         let mut list = div()
             .id("rss-feeds")
+            .track_scroll(&self.feeds_scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -2084,7 +2091,16 @@ impl RssView {
             .border_color(p.line)
             .child(head)
             .children(all)
-            .child(list)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(list)
+                    .children(scroll_thumb(&self.feeds_scroll, p.line_2)),
+            )
             .child(add)
     }
 
@@ -2726,6 +2742,7 @@ impl RssView {
             .child(div().w(px(act_w)).flex_shrink_0());
         let mut rows = div()
             .id("rss-rows")
+            .track_scroll(&self.items_scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -2943,7 +2960,16 @@ impl RssView {
             .flex()
             .flex_col()
             .child(head)
-            .child(rows)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(rows)
+                    .children(scroll_thumb(&self.items_scroll, p.line_2)),
+            )
             .into_any_element()
     }
 

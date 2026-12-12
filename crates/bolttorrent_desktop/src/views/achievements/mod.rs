@@ -586,6 +586,7 @@ impl Render for AchievementsView {
             .items_center()
             .gap(px(12.))
             .pb(px(10.))
+            .font_features(theme::tnum())
             .child(segs)
             .child(div().flex_1())
             .child(medals);
@@ -601,11 +602,10 @@ impl Render for AchievementsView {
         let mut grid = div()
             .id("ach-grid")
             .track_scroll(&self.scroll)
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
+            .size_full()
             .overflow_y_scroll()
             .pr(px(8.))
+            .font_features(theme::tnum())
             .flex()
             .flex_col()
             .gap(px(16.));
@@ -713,7 +713,17 @@ impl Render for AchievementsView {
                 .flex()
                 .gap(px(16.))
                 .pb(px(12.))
-                .child(grid)
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(grid)
+                        .children(dialogs::scroll_thumb(&self.scroll, p.line_2)),
+                )
                 .children(detail),
         );
         dialog(

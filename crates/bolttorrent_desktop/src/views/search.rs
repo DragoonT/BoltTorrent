@@ -16,8 +16,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, InteractiveText, IntoElement, MouseButton, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, TextRun,
-    UnderlineStyle, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
+    Subscription, TextRun, UnderlineStyle, WeakEntity, Window, div, prelude::FluentBuilder as _,
+    px,
 };
 use bolttorrent_services::plugins::meta;
 
@@ -33,7 +34,7 @@ use crate::{
     views::{
         dialogs::{
             Btn, DIALOG_EDGE, DIALOG_TOP, DialogFocus, Frame, Menus, Shown, Size, btn, dialog,
-            glyph_el, input_frame, select, spinner, tinted, tip, wait,
+            glyph_el, input_frame, scroll_thumb, select, spinner, tinted, tip, wait,
         },
         rss::{
             cell, empty_state, full_date, fx_title, ibtn, l2, source_of, th, thead, tint_btn, trow,
@@ -183,6 +184,7 @@ pub struct SearchView {
     focus_query: bool,
     /// The demo's query, typed into the box on the next frame.
     pending_text: Option<String>,
+    scroll: ScrollHandle,
 }
 
 fn is_magnet(link: &str) -> bool {
@@ -222,6 +224,7 @@ impl SearchView {
             demo_ran: false,
             focus_query: false,
             pending_text: None,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -1901,6 +1904,7 @@ impl SearchView {
         let dash = || "\u{2014}".to_owned();
         let mut body = div()
             .id("sx-rows")
+            .track_scroll(&self.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -2013,7 +2017,16 @@ impl SearchView {
             .flex()
             .flex_col()
             .child(head)
-            .child(body)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(body)
+                    .children(scroll_thumb(&self.scroll, p.line_2)),
+            )
             .into_any_element()
     }
 }
