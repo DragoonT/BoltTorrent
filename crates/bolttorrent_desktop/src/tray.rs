@@ -22,7 +22,8 @@ mod imp {
         menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IsIconic, IsWindowVisible, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, ShowWindow,
+        IsIconic, IsWindowVisible, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE,
+        SetForegroundWindow, ShowWindow,
     };
 
     use super::WindowAction;
@@ -185,6 +186,7 @@ mod imp {
                 } else if IsWindowVisible(window) == 0 {
                     ShowWindow(window, SW_SHOW);
                 }
+                SetForegroundWindow(window);
             }
         }
     }

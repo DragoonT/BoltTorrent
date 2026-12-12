@@ -508,7 +508,6 @@ impl SettingsView {
                 })),
             );
         }
-        let custom = saved.filter(|c| !theme::SWATCHES.iter().any(|s| s.2 == *c));
         let hex = self.hex_box(window, cx);
         let focused = hex.read(cx).focus_handle(cx).is_focused(window);
         let saved_text = a.accent_text(look).map(str::to_owned);
@@ -518,6 +517,7 @@ impl SettingsView {
             self.look_page.hex_synced = Some(saved_text);
             self.look_page.hex_bad = false;
         }
+        let preview = ap::parse_hex(hex.read(cx).value().trim()).or(saved);
         let bad = self.look_page.hex_bad;
         let own_row = div()
             .flex()
@@ -540,8 +540,8 @@ impl SettingsView {
                             .size(px(22.))
                             .rounded_full()
                             .border_1()
-                            .border_color(if custom.is_some() { p.text } else { p.line_2 })
-                            .bg(custom.map_or(gpui_kit::transparent_black(), |c| {
+                            .border_color(if preview.is_some() { p.text } else { p.line_2 })
+                            .bg(preview.map_or(gpui_kit::transparent_black(), |c| {
                                 Hsla::from(gpui_kit::rgb(c))
                             })),
                     )

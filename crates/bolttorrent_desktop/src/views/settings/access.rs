@@ -52,6 +52,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
+            .child(ui::sub(L("Local HTTP API", "Локальный HTTP API"), true, p))
             .child(ui::toggle_row(
                 ui::check_label(
                     "set-api",

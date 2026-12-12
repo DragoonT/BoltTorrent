@@ -532,9 +532,35 @@ impl SettingsView {
                 .to_owned(),
             );
         }
-        let mut warn_box = div().flex().flex_col().gap(px(4.));
+        let mut warn_box = div().flex().flex_col();
         for w in warnings {
-            warn_box = warn_box.child(ui::block_small(w, p.amber));
+            warn_box = warn_box.child(
+                div()
+                    .px(px(14.))
+                    .py(px(10.))
+                    .mb(px(8.))
+                    .rounded(theme::r(10.))
+                    .bg(p.amber.opacity(if p.dark { 0.12 } else { 0.10 }))
+                    .border_1()
+                    .border_color(p.amber.opacity(0.28))
+                    .flex()
+                    .items_start()
+                    .gap(px(10.))
+                    .child(div().pt(px(2.)).child(theme::svg_icon(
+                        "triangle-alert",
+                        14.,
+                        p.amber,
+                    )))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(theme::fs(12.5))
+                            .line_height(theme::fs(17.))
+                            .text_color(if p.dark { p.amber } else { p.text })
+                            .child(w),
+                    ),
+            );
         }
 
         // ---- address
