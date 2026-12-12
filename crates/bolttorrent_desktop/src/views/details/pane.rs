@@ -414,6 +414,7 @@ impl DetailsView {
                         .flex()
                         .justify_end()
                         .font_weight(FontWeight::MEDIUM)
+                        .font_features(theme::tnum())
                         .text_color(p.text)
                         .child(value),
                 )
@@ -570,6 +571,7 @@ impl DetailsView {
                             .min_w_0()
                             .truncate()
                             .font_weight(FontWeight::MEDIUM)
+                            .font_features(theme::tnum())
                             .text_color(p.text)
                             .child(v.clone()),
                     );

@@ -294,6 +294,7 @@ impl DetailsView {
                 .min_w_0()
                 .whitespace_nowrap()
                 .text_size(crate::theme::fs(12.))
+                .font_features(crate::theme::tnum())
                 .text_color(p.text_3)
                 .child(shown),
         );
@@ -875,6 +876,7 @@ fn size_cell(text: String, p: &Palette) -> Div {
         .whitespace_nowrap()
         .text_size(crate::theme::fs(12.))
         .font_weight(FontWeight::NORMAL)
+        .font_features(crate::theme::tnum())
         .text_color(p.text_3)
         .child(text)
 }

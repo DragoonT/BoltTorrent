@@ -130,21 +130,27 @@ impl DetailsView {
                                 .child(div().truncate().text_color(host_c).child(x.host.clone()))
                                 .child(subline),
                         )
-                        .child(td(Some(W_SWARM), false).whitespace_nowrap().child(
-                            match x.seeders {
-                                Some(s) => format!("{s} / {}", x.leechers.unwrap_or(0)),
-                                None => "—".to_owned(),
-                            },
-                        ))
-                        .child(td(Some(W_NEXT), true).whitespace_nowrap().child(
-                            match x.next_announce_secs {
-                                Some(s) => {
-                                    let d = duration(s);
-                                    l2(format!("in {d}"), format!("через {d}"))
-                                }
-                                None => "—".to_owned(),
-                            },
-                        )),
+                        .child(
+                            td(Some(W_SWARM), false)
+                                .whitespace_nowrap()
+                                .font_features(theme::tnum())
+                                .child(match x.seeders {
+                                    Some(s) => format!("{s} / {}", x.leechers.unwrap_or(0)),
+                                    None => "—".to_owned(),
+                                }),
+                        )
+                        .child(
+                            td(Some(W_NEXT), true)
+                                .whitespace_nowrap()
+                                .font_features(theme::tnum())
+                                .child(match x.next_announce_secs {
+                                    Some(s) => {
+                                        let d = duration(s);
+                                        l2(format!("in {d}"), format!("через {d}"))
+                                    }
+                                    None => "—".to_owned(),
+                                }),
+                        ),
                 );
         }
         div()

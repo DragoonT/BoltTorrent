@@ -151,10 +151,15 @@ impl DetailsView {
             .gap(px(10.))
             .mb(px(10.))
             .text_size(theme::fs(12.))
-            .child(div().text_color(p.text_3).child(l2(
-                format!("{live} connected, {known} known"),
-                format!("на связи {live}, всего известно {known}"),
-            )))
+            .child(
+                div()
+                    .font_features(theme::tnum())
+                    .text_color(p.text_3)
+                    .child(l2(
+                        format!("{live} connected, {known} known"),
+                        format!("на связи {live}, всего известно {known}"),
+                    )),
+            )
             .child(div().flex_1())
             .child(
                 div()
@@ -387,9 +392,14 @@ impl DetailsView {
                         }),
                 ),
             )
-            .child(cell(W_PCT, true).child(pct(x.relevance)))
+            .child(
+                cell(W_PCT, true)
+                    .font_features(theme::tnum())
+                    .child(pct(x.relevance)),
+            )
             .child(
                 cell(W_PCT + 14., true)
+                    .font_features(theme::tnum())
                     .child(pct((x.uploaded_bytes > 0).then_some(x.contribution))),
             )
             .child(
@@ -437,17 +447,23 @@ impl DetailsView {
                     .child(sub(format!("{kind} {st}").trim().to_owned(), p)),
             )
             .child(cell(W_CLIENT, false).overflow_hidden().child(client))
-            .child(cell(W_HAS, true).child(match x.progress {
-                Some(v) => percent(v as f64),
-                None => "—".to_owned(),
-            }))
+            .child(
+                cell(W_HAS, true)
+                    .font_features(theme::tnum())
+                    .child(match x.progress {
+                        Some(v) => percent(v as f64),
+                        None => "—".to_owned(),
+                    }),
+            )
             .child(
                 cell(W_SPEED, true)
+                    .font_features(theme::tnum())
                     .child(format!("↓ {}", dash(x.down_bps, speed)))
                     .child(sub(format!("↑ {}", dash(x.up_bps, speed)), p)),
             )
             .child(
                 cell(W_TOTAL, true)
+                    .font_features(theme::tnum())
                     .child(format!("↓ {}", dash(x.downloaded_bytes, bytes)))
                     .child(sub(format!("↑ {}", dash(x.uploaded_bytes, bytes)), p)),
             )
