@@ -1,9 +1,13 @@
 //! Layout («Раскладка»): the title bar's tabs (their order, names, Air and Intake merged), which
-//! panels show and where they dock, the table's columns, Tablo's tiles, and a reset to the
-//! defaults. The values live in `crate::layout::Layout`; changes go through
-//! `AppModel::set_layout`. Everything the window does by drag (move a tab, a column, a section,
-//! a tile) is here too: the lines of every list drag by their grip, and arrows move them a step
-//! for the keyboard and for those who never drag.
+//! panels show and where they dock, the table's columns, Tablo's tiles, the panels in windows of
+//! their own, and a reset to the defaults. The values live in `crate::layout::Layout`; changes go
+//! through `AppModel::edit_layout` and the Settings toast «Сохранено · Отменить» takes them back.
+//! Everything the window does by drag (move a tab, a column, a section, a tile) is here too: the
+//! lines of every list drag by their grip, and arrows move them a step for the keyboard and for
+//! those who never drag.
+//!
+//! In the groups and rows of «Группы»; a list is a wide row, and every part shows the changed
+//! mark against the layout out of the box (`Layout::reset`).
 
 use gpui_kit::{
     Context, Div, DragMoveEvent, FontWeight, InteractiveElement as _, ParentElement as _,
@@ -19,6 +23,7 @@ use crate::{
         ClassicLayout, Column, InspectorDock, Layout, PaneDock, Panel, StatusItem, TabloLayout,
         Tile,
     },
+    model::AppModel,
     tabs::{TabId, Tabs},
     theme::{self, Palette},
     views::{dialogs::tip, drag, popout},
@@ -106,10 +111,91 @@ fn tile_tabs(t: Tile) -> &'static str {
     }
 }
 
+/// The frame of an ordered list in a wide row: lines under one another with hairlines.
+fn list_box(p: &Palette) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .rounded(theme::r(8.))
+        .border_1()
+        .border_color(p.line)
+        .bg(ui::field_bg(p))
+        .overflow_hidden()
+}
+
+/// One line of a list; `last` has no hairline under it.
+fn list_line(last: bool, p: &Palette) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .min_h(px(40.))
+        .pt(px(4.))
+        .pb(px(4.))
+        .pr(px(6.))
+        .pl(px(12.))
+        .when(!last, |d| d.border_b_1().border_color(p.line))
+}
+
+/// The name of a line (cut with an ellipsis) and an optional quiet line under it.
+fn line_text(name: &'static str, line: Option<SharedString>, p: &Palette) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .truncate()
+                .text_size(theme::fs(13.))
+                .line_height(theme::fs(18.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(p.text)
+                .child(name),
+        )
+        .when_some(line, |d, s| {
+            d.child(
+                div()
+                    .truncate()
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(16.))
+                    .text_color(p.text_3)
+                    .child(s),
+            )
+        })
+}
+
+/// Puts a whole layout back, the tabs through `edit_tabs` (a merged tab split again gives
+/// each list its selection back).
+fn put_layout(m: &mut AppModel, l: Layout, cx: &mut Context<AppModel>) {
+    let tabs = l.tabs.clone();
+    m.edit_tabs(|t| *t = tabs, cx);
+    m.set_layout(l, cx);
+}
+
 impl SettingsView {
-    /// Changes the arrangement; it is saved a moment later.
-    fn edit_arrangement(&self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Layout)) {
+    /// Changes the arrangement; it is saved a moment later, and «Отменить» puts it back.
+    fn edit_arrangement(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Layout)) {
+        let before = self.model.read(cx).prefs.layout.clone();
         self.model.update(cx, |m, cx| m.edit_layout(edit, cx));
+        self.layout_saved(before, cx);
+    }
+
+    /// Changes the title bar's tabs, as `edit_arrangement`.
+    fn edit_tab_bar(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Tabs)) {
+        let before = self.model.read(cx).prefs.layout.clone();
+        self.model.update(cx, |m, cx| m.edit_tabs(edit, cx));
+        self.layout_saved(before, cx);
+    }
+
+    /// The layout was `before`: if it changed, the toast offers to put it back.
+    fn layout_saved(&mut self, before: Layout, cx: &mut Context<Self>) {
+        if self.model.read(cx).prefs.layout != before {
+            self.saved(
+                move |this, cx| this.model.update(cx, |m, cx| put_layout(m, before, cx)),
+                cx,
+            );
+        }
     }
 
     /// A drag over line `i` of `list`: the marker goes to the half the pointer is in.
@@ -233,10 +319,10 @@ impl SettingsView {
     ) -> Div {
         let (first, last) = (i == 0, i + 1 == n);
         let (step_up, step) = (drop.clone(), drop.clone());
-        let item = ui::item(last, p)
+        let item = list_line(last, p)
             .when(shown == Some(false), |d| d.opacity(0.6))
             .child(self.grip(list, i, name.into(), None, p))
-            .child(ui::item_text(name, line, false, p))
+            .child(line_text(name, line, p))
             .when_some(shown, |d, on| {
                 d.child(
                     mini(
@@ -286,16 +372,19 @@ impl SettingsView {
         self.droppable(item, list, i, p, cx, drop)
     }
 
-    /// The title bar's tabs: a line each with its grip, a box for its name (empty: its own
-    /// name), up and down; Statistics has an eye. Then Air and Intake merged, and a reset.
-    fn tabs_part(
+    // ---- tabs ----------------------------------------------------------------------------------
+
+    /// «Вкладки»: the bar's tabs (a line each with its grip, a box for its name — empty: its own
+    /// name —, up and down; Statistics has an eye), then Air and Intake merged.
+    fn tabs_group(
         &mut self,
         tabs: &Tabs,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> ui::Group {
         const LIST: &str = "lay-tabs";
+        let d = Tabs::default();
         let shown = tabs.shown();
         let mut rows = shown.clone();
         if tabs.stats_hidden {
@@ -310,29 +399,28 @@ impl SettingsView {
                 }
             }
         };
-        let mut list = ui::list(false, p);
+        let mut list = list_box(p);
         for (i, &t) in rows.iter().enumerate() {
             let hidden = i >= n_shown;
             let (first, last_shown) = (i == 0, i + 1 >= n_shown);
             let id = format!("lay-tab-{t:?}");
-            let (name_box, _) = self.input(
+            let state = self.field(
                 Key::TabName(t),
                 Some(tabs.names.get(&t).cloned().unwrap_or_default()),
                 t.default_name(),
-                false,
-                Some(190.),
-                30.,
-                p,
                 window,
                 cx,
             );
+            let focus = gpui_kit::Focusable::focus_handle(state.read(cx), cx);
+            let focused = focus.is_focused(window);
+            let name_box = ui::text_box(&state, focus, focused, false, Some(190.), p);
             let lead = if hidden {
                 div().flex_shrink_0().w(px(18.)).ml(px(-6.))
             } else {
                 div().child(self.grip(LIST, i, tabs.name(t).into(), Some(t.icon()), p))
             };
             let (up, down) = (drop.clone(), drop.clone());
-            let mut row = ui::item(i + 1 == rows.len(), p)
+            let mut row = list_line(i + 1 == rows.len(), p)
                 .child(lead)
                 .child(
                     div()
@@ -373,9 +461,7 @@ impl SettingsView {
                         p,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.model.update(cx, |m, cx| {
-                            m.edit_tabs(|t| t.stats_hidden = !t.stats_hidden, cx)
-                        });
+                        this.edit_tab_bar(cx, |t| t.stats_hidden = !t.stats_hidden);
                     })),
                 );
             }
@@ -415,123 +501,100 @@ impl SettingsView {
             });
         }
 
-        let changed = *tabs != Tabs::default();
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(L("Tabs", "Вкладки"), true, p))
-            .child(
-                ui::block(p)
-                    .child(ui::title(L("Tabs of the title bar", "Вкладки в заголовке окна"), p))
-                    .child(ui::block_small(
-                        format!(
-                            "{} {}",
-                            L(
-                                "Their order and names; an empty box keeps the tab's own name. In the window: drag a tab, double click it to rename it, right click it for the rest.",
-                                "Порядок и названия; пустое поле оставляет вкладке её имя. В окне: перетащите вкладку, двойной щелчок переименовывает, правый щелчок — остальное.",
-                            ),
-                            tab_keys(n_shown)
-                        ),
-                        p.text_3,
-                    ))
-                    .child(list),
-            )
-            .child(ui::toggle_row(
-                ui::check_label(
-                    "lay-tabs-merge",
-                    tabs.merged,
-                    L(
-                        "Air and Intake in one tab",
-                        "Эфир и Приёмная в одной вкладке",
-                    ),
-                    Some(
-                        L(
-                            "One list: trouble first, then downloads, then what you seed. In Tablo the speed tile's switch picks which side the tiles show.",
-                            "Один список: сначала ошибки, потом загрузки, потом раздачи. В Табло переключатель в плитке скорости выбирает, о какой стороне говорят плитки.",
-                        )
-                        .into(),
-                    ),
-                    p,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.model
-                        .update(cx, |m, cx| m.edit_tabs(|t| t.merged = !t.merged, cx));
-                })),
-                p,
-            ))
-            .when(changed, |d| {
-                d.child(
-                    ui::bar(false).child(
-                        ui::tint_btn(
-                            "lay-tabs-reset",
-                            None,
-                            L("Put the tabs back as they were", "Вернуть вкладки как были"),
-                            p,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.model.update(cx, |m, cx| {
-                                let before = m.tabs().clone();
-                                m.edit_tabs(|t| *t = Tabs::default(), cx);
-                                m.toast_undo(
-                                    L("The tabs are as they were", "Вкладки вернулись к исходным"),
-                                    move |m, cx| {
-                                        let tabs = before.clone();
-                                        m.edit_tabs(|t| *t = tabs, cx)
-                                    },
-                                    cx,
-                                );
-                            });
-                        })),
-                    ),
-                )
-            })
+        // The bar apart from merging (that has a row of its own).
+        let bar_changed =
+            tabs.order != d.order || tabs.names != d.names || tabs.stats_hidden != d.stats_hidden;
+        let bar = ui::Row::new(
+            "lay-tabs-row",
+            L("Tabs of the title bar", "Вкладки в заголовке окна"),
+        )
+        .hint(format!(
+            "{} {}",
+            L(
+                "Their order and names; an empty box keeps the tab's own name. In the window: drag a tab, double click it to rename it, right click it for the rest.",
+                "Порядок и названия; пустое поле оставляет вкладке её имя. В окне: перетащите вкладку, двойной щелчок переименовывает, правый щелчок — остальное.",
+            ),
+            tab_keys(n_shown)
+        ))
+        .keywords("tabs rename order statistics вкладки переименовать порядок статистика")
+        .wide()
+        .control(list)
+        .changed(
+            bar_changed,
+            cx.listener(|this, _, _, cx| {
+                this.edit_tab_bar(cx, |t| {
+                    *t = Tabs {
+                        merged: t.merged,
+                        ..Tabs::default()
+                    }
+                })
+            }),
+        );
+        let merged = ui::switch_row(
+            "lay-tabs-merge",
+            tabs.merged,
+            L(
+                "Air and Intake in one tab",
+                "Эфир и Приёмная в одной вкладке",
+            ),
+            p,
+            window,
+            cx,
+        )
+        .hint(L(
+            "One list: trouble first, then downloads, then what you seed. In Tablo the speed tile's switch picks which side the tiles show.",
+            "Один список: сначала ошибки, потом загрузки, потом раздачи. В Табло переключатель в плитке скорости выбирает, о какой стороне говорят плитки.",
+        ))
+        .keywords("merge all together объединить все вместе")
+        .on_click(cx.listener(|this, _, _, cx| this.edit_tab_bar(cx, |t| t.merged = !t.merged)))
+        .changed(
+            tabs.merged != d.merged,
+            cx.listener(move |this, _, _, cx| this.edit_tab_bar(cx, |t| t.merged = d.merged)),
+        );
+        ui::Group::new(L("Tabs", "Вкладки")).row(bar).row(merged)
     }
 
-    fn tablo_part(
-        &self,
+    // ---- Tablo ---------------------------------------------------------------------------------
+
+    fn tablo_group(
+        &mut self,
         t: &TabloLayout,
+        d: &TabloLayout,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let mut dock = ui::seg(p);
-        for (d, icon, label) in [
-            (InspectorDock::Left, "panel-left", L("Left", "Слева")),
-            (InspectorDock::Right, "panel-right", L("Right", "Справа")),
-            (InspectorDock::Hidden, "eye-off", L("Hidden", "Скрыт")),
-        ] {
-            dock = dock.child(
-                ui::seg_item_icon(format!("lay-insp-{d:?}"), icon, label, t.inspector == d, p)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.edit_arrangement(cx, |l| l.tablo.inspector = d);
-                    })),
-            );
-        }
-        let width_line: SharedString = match t.inspector_w {
-            Some(w) => match crate::i18n::lang() {
-                crate::i18n::Lang::En => format!("{w:.0} px, set by dragging its edge"),
-                crate::i18n::Lang::Ru => format!("{w:.0} пкс — задана перетаскиванием края"),
-            }
-            .into(),
+    ) -> ui::Group {
+        let docks = [
+            (InspectorDock::Left, L("Left", "Слева")),
+            (InspectorDock::Right, L("Right", "Справа")),
+            (InspectorDock::Hidden, L("Hidden", "Скрыт")),
+        ];
+        let dock = ui::choice("lay-insp", &docks, t.inspector, p, |v| {
+            Box::new(cx.listener(move |this, _, _, cx| {
+                this.edit_arrangement(cx, |l| l.tablo.inspector = v);
+            }))
+        });
+        let width_line = match t.inspector_w {
+            Some(w) => match lang() {
+                Lang::En => format!("{w:.0} px, set by dragging its edge."),
+                Lang::Ru => format!("{w:.0} пкс — задана перетаскиванием края."),
+            },
             // The widths of `layout::Tablo::inspector_width`.
             None => {
                 let (wide, narrow) = (crate::layout::INSPECTOR_W, crate::layout::INSPECTOR_NARROW);
-                match crate::i18n::lang() {
-                    crate::i18n::Lang::En => format!(
+                match lang() {
+                    Lang::En => format!(
                         "Follows the window: {wide:.0} px, {narrow:.0} in a narrow one. Drag its inner edge to change it."
                     ),
-                    crate::i18n::Lang::Ru => format!(
+                    Lang::Ru => format!(
                         "Следует за окном: {wide:.0} пкс, в узком — {narrow:.0}. Перетащите внутренний край, чтобы изменить."
                     ),
                 }
-                .into()
             }
         };
 
         let n = t.tiles.len();
-        let mut tiles = ui::list(false, p);
+        let mut tiles = list_box(p);
         for (i, tile) in t.tiles.iter().copied().enumerate() {
             let shown = !t.hidden_tiles.contains(&tile);
             tiles = tiles.child(self.order_item(
@@ -548,96 +611,138 @@ impl SettingsView {
                 |l, from, to, after| reorder(&mut l.tablo.tiles, from, to, after),
             ));
         }
+        let (d_tiles, d_hidden) = (d.tiles.clone(), d.hidden_tiles.clone());
+        let (d_hero, d_dock) = (d.hero, d.inspector);
 
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(L("Tablo", "Табло"), false, p))
-            .child(ui::toggle_row(
-                ui::check_label(
-                    "lay-hero",
-                    t.hero,
-                    L("Row of tiles", "Ряд плиток"),
-                    Some(
-                        L(
-                            "The speed, the chart and the small tiles over the list. Ctrl+H makes it compact for a while.",
-                            "Скорость, график и малые плитки над списком. Ctrl+H ненадолго делает его компактным.",
-                        )
-                        .into(),
-                    ),
-                    p,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_arrangement(cx, |l| l.tablo.hero = !l.tablo.hero);
-                })),
-                p,
+        let hero = ui::switch_row("lay-hero", t.hero, L("Row of tiles", "Ряд плиток"), p, window, cx)
+            .hint(L(
+                "The speed, the chart and the small tiles over the list. Ctrl+H makes it compact for a while.",
+                "Скорость, график и малые плитки над списком. Ctrl+H ненадолго делает его компактным.",
             ))
-            .child(
-                ui::block(p)
-                    .child(ui::title(L("Tiles", "Плитки"), p))
-                    .child(ui::block_small(
-                        L(
-                            "Their order in the row. In the window: drag a tile by its title, right click it to hide it.",
-                            "Порядок в ряду. В окне: перетащите плитку за заголовок, правый щелчок скрывает её.",
-                        ),
-                        p.text_3,
-                    ))
-                    .child(tiles),
-            )
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Inspector", "Инспектор"),
-                        Some((width_line, p.text_3)),
+            .keywords("hero")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.edit_arrangement(cx, |l| l.tablo.hero = !l.tablo.hero);
+            }))
+            .changed(
+                t.hero != d_hero,
+                cx.listener(move |this, _, _, cx| {
+                    this.edit_arrangement(cx, |l| l.tablo.hero = d_hero)
+                }),
+            );
+        let tiles_row = ui::Row::new("lay-tiles-row", L("Tiles", "Плитки"))
+            .hint(L(
+                "Their order in the row. In the window: drag a tile by its title, right click it to hide it.",
+                "Порядок в ряду. В окне: перетащите плитку за заголовок, правый щелчок скрывает её.",
+            ))
+            .wide()
+            .control(tiles)
+            .changed(
+                t.tiles != d.tiles || t.hidden_tiles != d.hidden_tiles,
+                cx.listener(move |this, _, _, cx| {
+                    let (tiles, hidden) = (d_tiles.clone(), d_hidden.clone());
+                    this.edit_arrangement(cx, |l| {
+                        l.tablo.tiles = tiles;
+                        l.tablo.hidden_tiles = hidden;
+                    })
+                }),
+            );
+        let inspector = ui::Row::new("lay-insp-row", L("Inspector", "Инспектор"))
+            .hint(width_line)
+            .keywords("details panel column подробности панель колонка")
+            .control(dock)
+            .when(t.inspector_w.is_some(), |r| {
+                r.below(
+                    ui::button(
+                        "lay-insp-auto",
+                        Some("move-horizontal"),
+                        L("Width by the window", "Ширина по окну"),
                         p,
-                    ))
-                    .child(dock),
-            )
-            .when(t.inspector_w.is_some(), |d| {
-                d.child(
-                    ui::bar(false).child(
-                        ui::tint_btn(
-                            "lay-insp-auto",
-                            None,
-                            L("Width by the window", "Ширина по окну"),
-                            p,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.edit_arrangement(cx, |l| l.tablo.inspector_w = None);
-                        })),
-                    ),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.edit_arrangement(cx, |l| l.tablo.inspector_w = None);
+                    })),
                 )
             })
+            .changed(
+                t.inspector != d_dock,
+                cx.listener(move |this, _, _, cx| {
+                    this.edit_arrangement(cx, |l| l.tablo.inspector = d_dock)
+                }),
+            );
+        ui::Group::new(L("Tablo", "Табло"))
+            .row(hero)
+            .row(tiles_row)
+            .row(inspector)
     }
 
-    fn classic_part(
-        &self,
+    // ---- Classic -------------------------------------------------------------------------------
+
+    fn classic_group(
+        &mut self,
         c: &ClassicLayout,
+        d: &ClassicLayout,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let mut dock = ui::seg(p);
-        for (d, icon, label) in [
-            (PaneDock::Bottom, "panel-bottom", L("Below", "Снизу")),
-            (PaneDock::Right, "panel-right", L("Right", "Справа")),
-            (PaneDock::Hidden, "eye-off", L("Hidden", "Скрыта")),
-        ] {
-            dock = dock.child(
-                ui::seg_item_icon(format!("lay-pane-{d:?}"), icon, label, c.pane == d, p).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.edit_arrangement(cx, |l| l.classic.pane = d);
-                        this.model.update(cx, |m, cx| m.fold_pane(false, cx));
-                    }),
-                ),
+    ) -> ui::Group {
+        let docks = [
+            (PaneDock::Bottom, L("Below", "Снизу")),
+            (PaneDock::Right, L("Right", "Справа")),
+            (PaneDock::Hidden, L("Hidden", "Скрыта")),
+        ];
+        let dock = ui::choice("lay-pane", &docks, c.pane, p, |v| {
+            Box::new(cx.listener(move |this, _, _, cx| {
+                this.edit_arrangement(cx, |l| l.classic.pane = v);
+                this.model.update(cx, |m, cx| m.fold_pane(false, cx));
+            }))
+        });
+        let d_pane = d.pane;
+        let pane = ui::Row::new("lay-pane-row", L("Details pane", "Панель подробностей"))
+            .hint(L(
+                "Under the table or beside it; its edge resizes it, Ctrl+J folds it.",
+                "Под таблицей или справа от неё; край меняет размер, Ctrl+J сворачивает.",
+            ))
+            .control(dock)
+            .changed(
+                c.pane != d_pane,
+                cx.listener(move |this, _, _, cx| {
+                    this.edit_arrangement(cx, |l| l.classic.pane = d_pane)
+                }),
             );
-        }
+
+        let side_line = match lang() {
+            Lang::En => format!(
+                "{:.0} px. Drag its right edge to change it; a double click there makes it 214 again.",
+                c.side_w
+            ),
+            Lang::Ru => format!(
+                "{:.0} пкс. Перетащите правый край, чтобы изменить; двойной щелчок по нему вернёт 214.",
+                c.side_w
+            ),
+        };
+        let d_side = d.side;
+        let side = ui::switch_row(
+            "lay-side",
+            c.side,
+            L("Sidebar", "Боковая панель"),
+            p,
+            window,
+            cx,
+        )
+        .hint(side_line)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.edit_arrangement(cx, |l| l.classic.side = !l.classic.side);
+        }))
+        .changed(
+            c.side != d_side,
+            cx.listener(move |this, _, _, cx| {
+                this.edit_arrangement(cx, |l| l.classic.side = d_side)
+            }),
+        );
 
         // The sidebar's sections.
         let n = c.sections.len();
-        let mut sections = ui::list(false, p);
+        let mut sections = list_box(p);
         for (i, s) in c.sections.iter().copied().enumerate() {
             let folded = c.folded(s);
             let line: SharedString = if folded {
@@ -681,30 +786,61 @@ impl SettingsView {
                 ),
             );
         }
+        let d_sections = (
+            d.sections.clone(),
+            d.hidden_sections.clone(),
+            d.folded_sections.clone(),
+        );
+        let sections_row = ui::Row::new(
+            "lay-sections-row",
+            L("Sidebar sections", "Разделы боковой панели"),
+        )
+        .hint(L(
+            "In the window: click a section's name to fold it, drag it to move it.",
+            "В окне: щелчок по названию раздела сворачивает его, перетаскивание переставляет.",
+        ))
+        .wide()
+        .control(sections)
+        .changed(
+            (
+                c.sections.clone(),
+                c.hidden_sections.clone(),
+                c.folded_sections.clone(),
+            ) != d_sections,
+            cx.listener(move |this, _, _, cx| {
+                let (s, h, f) = d_sections.clone();
+                this.edit_arrangement(cx, |l| {
+                    l.classic.sections = s;
+                    l.classic.hidden_sections = h;
+                    l.classic.folded_sections = f;
+                })
+            }),
+        );
 
         // The table's columns.
         let n = c.columns.len();
-        let mut columns = ui::list(false, p);
+        let mut columns = list_box(p);
         for (i, col) in c.columns.iter().copied().enumerate() {
-            let line: Option<SharedString> = (col != Column::Name).then(|| {
+            let line: SharedString = if col == Column::Name {
+                L("Takes the rest", "Занимает остальное").into()
+            } else {
                 let w = c.width_of(col);
                 let set = c.widths.contains_key(&col);
-                match (crate::i18n::lang(), set) {
-                    (crate::i18n::Lang::En, true) => format!("{w:.0} px, set by hand"),
-                    (crate::i18n::Lang::En, false) => format!("{w:.0} px"),
-                    (crate::i18n::Lang::Ru, true) => format!("{w:.0} пкс, задана вручную"),
-                    (crate::i18n::Lang::Ru, false) => format!("{w:.0} пкс"),
+                match (lang(), set) {
+                    (Lang::En, true) => format!("{w:.0} px, set by hand"),
+                    (Lang::En, false) => format!("{w:.0} px"),
+                    (Lang::Ru, true) => format!("{w:.0} пкс, задана вручную"),
+                    (Lang::Ru, false) => format!("{w:.0} пкс"),
                 }
                 .into()
-            });
-            let line = line.or_else(|| Some(L("Takes the rest", "Занимает остальное").into()));
+            };
             columns = columns.child(self.order_item(
                 format!("lay-col-{col:?}"),
                 "lay-columns",
                 i,
                 n,
                 col.name(),
-                line,
+                Some(line),
                 (col != Column::Name).then(|| !c.hidden.contains(&col)),
                 p,
                 cx,
@@ -712,9 +848,72 @@ impl SettingsView {
                 |l, from, to, after| reorder(&mut l.classic.columns, from, to, after),
             ));
         }
+        let mut out_of_box = c.clone();
+        out_of_box.reset_columns();
+        let columns_row = ui::Row::new("lay-columns-row", L("Table columns", "Колонки таблицы"))
+            .hint(L(
+                "In the window: drag a header to move its column, drag its edge to resize it (a double click fits it), right click the header for this list. A narrow window still lets the minor ones go.",
+                "В окне: перетащите заголовок, чтобы переставить колонку, его край — чтобы изменить ширину (двойной щелчок — по содержимому); правый щелчок по заголовкам — этот же список. Узкое окно по-прежнему убирает второстепенные.",
+            ))
+            .keywords("width ширина")
+            .wide()
+            .control(columns)
+            .changed(
+                out_of_box != *c,
+                cx.listener(|this, _, _, cx| {
+                    this.edit_arrangement(cx, |l| l.classic.reset_columns());
+                }),
+            );
+
+        let (d_labels, d_menu) = (d.labels, d.menu_bar);
+        let labels = ui::switch_row(
+            "lay-labels",
+            c.labels,
+            L(
+                "Labels on the toolbar",
+                "Подписи на кнопках панели инструментов",
+            ),
+            p,
+            window,
+            cx,
+        )
+        .hint(L(
+            "Off: the buttons keep only their icons; the hints still say what they do.",
+            "Выкл.: у кнопок остаются только значки, подсказки по-прежнему объясняют.",
+        ))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.edit_arrangement(cx, |l| l.classic.labels = !l.classic.labels);
+        }))
+        .changed(
+            c.labels != d_labels,
+            cx.listener(move |this, _, _, cx| {
+                this.edit_arrangement(cx, |l| l.classic.labels = d_labels)
+            }),
+        );
+        let menu = ui::switch_row(
+            "lay-menu",
+            c.menu_bar,
+            L("Menu bar", "Строка меню"),
+            p,
+            window,
+            cx,
+        )
+        .hint(L(
+            "Off: Alt shows it for a while, as in other Windows programs.",
+            "Выкл.: Alt ненадолго показывает её, как в других программах Windows.",
+        ))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.edit_arrangement(cx, |l| l.classic.menu_bar = !l.classic.menu_bar);
+        }))
+        .changed(
+            c.menu_bar != d_menu,
+            cx.listener(move |this, _, _, cx| {
+                this.edit_arrangement(cx, |l| l.classic.menu_bar = d_menu)
+            }),
+        );
 
         // The status bar's parts, as chips.
-        let mut chips = div().flex().flex_wrap().gap(px(6.)).mt(px(4.));
+        let mut chips = div().flex().flex_wrap().gap(px(6.));
         for item in StatusItem::ALL {
             chips = chips.child(
                 ui::chip(format!("lay-sb-{item:?}"), item.name(), c.shows(item), p).on_click(
@@ -724,152 +923,30 @@ impl SettingsView {
                 ),
             );
         }
+        let d_status = d.status_hidden.clone();
+        let status = ui::Row::new("lay-status-row", L("Status bar", "Строка состояния"))
+            .hint(L(
+                "The parts it shows; a right click on the bar offers the same.",
+                "Что в ней видно; правый щелчок по строке предлагает то же.",
+            ))
+            .wide()
+            .control(chips)
+            .changed(
+                c.status_hidden != d_status,
+                cx.listener(move |this, _, _, cx| {
+                    let hidden = d_status.clone();
+                    this.edit_arrangement(cx, |l| l.classic.status_hidden = hidden)
+                }),
+            );
 
-        let side_line: SharedString = match crate::i18n::lang() {
-            crate::i18n::Lang::En => format!(
-                "{:.0} px. Drag its right edge to change it; a double click there makes it 214 again.",
-                c.side_w
-            ),
-            crate::i18n::Lang::Ru => format!(
-                "{:.0} пкс. Перетащите правый край, чтобы изменить; двойной щелчок по нему вернёт 214.",
-                c.side_w
-            ),
-        }
-        .into();
-
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(L("Classic", "Классика"), false, p))
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Details pane", "Панель подробностей"),
-                        Some((
-                            L(
-                                "Under the table or beside it; its edge resizes it, Ctrl+J folds it.",
-                                "Под таблицей или справа от неё; край меняет размер, Ctrl+J сворачивает.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(dock),
-            )
-            .child(ui::toggle_row(
-                ui::check_label(
-                    "lay-side",
-                    c.side,
-                    L("Sidebar", "Боковая панель"),
-                    Some(side_line),
-                    p,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_arrangement(cx, |l| l.classic.side = !l.classic.side);
-                })),
-                p,
-            ))
-            .child(
-                ui::block(p)
-                    .child(ui::title(L("Sidebar sections", "Разделы боковой панели"), p))
-                    .child(ui::block_small(
-                        L(
-                            "In the window: click a section's name to fold it, drag it to move it.",
-                            "В окне: щелчок по названию раздела сворачивает его, перетаскивание переставляет.",
-                        ),
-                        p.text_3,
-                    ))
-                    .child(sections),
-            )
-            .child(
-                ui::block(p)
-                    .child(ui::title(L("Table columns", "Колонки таблицы"), p))
-                    .child(ui::block_small(
-                        L(
-                            "In the window: drag a header to move its column, drag its edge to resize it (a double click fits it), right click the header for this list. A narrow window still lets the minor ones go.",
-                            "В окне: перетащите заголовок, чтобы переставить колонку, его край — чтобы изменить ширину (двойной щелчок — по содержимому); правый щелчок по заголовкам — этот же список. Узкое окно по-прежнему убирает второстепенные.",
-                        ),
-                        p.text_3,
-                    ))
-                    .child(columns)
-                    .child(ui::bar(false).child({
-                        // Quiet, and nothing to press, while they are as out of the box.
-                        let mut out_of_box = c.clone();
-                        out_of_box.reset_columns();
-                        let changed = out_of_box != *c;
-                        let b = ui::tint_btn_if(
-                            "lay-cols-reset",
-                            None,
-                            L("Reset the columns", "Сбросить колонки"),
-                            changed,
-                            p,
-                        );
-                        if changed {
-                            b.on_click(cx.listener(|this, _, _, cx| {
-                                this.edit_arrangement(cx, |l| l.classic.reset_columns());
-                            }))
-                        } else {
-                            b
-                        }
-                    })),
-            )
-            .child(ui::toggle_row(
-                ui::check_label(
-                    "lay-labels",
-                    c.labels,
-                    L("Labels on the toolbar", "Подписи на кнопках панели инструментов"),
-                    Some(
-                        L(
-                            "Off: the buttons keep only their icons; the hints still say what they do.",
-                            "Выкл.: у кнопок остаются только значки, подсказки по-прежнему объясняют.",
-                        )
-                        .into(),
-                    ),
-                    p,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_arrangement(cx, |l| l.classic.labels = !l.classic.labels);
-                })),
-                p,
-            ))
-            .child(ui::toggle_row(
-                ui::check_label(
-                    "lay-menu",
-                    c.menu_bar,
-                    L("Menu bar", "Строка меню"),
-                    Some(
-                        L(
-                            "Off: Alt shows it for a while, as in other Windows programs.",
-                            "Выкл.: Alt ненадолго показывает её, как в других программах Windows.",
-                        )
-                        .into(),
-                    ),
-                    p,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_arrangement(cx, |l| l.classic.menu_bar = !l.classic.menu_bar);
-                })),
-                p,
-            ))
-            .child(
-                ui::block(p)
-                    .child(ui::title(L("Status bar", "Строка состояния"), p))
-                    .child(ui::block_small(
-                        L(
-                            "The parts it shows; a right click on the bar offers the same.",
-                            "Что в ней видно; правый щелчок по строке предлагает то же.",
-                        ),
-                        p.text_3,
-                    ))
-                    .child(chips),
-            )
+        ui::Group::new(L("Classic", "Классика"))
+            .row(pane)
+            .row(side)
+            .row(sections_row)
+            .row(columns_row)
+            .row(labels)
+            .row(menu)
+            .row(status)
     }
 
     pub(super) fn layout(
@@ -884,12 +961,12 @@ impl SettingsView {
             self.row_drop = None;
         }
         let l = self.model.read(cx).prefs.layout.clone();
+        // Out of the box, the windows' places kept.
+        let d = l.reset();
         // Anything but the windows' places differs from out of the box (those stay).
-        let changed = l != l.reset();
-        let mut windows = div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(L("Windows", "Окна"), false, p));
+        let changed = l != d;
+
+        let mut windows = ui::Group::new(L("Windows", "Окна"));
         for (panel, id, name, line) in [
             (
                 Panel::Stats,
@@ -916,72 +993,56 @@ impl SettingsView {
                 ),
             ),
         ] {
-            windows = windows.child(ui::toggle_row(
-                ui::check_label(
-                    id,
-                    popout::is_open(cx, panel),
-                    name,
-                    Some(line.into()),
-                    p,
-                    window,
-                    cx,
-                )
-                .on_click(move |_, _, cx| cx.defer(move |cx| popout::toggle(cx, panel))),
-                p,
-            ));
+            windows = windows.row(
+                ui::switch_row(id, popout::is_open(cx, panel), name, p, window, cx)
+                    .hint(line)
+                    .on_click(move |_, _, cx| cx.defer(move |cx| popout::toggle(cx, panel))),
+            );
         }
+
+        let reset = ui::Row::new("lay-reset-row", L("Reset the layout", "Сбросить раскладку"))
+            .hint(L(
+                "Tabs, panels, docks, columns, sections and tiles as they were out of the box.",
+                "Вкладки, панели, их места, колонки, разделы и плитки — как было сразу после установки.",
+            ))
+            .control(
+                ui::button("lay-reset", Some("rotate-ccw"), L("Reset", "Сбросить"), p).map(|b| {
+                    if changed {
+                        b.on_click(cx.listener(|this, _, _, cx| this.reset_layout(cx)))
+                    } else {
+                        // Already as out of the box: nothing to press.
+                        b.opacity(0.5).cursor_default()
+                    }
+                }),
+            );
+
         div()
             .flex()
             .flex_col()
-            .child(self.tabs_part(&l.tabs, p, window, cx))
-            .child(self.tablo_part(&l.tablo, p, window, cx))
-            .child(self.classic_part(&l.classic, p, window, cx))
-            .child(windows)
-            .child(ui::sub(L("Everything", "Всё сразу"), false, p))
+            .child(self.tabs_group(&l.tabs, p, window, cx).build(p))
+            .child(self.tablo_group(&l.tablo, &d.tablo, p, window, cx).build(p))
             .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Reset the layout", "Сбросить раскладку"),
-                        Some((
-                            L(
-                                "Tabs, panels, docks, columns, sections and tiles as they were out of the box.",
-                                "Вкладки, панели, их места, колонки, разделы и плитки — как было сразу после установки.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(
-                        div()
-                            .id("lay-reset")
-                            .flex_shrink_0()
-                            .h(px(30.))
-                            .px(px(12.))
-                            .rounded(theme::r(7.))
-                            .flex()
-                            .items_center()
-                            .gap(px(7.))
-                            .border_1()
-                            .border_color(p.line_2)
-                            .text_size(theme::fs(12.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if changed { p.text } else { p.text_3 })
-                            .when(changed, |d| {
-                                let (hover, press) = (p.raise_2, p.raise_3);
-                                d.cursor_pointer()
-                                    .hover(move |s| s.bg(hover))
-                                    .active(move |s| s.bg(press))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.model.update(cx, |m, cx| {
-                                            m.reset_layout(cx);
-                                            m.fold_pane(false, cx);
-                                        });
-                                    }))
-                            })
-                            .child(theme::svg_icon_inherit("rotate-ccw", 14.))
-                            .child(L("Reset", "Сбросить")),
-                    ),
+                self.classic_group(&l.classic, &d.classic, p, window, cx)
+                    .build(p),
             )
+            .child(windows.build(p))
+            .child(
+                ui::Group::new(L("Everything", "Всё сразу"))
+                    .row(reset)
+                    .build(p),
+            )
+    }
+
+    /// The whole layout as it was out of the box, the tabs included (the windows' places stay);
+    /// the toast can take it back.
+    fn reset_layout(&mut self, cx: &mut Context<Self>) {
+        let before = self.model.read(cx).prefs.layout.clone();
+        self.model.update(cx, |m, cx| {
+            // Through the tabs first: splitting the merged tab puts each list's selection back.
+            m.edit_tabs(|t| *t = Tabs::default(), cx);
+            m.edit_layout(|l| *l = l.reset(), cx);
+            m.fold_pane(false, cx);
+        });
+        self.layout_saved(before, cx);
     }
 }

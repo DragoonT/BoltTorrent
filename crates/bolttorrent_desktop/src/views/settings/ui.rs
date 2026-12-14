@@ -677,61 +677,6 @@ pub fn icon_btn(
         .tooltip(tip(label.into()))
 }
 
-/// *Deprecated: use the «Группы» blocks.* `.btn.btn-sm.btn-tint`: the tab colour, quietly; attach the click.
-pub fn tint_btn(
-    id: impl Into<SharedString>,
-    g: Option<char>,
-    text: impl Into<SharedString>,
-    p: &Palette,
-) -> Stateful<Div> {
-    tint_btn_if(id, g, text, true, p)
-}
-
-/// `tint_btn`, quiet (half seen, no pointer, no hover) when there is nothing to do; attach the
-/// click only when `enabled`.
-pub fn tint_btn_if(
-    id: impl Into<SharedString>,
-    g: Option<char>,
-    text: impl Into<SharedString>,
-    enabled: bool,
-    p: &Palette,
-) -> Stateful<Div> {
-    let (bg, fg, hover) = if p.dark {
-        (p.k.opacity(0.15), p.k, p.k.opacity(0.24))
-    } else {
-        let white = gpui_kit::white();
-        (
-            theme::mix(p.k, white, 0.13),
-            theme::mix(p.k, gpui_kit::black(), 0.75),
-            theme::mix(p.k, white, 0.22),
-        )
-    };
-    div()
-        .id(id.into())
-        .flex_shrink_0()
-        .h(px(28.))
-        .px(px(10.))
-        .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .whitespace_nowrap()
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(12.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .bg(bg)
-        .text_color(fg)
-        .map(|this| {
-            if enabled {
-                this.cursor_pointer().hover(move |s| s.bg(hover))
-            } else {
-                this.opacity(0.5)
-            }
-        })
-        .when_some(g, |this, g| this.child(glyph_el(g, 13.)))
-        .child(text.into())
-}
-
 /// *Deprecated: use the «Группы» blocks.* `.chip` (`.sch-days .chip`: at least 42 px, centred); attach the click.
 pub fn chip(
     id: impl Into<SharedString>,

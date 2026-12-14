@@ -1749,41 +1749,6 @@ impl AppModel {
 
     // ---- toasts ------------------------------------------------------------------------------
 
-    /// Says that something was reset and offers to bring it back for a few seconds: a reset
-    /// is not asked about first, it is undone.
-    pub fn toast_undo(
-        &mut self,
-        text: &str,
-        undo: impl Fn(&mut AppModel, &mut Context<AppModel>) + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        let action = ToastAction {
-            label: L("Undo", "Вернуть").to_owned(),
-            run: Rc::new(undo),
-        };
-        self.toast(text, ToastTone::Info, Some(8), Some(action), cx);
-    }
-
-    /// The whole layout as it was out of the box, the tabs included; a toast can undo it.
-    pub fn reset_layout(&mut self, cx: &mut Context<Self>) {
-        let before = self.prefs.layout.clone();
-        // Through the tabs first: splitting the merged tab puts each list's selection back.
-        self.edit_tabs(|t| *t = Tabs::default(), cx);
-        self.edit_layout(|l| *l = l.reset(), cx);
-        if self.prefs.layout == before {
-            return;
-        }
-        self.toast_undo(
-            L("The layout is reset", "Раскладка сброшена"),
-            move |m, cx| {
-                let tabs = before.tabs.clone();
-                m.edit_tabs(|t| *t = tabs, cx);
-                m.set_layout(before.clone(), cx);
-            },
-            cx,
-        );
-    }
-
     /// Shows a toast; `ttl` seconds (None: 4, errors stay until closed). Returns its id.
     pub fn toast(
         &mut self,
