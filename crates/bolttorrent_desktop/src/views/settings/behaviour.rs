@@ -138,24 +138,13 @@ impl SettingsView {
     /// The DHT nodes box (Advanced): one `host:port` a line or comma; empty: the built-in ones.
     pub(super) fn commit_dht_nodes(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.engine(cx) else { return };
-        let text = self.text_of(Key::DhtNodes, cx);
-        let nodes: Vec<String> = text
-            .split([',', ';', ' ', '\n'])
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-            .map(str::to_owned)
-            .collect();
-        if let Some(bad) = nodes
-            .iter()
-            .find(|n| bolttorrent_core::behaviour::check_node(n).is_err())
-        {
-            let e = tr(
-                format!("“{bad}” is not host:port, such as router.bittorrent.com:6881."),
-                format!("«{bad}» — не хост:порт, например router.bittorrent.com:6881."),
-            );
-            self.set_error(Key::DhtNodes, Some(e), cx);
-            return;
-        }
+        let nodes = match super::dht_nodes(&self.text_of(Key::DhtNodes, cx)) {
+            Ok(nodes) => nodes,
+            Err(e) => {
+                self.set_error(Key::DhtNodes, Some(e), cx);
+                return;
+            }
+        };
         self.set_error(Key::DhtNodes, None, cx);
         if nodes != s.behaviour.dht_bootstrap {
             self.edit_engine_behaviour(cx, move |b| b.dht_bootstrap = nodes);

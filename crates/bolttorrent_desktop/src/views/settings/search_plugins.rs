@@ -7,7 +7,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, Hsla, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
-    div, prelude::FluentBuilder as _,
+    div, px,
 };
 
 use super::{SettingsView, tr, ui};
@@ -33,6 +33,16 @@ pub(super) struct Page {
     synced: (Option<String>, Option<String>),
     history_err: Option<String>,
     subs: Vec<Subscription>,
+    /// The Python box's placeholder, in its language.
+    py_placeholder: Option<(crate::i18n::Lang, String)>,
+}
+
+impl Page {
+    /// The section opens again: the boxes show the saved values again, without errors.
+    pub(super) fn forget(&mut self) {
+        self.synced = (None, None);
+        self.history_err = None;
+    }
 }
 
 /// The history box's text as a length: 0 to 500.
@@ -48,9 +58,15 @@ fn history_len(t: &str) -> Result<u32, String> {
 
 impl SettingsView {
     pub(super) fn load_plugin_settings(&mut self, cx: &mut Context<Self>) {
+        self.read_plugins(false, cx);
+    }
+
+    /// Reads the plugins and Python's state; `again`: looks for Python anew (a path was set,
+    /// or Python was installed meanwhile), not the answer kept from the last time.
+    fn read_plugins(&mut self, again: bool, cx: &mut Context<Self>) {
         self.plug.gen_ += 1;
         let gen_ = self.plug.gen_;
-        let call = self.model.read(cx).backend().search_plugins(false);
+        let call = self.model.read(cx).backend().search_plugins(again);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let Ok(v) = call.await else { return };
             let _ = this.update(cx, |this, cx| {
@@ -91,26 +107,8 @@ impl SettingsView {
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             task.await;
-            let _ = this.update(cx, |this, cx| {
-                if python_changed {
-                    // The new path is tried at once.
-                    this.plug.gen_ += 1;
-                    let gen_ = this.plug.gen_;
-                    let call = this.model.read(cx).backend().search_plugins(true);
-                    cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                        let Ok(v) = call.await else { return };
-                        let _ = this.update(cx, |this, cx| {
-                            if this.plug.gen_ == gen_ {
-                                this.plug.view = Some(v);
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .detach();
-                } else {
-                    this.load_plugin_settings(cx);
-                }
-            });
+            // The new path is tried at once.
+            let _ = this.update(cx, |this, cx| this.read_plugins(python_changed, cx));
         })
         .detach();
         cx.notify();
@@ -133,6 +131,9 @@ impl SettingsView {
             Some(s) => s.clone(),
             None => {
                 let ph = placeholder.to_owned();
+                if !history {
+                    self.plug.py_placeholder = Some((crate::i18n::lang(), ph.clone()));
+                }
                 let s = cx.new(|cx| InputState::new(window, cx).placeholder(ph));
                 self.plug.subs.push(cx.subscribe_in(
                     &s,
@@ -177,6 +178,12 @@ impl SettingsView {
                 s
             }
         };
+        // «Находится сам» follows the language.
+        let want = (crate::i18n::lang(), placeholder.to_owned());
+        if !history && self.plug.py_placeholder.as_ref() != Some(&want) {
+            state.update(cx, |s, cx| s.set_placeholder(want.1.clone(), window, cx));
+            self.plug.py_placeholder = Some(want);
+        }
         let focused = state.read(cx).focus_handle(cx).is_focused(window);
         let synced = if history {
             &mut self.plug.synced.1
@@ -278,13 +285,13 @@ impl SettingsView {
             cx,
         );
         let py_focused = py_state.read(cx).focus_handle(cx).is_focused(window);
-        let python_row = ui::row(p)
-            .child(ui::label(
-                L("Python for plugins", "Python для плагинов"),
-                Some((SharedString::from(py_text), py_color)),
-                p,
-            ))
-            .child(ui::input_box(
+        let py_label = ui::label(
+            L("Python for plugins", "Python для плагинов"),
+            Some((SharedString::from(py_text), py_color)),
+            p,
+        );
+        let python_row = if py_ok {
+            ui::row(p).child(py_label).child(ui::input_box(
                 &py_state,
                 py_focused,
                 false,
@@ -293,20 +300,43 @@ impl SettingsView {
                 32.,
                 p,
             ))
-            .when(!py_ok, |r| {
-                r.child(
-                    btn(
-                        "set-plug-py",
-                        Btn::Ghost,
-                        Size::Sm,
-                        Some(glyph::DOWNLOAD),
-                        L("Install Python", "Установить Python"),
-                        false,
-                        p,
+        } else {
+            // Without Python: the box and both ways out under the line (its text says to
+            // press «Найти снова» once Python is installed: that is here).
+            ui::block(p).child(py_label).child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(ui::input_box(
+                        &py_state, py_focused, false, true, None, 32., p,
+                    ))
+                    .child(
+                        btn(
+                            "set-plug-py-again",
+                            Btn::Ghost,
+                            Size::Sm,
+                            Some(glyph::REFRESH),
+                            L("Look again", "Найти снова"),
+                            false,
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.read_plugins(true, cx))),
                     )
-                    .on_click(|_, _, cx| cx.open_url(PYTHON_DOWNLOAD)),
-                )
-            });
+                    .child(
+                        btn(
+                            "set-plug-py",
+                            Btn::Ghost,
+                            Size::Sm,
+                            Some(glyph::DOWNLOAD),
+                            L("Install Python", "Установить Python"),
+                            false,
+                            p,
+                        )
+                        .on_click(|_, _, cx| cx.open_url(PYTHON_DOWNLOAD)),
+                    ),
+            )
+        };
 
         let h_state = self.plug_box(true, s.history_len.to_string(), "50", window, cx);
         let h_focused = h_state.read(cx).focus_handle(cx).is_focused(window);

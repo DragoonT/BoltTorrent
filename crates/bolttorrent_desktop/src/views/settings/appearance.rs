@@ -13,9 +13,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _, PathPromptOptions,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription,
-    UniformListScrollHandle, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
-    uniform_list,
+    ScrollEvent, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Subscription, UniformListScrollHandle, WeakEntity, Window, div, prelude::FluentBuilder as _,
+    px, uniform_list,
 };
 
 use super::{SettingsView, ui};
@@ -35,6 +35,8 @@ pub(super) struct Page {
     /// The font slot whose list is open.
     picking: Option<FontSlot>,
     search: Option<Entity<InputState>>,
+    /// The language of the search box's placeholder.
+    search_lang: Option<Lang>,
     query: String,
     hex: Option<Entity<InputState>>,
     /// The colour box holds something that is not a colour.
@@ -43,6 +45,27 @@ pub(super) struct Page {
     hex_synced: Option<Option<String>>,
     fonts: UniformListScrollHandle,
     subs: Vec<Subscription>,
+}
+
+/// Whether the list moved for this wheel event (it has already taken it): it could still go
+/// that way before. A list without overflow, or at its end, leaves the event to the page.
+fn list_takes_wheel(h: &UniformListScrollHandle, e: &ScrollEvent, window: &Window) -> bool {
+    let st = h.0.borrow();
+    let Some(size) = st.last_item_size else {
+        return false;
+    };
+    let max = (size.contents.height - size.item.height).max(px(0.));
+    let dy = e.delta.pixel_delta(window.line_height()).y;
+    let before = st.base_handle.offset().y - dy;
+    if max <= px(0.5) {
+        false
+    } else if dy < px(0.) {
+        before > -max + px(0.5)
+    } else if dy > px(0.) {
+        before < px(-0.5)
+    } else {
+        false
+    }
 }
 
 /// A preset card's width: four fit in a row at the narrowest window.
@@ -487,8 +510,12 @@ impl SettingsView {
                         .child(L("Theme's own", "Из темы")),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    // The box shows the chosen colour again, without an error about its text
+                    // (also when the choice was already this one).
                     this.look_page.hex_bad = false;
+                    this.look_page.hex_synced = None;
                     this.edit_appearance(cx, |a| a.set_accent(look, None));
+                    cx.notify();
                 })),
         );
         for (en, ru, rgb) in theme::SWATCHES {
@@ -504,7 +531,9 @@ impl SettingsView {
                 .tooltip(tip(L(en, ru)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.look_page.hex_bad = false;
+                    this.look_page.hex_synced = None;
                     this.edit_appearance(cx, |a| a.set_accent(look, Some(rgb)));
+                    cx.notify();
                 })),
             );
         }
@@ -615,6 +644,11 @@ impl SettingsView {
         let t = text.trim();
         let digits = t.trim_start_matches('#');
         let look = self.model.read(cx).look();
+        // An emptied box, once left, shows the colour in effect again.
+        if done && t.is_empty() {
+            self.look_page.hex_synced = None;
+            cx.notify();
+        }
         let bad = match ap::parse_hex(t) {
             _ if t.is_empty() => false,
             Some(rgb) if digits.len() == 6 || done => {
@@ -901,16 +935,32 @@ impl SettingsView {
                 )
                 .into_any_element()
             } else {
-                list.into_any_element()
+                // The wheel over the list moves the list alone; at its end the page goes on.
+                // Every scrolled box under the pointer takes a wheel event, inner ones first
+                // (they paint later), so without this the page slid away under the pointer.
+                let fonts = self.look_page.fonts.clone();
+                div()
+                    .on_scroll(move |e: &ScrollEvent, window, cx| {
+                        if list_takes_wheel(&fonts, e, window) {
+                            cx.stop_propagation();
+                        }
+                    })
+                    .child(list)
+                    .into_any_element()
             })
     }
 
     fn font_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
         let placeholder = L("Find a font…", "Найти шрифт…");
-        if let Some(s) = &self.look_page.search {
-            s.update(cx, |st, cx| st.set_placeholder(placeholder, window, cx));
-            return s.clone();
+        if let Some(s) = self.look_page.search.clone() {
+            // Only when the language changed: setting it redraws the box every time.
+            if self.look_page.search_lang != Some(lang()) {
+                s.update(cx, |st, cx| st.set_placeholder(placeholder, window, cx));
+                self.look_page.search_lang = Some(lang());
+            }
+            return s;
         }
+        self.look_page.search_lang = Some(lang());
         let st = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         self.look_page.subs.push(cx.subscribe_in(
             &st,
@@ -939,13 +989,19 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let mut text = ui::seg(p);
+        // A size between the choices (from an imported file) lights the nearest one.
+        let near = TEXT_SIZES
+            .iter()
+            .copied()
+            .min_by_key(|n| (i64::from(*n) - i64::from(a.text_size)).abs())
+            .unwrap_or(a.text_size);
         for n in TEXT_SIZES {
             text =
                 text.child(
                     ui::seg_item(
                         format!("set-text-{n}"),
                         format!("{n}\u{a0}%"),
-                        a.text_size.clamp(90, 125) == n,
+                        near == n,
                         p,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -1076,11 +1132,20 @@ impl SettingsView {
                     "set-smooth-scroll",
                     a.smooth_scroll,
                     L("Smooth scrolling", "Плавная прокрутка"),
+                    // With less motion (the choice above, or Windows') the wheel steps at once
+                    // whatever this says (app.rs, `sync_theme`).
                     Some(
-                        L(
-                            "The mouse wheel glides to its place instead of jumping a notch at a time.",
-                            "Колесо мыши плавно доводит список до места, а не прыгает на щелчок.",
-                        )
+                        if cx.reduce_motion() {
+                            L(
+                                "Not now: with less motion (above, or Windows' «Show animations» off) the wheel moves a step at once.",
+                                "Сейчас не действует: при сокращённой анимации (выше или «Показывать анимацию» в Windows) колесо прокручивает сразу на шаг.",
+                            )
+                        } else {
+                            L(
+                                "The mouse wheel glides to its place instead of jumping a notch at a time.",
+                                "Колесо мыши плавно доводит список до места, а не прыгает на щелчок.",
+                            )
+                        }
                         .into(),
                     ),
                     p,
@@ -1102,12 +1167,19 @@ impl SettingsView {
                     window,
                     cx,
                 )
-                .when(has_mica, |d| {
-                    d.on_click(
-                        cx.listener(|this, _, _, cx| {
+                .map(|d| {
+                    if has_mica {
+                        d.on_click(cx.listener(|this, _, _, cx| {
                             this.edit_appearance(cx, |a| a.mica = !a.mica)
-                        }),
-                    )
+                        }))
+                    } else {
+                        // Nothing to switch here: no pointer, no hover, quiet.
+                        let line = p.line;
+                        d.cursor_default()
+                            .opacity(0.6)
+                            .hover(move |s| s.border_color(line))
+                            .active(move |s| s.border_color(line))
+                    }
                 }),
                 p,
             ))

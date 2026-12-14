@@ -12,7 +12,7 @@ use gpui_kit::{
     div, px,
 };
 
-use super::{SettingsView, tr, ui};
+use super::{SettingsView, Turns, newest, tr, ui};
 use crate::{
     api::{BanRule, NetExtras, NetExtrasView},
     i18n::{L, plural},
@@ -45,6 +45,19 @@ pub(super) struct NetPage {
     synced: HashMap<NetBox, String>,
     errors: HashMap<NetBox, String>,
     subs: Vec<Subscription>,
+    pub(super) turns: Turns<NetExtras>,
+    /// The settings couldn't be read (else «Loading…» would stay for good).
+    failed: bool,
+}
+
+impl NetPage {
+    /// The section opens again: the boxes show the saved values again, without errors.
+    pub(super) fn forget(&mut self) {
+        self.synced.clear();
+        self.errors.clear();
+        self.list_synced = None;
+        self.list_error = None;
+    }
 }
 
 /// The saved value a box shows.
@@ -131,10 +144,16 @@ impl SettingsView {
         let gen_ = self.net.gen_;
         let call = self.model.read(cx).backend().net_extras();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok(got) = call.await else { return };
+            let got = call.await;
             let _ = this.update(cx, |this, cx| {
                 if this.net.gen_ == gen_ {
-                    this.net.view = Some(got);
+                    match got {
+                        Ok(v) => {
+                            this.net.view = Some(v);
+                            this.net.failed = false;
+                        }
+                        Err(_) => this.net.failed = this.net.view.is_none(),
+                    }
                     cx.notify();
                 }
             });
@@ -150,10 +169,20 @@ impl SettingsView {
         if next == view.settings {
             return;
         }
-        // Shown at once; the engine's answer follows.
+        // Shown at once; the engine's answer follows. A reading on its way would show the old
+        // value: it is dropped.
         if let Some(v) = self.net.view.as_mut() {
             v.settings = next.clone();
         }
+        self.net.gen_ += 1;
+        if let Some(next) = self.net.turns.ask(next, newest) {
+            self.send_net(next, cx);
+        }
+        cx.notify();
+    }
+
+    /// One save of the extras; the next waiting one follows it, the last reads them back.
+    fn send_net(&mut self, next: NetExtras, cx: &mut Context<Self>) {
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().set_net_extras(next);
             m.act(
@@ -167,10 +196,12 @@ impl SettingsView {
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             task.await;
-            let _ = this.update(cx, |this, cx| this.load_net_extras(cx));
+            let _ = this.update(cx, |this, cx| match this.net.turns.done() {
+                Some(next) => this.send_net(next, cx),
+                None => this.load_net_extras(cx),
+            });
         })
         .detach();
-        cx.notify();
     }
 
     /// The box `b`, made the first time; it takes the saved value when that changed and the
@@ -190,7 +221,9 @@ impl SettingsView {
             self.net.subs.push(cx.subscribe_in(
                 &state,
                 window,
-                move |this, _, ev: &InputEvent, _, cx| match ev {
+                move |this, _, ev: &InputEvent, window, cx| match ev {
+                    // Enter in the ban box is its «Ban».
+                    InputEvent::PressEnter { .. } if b == NetBox::Ban => this.ban_typed(window, cx),
                     InputEvent::Blur | InputEvent::PressEnter { .. } => this.commit_net(b, cx),
                     InputEvent::Change => {
                         if this.net.errors.contains_key(&b) {
@@ -442,6 +475,18 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let Some(view) = self.net.view.clone() else {
+            if self.net.failed {
+                return div().child(self.read_failed(
+                    "set-net-retry",
+                    L(
+                        "Couldn't read the network settings.",
+                        "Не удалось прочитать настройки сети.",
+                    ),
+                    p,
+                    cx,
+                    |this, cx| this.load_net_extras(cx),
+                ));
+            }
             return div().child(ui::cs(L("Loading…", "Загрузка…"), false, p));
         };
         let (s, st) = (&view.settings, &view.status);
