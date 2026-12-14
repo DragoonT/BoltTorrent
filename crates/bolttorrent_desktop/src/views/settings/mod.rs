@@ -1543,11 +1543,6 @@ impl SettingsView {
                         this.close(window, cx);
                     }
                 }))
-                // The window's Ctrl+V (a link to add) outranks a text box's own (see app.rs)
-                // and does nothing while Settings is open: here it is the box's paste again.
-                .on_action(cx.listener(|_, _: &crate::app::PasteLink, window, cx| {
-                    window.dispatch_action(Box::new(gpui_kit::component::input::Paste), cx);
-                }))
                 .on_action(cx.listener(|this, _: &crate::app::FindTorrent, window, cx| {
                     let s = this.ensure_search(window, cx);
                     let f = s.read(cx).focus_handle(cx);
