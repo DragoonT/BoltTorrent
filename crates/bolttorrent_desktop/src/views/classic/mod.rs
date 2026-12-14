@@ -85,6 +85,8 @@ actions!(
         /// View → Look
         LookTablo,
         LookClassic,
+        /// View → Both networks: the merged list shows Intake and Air (the sidebar's «Все»)
+        ShowBothNets,
         /// File → Quit
         Quit,
         /// Help → About
@@ -118,6 +120,17 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-j", TogglePane, Some(ROOT)),
         KeyBinding::new("ctrl-shift-j", SwapPaneDock, Some(ROOT)),
     ]);
+}
+
+/// How wide the docked details pane is drawn in a window `vw` wide: beside the table, the
+/// user's width as far as the table keeps its least; under it, the window less the sidebar.
+/// The pane's content lays itself out by it (`DetailsView::pane_width`).
+pub(crate) fn pane_width(l: &ClassicLayout, vw: f32) -> f32 {
+    let main_w = vw - ClassicView::side_room(l);
+    match l.pane {
+        PaneDock::Right => l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN)),
+        _ => main_w,
+    }
 }
 
 /// The status groups of the sidebar.
@@ -311,6 +324,10 @@ pub struct ClassicView {
     /// The drive of the download folder and its free bytes.
     free: Option<(String, u64)>,
     focus_taken: bool,
+    /// A dialog was open last frame (`AppModel::modal_open`), and until when the table takes
+    /// back a focus the closed dialog left outside the layout.
+    modal_was: bool,
+    reclaim_until: Option<std::time::Instant>,
     /// Where a dragged column or section would land: before (false) or after this one.
     col_drop: Option<(Column, bool)>,
     /// The column whose header is being dragged.
@@ -383,6 +400,8 @@ impl ClassicView {
             session: None,
             free: None,
             focus_taken: false,
+            modal_was: false,
+            reclaim_until: None,
             col_drop: None,
             col_moving: None,
             section_drop: None,
@@ -553,6 +572,41 @@ impl ClassicView {
             .cloned()
     }
 
+    /// What Start, Pause and Remove of the toolbar and the menu bar would change: some target
+    /// to start, some to pause, any target at all.
+    fn can_act(&self, cx: &App) -> (bool, bool, bool) {
+        let targets = self.targets(cx);
+        (
+            targets.iter().any(paused_now),
+            targets
+                .iter()
+                .any(|t| !paused_now(t) && t.state != StateName::Error),
+            !targets.is_empty(),
+        )
+    }
+
+    /// Whether the selected torrent can go up and down the download queue: not past its
+    /// first and last places.
+    fn queue_room(&self, cx: &App) -> (bool, bool) {
+        let Some(q) = self
+            .cursor(cx)
+            .filter(|t| t.kind == Kind::Intake && !t.finished)
+            .and_then(|t| t.queue_pos)
+        else {
+            return (false, false);
+        };
+        let last = self
+            .model
+            .read(cx)
+            .torrents_of(Kind::Intake)
+            .into_iter()
+            .filter(|t| !t.finished)
+            .filter_map(|t| t.queue_pos)
+            .max()
+            .unwrap_or(q);
+        (q > 0, q < last)
+    }
+
     // ---- what the toolbar and the menus do ---------------------------------------------------
 
     fn start_selected(&mut self, cx: &mut Context<Self>) {
@@ -589,7 +643,8 @@ impl ClassicView {
         else {
             return;
         };
-        if up && q == 0 {
+        let (can_up, can_down) = self.queue_room(cx);
+        if (up && !can_up) || (!up && !can_down) {
             return;
         }
         let pos = if up { q - 1 } else { q + 1 };
@@ -770,8 +825,14 @@ impl ClassicView {
         }
     }
 
-    /// Ctrl+J: folds or unfolds the pane; a hidden pane comes back under the table.
+    /// Ctrl+J: folds or unfolds the pane; a hidden pane comes back under the table, and the
+    /// details in a window of their own come back into the pane.
     fn toggle_pane(&mut self, cx: &mut Context<Self>) {
+        if popout::is_open(cx, Panel::Details) {
+            cx.defer(|cx| popout::close(cx, Panel::Details));
+            self.model.update(cx, |m, cx| m.fold_pane(false, cx));
+            return;
+        }
         if self.layout(cx).pane == PaneDock::Hidden {
             self.edit_layout(cx, |l| l.pane = PaneDock::Bottom);
             self.model.update(cx, |m, cx| m.fold_pane(false, cx));
@@ -781,6 +842,22 @@ impl ClassicView {
             let folded = !m.pane_folded;
             m.fold_pane(folded, cx)
         });
+    }
+
+    /// A double click or Enter on a row: its details, in the pane (a hidden one comes back
+    /// under the table) or in their own window when they are there.
+    pub(super) fn open_row(&mut self, hash: String, cx: &mut Context<Self>) {
+        self.show_hidden_pane(cx);
+        self.model
+            .update(cx, |m, cx| m.open_details(Some(hash), None, cx));
+    }
+
+    /// A pane the layout hid comes back under the table (the details in their own window
+    /// stay there).
+    pub(super) fn show_hidden_pane(&mut self, cx: &mut Context<Self>) {
+        if self.layout(cx).pane == PaneDock::Hidden && !popout::is_open(cx, Panel::Details) {
+            self.edit_layout(cx, |l| l.pane = PaneDock::Bottom);
+        }
     }
 
     /// The pane under the table or beside it.
@@ -884,13 +961,47 @@ impl Render for ClassicView {
             self.focus_taken = true;
             window.focus(&self.table_focus, cx);
         }
+        // The keys belong to the table whenever nothing else here asked for them: the
+        // layout's root holds the focus only for a moment (a menu of the bar runs its command
+        // from it), and a dialog gives the focus back to it, to nothing, or to the window's
+        // root when it closes (its own give-back runs at the end of the frame, so for a moment
+        // after a dialog the focus is taken from outside the layout too). Without this the
+        // arrows, Space, Enter and Del did nothing until the table was clicked. A field here
+        // that has the focus keeps it.
+        let modal = self.model.read(cx).modal_open();
+        if self.modal_was && !modal {
+            self.reclaim_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+        }
+        self.modal_was = modal;
+        let reclaim = self
+            .reclaim_until
+            .is_some_and(|t| std::time::Instant::now() < t);
+        if !reclaim {
+            self.reclaim_until = None;
+        }
+        let menu_open = [self.bar.as_ref(), self.row_menu.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|m| m.is_open());
+        if f.ready && !f.stats_open && !modal && !menu_open {
+            let stray = match window.focused(cx) {
+                None => true,
+                Some(_) if self.focus.is_focused(window) => true,
+                Some(_) => reclaim && !self.focus.contains_focused(window, cx),
+            };
+            if stray {
+                window.focus(&self.table_focus, cx);
+            }
+        }
 
-        // Drops that ended outside their targets leave nothing behind.
+        // Drops that ended outside their targets leave nothing behind. A column's resize is
+        // kept: it is noted on the press, before the drag begins, and a frame drawn in
+        // between (the engine's snapshot comes twice a second) must not forget it, or the
+        // drag that follows would resize nothing. The next press on an edge replaces it.
         if !cx.has_active_drag() {
             self.col_drop = None;
             self.col_moving = None;
             self.section_drop = None;
-            self.resizing = None;
         }
         let l = self.layout(cx);
         // A menu bar put away takes its open menu with it.
@@ -1007,6 +1118,11 @@ impl Render for ClassicView {
                     .flatten()
                     .find(|m| m.is_open());
                 let Some(m) = open else {
+                    // A menu bar that Alt showed goes again, as in Windows' own programs.
+                    if std::mem::take(&mut this.menu_peek) {
+                        cx.notify();
+                        return;
+                    }
                     cx.propagate();
                     return;
                 };
@@ -1049,6 +1165,27 @@ impl Render for ClassicView {
                 };
                 this.dock_pane(next, cx);
             }))
+            // View → a network: in the merged list it filters the rows as the sidebar's «Сеть»
+            // does (the window's own handler then makes it the open network).
+            .on_action(cx.listener(|this, _: &crate::app::ShowIntake, _, cx| {
+                if this.model.read(cx).merged() {
+                    this.net = Some(Kind::Intake);
+                    cx.notify();
+                }
+                cx.propagate();
+            }))
+            .on_action(cx.listener(|this, _: &crate::app::ShowAir, _, cx| {
+                if this.model.read(cx).merged() {
+                    this.net = Some(Kind::Air);
+                    cx.notify();
+                }
+                cx.propagate();
+            }))
+            .on_action(cx.listener(|this, _: &ShowBothNets, _, cx| {
+                this.net = None;
+                this.model.update(cx, |m, cx| m.close_stats(cx));
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &LookTablo, _, cx| {
                 this.model.update(cx, |m, cx| m.set_look(Look::Tablo, cx));
             }))
@@ -1070,6 +1207,20 @@ impl Render for ClassicView {
             .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, _| {
                 this.alt_alone = false;
             }))
+            // A press on anything that takes no focus itself (a toolbar button, a filter of
+            // the sidebar, the status bar, the pane's tabs) leaves the keys with the table
+            // rather than with this root, which the press would focus otherwise (it tracks
+            // the focus for the menus). Fields and menus focus themselves first.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if window.default_prevented() || this.model.read(cx).stats_open {
+                        return;
+                    }
+                    window.focus(&this.table_focus, cx);
+                    window.prevent_default();
+                }),
+            )
             .child(self.render_title(window, cx))
             .child(self.render_toolbar(&f, window, cx))
             .child(
@@ -1105,6 +1256,23 @@ impl Render for ClassicView {
 mod tests {
     use super::*;
     use crate::views::list::sort::tests::torrent;
+
+    #[test]
+    fn the_pane_is_laid_out_by_the_width_it_is_drawn() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        let mut l = ClassicLayout {
+            pane: PaneDock::Right,
+            ..ClassicLayout::default()
+        };
+        // Beside the table: the user's width, but the table keeps its least in a small window.
+        assert_eq!(pane_width(&l, 1200.), layout::PANE_W);
+        assert_eq!(pane_width(&l, 960.), layout::PANE_W_MIN);
+        // Under the table: the window less the sidebar and its border.
+        l.pane = PaneDock::Bottom;
+        assert_eq!(pane_width(&l, 1200.), 1200. - ClassicView::side_room(&l));
+        l.side = false;
+        assert_eq!(pane_width(&l, 1200.), 1200.);
+    }
 
     #[test]
     fn trackers_group_by_site() {

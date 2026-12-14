@@ -37,8 +37,8 @@ use crate::{
             glyph_el, input_frame, scroll_thumb, select, spinner, tinted, tip, wait,
         },
         rss::{
-            cell, empty_state, full_date, fx_title, ibtn, l2, source_of, th, thead, tint_btn, trow,
-            unix_now,
+            cell, empty_state, full_date, fx_title, ibtn, l2, source_of, text_scale, th, thead,
+            tint_btn, trow, unix_now,
         },
         search_filter as sf,
     },
@@ -66,10 +66,18 @@ impl SortKey {
     }
 }
 
-/// Biggest, most seeded or newest first; unknown values last; ties keep the engines' order.
-pub fn sorted(results: &[SearchResult], key: SortKey) -> Vec<SearchResult> {
+/// Biggest, most seeded or newest first (`desc`), else the other way round; unknown values
+/// last either way; ties keep the engines' order.
+pub fn sorted(results: &[SearchResult], key: SortKey, desc: bool) -> Vec<SearchResult> {
     let mut v = results.to_vec();
-    v.sort_by_key(|r| std::cmp::Reverse(key.of(r)));
+    if desc {
+        v.sort_by_key(|r| std::cmp::Reverse(key.of(r)));
+    } else {
+        v.sort_by_key(|r| {
+            let k = key.of(r);
+            (k < 0, k)
+        });
+    }
     v
 }
 
@@ -169,6 +177,8 @@ pub struct SearchView {
     /// The category new searches use (an index of `meta::CATEGORIES`).
     category: usize,
     sort: SortKey,
+    /// Biggest first; a second click on the column's header turns it round.
+    sort_desc: bool,
     /// Counts Torznab searches: a late answer for a closed or stopped tab is dropped.
     seq: u64,
     polling: bool,
@@ -185,6 +195,9 @@ pub struct SearchView {
     /// The demo's query, typed into the box on the next frame.
     pending_text: Option<String>,
     scroll: ScrollHandle,
+    /// The tab strip: a new or picked tab is scrolled into sight (`reveal_tab`).
+    tabs_scroll: ScrollHandle,
+    reveal_tab: bool,
 }
 
 fn is_magnet(link: &str) -> bool {
@@ -214,6 +227,7 @@ impl SearchView {
             session_loaded: false,
             category: 0,
             sort: SortKey::Seeders,
+            sort_desc: true,
             seq: 0,
             polling: false,
             menus: Menus::default(),
@@ -225,6 +239,8 @@ impl SearchView {
             focus_query: false,
             pending_text: None,
             scroll: ScrollHandle::new(),
+            tabs_scroll: ScrollHandle::new(),
+            reveal_tab: false,
         }
     }
 
@@ -389,6 +405,13 @@ impl SearchView {
             .is_some_and(|v| v.python.state == PythonState::Ok)
     }
 
+    /// Some engine would answer: an indexer that is on, or a plugin that is on with Python to
+    /// run it. Without one a search would open a tab that only says «nothing found».
+    fn can_search(&self) -> bool {
+        !self.enabled_indexers().is_empty()
+            || (!self.enabled_plugins().is_empty() && self.python_ok())
+    }
+
     fn tab_index(&self, id: u64) -> Option<usize> {
         self.tabs.iter().position(|t| t.id == id)
     }
@@ -398,7 +421,7 @@ impl SearchView {
     /// Searches for `text` (the demo's query; else what is typed) in a new tab.
     fn run(&mut self, text: Option<String>, cx: &mut Context<Self>) {
         let query = text.unwrap_or_else(|| self.text(cx)).trim().to_owned();
-        if query.is_empty() {
+        if query.is_empty() || !self.can_search() {
             return;
         }
         self.history_open = false;
@@ -411,6 +434,7 @@ impl SearchView {
         let cat = meta::CATEGORIES[self.category.min(meta::CATEGORIES.len() - 1)].to_owned();
         self.tabs.push(Tab::new(self.next_tab, query, cat));
         self.current = self.tabs.len() - 1;
+        self.reveal_tab = true;
         self.start(self.next_tab, cx);
     }
 
@@ -618,6 +642,7 @@ impl SearchView {
             self.current -= 1;
         }
         self.synced_tab = None;
+        self.reveal_tab = true;
         self.save_session(cx);
         cx.notify();
     }
@@ -626,6 +651,7 @@ impl SearchView {
         if i < self.tabs.len() && i != self.current {
             self.current = i;
             self.synced_tab = None;
+            self.reveal_tab = true;
             cx.notify();
         }
     }
@@ -679,6 +705,7 @@ impl SearchView {
         }
         self.current = s.current.min(self.tabs.len().saturating_sub(1));
         self.synced_tab = None;
+        self.reveal_tab = true;
     }
 
     // ---- downloading ---------------------------------------------------------------------
@@ -860,6 +887,9 @@ impl Render for SearchView {
             });
         }
         self.sync_boxes(window, cx);
+        if std::mem::take(&mut self.reveal_tab) {
+            self.tabs_scroll.scroll_to_item(self.current);
+        }
 
         let p = tinted(&theme::colors(cx), Kind::Intake);
         // The window's height less the dialog's header, footer and its room around it.
@@ -870,7 +900,7 @@ impl Render for SearchView {
         let tab = self.tabs.get(self.current);
         let rows: Vec<SearchResult> = tab
             .map(|t| {
-                sorted(&t.results, self.sort)
+                sorted(&t.results, self.sort, self.sort_desc)
                     .into_iter()
                     .filter(|r| sf::passes(r, &t.filter, &t.query))
                     .collect()
@@ -987,6 +1017,9 @@ impl Render for SearchView {
         let mut footer = vec![
             div()
                 .flex_1()
+                // Gives way to the buttons (960 px, larger text): it wraps instead of running
+                // off the card's left edge.
+                .min_w_0()
                 .text_size(theme::fs(13.))
                 .text_color(p.text_2)
                 .when_some(footer_tab, |d, (q, busy)| {
@@ -1156,19 +1189,28 @@ impl SearchView {
                     "Its results weren't kept. Search again to see what the engines have now.",
                     "Результаты не сохранялись. Повторите поиск, чтобы увидеть, что есть сейчас.",
                 ),
-                Some(
+                Some({
+                    let can = self.can_search();
                     btn(
                         "sx-again-tab",
                         Btn::Primary,
                         Size::Md,
                         Some(glyph::SEARCH),
                         L("Search again", "Искать снова"),
-                        false,
+                        !can,
                         p,
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| this.again(tid, cx)))
-                    .into_any_element(),
-                ),
+                    .when(can, |b| {
+                        b.on_click(cx.listener(move |this, _, _, cx| this.again(tid, cx)))
+                    })
+                    .when(!can, |b| {
+                        b.tooltip(tip(L(
+                            "No indexer or search plugin can search now",
+                            "Сейчас искать не через что",
+                        )))
+                    })
+                    .into_any_element()
+                }),
                 p,
             )
             .into_any_element()
@@ -1221,7 +1263,10 @@ impl SearchView {
             )
             .into_any_element()
         } else {
-            self.render_table(rows, p, cx)
+            // The card's width less its padding.
+            let body_w =
+                (window.viewport_size().width.as_f32() - 2. * DIALOG_EDGE).min(1100.) - 2. * 24.;
+            self.render_table(rows, body_w, p, cx)
         };
         out.child(rest).into_any_element()
     }
@@ -1314,6 +1359,7 @@ impl SearchView {
     ) -> Div {
         let focused = query.focus_handle(cx).contains_focused(window, cx);
         let typed = !self.text(cx).trim().is_empty();
+        let can = self.can_search();
         let busy = self.tabs.get(self.current).is_some_and(Tab::busy);
         let submit = btn(
             "sx-go",
@@ -1321,12 +1367,19 @@ impl SearchView {
             Size::Md,
             Some(glyph::SEARCH),
             L("Search", "Найти"),
-            !typed,
+            !(typed && can),
             p,
         )
         .h(px(36.))
-        .when(typed, |b| {
+        .when(typed && can, |b| {
             b.on_click(cx.listener(|this, _, _, cx| this.run(None, cx)))
+        })
+        // Off with words typed: it says why instead of opening a tab that finds nothing.
+        .when(typed && !can, |b| {
+            b.tooltip(tip(L(
+                "No indexer or search plugin can search now: turn one on, or install Python for the plugins",
+                "Сейчас искать не через что: включите индексатор или поисковый плагин, а для плагинов установите Python",
+            )))
         });
         let stop = busy.then(|| {
             btn(
@@ -1477,6 +1530,7 @@ impl SearchView {
             .mb(px(10.))
             .border_b_1()
             .border_color(p.line)
+            .track_scroll(&self.tabs_scroll)
             .overflow_x_scroll();
         for (i, t) in self.tabs.iter().enumerate() {
             let on = i == self.current;
@@ -1840,18 +1894,22 @@ impl SearchView {
     fn render_table(
         &self,
         rows: &[SearchResult],
+        body_w: f32,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // The fixed columns as wide as their longest header or value, so the names take the
-        // rest and wrap less; a long engine name is cut (its whole name on hover).
-        const W_SIZE: f32 = 84.;
-        const W_SEED: f32 = 80.;
-        const W_LEECH: f32 = 72.;
+        // rest and wrap less; a long engine name is cut (its whole name on hover). They grow
+        // with the text size, so «Seeders» and «Leechers» don't run into their neighbours.
+        let s = text_scale();
+        let (w_size, w_seed, w_leech, w_date, w_act) =
+            (84. * s, 80. * s, 72. * s, 88. * s, 150. * s);
         const W_ENGINE: f32 = 170.;
-        const W_DATE: f32 = 88.;
-        const W_ACT: f32 = 150.;
+        // Too little left for the names (960 px, larger text): the engine goes under the name
+        // instead of having a column of its own.
+        let narrow = body_w - (w_size + w_seed + w_leech + w_date + w_act + W_ENGINE) < 200.;
         let now = unix_now();
+        let desc = self.sort_desc;
         let sort_head = |label: &str, key: SortKey, w: f32, right: bool, cx: &mut Context<Self>| {
             let on = self.sort == key;
             let hover = p.text;
@@ -1869,9 +1927,24 @@ impl SearchView {
                 .text_color(if on { p.text } else { p.text_3 })
                 .hover(move |s| s.text_color(hover))
                 .child(label.to_owned())
-                .when(on, |d| d.child(glyph_el(glyph::CHEVRON_DOWN, 9.)))
+                .when(on, |d| {
+                    d.child(glyph_el(
+                        if desc {
+                            glyph::CHEVRON_DOWN
+                        } else {
+                            glyph::CHEVRON_UP
+                        },
+                        9.,
+                    ))
+                })
+                // A click sorts by the column, biggest first; another turns the order round.
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.sort = key;
+                    if this.sort == key {
+                        this.sort_desc = !this.sort_desc;
+                    } else {
+                        this.sort = key;
+                        this.sort_desc = true;
+                    }
                     cx.notify();
                 }))
         };
@@ -1880,27 +1953,29 @@ impl SearchView {
             .child(sort_head(
                 L("Size", "Размер"),
                 SortKey::Size,
-                W_SIZE,
+                w_size,
                 true,
                 cx,
             ))
             .child(sort_head(
                 L("Seeders", "Сиды"),
                 SortKey::Seeders,
-                W_SEED,
+                w_seed,
                 true,
                 cx,
             ))
-            .child(th(L("Leechers", "Личи"), Some(W_LEECH), true))
-            .child(th(L("Engine", "Поисковик"), Some(W_ENGINE), false))
+            .child(th(L("Leechers", "Личи"), Some(w_leech), true))
+            .when(!narrow, |h| {
+                h.child(th(L("Engine", "Поисковик"), Some(W_ENGINE), false))
+            })
             .child(sort_head(
                 L("Date", "Дата"),
                 SortKey::Date,
-                W_DATE,
+                w_date,
                 false,
                 cx,
             ))
-            .child(div().w(px(W_ACT)).flex_shrink_0());
+            .child(div().w(px(w_act)).flex_shrink_0());
         let dash = || "\u{2014}".to_owned();
         let mut body = div()
             .id("sx-rows")
@@ -1952,15 +2027,40 @@ impl SearchView {
             .when(!fetching, |b| {
                 b.on_click(cx.listener(move |this, _, _, cx| this.download(hit.clone(), cx)))
             });
+            let title = cell(None, false)
+                .child(fx_title(r.title.clone(), false, p))
+                .when(narrow, |c| {
+                    c.child(
+                        div()
+                            .id(("sx-ix", i))
+                            .mt(px(1.))
+                            .truncate()
+                            .text_size(theme::fs(12.))
+                            .line_height(theme::fs(16.))
+                            .text_color(p.text_3)
+                            .child(r.indexer.clone())
+                            .tooltip(tip(r.indexer.clone())),
+                    )
+                });
+            let engine = (!narrow).then(|| {
+                cell(Some(W_ENGINE), false).child(
+                    div()
+                        .id(("sx-ix", i))
+                        .truncate()
+                        .text_color(p.text_2)
+                        .child(r.indexer.clone())
+                        .tooltip(tip(r.indexer.clone())),
+                )
+            });
             body = body.child(
                 trow(("sx-r", i), p)
-                    .child(cell(None, false).child(fx_title(r.title.clone(), false, p)))
+                    .child(title)
                     .child(
-                        cell(Some(W_SIZE), true)
+                        cell(Some(w_size), true)
                             .whitespace_nowrap()
                             .child(r.size.map(bytes).unwrap_or_else(dash)),
                     )
-                    .child(cell(Some(W_SEED), true).child(match r.seeders {
+                    .child(cell(Some(w_seed), true).child(match r.seeders {
                         Some(n) => {
                             let (fg, bg) = if n >= 50 {
                                 (p.green, p.green.opacity(0.14))
@@ -1985,22 +2085,13 @@ impl SearchView {
                         None => div().text_color(p.text_3).child(dash()).into_any_element(),
                     }))
                     .child(
-                        cell(Some(W_LEECH), true)
+                        cell(Some(w_leech), true)
                             .child(r.leechers.map_or_else(dash, |n| n.to_string())),
                     )
+                    .children(engine)
+                    .child(cell(Some(w_date), false).child(date))
                     .child(
-                        cell(Some(W_ENGINE), false).child(
-                            div()
-                                .id(("sx-ix", i))
-                                .truncate()
-                                .text_color(p.text_2)
-                                .child(r.indexer.clone())
-                                .tooltip(tip(r.indexer.clone())),
-                        ),
-                    )
-                    .child(cell(Some(W_DATE), false).child(date))
-                    .child(
-                        cell(Some(W_ACT), true).child(
+                        cell(Some(w_act), true).child(
                             div()
                                 .flex()
                                 .items_center()
@@ -2056,22 +2147,123 @@ mod tests {
             r("b", None, Some(9), Some(10)),
             r("c", Some(7), Some(2), None),
         ];
-        let titles = |k| {
-            sorted(&list, k)
+        let titles = |k, desc| {
+            sorted(&list, k, desc)
                 .into_iter()
                 .map(|x| x.title)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(titles(SortKey::Seeders), ["b", "c", "a"]);
-        assert_eq!(titles(SortKey::Size), ["c", "a", "b"]);
-        assert_eq!(titles(SortKey::Date), ["a", "b", "c"]);
+        assert_eq!(titles(SortKey::Seeders, true), ["b", "c", "a"]);
+        assert_eq!(titles(SortKey::Size, true), ["c", "a", "b"]);
+        assert_eq!(titles(SortKey::Date, true), ["a", "b", "c"]);
+        // Turned round: smallest first, and what has no value stays last.
+        assert_eq!(titles(SortKey::Seeders, false), ["c", "b", "a"]);
+        assert_eq!(titles(SortKey::Size, false), ["a", "c", "b"]);
+        assert_eq!(titles(SortKey::Date, false), ["b", "a", "c"]);
     }
 
     #[test]
     fn zero_seeders_sort_above_unknown() {
         let list = vec![r("x", None, None, None), r("y", None, Some(0), None)];
-        let s = sorted(&list, SortKey::Seeders);
+        let s = sorted(&list, SortKey::Seeders, true);
         assert_eq!(s[0].title, "y");
+        let s = sorted(&list, SortKey::Seeders, false);
+        assert_eq!(s[0].title, "y");
+    }
+
+    /// The search window in a headless window on the demo engine (`rss::ui`).
+    mod ui {
+        use gpui_kit::{ClipboardItem, TestAppContext};
+
+        use super::*;
+        use crate::views::rss::ui::{Ui, open};
+
+        fn open_search(cx: &mut TestAppContext) -> (Ui, Entity<SearchView>) {
+            let ui = open(cx);
+            let view = ui.h.read_with(cx, |h, _| h.search.clone());
+            let model = ui.model(cx);
+            ui.act(cx, |_, cx| {
+                model.update(cx, |m, cx| m.open_search(true, cx))
+            });
+            assert!(
+                view.read_with(cx, |v, _| v.indexers.is_some()),
+                "the indexers were read"
+            );
+            (ui, view)
+        }
+
+        #[gpui_kit::test]
+        fn a_pasted_query_searches_in_a_new_tab(cx: &mut TestAppContext) {
+            let (ui, view) = open_search(cx);
+            let before = view.read_with(cx, |v, _| v.tabs.len());
+            let q = view
+                .read_with(cx, |v, _| v.query.clone())
+                .expect("the query box");
+            ui.focus(cx, &q);
+            cx.write_to_clipboard(ClipboardItem::new_string("debian netinst".into()));
+            ui.press(cx, "ctrl-v");
+            assert_eq!(
+                q.read_with(cx, |s, _| s.value().to_string()),
+                "debian netinst"
+            );
+            assert_eq!(
+                ui.pasted_links(cx),
+                0,
+                "the box took Ctrl+V, not the window"
+            );
+            ui.press(cx, "enter");
+            let (tabs, current, history) = view.read_with(cx, |v, _| {
+                (
+                    v.tabs.iter().map(|t| t.query.clone()).collect::<Vec<_>>(),
+                    v.current,
+                    v.history.clone(),
+                )
+            });
+            assert_eq!(tabs.len(), before + 1);
+            assert_eq!(
+                tabs[current], "debian netinst",
+                "the new tab is the open one"
+            );
+            assert_eq!(history.first().map(String::as_str), Some("debian netinst"));
+            // The demo's indexers answer after 900 ms.
+            ui.wait_engine(cx, 1100);
+            let found = view.read_with(cx, |v, _| v.tabs[v.current].results.len());
+            assert!(found > 0, "the indexers' results came into the tab");
+        }
+
+        #[gpui_kit::test]
+        fn a_pasted_number_filters_the_open_tab(cx: &mut TestAppContext) {
+            let (ui, view) = open_search(cx);
+            let q = view
+                .read_with(cx, |v, _| v.query.clone())
+                .expect("the query box");
+            ui.focus(cx, &q);
+            ui.typing(cx, "ubuntu");
+            ui.press(cx, "enter");
+            // The engines answer after a while; the filter row shows once there are results.
+            ui.act(cx, |_, cx| {
+                view.update(cx, |v, cx| {
+                    let t = &mut v.tabs[v.current];
+                    t.results
+                        .push(r("Ubuntu 24.04", Some(6 << 30), Some(120), None));
+                    t.results
+                        .push(r("Ubuntu 22.04", Some(4 << 30), Some(12), None));
+                    cx.notify();
+                })
+            });
+            let seeds = view.read_with(cx, |v, _| v.boxes[&FBox::SeedsMin].clone());
+            ui.focus(cx, &seeds);
+            cx.write_to_clipboard(ClipboardItem::new_string("50".into()));
+            ui.press(cx, "ctrl-v");
+            let min = view.read_with(cx, |v, _| v.tabs[v.current].filter.min_seeds);
+            assert_eq!(min, Some(50));
+            ui.typing(cx, "x");
+            assert!(
+                view.read_with(cx, |v, _| v.bad.contains(&FBox::SeedsMin)),
+                "a box that isn't a number is marked"
+            );
+            ui.wait_engine(cx, 1100);
+        }
     }
 
     #[test]

@@ -28,9 +28,8 @@ futures-timer = "3"
 png = "0.18"
 
 [dev-dependencies]
-# GPUI's headless test windows (`#[gpui_kit::test]`, `TestAppContext`) with their own clipboard:
-# the keyboard and paste tests type into real fields without touching the system clipboard.
-gpui = { package = "gpui-pre", version = "0.3.15", features = ["test-support"] }
+# Headless windows for UI tests (clicks, keys, the test platform's clipboard).
+gpui-kit = { version = "0.12.0", features = ["test-support"] }
 
 [target.'cfg(windows)'.dependencies]
 tray-icon = { version = "0.27", default-features = false }

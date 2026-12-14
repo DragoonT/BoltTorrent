@@ -9,7 +9,7 @@
 
 use chrono::Datelike as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight,
+    AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
     PathBuilder, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     canvas, div, fill, point, prelude::FluentBuilder as _, px, relative, size,
@@ -266,29 +266,9 @@ impl DetailsView {
         let footer = (tab == PaneTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
             .flatten();
-        // Tabs are switched often: the new one only fades in, quickly and in place; the tab
-        // shown when the pane first draws is simply there.
-        let turn = window.use_keyed_state("pane-tab-turn", cx, |_, _| (tab, 0usize));
-        let n = turn.update(cx, |(last, n), _| {
-            if *last != tab {
-                *last = tab;
-                *n += 1;
-            }
-            *n
-        });
-        let body = if n == 0 {
-            div().child(body).into_any_element()
-        } else {
-            div()
-                .child(body)
-                .with_animation(
-                    ("pane-tab-in", n),
-                    Animation::new(crate::motion::d(crate::motion::HOVER))
-                        .with_easing(crate::motion::ease_out),
-                    |this, v| this.opacity(v),
-                )
-                .into_any_element()
-        };
+        // Tabs are switched often: the new one is simply there (the owner's rule: no motion
+        // on tab switches).
+        let body = div().child(body).into_any_element();
         div()
             .id("pane")
             .size_full()
@@ -327,17 +307,13 @@ impl DetailsView {
     /// How wide the pane is: the window of its own, the right dock's width, or the window less
     /// the sidebar under the table.
     fn pane_width(&self, window: &Window, cx: &Context<Self>) -> f32 {
-        use crate::layout::PaneDock;
         let vw = window.viewport_size().width.as_f32();
         if self.always_docked {
             return vw;
         }
-        let l = &self.model.read(cx).prefs.layout.classic;
-        match l.pane {
-            PaneDock::Right => l.pane_w.min(vw),
-            // The sidebar grows with the text (`ClassicView::side_w`).
-            _ => vw - if l.side { l.side_w * text_scale() } else { 0. },
-        }
+        // As Classic draws it: a right pane gives way to the table in a narrow window, and
+        // the sidebar grows with the text.
+        crate::views::classic::pane_width(&self.model.read(cx).prefs.layout.classic, vw)
     }
 
     // ---- General ------------------------------------------------------------------------------
@@ -985,6 +961,16 @@ impl DetailsView {
                 }
             }
         }
+        // Still too narrow (a right pane in a small window): the client goes as a whole
+        // rather than shrink to nothing under its name, and the address takes what is left.
+        if need(&cols) > room {
+            cols.retain(|c| c.0 != Some(PeerSort::Client));
+            for c in cols.iter_mut() {
+                if c.0 == Some(PeerSort::Addr) {
+                    c.2 = 0.;
+                }
+            }
+        }
         let cell = |w: f32, right: bool| {
             div()
                 .h_full()
@@ -1352,8 +1338,10 @@ impl DetailsView {
                     .child(legend(blue, L("Download", "Приём"), now_d))
                     .child(legend(green, L("Upload", "Отдача"), now_u))
                     .child(div().flex_1())
+                    // The scale's top, not the peak: it stands a little above the fastest
+                    // second (and at no less than 64 KiB/s).
                     .child(div().text_color(p.text_3).child(l2(
-                        format!("whole session · peak {} · last 5 min", speed(top as u64)),
+                        format!("whole session · scale to {} · last 5 min", speed(top as u64)),
                         format!("вся сессия · шкала до {} · 5 мин", speed(top as u64)),
                     ))),
             )

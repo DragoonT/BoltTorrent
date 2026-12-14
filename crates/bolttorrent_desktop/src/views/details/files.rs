@@ -65,6 +65,9 @@ struct TreeCtx<'a> {
     /// progress bars stand in one column: the priority and Play (Intake), Play alone (a
     /// torrent with media), or none.
     act_w: f32,
+    /// The torrent has media: a row without Play keeps its place empty, so every priority
+    /// stands in one column.
+    play_slot: bool,
 }
 
 impl DetailsView {
@@ -199,6 +202,7 @@ impl DetailsView {
                 (false, true) => 26.,
                 (false, false) => 0.,
             },
+            play_slot: any_media,
         };
         let mut tree = div().flex().flex_col().text_size(crate::theme::fs(13.));
         if q.is_empty() {
@@ -289,9 +293,11 @@ impl DetailsView {
             )
         };
         bar = bar.child(
+            // Never narrower than its words: short of room the ticks wrap under it rather
+            // than the count running into them.
             div()
-                .flex_1()
-                .min_w_0()
+                .flex_grow(1.)
+                .flex_shrink_0()
                 .whitespace_nowrap()
                 .text_size(crate::theme::fs(12.))
                 .font_features(crate::theme::tnum())
@@ -308,17 +314,25 @@ impl DetailsView {
                     L("Untick these", "Снять с найденных"),
                 )
             };
-            bar = bar
-                .child(
-                    button("ft-all", Variant::Ghost, true, None, tick, false, p).on_click(
-                        cx.listener(move |this, _, _, cx| this.set_ticks(on.clone(), true, cx)),
+            // The two ticks stay together, wrapping as one.
+            bar = bar.child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .gap(px(8.))
+                    .child(
+                        button("ft-all", Variant::Ghost, true, None, tick, false, p).on_click(
+                            cx.listener(move |this, _, _, cx| this.set_ticks(on.clone(), true, cx)),
+                        ),
+                    )
+                    .child(
+                        button("ft-none", Variant::Ghost, true, None, untick, false, p).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.set_ticks(off.clone(), false, cx)
+                            }),
+                        ),
                     ),
-                )
-                .child(
-                    button("ft-none", Variant::Ghost, true, None, untick, false, p).on_click(
-                        cx.listener(move |this, _, _, cx| this.set_ticks(off.clone(), false, cx)),
-                    ),
-                );
+            );
         }
         match boxed {
             Some(b) => div()
@@ -839,6 +853,10 @@ impl DetailsView {
         }
         if let Some(prio) = prio {
             act = act.child(prio);
+        }
+        if has_prio && !media && tc.play_slot {
+            // Play's place, empty (the 26 px button).
+            act = act.child(div().w(px(26.)).flex_shrink_0());
         }
         if media {
             let h = tc.hash.clone();

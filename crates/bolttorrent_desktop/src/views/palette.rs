@@ -261,7 +261,8 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             }
             .to_owned(),
             "move location folder relocate перенести место папка",
-            Some("Ctrl+Alt+R"),
+            // No key of its own (Ctrl+Alt+R resumes every torrent of the tab).
+            None,
             if intake {
                 RowAct::MoveFiles
             } else {
@@ -306,7 +307,8 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             "circle-play",
             L("Play in your player", "Смотреть в плеере").to_owned(),
             "play watch player video смотреть плеер",
-            Some("Ctrl+Alt+P"),
+            // No key of its own (Ctrl+Alt+P pauses every torrent of the tab).
+            None,
             RowAct::Play,
         ));
     }
@@ -845,7 +847,8 @@ impl PaletteView {
                     L("Pause all in Intake", "Поставить на паузу всё в Приёмной")
                 },
                 "pause stop all пауза все",
-                None,
+                // The keys pause the tab's list: the same torrents unless the tabs are merged.
+                (!tabs.merged).then_some("Ctrl+Alt+P"),
                 PaletteAction::PauseAll(mode),
             ),
             (
@@ -856,7 +859,7 @@ impl PaletteView {
                     L("Resume all in Intake", "Возобновить всё в Приёмной")
                 },
                 "resume start all продолжить возобновить",
-                None,
+                (!tabs.merged).then_some("Ctrl+Alt+R"),
                 PaletteAction::ResumeAll(mode),
             ),
         ];

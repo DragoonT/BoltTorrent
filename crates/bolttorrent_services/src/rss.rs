@@ -599,7 +599,14 @@ impl Rss {
         let Some(f) = d.feeds.iter_mut().find(|f| f.id == id) else {
             bail!("No such feed");
         };
-        f.name = name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
+        let name = name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
+        // The name it shows already (its own title, or the host before the first fetch) is not
+        // a name of the user's: switching a feed on or off passes it back, and keeping it would
+        // freeze the title the feed has today.
+        f.name = match name {
+            Some(n) if f.name.is_none() && n == display_name(f) => None,
+            other => other,
+        };
         let woke = enabled && !f.enabled;
         f.enabled = enabled;
         self.save(&d);
@@ -1605,8 +1612,23 @@ mod tests {
         .unwrap();
         assert_eq!(rss.feeds()[0].unread, 0);
 
+        // Switched off with the name it shows: the name stays its own title, not a fixed one.
+        let shown = rss.feeds()[0].name.clone();
+        rss.set_feed(&a, Some(shown.clone()), false).unwrap();
+        assert!(
+            rss.data.lock().feeds[0].name.is_none(),
+            "{shown} is not the user's name"
+        );
+        assert!(!rss.feeds()[0].enabled);
+        rss.set_feed(&a, Some(shown.clone()), true).unwrap();
+        assert!(rss.data.lock().feeds[0].name.is_none());
+
         rss.set_feed(&a, Some("Mine".to_owned()), false).unwrap();
         assert_eq!(rss.feeds()[0].name, "Mine");
+        // A name of the user's stays when the feed is switched on again with it.
+        rss.set_feed(&a, Some("Mine".to_owned()), true).unwrap();
+        rss.set_feed(&a, Some("Mine".to_owned()), false).unwrap();
+        assert_eq!(rss.data.lock().feeds[0].name.as_deref(), Some("Mine"));
         assert!(
             rss.plan(5000).is_empty(),
             "a switched-off feed is left alone"

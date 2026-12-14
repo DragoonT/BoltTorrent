@@ -70,14 +70,11 @@ impl ClassicView {
         // with the closed tabs' icons gone, and with the closed tabs as icons alone. The
         // strip's own width (measured as it is drawn) picks the first that fits, so a longer
         // language, bigger text or a narrower pane never pushes the buttons out of the window.
-        let (label, small_text, icon) = (
-            theme::fs(12.5).as_f32(),
-            theme::fs(11.).as_f32(),
-            theme::fs(14.).as_f32(),
-        );
-        let mut need = [20. + 6. + 3. * 28. + 12., 0., 0.];
-        need[1] = need[0];
-        need[2] = need[0];
+        // The icons are 14 px at any text size.
+        let (label, small_text, icon) = (theme::fs(12.5).as_f32(), theme::fs(11.).as_f32(), 14.);
+        // Last, the open tab too keeps only its icon (a right pane in a small window, or with
+        // big text, has room for nothing more).
+        let mut need = [20. + 6. + 3. * 28. + 12.; 4];
         for tab in PaneTab::ALL {
             let on = !folded && open == tab;
             let (_, name) = tab_look(tab);
@@ -86,9 +83,11 @@ impl ClassicView {
                 text += 6. + ui::text_w(window, &n.to_string(), small_text);
             }
             let with_icon = text + icon + 6.;
+            let bare = 16. + icon;
             need[0] += with_icon + 2.;
             need[1] += if on { with_icon } else { text } + 2.;
-            need[2] += if on { with_icon } else { 16. + icon } + 2.;
+            need[2] += if on { with_icon } else { bare } + 2.;
+            need[3] += bare + 2.;
         }
         // What of the strip is inside the window: a pane pushed wider than the window by its
         // content must not count its hidden part.
@@ -101,10 +100,13 @@ impl ClassicView {
             .borrow()
             .get(STRIP_PROBE)
             .map(|b| room_of(b, window));
+        // In a right pane the closed tabs are icons already (level 2 at least).
+        let fit = move |w: f32| {
+            let first = if right { 2 } else { 0 };
+            (first..3).find(|&i| w >= need[i]).unwrap_or(3)
+        };
         let level = match strip_room {
-            Some(w) if w >= need[0] => 0,
-            Some(w) if w >= need[1] => 1,
-            Some(_) => 2,
+            Some(w) => fit(w),
             // Before the first measure: by the window, as before.
             None => usize::from(window.viewport_size().width.as_f32() < 1100.),
         };
@@ -114,14 +116,7 @@ impl ClassicView {
         let strip_measure = canvas(
             move |bounds, window, _| {
                 strip_probes.borrow_mut().insert(STRIP_PROBE, bounds);
-                let w = room_of(&bounds, window);
-                let now = if w >= need[0] {
-                    0
-                } else if w >= need[1] {
-                    1
-                } else {
-                    2
-                };
+                let now = fit(room_of(&bounds, window));
                 if strip_room.is_none() || now != level {
                     window.on_next_frame(move |_, cx| cx.notify(strip_view));
                 }
@@ -155,8 +150,9 @@ impl ClassicView {
             let count = count_of(tab);
             let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
             let hover_fg = p.text;
-            // Beside the table (or where the names don't fit) only the open tab says its name.
-            let icon_only = (right || level == 2) && !on;
+            // Beside the table (or where the names don't fit) only the open tab says its name;
+            // with no room even for that, it is told by its frame and says it in a tooltip.
+            let icon_only = ((right || level >= 2) && !on) || level >= 3;
             // The open tab is told by its frame and colour; every tab keeps one weight, so
             // switching moves no names.
             strip = strip.child(

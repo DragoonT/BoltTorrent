@@ -1,6 +1,7 @@
 //! Tablo's details panel: the selected torrent in the right column, where the inspector stood
 //! (round 8, «Панель», docs/internal/ui-research/bolttorrent8/decision.md). The list stays in view
-//! and ↑ ↓ there change the torrent; the panel follows the selection without taking the focus.
+//! and ↑ ↓ there change the torrent; the panel follows the selection. A click in the panel gives
+//! it the focus: Esc then closes its own select or menu first, and ↑ ↓ go on to the list.
 //!
 //! Top: the kind and what it is, the name, the state in a line, the big copies figure (the
 //! share while it downloads) with sent, size and peers beside it. Underline tabs: Overview
@@ -412,6 +413,25 @@ impl DetailsView {
 
         div()
             .id("panel")
+            // A click in the panel gives it the focus (not the window's root), so Esc reaches
+            // its open select or peer menu first, and ↑ ↓ still move through the list.
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                let down = match e.keystroke.key.as_str() {
+                    "down" => true,
+                    "up" => false,
+                    _ => return,
+                };
+                let m = &e.keystroke.modifiers;
+                let plain = !(m.shift || m.control || m.alt || m.platform);
+                let ours = this.focus.is_focused(window) || this.tabs_focus.is_focused(window);
+                if plain && ours && this.popup.is_none() {
+                    cx.stop_propagation();
+                    this.model.update(cx, |_, cx| {
+                        cx.emit(crate::views::list::StepList(down))
+                    });
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -421,12 +441,13 @@ impl DetailsView {
             .border_1()
             .border_color(p.line)
             .text_size(theme::fs(13.))
-            .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
-                // Esc closes an open select first; the window lets the selection go.
+            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
+                // Esc closes an open select or the peer menu first, then leaves a text box
+                // (what was typed stays); after that the window lets the selection go.
                 if this.popup.is_some() {
                     this.close_select();
                     cx.notify();
-                } else {
+                } else if !this.close_peer_menu(cx) && !this.esc_in_field(window, cx) {
                     cx.propagate();
                 }
             }))
@@ -1124,7 +1145,8 @@ impl DetailsView {
                         .child(x.host.clone().unwrap_or_else(|| x.addr.clone()))
                         .tooltip(ui::tip(peer_tip(&x))),
                 )
-                .when(!kind.is_empty(), |d| {
+                // A narrow column gives the address the room (the tooltip names the transport).
+                .when(!kind.is_empty() && !narrow, |d| {
                     d.child(
                         div()
                             .flex_shrink_0()
@@ -2059,7 +2081,12 @@ impl DetailsView {
 /// their own columns (relevance, contribution, files, flags).
 fn peer_tip(x: &crate::api::PeerDetail) -> String {
     use super::peer_extra::{files_text, pct1};
-    let mut lines = vec![x.addr.clone()];
+    // The transport too: a narrow column leaves it off the line.
+    let mut lines = vec![match x.conn_kind.as_deref() {
+        Some(k) if k.eq_ignore_ascii_case("utp") => format!("{} · uTP", x.addr),
+        Some(k) => format!("{} · {}", x.addr, k.to_uppercase()),
+        None => x.addr.clone(),
+    }];
     if let Some(h) = &x.host {
         lines.push(h.clone());
     }

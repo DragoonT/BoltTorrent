@@ -7,7 +7,7 @@
 
 use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
 
-use gpui::{TestAppContext, VisualTestContext};
+use gpui_kit::{TestAppContext, VisualTestContext};
 use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::{
     AppContext as _, ClipboardItem, Context, Entity, Focusable as _, Modifiers, Pixels, Point, px,
@@ -424,7 +424,7 @@ const MAGNET: &str = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef012345
 /// The placeholder of «Add links» (`views::dialogs::links`).
 const LINKS_PLACEHOLDER: &str = "magnet:?xt=urn:btih:…\nhttps://example.org/release.torrent";
 
-#[gpui::test]
+#[gpui_kit::test]
 fn ctrl_v_pastes_into_the_list_search_tablo(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let search = w.find(&["Find", "Найти"]);
@@ -448,7 +448,7 @@ fn ctrl_v_pastes_into_the_list_search_tablo(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn ctrl_v_outside_a_text_box_still_adds_the_link(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.clip(MAGNET);
@@ -474,7 +474,7 @@ fn click_first_row(w: &mut Win, look: Look) {
     w.settle();
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn ctrl_v_on_the_focused_list_adds_the_link_in_both_looks(cx: &mut TestAppContext) {
     for look in [Look::Tablo, Look::Classic] {
         let mut w = open(cx, look);
@@ -500,7 +500,7 @@ fn ctrl_v_on_the_focused_list_adds_the_link_in_both_looks(cx: &mut TestAppContex
     }
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn ctrl_v_pastes_into_a_dialog_text_area(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| m.open_links(Some(String::new()), cx));
@@ -521,7 +521,7 @@ fn ctrl_v_pastes_into_a_dialog_text_area(cx: &mut TestAppContext) {
     assert!(w.read(|m| m.links.is_some()), "the dialog stays open");
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn typing_in_settings_keeps_the_focus(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| m.open_settings(true, None, cx));
@@ -538,7 +538,7 @@ fn typing_in_settings_keeps_the_focus(cx: &mut TestAppContext) {
     assert_eq!(find.value(&mut w.cx), "speed");
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn ctrl_v_pastes_into_the_classic_filter(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);
     let find = w.find(&["Filter torrents", "Фильтр раздач"]);
@@ -553,7 +553,7 @@ fn ctrl_v_pastes_into_the_classic_filter(cx: &mut TestAppContext) {
     assert!(!find.focused(&mut w.cx));
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn escape_in_the_list_search_empties_it(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let search = w.find(&["Find", "Найти"]);
@@ -564,7 +564,7 @@ fn escape_in_the_list_search_empties_it(cx: &mut TestAppContext) {
     assert_eq!(w.read(|m| m.search.clone()), "");
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn escape_closes_only_the_dialog_on_top(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| m.open_search(true, cx));
@@ -580,7 +580,7 @@ fn escape_closes_only_the_dialog_on_top(cx: &mut TestAppContext) {
     assert!(w.read(|m| !m.search_open));
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn shortcuts_work_again_after_a_dialog_with_a_focused_box_closes(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| m.open_links(Some(String::new()), cx));
@@ -599,7 +599,7 @@ fn shortcuts_work_again_after_a_dialog_with_a_focused_box_closes(cx: &mut TestAp
     );
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn tab_stays_inside_the_dialog(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let under: Vec<TextBox> = w.boxes_on_screen().into_iter().map(|(b, _)| b).collect();
@@ -633,7 +633,7 @@ fn tab_stays_inside_the_dialog(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| m.open_settings(true, None, cx));
@@ -672,7 +672,7 @@ fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_palette_runs_what_is_typed_and_pasted(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.keys("ctrl-p");
@@ -691,7 +691,7 @@ fn the_palette_runs_what_is_typed_and_pasted(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn enter_starts_a_line_and_ctrl_enter_adds_the_links(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| m.open_links(Some(String::new()), cx));
@@ -708,7 +708,7 @@ fn enter_starts_a_line_and_ctrl_enter_adds_the_links(cx: &mut TestAppContext) {
     w.wait(|m| m.links.is_none());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn tab_stays_in_the_lock_screen(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let under: Vec<TextBox> = w.boxes_on_screen().into_iter().map(|(b, _)| b).collect();
@@ -741,7 +741,7 @@ fn first_hash(w: &mut Win) -> String {
     })
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn every_box_of_both_main_layouts_takes_text(cx: &mut TestAppContext) {
     let mut out = Vec::new();
     let mut w = open(cx, Look::Tablo);
@@ -753,7 +753,7 @@ fn every_box_of_both_main_layouts_takes_text(cx: &mut TestAppContext) {
     assert_clean(out);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn every_box_of_every_settings_section_takes_text(cx: &mut TestAppContext) {
     let mut out = Vec::new();
     let mut w = open(cx, Look::Tablo);
@@ -767,7 +767,7 @@ fn every_box_of_every_settings_section_takes_text(cx: &mut TestAppContext) {
     assert_clean(out);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn every_box_of_the_dialogs_takes_text(cx: &mut TestAppContext) {
     let mut out = Vec::new();
     let mut w = open(cx, Look::Tablo);
@@ -861,7 +861,7 @@ fn every_box_of_the_dialogs_takes_text(cx: &mut TestAppContext) {
     assert_clean(out);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn every_box_of_the_details_takes_text_in_both_looks(cx: &mut TestAppContext) {
     let mut out = Vec::new();
     let mut w = open(cx, Look::Tablo);

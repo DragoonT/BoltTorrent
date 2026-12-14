@@ -457,6 +457,10 @@ impl ListView {
                     .on_click(
                         cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {
                             cx.stop_propagation();
+                            // A second click on «⋯» closes the menu it opened.
+                            if this.just_closed(0, ev) {
+                                return;
+                            }
                             this.select(Some(hm.clone()), cx);
                             let at = ev.position();
                             this.open_row_menu(

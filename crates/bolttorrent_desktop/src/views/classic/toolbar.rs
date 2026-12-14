@@ -12,13 +12,13 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{SpeedMode, StateName},
+    api::SpeedMode,
     format::speed,
     i18n::{L, Lang, lang},
     model::{Gate, SettingsSection, UiEvent},
     prefs::Look,
     theme,
-    views::list::{SearchEscape, sort::paused_now},
+    views::list::SearchEscape,
 };
 
 use super::{
@@ -241,16 +241,9 @@ impl ClassicView {
         let labels = self.layout(cx).labels;
         let small = window.viewport_size().width.as_f32() < NARROW;
         let narrow = small || !labels;
-        let targets = self.targets(cx);
-        let can_start = targets.iter().any(paused_now);
-        let can_pause = targets
-            .iter()
-            .any(|t| !paused_now(t) && t.state != StateName::Error);
-        let can_remove = !targets.is_empty();
-        let queue = self
-            .cursor(cx)
-            .and_then(|t| t.queue_pos.filter(|_| !t.finished));
-        let (can_up, can_down) = (queue.is_some_and(|q| q > 0), queue.is_some());
+        let (can_start, can_pause, can_remove) = self.can_act(cx);
+        // Not past the queue's first and last places.
+        let (can_up, can_down) = self.queue_room(cx);
         let mode = f.mode;
         let m = self.model.read(cx);
         let settings = m.snap.as_deref().map(|s| s.settings.clone());
@@ -397,6 +390,7 @@ impl ClassicView {
         } else {
             250.
         };
+        let field = state.clone();
         let find = div()
             .id("cl-find")
             .key_context(SEARCH)
@@ -405,6 +399,16 @@ impl ClassicView {
                     .update(cx, |m, cx| m.set_search(String::new(), cx));
                 window.focus(&this.table_focus, cx);
             }))
+            // The whole box is the field: a press on its icon, its key hint or its padding
+            // puts the caret in it too (a press on the text places the caret itself).
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                if !field.focus_handle(cx).is_focused(window) {
+                    field.update(cx, |s, cx| s.focus(window, cx));
+                }
+                // The layout's root would hand the keys to the table otherwise.
+                window.prevent_default();
+            })
             .ml_auto()
             .flex_shrink_0()
             .w(px(find_w))

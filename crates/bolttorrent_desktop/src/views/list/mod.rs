@@ -23,7 +23,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, ClickEvent, Context, Div, Entity, FocusHandle,
     Focusable as _, FontWeight, InteractiveElement as _, IntoElement, KeyBinding, MouseButton,
-    ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
+    MouseDownEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun, WeakEntity, Window,
     actions, anchored, deferred, div, font, point, prelude::FluentBuilder as _, px,
 };
@@ -89,6 +89,13 @@ actions!(
         MenuClose,
     ]
 );
+
+/// ↑ / ↓ in Tablo's details panel while it has the focus (a click there takes it from the
+/// list): the list moves its selection as its own keys would, and the panel follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StepList(pub bool);
+
+impl gpui_kit::EventEmitter<StepList> for AppModel {}
 
 /// The list's own keys; they come before the window's (a deeper context), and Esc goes on to
 /// the window's when the list has nothing to drop.
@@ -219,6 +226,10 @@ pub struct ListView {
     cat: Cat,
     popup: Option<Popup>,
     popup_gone: Option<Gone>,
+    /// The popup (`PopupKind::slot`) a mouse down outside it just closed, and where: the
+    /// click of that same press on the box that opened it must not open it again (a second
+    /// click on a select, on «More» or on a «⋯» button closes its popup).
+    closed_by: Option<(usize, Point<Pixels>)>,
     /// How many filter chips the header shows; the rest are in the «More» menu. Kept from the
     /// last header drawn, so an open menu follows a tab switch or a resize.
     chips_shown: usize,
@@ -255,6 +266,12 @@ impl ListView {
         cx.subscribe(&model, |this: &mut Self, _, ev: &UiEvent, cx| {
             this.asked.push(ev.clone());
             cx.notify();
+        })
+        .detach();
+        cx.subscribe(&model, |this: &mut Self, model, ev: &StepList, cx| {
+            if model.read(cx).look() == Look::Tablo {
+                this.step(ev.0, false, cx);
+            }
         })
         .detach();
         let poll = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -295,6 +312,7 @@ impl ListView {
             cat: Cat::All,
             popup: None,
             popup_gone: None,
+            closed_by: None,
             chips_shown: 0,
             pops: [None; 4],
             kbd: false,
@@ -398,8 +416,14 @@ impl ListView {
                         window.focus(&self.focus, cx);
                     }
                 }
-                // The details panel's "More" button: the row's own menu, at the button.
-                UiEvent::RowMenu(hash, at) => self.open_row_menu(hash, at, window, cx),
+                // The details panel's "More" button: the row's own menu, at the button. A
+                // press on the button while its menu is open only closes the menu.
+                UiEvent::RowMenu(hash, at) => {
+                    if self.closed_by.take() == Some((0, at)) {
+                        continue;
+                    }
+                    self.open_row_menu(hash, at, window, cx)
+                }
             }
         }
     }
@@ -684,7 +708,20 @@ impl ListView {
         }
     }
 
+    /// Whether the press of this click already closed the popup of `slot` (its mouse down
+    /// fell outside the popup, on the box that opened it): then the click leaves it closed.
+    fn just_closed(&mut self, slot: usize, ev: &ClickEvent) -> bool {
+        let Some((s, at)) = self.closed_by.take() else {
+            return false;
+        };
+        match ev {
+            ClickEvent::Mouse(m) => s == slot && m.down.position == at,
+            _ => false,
+        }
+    }
+
     fn open_popup(&mut self, kind: PopupKind, window: &mut Window, cx: &mut Context<Self>) {
+        self.closed_by = None;
         // Another popup open goes out as this one comes in; the same one coming back turns
         // its exit around.
         if self
@@ -857,7 +894,8 @@ impl ListView {
                     .on_action(cx.listener(|this, _: &MenuClose, window, cx| {
                         this.close_popup(true, window, cx)
                     }))
-                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                    .on_mouse_down_out(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        this.closed_by = this.popup.as_ref().map(|p| (p.kind.slot(), ev.position));
                         let refocus = this.menu_focus.is_focused(window);
                         this.close_popup(refocus, window, cx);
                     }))
@@ -1173,7 +1211,10 @@ impl ListView {
                                 }))
                             })
                             .on_click(cx.listener(
-                                move |this, _, window, cx| {
+                                move |this, ev: &ClickEvent, window, cx| {
+                                    if this.just_closed(PopupKind::Filter.slot(), ev) {
+                                        return;
+                                    }
                                     if matches!(
                                         this.popup.as_ref().map(|x| &x.kind),
                                         Some(PopupKind::Filter)
@@ -1384,7 +1425,7 @@ impl ListView {
         );
         if picked {
             return bar
-                .child(motion::rise_by(self.render_bulk(f, p, cx), shown, 6.))
+                .child(motion::rise_by(self.render_bulk(f, p, window, cx), shown, 6.))
                 .into_any_element();
         }
         let sort_open = matches!(self.popup.as_ref().map(|x| &x.kind), Some(PopupKind::Sort));
@@ -1570,7 +1611,10 @@ impl ListView {
             .relative()
             .flex_shrink_0()
             .child(select_box(id, label, width, open, p).on_click(cx.listener(
-                move |this, _, window, cx| {
+                move |this, ev: &ClickEvent, window, cx| {
+                    if this.just_closed(kind.slot(), ev) {
+                        return;
+                    }
                     if this.popup.as_ref().map(|x| &x.kind) == Some(&kind) {
                         this.close_popup(true, window, cx);
                     } else {
@@ -1589,7 +1633,13 @@ impl ListView {
             .into_any_element()
     }
 
-    fn render_bulk(&mut self, f: &Frame, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn render_bulk(
+        &mut self,
+        f: &Frame,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let list: Vec<&Torrent> = f
             .all
             .iter()
@@ -1597,6 +1647,62 @@ impl ListView {
             .collect();
         let size: u64 = list.iter().map(|t| t.selected_bytes).sum();
         let n = list.len();
+        let count_text = match lang() {
+            Lang::En => format!("{n} selected"),
+            Lang::Ru => format!("Выбрано {n}"),
+        };
+        let size_text = bytes(size);
+        let (pause_l, resume_l, check_l, remove_l) = (
+            L("Pause", "Пауза"),
+            L("Resume", "Продолжить"),
+            L("Check", "Проверить"),
+            L("Remove…", "Убрать…"),
+        );
+        // The bar never runs past the column (Russian words in a 960 px window did): short of
+        // room the three commands keep only their glyphs, then «Remove» too and the size goes.
+        let level = {
+            let tw = |window: &mut Window, s: &str, size: f32, w: FontWeight| {
+                text_width(window, s, theme::fs(size), w)
+            };
+            let btn = |window: &mut Window, s: &str| {
+                24. + 13. + 7. + 2. + tw(window, s, 12., FontWeight::SEMIBOLD)
+            };
+            let quiet = |window: &mut Window, s: &str| {
+                24. + 13. + 7. + tw(window, s, 12., FontWeight::SEMIBOLD)
+            };
+            let fixed = 12. + 4. + 2. + 8. * 8. + 30. + 30.;
+            let head = tw(window, &count_text, 13., FontWeight::SEMIBOLD);
+            let size_w = tw(window, &size_text, 12., FontWeight::NORMAL);
+            let words = btn(window, pause_l) + btn(window, resume_l) + btn(window, check_l);
+            let remove_w = quiet(window, remove_l);
+            let room = self.list_width(window, cx) - 4.;
+            if fixed + head + size_w + words + remove_w <= room {
+                0
+            } else if fixed + head + size_w + 3. * 30. + remove_w <= room {
+                1
+            } else {
+                2
+            }
+        };
+        let cmd = |id: &'static str, g: char, label: &'static str| -> gpui_kit::Stateful<Div> {
+            if level == 0 {
+                button(id, Variant::Ghost, true, Some(g), label, p)
+            } else {
+                icon_button(id, g, p).tooltip(tip(label))
+            }
+        };
+        let remove = if level < 2 {
+            button(
+                "bulk-remove",
+                Variant::Quiet,
+                true,
+                Some(glyph::DELETE),
+                remove_l,
+                p,
+            )
+        } else {
+            icon_button("bulk-remove", glyph::DELETE, p).tooltip(tip(remove_l))
+        };
         div()
             .flex_1()
             .h(px(controls_h()))
@@ -1615,56 +1721,32 @@ impl ListView {
                     .text_size(theme::fs(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child(match lang() {
-                        Lang::En => format!("{n} selected"),
-                        Lang::Ru => format!("Выбрано {n}"),
-                    }),
+                    .child(count_text),
             )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_size(theme::fs(12.))
-                    .text_color(p.text_3)
-                    .child(bytes(size)),
-            )
+            .when(level < 2, |d| {
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(theme::fs(12.))
+                        .text_color(p.text_3)
+                        .child(size_text),
+                )
+            })
             .child(div().flex_1())
             .child(
-                button(
-                    "bulk-pause",
-                    Variant::Ghost,
-                    true,
-                    Some(glyph::PAUSE),
-                    L("Pause", "Пауза"),
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
+                cmd("bulk-pause", glyph::PAUSE, pause_l).on_click(cx.listener(|this, _, _, cx| {
                     this.bulk(L("Pause", "Пауза"), |b, h| b.set_paused(h, true), cx)
                 })),
             )
             .child(
-                button(
-                    "bulk-resume",
-                    Variant::Ghost,
-                    true,
-                    Some(glyph::PLAY),
-                    L("Resume", "Продолжить"),
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
+                cmd("bulk-resume", glyph::PLAY, resume_l).on_click(cx.listener(|this, _, _, cx| {
                     this.bulk(L("Resume", "Продолжить"), |b, h| b.set_paused(h, false), cx)
                 })),
             )
             .child(
-                button(
-                    "bulk-check",
-                    Variant::Ghost,
-                    true,
-                    Some(glyph::REFRESH),
-                    L("Check", "Проверить"),
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.bulk(L("Check", "Проверка"), |b, h| b.recheck(h), cx)
+                // As the row menu's check: "Confirm torrent recheck" asks first.
+                cmd("bulk-check", glyph::REFRESH, check_l).on_click(cx.listener(|this, _, _, cx| {
+                    actions::run(&this.model, RowAct::Check, None, cx)
                 })),
             )
             .child(
@@ -1679,15 +1761,7 @@ impl ListView {
                     })),
             )
             .child(
-                button(
-                    "bulk-remove",
-                    Variant::Quiet,
-                    true,
-                    Some(glyph::DELETE),
-                    L("Remove…", "Убрать…"),
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
+                remove.on_click(cx.listener(|this, _, _, cx| {
                     this.model.update(cx, |m, cx| {
                         let hashes: Vec<String> = m
                             .list_torrents()

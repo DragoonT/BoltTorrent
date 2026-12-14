@@ -26,7 +26,6 @@ use crate::{
         OpenSettings, ShowAir, ShowIntake, ShowStats, ToggleMini, ToggleQuiet,
     },
     i18n::L,
-    model::AppModel,
     prefs::Look,
     theme::{self, Palette, glyph},
     views::list::{
@@ -39,13 +38,14 @@ use crate::{
             ResumeAll, SaveTorrentFile, SetLocation, ShowEvents, SuperSeed, ToggleSession,
             OpenSearchPlugins,
         },
-        menu::{can_super_seed, force_label, playable, super_seed_label},
+        menu::{can_order, can_super_seed, force_label, playable, super_seed_label},
     },
 };
 
 use super::{
     About, ClassicView, InvertSelection, LookClassic, LookTablo, PauseSelected, QueueDownSelected,
-    QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowKeys, StartSelected, TITLE_H, TogglePane,
+    QueueUpSelected, Quit, RemoveSelected, SelectAll, ShowBothNets, ShowKeys, StartSelected,
+    TITLE_H, TogglePane,
 };
 
 /// The mark (`.t-logo`): "Sb" on a rounded square in the text colour.
@@ -123,10 +123,21 @@ struct Now {
     mode: Kind,
     look: Look,
     quiet: bool,
-    folded: bool,
+    /// The docked details pane is on screen: not hidden by the layout, not folded, not in a
+    /// window of its own.
+    pane_shown: bool,
     /// Something to act on: the picked rows or the selected one.
     has_target: bool,
-    intake: bool,
+    /// What the layout's own Start, Pause and Remove would change (`ClassicView::can_act`).
+    can_start: bool,
+    can_pause: bool,
+    can_remove: bool,
+    /// The selected torrent can go up or down the queue; some target can go to its ends.
+    can_up: bool,
+    can_down: bool,
+    can_queue: bool,
+    /// The merged list: the network the sidebar shows (`None`: both); `None` when split.
+    net: Option<Option<Kind>>,
     /// The torrent the toggles read: the selected one, else the first picked.
     cursor: Option<Torrent>,
     after: AfterDone,
@@ -134,28 +145,43 @@ struct Now {
     session_paused: bool,
 }
 
-fn now(model: &gpui_kit::Entity<AppModel>, cx: &gpui_kit::App) -> Now {
-    let m = model.read(cx);
-    let targets = row_actions::targets(m, None);
-    let sel = m.selected.get(m.mode).clone();
-    let cursor = targets
-        .iter()
-        .find(|t| Some(&t.info_hash) == sel.as_ref())
-        .or(targets.first())
-        .cloned();
-    Now {
-        mode: m.mode,
-        look: m.look(),
-        quiet: m
-            .snap
-            .as_deref()
-            .is_some_and(|s| s.settings.speed_mode == SpeedMode::Quiet),
-        folded: m.pane_folded,
-        has_target: !targets.is_empty(),
-        intake: m.mode == Kind::Intake,
-        cursor,
-        after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
-        session_paused: crate::views::session_ctl::session_paused(m),
+impl ClassicView {
+    fn now(&self, cx: &gpui_kit::App) -> Now {
+        let m = self.model.read(cx);
+        let targets = row_actions::targets(m, None);
+        let sel = m.selected.get(m.mode).clone();
+        let cursor = targets
+            .iter()
+            .find(|t| Some(&t.info_hash) == sel.as_ref())
+            .or(targets.first())
+            .cloned();
+        let (can_start, can_pause, can_remove) = self.can_act(cx);
+        let (can_up, can_down) = self.queue_room(cx);
+        let detached = crate::views::popout::is_open(cx, crate::layout::Panel::Details);
+        Now {
+            mode: m.mode,
+            look: m.look(),
+            quiet: m
+                .snap
+                .as_deref()
+                .is_some_and(|s| s.settings.speed_mode == SpeedMode::Quiet),
+            pane_shown: !m.pane_folded
+                && !detached
+                && m.prefs.layout.classic.pane != crate::layout::PaneDock::Hidden,
+            has_target: !targets.is_empty(),
+            can_start,
+            can_pause,
+            can_remove,
+            can_up,
+            can_down,
+            can_queue: targets
+                .iter()
+                .any(|t| can_order(t) && t.queue_pos.is_some()),
+            net: m.merged().then_some(self.net),
+            cursor,
+            after: m.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done),
+            session_paused: crate::views::session_ctl::session_paused(m),
+        }
     }
 }
 
@@ -268,15 +294,15 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             item(L("Quit", "Выход"), "power", Quit),
         ],
         Menu::Edit => vec![
-            item_if(L("Start", "Старт"), "play", StartSelected, any),
-            item_if(L("Pause", "Пауза"), "pause", PauseSelected, any),
+            item_if(L("Start", "Старт"), "play", StartSelected, n.can_start),
+            item_if(L("Pause", "Пауза"), "pause", PauseSelected, n.can_pause),
             item_if(
                 t.map_or(L("Force start", "Запустить вне очереди"), force_label),
                 "zap",
                 ForceStart,
                 any,
             ),
-            item_if(L("Remove…", "Удалить…"), "trash", RemoveSelected, any),
+            item_if(L("Remove…", "Удалить…"), "trash", RemoveSelected, n.can_remove),
             Line::Sep,
             item(L("Start all", "Запустить все"), "circle-play", ResumeAll),
             item(L("Pause all", "Пауза для всех"), "circle-pause", PauseAll),
@@ -290,25 +316,25 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 L("Up in the queue", "Выше в очереди"),
                 "arrow-up",
                 QueueUpSelected,
-                any && n.intake,
+                n.can_up,
             ),
             item_if(
                 L("Down in the queue", "Ниже в очереди"),
                 "arrow-down",
                 QueueDownSelected,
-                any && n.intake,
+                n.can_down,
             ),
             item_if(
                 L("Top of the queue", "Первой в очереди"),
                 "arrow-up-to-line",
                 QueueTop,
-                any && n.intake,
+                n.can_queue,
             ),
             item_if(
                 L("Bottom of the queue", "Последней в очереди"),
                 "arrow-down-to-line",
                 QueueBottom,
-                any && n.intake,
+                n.can_queue,
             ),
             Line::Sep,
             item(L("Select all", "Выделить все"), "list-checks", SelectAll),
@@ -340,7 +366,8 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 any,
             ),
             item_if(
-                if n.intake {
+                // What the command does to the selected torrent: the merged list mixes both.
+                if t.map_or(n.mode, |t| t.kind) == Kind::Intake {
                     L("Move files…", "Перенести файлы…")
                 } else {
                     L("Set location…", "Указать новое место…")
@@ -406,39 +433,56 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 ],
             },
         ],
-        Menu::View => vec![
-            check(
-                L("Intake (downloads)", "Приёмная (загрузки)"),
-                n.mode == Kind::Intake,
-                ShowIntake,
-            ),
-            check(
-                L("Air (seeding)", "Эфир (раздача)"),
-                n.mode == Kind::Air,
-                ShowAir,
-            ),
-            Line::Sep,
-            check(
-                L("Details pane", "Панель подробностей"),
-                !n.folded,
-                TogglePane,
-            ),
-            item(L("Statistics", "Статистика"), "chart-column", ShowStats),
-            item(L("Event journal", "Журнал событий"), "activity", ShowEvents),
-            item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
-            Line::Sep,
-            item(L("Switch theme", "Сменить тему"), "sun-moon", CycleTheme),
-            check(
-                L("Look: Tablo", "Вид: Табло"),
-                n.look == Look::Tablo,
-                LookTablo,
-            ),
-            check(
-                L("Look: Classic", "Вид: Классика"),
-                n.look == Look::Classic,
-                LookClassic,
-            ),
-        ],
+        Menu::View => {
+            // Split, the networks are the tabs; merged, they filter the one list as the
+            // sidebar's «Сеть» does, «all» included.
+            let shows = |k: Kind| match n.net {
+                Some(net) => net == Some(k),
+                None => n.mode == k,
+            };
+            let mut v = Vec::new();
+            if let Some(net) = n.net {
+                v.push(check(
+                    L("Both networks", "Обе сети"),
+                    net.is_none(),
+                    ShowBothNets,
+                ));
+            }
+            v.extend([
+                check(
+                    L("Intake (downloads)", "Приёмная (загрузки)"),
+                    shows(Kind::Intake),
+                    ShowIntake,
+                ),
+                check(
+                    L("Air (seeding)", "Эфир (раздача)"),
+                    shows(Kind::Air),
+                    ShowAir,
+                ),
+                Line::Sep,
+                check(
+                    L("Details pane", "Панель подробностей"),
+                    n.pane_shown,
+                    TogglePane,
+                ),
+                item(L("Statistics", "Статистика"), "chart-column", ShowStats),
+                item(L("Event journal", "Журнал событий"), "activity", ShowEvents),
+                item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
+                Line::Sep,
+                item(L("Switch theme", "Сменить тему"), "sun-moon", CycleTheme),
+                check(
+                    L("Look: Tablo", "Вид: Табло"),
+                    n.look == Look::Tablo,
+                    LookTablo,
+                ),
+                check(
+                    L("Look: Classic", "Вид: Классика"),
+                    n.look == Look::Classic,
+                    LookClassic,
+                ),
+            ]);
+            v
+        }
         Menu::Tools => vec![
             item(
                 L("Command palette", "Палитра команд"),
@@ -608,7 +652,7 @@ impl ClassicView {
             return;
         };
         let at = point(b.left(), b.bottom() + px(4.));
-        let n = now(&self.model, cx);
+        let n = self.now(cx);
         let ctx = self.focus.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             let menu =
@@ -619,12 +663,19 @@ impl ClassicView {
         let sub = cx.subscribe_in(
             &menu,
             window,
-            |this, menu, _: &gpui_kit::DismissEvent, _, cx| {
+            |this, menu, _: &gpui_kit::DismissEvent, window, cx| {
                 let Some(b) = this.bar.as_mut().filter(|b| b.is_open() && b.menu == *menu) else {
                     return;
                 };
                 if b.close() {
                     this.bar = None;
+                }
+                // The menu hands the focus back to the layout's root, where its actions are
+                // handled; the table takes it from there, so the arrows, Space and Enter work
+                // again at once. An action that moved the focus elsewhere (a dialog's field)
+                // keeps it there.
+                if this.focus.is_focused(window) {
+                    window.focus(&this.table_focus, cx);
                 }
                 cx.notify();
             },
@@ -794,13 +845,23 @@ mod tests {
     };
 
     fn now_with(cursor: Option<Torrent>, mode: Kind) -> Now {
+        let some = cursor.is_some();
+        let queue = cursor
+            .as_ref()
+            .is_some_and(|t| can_order(t) && t.queue_pos.is_some());
         Now {
             mode,
             look: Look::Classic,
             quiet: false,
-            folded: false,
-            has_target: cursor.is_some(),
-            intake: mode == Kind::Intake,
+            pane_shown: true,
+            has_target: some,
+            can_start: some,
+            can_pause: some,
+            can_remove: some,
+            can_up: queue,
+            can_down: queue,
+            can_queue: queue,
+            net: None,
             cursor,
             after: AfterDone::Sleep,
             session_paused: false,
@@ -920,6 +981,50 @@ mod tests {
                 assert!(i.2);
             }
         }
+    }
+
+    #[test]
+    fn merged_the_networks_of_the_view_menu_follow_the_sidebar() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let checked = |n: &Now| -> Vec<&'static str> {
+            items(&lines(Menu::View, n))
+                .into_iter()
+                .filter(|i| i.3 == Some(true))
+                .map(|i| i.1)
+                .collect()
+        };
+        // Split: the open network.
+        let mut n = now_with(None, Kind::Intake);
+        assert!(checked(&n).contains(&ShowIntake.name()));
+        assert!(!items(&lines(Menu::View, &n)).iter().any(|i| i.1 == ShowBothNets.name()));
+        // Merged, both shown: «Both networks» alone, whatever network is open.
+        n.net = Some(None);
+        let c = checked(&n);
+        assert!(c.contains(&ShowBothNets.name()));
+        assert!(!c.contains(&ShowIntake.name()) && !c.contains(&ShowAir.name()));
+        // Merged, Air picked in the sidebar.
+        n.net = Some(Some(Kind::Air));
+        let c = checked(&n);
+        assert!(c.contains(&ShowAir.name()) && !c.contains(&ShowBothNets.name()));
+        // A pane that does not show is not ticked.
+        n.pane_shown = false;
+        assert!(!checked(&n).contains(&TogglePane.name()));
+    }
+
+    #[test]
+    fn edit_items_wait_for_something_to_change() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let t = torrent("x", Kind::Intake, StateName::Downloading);
+        let mut n = now_with(Some(t), Kind::Intake);
+        n.can_start = false;
+        n.can_down = false;
+        let edit = items(&lines(Menu::Edit, &n));
+        let off = |a: &str| edit.iter().any(|i| i.1 == a && i.2);
+        assert!(off(StartSelected.name()), "nothing to start");
+        assert!(off(QueueDownSelected.name()), "the queue's last can't go down");
+        assert!(!off(PauseSelected.name()));
     }
 
     #[test]
