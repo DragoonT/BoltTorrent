@@ -708,6 +708,29 @@ fn enter_starts_a_line_and_ctrl_enter_adds_the_links(cx: &mut TestAppContext) {
     w.wait(|m| m.links.is_none());
 }
 
+#[gpui::test]
+fn tab_stays_in_the_lock_screen(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let under: Vec<TextBox> = w.boxes_on_screen().into_iter().map(|(b, _)| b).collect();
+    w.update_model(|m, cx| crate::views::session_ctl::set_locked(m, true, cx));
+    let pass = w.find(&["Password", "Пароль"]);
+    assert!(pass.focused(&mut w.cx), "the lock puts the caret in its box");
+    for i in 0..6 {
+        w.keys("tab");
+        for b in &under {
+            assert!(
+                !b.focused(&mut w.cx),
+                "Tab number {} went to a box under the lock",
+                i + 1
+            );
+        }
+    }
+    // Keys of the list under it change nothing either.
+    let before = w.read(|m| m.search.clone());
+    w.type_text("abc");
+    assert_eq!(w.read(|m| m.search.clone()), before);
+}
+
 fn first_hash(w: &mut Win) -> String {
     w.read(|m| {
         m.snap
