@@ -17,7 +17,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Kind, PluginSettings, PluginsView, PythonState, SearchPlugin},
-    app::{CloseTop, PasteLink},
+    app::CloseTop,
     i18n::{L, Lang, lang},
     model::{AppModel, ToastTone},
     theme::{self, Palette, glyph},
@@ -26,7 +26,7 @@ use crate::{
             Btn, DialogFocus, Frame, Shown, Size, btn, dialog, field_err, glyph_el, input_frame,
             scroll_thumb, tinted, tip, wait,
         },
-        rss::{cell, empty_state, ibtn, l2, paste_into_box, th, thead, trow},
+        rss::{cell, empty_state, ibtn, l2, th, thead, trow},
         search::PYTHON_DOWNLOAD,
     },
 };
@@ -1106,7 +1106,6 @@ impl Render for PluginsDialog {
                     .h(px(body_h))
                     .flex()
                     .flex_col()
-                    .on_action(|_: &PasteLink, window, cx| paste_into_box(window, cx))
                     .child(body)
                     .into_any_element(),
                 footer: Some(footer),

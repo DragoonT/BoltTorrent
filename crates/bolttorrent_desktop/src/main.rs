@@ -22,6 +22,9 @@ mod theme;
 mod tray;
 mod views;
 
+#[cfg(test)]
+mod input_tests;
+
 use std::{ffi::OsString, path::Path, sync::Arc, time::Duration};
 
 use bolttorrent_core::{Config, Engine, SystemProbe};

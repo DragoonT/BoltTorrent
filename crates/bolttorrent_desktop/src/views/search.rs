@@ -27,7 +27,6 @@ use crate::{
         Indexer, IndexerError, Kind, PluginsView, PythonState, SavedFilter, SavedTab, SearchResult,
         SearchSession, Source,
     },
-    app::PasteLink,
     format::{bytes, when},
     i18n::{L, count},
     model::{AppModel, Gate, SettingsSection},
@@ -38,8 +37,8 @@ use crate::{
             glyph_el, input_frame, scroll_thumb, select, spinner, tinted, tip, wait,
         },
         rss::{
-            cell, empty_state, full_date, fx_title, ibtn, l2, paste_into_box, source_of,
-            text_scale, th, thead, tint_btn, trow, unix_now,
+            cell, empty_state, full_date, fx_title, ibtn, l2, source_of, text_scale, th, thead,
+            tint_btn, trow, unix_now,
         },
         search_filter as sf,
     },
@@ -1110,7 +1109,6 @@ impl Render for SearchView {
                     .h(px(body_h))
                     .flex()
                     .flex_col()
-                    .on_action(|_: &PasteLink, window, cx| paste_into_box(window, cx))
                     .child(body)
                     .into_any_element(),
                 footer: Some(footer),

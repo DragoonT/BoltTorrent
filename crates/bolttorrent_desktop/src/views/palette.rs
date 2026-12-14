@@ -1357,7 +1357,12 @@ impl gpui_kit::Render for PaletteView {
                     .justify_center()
                     .pt(px(80.))
                     .px(px(24.))
-                    .child(card),
+                    // Tab stays in the box: nothing of the window under the palette takes it.
+                    .child(gpui_kit::base::FocusTrapElement::focus_trap(
+                        card,
+                        "palette-dlg",
+                        &self.focus,
+                    )),
             )
             .into_any_element()
     }

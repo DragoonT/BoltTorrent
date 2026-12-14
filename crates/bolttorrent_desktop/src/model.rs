@@ -1414,7 +1414,9 @@ impl AppModel {
     /// Closes the dialog on top, if one is open (in the order they are drawn, top first).
     /// Ported dialogs that handle Esc themselves never get here.
     pub fn close_top_dialog(&mut self, cx: &mut Context<Self>) -> bool {
-        if std::mem::take(&mut self.palette_open)
+        // A question lies over every dialog: it goes first, unanswered.
+        if self.win.confirm.take().is_some()
+            || std::mem::take(&mut self.palette_open)
             || self.removing.take().is_some()
             || self.add_peers_for.take().is_some()
             || std::mem::take(&mut self.session_stats_open)

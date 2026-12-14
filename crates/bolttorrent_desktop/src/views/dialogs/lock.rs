@@ -28,6 +28,8 @@ pub struct LockView {
     error: Option<String>,
     /// The lock was on last frame: the box takes the focus when it comes.
     was_locked: bool,
+    /// The page's own focus: Tab goes round the page and never to the window under it.
+    page: gpui_kit::FocusHandle,
 }
 
 impl LockView {
@@ -39,6 +41,7 @@ impl LockView {
             _sub: None,
             error: None,
             was_locked: false,
+            page: cx.focus_handle().tab_stop(false),
         }
     }
 
@@ -189,7 +192,7 @@ impl Render for LockView {
                     .window_control_area(WindowControlArea::Drag),
             )
             .child(caption_buttons(&p, window.is_maximized()));
-        div()
+        let page = div()
             .id("lock-screen")
             .absolute()
             .top_0()
@@ -205,7 +208,10 @@ impl Render for LockView {
             .justify_center()
             .p(px(24.))
             .child(card)
-            .child(top)
+            .child(top);
+        // Tab goes round the page's own box: it used to reach the list's search box under the
+        // lock, where the keys went on unseen.
+        gpui_kit::base::FocusTrapElement::focus_trap(page, "lock-screen", &self.page)
             .into_any_element()
     }
 }

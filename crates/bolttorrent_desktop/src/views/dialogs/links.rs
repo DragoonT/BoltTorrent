@@ -122,11 +122,16 @@ impl LinksView {
                 .soft_wrap(false)
                 .placeholder(PLACEHOLDER)
         });
-        self._sub = Some(cx.subscribe(&t, |this, _, ev: &InputEvent, cx| {
-            if matches!(ev, InputEvent::Change) {
+        self._sub = Some(cx.subscribe(&t, |this, _, ev: &InputEvent, cx| match ev {
+            InputEvent::Change => {
                 this.error = None;
                 cx.notify();
             }
+            // Enter starts a new line; Ctrl+Enter adds, as the button does.
+            InputEvent::PressEnter {
+                secondary: true, ..
+            } => this.submit(cx),
+            _ => {}
         }));
         self.text = Some(t.clone());
         t

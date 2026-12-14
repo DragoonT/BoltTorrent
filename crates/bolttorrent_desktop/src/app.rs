@@ -105,30 +105,40 @@ actions!(
     ]
 );
 
-/// The global shortcuts of App.tsx. A text box's own bindings (Ctrl+V, Esc) come first: they
-/// belong to a deeper context.
+/// The key context of the window's root element (`AppView`): the global shortcuts live in it.
+pub const WINDOW: &str = "BoltTorrent";
+
+/// The global shortcuts of App.tsx, in the window's context. Not in no context: GPUI ranks a
+/// binding without a context as deep as the focused element itself and lets the later of two
+/// equally deep bindings win, so these (bound after the kit's) took Ctrl+V, Esc, Ctrl+A… away
+/// from every text box, and Esc from the list, its search box and the menus. In the root's
+/// context they rank below every deeper one: a key reaches the window only when what has the
+/// focus does not take it (a text box lets Esc and Ctrl+F through).
 pub fn bind_keys(cx: &mut App) {
+    let w = Some(WINDOW);
     cx.bind_keys([
-        KeyBinding::new("ctrl-1", ShowTab1, None),
-        KeyBinding::new("ctrl-2", ShowTab2, None),
-        KeyBinding::new("ctrl-3", ShowTab3, None),
-        KeyBinding::new("ctrl-o", AddTorrent, None),
-        KeyBinding::new("ctrl-n", AddTorrent, None),
-        KeyBinding::new("ctrl-f", FindTorrent, None),
-        KeyBinding::new("ctrl-l", OpenLog, None),
-        KeyBinding::new("ctrl-,", OpenSettings, None),
-        KeyBinding::new("ctrl-r", OpenRss, None),
-        KeyBinding::new("ctrl-k", OpenSearch, None),
-        KeyBinding::new("ctrl-shift-n", OpenCreate, None),
-        KeyBinding::new("ctrl-shift-q", ToggleQuiet, None),
-        KeyBinding::new("ctrl-shift-t", CycleTheme, None),
-        KeyBinding::new("ctrl-p", OpenPalette, None),
-        KeyBinding::new("ctrl-shift-p", OpenPalette, None),
-        KeyBinding::new("ctrl-h", ToggleHero, None),
+        KeyBinding::new("ctrl-1", ShowTab1, w),
+        KeyBinding::new("ctrl-2", ShowTab2, w),
+        KeyBinding::new("ctrl-3", ShowTab3, w),
+        KeyBinding::new("ctrl-o", AddTorrent, w),
+        KeyBinding::new("ctrl-n", AddTorrent, w),
+        KeyBinding::new("ctrl-f", FindTorrent, w),
+        KeyBinding::new("ctrl-l", OpenLog, w),
+        KeyBinding::new("ctrl-,", OpenSettings, w),
+        KeyBinding::new("ctrl-r", OpenRss, w),
+        KeyBinding::new("ctrl-k", OpenSearch, w),
+        KeyBinding::new("ctrl-shift-n", OpenCreate, w),
+        KeyBinding::new("ctrl-shift-q", ToggleQuiet, w),
+        KeyBinding::new("ctrl-shift-t", CycleTheme, w),
+        KeyBinding::new("ctrl-p", OpenPalette, w),
+        KeyBinding::new("ctrl-shift-p", OpenPalette, w),
+        KeyBinding::new("ctrl-h", ToggleHero, w),
+        // The mini window has no root of this kind: it toggles from there too (`cx.on_action`
+        // below), and no text box binds the key.
         KeyBinding::new("ctrl-shift-m", ToggleMini, None),
-        KeyBinding::new("escape", CloseTop, None),
-        KeyBinding::new("ctrl-v", PasteLink, None),
-        KeyBinding::new("ctrl-shift-l", ToggleAdapter, None),
+        KeyBinding::new("escape", CloseTop, w),
+        KeyBinding::new("ctrl-v", PasteLink, w),
+        KeyBinding::new("ctrl-shift-l", ToggleAdapter, w),
     ]);
     cx.on_action(|_: &ToggleMini, cx| cx.defer(mini::toggle));
     crate::views::list::bind_keys(cx);
@@ -172,6 +182,8 @@ pub struct AppView {
     lock: Entity<crate::views::dialogs::lock::LockView>,
     /// Tells the model whether the window is on screen (`AppModel::shown`).
     _visibility: gpui_kit::Subscription,
+    /// Takes the focus back when the focused element goes away (`focus_back`).
+    _focus_back: gpui_kit::Subscription,
 }
 
 impl AppView {
@@ -200,6 +212,17 @@ impl AppView {
                 model.update(cx, |m, cx| m.set_shown(offscreen || v.is_visible(), cx));
             })
         };
+        // A dialog that closes with its text box focused, a menu, a renamed tab, a panel that
+        // goes: the focused element leaves the window and nothing has the focus, so no key
+        // reaches the window's shortcuts (GPUI sends keys from the focused element, and from
+        // above the root's context when there is none) until something is clicked. The focus
+        // goes to the nearest part around it that is still there, else to the window.
+        let focus_back = cx.on_focus_lost(window, |this, window, cx| {
+            let back = window
+                .focus_lost_restore_target(cx)
+                .unwrap_or_else(|| this.focus.clone());
+            window.focus(&back, cx);
+        });
         let m = &model;
         let details = cx.new(|cx| DetailsView::new(m.clone(), cx));
         let stats = cx.new(|cx| StatsView::new(m.clone(), cx));
@@ -238,6 +261,7 @@ impl AppView {
             lock: cx.new(|cx| crate::views::dialogs::lock::LockView::new(m.clone(), cx)),
             model,
             _visibility: visibility,
+            _focus_back: focus_back,
         };
         this.sync_theme(window, cx);
         this
@@ -581,7 +605,7 @@ impl Render for AppView {
         let drop_bg = theme::mix(p.k, p.window_bg(), 0.08);
         div()
             .id("app")
-            .key_context("BoltTorrent")
+            .key_context(WINDOW)
             .track_focus(&self.focus)
             .relative()
             .size_full()
@@ -690,6 +714,12 @@ impl Render for AppView {
                 }
             }))
             .on_action(cx.listener(|this, _: &CloseTop, _, cx| {
+                // Under the lock and the first-start choice of the look Esc changes nothing
+                // that cannot be seen.
+                let m = this.model.read(cx);
+                if m.win.locked || m.picking_look {
+                    return;
+                }
                 this.model.update(cx, |m, cx| m.escape(cx));
             }))
             .on_action(cx.listener(|this, _: &PasteLink, _, cx| this.paste(cx)))

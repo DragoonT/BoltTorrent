@@ -11,7 +11,7 @@ use std::{
 };
 
 use chrono::{Datelike as _, Timelike as _};
-use gpui_kit::component::input::{Escape, Input, InputEvent, InputState, Paste};
+use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, ClipboardItem, Context, Div, Entity, Focusable as _,
     FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
@@ -21,7 +21,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Call, Category, ContentLayout, FeedOp, Kind, RssFeed, RssItem, RssRule, Source},
-    app::{CloseTop, PasteLink},
+    app::CloseTop,
     format::{ago, bytes, duration, local},
     i18n::{L, Lang, count, lang},
     model::{AppModel, Gate, ToastTone},
@@ -350,14 +350,6 @@ fn fx_tab(id: &'static str, label: &str, n: usize, on: bool, p: &Palette) -> Sta
 /// text grow by as much.
 pub(crate) fn text_scale() -> f32 {
     theme::fs(13.).as_f32() / 13.
-}
-
-/// Ctrl+V in a text box of a tool window pastes into that box. The window's own Ctrl+V (a
-/// pasted link opens the add dialog) is bound without a context, and GPUI ranks such a binding
-/// with the deepest one, so it would take the keys from every text box; this, around the
-/// window's body, hands them back to the box that has the caret.
-pub(crate) fn paste_into_box(window: &mut Window, cx: &mut gpui_kit::App) {
-    window.dispatch_action(Box::new(Paste), cx);
 }
 
 /// A text box in the frame of `.input` (`mono`: `.input-m`).
@@ -1802,7 +1794,6 @@ impl Render for RssView {
             .h(px(body_h))
             .flex()
             .gap(px(20.))
-            .on_action(|_: &PasteLink, window, cx| paste_into_box(window, cx))
             .child(side)
             .child(main);
         let footer = self.render_footer(&p, window, cx);
@@ -4540,6 +4531,8 @@ pub(crate) mod ui {
             div()
                 .relative()
                 .size_full()
+                // The app root's context: the window's own Ctrl+V and Esc are bound in it.
+                .key_context(crate::app::WINDOW)
                 .track_focus(&self.focus)
                 .on_action(cx.listener(|this, _: &PasteLink, _, _| this.pasted_links += 1))
                 .on_action(cx.listener(|this, _: &CloseTop, _, cx| {
