@@ -12,8 +12,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AsyncApp, Context, Div, Focusable as _, ParentElement as _,
-    StatefulInteractiveElement as _,
+    AsyncApp, Context, Div, Focusable as _, ParentElement as _, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
@@ -106,8 +105,13 @@ impl SettingsView {
                 "Движок их не отдал. Попробуйте ещё раз чуть позже.",
             )))
             .control(
-                ui::button(format!("{id}-again"), Some("refresh-cw"), L("Try again", "Повторить"), p)
-                    .on_click(cx.listener(move |this, _, _, cx| again(this, cx))),
+                ui::button(
+                    format!("{id}-again"),
+                    Some("refresh-cw"),
+                    L("Try again", "Повторить"),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| again(this, cx))),
             )
     }
 
@@ -119,12 +123,21 @@ impl SettingsView {
     // ---- the engine's calls, with «Отменить» ---------------------------------------------
 
     /// Switches of one session's network; «Отменить» puts `old` back.
-    fn set_net(&mut self, kind: Kind, next: NetworkSettings, old: NetworkSettings, cx: &mut Context<Self>) {
+    fn set_net(
+        &mut self,
+        kind: Kind,
+        next: NetworkSettings,
+        old: NetworkSettings,
+        cx: &mut Context<Self>,
+    ) {
         if next == old {
             return;
         }
         let what = if kind == Kind::Air {
-            L("Couldn't change Air's network", "Не удалось изменить сеть Эфира")
+            L(
+                "Couldn't change Air's network",
+                "Не удалось изменить сеть Эфира",
+            )
         } else {
             L(
                 "Couldn't change the download network",
@@ -141,7 +154,10 @@ impl SettingsView {
             return;
         }
         self.call(
-            L("Couldn't change encryption", "Не удалось сменить шифрование"),
+            L(
+                "Couldn't change encryption",
+                "Не удалось сменить шифрование",
+            ),
             cx,
             move |b| b.set_encryption(kind, mode),
         );
@@ -287,7 +303,10 @@ impl SettingsView {
                 move |this, _, _, cx| {
                     let path = config.clone();
                     this.call(
-                        L("Couldn't open config.toml", "Не удалось открыть config.toml"),
+                        L(
+                            "Couldn't open config.toml",
+                            "Не удалось открыть config.toml",
+                        ),
                         cx,
                         move |b| b.reveal(&path),
                     );
@@ -501,7 +520,10 @@ impl SettingsView {
             .map(|r| match &snap.intake_link {
                 IntakeLink::Up { listen_port } => {
                     let state = match listen_port {
-                        Some(n) => tr(format!("Running, port {n}."), format!("Работает, порт {n}.")),
+                        Some(n) => tr(
+                            format!("Running, port {n}."),
+                            format!("Работает, порт {n}."),
+                        ),
                         None => L("Running.", "Работает.").to_owned(),
                     };
                     r.hint(format!("{state} {session_note}"))
@@ -510,10 +532,9 @@ impl SettingsView {
                     format!("Stopped: {reason}"),
                     format!("Остановлена: {reason}"),
                 ))),
-                IntakeLink::Starting { .. } => r.hint(format!(
-                    "{} {session_note}",
-                    L("Starting…", "Запускается…")
-                )),
+                IntakeLink::Starting { .. } => {
+                    r.hint(format!("{} {session_note}", L("Starting…", "Запускается…")))
+                }
             });
 
         let adapters = self.adapters.clone().unwrap_or_default();
@@ -620,15 +641,16 @@ impl SettingsView {
             adapter_open,
         );
         let vpn_warn = on_vpn || chosen_vpn;
-        let intake_adapter = ui::Row::new("set-in-adapter", L("Network adapter", "Сетевой адаптер"))
-            .hint(adapter_text.clone())
-            .warn(vpn_warn.then_some(adapter_text))
-            .keywords("vpn adapter interface wi-fi ethernet адаптер впн")
-            .control(adapter_select)
-            .changed(
-                current.is_some(),
-                cx.listener(move |this, _, _, cx| this.set_adapter(None, current.clone(), cx)),
-            );
+        let intake_adapter =
+            ui::Row::new("set-in-adapter", L("Network adapter", "Сетевой адаптер"))
+                .hint(adapter_text.clone())
+                .warn(vpn_warn.then_some(adapter_text))
+                .keywords("vpn adapter interface wi-fi ethernet адаптер впн")
+                .control(adapter_select)
+                .changed(
+                    current.is_some(),
+                    cx.listener(move |this, _, _, cx| this.set_adapter(None, current.clone(), cx)),
+                );
         let intake_link = ui::Group::new(L("Connection", "Подключение"))
             .intake()
             .row(session)
@@ -653,28 +675,29 @@ impl SettingsView {
             "Off for now: Intake goes through a proxy (Privacy).",
             "Сейчас не действует: Приёмная идёт через прокси (Приватность).",
         );
-        let switch = |id: &'static str,
-                      title: &str,
-                      hint: &str,
-                      on: bool,
-                      default: bool,
-                      flip: fn(NetworkSettings) -> NetworkSettings,
-                      reset: fn(NetworkSettings, NetworkSettings) -> NetworkSettings,
-                      window: &mut Window,
-                      cx: &mut Context<Self>| {
-            ui::switch_row(id, on, title.to_owned(), p, window, cx)
-                .hint(hint.to_owned())
-                .warn((proxied && on).then_some(by_proxy))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_net(Kind::Intake, flip(net), net, cx)
-                }))
-                .changed(
-                    on != default,
-                    cx.listener(move |this, _, _, cx| {
-                        this.set_net(Kind::Intake, reset(net, dn), net, cx)
-                    }),
-                )
-        };
+        let switch =
+            |id: &'static str,
+             title: &str,
+             hint: &str,
+             on: bool,
+             default: bool,
+             flip: fn(NetworkSettings) -> NetworkSettings,
+             reset: fn(NetworkSettings, NetworkSettings) -> NetworkSettings,
+             window: &mut Window,
+             cx: &mut Context<Self>| {
+                ui::switch_row(id, on, title.to_owned(), p, window, cx)
+                    .hint(hint.to_owned())
+                    .warn((proxied && on).then_some(by_proxy))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_net(Kind::Intake, flip(net), net, cx)
+                    }))
+                    .changed(
+                        on != default,
+                        cx.listener(move |this, _, _, cx| {
+                            this.set_net(Kind::Intake, reset(net, dn), net, cx)
+                        }),
+                    )
+            };
         let in_dht = switch(
             "set-in-dht",
             L("DHT and peer exchange", "DHT и обмен пирами"),
@@ -692,7 +715,10 @@ impl SettingsView {
         .keywords("pex dht");
         let in_upnp = switch(
             "set-in-upnp",
-            L("UPnP / NAT-PMP port forwarding", "Проброс порта UPnP / NAT-PMP"),
+            L(
+                "UPnP / NAT-PMP port forwarding",
+                "Проброс порта UPnP / NAT-PMP",
+            ),
             L(
                 "Asks your router to open the port, so more peers can connect to you.",
                 "Просит роутер открыть порт, чтобы к вам подключалось больше пиров.",
@@ -708,7 +734,10 @@ impl SettingsView {
         let router = self.net_router_row(s.intake_upnp, !proxied);
         let in_lsd = switch(
             "set-in-lsd",
-            L("Peers on your home network (LSD)", "Пиры в домашней сети (LSD)"),
+            L(
+                "Peers on your home network (LSD)",
+                "Пиры в домашней сети (LSD)",
+            ),
             L(
                 "Finds computers on your local network that have the same torrent.",
                 "Находит компьютеры в вашей сети с той же раздачей.",

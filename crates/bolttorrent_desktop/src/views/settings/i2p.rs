@@ -340,9 +340,25 @@ impl SettingsView {
         self.i2p.titles.insert(b, title.clone());
         let inert = parent == Some(false);
         let control = if text {
-            ui::text_box_inert(&state, focus.clone(), focused, error.is_some(), Some(180.), inert, p)
+            ui::text_box_inert(
+                &state,
+                focus.clone(),
+                focused,
+                error.is_some(),
+                Some(180.),
+                inert,
+                p,
+            )
         } else {
-            ui::num_box(&state, focus.clone(), focused, error.is_some(), "", inert, p)
+            ui::num_box(
+                &state,
+                focus.clone(),
+                focused,
+                error.is_some(),
+                "",
+                inert,
+                p,
+            )
         };
         let d = defaults::engine().i2p.clone();
         let changed = box_value(b, s) != box_value(b, &d);
@@ -431,7 +447,10 @@ impl SettingsView {
         } else {
             status.hint(format!(
                 "{} {keep}",
-                L("Connecting to the router…", "Подключаемся к маршрутизатору…")
+                L(
+                    "Connecting to the router…",
+                    "Подключаемся к маршрутизатору…"
+                )
             ))
         };
         if on
@@ -439,14 +458,19 @@ impl SettingsView {
             && let Some(addr) = st.b32.clone()
         {
             status = status.control(
-                ui::button("set-i2p-copy", Some("copy"), L("Copy address", "Копировать адрес"), p)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(addr.clone()));
-                        let said = tr(format!("Copied {addr}"), format!("Скопировано: {addr}"));
-                        this.model.update(cx, |m, cx| {
-                            m.toast(said, crate::model::ToastTone::Info, None, None, cx)
-                        });
-                    })),
+                ui::button(
+                    "set-i2p-copy",
+                    Some("copy"),
+                    L("Copy address", "Копировать адрес"),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(addr.clone()));
+                    let said = tr(format!("Copied {addr}"), format!("Скопировано: {addr}"));
+                    this.model.update(cx, |m, cx| {
+                        m.toast(said, crate::model::ToastTone::Info, None, None, cx)
+                    });
+                })),
             );
         }
 

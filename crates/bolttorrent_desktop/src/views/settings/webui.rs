@@ -8,8 +8,7 @@ use std::{collections::HashMap, rc::Rc};
 
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::{
-    AppContext as _, AsyncApp, Context, Entity, Focusable as _,
-    ParentElement as _, SharedString,
+    AppContext as _, AsyncApp, Context, Entity, Focusable as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
 };
@@ -194,11 +193,7 @@ fn apply_box(b: WebBox, t: &str, s: &mut WebUiSettings) -> Result<(), String> {
         WebBox::Key => s.key_path = t.to_owned(),
         WebBox::User => {
             if t.chars().count() < 3 {
-                return Err(L(
-                    "At least 3 characters",
-                    "Не короче 3 символов",
-                )
-                .to_owned());
+                return Err(L("At least 3 characters", "Не короче 3 символов").to_owned());
             }
             s.username = t.to_owned();
         }
@@ -294,7 +289,13 @@ impl SettingsView {
 
     /// The Web UI's settings were saved over `old`: «Отменить» puts back what changed. A new
     /// password (`secret`, or the DynDNS one alone) has nothing to put back: no toast.
-    fn web_saved(&mut self, old: WebUiSettings, new: WebUiSettings, secret: bool, cx: &mut Context<Self>) {
+    fn web_saved(
+        &mut self,
+        old: WebUiSettings,
+        new: WebUiSettings,
+        secret: bool,
+        cx: &mut Context<Self>,
+    ) {
         let mut probe = old.clone();
         probe.dyndns_password = new.dyndns_password.clone();
         if secret || probe == new {
@@ -306,7 +307,11 @@ impl SettingsView {
         );
     }
 
-    fn send_web(&mut self, (next, password): (WebUiSettings, Option<String>), cx: &mut Context<Self>) {
+    fn send_web(
+        &mut self,
+        (next, password): (WebUiSettings, Option<String>),
+        cx: &mut Context<Self>,
+    ) {
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().set_webui(next, password);
             m.act(
@@ -378,7 +383,11 @@ impl SettingsView {
             self.web.placeholders.insert(b, want);
         }
         let focused = state.read(cx).focus_handle(cx).is_focused(window);
-        if !focused && b != WebBox::Pass && b != WebBox::DynPass && self.web.synced.get(&b) != Some(&value) {
+        if !focused
+            && b != WebBox::Pass
+            && b != WebBox::DynPass
+            && self.web.synced.get(&b) != Some(&value)
+        {
             state.update(cx, |s, cx| s.set_value(value.clone(), window, cx));
             self.web.synced.insert(b, value);
             self.web.errors.remove(&b);
@@ -586,9 +595,15 @@ impl SettingsView {
         self.web.titles.insert(b, title.clone());
         let inert = parent == Some(false);
         let control = match look {
-            Look::Num(unit) => {
-                ui::num_box(&state, focus.clone(), focused, error.is_some(), unit, inert, p)
-            }
+            Look::Num(unit) => ui::num_box(
+                &state,
+                focus.clone(),
+                focused,
+                error.is_some(),
+                unit,
+                inert,
+                p,
+            ),
             Look::Text(w) => ui::text_box_inert(
                 &state,
                 focus.clone(),
@@ -627,7 +642,10 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<ui::Group> {
-        let head = L("Web UI for qBittorrent clients", "Веб-интерфейс для клиентов qBittorrent");
+        let head = L(
+            "Web UI for qBittorrent clients",
+            "Веб-интерфейс для клиентов qBittorrent",
+        );
         let Some(view) = self.web.view.clone() else {
             let row = if self.web.failed {
                 self.retry_row(
@@ -752,7 +770,11 @@ impl SettingsView {
                     .flex()
                     .items_start()
                     .gap(px(7.))
-                    .child(div().pt(px(2.)).child(theme::svg_icon("triangle-alert", 13., warn_color)))
+                    .child(div().pt(px(2.)).child(theme::svg_icon(
+                        "triangle-alert",
+                        13.,
+                        warn_color,
+                    )))
                     .child(
                         div()
                             .flex_1()
@@ -833,8 +855,11 @@ impl SettingsView {
         let port = self.web_field(
             WebBox::Port,
             L("Web UI port", "Порт веб-интерфейса"),
-            L("From 1024 to 65535; 8080 in qBittorrent.", "От 1024 до 65535; в qBittorrent — 8080.")
-                .to_owned(),
+            L(
+                "From 1024 to 65535; 8080 in qBittorrent.",
+                "От 1024 до 65535; в qBittorrent — 8080.",
+            )
+            .to_owned(),
             "8080",
             Look::Num(""),
             None,
@@ -878,7 +903,11 @@ impl SettingsView {
         let cert = self.web_field(
             WebBox::Cert,
             L("Certificate", "Сертификат"),
-            L("Path to the .pem or .crt file.", "Путь к файлу .pem или .crt.").to_owned(),
+            L(
+                "Path to the .pem or .crt file.",
+                "Путь к файлу .pem или .crt.",
+            )
+            .to_owned(),
             "C:\\certs\\fullchain.pem",
             Look::Text(300.),
             Some(https_open),
@@ -890,7 +919,11 @@ impl SettingsView {
         let key = self.web_field(
             WebBox::Key,
             L("Key", "Ключ"),
-            L("Path to the private key file.", "Путь к файлу закрытого ключа.").to_owned(),
+            L(
+                "Path to the private key file.",
+                "Путь к файлу закрытого ключа.",
+            )
+            .to_owned(),
             "C:\\certs\\privkey.pem",
             Look::Text(300.),
             Some(https_open),
@@ -938,7 +971,11 @@ impl SettingsView {
                 )
                 .to_owned()
             },
-            if view.has_password { "••••••" } else { "" },
+            if view.has_password {
+                "••••••"
+            } else {
+                ""
+            },
             Look::Text(180.),
             None,
             s,
@@ -1141,10 +1178,7 @@ impl SettingsView {
             |s| &mut s.custom_headers_enabled,
             s,
             L("Add HTTP headers", "Добавлять заголовки HTTP"),
-            L(
-                "Sent with every answer.",
-                "Отправляются с каждым ответом.",
-            ),
+            L("Sent with every answer.", "Отправляются с каждым ответом."),
             p,
             window,
             cx,
@@ -1178,9 +1212,7 @@ impl SettingsView {
             )
             .changed(
                 s.custom_headers != d.custom_headers,
-                cx.listener(|this, _, _, cx| {
-                    this.save_web(cx, None, |s| s.custom_headers.clear())
-                }),
+                cx.listener(|this, _, _, cx| this.save_web(cx, None, |s| s.custom_headers.clear())),
             );
         let proxy = self.web_switch(
             "set-web-proxy",
@@ -1199,8 +1231,11 @@ impl SettingsView {
         let proxies = self.web_field(
             WebBox::Proxies,
             L("Trusted proxies", "Доверенные прокси"),
-            L("Addresses or subnets, separated by commas.", "Адреса или подсети через запятую.")
-                .to_owned(),
+            L(
+                "Addresses or subnets, separated by commas.",
+                "Адреса или подсети через запятую.",
+            )
+            .to_owned(),
             "10.0.0.5",
             Look::Text(240.),
             Some(s.reverse_proxy),
@@ -1304,7 +1339,9 @@ impl SettingsView {
             .changed(
                 s.dyndns_service != d.dyndns_service,
                 cx.listener(move |this, _, _, cx| {
-                    this.save_web(cx, None, move |s| s.dyndns_service = DynDnsService::default())
+                    this.save_web(cx, None, move |s| {
+                        s.dyndns_service = DynDnsService::default()
+                    })
                 }),
             );
         service = if let Some(e) = &st.dyndns_error {
@@ -1315,7 +1352,10 @@ impl SettingsView {
                     format!("Последнее обновление не удалось: {e}"),
                 )))
         } else if let Some(ip) = &st.dyndns_ip {
-            service.hint(tr(format!("Points to {ip}."), format!("Указывает на {ip}.")))
+            service.hint(tr(
+                format!("Points to {ip}."),
+                format!("Указывает на {ip}."),
+            ))
         } else {
             service.hint(L(
                 "Updates while the Web UI is on.",
@@ -1397,9 +1437,15 @@ mod tests {
         s.key_path = "C:\\k.pem".into();
         assert!(web_precheck(&s).is_none());
         s.alt_webui_enabled = true;
-        assert!(web_precheck(&s).is_some(), "another web UI without its folder");
+        assert!(
+            web_precheck(&s).is_some(),
+            "another web UI without its folder"
+        );
         s.enabled = false;
-        assert!(web_precheck(&s).is_none(), "nothing is checked while it is off");
+        assert!(
+            web_precheck(&s).is_none(),
+            "nothing is checked while it is off"
+        );
     }
 
     #[test]

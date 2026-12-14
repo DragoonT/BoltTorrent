@@ -464,9 +464,15 @@ impl SettingsView {
         self.net.titles.insert(b, title.clone());
         let inert = parent == Some(false);
         let control = match look {
-            Look::Num(unit) => {
-                ui::num_box(&state, focus.clone(), focused, error.is_some(), unit, inert, p)
-            }
+            Look::Num(unit) => ui::num_box(
+                &state,
+                focus.clone(),
+                focused,
+                error.is_some(),
+                unit,
+                inert,
+                p,
+            ),
             Look::Text(w) => ui::text_box_inert(
                 &state,
                 focus.clone(),
@@ -520,10 +526,11 @@ impl SettingsView {
                 "Выключено: Приёмная идёт через прокси.",
             ))
         } else if let Some(e) = &st.natpmp_error {
-            row.hint(L("The router's answer.", "Ответ роутера.")).warn(Some(tr(
-                format!("NAT-PMP: {e}. UPnP may still have opened the port."),
-                format!("NAT-PMP: {e}. Порт мог открыть UPnP."),
-            )))
+            row.hint(L("The router's answer.", "Ответ роутера."))
+                .warn(Some(tr(
+                    format!("NAT-PMP: {e}. UPnP may still have opened the port."),
+                    format!("NAT-PMP: {e}. Порт мог открыть UPnP."),
+                )))
         } else if !st.natpmp_mapped.is_empty() {
             let ext = st
                 .natpmp_external_ip
@@ -710,7 +717,10 @@ impl SettingsView {
         let mut tracker_warn = None;
         let tracker_hint = match (&st.tracker_error, st.tracker_listening) {
             (Some(e), _) if tracker_on => {
-                tracker_warn = Some(tr(format!("Not listening: {e}."), format!("Не слушает: {e}.")));
+                tracker_warn = Some(tr(
+                    format!("Not listening: {e}."),
+                    format!("Не слушает: {e}."),
+                ));
                 L("The port it listens on.", "Порт, который он слушает.").to_owned()
             }
             (_, Some(port)) => {

@@ -106,7 +106,7 @@
 //! # The older pieces
 //!
 //! The functions below the «Группы» section that are marked *Deprecated* (`sub`, `row`,
-//! `check_label`, `toggle_row`, `block`, `group`, `label`, `list`, `item`, `seg`, …) draw the
+//! `check_label`, `toggle_row`, `block`, `group`, `label`, `seg`, …) draw the
 //! round-10 cards (`.set-row`, `.set-sub`, `.set-block`, …). They stay until every page has moved
 //! to the blocks above; do not use them in new code.
 
