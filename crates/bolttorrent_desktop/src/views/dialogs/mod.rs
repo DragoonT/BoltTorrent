@@ -167,7 +167,14 @@ impl DialogFocus {
             let h = self.handle.clone();
             window.defer(cx, move |window, cx| window.focus(&h, cx));
         } else if let Some(back) = self.restore.take() {
-            window.defer(cx, move |window, cx| window.focus(&back, cx));
+            // Unless another dialog opened in the same frame took the focus (the add dialog
+            // handing several links to «Add links»): the focus stays where it went.
+            let was = window.focused(cx);
+            window.defer(cx, move |window, cx| {
+                if window.focused(cx) == was {
+                    window.focus(&back, cx);
+                }
+            });
         } else if self.handle.contains_focused(window, cx) {
             // Nothing to give the focus back to: let it go, so that a box of the dialog on its
             // way out takes no keys. Unless something else took it in the meantime.

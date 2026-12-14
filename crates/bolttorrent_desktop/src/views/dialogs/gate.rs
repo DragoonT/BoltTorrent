@@ -53,6 +53,13 @@ pub fn link_source(s: &str) -> Option<Source> {
     }
 }
 
+/// Two links or more and nothing else in the link box: one a line, for «Add links».
+pub fn several_links(text: &str) -> Option<String> {
+    let (links, words) = super::links::parse_links(text);
+    (links.len() > 1 && words.is_empty())
+        .then(|| links.iter().map(|s| s.key()).collect::<Vec<_>>().join("\n"))
+}
+
 /// "*.mkv, episode 0?" as globs, "/…/flags" as a regular expression; matches a file's path
 /// joined with "/" (`applyMask` of Gate.tsx). Err: the regular expression does not parse.
 pub fn mask_matcher(mask: &str) -> Result<regex::Regex, regex::Error> {
@@ -382,6 +389,16 @@ impl GateView {
     fn open_link(&mut self, cx: &mut Context<Self>) {
         let Some(i) = &self.inputs else { return };
         let text = i.link.read(cx).value().to_string();
+        // Several links pasted at once (the box keeps one line, so they come joined by
+        // spaces): read as one they made a broken magnet. They go to «Add links», as Ctrl+V
+        // with several links does outside a text box.
+        if let Some(lines) = several_links(&text) {
+            self.model.update(cx, |m, cx| {
+                m.gate = None;
+                m.open_links(Some(lines), cx);
+            });
+            return;
+        }
         match link_source(&text) {
             Some(s) => self.set_source(s, cx),
             None => {
@@ -2034,6 +2051,21 @@ mod tests {
         assert_eq!(link_source("https://a b"), None);
         assert_eq!(link_source("C:\\a.torrent"), None);
         assert_eq!(link_source("https://"), None);
+    }
+
+    #[test]
+    fn several_links_in_the_box_go_to_add_links() {
+        // Pasted from two lines: the one-line box joins them with a space.
+        assert_eq!(
+            several_links("magnet:?xt=urn:btih:aa magnet:?xt=urn:btih:bb").as_deref(),
+            Some("magnet:?xt=urn:btih:aa\nmagnet:?xt=urn:btih:bb")
+        );
+        // One link, or links with other words among them, stay in the add dialog.
+        assert_eq!(several_links("magnet:?xt=urn:btih:aa"), None);
+        assert_eq!(
+            several_links("magnet:?xt=urn:btih:aa&dn=Big Buck https://x.org/a.torrent"),
+            None
+        );
     }
 
     #[test]
