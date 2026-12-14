@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use bolttorrent_services::log_file::AgeUnit;
 
-use super::{Key, SettingsView, fmt_num, tr, ui};
+use super::{Key, SettingsView, carry, fmt_num, tr, ui};
 use crate::{
     api::{AppSettings, EngineBehaviour, EngineSettings},
     i18n::{L, Lang, lang, plural},
@@ -113,7 +113,8 @@ impl SettingsView {
         }
     }
 
-    /// The engine's Behaviour options as they are now, with some changed.
+    /// The engine's Behaviour options as they are now, with some changed («Отменить» in the
+    /// toast puts the fields that changed back).
     pub(super) fn edit_engine_behaviour(
         &mut self,
         cx: &mut Context<Self>,
@@ -125,13 +126,29 @@ impl SettingsView {
         if b == s.behaviour {
             return;
         }
+        self.send_engine_behaviour(s.behaviour, b, cx);
+    }
+
+    /// Sends `new` over `old`, and offers to take it back. (Apart from `edit_engine_behaviour`:
+    /// a closure made in a generic fn would make the next call generic again.)
+    fn send_engine_behaviour(
+        &mut self,
+        old: EngineBehaviour,
+        new: EngineBehaviour,
+        cx: &mut Context<Self>,
+    ) {
+        let next = new.clone();
         self.call(
             L(
                 "Couldn't save the settings",
                 "Не удалось сохранить настройки",
             ),
             cx,
-            move |bk| bk.set_engine_behaviour(b),
+            move |bk| bk.set_engine_behaviour(next),
+        );
+        self.saved(
+            move |this, cx| this.edit_engine_behaviour(cx, move |b| *b = carry(b, &new, &old)),
+            cx,
         );
     }
 
