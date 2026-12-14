@@ -3655,12 +3655,16 @@ impl RssView {
         });
         let smart = rule.smart_filter;
         let taken = rule.previously_matched.len();
+        // The button goes under the tick in a narrow editor, instead of squeezing its words
+        // into «эпизод / ов».
         ed = ed.child(
             div()
                 .mt(px(10.))
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .gap(px(12.))
+                .gap_x(px(12.))
+                .gap_y(px(6.))
                 .child(
                     check(
                         "rr-smart",
@@ -3669,6 +3673,7 @@ impl RssView {
                         L("Use smart episode filter", "Умный фильтр эпизодов"),
                         p,
                     )
+                    .flex_shrink_0()
                     .text_size(theme::fs(13.))
                     .tooltip(tip(L(
                         "Takes each episode once (S01E02, 1x02, a date), whichever feed or quality it comes in; a REPACK or PROPER too, as Settings \u{2192} RSS say.",
