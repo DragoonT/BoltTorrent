@@ -89,7 +89,7 @@ actions!(
 
 /// The window's own context (`AppView`): these keys work in both looks, wherever the focus is,
 /// unless a dialog is open. A text box keeps the keys it binds itself.
-const WINDOW: &str = "BoltTorrent";
+const WINDOW: &str = crate::app::WINDOW;
 /// The list (Tablo) and the table (Classic): keys that mean something else in a text box.
 const LIST: &str = "TorrentList";
 
