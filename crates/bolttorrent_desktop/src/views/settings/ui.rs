@@ -59,7 +59,8 @@
 //!   "ПРИЁМНАЯ · …" into a heading), `.row(r)`, `.rows(iter)`, `.row_if(cond, || r)`, then
 //!   `.build(p)`.
 //! * [`Row::new`]`(id, title)` → `.hint(..)`, `.error(Some(..))` (red, instead of the hint),
-//!   `.control(el)` (right side), `.lead(el)` (before the title: a square check box),
+//!   `.warn(Some(..))` (amber, instead of the hint: a state to watch out for), `.control(el)`
+//!   (right side), `.lead(el)` (before the title: a square check box),
 //!   `.below(el)` (under the hint: a line of options), `.wide()` (the control under the text, the
 //!   whole width: lists, text areas, grids, long choices), `.sub(parent_on)` (a dependent row:
 //!   indented 40 px with a ⌐ connector; dimmed and inert while `parent_on` is false — keep it
@@ -72,8 +73,9 @@
 //!   `SettingsView::folder_row` (the one folder control: a path field with a folder icon,
 //!   «Обзор…» and × where clearing makes sense; empty it reads «Не выбрана»).
 //! * Controls for `.control(..)`: [`choice`] (segmented, content-sized), [`button`] (`.c-btn`),
-//!   [`x_btn`] (a quiet × or other icon), [`folder_control`], [`num_box`], [`text_area`] (the frame
-//!   of a `Textarea`), [`check_square`], [`switch_at`].
+//!   [`x_btn`] (a quiet × or other icon), [`folder_control`], [`num_box`], [`text_box`]
+//!   ([`text_box_inert`] in a dependent row), [`text_area`] (the frame of a `Textarea`),
+//!   [`check_square`], [`switch_at`].
 //!
 //! ## Search
 //!
@@ -1234,6 +1236,7 @@ pub struct Row {
     title: SharedString,
     hint: Option<SharedString>,
     error: Option<SharedString>,
+    warn: Option<SharedString>,
     control: Option<AnyElement>,
     lead: Option<AnyElement>,
     below: Option<AnyElement>,
@@ -1257,6 +1260,7 @@ impl Row {
             title: title.into(),
             hint: None,
             error: None,
+            warn: None,
             control: None,
             lead: None,
             below: None,
@@ -1280,6 +1284,14 @@ impl Row {
     /// What is wrong with the typed value: in red, instead of the hint (None: the hint).
     pub fn error(mut self, error: Option<impl Into<SharedString>>) -> Self {
         self.error = error.map(Into::into);
+        self
+    }
+
+    /// Something to watch out for in the current state (a VPN that Intake goes through, a port
+    /// no one reaches): in amber, instead of the hint (None: the hint). An error wins over it.
+    /// Search still looks in the hint.
+    pub fn warn(mut self, warn: Option<impl Into<SharedString>>) -> Self {
+        self.warn = warn.map(Into::into);
         self
     }
 
@@ -1387,6 +1399,7 @@ impl Row {
             title,
             hint,
             error,
+            warn,
             control,
             lead,
             below,
@@ -1447,9 +1460,10 @@ impl Row {
                         .bg(p.k),
                 )
             });
-        let line = match (error, hint) {
-            (Some(e), _) => Some(div().text_color(p.red).child(e)),
-            (None, Some(h)) => Some(div().text_color(p.text_3).child(marked(h))),
+        let line = match (error, warn, hint) {
+            (Some(e), _, _) => Some(div().text_color(p.red).child(e)),
+            (None, Some(w), _) => Some(div().text_color(warn_color(p)).child(w)),
+            (None, None, Some(h)) => Some(div().text_color(p.text_3).child(marked(h))),
             _ => None,
         }
         .map(|d| {
@@ -1913,6 +1927,16 @@ pub fn num_box(
         })
 }
 
+/// The colour of a row's warning ([`Row::warn`]): amber, a shade darker on light themes so 12 px
+/// text stays readable.
+pub fn warn_color(p: &Palette) -> Hsla {
+    if p.dark {
+        p.amber
+    } else {
+        theme::mix(p.amber, gpui_kit::black(), 0.72)
+    }
+}
+
 /// A one-line text box in the look of [`num_box`] (a name, an address): `width` px, or the room
 /// left (None). A press anywhere in it puts the caret in it.
 pub fn text_box(
@@ -1921,6 +1945,20 @@ pub fn text_box(
     focused: bool,
     bad: bool,
     width: Option<f32>,
+    p: &Palette,
+) -> Div {
+    text_box_inert(state, focus, focused, bad, width, false, p)
+}
+
+/// [`text_box`] that takes no text while `inert` (the box of a dependent row whose switch is
+/// off: [`Row::sub`] dims it, this keeps the caret out).
+pub fn text_box_inert(
+    state: &Entity<InputState>,
+    focus: FocusHandle,
+    focused: bool,
+    bad: bool,
+    width: Option<f32>,
+    inert: bool,
     p: &Palette,
 ) -> Div {
     let h = (f32::from(theme::fs(13.)) + 17.).max(30.);
@@ -1948,13 +1986,16 @@ pub fn text_box(
         .cursor_text()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
-            window.focus(&focus, cx);
+            if !inert {
+                window.focus(&focus, cx);
+            }
         })
         .child(
             div().flex_1().min_w_0().child(
                 Input::new(state)
                     .appearance(false)
                     .bordered(false)
+                    .disabled(inert)
                     .h(px(h - 2.))
                     .px_0()
                     .text_size(theme::fs(13.)),
