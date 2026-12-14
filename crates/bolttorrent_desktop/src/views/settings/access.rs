@@ -37,7 +37,7 @@ impl SettingsView {
             )
             .to_owned()
         };
-        let (port_box, _) = self.input(
+        let (port_box, port_error) = self.input(
             Key::ApiPort,
             Some(app.api_port.to_string()),
             "",
@@ -77,7 +77,14 @@ impl SettingsView {
             ))
             .child(
                 ui::row(p)
-                    .child(ui::label(L("Port", "Порт"), Some((port_line.into(), p.text_3)), p))
+                    .child(ui::label(
+                        L("Port", "Порт"),
+                        Some(match port_error {
+                            Some(e) => (e.into(), p.red),
+                            None => (port_line.into(), p.text_3),
+                        }),
+                        p,
+                    ))
                     .child(port_box),
             )
             .child(web)
@@ -187,6 +194,9 @@ pub(super) fn keys(p: &Palette) -> Div {
                 ("Ctrl+R", L("RSS feeds & rules", "RSS-ленты и правила")),
                 ("Ctrl+L", L("App log", "Журнал программы")),
                 ("Ctrl+Shift+E", L("Event journal", "Журнал событий")),
+                ("Ctrl+,", L("Settings", "Настройки")),
+                ("Ctrl+Shift+M", L("Mini window", "Мини-окно")),
+                ("Ctrl+Alt+L", L("Lock the window", "Заблокировать окно")),
                 ("Esc", L("Close panel or dialog", "Закрыть панель или окно")),
             ],
         ),
@@ -214,6 +224,10 @@ pub(super) fn keys(p: &Palette) -> Div {
                     ),
                 ),
                 (
+                    "Ctrl+Shift+A",
+                    L("Invert the selection", "Обратить выделение"),
+                ),
+                (
                     L("Space, Del", "Пробел, Del"),
                     L("Pause, remove", "Пауза, убрать"),
                 ),
@@ -238,13 +252,13 @@ pub(super) fn keys(p: &Palette) -> Div {
                     L("Category, tags, limits", "Категория, метки, пределы"),
                 ),
                 (
-                    "Ctrl+Alt+R",
-                    L("Move files, set location", "Перенести файлы, новое место"),
+                    "Ctrl+Alt+P, Ctrl+Alt+R",
+                    L(
+                        "Pause, resume every torrent of the tab",
+                        "Остановить, продолжить все раздачи вкладки",
+                    ),
                 ),
-                (
-                    "Ctrl+E, Ctrl+Alt+P",
-                    L("Open folder, play", "Открыть папку, смотреть"),
-                ),
+                ("Ctrl+E", L("Open folder", "Открыть папку")),
                 (
                     "Ctrl+C, Ctrl+Shift+C",
                     L("Copy name, magnet link", "Скопировать название, magnet"),
@@ -260,6 +274,13 @@ pub(super) fn keys(p: &Palette) -> Div {
                     L(
                         "Compact or expand speed chart",
                         "Свернуть или развернуть график",
+                    ),
+                ),
+                (
+                    "Ctrl+J, Ctrl+Shift+J",
+                    L(
+                        "Classic: show or hide the details pane, below or to the right",
+                        "Классика: показать или скрыть подробности, снизу или справа",
                     ),
                 ),
                 ("Ctrl+Shift+Q", L("Quiet upload mode", "Тихий режим отдачи")),

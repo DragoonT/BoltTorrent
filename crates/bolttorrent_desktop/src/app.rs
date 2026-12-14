@@ -739,13 +739,16 @@ impl Render for AppView {
             .child(self.session_stats.clone())
             .child(self.links.clone())
             .child(self.edit.clone())
-            .child(self.gate.clone())
             .child(self.settings.clone())
             .child(self.create.clone())
             .child(self.logs.clone())
             .child(self.rss.clone())
             .child(self.search.clone())
             .child(self.plugins.clone())
+            // Over the dialogs it can open from (a .torrent opened in Explorer or a second
+            // launch while one of them is open): never behind them. Awards stay over it: a
+            // toast's «Open» shows them while it is open.
+            .child(self.gate.clone())
             .child(self.achievements.clone())
             .child(self.palette.clone())
             .child(self.confirm.clone())

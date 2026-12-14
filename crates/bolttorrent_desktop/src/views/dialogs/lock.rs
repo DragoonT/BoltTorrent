@@ -7,7 +7,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    Subscription, Window, WindowControlArea, div, px,
 };
 
 use crate::{
@@ -15,7 +15,7 @@ use crate::{
     model::AppModel,
     theme,
     views::{
-        classic::mark,
+        classic::{caption_buttons, mark},
         dialogs::{Btn, Size, btn, field_err, input_frame},
         session_ctl,
     },
@@ -171,6 +171,24 @@ impl Render for LockView {
                     ),
             )
             .children(self.error.clone().map(|e| field_err(e, &p)));
+        // The window stays a window under the lock: it can be dragged by its top and keeps
+        // Windows' minimize, maximize and close (close hides it to the tray, as always); the
+        // title bar itself, with its tabs and counts, stays covered.
+        let top = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(theme::size::TITLE_BAR))
+            .flex()
+            .child(
+                div()
+                    .id("lock-drag")
+                    .flex_1()
+                    .h_full()
+                    .window_control_area(WindowControlArea::Drag),
+            )
+            .child(caption_buttons(&p, window.is_maximized()));
         div()
             .id("lock-screen")
             .absolute()
@@ -178,12 +196,16 @@ impl Render for LockView {
             .left_0()
             .size_full()
             .occlude()
+            // Esc in the password box changes nothing under the lock (it used to close the
+            // drawer or drop the selection of the hidden window).
+            .on_action(cx.listener(|_, _: &crate::app::CloseTop, _, _| {}))
             .bg(p.window_bg())
             .flex()
             .items_center()
             .justify_center()
             .p(px(24.))
             .child(card)
+            .child(top)
             .into_any_element()
     }
 }

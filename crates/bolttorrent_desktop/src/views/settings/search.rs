@@ -73,12 +73,24 @@ impl SettingsView {
                     .placeholder(ph)
                     .default_value(v)
             });
-            self.idx_subs
-                .push(cx.subscribe(&s, |_, _, ev: &InputEvent, cx| {
-                    if matches!(ev, InputEvent::Change) {
+            self.idx_subs.push(cx.subscribe_in(
+                &s,
+                window,
+                |this, s, ev: &InputEvent, window, cx| match ev {
+                    // A box's error goes as soon as it is typed in (it is checked again on
+                    // saving); Enter saves the list, as the button does.
+                    InputEvent::Change => {
+                        this.idx_typed(s);
                         cx.notify();
                     }
-                }));
+                    InputEvent::PressEnter { .. }
+                        if !this.idx_busy && this.idx_values(cx) != this.idx_saved =>
+                    {
+                        this.idx_submit(window, cx);
+                    }
+                    _ => {}
+                },
+            ));
             s
         };
         IdxRow {
@@ -126,11 +138,27 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn idx_remove(&mut self, i: usize, cx: &mut Context<Self>) {
+    /// The box `s` was typed in: its error goes.
+    fn idx_typed(&mut self, s: &Entity<InputState>) {
+        if let Some(Load::Ready(rows)) = &self.idx
+            && let Some((i, r)) = rows
+                .iter()
+                .enumerate()
+                .find(|(_, r)| r.name == *s || r.url == *s)
+        {
+            self.idx_errors.remove(&(i, r.url == *s));
+        }
+    }
+
+    fn idx_remove(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(Load::Ready(rows)) = &mut self.idx
             && i < rows.len()
         {
             rows.remove(i);
+            // The lines below move up: every key is hidden again, as its button now says.
+            for r in rows.iter() {
+                r.key.update(cx, |s, cx| s.set_masked(true, window, cx));
+            }
         }
         self.idx_reveal.clear();
         self.idx_errors.clear();
@@ -478,7 +506,9 @@ impl SettingsView {
                             remove_label,
                             p,
                         )
-                        .on_click(cx.listener(move |this, _, _, cx| this.idx_remove(i, cx))),
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.idx_remove(i, window, cx)),
+                        ),
                     ),
             )
             .child(

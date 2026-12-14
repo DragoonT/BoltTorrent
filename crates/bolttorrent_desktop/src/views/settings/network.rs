@@ -234,7 +234,7 @@ impl SettingsView {
             .air_port
             .map(|n| n.to_string())
             .unwrap_or_else(|| "51413".into());
-        let (port_box, _) = self.input(
+        let (port_box, port_error) = self.input(
             Key::AirPort,
             None,
             &port_ph,
@@ -247,7 +247,6 @@ impl SettingsView {
         );
         let port_text = self.text_of(Key::AirPort, cx);
         let port_empty = port_text.trim().is_empty();
-        let intake_port = s.intake_port;
         let mut set_btn = btn(
             "set-air-port",
             Btn::Ghost,
@@ -258,11 +257,14 @@ impl SettingsView {
             p,
         );
         if !port_empty {
-            set_btn = set_btn.on_click(cx.listener(move |this, _, window, cx| {
-                let text = this.text_of(Key::AirPort, cx);
-                this.set_air_port(text, intake_port, window, cx);
-            }));
+            set_btn = set_btn.on_click(
+                cx.listener(move |this, _, window, cx| this.set_air_port(window, cx)),
+            );
         }
+        let port_line: (SharedString, Hsla) = match port_error {
+            Some(e) => (e.into(), p.red),
+            None => (port_line.into(), p.text_3),
+        };
 
         let reach = &snap.air_reach;
         let up = snap.link.is_up();
@@ -332,8 +334,8 @@ impl SettingsView {
             ),
             IntakeLink::Starting { .. } => L("Starting…", "Запускается…").to_owned(),
         } + L(
-            " The port is changed in the settings file (the config.toml button by Air's adapter above) and applies after a restart.",
-            " Порт меняется в файле настроек (кнопка «config.toml» у адаптера Эфира выше) и действует после перезапуска.",
+            " The port is changed in the settings file (the config.toml button on the Air · VPN tab) and applies after a restart.",
+            " Порт меняется в файле настроек (кнопка «config.toml» на вкладке «Эфир · VPN») и действует после перезапуска.",
         );
         let adapters = self.adapters.clone().unwrap_or_default();
         let windows_default = adapters.iter().find(|a| a.default_route).cloned();
@@ -399,9 +401,22 @@ impl SettingsView {
             },
         };
         let current = s.intake_adapter.clone();
+        let picked_names = choices.clone();
         let pick: OnPick<Self> = Rc::new(move |this: &mut Self, i, _, cx| {
             let Some(next) = names.get(i) else { return };
             if i > 0 && next.is_none() {
+                // An adapter without an address can't carry Intake: say so instead of a pick
+                // that silently does nothing.
+                let name = picked_names
+                    .get(i)
+                    .and_then(|c| c.split(" · ").next())
+                    .unwrap_or_default()
+                    .to_owned();
+                let text = tr(
+                    format!("{name} isn't connected: it can be picked once it has an address."),
+                    format!("{name} не подключён: его можно выбрать, когда у него появится адрес."),
+                );
+                this.toast_info(&text, cx);
                 return;
             }
             if *next == current {
@@ -633,7 +648,7 @@ impl SettingsView {
                 ui::row(p)
                     .child(ui::label(
                         L("Port for incoming peers", "Порт для входящих"),
-                        Some((port_line.into(), p.text_3)),
+                        Some(port_line),
                         p,
                     ))
                     .child(
@@ -784,30 +799,23 @@ impl SettingsView {
             })
     }
 
-    /// "Set": fixes Air's port and empties the box, whatever the answer.
-    fn set_air_port(
-        &mut self,
-        text: String,
-        intake: Option<u16>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let what = L("Couldn't change the port", "Не удалось сменить порт");
-        let task = match text.trim().parse::<u16>() {
-            Ok(n) if n > 0 => Some(self.model.update(cx, |m, cx| {
-                let call = m.backend().set_ports(Some(n), intake);
-                m.act(what, call, cx)
-            })),
-            _ => {
-                let why = anyhow::anyhow!(L(
-                    "enter a port from 1 to 65535",
-                    "нужен порт от 1 до 65535"
-                ));
-                self.model.update(cx, |m, cx| m.failed(what, &why, cx));
-                None
-            }
+    /// "Set" (or Enter in the box): fixes Air's port and empties the box; a port out of range
+    /// stays in the box with the error under the row.
+    pub(super) fn set_air_port(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.engine(cx) else { return };
+        let text = self.text_of(Key::AirPort, cx);
+        if text.trim().is_empty() {
+            return;
+        }
+        let Some(n) = super::air_port(&text) else {
+            let e = L("A port from 1 to 65535.", "Порт от 1 до 65535.");
+            self.set_error(Key::AirPort, Some(e.to_owned()), cx);
+            return;
         };
-        let _ = task.map(|t| t.detach());
+        self.set_error(Key::AirPort, None, cx);
+        let intake = s.intake_port;
+        let what = L("Couldn't change the port", "Не удалось сменить порт");
+        self.call(what, cx, move |b| b.set_ports(Some(n), intake));
         if let Some(f) = self.fields.get(&Key::AirPort) {
             f.state.update(cx, |s, cx| s.set_value("", window, cx));
         }

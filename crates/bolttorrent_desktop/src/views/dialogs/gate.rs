@@ -53,6 +53,13 @@ pub fn link_source(s: &str) -> Option<Source> {
     }
 }
 
+/// Two links or more and nothing else in the link box: one a line, for «Add links».
+pub fn several_links(text: &str) -> Option<String> {
+    let (links, words) = super::links::parse_links(text);
+    (links.len() > 1 && words.is_empty())
+        .then(|| links.iter().map(|s| s.key()).collect::<Vec<_>>().join("\n"))
+}
+
 /// "*.mkv, episode 0?" as globs, "/…/flags" as a regular expression; matches a file's path
 /// joined with "/" (`applyMask` of Gate.tsx). Err: the regular expression does not parse.
 pub fn mask_matcher(mask: &str) -> Result<regex::Regex, regex::Error> {
@@ -382,6 +389,16 @@ impl GateView {
     fn open_link(&mut self, cx: &mut Context<Self>) {
         let Some(i) = &self.inputs else { return };
         let text = i.link.read(cx).value().to_string();
+        // Several links pasted at once (the box keeps one line, so they come joined by
+        // spaces): read as one they made a broken magnet. They go to «Add links», as Ctrl+V
+        // with several links does outside a text box.
+        if let Some(lines) = several_links(&text) {
+            self.model.update(cx, |m, cx| {
+                m.gate = None;
+                m.open_links(Some(lines), cx);
+            });
+            return;
+        }
         match link_source(&text) {
             Some(s) => self.set_source(s, cx),
             None => {
@@ -1195,16 +1212,32 @@ fn size_cell(text: String, p: &Palette) -> Div {
 impl Render for GateView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let gate = self.model.read(cx).gate.clone();
-        self.focus.sync(gate.is_some(), window, cx);
+        let opened = self.focus.sync(gate.is_some(), window, cx);
         self.ensure_inputs(window, cx);
+        let mut fresh = opened;
         if gate != self.seen {
             self.seen = gate.clone();
             if let Some(g) = gate.clone() {
                 self.body_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
-                self.files_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+                self.files_scroll
+                    .set_offset(gpui_kit::point(px(0.), px(0.)));
                 self.reset(g, window, cx);
+                fresh = true;
             } else {
                 self.gate_gen += 1;
+            }
+        }
+        // Opened to ask for a link: the cursor waits in its box, so Ctrl+V pastes at once.
+        // Once a source is chosen the box is gone: the focus goes back to the card, where Esc
+        // and Tab still work.
+        if gate.is_some()
+            && let Some(i) = &self.inputs
+        {
+            let link = i.link.focus_handle(cx);
+            if self.source.is_none() && fresh {
+                dialogs::focus_later(link, window, cx);
+            } else if self.source.is_some() && link.is_focused(window) {
+                dialogs::focus_later(self.focus.handle.clone(), window, cx);
             }
         }
         if gate.is_none() {
@@ -1361,8 +1394,7 @@ impl Render for GateView {
         let mut files_list = None;
         let mut opts = None;
         let inner_body = if self.source.is_none() {
-            scroll_body()
-                .child(self.render_source(&p, window, cx))
+            scroll_body().child(self.render_source(&p, window, cx))
         } else {
             let source = self.source.clone();
             // Below the default window's height the two choices give up their second line (it
@@ -1757,10 +1789,7 @@ impl Render for GateView {
                     )));
                 }
             }
-            scroll_body()
-                .child(b)
-                .children(files_list)
-                .children(opts)
+            scroll_body().child(b).children(files_list).children(opts)
         };
         let body = div()
             .relative()
@@ -2022,6 +2051,21 @@ mod tests {
         assert_eq!(link_source("https://a b"), None);
         assert_eq!(link_source("C:\\a.torrent"), None);
         assert_eq!(link_source("https://"), None);
+    }
+
+    #[test]
+    fn several_links_in_the_box_go_to_add_links() {
+        // Pasted from two lines: the one-line box joins them with a space.
+        assert_eq!(
+            several_links("magnet:?xt=urn:btih:aa magnet:?xt=urn:btih:bb").as_deref(),
+            Some("magnet:?xt=urn:btih:aa\nmagnet:?xt=urn:btih:bb")
+        );
+        // One link, or links with other words among them, stay in the add dialog.
+        assert_eq!(several_links("magnet:?xt=urn:btih:aa"), None);
+        assert_eq!(
+            several_links("magnet:?xt=urn:btih:aa&dn=Big Buck https://x.org/a.torrent"),
+            None
+        );
     }
 
     #[test]

@@ -122,6 +122,56 @@ enum Load<T> {
     Ready(T),
 }
 
+/// The saves of one file, one at a time and the newest last. The engine runs calls side by
+/// side, so two quick changes could land in the wrong order and the older one win; here a save
+/// asked for while another is on its way waits for it, and of those waiting only the newest
+/// goes (`merge` folds a waiting one into the next, e.g. to keep a typed password).
+pub(super) struct Turns<T> {
+    busy: bool,
+    next: Option<T>,
+}
+
+impl<T> Default for Turns<T> {
+    fn default() -> Self {
+        Self {
+            busy: false,
+            next: None,
+        }
+    }
+}
+
+impl<T> Turns<T> {
+    /// `v` is to be saved: it goes now (`Some`) or after the save on its way (`None`).
+    pub(super) fn ask(&mut self, v: T, merge: impl FnOnce(T, T) -> T) -> Option<T> {
+        if !self.busy {
+            self.busy = true;
+            return Some(v);
+        }
+        self.next = Some(match self.next.take() {
+            Some(old) => merge(old, v),
+            None => v,
+        });
+        None
+    }
+
+    /// The save on its way came back: the one to send next, if any (else the turn is over).
+    pub(super) fn done(&mut self) -> Option<T> {
+        let next = self.next.take();
+        self.busy = next.is_some();
+        next
+    }
+
+    /// Whether a save is on its way (a reload now could show the value before it).
+    pub(super) fn busy(&self) -> bool {
+        self.busy
+    }
+}
+
+/// The newer of two waiting saves (most files have nothing to keep from the older one).
+pub(super) fn newest<T>(_: T, new: T) -> T {
+    new
+}
+
 /// One indexer being edited: the tick and its three boxes.
 struct IdxRow {
     enabled: bool,
@@ -157,16 +207,18 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Look, language, startup, tray, confirmations, and associations",
             "Оформление, язык, автозапуск, трей, подтверждения и ссылки",
         ),
+        // One line in the header even at 960 px and 125 % text (about 60 letters): longer ones
+        // are cut with an ellipsis.
         SettingsSection::Appearance => L(
             "Theme presets, accent colour, fonts, text size and density",
-            "Темы оформления, акцентный цвет, шрифты, размер текста и плотность",
+            "Темы, акцентный цвет, шрифты, размер текста и плотность",
         ),
         SettingsSection::Layout => L(
             "Tabs, panels and where they dock, table columns and tiles",
             "Вкладки, панели и где они стоят, колонки таблицы и плитки",
         ),
         SettingsSection::Notifications => L(
-            "Windows notifications, programs to run, and e-mail when a download finishes",
+            "Windows notifications, programs to run and e-mail when done",
             "Уведомления Windows, запуск программ и письмо о готовой загрузке",
         ),
         SettingsSection::Downloads => L(
@@ -182,7 +234,7 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Очередь загрузок, пределы пиров и правила раздачи",
         ),
         SettingsSection::Network => L(
-            "Strict Air VPN adapter binding, Intake routing, ports, trackers and I2P",
+            "Air's VPN binding, Intake's network, ports, trackers and I2P",
             "Привязка Эфира к VPN, сеть Приёмной, порты, трекеры и I2P",
         ),
         SettingsSection::Privacy => L(
@@ -194,16 +246,16 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Поисковые плагины, Python, вкладки поиска и индексаторы Torznab",
         ),
         SettingsSection::Rss => L(
-            "Checking feeds, how many items they keep, auto-download and the episode filter",
-            "Проверка лент, сколько записей хранить, автозагрузка и фильтр эпизодов",
+            "Feed checks, items kept, auto-download and the episode filter",
+            "Проверка лент, число записей, автозагрузка и фильтр эпизодов",
         ),
         SettingsSection::Access => L(
             "The local HTTP API, and the qBittorrent-compatible Web UI",
             "Локальный HTTP API и веб-интерфейс, совместимый с qBittorrent",
         ),
         SettingsSection::Advanced => L(
-            "Log level, log file, peer timeouts, DHT nodes, refresh interval and quitting",
-            "Журнал и файл лога, тайм-ауты пиров, узлы DHT, обновление окна и выход",
+            "Log, peer timeouts, DHT nodes, window refresh and quitting",
+            "Журнал, тайм-ауты пиров, узлы DHT, обновление окна и выход",
         ),
         SettingsSection::Keys => L(
             "Keyboard shortcuts across navigation, queue, and speed chart",
@@ -358,6 +410,10 @@ pub struct SettingsView {
     /// Incremented on mouse-driven section switch to drive a subtle opacity fade.
     section_turn: usize,
     section_fade: bool,
+    /// The settings search: the first setting whose title holds the query is brought into
+    /// view once it has been laid out (`find_at` is where it was drawn last).
+    find_pending: bool,
+    find_at: std::rc::Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
 }
 
 impl SettingsView {
@@ -399,6 +455,8 @@ impl SettingsView {
             nav_kbd: false,
             section_turn: 0,
             section_fade: false,
+            find_pending: false,
+            find_at: Default::default(),
         }
     }
 
@@ -427,9 +485,13 @@ impl SettingsView {
                 self.load_adapters(cx);
                 self.load_net_extras(cx);
                 self.load_i2p(cx);
+                self.poll_status(s, cx);
             }
             SettingsSection::Privacy => self.load_net_extras(cx),
-            SettingsSection::Access => self.load_webui(cx),
+            SettingsSection::Access => {
+                self.load_webui(cx);
+                self.poll_status(s, cx);
+            }
             SettingsSection::Notifications | SettingsSection::Rss => self.load_alerts(cx),
             SettingsSection::Search => {
                 self.load_plugin_settings(cx);
@@ -445,6 +507,48 @@ impl SettingsView {
             _ => {}
         }
         cx.notify();
+    }
+
+    /// While Network or Access stays open, what it shows of the engine's state (the router's
+    /// answer, the embedded tracker, I2P's session, the Web UI) is read again every few
+    /// seconds: a router or an I2P tunnel takes its time, and the page would wait for a reopen.
+    fn poll_status(&mut self, s: SettingsSection, cx: &mut Context<Self>) {
+        let gen_ = self.load_gen;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(3))
+                    .await;
+                let go_on = this
+                    .update(cx, |this, cx| {
+                        let open = this.load_gen == gen_
+                            && this.shown == Some(s)
+                            && this.model.read(cx).settings_open;
+                        if open {
+                            match s {
+                                SettingsSection::Network => {
+                                    if !this.net.turns.busy() {
+                                        this.load_net_extras(cx);
+                                    }
+                                    if !this.i2p.turns.busy() {
+                                        this.load_i2p(cx);
+                                    }
+                                }
+                                SettingsSection::Access if !this.web.turns.busy() => {
+                                    this.load_webui(cx);
+                                }
+                                _ => {}
+                            }
+                        }
+                        open
+                    })
+                    .unwrap_or(false);
+                if !go_on {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     // ---- text boxes ------------------------------------------------------------------------
@@ -558,23 +662,34 @@ impl SettingsView {
     /// moment the text is right (it is saved when the box is left, as before). A box without
     /// one is not judged before it is left.
     fn recheck(&mut self, key: Key, cx: &mut Context<Self>) {
+        // The new category's error is the card's, not the box's.
+        if key == Key::CatName && self.cat_error.is_some() {
+            let t = self.text_of(key, cx);
+            let t = t.trim().to_lowercase();
+            let taken = self
+                .engine(cx)
+                .is_some_and(|s| s.categories.iter().any(|c| c.name.to_lowercase() == t));
+            if !t.is_empty() && !taken {
+                self.cat_error = None;
+                cx.notify();
+            }
+            return;
+        }
         if self.fields.get(&key).is_none_or(|f| f.error.is_none()) {
             return;
         }
-        let t = self.text_of(key, cx);
-        let t = t.trim();
+        let raw = self.text_of(key, cx);
+        let t = raw.trim();
         let still = match key {
             Key::Blocklist => !t.is_empty() && list_check(t).is_some(),
             Key::Proxy => !t.is_empty() && proxy_check(t).is_some(),
-            Key::RunOnDone
-            | Key::CatName
-            | Key::AirPort
-            | Key::SchFrom
-            | Key::SchTo
-            | Key::ApiPort
-            | Key::DhtNodes
-            | Key::LockPw
-            | Key::TabName(_) => false,
+            Key::SchFrom | Key::SchTo => parse_hhmm(t).is_none(),
+            Key::ApiPort => api_port(t).is_none(),
+            Key::AirPort => air_port(t).is_none(),
+            Key::LockPw => raw.chars().count() < 4,
+            Key::DhtNodes => dht_nodes(t).is_err(),
+            Key::RunOnDone => bolttorrent_services::check_program(t).is_err(),
+            Key::CatName | Key::TabName(_) => false,
             _ => number_check(key, t).is_err(),
         };
         if !still {
@@ -590,17 +705,14 @@ impl SettingsView {
                     self.add_category(window, cx);
                 }
             }
-            Key::AirPort => {}
-            Key::SchFrom | Key::SchTo => {
-                if !enter {
-                    self.commit_time(key, window, cx);
+            // Enter in Air's port box is its «Set»; leaving it keeps the text for the button.
+            Key::AirPort => {
+                if enter {
+                    self.set_air_port(window, cx);
                 }
             }
-            Key::ApiPort => {
-                if !enter {
-                    self.commit_api_port(window, cx);
-                }
-            }
+            Key::SchFrom | Key::SchTo => self.commit_time(key, window, cx),
+            Key::ApiPort => self.commit_api_port(cx),
             Key::Blocklist | Key::Proxy | Key::RunOnDone => self.commit_text(key, cx),
             Key::TabName(t) => self.commit_tab_name(t, cx),
             Key::DhtNodes => self.commit_dht_nodes(cx),
@@ -742,6 +854,8 @@ impl SettingsView {
             match key {
                 Key::Blocklist => list_check(t),
                 Key::Proxy => proxy_check(t),
+                // A program the app would refuse: the reason here, not a toast later.
+                Key::RunOnDone => bolttorrent_services::check_program(t).err(),
                 _ => None,
             }
         };
@@ -772,7 +886,8 @@ impl SettingsView {
         }
     }
 
-    /// `TimeField`: "HH:MM" is saved, anything else gives the box its saved time back.
+    /// `TimeField`: a time of day (7:30 or 07:30) is saved as "HH:MM"; anything else stays in
+    /// the box with the error under the row, until it is right.
     fn commit_time(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) {
         let Some(app) = self.app(cx) else { return };
         let saved = if key == Key::SchFrom {
@@ -780,10 +895,21 @@ impl SettingsView {
         } else {
             app.schedule.to.clone()
         };
-        let t = self.text_of(key, cx);
-        if !is_hhmm(&t) {
-            self.reset(key, saved, window, cx);
-        } else if t != saved {
+        let typed = self.text_of(key, cx);
+        let Some(t) = parse_hhmm(typed.trim()) else {
+            let e = L(
+                "A time of day from 00:00 to 23:59, such as 07:30.",
+                "Время суток от 00:00 до 23:59, например 07:30.",
+            );
+            self.set_error(key, Some(e.to_owned()), cx);
+            return;
+        };
+        self.set_error(key, None, cx);
+        if t != typed {
+            // "7:30" reads as "07:30".
+            self.reset(key, t.clone(), window, cx);
+        }
+        if t != saved {
             self.edit_app(cx, move |a| {
                 if key == Key::SchFrom {
                     a.schedule.from = t;
@@ -794,16 +920,23 @@ impl SettingsView {
         }
     }
 
-    /// The local API's port: 1024–65535, else the saved one comes back.
-    fn commit_api_port(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The local API's port: 1024–65535, else the error under the row until it is right.
+    fn commit_api_port(&mut self, cx: &mut Context<Self>) {
         let Some(app) = self.app(cx) else { return };
-        match self.text_of(Key::ApiPort, cx).trim().parse::<u32>() {
-            Ok(n) if (1024..=65535).contains(&n) => {
-                if n as u16 != app.api_port {
-                    self.edit_app(cx, move |a| a.api_port = n as u16);
+        match api_port(self.text_of(Key::ApiPort, cx).trim()) {
+            Some(n) => {
+                self.set_error(Key::ApiPort, None, cx);
+                if n != app.api_port {
+                    self.edit_app(cx, move |a| a.api_port = n);
                 }
             }
-            _ => self.reset(Key::ApiPort, app.api_port.to_string(), window, cx),
+            None => {
+                let e = L(
+                    "A port from 1024 to 65535.",
+                    "Порт от 1024 до 65535.",
+                );
+                self.set_error(Key::ApiPort, Some(e.to_owned()), cx);
+            }
         }
     }
 
@@ -892,6 +1025,29 @@ impl SettingsView {
         .detach();
     }
 
+    /// What a page shows when its settings couldn't be read: the line and «Try again».
+    fn read_failed(
+        &self,
+        id: &'static str,
+        what: &str,
+        p: &Palette,
+        cx: &mut Context<Self>,
+        again: fn(&mut Self, &mut Context<Self>),
+    ) -> Div {
+        ui::empty(theme::glyph::WARNING, what.to_owned(), p).child(
+            crate::views::dialogs::btn(
+                id,
+                crate::views::dialogs::Btn::Ghost,
+                crate::views::dialogs::Size::Sm,
+                Some(theme::glyph::REFRESH),
+                L("Try again", "Повторить"),
+                false,
+                p,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| again(this, cx))),
+        )
+    }
+
     fn toast_info(&mut self, text: &str, cx: &mut Context<Self>) {
         let text = text.to_owned();
         self.model
@@ -916,6 +1072,8 @@ impl SettingsView {
                 InputEvent::Change => {
                     this.search_query = st.read(cx).value().to_string();
                     let q = this.search_query.trim().to_lowercase();
+                    // The first setting that answers it comes into view.
+                    this.find_pending = !q.is_empty();
                     if !q.is_empty() {
                         let cur = this.model.read(cx).settings_section;
                         let target = if section_matches(cur, &q) {
@@ -991,6 +1149,7 @@ impl SettingsView {
                         .chain(std::iter::once(SettingsSection::Keys))
                         .find(|s| section_matches(*s, &q))
                     {
+                        this.find_pending = true;
                         this.go(s, window, cx);
                     }
                 }
@@ -1001,9 +1160,30 @@ impl SettingsView {
         s
     }
 
+    /// Scrolls the page so that `hit` (laid out at the current offset) is in view, a little
+    /// below the top; one already in view stays where it is.
+    fn bring_into_view(&mut self, hit: gpui_kit::Bounds<gpui_kit::Pixels>) {
+        let view = self.scroll.bounds();
+        if view.size.height <= px(0.) {
+            return;
+        }
+        let top = view.origin.y + px(8.);
+        let bottom = view.origin.y + view.size.height - px(8.);
+        if hit.origin.y >= top && hit.origin.y + hit.size.height <= bottom {
+            return;
+        }
+        let off = self.scroll.offset();
+        let max = self.scroll.max_offset().y.max(px(0.));
+        // Where the hit is in the page, from the page's top.
+        let at = hit.origin.y - view.origin.y - off.y;
+        let y = (at - px(56.)).max(px(0.)).min(max);
+        self.scroll.set_offset(point(px(0.), -y));
+    }
+
     /// Empties the search and leaves the caret in it, for the next try.
     fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_query.clear();
+        self.find_pending = false;
         if let Some(s) = self.search.clone() {
             s.update(cx, |st, cx| st.set_value("", window, cx));
             let f = s.read(cx).focus_handle(cx);
@@ -1362,6 +1542,24 @@ impl SettingsView {
         } else {
             card.track_focus(&focus)
                 .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
+                    if this.menus.close() {
+                        cx.notify();
+                        return;
+                    }
+                    // Esc in a text box leaves it (and saves it, as a click beside it does);
+                    // the next Esc closes Settings.
+                    let in_search = this
+                        .search
+                        .as_ref()
+                        .is_some_and(|s| s.read(cx).focus_handle(cx).is_focused(window));
+                    if !in_search
+                        && !this.focus.handle.is_focused(window)
+                        && this.focus.handle.contains_focused(window, cx)
+                    {
+                        window.focus(&this.focus.handle, cx);
+                        cx.notify();
+                        return;
+                    }
                     if !this.search_query.is_empty() {
                         this.clear_search(window, cx);
                     } else {
@@ -1398,7 +1596,9 @@ impl SettingsView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    if !this.focus.handle.is_focused(window) {
+                    // A press in a text box (it marks the press as handled) keeps its focus:
+                    // only a press beside the boxes takes it back to the card.
+                    if !window.default_prevented() && !this.focus.handle.is_focused(window) {
                         window.focus(&this.focus.handle, cx);
                     }
                 }),
@@ -1636,6 +1836,7 @@ impl Render for SettingsView {
             if self.shown.take().is_some() {
                 self.menus.close();
                 self.search_query.clear();
+                self.find_pending = false;
                 self.nav_kbd = false;
                 self.section_fade = false;
                 if let Some(s) = &self.search {
@@ -1657,11 +1858,20 @@ impl Render for SettingsView {
             }
             self.menus.close();
             self.scroll.set_offset(point(px(0.), px(0.)));
-            // A section opened again starts from the saved values (React mounts it anew).
+            // Where the last section's search hit was is no place in this one.
+            self.find_at.set(None);
+            // A section opened again starts from the saved values (React mounts it anew): a
+            // box left with a refused value and its error shows the saved value again.
             for f in self.fields.values_mut() {
                 f.synced = None;
                 f.error = None;
             }
+            self.net.forget();
+            self.web.forget();
+            self.i2p.forget();
+            self.alerts.forget();
+            self.plug.forget();
+            self.dl_page.forget();
             cx.defer_in(window, move |this, window, cx| {
                 this.enter(section, window, cx)
             });
@@ -1669,6 +1879,18 @@ impl Render for SettingsView {
         let (Some(app), Some(snap)) = (app, snap) else {
             return div().into_any_element();
         };
+        // The search's first hit on this page, laid out in the last frame, comes into view.
+        if self.find_pending
+            && let Some(hit) = self.find_at.get()
+        {
+            self.find_pending = false;
+            self.bring_into_view(hit);
+        }
+        self.find_at.set(None);
+        ui::find_begin(
+            &self.search_query.trim().to_lowercase(),
+            self.find_at.clone(),
+        );
         let s = &snap.settings;
         let body = match section {
             SettingsSection::General => self.general(&app, s, &p, window, cx),
@@ -1693,6 +1915,10 @@ impl Render for SettingsView {
             SettingsSection::Advanced => self.advanced(&app, s, &p, window, cx),
             SettingsSection::Keys => access::keys(&p),
         };
+        // A hit to bring into view is laid out in this frame: the next one scrolls to it.
+        if ui::find_end() && self.find_pending {
+            window.request_animation_frame();
+        }
         let body = if self.section_fade && self.section_turn > 0 {
             motion::enter_fade(body, ("set-sec-in", self.section_turn), motion::HOVER)
                 .into_any_element()
@@ -1829,10 +2055,48 @@ fn tr(en: String, ru: String) -> String {
     }
 }
 
-/// `^\d\d:\d\d$`
-fn is_hhmm(t: &str) -> bool {
-    let b = t.as_bytes();
-    b.len() == 5 && b[2] == b':' && [0, 1, 3, 4].iter().all(|&i| b[i].is_ascii_digit())
+/// A time of day, "H:MM" or "HH:MM" (00:00–23:59), as "HH:MM".
+fn parse_hhmm(t: &str) -> Option<String> {
+    let (h, m) = t.split_once(':')?;
+    let digits = |s: &str, n: std::ops::RangeInclusive<usize>| {
+        n.contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
+    };
+    if !digits(h, 1..=2) || !digits(m, 2..=2) {
+        return None;
+    }
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then(|| format!("{h:02}:{m:02}"))
+}
+
+/// The local API's port (1024–65535).
+fn api_port(t: &str) -> Option<u16> {
+    t.parse::<u16>().ok().filter(|n| *n >= 1024)
+}
+
+/// Air's port (1–65535).
+fn air_port(t: &str) -> Option<u16> {
+    t.trim().parse::<u16>().ok().filter(|n| *n > 0)
+}
+
+/// The DHT nodes box: `host:port` separated by commas, spaces, semicolons or lines; or what
+/// is wrong with the first one that isn't.
+fn dht_nodes(text: &str) -> Result<Vec<String>, String> {
+    let nodes: Vec<String> = text
+        .split([',', ';', ' ', '\n'])
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+        .collect();
+    match nodes
+        .iter()
+        .find(|n| bolttorrent_core::behaviour::check_node(n).is_err())
+    {
+        Some(bad) => Err(tr(
+            format!("“{bad}” is not host:port, such as router.bittorrent.com:6881."),
+            format!("«{bad}» — не хост:порт, например router.bittorrent.com:6881."),
+        )),
+        None => Ok(nodes),
+    }
 }
 
 /// `^https?://\S+$` (any case)
@@ -1930,9 +2194,23 @@ mod tests {
     fn checks_of_typed_values() {
         let _g = crate::i18n::TEST_LOCK.lock();
         crate::i18n::set_lang(Lang::En);
-        assert!(is_hhmm("07:30"));
-        assert!(!is_hhmm("7:30"));
-        assert!(!is_hhmm("07-30"));
+        assert_eq!(parse_hhmm("07:30").as_deref(), Some("07:30"));
+        assert_eq!(parse_hhmm("7:30").as_deref(), Some("07:30"));
+        assert_eq!(parse_hhmm("23:59").as_deref(), Some("23:59"));
+        assert_eq!(parse_hhmm("24:00"), None);
+        assert_eq!(parse_hhmm("12:60"), None);
+        assert_eq!(parse_hhmm("99:99"), None);
+        assert_eq!(parse_hhmm("07-30"), None);
+        assert_eq!(parse_hhmm("7:5"), None);
+        assert_eq!(parse_hhmm("+7:30"), None);
+        assert_eq!(api_port("8080"), Some(8080));
+        assert_eq!(api_port("80"), None);
+        assert_eq!(air_port(" 51413 "), Some(51413));
+        assert_eq!(air_port("0"), None);
+        assert_eq!(air_port("70000"), None);
+        assert!(dht_nodes("router.bittorrent.com:6881, dht.example.org:6881").is_ok());
+        assert!(dht_nodes("").is_ok_and(|n| n.is_empty()));
+        assert!(dht_nodes("router.bittorrent.com").is_err());
         assert!(list_check("https://example.org/list.p2p").is_none());
         assert!(list_check("C:\\Lists\\blocklist.p2p").is_none());
         assert!(list_check("\\\\nas\\lists\\a.p2p").is_none());

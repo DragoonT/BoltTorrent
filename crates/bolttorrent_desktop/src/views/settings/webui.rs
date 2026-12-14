@@ -8,10 +8,10 @@ use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState
 use gpui_kit::{
     AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, Hsla, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
-    div, px,
+    div, prelude::FluentBuilder as _, px,
 };
 
-use super::{SettingsView, tr, ui};
+use super::{SettingsView, Turns, tr, ui};
 use crate::{
     api::{DynDnsService, WebUiSettings, WebUiView},
     i18n::L,
@@ -51,6 +51,62 @@ pub(super) struct WebPage {
     headers_synced: Option<String>,
     headers_error: Option<String>,
     subs: Vec<Subscription>,
+    /// The placeholder each box shows, in its language (the password's changes once one is
+    /// set).
+    placeholders: HashMap<WebBox, (crate::i18n::Lang, String)>,
+    /// The settings to save and a new password with them.
+    pub(super) turns: Turns<(WebUiSettings, Option<String>)>,
+    /// A switch that was not flipped (its id) and what it needs first.
+    refused: Option<(&'static str, String)>,
+    /// The settings couldn't be read (else «Loading…» would stay for good).
+    failed: bool,
+}
+
+/// What the Web UI would refuse in `s` because a switch needs a field below it, in the
+/// reader's words (the service says it in English, as an error).
+fn web_precheck(s: &WebUiSettings) -> Option<String> {
+    if !s.enabled {
+        return None;
+    }
+    if s.https && (s.cert_path.trim().is_empty() || s.key_path.trim().is_empty()) {
+        return Some(
+            L(
+                "Fill in the certificate and the key below first.",
+                "Сначала укажите сертификат и ключ ниже.",
+            )
+            .to_owned(),
+        );
+    }
+    if s.alt_webui_enabled {
+        let dir = s.alt_webui_path.trim();
+        if dir.is_empty() {
+            return Some(
+                L(
+                    "Fill in the folder below first.",
+                    "Сначала укажите папку ниже.",
+                )
+                .to_owned(),
+            );
+        }
+        if !std::path::Path::new(dir).is_dir() {
+            return Some(tr(
+                format!("Folder not found: {dir}"),
+                format!("Папка не найдена: {dir}"),
+            ));
+        }
+    }
+    None
+}
+
+impl WebPage {
+    /// The section opens again: the boxes show the saved values again, without errors.
+    pub(super) fn forget(&mut self) {
+        self.synced.clear();
+        self.errors.clear();
+        self.headers_synced = None;
+        self.headers_error = None;
+        self.refused = None;
+    }
 }
 
 fn box_value(b: WebBox, s: &WebUiSettings) -> String {
@@ -148,10 +204,16 @@ impl SettingsView {
         let gen_ = self.web.gen_;
         let call = self.model.read(cx).backend().webui();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok(got) = call.await else { return };
+            let got = call.await;
             let _ = this.update(cx, |this, cx| {
                 if this.web.gen_ == gen_ {
-                    this.web.view = Some(got);
+                    match got {
+                        Ok(v) => {
+                            this.web.view = Some(v);
+                            this.web.failed = false;
+                        }
+                        Err(_) => this.web.failed = this.web.view.is_none(),
+                    }
                     cx.notify();
                 }
             });
@@ -174,6 +236,21 @@ impl SettingsView {
         if let Some(v) = self.web.view.as_mut() {
             v.settings = next.clone();
         }
+        // Saves go one after another (the password is hashed first, which takes a moment: a
+        // switch flipped meanwhile must not be overwritten by the older settings), and a
+        // reading on its way would show the old value.
+        self.web.gen_ += 1;
+        let merge = |(_, old_pw): (WebUiSettings, Option<String>),
+                     (new, new_pw): (WebUiSettings, Option<String>)| {
+            (new, new_pw.or(old_pw))
+        };
+        if let Some(job) = self.web.turns.ask((next, password), merge) {
+            self.send_web(job, cx);
+        }
+        cx.notify();
+    }
+
+    fn send_web(&mut self, (next, password): (WebUiSettings, Option<String>), cx: &mut Context<Self>) {
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().set_webui(next, password);
             m.act(
@@ -187,10 +264,12 @@ impl SettingsView {
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             task.await;
-            let _ = this.update(cx, |this, cx| this.load_webui(cx));
+            let _ = this.update(cx, |this, cx| match this.web.turns.done() {
+                Some(job) => this.send_web(job, cx),
+                None => this.load_webui(cx),
+            });
         })
         .detach();
-        cx.notify();
     }
 
     fn web_box(
@@ -202,10 +281,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
         if !self.web.boxes.contains_key(&b) {
-            let placeholder = placeholder.to_owned();
             let masked = matches!(b, WebBox::Pass | WebBox::DynPass);
             let state = cx.new(|cx| InputState::new(window, cx).masked(masked));
-            state.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
             self.web.subs.push(cx.subscribe_in(
                 &state,
                 window,
@@ -228,6 +305,12 @@ impl SettingsView {
             self.web.boxes.insert(b, state);
         }
         let state = self.web.boxes[&b].clone();
+        // The placeholder of the current language, and of the password's state.
+        let want = (crate::i18n::lang(), placeholder.to_owned());
+        if self.web.placeholders.get(&b) != Some(&want) {
+            state.update(cx, |s, cx| s.set_placeholder(want.1.clone(), window, cx));
+            self.web.placeholders.insert(b, want);
+        }
         let focused = state.read(cx).focus_handle(cx).is_focused(window);
         if !focused && b != WebBox::Pass && b != WebBox::DynPass && self.web.synced.get(&b) != Some(&value) {
             state.update(cx, |s, cx| s.set_value(value.clone(), window, cx));
@@ -255,7 +338,8 @@ impl SettingsView {
                 cx.notify();
             }
             Ok(()) if b == WebBox::Pass => {
-                if t.is_empty() {
+                // Spaces alone are no password (the check above trims them too).
+                if t.trim().is_empty() {
                     return;
                 }
                 if let Some(state) = self.web.boxes.get(&WebBox::Pass) {
@@ -276,6 +360,10 @@ impl SettingsView {
             }
             Ok(()) => {
                 self.web.errors.remove(&b);
+                // What a refused switch asked for may be here now.
+                if matches!(b, WebBox::Cert | WebBox::Key | WebBox::AltPath) {
+                    self.web.refused = None;
+                }
                 self.save_web(cx, None, move |s| *s = next);
             }
         }
@@ -356,6 +444,16 @@ impl SettingsView {
         cx: &mut Context<Self>,
         flip: fn(&mut WebUiSettings),
     ) -> Div {
+        // A switch the Web UI would refuse (HTTPS without its files, another web UI without its
+        // folder) stays as it is and says what is missing, instead of flipping back with an
+        // English toast.
+        let refused = self
+            .web
+            .refused
+            .as_ref()
+            .filter(|(at, _)| *at == id)
+            .map(|(_, e)| e.clone());
+        let red = p.red;
         ui::toggle_row(
             ui::check_label(
                 id,
@@ -366,9 +464,25 @@ impl SettingsView {
                 window,
                 cx,
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.save_web(cx, None, flip))),
+            .when(refused.is_some(), |d| d.border_color(red))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let Some(view) = &this.web.view else { return };
+                let mut next = view.settings.clone();
+                flip(&mut next);
+                match web_precheck(&next) {
+                    Some(e) => this.web.refused = Some((id, e)),
+                    None => {
+                        this.web.refused = None;
+                        this.save_web(cx, None, flip);
+                    }
+                }
+                cx.notify();
+            })),
             p,
         )
+        .when_some(refused, |d, e| {
+            d.child(ui::block_small(e, red).mt(px(6.)).px(px(16.)))
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -415,8 +529,21 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let Some(view) = self.web.view.clone() else {
+            let head = ui::sub(L("Web UI (qBittorrent)", "Веб-интерфейс (qBittorrent)"), false, p);
+            if self.web.failed {
+                return div().child(head).child(self.read_failed(
+                    "set-web-retry",
+                    L(
+                        "Couldn't read the Web UI settings.",
+                        "Не удалось прочитать настройки веб-интерфейса.",
+                    ),
+                    p,
+                    cx,
+                    |this, cx| this.load_webui(cx),
+                ));
+            }
             return div()
-                .child(ui::sub(L("Web UI", "Веб-интерфейс"), false, p))
+                .child(head)
                 .child(ui::cs(L("Loading…", "Загрузка…"), false, p));
         };
         let s = &view.settings;
@@ -471,16 +598,20 @@ impl SettingsView {
             |s| s.enabled = !s.enabled,
         );
         let url = view.url.clone();
-        let open = btn(
+        // Nothing answers at the address while it is off or not listening yet.
+        let can_open = s.enabled && !st.listening.is_empty();
+        let mut open = btn(
             "set-web-open",
             Btn::Ghost,
             Size::Sm,
             Some(glyph::GLOBE),
             L("Open Web UI", "Открыть веб-интерфейс"),
-            !s.enabled || st.listening.is_empty(),
+            !can_open,
             p,
-        )
-        .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)));
+        );
+        if can_open {
+            open = open.on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)));
+        }
         let status_row = ui::row(p)
             .child(ui::label(
                 L("Status", "Состояние"),
