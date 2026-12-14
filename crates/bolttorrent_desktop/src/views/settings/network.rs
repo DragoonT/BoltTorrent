@@ -12,7 +12,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AsyncApp, Context, Div, Focusable as _, InteractiveElement as _, ParentElement as _,
+    AsyncApp, Context, Div, Focusable as _, ParentElement as _,
     StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
@@ -256,13 +256,7 @@ impl SettingsView {
             "Adapter name, Air's port, DNS and connection timeouts are set in config.toml and apply after a restart.",
             "Имя адаптера, порт Эфира, DNS и тайм-ауты соединений задаются в config.toml и действуют после перезапуска.",
         );
-        let (dot, up) = match &snap.link {
-            Link::Up { .. } => (p.green, true),
-            Link::Waiting { .. } => (p.red, false),
-            Link::Starting { .. } => (p.amber, false),
-        };
         let mut adapter = ui::Row::new("set-air-adapter", L("Adapter", "Адаптер"))
-            .lead(crate::motion::status_dot(7., dot, up))
             .keywords("vpn adapter interface kill switch config.toml dns timeout адаптер впн");
         adapter = match &snap.link {
             Link::Up {
@@ -325,12 +319,9 @@ impl SettingsView {
         let port_error = self.fields.get(&Key::AirPort).and_then(|f| f.error.clone());
         let port_empty = self.text_of(Key::AirPort, cx).trim().is_empty();
         let set_title = L("Port for incoming peers", "Порт для входящих");
-        let mut set_btn = ui::button("set-air-port", None, L("Set", "Задать"), p);
-        if port_empty {
-            // Nothing typed: nothing to set.
-            let bg = p.raise_2;
-            set_btn = set_btn.opacity(0.5).cursor_default().hover(move |s| s.bg(bg)).active(move |s| s.bg(bg));
-        } else {
+        // Nothing typed: nothing to set.
+        let mut set_btn = ui::button_if("set-air-port", None, L("Set", "Задать"), !port_empty, p);
+        if !port_empty {
             set_btn = set_btn.on_click(cx.listener(move |this, _, window, cx| {
                 ui::touch(set_title.into());
                 this.set_air_port(window, cx)
@@ -501,17 +492,11 @@ impl SettingsView {
             .row(air_local);
 
         // ---- Intake · connection ---------------------------------------------------------
-        let (idot, iup) = match &snap.intake_link {
-            IntakeLink::Up { .. } => (p.blue, true),
-            IntakeLink::Error { .. } => (p.red, false),
-            IntakeLink::Starting { .. } => (p.amber, false),
-        };
         let session_note = L(
             "Not the VPN: downloads keep going when Air's adapter is gone. Its port is set in config.toml. Each change below restarts the session; downloads go on where they were.",
             "Мимо VPN: без адаптера Эфира загрузки не останавливаются. Порт задаётся в config.toml. Каждое изменение ниже перезапускает сессию, загрузки продолжаются с того же места.",
         );
         let session = ui::Row::new("set-in-session", L("Download session", "Сессия загрузок"))
-            .lead(crate::motion::status_dot(7., idot, iup))
             .keywords("session port restart сессия порт перезапуск")
             .map(|r| match &snap.intake_link {
                 IntakeLink::Up { listen_port } => {

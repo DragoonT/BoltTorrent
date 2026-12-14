@@ -1732,6 +1732,18 @@ pub fn button(
     text: impl Into<SharedString>,
     p: &Palette,
 ) -> Stateful<Div> {
+    button_if(id, icon, text, true, p)
+}
+
+/// [`button`], half seen and without pointer or hover when there is nothing to do (no port
+/// typed, nothing listening yet); attach the click only when `enabled`.
+pub fn button_if(
+    id: impl Into<SharedString>,
+    icon: Option<&'static str>,
+    text: impl Into<SharedString>,
+    enabled: bool,
+    p: &Palette,
+) -> Stateful<Div> {
     let (bg, hover) = (p.raise_2, p.raise_3);
     let press = crate::views::dialogs::press_shade(bg, hover, p);
     let id: SharedString = id.into();
@@ -1753,9 +1765,15 @@ pub fn button(
         .line_height(theme::fs(15.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(press))
+        .map(|d| {
+            if enabled {
+                d.cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(press))
+            } else {
+                d.opacity(0.5)
+            }
+        })
         .when_some(icon, |d, i| d.child(theme::svg_icon_inherit(i, 14.)))
         .child(text.into())
 }

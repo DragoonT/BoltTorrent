@@ -8,7 +8,7 @@ use std::{collections::HashMap, rc::Rc};
 
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::{
-    AppContext as _, AsyncApp, Context, Entity, Focusable as _, InteractiveElement as _,
+    AppContext as _, AsyncApp, Context, Entity, Focusable as _,
     ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
@@ -703,21 +703,15 @@ impl SettingsView {
         let url = view.url.clone();
         // Nothing answers at the address while it is off or not listening yet.
         let can_open = s.enabled && !st.listening.is_empty();
-        let mut open = ui::button(
+        let mut open = ui::button_if(
             "set-web-open",
             Some("external-link"),
             L("Open Web UI", "Открыть веб-интерфейс"),
+            can_open,
             p,
         );
         if can_open {
             open = open.on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)));
-        } else {
-            let bg = p.raise_2;
-            open = open
-                .opacity(0.5)
-                .cursor_default()
-                .hover(move |s| s.bg(bg))
-                .active(move |s| s.bg(bg));
         }
 
         // What to watch out for, under the state.
