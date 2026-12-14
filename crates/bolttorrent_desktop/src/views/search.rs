@@ -2227,6 +2227,10 @@ mod tests {
                 "the new tab is the open one"
             );
             assert_eq!(history.first().map(String::as_str), Some("debian netinst"));
+            // The demo's indexers answer after 900 ms.
+            ui.wait_engine(cx, 1100);
+            let found = view.read_with(cx, |v, _| v.tabs[v.current].results.len());
+            assert!(found > 0, "the indexers' results came into the tab");
         }
 
         #[gpui_kit::test]
@@ -2260,6 +2264,7 @@ mod tests {
                 view.read_with(cx, |v, _| v.bad.contains(&FBox::SeedsMin)),
                 "a box that isn't a number is marked"
             );
+            ui.wait_engine(cx, 1100);
         }
     }
 

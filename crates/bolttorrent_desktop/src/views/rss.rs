@@ -4582,6 +4582,19 @@ pub(crate) mod ui {
             }
         }
 
+        /// Waits out the demo engine's answers that take real time (a refresh, a Torznab
+        /// search: `futures_timer` on its own thread), so that none of them wakes a task after
+        /// the test has ended.
+        pub fn wait_engine(&self, cx: &mut TestAppContext, ms: u64) {
+            cx.executor().allow_parking();
+            // In steps: an answer may start the next wait (the add dialog off: read the link,
+            // then add it).
+            for _ in 0..ms.div_ceil(100) {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                self.settle(cx);
+            }
+        }
+
         /// Puts the caret in a box, as a click would.
         pub fn focus(&self, cx: &mut TestAppContext, s: &Entity<InputState>) {
             let s = s.clone();
@@ -4716,6 +4729,10 @@ pub(crate) mod ui {
             .expect("the new feed is listed");
         assert_eq!(chosen.as_deref(), Some(added.id.as_str()), "and chosen");
         assert_eq!(value(&url, cx), "", "the box is emptied for the next one");
+        // A new feed is refreshed at once: the demo answers after 700 ms.
+        assert!(rss.read_with(cx, |r, _| r.refreshing.is_some()));
+        ui.wait_engine(cx, 900);
+        assert!(rss.read_with(cx, |r, _| r.refreshing.is_none()));
     }
 
     #[gpui_kit::test]
@@ -4832,6 +4849,12 @@ pub(crate) mod ui {
             rss.update(cx, |r, cx| r.download(link.clone(), cx))
         });
         assert!(model.read_with(cx, |m, _| m.gate.is_none() && m.rss_open));
+        // The demo reads the link (1.4 s) and adds it (0.2 s), then says so.
+        ui.wait_engine(cx, 2000);
+        assert!(
+            model.read_with(cx, |m, _| !m.toasts.is_empty()),
+            "a note says the download was added"
+        );
     }
 
     #[gpui_kit::test]
