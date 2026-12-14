@@ -1253,6 +1253,23 @@ mod tests {
     use crate::views::list::sort::tests::torrent;
 
     #[test]
+    fn the_pane_is_laid_out_by_the_width_it_is_drawn() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        let mut l = ClassicLayout {
+            pane: PaneDock::Right,
+            ..ClassicLayout::default()
+        };
+        // Beside the table: the user's width, but the table keeps its least in a small window.
+        assert_eq!(pane_width(&l, 1200.), layout::PANE_W);
+        assert_eq!(pane_width(&l, 960.), layout::PANE_W_MIN);
+        // Under the table: the window less the sidebar and its border.
+        l.pane = PaneDock::Bottom;
+        assert_eq!(pane_width(&l, 1200.), 1200. - ClassicView::side_room(&l));
+        l.side = false;
+        assert_eq!(pane_width(&l, 1200.), 1200.);
+    }
+
+    #[test]
     fn trackers_group_by_site() {
         assert_eq!(site("bt4.t-example.org"), "t-example.org");
         assert_eq!(site("tracker.opentrackr.org:1337"), "opentrackr.org");

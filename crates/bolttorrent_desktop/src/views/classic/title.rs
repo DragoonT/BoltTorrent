@@ -984,6 +984,50 @@ mod tests {
     }
 
     #[test]
+    fn merged_the_networks_of_the_view_menu_follow_the_sidebar() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let checked = |n: &Now| -> Vec<&'static str> {
+            items(&lines(Menu::View, n))
+                .into_iter()
+                .filter(|i| i.3 == Some(true))
+                .map(|i| i.1)
+                .collect()
+        };
+        // Split: the open network.
+        let mut n = now_with(None, Kind::Intake);
+        assert!(checked(&n).contains(&ShowIntake.name()));
+        assert!(!items(&lines(Menu::View, &n)).iter().any(|i| i.1 == ShowBothNets.name()));
+        // Merged, both shown: «Both networks» alone, whatever network is open.
+        n.net = Some(None);
+        let c = checked(&n);
+        assert!(c.contains(&ShowBothNets.name()));
+        assert!(!c.contains(&ShowIntake.name()) && !c.contains(&ShowAir.name()));
+        // Merged, Air picked in the sidebar.
+        n.net = Some(Some(Kind::Air));
+        let c = checked(&n);
+        assert!(c.contains(&ShowAir.name()) && !c.contains(&ShowBothNets.name()));
+        // A pane that does not show is not ticked.
+        n.pane_shown = false;
+        assert!(!checked(&n).contains(&TogglePane.name()));
+    }
+
+    #[test]
+    fn edit_items_wait_for_something_to_change() {
+        let _g = TEST_LOCK.lock();
+        set_lang(Lang::En);
+        let t = torrent("x", Kind::Intake, StateName::Downloading);
+        let mut n = now_with(Some(t), Kind::Intake);
+        n.can_start = false;
+        n.can_down = false;
+        let edit = items(&lines(Menu::Edit, &n));
+        let off = |a: &str| edit.iter().any(|i| i.1 == a && i.2);
+        assert!(off(StartSelected.name()), "nothing to start");
+        assert!(off(QueueDownSelected.name()), "the queue's last can't go down");
+        assert!(!off(PauseSelected.name()));
+    }
+
+    #[test]
     fn the_after_done_choice_is_checked() {
         let _g = TEST_LOCK.lock();
         set_lang(Lang::Ru);
