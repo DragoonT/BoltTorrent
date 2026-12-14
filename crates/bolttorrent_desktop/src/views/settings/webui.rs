@@ -913,7 +913,13 @@ impl SettingsView {
             .read(cx)
             .focus_handle(cx)
             .contains_focused(window, cx);
-        let headers_box = input_frame(headers_focused, self.web.headers_error.is_some(), p).child(
+        // The press stays in the box, as in `ui::input`: the card would take the focus back.
+        let headers_box = gpui_kit::InteractiveElement::on_mouse_down(
+            input_frame(headers_focused, self.web.headers_error.is_some(), p),
+            gpui_kit::MouseButton::Left,
+            |_, _, cx| cx.stop_propagation(),
+        )
+        .child(
             Textarea::new(&headers_state)
                 .appearance(false)
                 .bordered(false)

@@ -460,7 +460,14 @@ impl SettingsView {
             ui::block(p)
                 .child(ui::title(L("Excluded file names", "Исключённые имена файлов"), p))
                 .child(
-                    input_frame(focused, false, p).font_family(theme::font_mono()).child(
+                    // The press stays here, as in `ui::input`: the card would take the focus
+                    // back from the box on its way up.
+                    gpui_kit::InteractiveElement::on_mouse_down(
+                        input_frame(focused, false, p).font_family(theme::font_mono()),
+                        gpui_kit::MouseButton::Left,
+                        |_, _, cx| cx.stop_propagation(),
+                    )
+                    .child(
                         Textarea::new(&masks)
                             .appearance(false)
                             .bordered(false)

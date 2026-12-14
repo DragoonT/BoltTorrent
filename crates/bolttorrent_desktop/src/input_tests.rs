@@ -10,7 +10,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
 use gpui::{TestAppContext, VisualTestContext};
 use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::{
-    AppContext as _, ClipboardItem, Context, Entity, Focusable as _, Modifiers, Pixels, Point,
+    AppContext as _, ClipboardItem, Context, Entity, Focusable as _, Modifiers, Pixels, Point, px,
 };
 
 use crate::{
@@ -67,6 +67,8 @@ impl TextBox {
 }
 
 fn open(cx: &mut TestAppContext, look: Look) -> Win {
+    // The demo engine answers some calls after a delay on a timer thread of its own.
+    cx.executor().allow_parking();
     let boxes = Boxes::default();
     cx.update(|cx| {
         gpui_kit::init(cx);
@@ -78,9 +80,11 @@ fn open(cx: &mut TestAppContext, look: Look) -> Win {
         })
         .detach();
         let areas = boxes.areas.clone();
-        cx.observe_new(move |_: &mut TextareaState, _, cx: &mut Context<TextareaState>| {
-            areas.borrow_mut().push(cx.entity());
-        })
+        cx.observe_new(
+            move |_: &mut TextareaState, _, cx: &mut Context<TextareaState>| {
+                areas.borrow_mut().push(cx.entity());
+            },
+        )
         .detach();
     });
     let backend: Arc<dyn Backend> = Arc::new(DemoBackend::without_clock(DemoOptions {
@@ -88,19 +92,25 @@ fn open(cx: &mut TestAppContext, look: Look) -> Win {
         reach_none: false,
         theme: ThemePref::Dark,
     }));
-    let prefs = Prefs {
+    let mut prefs = Prefs {
         look: Some(look),
         ..Prefs::default()
     };
+    // Dialogs come and go at once: the test clock does not run their fades.
+    prefs.appearance.motion = crate::appearance::MotionPref::Reduced;
     let model =
         cx.new(|cx| AppModel::new_with_prefs(backend, prefs, None, StartOptions::default(), cx));
     let m = model.clone();
-    let window = cx.add_window(|window, cx| {
-        let view = cx.new(|cx| AppView::new(m, false, true, window, cx));
-        let focus = view.read(cx).focus_handle();
-        window.focus(&focus, cx);
-        gpui_kit::base::Root::new(view, window, cx)
-    });
+    let (w, h) = crate::theme::size::WINDOW_DEFAULT;
+    let window = cx.open_window(
+        gpui_kit::size(gpui_kit::px(w), gpui_kit::px(h)),
+        |window, cx| {
+            let view = cx.new(|cx| AppView::new(m, false, true, window, cx));
+            let focus = view.read(cx).focus_handle();
+            window.focus(&focus, cx);
+            gpui_kit::base::Root::new(view, window, cx)
+        },
+    );
     let mut w = Win {
         cx: VisualTestContext::from_window(window.into(), cx),
         model,
@@ -205,12 +215,209 @@ impl Win {
     }
 
     fn clip(&mut self, text: &str) {
-        self.cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+        self.cx
+            .write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
     }
 
     fn clipboard(&mut self) -> Option<String> {
         self.cx.read_from_clipboard().and_then(|c| c.text())
     }
+
+    /// The text boxes drawn in the last frame that take text, with their placeholders.
+    fn boxes_on_screen(&mut self) -> Vec<(TextBox, String)> {
+        self.settle();
+        let lines = self.boxes.lines.borrow().clone();
+        let areas = self.boxes.areas.borrow().clone();
+        self.cx.update(|window, cx| {
+            let mut out = Vec::new();
+            for s in &lines {
+                let st = s.read(cx);
+                if st.focus_handle(cx).is_rendered(window) && st.presentation().is_editable() {
+                    out.push((
+                        TextBox::Line(s.clone()),
+                        st.presentation().placeholder().to_string(),
+                    ));
+                }
+            }
+            for s in &areas {
+                let st = s.read(cx);
+                if st.focus_handle(cx).is_rendered(window) && st.presentation().is_editable() {
+                    out.push((
+                        TextBox::Area(s.clone()),
+                        st.presentation().placeholder().to_string(),
+                    ));
+                }
+            }
+            out
+        })
+    }
+
+    /// Turns the wheel over the box's column until the box sits well inside the window (away
+    /// from a dialog's header and footer). False when it never gets there.
+    fn bring_into_sight(&mut self, b: &TextBox, vp: gpui_kit::Size<Pixels>) -> bool {
+        let (top, bottom) = (px(160.), vp.height - px(110.));
+        let mut last = None;
+        for _ in 0..60 {
+            let c = b.center(&mut self.cx);
+            let box_top = self.cx.update(|_, cx| match b {
+                TextBox::Line(s) => s.read(cx).input_bounds().top(),
+                TextBox::Area(s) => s.read(cx).input_bounds().top(),
+            });
+            // Its top too: a tall box half under a dialog's header takes no click there.
+            if box_top >= top && c.y <= bottom && c.x > Pixels::ZERO && c.x < vp.width {
+                return true;
+            }
+            // Its box will not scroll further: the last box of a page sits at its bottom.
+            if last == Some(c) {
+                return c.y > Pixels::ZERO && c.y < vp.height - px(20.);
+            }
+            last = Some(c);
+            let dy = if c.y > bottom { -60. } else { 40. };
+            // Just beside the box, as near as the window allows: over the box's own scrolled
+            // column, not over the box (a text area with more text than room keeps the wheel).
+            let bounds = self.cx.update(|_, cx| match b {
+                TextBox::Line(s) => s.read(cx).input_bounds(),
+                TextBox::Area(s) => s.read(cx).input_bounds(),
+            });
+            // Above: from the middle of the window, below a dialog's header.
+            let y = if c.y > bottom {
+                bounds.top() - px(10.)
+            } else {
+                (bounds.bottom() + px(10.)).max(vp.height / 2.)
+            };
+            let at = gpui_kit::point(c.x.clamp(px(10.), vp.width - px(10.)), y.clamp(top, bottom));
+            self.cx.simulate_event(gpui_kit::ScrollEvent {
+                position: at,
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(dy))),
+                modifiers: Modifiers::none(),
+                touch_phase: gpui_kit::TouchPhase::Moved,
+                source: gpui_kit::ScrollSource::Pointer,
+            });
+            self.settle();
+        }
+        false
+    }
+
+    fn rendered(&mut self, b: &TextBox) -> bool {
+        self.cx.update(|window, cx| match b {
+            TextBox::Line(s) => s.focus_handle(cx).is_rendered(window),
+            TextBox::Area(s) => s.focus_handle(cx).is_rendered(window),
+        })
+    }
+
+    fn masked(&mut self, b: &TextBox) -> bool {
+        self.cx.update(|_, cx| match b {
+            TextBox::Line(s) => s.read(cx).presentation().is_masked(),
+            TextBox::Area(s) => s.read(cx).presentation().is_masked(),
+        })
+    }
+
+    /// Every text box on screen, one after another: a click puts the caret in it, Ctrl+A and
+    /// Ctrl+V replace its text with the clipboard's, Ctrl+A and Ctrl+C copy it back, Ctrl+Z
+    /// undoes the paste; then its text is put back. What goes wrong is added to `out`, with
+    /// `place` and the box's placeholder. Returns how many boxes were checked.
+    fn sweep(&mut self, place: &str, out: &mut Vec<String>) -> usize {
+        self.sweep_except(place, &[], out)
+    }
+
+    /// `sweep`, leaving out `under`: the boxes of what lies under a dialog.
+    fn sweep_except(&mut self, place: &str, under: &[TextBox], out: &mut Vec<String>) -> usize {
+        let id = |b: &TextBox| match b {
+            TextBox::Line(s) => s.entity_id(),
+            TextBox::Area(s) => s.entity_id(),
+        };
+        let under: Vec<_> = under.iter().map(id).collect();
+        let boxes: Vec<_> = self
+            .boxes_on_screen()
+            .into_iter()
+            .filter(|(b, _)| !under.contains(&id(b)))
+            .collect();
+        let vp = self.cx.update(|window, _| window.viewport_size());
+        let mut n = 0;
+        for (b, name) in boxes {
+            // A box before it may have changed what is on screen (a search narrowing a list).
+            if !self.rendered(&b) {
+                continue;
+            }
+            n += 1;
+            let label = format!("{place}: «{}»", name.replace('\n', "⏎"));
+            let before = b.value(&mut self.cx);
+            // The wheel brings it well inside the window first: a click beside a dialog's card
+            // (on a box cut off by its scrolled column) would close the dialog.
+            if self.bring_into_sight(&b, vp) {
+                let at = b.center(&mut self.cx);
+                self.cx.simulate_click(at, Modifiers::none());
+                self.settle();
+                if !b.focused(&mut self.cx) {
+                    out.push(format!(
+                        "{label}: a click in it does not put the caret there"
+                    ));
+                }
+            } else {
+                out.push(format!(
+                    "{label}: out of sight, and the wheel does not bring it in"
+                ));
+            }
+            if !b.focused(&mut self.cx) {
+                let b2 = b.clone();
+                self.cx.update(|window, cx| match &b2 {
+                    TextBox::Line(s) => s.update(cx, |s, cx| s.focus(window, cx)),
+                    TextBox::Area(s) => s.update(cx, |s, cx| s.focus(window, cx)),
+                });
+                self.settle();
+                if !b.focused(&mut self.cx) {
+                    out.push(format!("{label}: cannot take the focus at all"));
+                    continue;
+                }
+            }
+            self.clip("42");
+            self.keys("ctrl-a ctrl-v");
+            let pasted = b.value(&mut self.cx);
+            if pasted != "42" {
+                out.push(format!(
+                    "{label}: Ctrl+A, Ctrl+V gave {pasted:?} (was {before:?})"
+                ));
+                continue;
+            }
+            if !b.focused(&mut self.cx) {
+                out.push(format!("{label}: the paste took the focus away"));
+                continue;
+            }
+            if !self.masked(&b) {
+                self.clip("");
+                self.keys("ctrl-a ctrl-c");
+                let copied = self.clipboard();
+                if copied.as_deref() != Some("42") {
+                    out.push(format!("{label}: Ctrl+A, Ctrl+C copied {copied:?}"));
+                }
+            }
+            self.keys("ctrl-z");
+            let undone = b.value(&mut self.cx);
+            if undone == "42" && !before.is_empty() {
+                out.push(format!("{label}: Ctrl+Z did not undo the paste"));
+            }
+            // Its own text back.
+            if b.value(&mut self.cx) != before {
+                if before.is_empty() {
+                    self.keys("ctrl-a backspace");
+                } else {
+                    self.clip(&before);
+                    self.keys("ctrl-a ctrl-v");
+                }
+            }
+        }
+        n
+    }
+}
+
+/// Fails with every problem `sweep` found.
+fn assert_clean(out: Vec<String>) {
+    assert!(
+        out.is_empty(),
+        "{} problem(s):\n{}",
+        out.len(),
+        out.join("\n")
+    );
 }
 
 const MAGNET: &str = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=test";
@@ -222,7 +429,10 @@ fn ctrl_v_pastes_into_the_list_search_tablo(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     let search = w.find(&["Find", "Найти"]);
     w.click(&search);
-    assert!(search.focused(&mut w.cx), "the click focuses the search box");
+    assert!(
+        search.focused(&mut w.cx),
+        "the click focuses the search box"
+    );
     w.clip("ubuntu");
     w.keys("ctrl-v");
     assert_eq!(search.value(&mut w.cx), "ubuntu");
@@ -232,7 +442,10 @@ fn ctrl_v_pastes_into_the_list_search_tablo(cx: &mut TestAppContext) {
     w.clip(MAGNET);
     w.keys("ctrl-v");
     assert_eq!(search.value(&mut w.cx), MAGNET);
-    assert!(w.read(|m| m.gate.is_none()), "Ctrl+V in a text box opens nothing");
+    assert!(
+        w.read(|m| m.gate.is_none()),
+        "Ctrl+V in a text box opens nothing"
+    );
 }
 
 #[gpui::test]
@@ -244,6 +457,47 @@ fn ctrl_v_outside_a_text_box_still_adds_the_link(cx: &mut TestAppContext) {
         w.read(|m| m.gate.is_some()),
         "a magnet pasted on the window opens the add dialog"
     );
+}
+
+/// A click on the first row of the list: it takes the focus (and the keys of a listbox).
+fn click_first_row(w: &mut Win, look: Look) {
+    let below = match look {
+        Look::Tablo => w.find(&["Find", "Найти"]),
+        Look::Classic => w.find(&["Filter torrents", "Фильтр раздач"]),
+    };
+    let at = below.center(&mut w.cx);
+    let row = gpui_kit::point(
+        px(300.),
+        at.y + px(if look == Look::Tablo { 70. } else { 90. }),
+    );
+    w.cx.simulate_click(row, Modifiers::none());
+    w.settle();
+}
+
+#[gpui::test]
+fn ctrl_v_on_the_focused_list_adds_the_link_in_both_looks(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        click_first_row(&mut w, look);
+        let (focused, root) = w.cx.update(|window, cx| {
+            let root = window
+                .root::<gpui_kit::base::Root>()
+                .flatten()
+                .and_then(|r| r.read(cx).view().clone().downcast::<AppView>().ok())
+                .map(|v| v.read(cx).focus_handle());
+            (window.focused(cx), root)
+        });
+        assert!(
+            focused.is_some() && focused != root,
+            "{look:?}: a row click focuses the list, not the window"
+        );
+        w.clip(MAGNET);
+        w.keys("ctrl-v");
+        assert!(
+            w.read(|m| m.gate.is_some()),
+            "{look:?}: a magnet pasted on the list opens the add dialog"
+        );
+    }
 }
 
 #[gpui::test]
@@ -273,7 +527,10 @@ fn typing_in_settings_keeps_the_focus(cx: &mut TestAppContext) {
     w.update_model(|m, cx| m.open_settings(true, None, cx));
     let find = w.find(&["Search settings…", "Поиск настроек…"]);
     w.click(&find);
-    assert!(find.focused(&mut w.cx), "a click in the box leaves the caret there");
+    assert!(
+        find.focused(&mut w.cx),
+        "a click in the box leaves the caret there"
+    );
     w.type_text("port");
     assert_eq!(find.value(&mut w.cx), "port");
     w.clip("speed");
@@ -315,7 +572,10 @@ fn escape_closes_only_the_dialog_on_top(cx: &mut TestAppContext) {
     w.update_model(|m, cx| m.open_plugins(true, cx));
     w.keys("escape");
     let (plugins, search) = w.read(|m| (m.plugins_open, m.search_open));
-    assert!(!plugins && search, "plugins open: {plugins}, search open: {search}");
+    assert!(
+        !plugins && search,
+        "plugins open: {plugins}, search open: {search}"
+    );
     w.keys("escape");
     assert!(w.read(|m| !m.search_open));
 }
@@ -327,34 +587,167 @@ fn shortcuts_work_again_after_a_dialog_with_a_focused_box_closes(cx: &mut TestAp
     let area = w.find(&[LINKS_PLACEHOLDER]);
     w.click(&area);
     w.keys("escape");
-    assert!(w.read(|m| m.links.is_none()), "Esc in the box closes the dialog");
+    assert!(
+        w.read(|m| m.links.is_none()),
+        "Esc in the box closes the dialog"
+    );
     // The dialog has gone with the focused box: the window keeps the keys.
     w.keys("ctrl-k");
-    assert!(w.read(|m| m.search_open), "Ctrl+K opens the search afterwards");
+    assert!(
+        w.read(|m| m.search_open),
+        "Ctrl+K opens the search afterwards"
+    );
+}
+
+fn first_hash(w: &mut Win) -> String {
+    w.read(|m| {
+        m.snap
+            .as_ref()
+            .and_then(|s| s.torrents.first())
+            .map(|t| t.info_hash.clone())
+            .expect("the demo has torrents")
+    })
 }
 
 #[gpui::test]
-fn ctrl_v_pastes_into_the_add_dialog_link_box(cx: &mut TestAppContext) {
+fn every_box_of_both_main_layouts_takes_text(cx: &mut TestAppContext) {
+    let mut out = Vec::new();
     let mut w = open(cx, Look::Tablo);
-    w.update_model(|m, cx| {
-        m.open_gate(
-            Some(Gate {
-                kind: Kind::Intake,
-                source: None,
-            }),
-            cx,
-        )
-    });
-    let lines = w.boxes.lines.borrow().len();
-    assert!(lines > 0);
-    let shown: Vec<String> = {
-        let ls = w.boxes.lines.borrow().clone();
-        w.cx.update(|_, cx| {
-            ls.iter()
-                .filter(|s| s.read(cx).input_bounds().size.width > Pixels::ZERO)
-                .map(|s| s.read(cx).presentation().placeholder().to_string())
-                .collect()
+    let n = w.sweep("Tablo", &mut out);
+    assert!(n >= 1, "Tablo shows its search box");
+    w.update_model(|m, cx| m.set_look(Look::Classic, cx));
+    let n = w.sweep("Classic", &mut out);
+    assert!(n >= 1, "Classic shows its filter box");
+    assert_clean(out);
+}
+
+#[gpui::test]
+fn every_box_of_every_settings_section_takes_text(cx: &mut TestAppContext) {
+    let mut out = Vec::new();
+    let mut w = open(cx, Look::Tablo);
+    let under: Vec<TextBox> = w.boxes_on_screen().into_iter().map(|(b, _)| b).collect();
+    let mut total = 0;
+    for sec in crate::model::SettingsSection::ALL {
+        w.update_model(|m, cx| m.open_settings(true, Some(sec), cx));
+        total += w.sweep_except(&format!("Settings → {sec:?}"), &under, &mut out);
+    }
+    assert!(total > 10, "only {total} boxes in Settings");
+    assert_clean(out);
+}
+
+#[gpui::test]
+fn every_box_of_the_dialogs_takes_text(cx: &mut TestAppContext) {
+    let mut out = Vec::new();
+    let mut w = open(cx, Look::Tablo);
+    let hash = first_hash(&mut w);
+    type Step = Box<dyn Fn(&mut AppModel, &mut Context<AppModel>)>;
+    let gate = |source: Option<crate::api::Source>| -> Step {
+        Box::new(move |m, cx| {
+            m.open_gate(
+                Some(Gate {
+                    kind: Kind::Intake,
+                    source: source.clone(),
+                }),
+                cx,
+            )
         })
     };
-    eprintln!("gate boxes: {shown:?}");
+    let h1 = hash.clone();
+    let h2 = hash.clone();
+    let places: Vec<(&str, Step, Step)> = vec![
+        (
+            "Add (first step)",
+            gate(None),
+            Box::new(|m, cx| m.open_gate(None, cx)),
+        ),
+        (
+            "Add (a magnet)",
+            gate(crate::model::source_of(MAGNET)),
+            Box::new(|m, cx| m.open_gate(None, cx)),
+        ),
+        (
+            "Add links",
+            Box::new(|m, cx| m.open_links(Some(String::new()), cx)),
+            Box::new(|m, cx| m.open_links(None, cx)),
+        ),
+        (
+            "Create",
+            Box::new(|m, cx| m.open_create(true, cx)),
+            Box::new(|m, cx| m.open_create(false, cx)),
+        ),
+        (
+            "Edit torrents",
+            Box::new(move |m, cx| m.ask_edit(Some(vec![h1.clone()]), cx)),
+            Box::new(|m, cx| m.ask_edit(None, cx)),
+        ),
+        (
+            "Add peers",
+            Box::new(move |m, cx| m.ask_add_peers(Some(h2.clone()), cx)),
+            Box::new(|m, cx| m.ask_add_peers(None, cx)),
+        ),
+        (
+            "Log",
+            Box::new(|m, cx| m.open_logs(true, cx)),
+            Box::new(|m, cx| m.open_logs(false, cx)),
+        ),
+        (
+            "RSS",
+            Box::new(|m, cx| m.open_rss(true, cx)),
+            Box::new(|m, cx| m.open_rss(false, cx)),
+        ),
+        (
+            "Search",
+            Box::new(|m, cx| m.open_search(true, cx)),
+            Box::new(|m, cx| m.open_search(false, cx)),
+        ),
+        (
+            "Search plugins",
+            Box::new(|m, cx| m.open_plugins(true, cx)),
+            Box::new(|m, cx| m.open_plugins(false, cx)),
+        ),
+        (
+            "Palette",
+            Box::new(|m, cx| m.toggle_palette(cx)),
+            Box::new(|m, cx| m.toggle_palette(cx)),
+        ),
+        (
+            "Lock",
+            Box::new(|m, cx| crate::views::session_ctl::set_locked(m, true, cx)),
+            Box::new(|m, cx| crate::views::session_ctl::set_locked(m, false, cx)),
+        ),
+    ];
+    for (place, show, hide) in places {
+        let under: Vec<TextBox> = w.boxes_on_screen().into_iter().map(|(b, _)| b).collect();
+        w.update_model(|m, cx| show(m, cx));
+        let n = w.sweep_except(place, &under, &mut out);
+        // A magnet waits for its metadata, and the plugins list has no box of its own.
+        if n == 0 && !matches!(place, "Add (a magnet)" | "Search plugins") {
+            out.push(format!("{place}: no text box on screen"));
+        }
+        w.update_model(|m, cx| hide(m, cx));
+    }
+    assert_clean(out);
+}
+
+#[gpui::test]
+fn every_box_of_the_details_takes_text_in_both_looks(cx: &mut TestAppContext) {
+    let mut out = Vec::new();
+    let mut w = open(cx, Look::Tablo);
+    let hash = first_hash(&mut w);
+    for tab in crate::model::DetailsTab::ALL {
+        let h = hash.clone();
+        w.update_model(|m, cx| m.open_details(Some(h), Some(tab), cx));
+        w.sweep(&format!("Tablo details → {tab:?}"), &mut out);
+    }
+    w.update_model(|m, cx| m.set_look(Look::Classic, cx));
+    for tab in crate::model::PaneTab::ALL {
+        let h = hash.clone();
+        w.update_model(|m, cx| {
+            m.select(Some(h), cx);
+            m.pane_tab = tab;
+            cx.notify();
+        });
+        w.sweep(&format!("Classic pane → {tab:?}"), &mut out);
+    }
+    assert_clean(out);
 }
