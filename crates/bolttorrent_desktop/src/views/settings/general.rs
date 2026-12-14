@@ -1,17 +1,18 @@
-//! General: window look, language, ETA display, startup & tray, power (keep awake),
-//! confirmations & window lock, torrents behaviour, file associations, and BoltTorrent data folder.
+//! General: language, ETA display, startup & tray, power (keep awake), confirmations & window
+//! lock, torrents behaviour, file associations, and BoltTorrent data folder. The window's look and
+//! theme are on «Оформление» (a link row at the top leads there).
 
 use gpui_kit::{
-    AsyncApp, Context, Div, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, div, px,
+    AsyncApp, Context, Div, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 
 use super::{Load, SettingsView, ui};
 use crate::{
     api::{AppSettings, Associations, EngineBehaviour, EngineSettings},
     i18n::{L, Lang, lang},
-    prefs::Look,
-    theme::{Palette, glyph},
+    model::SettingsSection,
+    theme::{self, Palette, glyph},
     views::dialogs::{Btn, Size, btn, wait},
 };
 
@@ -24,26 +25,7 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let look_now = self.model.read(cx).look();
         let seg_w = px(280. * ui::text_scale());
-        let mut look_seg = ui::seg(p).w(seg_w);
-        for (l, svg, label) in [
-            (Look::Tablo, "layout-grid", L("Tablo", "Табло")),
-            (Look::Classic, "table-2", L("Classic", "Классика")),
-        ] {
-            look_seg = look_seg.child(
-                ui::seg_item_icon(
-                    format!("set-look-{}", l.as_str()),
-                    svg,
-                    label,
-                    l == look_now,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.model.update(cx, |m, cx| m.set_look(l, cx));
-                })),
-            );
-        }
         // Each language is named in itself, so it reads the same in both.
         let mut lang_seg = ui::seg(p).w(seg_w);
         for (l, label) in [(Lang::En, "English"), (Lang::Ru, "Русский")] {
@@ -166,7 +148,10 @@ impl SettingsView {
             (
                 "set-confirm-recheck",
                 b.confirm_recheck,
-                L("Ask before checking files again", "Спрашивать перед перепроверкой"),
+                L(
+                    "Ask before checking files again",
+                    "Спрашивать перед перепроверкой",
+                ),
                 L(
                     "A recheck reads every piece and stops a download while it runs.",
                     "Перепроверка читает каждый кусок и останавливает загрузку на это время.",
@@ -217,22 +202,8 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(ui::sub(L("Interface", "Интерфейс"), true, p))
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Window look", "Вид окна"),
-                        Some((
-                            L(
-                                "Tablo: big figures and tiles over the list. Classic: a table of torrents with filters and details below.",
-                                "Табло: крупные цифры и плитки над списком. Классика: таблица раздач, фильтры слева, подробности снизу.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(look_seg),
-            )
+            // The look and the theme live on «Оформление» only; this row takes you there.
+            .child(self.appearance_link(p, cx))
             .child(
                 ui::row(p)
                     .child(ui::label(L("Language", "Язык"), None, p))
@@ -379,6 +350,32 @@ impl SettingsView {
             )
     }
 
+    /// «Оформление ›»: the window's look, the theme and the rest of the appearance are set there.
+    fn appearance_link(&mut self, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (hover, press) = (p.line_2, p.text_3);
+        ui::row(p)
+            .id("set-go-appearance")
+            .cursor_pointer()
+            .hover(move |s| s.border_color(hover))
+            .active(move |s| s.border_color(press))
+            .child(ui::label(
+                L("Appearance", "Оформление"),
+                Some((
+                    L(
+                        "Window look, theme, accent, fonts, text size and density",
+                        "Вид окна, тема, акцент, шрифты, размер текста и плотность",
+                    )
+                    .into(),
+                    p.text_3,
+                )),
+                p,
+            ))
+            .child(theme::icon(glyph::CHEVRON_RIGHT, 14., p.text_3))
+            .on_click(
+                cx.listener(|this, _, window, cx| this.go(SettingsSection::Appearance, window, cx)),
+            )
+    }
+
     pub(super) fn load_associations(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.assoc, Some(Load::Ready(_))) {
             self.assoc = Some(Load::Loading);
@@ -489,19 +486,19 @@ impl SettingsView {
                     cx,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                        let next = if torrent {
-                            Associations {
-                                torrent: !a.torrent,
-                                ..a
-                            }
-                        } else {
-                            Associations {
-                                magnet: !a.magnet,
-                                ..a
-                            }
-                        };
-                        this.put_associations(a, next, cx);
-                    })),
+                    let next = if torrent {
+                        Associations {
+                            torrent: !a.torrent,
+                            ..a
+                        }
+                    } else {
+                        Associations {
+                            magnet: !a.magnet,
+                            ..a
+                        }
+                    };
+                    this.put_associations(a, next, cx);
+                })),
                 p,
             ));
         }

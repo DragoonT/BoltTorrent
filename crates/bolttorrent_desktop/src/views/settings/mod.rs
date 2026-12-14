@@ -23,6 +23,7 @@ mod network;
 mod netx;
 mod i2p;
 mod peerlist;
+mod preview;
 mod privacy;
 mod search;
 mod search_plugins;
@@ -204,14 +205,14 @@ pub use alerts::{ALERTS_KEYWORDS, RSS_KEYWORDS};
 fn section_desc(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => L(
-            "Look, language, startup, tray, confirmations, and associations",
-            "Оформление, язык, автозапуск, трей, подтверждения и ссылки",
+            "Language, startup, tray, confirmations and associations",
+            "Язык, автозапуск, трей, подтверждения и ссылки",
         ),
         // One line in the header even at 960 px and 125 % text (about 60 letters): longer ones
         // are cut with an ellipsis.
         SettingsSection::Appearance => L(
-            "Theme presets, accent colour, fonts, text size and density",
-            "Темы, акцентный цвет, шрифты, размер текста и плотность",
+            "Window look, themes, accent, fonts, text size and density",
+            "Вид окна, темы, акцент, шрифты, размер текста и плотность",
         ),
         SettingsSection::Layout => L(
             "Tabs, panels and where they dock, table columns and tiles",
@@ -267,10 +268,10 @@ fn section_desc(s: SettingsSection) -> &'static str {
 fn section_keywords(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => {
-            "theme language dark light look eta seconds time left tray startup launch notifications magnet associations window confirm exit remove lock password recheck speed title paused motw wake sleep защита экран сон тема язык папка секунды осталось трей автозапуск уведомления ссылки подтверждение выход удаление блокировка пароль заголовок"
+            "language eta seconds time left tray startup launch notifications magnet associations window confirm exit remove lock password recheck speed title paused motw wake sleep защита экран сон язык папка секунды осталось трей автозапуск уведомления ссылки подтверждение выход удаление блокировка пароль заголовок"
         }
         SettingsSection::Appearance => {
-            "theme colors accent font size density тема цвет шрифт размер оформление"
+            "theme dark light look tablo classic colors accent font size density corners motion mica тема тёмная светлая вид окна табло классика цвет акцент шрифт размер плотность углы анимация оформление"
         }
         SettingsSection::Layout => {
             "tabs rename merge panels columns dock tiles move вкладки переименовать объединить панели колонки плитки раскладка"
@@ -1839,6 +1840,7 @@ impl Render for SettingsView {
                 self.find_pending = false;
                 self.nav_kbd = false;
                 self.section_fade = false;
+                self.look_page.forget();
                 if let Some(s) = &self.search {
                     s.update(cx, |st, cx| st.set_value("", window, cx));
                 }
@@ -1872,6 +1874,7 @@ impl Render for SettingsView {
             self.alerts.forget();
             self.plug.forget();
             self.dl_page.forget();
+            self.look_page.forget();
             cx.defer_in(window, move |this, window, cx| {
                 this.enter(section, window, cx)
             });

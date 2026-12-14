@@ -1,13 +1,17 @@
-//! Appearance («Оформление»): theme presets of each look, accent, fonts, text size, density.
-//! The values live in `crate::appearance::Appearance`; changes go through
-//! `AppModel::set_appearance` and show at once.
+//! Appearance («Оформление»): the window's look, theme presets of each look, accent, fonts,
+//! text size, density. The values live in `crate::appearance::Appearance` (the look and light
+//! or dark in `Prefs`); changes go through `AppModel::set_appearance` and show at once. The
+//! theme is chosen here only: General links to this page.
 //!
-//! Top to bottom: light/dark (the same switch as in General), the dark and the light presets
-//! of the window's look as cards with a sample, the accent (the preset's own, a swatch or any
-//! colour), the three fonts with a searchable list of the installed ones, text size, density,
-//! corners and Mica, and a bar to reset, export or import the whole appearance.
+//! A live preview of the window (`preview`) is pinned to the top of the page. Resting the
+//! pointer on a look, a theme or an accent shows it there without applying it; a click applies
+//! it to the whole window and the toast offers to undo it. Under the preview, top to bottom:
+//! the two looks, light/dark and the dark and the light presets of the window's look, the accent
+//! (the preset's own, a swatch or any colour), the three fonts with a searchable list of the
+//! installed ones, text size, density, corners, motion, smooth scrolling and Mica, and a bar to
+//! reset, export or import the whole appearance.
 
-use std::{ops::Range, path::PathBuf};
+use std::{ops::Range, path::PathBuf, rc::Rc};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -15,15 +19,15 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _, PathPromptOptions,
     ScrollEvent, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Subscription, UniformListScrollHandle, WeakEntity, Window, div, prelude::FluentBuilder as _,
-    px, uniform_list,
+    px, relative, uniform_list,
 };
 
-use super::{SettingsView, ui};
+use super::{SettingsView, preview, ui};
 use crate::{
     api::{AppSettings, Kind, ThemePref},
     appearance::{self as ap, Appearance, Corners, Density, FontSlot, MotionPref, TEXT_SIZES},
     i18n::{L, Lang, lang},
-    model::ToastTone,
+    model::{AppModel, ToastAction, ToastTone},
     prefs::Look,
     theme::{self, Palette, Preset, glyph},
     views::dialogs::{Btn, Size, btn, tip},
@@ -45,7 +49,75 @@ pub(super) struct Page {
     hex_synced: Option<Option<String>>,
     fonts: UniformListScrollHandle,
     subs: Vec<Subscription>,
+    /// What the pointer rests on, shown by the preview instead of what is chosen.
+    hover: Option<Hover>,
+    /// The toast of the last click on a look, theme or accent, and what its «Undo» puts back.
+    undo: Option<(u64, Before)>,
 }
+
+impl Page {
+    /// Settings closed or another section opened: the pointer rests on nothing here any more
+    /// (a tile that goes away never hears the pointer leave).
+    pub(super) fn forget(&mut self) {
+        self.hover = None;
+    }
+}
+
+/// A choice the preview can show before it is made.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hover {
+    Look(Look),
+    Preset(&'static str),
+    /// An accent swatch, or the theme's own (None).
+    Accent(Option<u32>),
+}
+
+/// What a click on a look, a theme or an accent may change, as it was before.
+#[derive(Clone, PartialEq)]
+struct Before {
+    a: Appearance,
+    theme: ThemePref,
+    look: Look,
+}
+
+impl Before {
+    fn of(m: &AppModel) -> Self {
+        Before {
+            a: m.prefs.appearance.clone(),
+            theme: m.prefs.theme,
+            look: m.look(),
+        }
+    }
+
+    fn restore(&self, m: &mut AppModel, cx: &mut Context<AppModel>) {
+        m.set_appearance(self.a.clone(), cx);
+        if m.prefs.theme != self.theme {
+            let t = self.theme;
+            m.set_theme(t, cx);
+            m.save_app_settings(
+                L(
+                    "Couldn't save the settings",
+                    "Не удалось сохранить настройки",
+                ),
+                |s| s.theme = t,
+                cx,
+            );
+        }
+        if m.look() != self.look {
+            m.set_look(self.look, cx);
+        }
+    }
+}
+
+/// The frame's padding around a page (`set-body` in `mod.rs`): the pinned preview reaches over
+/// it to the pane's edges.
+const BODY_TOP: f32 = 18.;
+const BODY_X: f32 = 26.;
+/// The room above and below the preview.
+const HEAD_PAD: f32 = 14.;
+/// The height of the pinned head under the frame's padding, its hairline included: the page
+/// leaves this much room at its top.
+const HEAD_H: f32 = HEAD_PAD * 2. + preview::H + 1.;
 
 /// Whether the list moved for this wheel event (it has already taken it): it could still go
 /// that way before. A list without overflow, or at its end, leaves the event to the page.
@@ -81,53 +153,63 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let (a, look, theme_now) = {
+        let (a, look, theme_now, kind) = {
             let m = self.model.read(cx);
-            (m.prefs.appearance.clone(), m.look(), m.prefs.theme)
-        };
-        let look_name = match look {
-            Look::Tablo => L("Tablo", "Табло"),
-            Look::Classic => L("Classic", "Классика"),
+            (m.prefs.appearance.clone(), m.look(), m.prefs.theme, m.mode)
         };
 
-        let mut body = div().flex().flex_col();
-        body = body
-            .child(ui::cs(
-                match lang() {
-                    Lang::En => format!(
-                        "{look_name}: pick a dark and a light theme. The Theme switch decides which of them is on screen; every change shows at once."
-                    ),
-                    Lang::Ru => format!(
-                        "{look_name}: выберите тёмную и светлую тему. Переключатель «Тема» решает, какая из них на экране; всё меняется сразу."
-                    ),
-                },
-                true,
-                p,
-            ))
+        let mut body = div()
+            .relative()
+            .flex()
+            .flex_col()
+            // The room the pinned preview covers at the top.
+            .child(div().flex_shrink_0().h(px(HEAD_H)))
+            .child(ui::sub(L("Window look", "Вид окна"), false, p))
+            .child(self.look_tiles(look, p, cx))
+            .child(ui::sub(L("Theme", "Тема"), false, p))
             .child(
                 ui::row(p)
-                    .mt(px(8.))
-                    .child(ui::label(L("Theme", "Тема"), None, p))
+                    .child(ui::label(
+                        L("Light or dark", "Светлая или тёмная"),
+                        Some((
+                            L(
+                                "«Match Windows» follows the app mode of Windows.",
+                                "«Как в Windows» следует за режимом приложений Windows.",
+                            )
+                            .into(),
+                            p.text_3,
+                        )),
+                        p,
+                    ))
                     .child(self.mode_seg(theme_now, p, cx)),
             );
         for dark in [true, false] {
             let title = if dark {
-                L("Dark themes", "Тёмные темы")
+                L("Dark", "Тёмные")
             } else {
-                L("Light themes", "Светлые темы")
+                L("Light", "Светлые")
             };
             // Both heads are as tall as the «on screen» pill, which only one of them shows: the
-            // cards under them stay put when the theme flips.
-            let mut head = ui::sub(title, false, p).min_h(px(PILL_H));
-            if dark == p.dark {
-                head = head.child(now_pill(p));
-            }
-            // Four to a row; a short row keeps the cards as wide as a full one.
+            // tiles under them stay put when the theme flips.
+            let head = div()
+                .mt(px(if dark { 4. } else { 14. }))
+                .mb(px(8.))
+                .min_h(px(PILL_H))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(theme::fs(12.))
+                .line_height(theme::fs(16.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text_2)
+                .child(title)
+                .when(dark == p.dark, |d| d.child(now_pill(p)));
+            // Four to a row; a short row keeps the tiles as wide as a full one.
             let mut grid = div().flex().gap(px(10.));
             let mut n = 0;
             for pr in theme::presets(look, dark) {
                 let on = theme::chosen(&a, look, dark).key == pr.key;
-                grid = grid.child(self.preset_card(pr, on, &a, p, cx));
+                grid = grid.child(self.preset_tile(pr, on, &a, p, cx));
                 n += 1;
             }
             for _ in n..4 {
@@ -142,6 +224,7 @@ impl SettingsView {
         for slot in FontSlot::ALL {
             body = body.child(self.font_row(slot, &a, p, window, cx));
         }
+        let head = self.preview_head(&a, look, kind, p);
         body.child(ui::sub(
             L("Size and density", "Размер и плотность"),
             false,
@@ -199,9 +282,200 @@ impl SettingsView {
                     .on_click(cx.listener(|this, _, _, cx| this.import_appearance(cx))),
                 ),
         )
+        // Last, so it paints over the groups that slide under it.
+        .child(preview::pinned(&self.scroll, head))
+    }
+
+    // ---- the preview ---------------------------------------------------------------------------
+
+    /// The look, theme and accent the preview shows: what the pointer rests on, else what is
+    /// chosen. A theme of the other look (left under the pointer by a change of look) is not
+    /// shown.
+    fn shown(
+        &self,
+        a: &Appearance,
+        look: Look,
+        dark: bool,
+    ) -> (Look, &'static Preset, Option<u32>) {
+        let chosen = (look, theme::chosen(a, look, dark), a.accent(look));
+        match self.look_page.hover {
+            Some(Hover::Look(l)) => (l, theme::chosen(a, l, dark), a.accent(l)),
+            Some(Hover::Preset(key)) => match theme::preset(key) {
+                Some(pr) if pr.look == look => (look, pr, a.accent(look)),
+                _ => chosen,
+            },
+            Some(Hover::Accent(c)) => (look, chosen.1, c),
+            None => chosen,
+        }
+    }
+
+    /// The pointer came onto (`on`) or left a choice the preview can show.
+    fn hover_preview(&mut self, what: Hover, on: bool, cx: &mut Context<Self>) {
+        let pg = &mut self.look_page;
+        if on && pg.hover != Some(what) {
+            pg.hover = Some(what);
+            cx.notify();
+        } else if !on && pg.hover == Some(what) {
+            pg.hover = None;
+            cx.notify();
+        }
+    }
+
+    /// The head pinned over the page: the preview and what it is about. It reaches over the
+    /// frame's padding to the pane's edges and covers what scrolls under it.
+    fn preview_head(&self, a: &Appearance, look: Look, kind: Kind, p: &Palette) -> Div {
+        let (l, pr, accent) = self.shown(a, look, p.dark);
+        let q = Palette::of(&pr.tokens, pr.dark, kind, false, l, accent);
+        let trying =
+            (l, pr.key, accent) != (look, theme::chosen(a, look, p.dark).key, a.accent(look));
+        let name = format!("{} · {}", look_name(l), pr.name());
+        let note = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .text_size(theme::fs(13.5))
+                    .line_height(theme::fs(19.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(if trying {
+                        L("How the window would look", "Так будет выглядеть окно")
+                    } else {
+                        L("How the window looks", "Так выглядит окно")
+                    }),
+            )
+            .child(
+                div()
+                    .mt(px(2.))
+                    .truncate()
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(16.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if trying { p.text } else { p.text_2 })
+                    .child(name),
+            )
+            .child(
+                div()
+                    .mt(px(6.))
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(17.))
+                    .text_color(p.text_3)
+                    .child(L(
+                        "Rest the pointer on a theme to see it here. A click puts it on the whole window, and you can undo it right away.",
+                        "Наведите на тему — превью покажет её. Щелчок применит тему ко всему окну, отменить можно тут же.",
+                    )),
+            );
+        div()
+            .absolute()
+            .top(px(-BODY_TOP))
+            .left(px(-BODY_X))
+            .right(px(-BODY_X))
+            .h(px(BODY_TOP + HEAD_H))
+            .pt(px(BODY_TOP + HEAD_PAD))
+            .pb(px(HEAD_PAD))
+            .px(px(BODY_X))
+            .flex()
+            .items_center()
+            .gap(px(18.))
+            .bg(p.surface)
+            .border_b_1()
+            .border_color(p.line)
+            // What slides under it takes no pointer; the wheel still scrolls the page.
+            .block_mouse_except_scroll()
+            .child(preview::window(l, &q))
+            .child(note)
     }
 
     // ---- changing ------------------------------------------------------------------------------
+
+    /// Runs a click on a look, a theme or an accent, with a toast to undo it. Clicks in a row,
+    /// while the last toast is still up, go back to before the first of them.
+    fn undoable(
+        &mut self,
+        text: String,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Self, &mut Context<Self>),
+    ) {
+        let now = Before::of(self.model.read(cx));
+        let before = match self.look_page.undo.take() {
+            Some((id, b)) if self.model.read(cx).toasts.iter().any(|t| t.id == id) => {
+                self.model.update(cx, |m, cx| m.dismiss(id, cx));
+                b
+            }
+            _ => now.clone(),
+        };
+        change(self, cx);
+        if Before::of(self.model.read(cx)) == before {
+            // Back where the row of clicks started: nothing to undo.
+            return;
+        }
+        let back = before.clone();
+        let id = self.model.update(cx, |m, cx| {
+            let action = ToastAction {
+                label: L("Undo", "Отменить").to_owned(),
+                run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                    back.restore(m, cx)
+                }),
+            };
+            m.toast(text, ToastTone::Info, Some(8), Some(action), cx)
+        });
+        self.look_page.undo = Some((id, before));
+    }
+
+    fn pick_look(&mut self, l: Look, cx: &mut Context<Self>) {
+        let text = match lang() {
+            Lang::En => format!("Window look: {}", look_name(l)),
+            Lang::Ru => format!("Вид окна: {}", look_name(l)),
+        };
+        self.undoable(text, cx, |this, cx| {
+            this.model.update(cx, |m, cx| {
+                if m.look() != l {
+                    m.set_look(l, cx);
+                }
+            })
+        });
+    }
+
+    /// A preset picks it for its mode and, when the other mode is on screen, switches to it.
+    fn pick_preset(&mut self, pr: &'static Preset, shown_dark: bool, cx: &mut Context<Self>) {
+        let text = match lang() {
+            Lang::En => format!("Theme: {}", pr.name()),
+            Lang::Ru => format!("Тема: {}", pr.name()),
+        };
+        let (look, dark, key) = (pr.look, pr.dark, pr.key);
+        self.undoable(text, cx, |this, cx| {
+            this.edit_appearance(cx, |a| a.set_preset(look, dark, key));
+            if dark != shown_dark {
+                this.set_mode(
+                    if dark {
+                        ThemePref::Dark
+                    } else {
+                        ThemePref::Light
+                    },
+                    cx,
+                );
+            }
+        });
+    }
+
+    /// A swatch, or the theme's own accent (None).
+    fn pick_accent(&mut self, look: Look, rgb: Option<u32>, name: &str, cx: &mut Context<Self>) {
+        // The box shows the chosen colour again, without an error about its text (also when
+        // the choice was already this one).
+        self.look_page.hex_bad = false;
+        self.look_page.hex_synced = None;
+        let text = match (lang(), rgb) {
+            (Lang::En, Some(_)) => format!("Accent: {name}"),
+            (Lang::Ru, Some(_)) => format!("Акцент: {name}"),
+            (_, None) => L("The theme's own accent", "Акцент из темы").to_owned(),
+        };
+        self.undoable(text, cx, |this, cx| {
+            this.edit_appearance(cx, |a| a.set_accent(look, rgb))
+        });
+        cx.notify();
+    }
 
     fn edit_appearance(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Appearance)) {
         self.model.update(cx, |m, cx| {
@@ -262,9 +536,84 @@ impl SettingsView {
         seg
     }
 
-    /// A preset as a card: its colours in a small sample of the window, its name and swatches.
-    /// A click picks it for its mode and, when the other mode is on screen, switches to it.
-    fn preset_card(
+    /// The two looks as tiles, each with a small drawing of itself in the theme on screen.
+    fn look_tiles(&mut self, look: Look, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut row = div().flex().gap(px(10.)).mb(px(8.));
+        for (l, line) in [
+            (
+                Look::Tablo,
+                L(
+                    "Big figures and tiles over the list",
+                    "Крупные цифры и плитки над списком",
+                ),
+            ),
+            (
+                Look::Classic,
+                L(
+                    "Menu, tool bar and table, as in qBittorrent",
+                    "Меню, панель кнопок и таблица, как в qBittorrent",
+                ),
+            ),
+        ] {
+            let on = l == look;
+            let hover = p.text_3;
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!("set-look-tile-{}", l.as_str())))
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .p(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .rounded(theme::r(12.))
+                    .bg(p.raise)
+                    .border_1()
+                    .border_color(if on { p.k } else { p.line })
+                    .cursor_pointer()
+                    .when(!on, |d| d.hover(move |s| s.border_color(hover)))
+                    .when(on, |d| d.child(ring(theme::r(11.), p.k)))
+                    .child(look_pic(l, p))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .pr(px(if on { 22. } else { 0. }))
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(theme::fs(13.5))
+                                    .line_height(theme::fs(19.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child(look_name(l)),
+                            )
+                            .child(
+                                div()
+                                    .mt(px(3.))
+                                    .text_size(theme::fs(12.))
+                                    .line_height(theme::fs(16.))
+                                    .text_color(p.text_3)
+                                    .child(line),
+                            ),
+                    )
+                    .when(on, |d| {
+                        d.child(check_badge(p).absolute().top(px(9.)).right(px(9.)))
+                    })
+                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                        this.hover_preview(Hover::Look(l), *on, cx)
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick_look(l, cx))),
+            );
+        }
+        row
+    }
+
+    /// A preset as a tile: a sample of the window in its colours with the accent on it, its
+    /// name, and a check when it is the one chosen for its mode.
+    fn preset_tile(
         &mut self,
         pr: &'static Preset,
         on: bool,
@@ -272,6 +621,7 @@ impl SettingsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        // Classic's own accent is Intake's blue, as the window behind Settings mostly shows.
         let q = Palette::of(
             &pr.tokens,
             pr.dark,
@@ -280,115 +630,93 @@ impl SettingsView {
             pr.look,
             a.accent(pr.look),
         );
-        let fill = if pr.look == Look::Classic {
-            q.green
-        } else {
-            q.k
-        };
-        let bar = |w: f32, c: Hsla| div().w(px(w)).h(px(4.)).rounded_full().bg(c);
-        let sample = div()
-            .h(px(66.))
-            .p(px(9.))
-            .bg(q.bg)
+        let line = |w: f32, c: Hsla| div().w(relative(w)).h(px(4.)).rounded(px(2.)).bg(c);
+        let card = div()
+            .absolute()
+            .left(px(10.))
+            .right(px(46.))
+            .top(px(12.))
+            .h(px(36.))
+            .py(px(6.))
+            .px(px(8.))
             .flex()
             .flex_col()
-            .gap(px(7.))
+            .gap(px(4.))
+            .rounded(theme::r(6.))
+            .bg(q.bg_2)
+            .border_1()
+            .border_color(q.line_2)
+            .child(line(0.7, q.text))
+            .child(line(0.45, q.text_3))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .font_family(theme::font_display())
-                            .text_size(theme::fs(15.))
-                            .line_height(theme::fs(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(q.text)
-                            .child("Aa"),
-                    )
-                    .child(bar(30., q.text_3))
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .h(px(16.))
-                            .px(px(7.))
-                            .rounded_full()
-                            .bg(q.k)
-                            .flex()
-                            .items_center()
-                            .text_size(theme::fs(9.5))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(q.k_ink)
-                            .child(L("12%", "12 %")),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .rounded(theme::r(5.))
-                    .bg(theme::over(q.raise, q.bg))
-                    .border_1()
-                    .border_color(theme::over(q.line, q.bg))
-                    .px(px(7.))
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .gap(px(5.))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(5.))
-                            .child(bar(44., q.text_2))
-                            .child(bar(18., q.text_3)),
-                    )
-                    .child(
-                        div()
-                            .h(px(4.))
-                            .rounded_full()
-                            .bg(q.piece_miss)
-                            .child(div().w(px(70.)).h_full().rounded_full().bg(fill)),
-                    ),
+                    .mt_auto()
+                    .h(px(3.))
+                    .overflow_hidden()
+                    .rounded(px(2.))
+                    .bg(theme::over(gpui_kit::hsla(0., 0., 0.5, 0.28), q.bg_2))
+                    .child(div().w(relative(0.62)).h_full().bg(q.k)),
             );
-        // The swatches: the tab colour, the second colour (Classic's green Air, Tablo's cool
-        // white), amber and red.
-        let second = if pr.look == Look::Classic {
-            q.green
-        } else {
-            q.blue
-        };
-        let mut strip = div().h(px(5.)).flex();
-        for c in [q.k, second, q.amber, q.red] {
-            strip = strip.child(div().flex_1().h_full().bg(c));
+        let pill = div()
+            .absolute()
+            .right(px(8.))
+            .top(px(12.))
+            .h(px(20.))
+            .px(px(7.))
+            .flex()
+            .items_center()
+            .rounded_full()
+            .bg(q.k)
+            .text_size(px(11.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(q.k_ink)
+            .child("Aa");
+        let mut dots = div()
+            .absolute()
+            .right(px(9.))
+            .bottom(px(9.))
+            .flex()
+            .gap(px(3.));
+        for c in [q.green, q.blue, q.amber, q.red] {
+            dots = dots.child(div().size(px(6.)).rounded_full().bg(c));
         }
-        let (look, dark, key) = (pr.look, pr.dark, pr.key);
+        let sample = div()
+            .relative()
+            .h(px(64.))
+            .mx(px(1.))
+            .mt(px(1.))
+            .overflow_hidden()
+            .rounded_t(theme::r(8.))
+            .bg(q.bg)
+            .child(card)
+            .child(pill)
+            .child(dots);
+        let key = pr.key;
         let shown_dark = p.dark;
-        // Hover and press darken the border a step each, as on the other cards.
-        let (hover, press) = (p.line_2, p.text_3);
+        let hover = p.text_3;
         div()
             .id(SharedString::from(format!("set-preset-{key}")))
             .relative()
             .flex_1()
             .min_w(px(CARD_W - 16.))
-            .rounded(theme::r(10.))
+            .flex()
+            .flex_col()
             .overflow_hidden()
-            .border_1()
-            .border_color(if on { p.k } else { p.line })
+            .rounded(theme::r(10.))
             .bg(p.raise)
+            .border_1()
+            .border_color(if on { p.k } else { p.line_2 })
             .cursor_pointer()
-            .when(!on, |d| {
-                d.hover(move |s| s.border_color(hover))
-                    .active(move |s| s.border_color(press))
-            })
+            .when(!on, |d| d.hover(move |s| s.border_color(hover)))
             .child(sample)
-            .child(strip)
             .child(
                 div()
-                    .px(px(9.))
-                    .py(px(7.))
+                    .px(px(10.))
+                    .pt(px(7.))
+                    .pb(px(8.))
                     .flex()
                     .items_center()
-                    .gap(px(5.))
+                    .gap(px(6.))
                     .child(
                         div()
                             .flex_1()
@@ -396,38 +724,19 @@ impl SettingsView {
                             .truncate()
                             .text_size(theme::fs(12.5))
                             .line_height(theme::fs(16.))
-                            // One weight: the picked card is told by its colour and check.
+                            // One weight: the picked tile is told by its ring and check.
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(if on { p.text } else { p.text_2 })
                             .child(pr.name()),
                     )
-                    .when(on, |d| {
-                        d.child(
-                            div()
-                                .flex_shrink_0()
-                                .size(px(16.))
-                                .rounded_full()
-                                .bg(p.k)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(theme::icon(glyph::CHECK, 10., p.k_ink)),
-                        )
-                    }),
+                    .when(on, |d| d.child(theme::icon(glyph::CHECK, 12., p.text))),
             )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.edit_appearance(cx, |a| a.set_preset(look, dark, key));
-                if dark != shown_dark {
-                    this.set_mode(
-                        if dark {
-                            ThemePref::Dark
-                        } else {
-                            ThemePref::Light
-                        },
-                        cx,
-                    );
-                }
+            // Over the sample, so the ring is not hidden under it.
+            .when(on, |d| d.child(ring(theme::r(9.), p.k)))
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                this.hover_preview(Hover::Preset(key), *on, cx)
             }))
+            .on_click(cx.listener(move |this, _, _, cx| this.pick_preset(pr, shown_dark, cx)))
     }
 
     // ---- accent --------------------------------------------------------------------------------
@@ -509,14 +818,10 @@ impl SettingsView {
                         .text_color(if own_on { p.text } else { p.text_2 })
                         .child(L("Theme's own", "Из темы")),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    // The box shows the chosen colour again, without an error about its text
-                    // (also when the choice was already this one).
-                    this.look_page.hex_bad = false;
-                    this.look_page.hex_synced = None;
-                    this.edit_appearance(cx, |a| a.set_accent(look, None));
-                    cx.notify();
-                })),
+                .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                    this.hover_preview(Hover::Accent(None), *on, cx)
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| this.pick_accent(look, None, "", cx))),
         );
         for (en, ru, rgb) in theme::SWATCHES {
             row = row.child(
@@ -529,11 +834,11 @@ impl SettingsView {
                         .bg(Hsla::from(gpui_kit::rgb(rgb))),
                 )
                 .tooltip(tip(L(en, ru)))
+                .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                    this.hover_preview(Hover::Accent(Some(rgb)), *on, cx)
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.look_page.hex_bad = false;
-                    this.look_page.hex_synced = None;
-                    this.edit_appearance(cx, |a| a.set_accent(look, Some(rgb)));
-                    cx.notify();
+                    this.pick_accent(look, Some(rgb), L(en, ru), cx)
                 })),
             );
         }
@@ -996,18 +1301,12 @@ impl SettingsView {
             .min_by_key(|n| (i64::from(*n) - i64::from(a.text_size)).abs())
             .unwrap_or(a.text_size);
         for n in TEXT_SIZES {
-            text =
-                text.child(
-                    ui::seg_item(
-                        format!("set-text-{n}"),
-                        format!("{n}\u{a0}%"),
-                        near == n,
-                        p,
-                    )
+            text = text.child(
+                ui::seg_item(format!("set-text-{n}"), format!("{n}\u{a0}%"), near == n, p)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_appearance(cx, |a| a.text_size = n)
                     })),
-                );
+            );
         }
         let mut density = ui::seg(p);
         for d in Density::ALL {
@@ -1345,18 +1644,102 @@ fn quick_fonts(slot: FontSlot, names: &'static [String]) -> Vec<(&'static str, O
 /// The height of the «on screen» pill.
 const PILL_H: f32 = 16.;
 
-/// «сейчас»: the mode on screen.
+/// «на экране»: the mode on screen.
 fn now_pill(p: &Palette) -> Div {
     div()
-        .ml(px(2.))
         .px(px(7.))
         .h(px(PILL_H))
         .rounded_full()
-        .bg(p.k.opacity(0.16))
+        .bg(theme::mix(p.k, p.bg, if p.dark { 0.16 } else { 0.12 }))
         .flex()
         .items_center()
-        .text_size(theme::fs(10.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(if p.dark { p.k } else { p.text })
+        .text_size(theme::fs(10.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.text)
         .child(L("on screen", "на экране"))
+}
+
+fn look_name(l: Look) -> &'static str {
+    match l {
+        Look::Tablo => L("Tablo", "Табло"),
+        Look::Classic => L("Classic", "Классика"),
+    }
+}
+
+/// The second pixel of a picked tile's ring, inside its 1 px border: no border grows, so
+/// nothing in the tile moves when it is picked.
+fn ring(radius: gpui_kit::Pixels, c: Hsla) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .rounded(radius)
+        .border_1()
+        .border_color(c)
+}
+
+/// The check in the corner of the picked look.
+fn check_badge(p: &Palette) -> Div {
+    div()
+        .size(px(20.))
+        .rounded_full()
+        .bg(p.k)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(theme::icon(glyph::CHECK, 11., p.k_ink))
+}
+
+/// A look drawn in a few blocks of the theme on screen: Tablo's tiles over the list, Classic's
+/// menu, tool bar, side bar and rows.
+fn look_pic(l: Look, p: &Palette) -> Div {
+    let at =
+        |x: f32, y: f32, w: f32, h: f32| div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h));
+    let pic = div()
+        .relative()
+        .flex_shrink_0()
+        .w(px(112.))
+        .h(px(70.))
+        .overflow_hidden()
+        .rounded(theme::r(7.))
+        .bg(p.bg)
+        .border_1()
+        .border_color(p.line_2);
+    match l {
+        Look::Tablo => {
+            let tile = |x: f32, w: f32| {
+                at(x, 7., w, 22.)
+                    .rounded(px(3.))
+                    .bg(p.raise_2)
+                    .border_1()
+                    .border_color(p.line)
+            };
+            let bar = |y: f32| at(7., y, 96., 7.).rounded(px(3.)).bg(p.raise_3);
+            pic.child(tile(7., 46.).child(at(4., 10., 18., 6.).rounded(px(2.)).bg(p.text)))
+                .child(tile(57., 21.))
+                .child(tile(82., 21.))
+                .child(bar(35.).child(at(78., 2., 14., 3.).rounded(px(2.)).bg(p.k)))
+                .child(bar(46.))
+                .child(bar(57.))
+        }
+        Look::Classic => {
+            let soft = theme::mix(p.k, p.bg, if p.dark { 0.16 } else { 0.12 });
+            let rowb = |y: f32| at(30., y, 74., 6.).rounded(px(3.)).bg(p.raise_3);
+            pic.child(at(0., 0., 110., 9.).bg(p.raise_2))
+                .child(at(4., 12., 40., 6.).rounded(px(3.)).bg(p.text))
+                .child(at(0., 21., 26., 47.).bg(p.raise_2))
+                .child(
+                    at(30., 25., 74., 6.)
+                        .rounded(px(3.))
+                        .overflow_hidden()
+                        .bg(soft)
+                        .child(at(0., 0., 2., 6.).bg(p.k)),
+                )
+                .child(rowb(35.))
+                .child(rowb(45.))
+                .child(rowb(55.))
+        }
+    }
 }
