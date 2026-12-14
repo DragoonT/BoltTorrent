@@ -265,6 +265,8 @@ struct PopView {
     model: Entity<AppModel>,
     panel: Panel,
     body: AnyView,
+    /// The details shown (the details' window): its file list gives the Files tab its count.
+    details: Option<Entity<DetailsView>>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -295,29 +297,53 @@ impl PopView {
                 });
             }));
         }
-        let body: AnyView = match panel {
-            Panel::Stats => cx
-                .new(|cx| {
+        let (body, details): (AnyView, Option<Entity<DetailsView>>) = match panel {
+            Panel::Stats => (
+                cx.new(|cx| {
                     let mut s = StatsView::new(model.clone(), cx);
                     s.docked = false;
                     s
                 })
                 .into(),
-            Panel::Details => cx
-                .new(|cx| {
+                None,
+            ),
+            Panel::Details => {
+                let d = cx.new(|cx| {
                     let mut d = DetailsView::new(model.clone(), cx);
                     d.always_docked = true;
                     d
-                })
-                .into(),
+                });
+                // The tabs' counts follow what the details load (the file list).
+                subs.push(cx.observe(&d, |_, _, cx| cx.notify()));
+                (d.clone().into(), Some(d))
+            }
         };
         Self {
             model,
             panel,
             body,
+            details,
             focus: cx.focus_handle(),
             _subs: subs,
         }
+    }
+
+    /// The count a tab shows after its name, as in Classic's docked pane: trackers, connected
+    /// peers, files, HTTP sources.
+    fn tab_count(&self, tab: PaneTab, cx: &App) -> Option<usize> {
+        let m = self.model.read(cx);
+        let t = m.selected.get(m.mode).as_deref().and_then(|h| m.torrent(h))?;
+        match tab {
+            PaneTab::Trackers => Some(t.trackers.len()),
+            PaneTab::Peers => Some(t.peers_connected as usize),
+            PaneTab::Files => self
+                .details
+                .as_ref()
+                .and_then(|d| d.read(cx).pane_files_count(&t.info_hash)),
+            PaneTab::Sources if t.web_seeds > 0 => Some(t.web_seeds as usize),
+            _ => None,
+        }
+        .filter(|n| *n > 0)
     }
 
     /// Classic's pane tabs, for the details' window.
@@ -325,17 +351,27 @@ impl PopView {
         let open = self.model.read(cx).pane_tab;
         // A small window (or a longer language) can't hold every name: the tabs other than
         // the open one keep their icons alone, with the name as a tooltip.
+        let counts: Vec<Option<usize>> = PaneTab::ALL.iter().map(|t| self.tab_count(*t, cx)).collect();
         let need: f32 = 20.
             + PaneTab::ALL
                 .iter()
-                .map(|t| {
+                .zip(&counts)
+                .map(|(t, n)| {
                     let w = classic::text_w_in(
                         window,
                         classic::tab_look(*t).1,
                         theme::fs(12.5).as_f32(),
                         FontWeight::MEDIUM,
                     );
-                    24. + theme::fs(14.).as_f32() + 6. + w + 2.
+                    let count = n.map_or(0., |n| {
+                        6. + classic::text_w_in(
+                            window,
+                            &n.to_string(),
+                            theme::fs(11.).as_f32(),
+                            FontWeight::MEDIUM,
+                        )
+                    });
+                    24. + theme::fs(14.).as_f32() + 6. + w + count + 2.
                 })
                 .sum::<f32>();
         let icons_only = need > window.viewport_size().width.as_f32();
@@ -348,7 +384,7 @@ impl PopView {
             .px(px(10.))
             .border_b_1()
             .border_color(p.line);
-        for tab in PaneTab::ALL {
+        for (tab, count) in PaneTab::ALL.into_iter().zip(counts) {
             let on = tab == open;
             let (icon, name) = classic::tab_look(tab);
             let (hover_bg, hover_fg, press_bg) = (p.raise_2, p.text, p.raise_3);
@@ -382,6 +418,14 @@ impl PopView {
                     .child(theme::svg_icon_inherit(icon, 14.))
                     .when(!icon_only, |d| d.child(name))
                     .when(icon_only, |d| d.tooltip(tip(name)))
+                    .when_some(count.filter(|_| !icon_only), |d, n| {
+                        d.child(
+                            div()
+                                .text_size(theme::fs(11.))
+                                .text_color(p.text_3)
+                                .child(n.to_string()),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.model.update(cx, |m, cx| m.set_pane_tab(tab, cx));
                     })),

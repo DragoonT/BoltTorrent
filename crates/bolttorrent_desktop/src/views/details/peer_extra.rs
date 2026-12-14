@@ -4,8 +4,8 @@
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, AsyncApp, ClipboardItem, Context, Entity, Focusable as _,
-    Hsla,
+    AnyElement, App, AppContext as _, AsyncApp, ClipboardItem, Context, Entity, FocusHandle,
+    Focusable as _, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, anchored,
     deferred, div, point, prelude::FluentBuilder as _, px,
@@ -46,6 +46,10 @@ struct PeerMenu {
     at: Point<Pixels>,
     addr: String,
     host: Option<String>,
+    /// The menu takes the focus when it is drawn, so Esc reaches it wherever it opened (the
+    /// Tablo panel, the drawer, Classic's pane, a details window).
+    focus: FocusHandle,
+    focused: std::cell::Cell<bool>,
 }
 
 /// A share with one decimal, not capped (a contribution can pass 100 %): "65.8%" / "65,8 %".
@@ -159,7 +163,16 @@ impl DetailsView {
             at,
             addr: x.addr.clone(),
             host: x.host.clone(),
+            focus: cx.focus_handle(),
+            focused: std::cell::Cell::new(false),
         });
+        cx.notify();
+    }
+
+    /// Esc in the peer menu: closes it and gives the focus back to the details.
+    fn esc_peer_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.extra.menu = None;
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -288,6 +301,23 @@ impl DetailsView {
                 })),
             )
         });
+        // Esc: the window's CloseTop where the window binds it, else the key itself (a details
+        // window has no CloseTop of its own).
+        if !menu.focused.replace(true) {
+            let f = menu.focus.clone();
+            cx.defer_in(window, move |_, window, cx| window.focus(&f, cx));
+        }
+        let card = card
+            .track_focus(&menu.focus)
+            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
+                this.esc_peer_menu(window, cx)
+            }))
+            .on_key_down(cx.listener(|this, e: &gpui_kit::KeyDownEvent, window, cx| {
+                if e.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.esc_peer_menu(window, cx);
+                }
+            }));
         let close = |this: &mut Self, cx: &mut Context<Self>| {
             this.extra.menu = None;
             cx.notify();
