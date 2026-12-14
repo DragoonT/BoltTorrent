@@ -17,6 +17,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Kind, PluginSettings, PluginsView, PythonState, SearchPlugin},
+    app::{CloseTop, PasteLink},
     i18n::{L, Lang, lang},
     model::{AppModel, ToastTone},
     theme::{self, Palette, glyph},
@@ -25,7 +26,7 @@ use crate::{
             Btn, DialogFocus, Frame, Shown, Size, btn, dialog, field_err, glyph_el, input_frame,
             scroll_thumb, tinted, tip, wait,
         },
-        rss::{cell, empty_state, ibtn, l2, th, thead, trow},
+        rss::{cell, empty_state, ibtn, l2, paste_into_box, th, thead, trow},
         search::PYTHON_DOWNLOAD,
     },
 };
@@ -657,8 +658,10 @@ impl PluginsDialog {
             .flex()
             .flex_col()
             .mb(px(12.))
-            // Esc in the box gives up the link, not the whole window.
+            // Esc in the box gives up the link, not the whole window (whichever of the box's Esc
+            // and the window's comes first).
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.close_link(window, cx)))
+            .on_action(cx.listener(|this, _: &CloseTop, window, cx| this.close_link(window, cx)))
             .child(
                 div()
                     .flex()
@@ -706,9 +709,7 @@ impl PluginsDialog {
                             false,
                             p,
                         )
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.close_link(window, cx)),
-                        ),
+                        .on_click(cx.listener(|this, _, window, cx| this.close_link(window, cx))),
                     ),
             )
             .when_some(self.link_err.clone(), |d, e| d.child(field_err(e, p)))
@@ -810,15 +811,13 @@ impl PluginsDialog {
                         ),
                     )
                     .child(cell(None, false).child(name))
-                    .child(
-                        cell(Some(wv), false)
-                            .font_features(theme::tnum())
-                            .child(if x.version.is_empty() {
-                                "\u{2014}".to_owned()
-                            } else {
-                                x.version.clone()
-                            }),
-                    )
+                    .child(cell(Some(wv), false).font_features(theme::tnum()).child(
+                        if x.version.is_empty() {
+                            "\u{2014}".to_owned()
+                        } else {
+                            x.version.clone()
+                        },
+                    ))
                     .child(
                         cell(Some(ws), false).child(
                             div()
@@ -1040,7 +1039,10 @@ impl Render for PluginsDialog {
             .when(idle, |b| {
                 b.on_click(cx.listener(|this, _, window, cx| this.ask(Pending::File, window, cx)))
             })
-            .tooltip(tip(L("Install a plugin from a .py file", "Установить плагин из файла .py")))
+            .tooltip(tip(L(
+                "Install a plugin from a .py file",
+                "Установить плагин из файла .py",
+            )))
             .into_any_element(),
             btn(
                 "pl-link",
@@ -1054,7 +1056,10 @@ impl Render for PluginsDialog {
             .when(idle, |b| {
                 b.on_click(cx.listener(|this, _, window, cx| this.ask(Pending::Link, window, cx)))
             })
-            .tooltip(tip(L("Install a plugin from a link", "Установить плагин по ссылке")))
+            .tooltip(tip(L(
+                "Install a plugin from a link",
+                "Установить плагин по ссылке",
+            )))
             .into_any_element(),
             btn(
                 "pl-update",
@@ -1101,6 +1106,7 @@ impl Render for PluginsDialog {
                     .h(px(body_h))
                     .flex()
                     .flex_col()
+                    .on_action(|_: &PasteLink, window, cx| paste_into_box(window, cx))
                     .child(body)
                     .into_any_element(),
                 footer: Some(footer),
@@ -1132,6 +1138,61 @@ mod tests {
         );
         assert!(narrow >= 64. && narrow < wide);
         assert_eq!(fit_width(&[&"x".repeat(500)], "Site", 80., 420.), 420.);
+    }
+
+    /// The plugins window in a headless window on the demo engine (`rss::ui`).
+    mod ui {
+        use gpui_kit::{ClipboardItem, TestAppContext};
+
+        use super::*;
+        use crate::views::rss::ui::open;
+
+        #[gpui_kit::test]
+        fn a_pasted_link_goes_in_and_esc_closes_only_its_box(cx: &mut TestAppContext) {
+            let ui = open(cx);
+            let view = ui.h.read_with(cx, |h, _| h.plugins.clone());
+            let model = ui.model(cx);
+            ui.act(cx, |_, cx| {
+                model.update(cx, |m, cx| m.open_plugins(true, cx))
+            });
+            assert!(
+                view.read_with(cx, |v, _| v.view.is_some()),
+                "the plugins were read"
+            );
+            // «Install from link…» after the warning: the box opens with the caret in it.
+            ui.act(cx, |w, cx| {
+                view.update(cx, |v, cx| v.go(Pending::Link, w, cx))
+            });
+            let link = view
+                .read_with(cx, |v, _| v.link.clone())
+                .expect("the link box");
+            let focused = ui.act(cx, |w, cx| link.read(cx).focus_handle(cx).is_focused(w));
+            assert!(focused);
+            let url = "https://raw.githubusercontent.com/qbittorrent/search-plugins/master/nova3/engines/eztv.py";
+            cx.write_to_clipboard(ClipboardItem::new_string(url.into()));
+            ui.press(cx, "ctrl-v");
+            assert_eq!(link.read_with(cx, |s, _| s.value().to_string()), url);
+            assert_eq!(
+                ui.pasted_links(cx),
+                0,
+                "the box took Ctrl+V, not the window"
+            );
+
+            ui.press(cx, "escape");
+            assert!(
+                !view.read_with(cx, |v, _| v.link_open),
+                "Esc closed the link box"
+            );
+            assert!(
+                model.read_with(cx, |m, _| m.plugins_open),
+                "and only the box"
+            );
+            ui.press(cx, "escape");
+            assert!(
+                !model.read_with(cx, |m, _| m.plugins_open),
+                "the next Esc closes the window"
+            );
+        }
     }
 
     #[test]

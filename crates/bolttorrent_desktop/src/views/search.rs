@@ -27,6 +27,7 @@ use crate::{
         Indexer, IndexerError, Kind, PluginsView, PythonState, SavedFilter, SavedTab, SearchResult,
         SearchSession, Source,
     },
+    app::PasteLink,
     format::{bytes, when},
     i18n::{L, count},
     model::{AppModel, Gate, SettingsSection},
@@ -37,8 +38,8 @@ use crate::{
             glyph_el, input_frame, scroll_thumb, select, spinner, tinted, tip, wait,
         },
         rss::{
-            cell, empty_state, full_date, fx_title, ibtn, l2, source_of, text_scale, th, thead,
-            tint_btn, trow, unix_now,
+            cell, empty_state, full_date, fx_title, ibtn, l2, paste_into_box, source_of,
+            text_scale, th, thead, tint_btn, trow, unix_now,
         },
         search_filter as sf,
     },
@@ -1102,6 +1103,7 @@ impl Render for SearchView {
                     .h(px(body_h))
                     .flex()
                     .flex_col()
+                    .on_action(|_: &PasteLink, window, cx| paste_into_box(window, cx))
                     .child(body)
                     .into_any_element(),
                 footer: Some(footer),
@@ -2145,6 +2147,96 @@ mod tests {
         assert_eq!(s[0].title, "y");
         let s = sorted(&list, SortKey::Seeders, false);
         assert_eq!(s[0].title, "y");
+    }
+
+    /// The search window in a headless window on the demo engine (`rss::ui`).
+    mod ui {
+        use gpui_kit::{ClipboardItem, TestAppContext};
+
+        use super::*;
+        use crate::views::rss::ui::{Ui, open};
+
+        fn open_search(cx: &mut TestAppContext) -> (Ui, Entity<SearchView>) {
+            let ui = open(cx);
+            let view = ui.h.read_with(cx, |h, _| h.search.clone());
+            let model = ui.model(cx);
+            ui.act(cx, |_, cx| {
+                model.update(cx, |m, cx| m.open_search(true, cx))
+            });
+            assert!(
+                view.read_with(cx, |v, _| v.indexers.is_some()),
+                "the indexers were read"
+            );
+            (ui, view)
+        }
+
+        #[gpui_kit::test]
+        fn a_pasted_query_searches_in_a_new_tab(cx: &mut TestAppContext) {
+            let (ui, view) = open_search(cx);
+            let before = view.read_with(cx, |v, _| v.tabs.len());
+            let q = view
+                .read_with(cx, |v, _| v.query.clone())
+                .expect("the query box");
+            ui.focus(cx, &q);
+            cx.write_to_clipboard(ClipboardItem::new_string("debian netinst".into()));
+            ui.press(cx, "ctrl-v");
+            assert_eq!(
+                q.read_with(cx, |s, _| s.value().to_string()),
+                "debian netinst"
+            );
+            assert_eq!(
+                ui.pasted_links(cx),
+                0,
+                "the box took Ctrl+V, not the window"
+            );
+            ui.press(cx, "enter");
+            let (tabs, current, history) = view.read_with(cx, |v, _| {
+                (
+                    v.tabs.iter().map(|t| t.query.clone()).collect::<Vec<_>>(),
+                    v.current,
+                    v.history.clone(),
+                )
+            });
+            assert_eq!(tabs.len(), before + 1);
+            assert_eq!(
+                tabs[current], "debian netinst",
+                "the new tab is the open one"
+            );
+            assert_eq!(history.first().map(String::as_str), Some("debian netinst"));
+        }
+
+        #[gpui_kit::test]
+        fn a_pasted_number_filters_the_open_tab(cx: &mut TestAppContext) {
+            let (ui, view) = open_search(cx);
+            let q = view
+                .read_with(cx, |v, _| v.query.clone())
+                .expect("the query box");
+            ui.focus(cx, &q);
+            ui.typing(cx, "ubuntu");
+            ui.press(cx, "enter");
+            // The engines answer after a while; the filter row shows once there are results.
+            ui.act(cx, |_, cx| {
+                view.update(cx, |v, cx| {
+                    let t = &mut v.tabs[v.current];
+                    t.results
+                        .push(r("Ubuntu 24.04", Some(6 << 30), Some(120), None));
+                    t.results
+                        .push(r("Ubuntu 22.04", Some(4 << 30), Some(12), None));
+                    cx.notify();
+                })
+            });
+            let seeds = view.read_with(cx, |v, _| v.boxes[&FBox::SeedsMin].clone());
+            ui.focus(cx, &seeds);
+            cx.write_to_clipboard(ClipboardItem::new_string("50".into()));
+            ui.press(cx, "ctrl-v");
+            let min = view.read_with(cx, |v, _| v.tabs[v.current].filter.min_seeds);
+            assert_eq!(min, Some(50));
+            ui.typing(cx, "x");
+            assert!(
+                view.read_with(cx, |v, _| v.bad.contains(&FBox::SeedsMin)),
+                "a box that isn't a number is marked"
+            );
+        }
     }
 
     #[test]

@@ -11,7 +11,7 @@ use std::{
 };
 
 use chrono::{Datelike as _, Timelike as _};
-use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
+use gpui_kit::component::input::{Escape, Input, InputEvent, InputState, Paste};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, ClipboardItem, Context, Div, Entity, Focusable as _,
     FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
@@ -21,6 +21,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Call, Category, ContentLayout, FeedOp, Kind, RssFeed, RssItem, RssRule, Source},
+    app::{CloseTop, PasteLink},
     format::{ago, bytes, duration, local},
     i18n::{L, Lang, count, lang},
     model::{AppModel, Gate, ToastTone},
@@ -349,6 +350,14 @@ fn fx_tab(id: &'static str, label: &str, n: usize, on: bool, p: &Palette) -> Sta
 /// text grow by as much.
 pub(crate) fn text_scale() -> f32 {
     theme::fs(13.).as_f32() / 13.
+}
+
+/// Ctrl+V in a text box of a tool window pastes into that box. The window's own Ctrl+V (a
+/// pasted link opens the add dialog) is bound without a context, and GPUI ranks such a binding
+/// with the deepest one, so it would take the keys from every text box; this, around the
+/// window's body, hands them back to the box that has the caret.
+pub(crate) fn paste_into_box(window: &mut Window, cx: &mut gpui_kit::App) {
+    window.dispatch_action(Box::new(Paste), cx);
 }
 
 /// A text box in the frame of `.input` (`mono`: `.input-m`).
@@ -1189,6 +1198,20 @@ impl RssView {
         cx.notify();
     }
 
+    /// Esc in the rename box: the old name stays, the dialog takes the focus back.
+    fn cancel_rename(&mut self, cx: &mut Context<Self>) {
+        self.renaming = None;
+        self.focus_dialog = true;
+        cx.notify();
+    }
+
+    /// Esc in the new folder's box.
+    fn cancel_new_folder(&mut self, cx: &mut Context<Self>) {
+        self.adding_folder = false;
+        self.focus_dialog = true;
+        cx.notify();
+    }
+
     fn commit_new_folder(&mut self, cx: &mut Context<Self>) {
         let Some(i) = &self.inputs else { return };
         let name = i
@@ -1768,6 +1791,7 @@ impl Render for RssView {
             .h(px(body_h))
             .flex()
             .gap(px(20.))
+            .on_action(|_: &PasteLink, window, cx| paste_into_box(window, cx))
             .child(side)
             .child(main);
         let footer = self.render_footer(&p, window, cx);
@@ -1919,12 +1943,10 @@ impl RssView {
                     .flex_shrink_0()
                     .px(px(2.))
                     .py(px(4.))
-                    // Esc gives up the new folder, not the whole window.
-                    .on_action(cx.listener(|this, _: &Escape, _, cx| {
-                        this.adding_folder = false;
-                        this.focus_dialog = true;
-                        cx.notify();
-                    }))
+                    // Esc gives up the new folder, not the whole window (whichever of the box's
+                    // Esc and the window's comes first).
+                    .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_new_folder(cx)))
+                    .on_action(cx.listener(|this, _: &CloseTop, _, cx| this.cancel_new_folder(cx)))
                     .child(text_box(&i.new_folder, focused, false, false, p)),
             );
         }
@@ -2209,12 +2231,10 @@ impl RssView {
                 .pl(px(8. + depth as f32 * 14.))
                 .pr(px(8.))
                 .py(px(4.))
-                // Esc keeps the old name and leaves the window open.
-                .on_action(cx.listener(|this, _: &Escape, _, cx| {
-                    this.renaming = None;
-                    this.focus_dialog = true;
-                    cx.notify();
-                }))
+                // Esc keeps the old name and leaves the window open (whichever of the box's Esc
+                // and the window's comes first).
+                .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_rename(cx)))
+                .on_action(cx.listener(|this, _: &CloseTop, _, cx| this.cancel_rename(cx)))
                 .child(text_box(&i.rename, focused, false, false, p)),
         )
     }
@@ -2441,19 +2461,14 @@ impl RssView {
                     })),
                 )
                 .child(
-                    ibtn(
-                        "rss-f-up",
-                        glyph::UP,
-                        28.,
-                        L("Move up", "Выше"),
-                        !can_up,
-                        p,
-                    )
-                    .when(can_up, |x| {
-                        x.on_click(
-                            cx.listener(move |this, _, _, cx| this.move_feed(b.clone(), true, cx)),
-                        )
-                    }),
+                    ibtn("rss-f-up", glyph::UP, 28., L("Move up", "Выше"), !can_up, p).when(
+                        can_up,
+                        |x| {
+                            x.on_click(cx.listener(move |this, _, _, cx| {
+                                this.move_feed(b.clone(), true, cx)
+                            }))
+                        },
+                    ),
                 )
                 .child(
                     ibtn(
@@ -4122,7 +4137,11 @@ impl RssView {
                 .gap(px(8.))
                 .text_size(theme::fs(13.))
                 .text_color(p.text_2)
-                .child(div().min_w_0().child(L("Check feeds every", "Проверять ленты раз в")))
+                .child(
+                    div()
+                        .min_w_0()
+                        .child(L("Check feeds every", "Проверять ленты раз в")),
+                )
                 .child(sel)
                 .into_any_element(),
             div().flex_1().into_any_element(),
@@ -4466,11 +4485,8 @@ pub(crate) mod ui {
     use std::sync::Arc;
 
     use gpui_kit::{
-        AnyWindowHandle, AppContext as _, Bounds, ClipboardItem, Context, Entity, FocusHandle,
-        InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
-        TestAppContext, Window, WindowBounds, WindowOptions, component::input::InputState, div,
-        point, px, size,
-        test::TestWindowExt as _,
+        AnyWindowHandle, Bounds, ClipboardItem, FocusHandle, TestAppContext, WindowBounds,
+        WindowOptions, component::input::InputState, point, size, test::TestWindowExt as _,
     };
 
     use super::*;
@@ -4579,7 +4595,8 @@ pub(crate) mod ui {
                 &Appearance::default(),
             );
         });
-        let backend: Arc<dyn Backend> = Arc::new(DemoBackend::without_clock(DemoOptions::default()));
+        let backend: Arc<dyn Backend> =
+            Arc::new(DemoBackend::without_clock(DemoOptions::default()));
         let model = cx.new(|cx| {
             AppModel::new_with_prefs(backend, Prefs::default(), None, StartOptions::default(), cx)
         });
@@ -4629,7 +4646,10 @@ pub(crate) mod ui {
         let rss = ui.h.read_with(cx, |h, _| h.rss.clone());
         let model = ui.model(cx);
         ui.act(cx, |_, cx| model.update(cx, |m, cx| m.open_rss(true, cx)));
-        assert!(rss.read_with(cx, |r, _| r.feeds.is_some()), "the feeds were read");
+        assert!(
+            rss.read_with(cx, |r, _| r.feeds.is_some()),
+            "the feeds were read"
+        );
         (ui, rss)
     }
 
@@ -4652,7 +4672,11 @@ pub(crate) mod ui {
         ));
         ui.press(cx, "ctrl-v");
         assert_eq!(value(&url, cx), "https://example.org/releases.rss");
-        assert_eq!(ui.pasted_links(cx), 0, "the box took Ctrl+V, not the window");
+        assert_eq!(
+            ui.pasted_links(cx),
+            0,
+            "the box took Ctrl+V, not the window"
+        );
 
         ui.press(cx, "enter");
         let (feeds, chosen, err) = rss.read_with(cx, |r, _| {
@@ -4713,14 +4737,19 @@ pub(crate) mod ui {
             .read_with(cx, |r, _| r.folders.first().cloned())
             .expect("the demo has folders");
         ui.act(cx, |_, cx| {
-            rss.update(cx, |r, cx| r.start_rename(Renaming::Folder(folder.clone()), cx))
+            rss.update(cx, |r, cx| {
+                r.start_rename(Renaming::Folder(folder.clone()), cx)
+            })
         });
         let ren = inputs(&rss, cx, |i| i.rename.clone());
         assert_eq!(value(&ren, cx), folder_name(&folder));
         ui.typing(cx, " x");
         ui.press(cx, "escape");
         let model = ui.model(cx);
-        assert!(model.read_with(cx, |m, _| m.rss_open), "Esc gave up the rename only");
+        assert!(
+            model.read_with(cx, |m, _| m.rss_open),
+            "Esc gave up the rename only"
+        );
         assert!(rss.read_with(cx, |r, _| r.renaming.is_none()));
         assert!(
             rss.read_with(cx, |r, _| r.folders.contains(&folder)),
@@ -4738,13 +4767,18 @@ pub(crate) mod ui {
             .read_with(cx, |r, _| r.folders.first().cloned())
             .expect("the demo has folders");
         ui.act(cx, |_, cx| {
-            rss.update(cx, |r, cx| r.start_rename(Renaming::Folder(folder.clone()), cx))
+            rss.update(cx, |r, cx| {
+                r.start_rename(Renaming::Folder(folder.clone()), cx)
+            })
         });
         ui.press(cx, "ctrl-a");
         ui.typing(cx, "Distros");
         ui.press(cx, "enter");
         let folders = rss.read_with(cx, |r, _| r.folders.clone());
-        assert!(folders.iter().any(|f| folder_name(f) == "Distros"), "{folders:?}");
+        assert!(
+            folders.iter().any(|f| folder_name(f) == "Distros"),
+            "{folders:?}"
+        );
         let model = ui.model(cx);
         assert!(model.read_with(cx, |m, _| m.rss_open));
     }
@@ -4753,7 +4787,9 @@ pub(crate) mod ui {
     fn the_rule_boxes_edit_the_rule(cx: &mut TestAppContext) {
         let (ui, rss) = open_rss(cx);
         ui.act(cx, |_, cx| rss.update(cx, |r, cx| r.add_rule(cx)));
-        let (name, must, days) = inputs(&rss, cx, |i| (i.name.clone(), i.must.clone(), i.days.clone()));
+        let (name, must, days) = inputs(&rss, cx, |i| {
+            (i.name.clone(), i.must.clone(), i.days.clone())
+        });
         let focused = ui.act(cx, |w, cx| name.read(cx).focus_handle(cx).is_focused(w));
         assert!(focused, "a new rule puts the caret in its name");
         ui.typing(cx, "Weekly");
@@ -4763,7 +4799,9 @@ pub(crate) mod ui {
         ui.focus(cx, &days);
         ui.typing(cx, "3");
         ui.typing(cx, "x");
-        let r = rss.read_with(cx, |r, _| r.rule().cloned()).expect("the new rule");
+        let r = rss
+            .read_with(cx, |r, _| r.rule().cloned())
+            .expect("the new rule");
         assert_eq!(r.name, "Weekly");
         assert_eq!(r.must_contain, "show 1080p");
         assert_eq!(r.ignore_days, 3);
