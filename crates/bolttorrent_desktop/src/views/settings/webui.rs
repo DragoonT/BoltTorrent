@@ -8,7 +8,7 @@ use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState
 use gpui_kit::{
     AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, Hsla, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
-    div, px,
+    div, prelude::FluentBuilder as _, px,
 };
 
 use super::{SettingsView, Turns, tr, ui};
@@ -56,6 +56,44 @@ pub(super) struct WebPage {
     placeholders: HashMap<WebBox, (crate::i18n::Lang, String)>,
     /// The settings to save and a new password with them.
     pub(super) turns: Turns<(WebUiSettings, Option<String>)>,
+    /// A switch that was not flipped (its id) and what it needs first.
+    refused: Option<(&'static str, String)>,
+}
+
+/// What the Web UI would refuse in `s` because a switch needs a field below it, in the
+/// reader's words (the service says it in English, as an error).
+fn web_precheck(s: &WebUiSettings) -> Option<String> {
+    if !s.enabled {
+        return None;
+    }
+    if s.https && (s.cert_path.trim().is_empty() || s.key_path.trim().is_empty()) {
+        return Some(
+            L(
+                "Fill in the certificate and the key below first.",
+                "Сначала укажите сертификат и ключ ниже.",
+            )
+            .to_owned(),
+        );
+    }
+    if s.alt_webui_enabled {
+        let dir = s.alt_webui_path.trim();
+        if dir.is_empty() {
+            return Some(
+                L(
+                    "Fill in the folder below first.",
+                    "Сначала укажите папку ниже.",
+                )
+                .to_owned(),
+            );
+        }
+        if !std::path::Path::new(dir).is_dir() {
+            return Some(tr(
+                format!("Folder not found: {dir}"),
+                format!("Папка не найдена: {dir}"),
+            ));
+        }
+    }
+    None
 }
 
 impl WebPage {
@@ -65,6 +103,7 @@ impl WebPage {
         self.errors.clear();
         self.headers_synced = None;
         self.headers_error = None;
+        self.refused = None;
     }
 }
 
@@ -313,6 +352,10 @@ impl SettingsView {
             }
             Ok(()) => {
                 self.web.errors.remove(&b);
+                // What a refused switch asked for may be here now.
+                if matches!(b, WebBox::Cert | WebBox::Key | WebBox::AltPath) {
+                    self.web.refused = None;
+                }
                 self.save_web(cx, None, move |s| *s = next);
             }
         }
@@ -393,6 +436,16 @@ impl SettingsView {
         cx: &mut Context<Self>,
         flip: fn(&mut WebUiSettings),
     ) -> Div {
+        // A switch the Web UI would refuse (HTTPS without its files, another web UI without its
+        // folder) stays as it is and says what is missing, instead of flipping back with an
+        // English toast.
+        let refused = self
+            .web
+            .refused
+            .as_ref()
+            .filter(|(at, _)| *at == id)
+            .map(|(_, e)| e.clone());
+        let red = p.red;
         ui::toggle_row(
             ui::check_label(
                 id,
@@ -403,9 +456,25 @@ impl SettingsView {
                 window,
                 cx,
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.save_web(cx, None, flip))),
+            .when(refused.is_some(), |d| d.border_color(red))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let Some(view) = &this.web.view else { return };
+                let mut next = view.settings.clone();
+                flip(&mut next);
+                match web_precheck(&next) {
+                    Some(e) => this.web.refused = Some((id, e)),
+                    None => {
+                        this.web.refused = None;
+                        this.save_web(cx, None, flip);
+                    }
+                }
+                cx.notify();
+            })),
             p,
         )
+        .when_some(refused, |d, e| {
+            d.child(ui::block_small(e, red).mt(px(6.)).px(px(16.)))
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
