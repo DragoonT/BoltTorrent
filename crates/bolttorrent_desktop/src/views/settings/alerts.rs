@@ -1209,14 +1209,9 @@ impl SettingsView {
                         }),
                 )
                 .child(
-                    // The press stays here, as in `ui::input`: the card would take the focus
-                    // back from the box on its way up.
-                    gpui_kit::InteractiveElement::on_mouse_down(
-                        input_frame(focused, err.is_some(), p).font_family(theme::font_mono()),
-                        gpui_kit::MouseButton::Left,
-                        |_, _, cx| cx.stop_propagation(),
-                    )
-                    .child(
+                    input_frame(focused, err.is_some(), p)
+                        .font_family(theme::font_mono())
+                        .child(
                             Textarea::new(&filters)
                                 .appearance(false)
                                 .bordered(false)
