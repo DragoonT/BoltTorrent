@@ -159,8 +159,12 @@ impl DetailsView {
             .gap(px(10.))
             .mb(px(10.))
             .text_size(theme::fs(12.))
+            // The count gives way ("…") so the link and the button keep inside the drawer.
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
                     .font_features(theme::tnum())
                     .text_color(p.text_3)
                     .child(l2(
@@ -168,10 +172,11 @@ impl DetailsView {
                         format!("на связи {live}, всего известно {known}"),
                     )),
             )
-            .child(div().flex_1())
             .child(
                 div()
                     .id("dt-peers-all")
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
                     .text_color(p.k)
                     .underline()
                     .cursor_pointer()
@@ -195,6 +200,7 @@ impl DetailsView {
                     false,
                     p,
                 )
+                .flex_shrink_0()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let h = h.clone();
                     this.model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx));

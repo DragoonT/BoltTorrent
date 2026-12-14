@@ -1573,7 +1573,18 @@ impl Render for HeroView {
                     },
                 );
                 // Tighter than the other tiles: a lost adapter needs two lines of status and two
-                // of note.
+                // of note. Bigger text leaves the note fewer lines (the tile does not grow): what
+                // it may take is the tile's height less its padding and hairline, the head, the
+                // status, the foot and the gaps (GPUI's line height is 1.618 where none is set).
+                let s = theme::fs(16.).as_f32() / 16.;
+                let used = 2. * 12. + 2. + 3. * 4. + 2. + 1.
+                    + s * ((12.5 + 10.5) * 1.618 + status_lines.len() as f32 * 15. + 11. * 1.618);
+                let fit = ((H - used) / (13.5 * s)).floor().clamp(0., 2.) as usize;
+                // A warning keeps a line (it opens the network settings); the foot gives way.
+                let squeezed = warn && fit == 0 && adapter.note.is_some();
+                let note_lines = if squeezed { 1 } else { fit };
+                // A note with no room at all is the status's tooltip.
+                let note_tip = adapter.note.clone().filter(|_| note_lines == 0);
                 let adapter_tile =
                     tile(&p)
                         .map(sized)
@@ -1587,6 +1598,8 @@ impl Render for HeroView {
                         ))
                         .child(
                             div()
+                                .id("hero-adapter-status")
+                                .when_some(note_tip, |d, n| d.tooltip(tip(n)))
                                 .mt(px(2.))
                                 .flex()
                                 .items_start()
@@ -1611,11 +1624,15 @@ impl Render for HeroView {
                                         .children(status_lines.into_iter().map(|l| div().child(l))),
                                 ),
                         )
-                        .children(adapter.note.map(|n| {
+                        .children(adapter.note.filter(|_| note_lines > 0).map(|n| {
+                            // Cut with "…" to its lines; the tooltip has it whole.
                             div()
                                 .id("hero-adapter-note")
                                 .text_size(theme::fs(11.))
                                 .line_height(theme::fs(13.5))
+                                .line_clamp(note_lines)
+                                .text_ellipsis()
+                                .tooltip(tip(n.clone()))
                                 .text_color(if warn { p.amber } else { p.text_2 })
                                 .when(warn, |d| {
                                     d.underline().cursor_pointer().on_click(cx.listener(
@@ -1632,12 +1649,14 @@ impl Render for HeroView {
                                 })
                                 .child(n)
                         }))
-                        .child(tile_foot(
-                            L("reached by", "входящих"),
-                            adapter.incoming.to_string(),
-                            false,
-                            &p,
-                        ));
+                        .when(!squeezed, |d| {
+                            d.child(tile_foot(
+                                L("reached by", "входящих"),
+                                adapter.incoming.to_string(),
+                                false,
+                                &p,
+                            ))
+                        });
                 let copies_tile = tile(&p)
                     .map(sized)
                     .flex_shrink_0()
