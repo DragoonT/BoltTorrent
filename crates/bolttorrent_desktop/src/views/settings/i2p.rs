@@ -12,7 +12,7 @@ use gpui_kit::{
     WeakEntity, Window, div,
 };
 
-use super::{SettingsView, tr, ui};
+use super::{SettingsView, Turns, newest, tr, ui};
 use crate::{
     api::{I2pSettings, I2pView},
     i18n::L,
@@ -42,6 +42,15 @@ pub(super) struct I2pPage {
     synced: HashMap<I2pBox, String>,
     errors: HashMap<I2pBox, String>,
     subs: Vec<Subscription>,
+    pub(super) turns: Turns<I2pSettings>,
+}
+
+impl I2pPage {
+    /// The section opens again: the boxes show the saved values again, without errors.
+    pub(super) fn forget(&mut self) {
+        self.synced.clear();
+        self.errors.clear();
+    }
 }
 
 fn box_value(b: I2pBox, s: &I2pSettings) -> String {
@@ -125,6 +134,17 @@ impl SettingsView {
         if let Some(v) = self.i2p.view.as_mut() {
             v.settings = next.clone();
         }
+        // One save at a time (each may restart the session), and a reading on its way would
+        // show the old value. While Network is open its state is read again every few seconds
+        // (`poll_status`): the SAM session comes up a while after the restart.
+        self.i2p.gen_ += 1;
+        if let Some(next) = self.i2p.turns.ask(next, newest) {
+            self.send_i2p(next, cx);
+        }
+        cx.notify();
+    }
+
+    fn send_i2p(&mut self, next: I2pSettings, cx: &mut Context<Self>) {
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().set_i2p(next);
             m.act(
@@ -138,15 +158,12 @@ impl SettingsView {
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             task.await;
-            let _ = this.update(cx, |this, cx| this.load_i2p(cx));
-            // The SAM session comes up a moment after the restart: look again.
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(3))
-                .await;
-            let _ = this.update(cx, |this, cx| this.load_i2p(cx));
+            let _ = this.update(cx, |this, cx| match this.i2p.turns.done() {
+                Some(next) => this.send_i2p(next, cx),
+                None => this.load_i2p(cx),
+            });
         })
         .detach();
-        cx.notify();
     }
 
     fn i2p_box(
@@ -497,8 +514,8 @@ impl SettingsView {
             .child(tunnels)
             .child(ui::cs(
                 L(
-                    "Only for Intake. Changing these restarts the download session; downloads go on where they were. Your I2P address stays the same: its key is kept in the data folder.",
-                    "Только для Приёмной. При изменении сессия загрузок перезапустится, загрузки продолжатся с того же места. Ваш адрес I2P не меняется: его ключ хранится в папке данных.",
+                    "Only for Intake. While I2P is on (or being turned on or off), a change restarts the download session; downloads go on where they were. Your I2P address stays the same: its key is kept in the data folder.",
+                    "Только для Приёмной. Пока I2P включён (и когда его включают или выключают), изменение перезапускает сессию загрузок, загрузки продолжатся с того же места. Ваш адрес I2P не меняется: его ключ хранится в папке данных.",
                 ),
                 false,
                 p,

@@ -13,7 +13,7 @@ use gpui_kit::{
     div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Key, SettingsView, tr, ui};
+use super::{Key, SettingsView, Turns, newest, tr, ui};
 use crate::{
     api::{Alerts, AppSettings, MailSecurity, RssOptions},
     i18n::L,
@@ -64,6 +64,27 @@ pub(super) struct AlertsPage {
     /// A test e-mail under way, then its answer: Ok(to whom) or Err(why).
     testing: bool,
     test_result: Option<Result<String, String>>,
+    /// The placeholder each box shows, in its language (the password's changes once one is
+    /// saved).
+    placeholders: HashMap<ABox, (crate::i18n::Lang, String)>,
+    /// The SMTP password typed last in this session: the box empties once it is saved, and a
+    /// test e-mail sent right after must still use it.
+    typed_pw: Option<String>,
+    turns: Turns<(Alerts, Option<String>)>,
+    rss_turns: Turns<RssOptions>,
+}
+
+impl AlertsPage {
+    /// The section opens again: the boxes show the saved values again, without errors.
+    pub(super) fn forget(&mut self) {
+        self.synced.clear();
+        self.errors.clear();
+        self.filters_synced = None;
+        self.filters_error = None;
+        if !self.testing {
+            self.test_result = None;
+        }
+    }
 }
 
 /// The saved value a box shows.
@@ -178,6 +199,19 @@ impl SettingsView {
             next.mail.password = (!pw.is_empty()).then(String::new);
         }
         self.alerts.alerts = Some(next.clone());
+        // One save at a time, the newest last (a new password waiting is kept), and a reading
+        // on its way would show the old value.
+        self.alerts.gen_ += 1;
+        let merge = |(_, old_pw): (Alerts, Option<String>), (new, new_pw): (Alerts, Option<String>)| {
+            (new, new_pw.or(old_pw))
+        };
+        if let Some(job) = self.alerts.turns.ask((next, password), merge) {
+            self.send_alerts(job, cx);
+        }
+        cx.notify();
+    }
+
+    fn send_alerts(&mut self, (next, password): (Alerts, Option<String>), cx: &mut Context<Self>) {
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().set_alerts(next, password);
             m.act(
@@ -191,10 +225,13 @@ impl SettingsView {
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             task.await;
-            let _ = this.update(cx, |this, cx| this.load_alerts(cx));
+            let _ = this.update(cx, |this, cx| match this.alerts.turns.done() {
+                Some(job) => this.send_alerts(job, cx),
+                None if !this.alerts.rss_turns.busy() => this.load_alerts(cx),
+                None => {}
+            });
         })
         .detach();
-        cx.notify();
     }
 
     /// Saves the RSS options with one change.
@@ -208,6 +245,14 @@ impl SettingsView {
             return;
         }
         self.alerts.rss = Some(next.clone());
+        self.alerts.gen_ += 1;
+        if let Some(next) = self.alerts.rss_turns.ask(next, newest) {
+            self.send_rss(next, cx);
+        }
+        cx.notify();
+    }
+
+    fn send_rss(&mut self, next: RssOptions, cx: &mut Context<Self>) {
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().set_rss_options(next);
             m.act(
@@ -221,10 +266,13 @@ impl SettingsView {
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             task.await;
-            let _ = this.update(cx, |this, cx| this.load_alerts(cx));
+            let _ = this.update(cx, |this, cx| match this.alerts.rss_turns.done() {
+                Some(next) => this.send_rss(next, cx),
+                None if !this.alerts.turns.busy() => this.load_alerts(cx),
+                None => {}
+            });
         })
         .detach();
-        cx.notify();
     }
 
     fn a_box(
@@ -236,16 +284,17 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
         if !self.alerts.boxes.contains_key(&b) {
-            let placeholder = placeholder.to_owned();
             let state = cx.new(|cx| InputState::new(window, cx).masked(b == ABox::Password));
-            state.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
             self.alerts.subs.push(cx.subscribe_in(
                 &state,
                 window,
                 move |this, _, ev: &InputEvent, _, cx| match ev {
                     InputEvent::Blur | InputEvent::PressEnter { .. } => this.commit_a(b, cx),
+                    // The error goes once the text is right (a program's, once it is allowed).
                     InputEvent::Change => {
-                        if this.alerts.errors.remove(&b).is_some() {
+                        let keep = b == ABox::OnAdded
+                            && bolttorrent_services::check_program(this.a_text(b, cx).trim()).is_err();
+                        if !keep && this.alerts.errors.remove(&b).is_some() {
                             cx.notify();
                         }
                     }
@@ -255,6 +304,12 @@ impl SettingsView {
             self.alerts.boxes.insert(b, state);
         }
         let state = self.alerts.boxes[&b].clone();
+        // The placeholder of the current language, and of the password's state.
+        let want = (crate::i18n::lang(), placeholder.to_owned());
+        if self.alerts.placeholders.get(&b) != Some(&want) {
+            state.update(cx, |s, cx| s.set_placeholder(want.1.clone(), window, cx));
+            self.alerts.placeholders.insert(b, want);
+        }
         let focused = state.read(cx).focus_handle(cx).is_focused(window);
         if !focused && self.alerts.synced.get(&b) != Some(&value) {
             state.update(cx, |s, cx| s.set_value(value.clone(), window, cx));
@@ -281,6 +336,11 @@ impl SettingsView {
         };
         match b {
             ABox::OnAdded => {
+                // A program the app would refuse stays in the box with the reason, instead of
+                // a toast and the old command back.
+                if let Err(e) = bolttorrent_services::check_program(&t) {
+                    return bad(self, &e, cx);
+                }
                 let next = (!t.is_empty()).then_some(t);
                 self.save_alerts(cx, None, |a| a.run_on_added = next);
             }
@@ -334,6 +394,7 @@ impl SettingsView {
                 // an empty box keeps the saved password; the cross button removes it
                 let typed = self.a_text(b, cx);
                 if !typed.is_empty() {
+                    self.alerts.typed_pw = Some(typed.clone());
                     self.save_alerts(cx, Some(typed), |_| {});
                     // the next frame empties the box (it is no longer focused then)
                     self.alerts.synced.remove(&b);
@@ -440,8 +501,12 @@ impl SettingsView {
         let Some(a) = self.alerts.alerts.clone() else {
             return;
         };
+        // The box, or what was typed in it last (it empties once the password is saved, and
+        // the press on this button is what made it save).
         let typed = self.a_text(ABox::Password, cx);
-        let password = (!typed.is_empty()).then_some(typed);
+        let password = (!typed.is_empty())
+            .then_some(typed)
+            .or_else(|| self.alerts.typed_pw.clone());
         self.alerts.testing = true;
         self.alerts.test_result = None;
         let call = self
@@ -597,7 +662,7 @@ impl SettingsView {
                     "Пусто — выключено. Командная строка с параметрами, см. ниже.",
                 )
                 .to_owned(),
-                "\"C:\\Tools\\added.cmd\" \"%N\" \"%L\"",
+                "\"C:\\Tools\\added.exe\" \"%N\" \"%L\"",
                 380.,
                 box_value(ABox::OnAdded, &a, &r, app),
                 p,
@@ -615,7 +680,7 @@ impl SettingsView {
             .to_owned()
             .into(),
             app.run_on_done.clone(),
-            "\"C:\\Tools\\done.cmd\" \"%N\" \"%F\"",
+            "\"C:\\Tools\\done.exe\" \"%N\" \"%F\"",
             None,
             p,
             window,
@@ -852,6 +917,7 @@ impl SettingsView {
                         p,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
+                        this.alerts.typed_pw = None;
                         this.save_alerts(cx, Some(String::new()), |_| {})
                     })),
                 );
@@ -1102,6 +1168,8 @@ impl SettingsView {
                                     p,
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| {
+                                    // The defaults are right: an error about the old text goes.
+                                    this.alerts.filters_error = None;
                                     this.save_rss(cx, |r| {
                                         r.smart_filters = bolttorrent_services::DEFAULT_SMART_FILTERS
                                             .iter()

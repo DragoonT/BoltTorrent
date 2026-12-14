@@ -124,8 +124,12 @@ impl SettingsView {
         if !s.enabled {
             return block;
         }
-        let from = self.time_field(Key::SchFrom, L("from", "с"), &s.from, p, window, cx);
-        let to = self.time_field(Key::SchTo, L("to", "до"), &s.to, p, window, cx);
+        let (from, from_err) = self.time_field(Key::SchFrom, L("from", "с"), &s.from, p, window, cx);
+        let (to, to_err) = self.time_field(Key::SchTo, L("to", "до"), &s.to, p, window, cx);
+        let time_line = match from_err.or(to_err) {
+            Some(e) => (SharedString::from(e), p.red),
+            None => (time_line.into(), p.text_3),
+        };
         // The week starts on Monday in both languages; 0 is Sunday.
         let mut days = div().flex_shrink_0().flex().gap(px(4.));
         for d in [1u8, 2, 3, 4, 5, 6, 0] {
@@ -149,11 +153,7 @@ impl SettingsView {
         block = block
             .child(
                 ui::row(p)
-                    .child(ui::label(
-                        L("Time", "Время"),
-                        Some((time_line.into(), p.text_3)),
-                        p,
-                    ))
+                    .child(ui::label(L("Time", "Время"), Some(time_line), p))
                     .child(
                         div()
                             .flex_shrink_0()
@@ -191,7 +191,8 @@ impl SettingsView {
         block
     }
 
-    /// `TimeField`: "HH:MM" next to its label, saved when the box loses the focus.
+    /// `TimeField`: "HH:MM" next to its label, saved on Enter or when the box loses the focus;
+    /// and what is wrong with the typed time.
     fn time_field(
         &mut self,
         key: Key,
@@ -200,8 +201,8 @@ impl SettingsView {
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let (boxed, _) = self.input(
+    ) -> (Div, Option<String>) {
+        let (boxed, error) = self.input(
             key,
             Some(value.to_owned()),
             "00:00",
@@ -212,14 +213,15 @@ impl SettingsView {
             window,
             cx,
         );
-        div()
+        let el = div()
             .flex()
             .items_center()
             .gap(px(6.))
             .text_size(crate::theme::fs(12.))
             .text_color(p.text_3)
             .child(label.to_owned())
-            .child(boxed)
+            .child(boxed);
+        (el, error)
     }
 
     /// "Seed up to": the ratio new downloads seed to (Tablo's side panel sets the same).

@@ -2,11 +2,16 @@
 //! `.set-block`, `.set-check`, `.seg`, `.chip`, `.lim`, `.set-list` / `.set-item`,
 //! `.set-empty`, `.ibtn`, `.btn-tint`, `.keys`.
 
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    App, Div, Entity, FontWeight, Hsla, InteractiveElement as _, MouseButton, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    App, Bounds, Div, Entity, FontWeight, Hsla, InteractiveElement as _, MouseButton,
+    ParentElement as _, Pixels, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -87,14 +92,65 @@ pub fn row(p: &Palette) -> Div {
     )
 }
 
-/// `<b>` of a settings row.
+/// While a page of Settings is built: what the settings search asks for (lowercase), whether
+/// a title has answered it yet, and where the first one was drawn.
+struct Find {
+    q: String,
+    hit: bool,
+    at: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+thread_local! {
+    static FIND: RefCell<Option<Find>> = const { RefCell::new(None) };
+}
+
+/// The page about to be built marks the titles that hold `q` (lowercase; empty: none) and
+/// tells `at` where the first of them was laid out.
+pub fn find_begin(q: &str, at: Rc<Cell<Option<Bounds<Pixels>>>>) {
+    FIND.with(|f| {
+        *f.borrow_mut() = (!q.is_empty()).then(|| Find {
+            q: q.to_owned(),
+            hit: false,
+            at,
+        })
+    });
+}
+
+/// The page is built: whether one of its titles held the search.
+pub fn find_end() -> bool {
+    FIND.with(|f| f.borrow_mut().take().is_some_and(|f| f.hit))
+}
+
+/// `<b>` of a settings row. A title that holds the settings search is in the tab colour, and
+/// the first such title reports where it is (the page scrolls it into view).
 pub fn title(text: impl Into<SharedString>, p: &Palette) -> Div {
+    let text: SharedString = text.into();
+    let mark = FIND.with(|f| {
+        let mut f = f.borrow_mut();
+        let f = f.as_mut()?;
+        if !text.to_lowercase().contains(&f.q) {
+            return None;
+        }
+        let first = !f.hit;
+        f.hit = true;
+        Some(first.then(|| f.at.clone()))
+    });
     div()
+        .relative()
         .text_size(theme::fs(13.5))
         .line_height(theme::fs(19.))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(p.text)
-        .child(text.into())
+        .text_color(if mark.is_some() { p.k } else { p.text })
+        .child(text)
+        .when_some(mark.flatten(), |this, at| {
+            this.child(
+                canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {})
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+            )
+        })
 }
 
 /// `.set-row small`: the quiet line under a title, in `color` (`.set-err`, `.st-amber`).
@@ -404,6 +460,18 @@ pub fn tint_btn(
     text: impl Into<SharedString>,
     p: &Palette,
 ) -> Stateful<Div> {
+    tint_btn_if(id, g, text, true, p)
+}
+
+/// `tint_btn`, quiet (half seen, no pointer, no hover) when there is nothing to do; attach the
+/// click only when `enabled`.
+pub fn tint_btn_if(
+    id: impl Into<SharedString>,
+    g: Option<char>,
+    text: impl Into<SharedString>,
+    enabled: bool,
+    p: &Palette,
+) -> Stateful<Div> {
     let (bg, fg, hover) = if p.dark {
         (p.k.opacity(0.15), p.k, p.k.opacity(0.24))
     } else {
@@ -429,8 +497,13 @@ pub fn tint_btn(
         .font_weight(FontWeight::SEMIBOLD)
         .bg(bg)
         .text_color(fg)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
+        .map(|this| {
+            if enabled {
+                this.cursor_pointer().hover(move |s| s.bg(hover))
+            } else {
+                this.opacity(0.5)
+            }
+        })
         .when_some(g, |this, g| this.child(glyph_el(g, 13.)))
         .child(text.into())
 }

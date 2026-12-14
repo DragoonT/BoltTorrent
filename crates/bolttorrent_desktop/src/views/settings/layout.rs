@@ -125,6 +125,12 @@ impl SettingsView {
         }
         let (b, at) = (ev.bounds, ev.event.position);
         if !b.contains(&at) {
+            // Off this line: its marker goes (else it stays on the last line passed when the
+            // pointer leaves the list, and letting go there would move nothing).
+            if matches!(self.row_drop, Some((l, k, _)) if l == list && k == i) {
+                self.row_drop = None;
+                cx.notify();
+            }
             return;
         }
         let after = at.y > b.center().y;
@@ -509,11 +515,19 @@ impl SettingsView {
                 crate::i18n::Lang::Ru => format!("{w:.0} пкс — задана перетаскиванием края"),
             }
             .into(),
-            None => L(
-                "Follows the window: 300 px, 264 in a narrow one. Drag its inner edge to change it.",
-                "Следует за окном: 300 пкс, в узком — 264. Перетащите внутренний край, чтобы изменить.",
-            )
-            .into(),
+            // The widths of `layout::Tablo::inspector_width`.
+            None => {
+                let (wide, narrow) = (crate::layout::INSPECTOR_W, crate::layout::INSPECTOR_NARROW);
+                match crate::i18n::lang() {
+                    crate::i18n::Lang::En => format!(
+                        "Follows the window: {wide:.0} px, {narrow:.0} in a narrow one. Drag its inner edge to change it."
+                    ),
+                    crate::i18n::Lang::Ru => format!(
+                        "Следует за окном: {wide:.0} пкс, в узком — {narrow:.0}. Перетащите внутренний край, чтобы изменить."
+                    ),
+                }
+                .into()
+            }
         };
 
         let n = t.tiles.len();
@@ -781,19 +795,26 @@ impl SettingsView {
                         p.text_3,
                     ))
                     .child(columns)
-                    .child(
-                        ui::bar(false).child(
-                            ui::tint_btn(
-                                "lay-cols-reset",
-                                None,
-                                L("Reset the columns", "Сбросить колонки"),
-                                p,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
+                    .child(ui::bar(false).child({
+                        // Quiet, and nothing to press, while they are as out of the box.
+                        let mut out_of_box = c.clone();
+                        out_of_box.reset_columns();
+                        let changed = out_of_box != *c;
+                        let b = ui::tint_btn_if(
+                            "lay-cols-reset",
+                            None,
+                            L("Reset the columns", "Сбросить колонки"),
+                            changed,
+                            p,
+                        );
+                        if changed {
+                            b.on_click(cx.listener(|this, _, _, cx| {
                                 this.edit_arrangement(cx, |l| l.classic.reset_columns());
-                            })),
-                        ),
-                    ),
+                            }))
+                        } else {
+                            b
+                        }
+                    })),
             )
             .child(ui::toggle_row(
                 ui::check_label(
@@ -863,7 +884,8 @@ impl SettingsView {
             self.row_drop = None;
         }
         let l = self.model.read(cx).prefs.layout.clone();
-        let changed = l.reset() != Layout::default();
+        // Anything but the windows' places differs from out of the box (those stay).
+        let changed = l != l.reset();
         let mut windows = div()
             .flex()
             .flex_col()

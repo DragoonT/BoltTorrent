@@ -11,7 +11,7 @@ use gpui_kit::{
     div, px,
 };
 
-use super::{SettingsView, tr, ui};
+use super::{SettingsView, Turns, tr, ui};
 use crate::{
     api::{DynDnsService, WebUiSettings, WebUiView},
     i18n::L,
@@ -51,6 +51,21 @@ pub(super) struct WebPage {
     headers_synced: Option<String>,
     headers_error: Option<String>,
     subs: Vec<Subscription>,
+    /// The placeholder each box shows, in its language (the password's changes once one is
+    /// set).
+    placeholders: HashMap<WebBox, (crate::i18n::Lang, String)>,
+    /// The settings to save and a new password with them.
+    pub(super) turns: Turns<(WebUiSettings, Option<String>)>,
+}
+
+impl WebPage {
+    /// The section opens again: the boxes show the saved values again, without errors.
+    pub(super) fn forget(&mut self) {
+        self.synced.clear();
+        self.errors.clear();
+        self.headers_synced = None;
+        self.headers_error = None;
+    }
 }
 
 fn box_value(b: WebBox, s: &WebUiSettings) -> String {
@@ -174,6 +189,21 @@ impl SettingsView {
         if let Some(v) = self.web.view.as_mut() {
             v.settings = next.clone();
         }
+        // Saves go one after another (the password is hashed first, which takes a moment: a
+        // switch flipped meanwhile must not be overwritten by the older settings), and a
+        // reading on its way would show the old value.
+        self.web.gen_ += 1;
+        let merge = |(_, old_pw): (WebUiSettings, Option<String>),
+                     (new, new_pw): (WebUiSettings, Option<String>)| {
+            (new, new_pw.or(old_pw))
+        };
+        if let Some(job) = self.web.turns.ask((next, password), merge) {
+            self.send_web(job, cx);
+        }
+        cx.notify();
+    }
+
+    fn send_web(&mut self, (next, password): (WebUiSettings, Option<String>), cx: &mut Context<Self>) {
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().set_webui(next, password);
             m.act(
@@ -187,10 +217,12 @@ impl SettingsView {
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             task.await;
-            let _ = this.update(cx, |this, cx| this.load_webui(cx));
+            let _ = this.update(cx, |this, cx| match this.web.turns.done() {
+                Some(job) => this.send_web(job, cx),
+                None => this.load_webui(cx),
+            });
         })
         .detach();
-        cx.notify();
     }
 
     fn web_box(
@@ -202,10 +234,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
         if !self.web.boxes.contains_key(&b) {
-            let placeholder = placeholder.to_owned();
             let masked = matches!(b, WebBox::Pass | WebBox::DynPass);
             let state = cx.new(|cx| InputState::new(window, cx).masked(masked));
-            state.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
             self.web.subs.push(cx.subscribe_in(
                 &state,
                 window,
@@ -228,6 +258,12 @@ impl SettingsView {
             self.web.boxes.insert(b, state);
         }
         let state = self.web.boxes[&b].clone();
+        // The placeholder of the current language, and of the password's state.
+        let want = (crate::i18n::lang(), placeholder.to_owned());
+        if self.web.placeholders.get(&b) != Some(&want) {
+            state.update(cx, |s, cx| s.set_placeholder(want.1.clone(), window, cx));
+            self.web.placeholders.insert(b, want);
+        }
         let focused = state.read(cx).focus_handle(cx).is_focused(window);
         if !focused && b != WebBox::Pass && b != WebBox::DynPass && self.web.synced.get(&b) != Some(&value) {
             state.update(cx, |s, cx| s.set_value(value.clone(), window, cx));
@@ -255,7 +291,8 @@ impl SettingsView {
                 cx.notify();
             }
             Ok(()) if b == WebBox::Pass => {
-                if t.is_empty() {
+                // Spaces alone are no password (the check above trims them too).
+                if t.trim().is_empty() {
                     return;
                 }
                 if let Some(state) = self.web.boxes.get(&WebBox::Pass) {
@@ -471,16 +508,20 @@ impl SettingsView {
             |s| s.enabled = !s.enabled,
         );
         let url = view.url.clone();
-        let open = btn(
+        // Nothing answers at the address while it is off or not listening yet.
+        let can_open = s.enabled && !st.listening.is_empty();
+        let mut open = btn(
             "set-web-open",
             Btn::Ghost,
             Size::Sm,
             Some(glyph::GLOBE),
             L("Open Web UI", "Открыть веб-интерфейс"),
-            !s.enabled || st.listening.is_empty(),
+            !can_open,
             p,
-        )
-        .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)));
+        );
+        if can_open {
+            open = open.on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)));
+        }
         let status_row = ui::row(p)
             .child(ui::label(
                 L("Status", "Состояние"),

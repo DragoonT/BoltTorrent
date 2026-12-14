@@ -33,6 +33,13 @@ pub struct Page {
     _sub: Option<Subscription>,
 }
 
+impl Page {
+    /// The section opens again: the box shows the saved list again.
+    pub(super) fn forget(&mut self) {
+        self.synced = None;
+    }
+}
+
 /// The seg of a choice: one item per value, the chosen one lit; a pick saves.
 fn seg<T: Copy + PartialEq + 'static>(
     id: &str,
@@ -119,7 +126,9 @@ impl SettingsView {
                 t
             }
         };
-        if self.dl_page.synced.as_deref() != Some(now) {
+        // Not while it is being typed in: the saved list would undo the typing.
+        let focused = t.focus_handle(cx).contains_focused(window, cx);
+        if !focused && self.dl_page.synced.as_deref() != Some(now) {
             let v = now.to_owned();
             t.update(cx, |s, cx| s.set_value(v, window, cx));
             self.dl_page.synced = Some(now.to_owned());
