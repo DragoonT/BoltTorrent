@@ -1,18 +1,18 @@
-//! Privacy (the IP blocklist, banned peers, Intake's SOCKS5 proxy) and Folders (watch folders,
-//! where finished downloads move, categories).
+//! Privacy (the IP blocklist, banned peers, Intake's SOCKS5 proxy), and the watched folders and
+//! categories of Downloads (in the «Группы» rows).
 
 use gpui_kit::{
-    AnyElement, AsyncWindowContext, Context, Div, InteractiveElement as _, IntoElement as _,
-    MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, AsyncWindowContext, Context, Div, Focusable as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window, div, px,
 };
 
-use super::{Key, SettingsView, fmt_num, same_path, tr, ui};
+use super::{Key, SettingsView, defaults, fmt_num, same_path, tr, ui};
 use crate::{
     api::{AppSettings, Category, EngineSettings},
     i18n::{L, plural},
     theme::{Palette, glyph},
-    views::dialogs::{Btn, Size, btn, field_err, leaf},
+    views::dialogs::{Btn, Size, btn, leaf},
 };
 
 impl SettingsView {
@@ -171,9 +171,10 @@ impl SettingsView {
             .child(anon)
     }
 
-    /// `WatchFolders`. The app keeps the folders in `watch_dirs` with the first also in
-    /// `watch_dir` (the demo keeps the first apart): the list is both, without repeats, and a
-    /// change saves the whole list both ways.
+    /// «Папки слежения» (↓ Intake) of Downloads. The app keeps the folders in `watch_dirs` with
+    /// the first also in `watch_dir` (the demo keeps the first apart): the list is both, without
+    /// repeats, and a change saves the whole list both ways. The folders, their options and what
+    /// happens to the .torrent file depend on the switch: dimmed and inert while it is off.
     pub(super) fn watch_folders(
         &mut self,
         app: &AppSettings,
@@ -181,102 +182,55 @@ impl SettingsView {
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> ui::Group {
         let dirs = watched(app);
-        let mut list = ui::list(true, p).when(!app.watch_enabled, |this| this.opacity(0.6));
-        if dirs.is_empty() {
-            list = list.child(ui::none(
-                L(
-                    "No folders yet. Add one below.",
-                    "Папок пока нет. Добавьте ниже.",
-                ),
-                p,
-            ));
-        }
-        let last = dirs.len().saturating_sub(1);
-        for (i, d) in dirs.iter().enumerate() {
-            let label = tr(
-                format!("Stop watching {d}"),
-                format!("Перестать следить за {d}"),
-            );
-            // The folder, then its own options under it (`watch_opts.rs`).
-            let options = self.watch_options(i, d, s, p, window, cx);
-            list = list.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .when(i != last, |this| this.border_b_1().border_color(p.line))
-                    .child(
-                        ui::item(true, p)
-                            .child(crate::theme::icon(glyph::FOLDER, 14., p.text_3))
-                            .child(ui::item_text(d.clone(), None, false, p))
-                            .child(
-                                ui::icon_btn(
-                                    SharedString::from(format!("set-watch-del-{i}")),
-                                    glyph::DELETE,
-                                    label,
-                                    p,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        this.edit_app(cx, |a| {
-                                            let mut dirs = watched(a);
-                                            if i < dirs.len() {
-                                                dirs.remove(i);
-                                            }
-                                            set_watched(a, dirs);
-                                        })
-                                    },
-                                )),
-                            ),
-                    )
-                    .child(options),
-            );
-        }
-        ui::group(p)
-            .child(
-                div()
-                    .id("set-watch-on")
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.))
-                    .cursor_pointer()
-                    .child(ui::label(
-                        L(
-                            "Add .torrent files from watched folders",
-                            "Добавлять .torrent из папок слежения",
-                        ),
-                        Some((
-                            L(
-                                "Each new .torrent in these folders is added to Intake and starts downloading to the download folder, or as a folder's own options below say.",
-                                "Каждый новый .torrent в этих папках сам добавится в Приёмную и начнёт качаться в папку загрузок — или как скажут настройки папки ниже.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(ui::switch_at("set-watch-on", app.watch_enabled, p, window, cx))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.edit_app(cx, |a| a.watch_enabled = !a.watch_enabled)
-                    })),
-            )
-            .child(list)
-            .child(div().ml(px(28.)).child(self.watch_after(s, p, cx)))
-            .child(
-                ui::bar(true).child(
-                    btn(
-                        "set-watch-add",
-                        Btn::Ghost,
-                        Size::Sm,
-                        Some(glyph::ADD),
-                        L("Add folder…", "Добавить папку…"),
-                        false,
-                        p,
-                    )
+        let on = app.watch_enabled;
+        let words = "watch watched folder folders слежение папка папки";
+        let switch = ui::switch_row(
+            "set-watch-on",
+            on,
+            L(
+                "Add .torrent files from watched folders",
+                "Добавлять .torrent из папок слежения",
+            ),
+            p,
+            window,
+            cx,
+        )
+        .hint(L(
+            "Each new .torrent in these folders is added to Intake and starts downloading to the download folder, or as a folder's own options say.",
+            "Каждый новый .torrent в этих папках сам добавится в Приёмную и начнёт качаться в папку загрузок — или как скажут настройки папки.",
+        ))
+        .keywords(words)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.edit_app(cx, |a| a.watch_enabled = !a.watch_enabled)
+        }))
+        .changed(
+            on != defaults::WATCH_ENABLED,
+            cx.listener(|this, _, _, cx| {
+                this.edit_app(cx, |a| a.watch_enabled = defaults::WATCH_ENABLED)
+            }),
+        );
+        let count = dirs.len() as u64;
+        let list = ui::Row::new("set-watch-list", L("Folders", "Папки"))
+            .hint(if dirs.is_empty() {
+                L("No folders yet.", "Папок пока нет.").to_owned()
+            } else {
+                tr(
+                    format!(
+                        "{count} {}. Each can have options of its own: where to download, a category, the layout, paused.",
+                        plural(count, ["folder", "folders"], ["", "", ""])
+                    ),
+                    format!(
+                        "{count} {}. У каждой могут быть свои настройки: куда качать, категория, раскладка, пауза.",
+                        plural(count, ["", ""], ["папка", "папки", "папок"])
+                    ),
+                )
+            })
+            .keywords(words)
+            .sub(on)
+            .control(
+                ui::button("set-watch-add", Some("folder-plus"), L("Add folder…", "Добавить папку…"), p)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.pick_path(true, cx, |this, f, cx| {
                             let Some(app) = this.app(cx) else { return };
@@ -292,57 +246,89 @@ impl SettingsView {
                             this.edit_app(cx, |a| set_watched(a, dirs));
                         });
                     })),
-                ),
-            )
+            );
+        let mut g = ui::Group::new(L("Watched folders", "Папки слежения"))
+            .intake()
+            .row(switch)
+            .row(list);
+        for (i, d) in dirs.iter().enumerate() {
+            let label = tr(
+                format!("Stop watching {d}"),
+                format!("Перестать следить за {d}"),
+            );
+            // The folder, then its own options under it (`watch_opts.rs`).
+            let options = self.watch_options(i, d, s, p, window, cx);
+            g = g.row(
+                ui::Row::new(SharedString::from(format!("set-watch-{i}")), d.clone())
+                    .mono()
+                    .keywords(words)
+                    .below(options)
+                    .sub(on)
+                    .control(
+                        ui::x_btn(
+                            SharedString::from(format!("set-watch-del-{i}")),
+                            "trash-2",
+                            label,
+                            p,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.edit_app(cx, |a| {
+                                let mut dirs = watched(a);
+                                if i < dirs.len() {
+                                    dirs.remove(i);
+                                }
+                                set_watched(a, dirs);
+                            })
+                        })),
+                    ),
+            );
+        }
+        g.row(self.watch_after(s, on, p, cx))
     }
 
-    /// `Categories`: the list with a folder each, and a line to add one.
+    /// «Категории» (↓ Intake) of Downloads: a row for each category with its folder, and a row
+    /// to add one.
     pub(super) fn categories(
         &mut self,
         list: &[Category],
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let mut ul = ui::list(false, p);
-        if list.is_empty() {
-            ul = ul.child(ui::none(L("No categories yet.", "Категорий пока нет."), p));
-        }
-        let last = list.len().saturating_sub(1);
+    ) -> ui::Group {
+        let words = "category categories категория категории";
+        let mut g = ui::Group::new(L("Categories", "Категории")).intake();
         for (i, c) in list.iter().enumerate() {
             let name = c.name.clone();
             let folder_line: SharedString = c
                 .folder
                 .clone()
-                .unwrap_or_else(|| L("download folder", "папка загрузок").to_owned())
+                .unwrap_or_else(|| L("Saved to the download folder", "В папку загрузок").to_owned())
                 .into();
-            let mut row = ui::item(i == last, p)
-                .child(ui::item_text(c.name.clone(), Some(folder_line), false, p))
-                .child(
-                    ui::icon_btn(
-                        SharedString::from(format!("set-cat-dir-{i}")),
-                        glyph::FOLDER,
-                        tr(
-                            format!("Choose a folder for {name}"),
-                            format!("Выбрать папку для «{name}»"),
-                        ),
-                        p,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.pick_path(true, cx, move |this, f, cx| {
-                            this.edit_categories(cx, |l| {
-                                if let Some(c) = l.get_mut(i) {
-                                    c.folder = Some(f);
-                                }
-                            })
-                        });
-                    })),
-                );
+            let mut acts = div().flex().items_center().gap(px(2.)).child(
+                ui::x_btn(
+                    SharedString::from(format!("set-cat-dir-{i}")),
+                    "folder",
+                    tr(
+                        format!("Choose a folder for {name}"),
+                        format!("Выбрать папку для «{name}»"),
+                    ),
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pick_path(true, cx, move |this, f, cx| {
+                        this.edit_categories(cx, |l| {
+                            if let Some(c) = l.get_mut(i) {
+                                c.folder = Some(f);
+                            }
+                        })
+                    });
+                })),
+            );
             if c.folder.is_some() {
-                row = row.child(
-                    ui::icon_btn(
+                acts = acts.child(
+                    ui::x_btn(
                         SharedString::from(format!("set-cat-nodir-{i}")),
-                        glyph::CANCEL,
+                        "x",
                         tr(
                             format!("Save {name} to the download folder"),
                             format!("Сохранять «{name}» в папку загрузок"),
@@ -358,10 +344,10 @@ impl SettingsView {
                     })),
                 );
             }
-            row = row.child(
-                ui::icon_btn(
+            acts = acts.child(
+                ui::x_btn(
                     SharedString::from(format!("set-cat-del-{i}")),
-                    glyph::DELETE,
+                    "trash-2",
                     tr(
                         format!("Remove category {name}"),
                         format!("Удалить категорию «{name}»"),
@@ -376,25 +362,24 @@ impl SettingsView {
                     })
                 })),
             );
-            ul = ul.child(row);
+            g = g.row(
+                ui::Row::new(SharedString::from(format!("set-cat-{i}")), c.name.clone())
+                    .hint(folder_line)
+                    .keywords(words)
+                    .control(acts),
+            );
         }
 
-        let (name_box, _) = self.input(
-            Key::CatName,
-            None,
-            L("New category", "Новая категория"),
-            false,
-            None,
-            28.,
+        let state = self.field(Key::CatName, None, L("New category", "Новая категория"), window, cx);
+        let focus = state.read(cx).focus_handle(cx);
+        let name_box = ui::text_box(
+            &state,
+            focus.clone(),
+            focus.is_focused(window),
+            self.cat_error.is_some(),
+            Some(170.),
             p,
-            window,
-            cx,
         );
-        let name_box = if self.cat_error.is_some() {
-            name_box.border_color(p.red)
-        } else {
-            name_box
-        };
         let folder_label = match &self.cat_folder {
             Some(f) => leaf(f).to_owned(),
             None => L("Folder…", "Папка…").to_owned(),
@@ -407,36 +392,28 @@ impl SettingsView {
             .to_owned()
         });
         let mut add = div()
-            .mt(px(8.))
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(px(8.))
+            .gap(px(6.))
             .child(name_box)
             .child(
-                btn(
-                    "set-cat-folder",
-                    Btn::Ghost,
-                    Size::Sm,
-                    Some(glyph::FOLDER),
-                    folder_label,
-                    false,
-                    p,
-                )
-                .max_w(px(180.))
-                .overflow_hidden()
-                .tooltip(crate::views::dialogs::tip(folder_tip))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.pick_path(true, cx, |this, f, cx| {
-                        this.cat_folder = Some(f);
-                        cx.notify();
-                    });
-                })),
+                ui::button("set-cat-folder", Some("folder"), folder_label, p)
+                    .max_w(px(180.))
+                    .overflow_hidden()
+                    .tooltip(crate::views::dialogs::tip(folder_tip))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.pick_path(true, cx, |this, f, cx| {
+                            this.cat_folder = Some(f);
+                            cx.notify();
+                        });
+                    })),
             );
         if self.cat_folder.is_some() {
             add = add.child(
-                ui::icon_btn(
+                ui::x_btn(
                     "set-cat-folder-off",
-                    glyph::CANCEL,
+                    "x",
                     L("Don't use a folder of its own", "Без своей папки"),
                     p,
                 )
@@ -447,41 +424,40 @@ impl SettingsView {
             );
         }
         add = add.child(
-            ui::tint_btn(
-                "set-cat-add",
-                Some(glyph::ADD),
-                L("Add category", "Добавить категорию"),
-                p,
-            )
-            .on_click(cx.listener(|this, _, window, cx| this.add_category(window, cx))),
+            ui::button("set-cat-add", Some("plus"), L("Add", "Добавить"), p)
+                .on_click(cx.listener(|this, _, window, cx| this.add_category(window, cx))),
         );
-
-        ui::group(p)
-            .child(ui::title(L("Categories", "Категории"), p))
-            .child(ui::small(
-                L(
+        g.row(
+            ui::Row::new("set-cat-new", L("New category", "Новая категория"))
+                .hint(L(
                     "Sort Intake downloads by kind. A category with a folder saves new downloads there.",
                     "Помогают разложить загрузки Приёмной. Категория с папкой сохраняет новые загрузки туда.",
-                ),
-                p.text_3,
-            ))
-            .child(ul)
-            .child(add)
-            .when_some(self.cat_error.clone(), |this, e| this.child(field_err(e, p)))
+                ))
+                .error(self.cat_error.clone())
+                .keywords(words)
+                .focus_on_label(focus)
+                .control(add),
+        )
     }
 
+    /// The categories as they are now, with some changed («Отменить» puts the old list back).
     fn edit_categories(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Vec<Category>)) {
         let Some(s) = self.engine(cx) else { return };
         let mut next = s.categories.clone();
         edit(&mut next);
+        self.send_categories(s.categories, next, cx);
+    }
+
+    fn send_categories(&mut self, old: Vec<Category>, new: Vec<Category>, cx: &mut Context<Self>) {
         self.call(
             L(
                 "Couldn't save the categories",
                 "Не удалось сохранить категории",
             ),
             cx,
-            move |b| b.set_categories(next),
+            move |b| b.set_categories(new),
         );
+        self.saved(move |this, cx| this.edit_categories(cx, move |l| *l = old), cx);
     }
 
     /// Adds the typed category; the line empties when the engine took it.
@@ -516,6 +492,9 @@ impl SettingsView {
             name: n,
             folder: self.cat_folder.clone(),
         });
+        let old = s.categories.clone();
+        ui::touch(L("New category", "Новая категория").into());
+        self.saved(move |this, cx| this.edit_categories(cx, move |l| *l = old), cx);
         let task = self.model.update(cx, |m, cx| {
             let call = m.backend().set_categories(next);
             m.act(

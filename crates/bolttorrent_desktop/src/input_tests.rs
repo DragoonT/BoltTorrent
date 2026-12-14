@@ -525,7 +525,7 @@ fn ctrl_v_pastes_into_a_dialog_text_area(cx: &mut TestAppContext) {
 fn typing_in_settings_keeps_the_focus(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| m.open_settings(true, None, cx));
-    let find = w.find(&["Search settings…", "Поиск настроек…"]);
+    let find = w.find(&["Find a setting", "Найти настройку"]);
     w.click(&find);
     assert!(
         find.focused(&mut w.cx),

@@ -1,19 +1,30 @@
-//! Settings (components/Settings.tsx): a modal over the window with the sections down the left
-//! (`SettingsSection`, in their order) and the open one on the right. The open section is
+//! Settings in the «Группы» look (round 11): a dialog over the window, 960×716 and smaller with
+//! the window, with the sections down the left (232 px: «Настройки», the search, the groups of
+//! sections, «Клавиши» pinned at the bottom) and the open one on the right (a 64 px header with
+//! its name and what it holds, then its groups of rows). The open section is
 //! `AppModel::settings_section`; `open_settings(true, Some(section), cx)` opens it at one.
 //! Language and theme are `AppModel::set_lang` / `set_theme` (saved in window.json, applied at
 //! once); the rest goes to the engine (`set_limits`, `set_engine_options`, …) or to the app's
-//! settings (`set_app_settings`).
+//! settings (`set_app_settings`), the moment it changes, and the toast «Сохранено: … ·
+//! Отменить» at the bottom can take it back for 6 s (`saved`).
 //!
-//! One module per group of sections: `general` (General, Windows), `speed` (Speed, Schedule,
-//! Connections), `network`, `privacy` (Privacy, Folders), `search` (the Torznab indexers),
-//! `access` (Access, Log, Shortcuts); the pieces they share are in `ui`.
+//! The search finds rows: the pages listed in `row_search` are built in a search pass and only
+//! their rows that answer are shown, live, under the crumb of their section; the other pages are
+//! found by section. How to build a page: the documentation of `ui`.
+//!
+//! One module per page or part of one: `general` (General), `appearance`, `layout`,
+//! `downloads` (+ `disk`, `watch_opts`, and the categories and watch folders in `privacy`),
+//! `speed`, `connections` (+ `limits`, `peerlist`), `network` (+ `netx`, `i2p`), `privacy`,
+//! `search`, `search_plugins`, `alerts` (Notifications, RSS), `access` (+ `webui`), `advanced`
+//! (+ `behaviour`); the real defaults are in `defaults`; the pieces they share are in `ui`.
 
 mod access;
 mod advanced;
 mod alerts;
 mod appearance;
 mod behaviour;
+mod connections;
+mod defaults;
 mod disk;
 mod downloads;
 mod general;
@@ -31,24 +42,27 @@ mod ui;
 mod watch_opts;
 mod webui;
 
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc, time::Duration};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, FocusHandle, Focusable as _,
-    FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement as _, PathPromptOptions, Render, ScrollHandle, SharedString,
+    Animation, AnimationExt as _, AnyElement, AppContext as _, AsyncApp, Context, Div, Entity,
+    FocusHandle, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement as _, PathPromptOptions, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, point,
     prelude::FluentBuilder as _, px,
 };
+use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
-    api::{AdapterInfo, AppSettings, Associations, EngineOptions, EngineSettings, Indexer},
+    api::{
+        AdapterInfo, AppSettings, Associations, EngineOptions, EngineSettings, Indexer, Snapshot,
+    },
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection, ToastTone},
     motion,
     tabs::TabId,
-    theme::{self, Palette, glyph, size as sz},
+    theme::{self, Palette, size as sz},
     views::{
         dialogs::{
             At, DIALOG_EDGE, DIALOG_TOP, DialogFocus, Menus, Shown, card_at, close_button,
@@ -60,7 +74,7 @@ use crate::{
 
 /// The text boxes of the sections, each with its own way of saving.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Key {
+pub(super) enum Key {
     Up,
     Down,
     SchFrom,
@@ -179,6 +193,95 @@ struct IdxRow {
     url: Entity<InputState>,
     key: Entity<InputState>,
 }
+
+/// A number setting, for `SettingsView::num_row`: its box (`Key`, saved by `save_number`), title
+/// and saved value; then `.hint(..)`, `.unit(..)` (inside the box), `.empty(..)` (what an empty
+/// box means, shown in it: «без предела» unless said otherwise), `.sub(parent_on)` (a dependent
+/// row) and `.default(d)` (its REAL default: the changed mark and «Вернуть как было»).
+pub(super) struct Num {
+    key: Key,
+    title: SharedString,
+    value: Option<u32>,
+    hint: Option<SharedString>,
+    unit: SharedString,
+    empty: SharedString,
+    parent: Option<bool>,
+    default: Option<Option<u32>>,
+}
+
+impl Num {
+    pub(super) fn new(key: Key, title: impl Into<SharedString>, value: Option<u32>) -> Self {
+        Num {
+            key,
+            title: title.into(),
+            value,
+            hint: None,
+            unit: SharedString::default(),
+            empty: L("no limit", "без предела").into(),
+            parent: None,
+            default: None,
+        }
+    }
+
+    pub(super) fn hint(mut self, hint: impl Into<SharedString>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    pub(super) fn unit(mut self, unit: impl Into<SharedString>) -> Self {
+        self.unit = unit.into();
+        self
+    }
+
+    pub(super) fn empty(mut self, empty: impl Into<SharedString>) -> Self {
+        self.empty = empty.into();
+        self
+    }
+
+    pub(super) fn sub(mut self, parent_on: bool) -> Self {
+        self.parent = Some(parent_on);
+        self
+    }
+
+    pub(super) fn default(mut self, default: Option<u32>) -> Self {
+        self.default = Some(default);
+        self
+    }
+}
+
+/// The pages built from groups and rows (`ui`): the settings search looks into their rows.
+/// The others are found by their section's name, description and keywords. Add a page here once
+/// all of it is groups and rows.
+fn row_search(s: SettingsSection) -> bool {
+    matches!(s, SettingsSection::Downloads | SettingsSection::Connections)
+}
+
+/// The name of the group of sections `s` is in («Передача» for Downloads), for the crumb of a
+/// search result.
+fn group_of(s: SettingsSection) -> &'static str {
+    nav_groups()
+        .into_iter()
+        .find(|(_, secs)| secs.contains(&s))
+        .map_or(L("System", "Система"), |(g, _)| g)
+}
+
+/// The sections in the order of the menu, «Клавиши» last.
+fn menu_order() -> impl Iterator<Item = SettingsSection> {
+    nav_groups()
+        .into_iter()
+        .flat_map(|(_, secs)| secs.iter().copied())
+        .chain(std::iter::once(SettingsSection::Keys))
+}
+
+/// The change saved last: what the toast names, and how to take it back.
+struct Saved {
+    name: Option<SharedString>,
+    undo: Option<Box<dyn FnOnce(&mut SettingsView, &mut Context<SettingsView>)>>,
+    gen_: u64,
+}
+
+/// How long the toast «Сохранено · Отменить» stays.
+const SAVED_FOR: Duration = Duration::from_secs(6);
 
 fn section_svg(s: SettingsSection) -> &'static str {
     match s {
@@ -335,20 +438,25 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
     ]
 }
 
-/// The height the list of sections + pinned Shortcuts footer needs, border included: the card
-/// grows with larger text so every group fits without scrolling at default scale (`<= 640`).
+/// The height of an item of the menu: 32 px, taller with larger text.
+fn nav_item_h() -> f32 {
+    (f32::from(theme::fs(18.)) + 14.).max(32.)
+}
+
+/// The height the menu of sections + pinned «Клавиши» needs: the card grows with larger text so
+/// every group fits without scrolling at the default text size (`<= 716`).
 fn nav_height() -> f32 {
     let fs = |v: f32| f32::from(theme::fs(v));
-    let head = 14. + fs(24.) + 8. + 32. + 8.;
+    // «Настройки» and the search: 16 above, 10 between, 10 under.
+    let head = 16. + fs(24.) + 10. + 32. + 10.;
     let groups = nav_groups();
     let rows: usize = groups.iter().map(|(_, s)| s.len()).sum();
     let captions = groups.len();
-    // A caption: 2 px above the first, 6 above the others, 2 under each.
-    let caption_room = 2. + 6. * (captions - 1) as f32 + (fs(14.) + 2.) * captions as f32;
-    let row = 2. + 9. + fs(18.);
+    // A caption: 2 px above the first, 12 above the others, 4 under each.
+    let caption_room = 2. + 12. * (captions - 1) as f32 + (fs(14.) + 4.) * captions as f32;
     let gaps = (rows + captions - 1) as f32;
-    let footer = 1. + 12. + row;
-    head + caption_room + row * rows as f32 + gaps + 8. + footer + 2.
+    let footer = 1. + 16. + nav_item_h();
+    head + caption_room + nav_item_h() * rows as f32 + gaps + 10. + footer + 2.
 }
 
 /// Whether a section answers the search `q` (lowercase; empty: every one).
@@ -405,15 +513,24 @@ pub struct SettingsView {
     i2p: i2p::I2pPage,
     /// Active sub-tab in Settings -> Network.
     net_tab: network::NetTab,
-    /// Last section change was keyboard Up/Down (0ms instant).
+    /// Last section change was keyboard Up/Down.
     nav_kbd: bool,
-    /// Incremented on mouse-driven section switch to drive a subtle opacity fade.
-    section_turn: usize,
-    section_fade: bool,
-    /// The settings search: the first setting whose title holds the query is brought into
-    /// view once it has been laid out (`find_at` is where it was drawn last).
+    /// The search that led to the open section (a result, a section of the menu or Enter
+    /// pressed during a search): its rows are marked, and the first one is brought into view
+    /// once it has been laid out (`find_at` is where it was drawn last).
+    find_q: String,
+    /// While searching: the section of the first result (Enter opens it).
+    first_found: Option<SettingsSection>,
     find_pending: bool,
     find_at: std::rc::Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
+    /// The change saved last, for the toast «Сохранено · Отменить» (`saved`).
+    saved: Option<Saved>,
+    saved_gen: u64,
+    /// «Отменить» is putting a change back: that save shows no toast of its own.
+    undoing: bool,
+    /// The titles of the number boxes drawn by `num_row`: the toast names the box that was
+    /// left.
+    titles: HashMap<Key, SharedString>,
 }
 
 impl SettingsView {
@@ -453,10 +570,14 @@ impl SettingsView {
             i2p: i2p::I2pPage::default(),
             net_tab: network::NetTab::default(),
             nav_kbd: false,
-            section_turn: 0,
-            section_fade: false,
+            find_q: String::new(),
+            first_found: None,
             find_pending: false,
             find_at: Default::default(),
+            saved: None,
+            saved_gen: 0,
+            undoing: false,
+            titles: HashMap::new(),
         }
     }
 
@@ -697,8 +818,22 @@ impl SettingsView {
         }
     }
 
-    /// A box lost the focus (`enter`: or Enter was pressed in it): check and save.
+    /// A box lost the focus (`enter`: or Enter was pressed in it): check and save. The toast is
+    /// named after the box's row; the row pressed to leave the box keeps its name for its own
+    /// change.
     fn commit(&mut self, key: Key, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let pressed = ui::take_touched();
+        if let Some(t) = self.titles.get(&key).cloned() {
+            ui::touch(t);
+        }
+        self.commit_box(key, enter, window, cx);
+        ui::untouch();
+        if let Some(t) = pressed {
+            ui::touch(t);
+        }
+    }
+
+    fn commit_box(&mut self, key: Key, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
         match key {
             Key::CatName => {
                 if enter {
@@ -788,6 +923,11 @@ impl SettingsView {
                     let call = m.backend().set_limits(up, down);
                     m.act(what, call, cx).detach();
                 });
+                let (old_up, old_down) = (s.upload_limit_kib, s.download_limit_kib);
+                self.saved(
+                    move |this, cx| this.call(what, cx, move |b| b.set_limits(old_up, old_down)),
+                    cx,
+                );
             }
             Key::SchUp => self.edit_app(cx, |a| a.schedule.up_kib = v),
             Key::SchDown => self.edit_app(cx, |a| a.schedule.down_kib = v),
@@ -828,10 +968,12 @@ impl SettingsView {
             ),
             Key::Downloads => {
                 if let Some(n) = v {
-                    self.call(
-                        L("Couldn't change the queue", "Не удалось изменить очередь"),
+                    let what = L("Couldn't change the queue", "Не удалось изменить очередь");
+                    self.call(what, cx, move |b| b.set_max_active(n));
+                    let old = s.max_active_downloads;
+                    self.saved(
+                        move |this, cx| this.call(what, cx, move |b| b.set_max_active(old)),
                         cx,
-                        move |b| b.set_max_active(n),
                     );
                 }
             }
@@ -942,8 +1084,10 @@ impl SettingsView {
 
     // ---- saving ----------------------------------------------------------------------------
 
-    /// The app's settings as they are now, with some changed.
+    /// The app's settings as they are now, with some changed («Отменить» puts the fields that
+    /// changed back).
     fn edit_app(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut AppSettings)) {
+        let old = self.app(cx);
         self.model.update(cx, |m, cx| {
             m.save_app_settings(
                 L(
@@ -954,9 +1098,24 @@ impl SettingsView {
                 cx,
             );
         });
+        self.app_saved(old, cx);
     }
 
-    /// `saveEngine`: set_engine_options takes every option, read at call time.
+    /// The app's settings were saved over `old`: «Отменить» puts back what changed. (Apart
+    /// from `edit_app`: a closure made in a generic fn would make the next call generic again.)
+    fn app_saved(&mut self, old: Option<AppSettings>, cx: &mut Context<Self>) {
+        if let (Some(old), Some(new)) = (old, self.app(cx))
+            && old != new
+        {
+            self.saved(
+                move |this, cx| this.edit_app(cx, move |a| carry_app(a, &new, &old)),
+                cx,
+            );
+        }
+    }
+
+    /// `saveEngine`: set_engine_options takes every option, read at call time («Отменить» puts
+    /// the options that changed back).
     fn save_engine(
         &mut self,
         what: &str,
@@ -964,9 +1123,70 @@ impl SettingsView {
         edit: impl FnOnce(&mut EngineOptions),
     ) {
         let what = what.to_owned();
+        let old = self.model.read(cx).engine_options_now();
+        let w = what.clone();
         self.model.update(cx, |m, cx| {
-            m.save_engine_options(what, edit, cx);
+            m.save_engine_options(w, edit, cx);
         });
+        self.engine_saved(what, old, cx);
+    }
+
+    /// The engine options were saved over `old`: «Отменить» puts back what changed.
+    fn engine_saved(&mut self, what: String, old: Option<EngineOptions>, cx: &mut Context<Self>) {
+        let new = self.model.read(cx).engine_options_now();
+        if let (Some(old), Some(new)) = (old, new)
+            && old != new
+        {
+            self.saved(
+                move |this, cx| this.save_engine(&what, cx, move |o| carry_engine(o, &new, &old)),
+                cx,
+            );
+        }
+    }
+
+    /// A change was saved: the toast «Сохранено: <row> · Отменить» comes for 6 s, named after
+    /// the row pressed last (or the box left), and `undo` waits for «Отменить» (it saves what
+    /// was there before; that save shows no toast). Every saver calls it after it sent a change.
+    pub(super) fn saved(
+        &mut self,
+        undo: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if self.undoing {
+            return;
+        }
+        let name = ui::take_touched();
+        self.saved_gen += 1;
+        let gen_ = self.saved_gen;
+        self.saved = Some(Saved {
+            name,
+            undo: Some(Box::new(undo)),
+            gen_,
+        });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(SAVED_FOR).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.saved.as_ref().is_some_and(|s| s.gen_ == gen_) {
+                    this.saved = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// «Отменить» in the toast: the change saved last is taken back.
+    fn undo_saved(&mut self, cx: &mut Context<Self>) {
+        let Some(mut s) = self.saved.take() else {
+            return;
+        };
+        if let Some(undo) = s.undo.take() {
+            self.undoing = true;
+            undo(self, cx);
+            self.undoing = false;
+        }
+        cx.notify();
     }
 
     /// Runs an engine call with the toast of a failure.
@@ -998,6 +1218,8 @@ impl SettingsView {
             prompt: None,
         });
         let model = self.model.clone();
+        // The row that asked: the change made after the picker is named after it.
+        let asker = ui::touched();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let picked = match rx.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
@@ -1020,7 +1242,12 @@ impl SettingsView {
             };
             let Some(path) = picked else { return };
             let path = path.to_string_lossy().into_owned();
-            let _ = this.update(cx, |this, cx| then(this, path, cx));
+            let _ = this.update(cx, |this, cx| {
+                if let Some(t) = asker {
+                    ui::touch(t);
+                }
+                then(this, path, cx)
+            });
         })
         .detach();
     }
@@ -1057,100 +1284,36 @@ impl SettingsView {
     // ---- drawing ---------------------------------------------------------------------------
 
     fn ensure_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
+        let placeholder = L("Find a setting", "Найти настройку");
         if let Some(s) = &self.search {
-            let want = L("Search settings…", "Поиск настроек…");
-            s.update(cx, |st, cx| st.set_placeholder(want, window, cx));
+            s.update(cx, |st, cx| st.set_placeholder(placeholder, window, cx));
             return s.clone();
         }
-        let s = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(L("Search settings…", "Поиск настроек…"))
-        });
+        let s = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         self._search_sub = Some(cx.subscribe_in(
             &s,
             window,
             |this, st, ev: &InputEvent, window, cx| match ev {
                 InputEvent::Change => {
-                    this.search_query = st.read(cx).value().to_string();
-                    let q = this.search_query.trim().to_lowercase();
-                    // The first setting that answers it comes into view.
-                    this.find_pending = !q.is_empty();
-                    if !q.is_empty() {
-                        let cur = this.model.read(cx).settings_section;
-                        let target = if section_matches(cur, &q) {
-                            Some(cur)
-                        } else {
-                            let found = nav_groups()
-                                .into_iter()
-                                .flat_map(|(_, secs)| secs.iter().copied())
-                                .chain(std::iter::once(SettingsSection::Keys))
-                                .find(|s| section_matches(*s, &q));
-                            if let Some(next) = found {
-                                this.nav_kbd = true;
-                                this.model
-                                    .update(cx, |m, cx| m.open_settings(true, Some(next), cx));
-                            }
-                            found
-                        };
-                        if target == Some(SettingsSection::Network) {
-                            if [
-                                "tracker",
-                                "announce",
-                                "tier",
-                                "webtorrent",
-                                "i2p",
-                                "sam",
-                                "b32",
-                                "tunnel",
-                                "mixed",
-                                "трекер",
-                                "анонс",
-                                "туннел",
-                                "смешан",
-                            ]
-                            .iter()
-                            .any(|k| q.contains(k))
-                            {
-                                this.net_tab = network::NetTab::TrackersI2p;
-                            } else if [
-                                "upnp",
-                                "nat-pmp",
-                                "natpmp",
-                                "port",
-                                "lsd",
-                                "pex",
-                                "encryption",
-                                "router",
-                                "порт",
-                                "роутер",
-                                "проброс",
-                                "шифр",
-                                "маршрут",
-                            ]
-                            .iter()
-                            .any(|k| q.contains(k))
-                            {
-                                this.net_tab = network::NetTab::Intake;
-                            } else if ["vpn", "adapter", "kill switch", "адаптер"]
-                                .iter()
-                                .any(|k| q.contains(k))
-                            {
-                                this.net_tab = network::NetTab::Air;
-                            }
-                        }
+                    let value = st.read(cx).value().to_string();
+                    if value == this.search_query {
+                        return;
+                    }
+                    let was_empty = this.search_query.trim().is_empty();
+                    this.search_query = value;
+                    // The results start at the top; the page the search led to is forgotten.
+                    this.find_q.clear();
+                    this.find_pending = false;
+                    this.scroll.set_offset(point(px(0.), px(0.)));
+                    if was_empty && !this.search_query.trim().is_empty() {
+                        this.load_for_search(cx);
                     }
                     cx.notify();
                 }
-                // Enter opens the first section found.
+                // Enter opens the section of the first result, at its first row.
                 InputEvent::PressEnter { .. } => {
-                    let q = this.search_query.trim().to_lowercase();
-                    if let Some(s) = nav_groups()
-                        .into_iter()
-                        .flat_map(|(_, secs)| secs.iter().copied())
-                        .chain(std::iter::once(SettingsSection::Keys))
-                        .find(|s| section_matches(*s, &q))
-                    {
-                        this.find_pending = true;
-                        this.go(s, window, cx);
+                    if let Some(s) = this.first_found {
+                        this.open_found(s, window, cx);
                     }
                 }
                 _ => {}
@@ -1158,6 +1321,70 @@ impl SettingsView {
         ));
         self.search = Some(s.clone());
         s
+    }
+
+    /// The data the pages of `row_search` load when they open, loaded for a search that
+    /// starts (their rows must be there to be found). Downloads and Connections need nothing
+    /// beyond the engine's snapshot and the app's settings; a page that does adds its loads
+    /// here.
+    fn load_for_search(&mut self, _cx: &mut Context<Self>) {}
+
+    /// Opens section `s` from the search: the search box is emptied, the section shows its
+    /// rows with the query marked and brings the first of them into view.
+    fn open_found(&mut self, s: SettingsSection, window: &mut Window, cx: &mut Context<Self>) {
+        let q = self.search_query.trim().to_lowercase();
+        if s == SettingsSection::Network {
+            self.net_tab_for(&q);
+        }
+        self.search_query.clear();
+        if let Some(st) = self.search.clone() {
+            st.update(cx, |st, cx| st.set_value("", window, cx));
+        }
+        self.find_q = q;
+        self.find_pending = true;
+        self.nav_kbd = true;
+        self.go(s, window, cx);
+        cx.notify();
+    }
+
+    /// The tab of Network a search for `q` belongs on.
+    fn net_tab_for(&mut self, q: &str) {
+        let any = |words: &[&str]| words.iter().any(|k| q.contains(k));
+        if any(&[
+            "tracker",
+            "announce",
+            "tier",
+            "webtorrent",
+            "i2p",
+            "sam",
+            "b32",
+            "tunnel",
+            "mixed",
+            "трекер",
+            "анонс",
+            "туннел",
+            "смешан",
+        ]) {
+            self.net_tab = network::NetTab::TrackersI2p;
+        } else if any(&[
+            "upnp",
+            "nat-pmp",
+            "natpmp",
+            "port",
+            "lsd",
+            "pex",
+            "encryption",
+            "router",
+            "порт",
+            "роутер",
+            "проброс",
+            "шифр",
+            "маршрут",
+        ]) {
+            self.net_tab = network::NetTab::Intake;
+        } else if any(&["vpn", "adapter", "kill switch", "адаптер"]) {
+            self.net_tab = network::NetTab::Air;
+        }
     }
 
     /// Scrolls the page so that `hit` (laid out at the current offset) is in view, a little
@@ -1183,7 +1410,9 @@ impl SettingsView {
     /// Empties the search and leaves the caret in it, for the next try.
     fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_query.clear();
+        self.find_q.clear();
         self.find_pending = false;
+        self.scroll.set_offset(point(px(0.), px(0.)));
         if let Some(s) = self.search.clone() {
             s.update(cx, |st, cx| st.set_value("", window, cx));
             let f = s.read(cx).focus_handle(cx);
@@ -1192,48 +1421,54 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// `.set-nav`: grouped sidebar sections with search input.
+    /// `.g-nav`: «Настройки», the search, the groups of sections and «Клавиши» at the bottom.
+    /// While searching (`hits`: rows found per section), the open section is not lit, every
+    /// section with hits shows how many and the others are dimmed.
     fn nav(
         &mut self,
         section: SettingsSection,
+        hits: Option<&[(SettingsSection, usize)]>,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let search_state = self.ensure_search(window, cx);
-        let q = self.search_query.trim().to_lowercase();
-        let groups = nav_groups();
+        let searching = hits.is_some();
         // The list's edge and bar are read from its last layout: its first one is drawn twice.
         if self.nav_scroll.bounds().size.height <= px(0.) {
             window.request_animation_frame();
         }
+        let item_h = nav_item_h();
+        let k_soft = theme::mix(p.k, p.bg, if p.dark { 0.16 } else { 0.12 });
 
         let nav_row = |s: SettingsSection, cx: &mut Context<Self>| {
-            let on = s == section;
+            let on = s == section && !searching;
+            // Found by name only: not dimmed, but no number.
+            let found = hits.and_then(|h| h.iter().find(|(x, _)| *x == s).map(|(_, n)| *n));
+            let count = found.filter(|n| *n > 0);
+            let dim = searching && found.is_none();
             let (hover_bg, hover_fg) = (p.raise_2, p.text);
             let press_bg = press_shade(gpui_kit::transparent_black(), hover_bg, p);
             div()
                 .id(SharedString::from(format!("set-nav-{}", s.key())))
                 .relative()
-                .py(px(4.5))
-                .px(px(10.))
+                .flex_shrink_0()
+                .h(px(item_h))
+                .pl(px(12.))
+                .pr(px(10.))
                 .rounded(theme::r(8.))
-                .border_1()
                 .flex()
                 .items_center()
-                .gap(px(9.))
+                .gap(px(10.))
                 .text_size(theme::fs(13.))
                 .line_height(theme::fs(18.))
+                .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
                 .map(|this| {
                     if on {
-                        this.bg(p.menu)
-                            .border_color(p.line_2)
-                            .text_color(p.text)
-                            .font_weight(FontWeight::MEDIUM)
+                        this.bg(p.raise_2).text_color(p.text)
                     } else {
-                        this.border_color(gpui_kit::transparent_black())
-                            .text_color(p.text_2)
+                        this.text_color(if dim { p.text_3 } else { p.text_2 })
                             .hover(move |st| st.bg(hover_bg).text_color(hover_fg))
                             .active(move |st| st.bg(press_bg).text_color(hover_fg))
                     }
@@ -1243,22 +1478,46 @@ impl SettingsView {
                         div()
                             .absolute()
                             .left(px(3.))
-                            .top(px(7.))
-                            .bottom(px(7.))
-                            .w(px(2.5))
-                            .rounded_full()
+                            .top(px(9.))
+                            .bottom(px(9.))
+                            .w(px(3.))
+                            .rounded(px(2.))
                             .bg(p.k),
                     )
                 })
                 .child(
                     div()
-                        .text_color(if on { p.k } else { p.text_3 })
-                        .child(theme::svg_icon_inherit(section_svg(s), 14.)),
+                        .text_color(if on { p.text } else { p.text_3 })
+                        .child(theme::svg_icon_inherit(section_svg(s), 15.)),
                 )
-                .child(s.label())
+                .child(div().flex_1().min_w_0().truncate().child(s.label()))
+                .when_some(count, |d, n| {
+                    d.child(
+                        div()
+                            .flex_shrink_0()
+                            .min_w(px(20.))
+                            .h(px(18.))
+                            .px(px(6.))
+                            .rounded(px(9.))
+                            .bg(k_soft)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(theme::fs(11.))
+                            .line_height(theme::fs(12.))
+                            .text_color(p.text)
+                            .child(n.to_string()),
+                    )
+                })
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.nav_kbd = false;
-                    this.go(s, window, cx);
+                    if this.search_query.trim().is_empty() {
+                        this.nav_kbd = false;
+                        this.find_q.clear();
+                        this.go(s, window, cx);
+                    } else {
+                        // From a search: the section opens with its hits marked.
+                        this.open_found(s, window, cx);
+                    }
                 }))
         };
 
@@ -1269,83 +1528,37 @@ impl SettingsView {
             .min_h_0()
             .overflow_y_scroll()
             .px(px(10.))
-            .pb(px(8.))
+            .pb(px(10.))
             .flex()
             .flex_col()
             .gap(px(1.));
-        let keys_match = section_matches(SettingsSection::Keys, &q);
-        let mut any = !q.is_empty() && keys_match;
-        for (gi, (g_title, secs)) in groups.into_iter().enumerate() {
-            let matching: Vec<SettingsSection> = secs
-                .iter()
-                .copied()
-                .filter(|s| section_matches(*s, &q))
-                .collect();
-            if matching.is_empty() {
-                continue;
-            }
-            any = true;
+        for (gi, (g_title, secs)) in nav_groups().into_iter().enumerate() {
             list = list.child(
                 theme::caps(g_title, p)
-                    .mt(px(if gi == 0 { 2. } else { 6. }))
-                    .mb(px(2.))
-                    .px(px(10.)),
+                    .mt(px(if gi == 0 { 2. } else { 12. }))
+                    .mb(px(4.))
+                    .mx(px(10.)),
             );
-            for s in matching {
-                list = list.child(nav_row(s, cx));
+            for s in secs {
+                list = list.child(nav_row(*s, cx));
             }
         }
-        if !any {
-            let (hover, press) = (p.raise_2, p.raise_3);
-            list = list.child(
-                div()
-                    .px(px(10.))
-                    .py(px(16.))
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap(px(8.))
-                    .text_size(theme::fs(12.))
-                    .text_color(p.text_3)
-                    .child(L("No matching sections", "Разделы не найдены"))
-                    .child(
-                        div()
-                            .id("set-search-none-clear")
-                            .h(px(26.))
-                            .px(px(8.))
-                            .ml(px(-8.))
-                            .rounded(theme::r(6.))
-                            .flex()
-                            .items_center()
-                            .text_color(p.k)
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(hover))
-                            .active(move |s| s.bg(press))
-                            .child(L("Clear the search", "Очистить поиск"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.clear_search(window, cx)),
-                            ),
-                    ),
-            );
-        }
 
+        let q_empty = self.search_query.is_empty();
         let search_focused = search_state.read(cx).focus_handle(cx).is_focused(window);
         let search_box = div()
             .h(px(32.))
-            .px(px(9.))
+            .pl(px(10.))
+            .pr(px(6.))
             .rounded(theme::r(8.))
             .bg(p.raise_2)
             .border_1()
             .border_color(if search_focused { p.k } else { p.line })
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(7.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(theme::svg_icon(
-                "search",
-                13.,
-                if search_focused { p.k } else { p.text_3 },
-            ))
+            .child(theme::svg_icon("search", 14., p.text_3))
             .child(
                 div().flex_1().min_w_0().child(
                     Input::new(&search_state)
@@ -1356,28 +1569,48 @@ impl SettingsView {
                         .text_size(theme::fs(12.5)),
                 ),
             )
-            .when(!q.is_empty(), |this| {
-                this.child(
-                    // 20 px to the eye, the box's whole height to the pointer.
-                    icon_button(
-                        "set-search-clear",
-                        theme::icon_inherit(glyph::CANCEL, 10.),
-                        20.,
-                        28.,
-                        5.,
-                        p.text_3,
-                        p.text,
-                        p,
+            .map(|this| {
+                if q_empty {
+                    // The key that brings the caret here.
+                    this.child(
+                        div()
+                            .flex_shrink_0()
+                            .px(px(5.))
+                            .py(px(3.))
+                            .rounded(theme::r(5.))
+                            .border_1()
+                            .border_color(p.line_2)
+                            .text_size(theme::fs(10.5))
+                            .line_height(theme::fs(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.text_3)
+                            .child("Ctrl+F"),
                     )
-                    .tooltip(tip(L("Clear", "Очистить")))
-                    .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),
-                )
+                } else {
+                    this.child(
+                        // 22 px to the eye, the box's whole height to the pointer.
+                        icon_button(
+                            "set-search-clear",
+                            theme::svg_icon_inherit("x", 11.),
+                            22.,
+                            28.,
+                            6.,
+                            p.text_3,
+                            p.text,
+                            p,
+                        )
+                        .tooltip(tip(L("Clear the search", "Очистить поиск")))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.clear_search(window, cx)),
+                        ),
+                    )
+                }
             });
 
         let keys_item = nav_row(SettingsSection::Keys, cx);
         div()
             .flex_shrink_0()
-            .w(px(236.))
+            .w(px(232.))
             .h_full()
             .bg(p.bg_2)
             .border_r_1()
@@ -1386,14 +1619,15 @@ impl SettingsView {
             .flex_col()
             .child(
                 div()
-                    .px(px(16.))
-                    .pt(px(14.))
-                    .pb(px(8.))
+                    .px(px(12.))
+                    .pt(px(16.))
+                    .pb(px(10.))
                     .flex()
                     .flex_col()
-                    .gap(px(8.))
+                    .gap(px(10.))
                     .child(
                         div()
+                            .pl(px(6.))
                             .font_family(theme::font_display())
                             .text_size(theme::fs(19.))
                             .line_height(theme::fs(24.))
@@ -1413,24 +1647,25 @@ impl SettingsView {
                     .child(list)
                     .children(scroll_thumb(&self.nav_scroll, p.line_2)),
             )
-            .when(q.is_empty() || keys_match, |this| {
-                this.child(
-                    div()
-                        .flex_shrink_0()
-                        .px(px(10.))
-                        .py(px(6.))
-                        .border_t_1()
-                        .border_color(p.line)
-                        .child(keys_item),
-                )
-            })
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .border_t_1()
+                    .border_color(p.line)
+                    .child(keys_item),
+            )
     }
 
-    /// Two-pane Settings Studio card (`920×640` clamped to viewport) with sticky header banner.
+    /// The «Группы» card (`960×716`, smaller with the window): the menu on the left; on the
+    /// right a 64 px header (`title`, `desc`, the close button) over the body that scrolls, and
+    /// the toast of the last change at the bottom.
     #[allow(clippy::too_many_arguments)]
     fn frame(
         &mut self,
-        section: SettingsSection,
+        title: SharedString,
+        desc: SharedString,
         nav: Div,
         body: Div,
         at: At,
@@ -1443,58 +1678,39 @@ impl SettingsView {
         let max_h = (window.viewport_size().height - px(DIALOG_TOP + DIALOG_EDGE)).max(px(360.));
         let leaving = at.leaving;
         let focus: FocusHandle = self.focus.handle.clone();
-        let right_header = div()
+        let header = div()
             .flex_shrink_0()
-            .px(px(26.))
-            .py(px(16.))
+            .h(px((f32::from(theme::fs(22.)) + f32::from(theme::fs(16.)) + 26.).max(64.)))
+            .pl(px(28.))
+            .pr(px(14.))
             .border_b_1()
             .border_color(p.line)
             .flex()
             .items_center()
-            .justify_between()
             .gap(px(12.))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
-                    .items_center()
-                    .gap(px(12.))
+                    .flex_col()
                     .child(
                         div()
-                            .flex_shrink_0()
-                            .size(px(38.))
-                            .rounded_full()
-                            .border_1()
-                            .border_color(p.line_2)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(theme::svg_icon(section_svg(section), 16., p.text)),
+                            .font_family(theme::font_display())
+                            .text_size(theme::fs(18.))
+                            .line_height(theme::fs(22.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(title),
                     )
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .font_family(theme::font_display())
-                                    .text_size(theme::fs(18.))
-                                    .line_height(theme::fs(22.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
-                                    .child(section.label()),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .mt(px(2.))
-                                    .text_size(theme::fs(12.))
-                                    .text_color(p.text_2)
-                                    .child(section_desc(section)),
-                            ),
+                            .truncate()
+                            .mt(px(2.))
+                            .text_size(theme::fs(12.))
+                            .line_height(theme::fs(16.))
+                            .text_color(p.text_3)
+                            .child(desc),
                     ),
             )
             .child(
@@ -1505,6 +1721,7 @@ impl SettingsView {
                     },
                 )),
             );
+        let toast = self.toast(p, cx);
         let right_pane = div()
             .flex_1()
             .min_w_0()
@@ -1512,7 +1729,7 @@ impl SettingsView {
             .bg(p.surface)
             .flex()
             .flex_col()
-            .child(right_header)
+            .child(header)
             .child(
                 div()
                     .relative()
@@ -1527,11 +1744,12 @@ impl SettingsView {
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
-                            .px(px(26.))
-                            .py(px(18.))
-                            .child(div().flex().flex_col().pb(px(12.)).child(body)),
+                            .px(px(28.))
+                            .pt(px(4.))
+                            .child(div().flex().flex_col().pb(px(72.)).child(body)),
                     )
-                    .children(scroll_thumb(&self.scroll, p.line_2)),
+                    .children(scroll_thumb(&self.scroll, p.line_2))
+                    .children(toast),
             );
 
         // On its way out the card keeps its look but takes no keys (no focus, no actions) and,
@@ -1589,10 +1807,13 @@ impl SettingsView {
                 let next = (i + step).clamp(0, all.len() as i32 - 1) as usize;
                 if all[next] != cur {
                     this.nav_kbd = true;
+                    this.find_q.clear();
                     this.go(all[next], window, cx);
                 }
                 cx.stop_propagation();
             }))
+            // A press beside the rows: a change saved after it is not named after an old row.
+            .capture_any_mouse_down(|_, _, _| ui::untouch())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -1604,8 +1825,8 @@ impl SettingsView {
                 }),
             )
             .occlude()
-            .w(px(920.))
-            .h(px(nav_height().max(640.)))
+            .w(px(960.))
+            .h(px(nav_height().max(716.)))
             .max_w(max_w)
             .max_h(max_h)
             .flex()
@@ -1687,7 +1908,330 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// `NumberSetting`: a title, its hint (or the error) and a box with its unit.
+    /// `.g-toast`: «Сохранено: <row> · Отменить» at the bottom of the body for 6 s after a
+    /// change. It rises in over 180 ms (the only motion of the page) and stays still.
+    fn toast(&mut self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let s = self.saved.as_ref()?;
+        let text = match &s.name {
+            Some(n) => format!("{}: {n}", L("Saved", "Сохранено")),
+            None => L("Saved", "Сохранено").to_owned(),
+        };
+        let gen_ = s.gen_;
+        let (undo_bg, undo_hover) = (p.raise_2, p.raise_3);
+        let mut shadow = p.shadow_sm();
+        shadow.push(gpui_kit::BoxShadow {
+            color: p.line_2,
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(1.),
+            inset: false,
+        });
+        let pill = div()
+            .id("set-saved")
+            .relative()
+            .occlude()
+            .h(px(40.))
+            .pl(px(14.))
+            .pr(px(5.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .rounded(px(20.))
+            .bg(p.menu)
+            .shadow(shadow)
+            .whitespace_nowrap()
+            .text_size(theme::fs(12.5))
+            .line_height(theme::fs(16.))
+            .text_color(p.text)
+            .child(theme::svg_icon("circle-check", 14., p.text_2))
+            .child(div().max_w(px(420.)).truncate().child(text))
+            .child(
+                div()
+                    .id("set-saved-undo")
+                    .flex_shrink_0()
+                    .h(px(30.))
+                    .px(px(13.))
+                    .rounded(px(15.))
+                    .bg(undo_bg)
+                    .flex()
+                    .items_center()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(undo_hover))
+                    .child(L("Undo", "Отменить"))
+                    .on_click(cx.listener(|this, _, _, cx| this.undo_saved(cx))),
+            );
+        let pill = if motion::reduced() {
+            pill.into_any_element()
+        } else {
+            pill.with_animation(
+                ("set-saved-in", gen_ as usize),
+                Animation::new(motion::d(Duration::from_millis(180))).with_easing(motion::ease_out),
+                |el, v| el.opacity(v).top(px(6. * (1. - v))),
+            )
+            .into_any_element()
+        };
+        Some(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(18.))
+                .flex()
+                .justify_center()
+                .child(pill)
+                .into_any_element(),
+        )
+    }
+
+    // ---- rows of the «Группы» pages ------------------------------------------------------
+
+    /// A number setting as a row (`ui::num_box`): what empty means and the unit sit inside the
+    /// box; the error of a refused value replaces the hint, in red, and goes as soon as the
+    /// value is right; a press on the title puts the caret in the box; the box is saved when it
+    /// is left or Enter is pressed (`commit`), and the toast names this row.
+    pub(super) fn num_row(
+        &mut self,
+        n: Num,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
+        let Num {
+            key,
+            title,
+            value,
+            hint,
+            unit,
+            empty,
+            parent,
+            default,
+        } = n;
+        let text = value.map(|v| v.to_string()).unwrap_or_default();
+        let state = self.field(key, Some(text), &empty, window, cx);
+        let focus = state.read(cx).focus_handle(cx);
+        let focused = focus.is_focused(window);
+        let error = self.fields.get(&key).and_then(|f| f.error.clone());
+        self.titles.insert(key, title.clone());
+        let inert = parent == Some(false);
+        let boxed = ui::num_box(
+            &state,
+            focus.clone(),
+            focused,
+            error.is_some(),
+            &unit,
+            inert,
+            p,
+        );
+        ui::Row::new(SharedString::from(format!("set-num-{key:?}")), title)
+            .control(boxed)
+            .error(error)
+            .focus_on_label(focus)
+            .when_some(hint, |r, h| r.hint(h))
+            .when_some(parent, |r, on| r.sub(on))
+            .when_some(default, |r, d| {
+                r.changed(
+                    value != d,
+                    cx.listener(move |this, _, _, cx| this.save_number(key, d, cx)),
+                )
+            })
+    }
+
+    /// The one folder control as a row (`ui::folder_control`): the folder in a field
+    /// («Не выбрана» when there is none), «Обзор…» and, when `off` says what no folder means,
+    /// × to clear it. `save` gets the folder picked, or None when it is cleared. The hint is
+    /// `on` while there is a folder, else `off`. A folder that may be empty has empty as its
+    /// default: such a row shows the changed mark while one is set, and «Вернуть как было»
+    /// clears it.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn folder_row(
+        &mut self,
+        id: &'static str,
+        title: &str,
+        now: Option<String>,
+        on: &str,
+        off: Option<&str>,
+        save: Rc<dyn Fn(&mut Self, Option<String>, &mut Context<Self>)>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
+        let pick = save.clone();
+        let browse: ui::OnClick = Box::new(cx.listener(move |this, _, _, cx| {
+            let pick = pick.clone();
+            this.pick_path(true, cx, move |this, f, cx| pick(this, Some(f), cx));
+        }));
+        let clear = off.map(|_| {
+            let save = save.clone();
+            Box::new(cx.listener(move |this, _, _, cx| save(this, None, cx))) as ui::OnClick
+        });
+        let hint = match (&now, off) {
+            (None, Some(off)) => off,
+            _ => on,
+        };
+        let set = now.is_some();
+        let row = ui::Row::new(id, title.to_owned())
+            .hint(hint.to_owned())
+            .control(ui::folder_control(id, now.as_deref(), browse, clear, p));
+        if off.is_some() {
+            row.changed(set, cx.listener(move |this, _, _, cx| save(this, None, cx)))
+        } else {
+            row
+        }
+    }
+
+    /// The page of section `s`, as its module builds it.
+    fn page(
+        &mut self,
+        s: SettingsSection,
+        app: &AppSettings,
+        snap: &Snapshot,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let es = &snap.settings;
+        match s {
+            SettingsSection::General => self.general(app, es, p, window, cx),
+            SettingsSection::Appearance => self.appearance(app, p, window, cx),
+            SettingsSection::Layout => self.layout(app, p, window, cx),
+            SettingsSection::Notifications => self.notifications(app, p, window, cx),
+            SettingsSection::Downloads => self.downloads(app, es, p, window, cx),
+            SettingsSection::Speed => self.speed(app, es, p, window, cx),
+            SettingsSection::Connections => self.connections(app, es, p, window, cx),
+            SettingsSection::Network => self.network(app, snap, p, window, cx),
+            SettingsSection::Privacy => self.privacy(es, p, window, cx),
+            SettingsSection::Search => div()
+                .flex()
+                .flex_col()
+                .child(self.plugin_blocks(p, window, cx))
+                .child(self.indexers(p, window, cx)),
+            SettingsSection::Rss => self.rss_settings(app, p, window, cx),
+            SettingsSection::Access => self.access(app, p, window, cx),
+            SettingsSection::Advanced => self.advanced(app, es, p, window, cx),
+            SettingsSection::Keys => access::keys(p),
+        }
+    }
+
+    /// The search for `q`: the rows that answer it on the pages of `row_search` (each page in
+    /// a search pass), and a link to each other section whose name, description or keywords
+    /// hold it. In the order of the menu.
+    fn search_all(
+        &mut self,
+        q: &str,
+        app: &AppSettings,
+        snap: &Snapshot,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<(SettingsSection, Vec<AnyElement>, bool)> {
+        let mut out = Vec::new();
+        for s in menu_order() {
+            if row_search(s) {
+                ui::search_begin(q);
+                let _ = self.page(s, app, snap, p, window, cx);
+                let rows = ui::search_end();
+                if !rows.is_empty() {
+                    out.push((s, rows, true));
+                }
+            } else if section_matches(s, q) {
+                ui::search_begin(q);
+                let link = ui::Row::new(SharedString::from(format!("set-find-{}", s.key())), s.label())
+                    .hint(section_desc(s))
+                    .control(ui::chevron(p))
+                    .link()
+                    .on_click(cx.listener(move |this, _, window, cx| this.open_found(s, window, cx)))
+                    .draw(p);
+                let _ = ui::search_end();
+                out.push((s, vec![link], false));
+            }
+        }
+        out
+    }
+
+    /// The body while searching: the results under the crumbs of their sections, or what to
+    /// try instead.
+    fn results(
+        &mut self,
+        q: &str,
+        found: Vec<(SettingsSection, Vec<AnyElement>, bool)>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        if found.is_empty() {
+            let (hover, press) = (p.raise_2, p.raise_3);
+            return div()
+                .pt(px(70.))
+                .px(px(40.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(8.))
+                .text_color(p.text_2)
+                .child(
+                    div()
+                        .size(px(48.))
+                        .rounded_full()
+                        .bg(p.raise_2)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(theme::svg_icon("search", 18., p.text_2)),
+                )
+                .child(
+                    div()
+                        .text_size(theme::fs(15.))
+                        .line_height(theme::fs(20.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(tr(
+                            format!("Nothing for “{q}”"),
+                            format!("По «{q}» ничего нет"),
+                        )),
+                )
+                .child(
+                    div()
+                        .text_size(theme::fs(12.5))
+                        .line_height(theme::fs(18.))
+                        .child(L(
+                            "Try another word: “folder”, “peers”, “theme”, “port”.",
+                            "Попробуйте другое слово: «папка», «пиры», «тема», «порт».",
+                        )),
+                )
+                .child(
+                    div()
+                        .id("set-search-none-clear")
+                        .mt(px(6.))
+                        .h(px(28.))
+                        .px(px(10.))
+                        .rounded(theme::r(6.))
+                        .flex()
+                        .items_center()
+                        .text_size(theme::fs(12.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.text)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .active(move |s| s.bg(press))
+                        .child(L("Clear the search", "Очистить поиск"))
+                        .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),
+                );
+        }
+        let mut body = div().flex().flex_col();
+        for (s, rows, _) in found {
+            body = body.child(
+                div()
+                    .mt(px(20.))
+                    .flex()
+                    .flex_col()
+                    .child(ui::crumb(group_of(s), s.label(), p))
+                    .child(ui::card(rows, p)),
+            );
+        }
+        body
+    }
+
+    /// *Deprecated: use `num_row`.* `NumberSetting`: a title, its hint (or the error) and a box
+    /// with its unit.
     #[allow(clippy::too_many_arguments)]
     fn number_row(
         &mut self,
@@ -1747,7 +2291,8 @@ impl SettingsView {
             )
     }
 
-    /// `Limit`: a speed cap, "no limit" or KB/s (1024 bytes, like every speed here) from 16 up.
+    /// *Deprecated: use `num_row` with `.unit(L("KB/s", "КБ/с"))`.* `Limit`: a speed cap, "no
+    /// limit" or KB/s (1024 bytes, like every speed here) from 16 up.
     #[allow(clippy::too_many_arguments)]
     fn limit_row(
         &mut self,
@@ -1772,7 +2317,8 @@ impl SettingsView {
         )
     }
 
-    /// `TextSetting`: a title, a full-width box (with buttons after it) and the hint or error.
+    /// *Deprecated: a wide `ui::Row` with the box as its control.* `TextSetting`: a title, a
+    /// full-width box (with buttons after it) and the hint or error.
     #[allow(clippy::too_many_arguments)]
     fn text_block(
         &mut self,
@@ -1836,9 +2382,10 @@ impl Render for SettingsView {
             if self.shown.take().is_some() {
                 self.menus.close();
                 self.search_query.clear();
+                self.find_q.clear();
                 self.find_pending = false;
                 self.nav_kbd = false;
-                self.section_fade = false;
+                self.saved = None;
                 if let Some(s) = &self.search {
                     s.update(cx, |st, cx| st.set_value("", window, cx));
                 }
@@ -1848,14 +2395,9 @@ impl Render for SettingsView {
         if !ready {
             self.menus.close();
         } else if self.shown != Some(section) {
-            let had_prev = self.shown.replace(section).is_some();
-            let kbd = std::mem::take(&mut self.nav_kbd);
-            if had_prev && !kbd {
-                self.section_turn += 1;
-                self.section_fade = true;
-            } else {
-                self.section_fade = false;
-            }
+            // A new page appears at once: no fade between pages.
+            self.shown = Some(section);
+            self.nav_kbd = false;
             self.menus.close();
             self.scroll.set_offset(point(px(0.), px(0.)));
             // Where the last section's search hit was is no place in this one.
@@ -1879,6 +2421,44 @@ impl Render for SettingsView {
         let (Some(app), Some(snap)) = (app, snap) else {
             return div().into_any_element();
         };
+
+        let q = self.search_query.trim().to_lowercase();
+        if !q.is_empty() {
+            // A search: the rows that answer it, from every page that has rows.
+            let found = self.search_all(&q, &app, &snap, &p, window, cx);
+            self.first_found = found.first().map(|(s, _, _)| *s);
+            let hits: Vec<(SettingsSection, usize)> = found
+                .iter()
+                .map(|(s, rows, real)| (*s, if *real { rows.len() } else { 0 }))
+                .collect();
+            let total: usize = hits.iter().map(|(_, n)| n).sum();
+            let links = found.iter().filter(|(_, _, real)| !real).count();
+            let desc = if found.is_empty() {
+                L("Nothing found", "Ничего не нашлось").to_owned()
+            } else if total == 0 {
+                tr(
+                    format!("Sections: {links}"),
+                    format!("Разделов: {links}"),
+                )
+            } else {
+                tr(format!("Found: {total}"), format!("Найдено: {total}"))
+            };
+            let body = self.results(&q, found, &p, cx);
+            // A section found by its name (no rows) shows no number but is not dimmed.
+            let nav = self.nav(section, Some(&hits), &p, window, cx);
+            return self.frame(
+                L("Search", "Поиск").into(),
+                desc.into(),
+                nav,
+                body,
+                at,
+                &p,
+                window,
+                cx,
+            );
+        }
+        self.first_found = None;
+
         // The search's first hit on this page, laid out in the last frame, comes into view.
         if self.find_pending
             && let Some(hit) = self.find_at.get()
@@ -1887,47 +2467,102 @@ impl Render for SettingsView {
             self.bring_into_view(hit);
         }
         self.find_at.set(None);
-        ui::find_begin(
-            &self.search_query.trim().to_lowercase(),
-            self.find_at.clone(),
-        );
-        let s = &snap.settings;
-        let body = match section {
-            SettingsSection::General => self.general(&app, s, &p, window, cx),
-            SettingsSection::Appearance => self.appearance(&app, &p, window, cx),
-            SettingsSection::Layout => self.layout(&app, &p, window, cx),
-            SettingsSection::Notifications => self.notifications(&app, &p, window, cx),
-            SettingsSection::Downloads => self.downloads(&app, s, &p, window, cx),
-            SettingsSection::Speed => self.speed(&app, s, &p, window, cx),
-            SettingsSection::Connections => {
-                let peers = self.peer_list(&app, &p, window, cx);
-                self.connections(s, &p, window, cx).child(peers)
-            }
-            SettingsSection::Network => self.network(&app, &snap, &p, window, cx),
-            SettingsSection::Privacy => self.privacy(s, &p, window, cx),
-            SettingsSection::Search => div()
-                .flex()
-                .flex_col()
-                .child(self.plugin_blocks(&p, window, cx))
-                .child(self.indexers(&p, window, cx)),
-            SettingsSection::Rss => self.rss_settings(&app, &p, window, cx),
-            SettingsSection::Access => self.access(&app, &p, window, cx),
-            SettingsSection::Advanced => self.advanced(&app, s, &p, window, cx),
-            SettingsSection::Keys => access::keys(&p),
-        };
+        ui::page_begin(&self.find_q, self.find_at.clone());
+        let body = self.page(section, &app, &snap, &p, window, cx);
         // A hit to bring into view is laid out in this frame: the next one scrolls to it.
-        if ui::find_end() && self.find_pending {
+        if ui::page_end() && self.find_pending {
             window.request_animation_frame();
         }
-        let body = if self.section_fade && self.section_turn > 0 {
-            motion::enter_fade(body, ("set-sec-in", self.section_turn), motion::HOVER)
-                .into_any_element()
-        } else {
-            body.into_any_element()
-        };
-        let nav = self.nav(section, &p, window, cx);
-        self.frame(section, nav, div().child(body), at, &p, window, cx)
+        let nav = self.nav(section, None, &p, window, cx);
+        self.frame(
+            section.label().into(),
+            section_desc(section).into(),
+            nav,
+            body,
+            at,
+            &p,
+            window,
+            cx,
+        )
     }
+}
+
+// ---- taking a change back --------------------------------------------------------------------
+
+/// `fn $name(cur, from, to)`: the fields that differ between `from` and `to` are set in `cur`
+/// as in `to`; the others keep what `cur` has (so «Отменить» takes back one change, not what
+/// changed elsewhere meanwhile). Every field must be listed: a new one breaks the build here.
+macro_rules! carry_fields {
+    ($name:ident, $ty:ident { $($f:ident),* $(,)? }) => {
+        fn $name(cur: &mut $ty, from: &$ty, to: &$ty) {
+            let $ty { $($f: _),* } = to;
+            $(
+                if from.$f != to.$f {
+                    cur.$f = to.$f.clone();
+                }
+            )*
+        }
+    };
+}
+
+carry_fields!(carry_app, AppSettings {
+    theme,
+    after_done,
+    download_dir,
+    interface,
+    config_path,
+    data_dir,
+    watch_enabled,
+    watch_dir,
+    api_enabled,
+    api_port,
+    log_level,
+    tray,
+    start_minimized,
+    start_with_windows,
+    notify_done,
+    keep_awake,
+    disk_guard,
+    disk_guard_min_gb,
+    run_on_done,
+    watch_dirs,
+    schedule,
+    rss_refresh_mins,
+    notify_adapter,
+    resolve_peer_countries,
+    resolve_peer_hosts,
+    eta_seconds,
+    behaviour,
+});
+
+carry_fields!(carry_engine, EngineOptions {
+    peer_limit_global,
+    peer_limit_default,
+    max_active_seeds,
+    default_seed_time_mins,
+    move_completed_to,
+    blocklist,
+    intake_proxy,
+});
+
+/// `carry_fields` for a struct the engine keeps as JSON (`AddingSettings`, `ShareSettings`,
+/// `PeerRules`, …): `cur` with the top-level fields that differ between `from` and `to` as in
+/// `to`.
+pub(super) fn carry<T: Serialize + DeserializeOwned + Clone>(cur: &T, from: &T, to: &T) -> T {
+    use serde_json::Value;
+    let (Ok(Value::Object(mut c)), Ok(Value::Object(f)), Ok(Value::Object(t))) = (
+        serde_json::to_value(cur),
+        serde_json::to_value(from),
+        serde_json::to_value(to),
+    ) else {
+        return to.clone();
+    };
+    for (k, v) in t {
+        if f.get(&k) != Some(&v) {
+            c.insert(k, v);
+        }
+    }
+    serde_json::from_value(Value::Object(c)).unwrap_or_else(|_| to.clone())
 }
 
 // ---- values and checks ---------------------------------------------------------------------
@@ -2184,8 +2819,8 @@ mod tests {
             assert_eq!(SettingsSection::parse(alias), Some(want), "{alias}");
         }
         assert!(
-            nav_height() <= 640.,
-            "nav_height()={} exceeded 640px card height",
+            nav_height() <= 716.,
+            "nav_height()={} exceeded the 716 px card",
             nav_height()
         );
     }
