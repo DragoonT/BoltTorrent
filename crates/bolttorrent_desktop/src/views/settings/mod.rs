@@ -273,10 +273,16 @@ fn menu_order() -> impl Iterator<Item = SettingsSection> {
         .chain(std::iter::once(SettingsSection::Keys))
 }
 
+/// What «Отменить» runs: it saves what was there before the change.
+type Undo = Box<dyn FnOnce(&mut SettingsView, &mut Context<SettingsView>)>;
+
+/// What a folder row does with the folder picked (or None: cleared).
+pub(super) type SaveFolder = Rc<dyn Fn(&mut SettingsView, Option<String>, &mut Context<SettingsView>)>;
+
 /// The change saved last: what the toast names, and how to take it back.
 struct Saved {
     name: Option<SharedString>,
-    undo: Option<Box<dyn FnOnce(&mut SettingsView, &mut Context<SettingsView>)>>,
+    undo: Option<Undo>,
     gen_: u64,
 }
 
@@ -1570,7 +1576,10 @@ impl SettingsView {
                 ),
             )
             .map(|this| {
-                if q_empty {
+                if q_empty && ui::text_scale() > 1.05 {
+                    // At a larger text size the placeholder needs the room.
+                    this
+                } else if q_empty {
                     // The key that brings the caret here.
                     this.child(
                         div()
@@ -1926,10 +1935,11 @@ impl SettingsView {
             spread_radius: px(1.),
             inset: false,
         });
+        // It takes presses, not the wheel: the page scrolls on under it.
         let pill = div()
             .id("set-saved")
             .relative()
-            .occlude()
+            .block_mouse_except_scroll()
             .h(px(40.))
             .pl(px(14.))
             .pr(px(5.))
@@ -1948,6 +1958,7 @@ impl SettingsView {
             .child(
                 div()
                     .id("set-saved-undo")
+                    .debug_selector(|| "set-saved-undo".into())
                     .flex_shrink_0()
                     .h(px(30.))
                     .px(px(13.))
@@ -2051,7 +2062,7 @@ impl SettingsView {
         now: Option<String>,
         on: &str,
         off: Option<&str>,
-        save: Rc<dyn Fn(&mut Self, Option<String>, &mut Context<Self>)>,
+        save: SaveFolder,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> ui::Row {

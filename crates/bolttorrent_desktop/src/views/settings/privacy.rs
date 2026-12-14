@@ -267,7 +267,7 @@ impl SettingsView {
                     .control(
                         ui::x_btn(
                             SharedString::from(format!("set-watch-del-{i}")),
-                            "trash-2",
+                            "trash",
                             label,
                             p,
                         )
@@ -347,7 +347,7 @@ impl SettingsView {
             acts = acts.child(
                 ui::x_btn(
                     SharedString::from(format!("set-cat-del-{i}")),
-                    "trash-2",
+                    "trash",
                     tr(
                         format!("Remove category {name}"),
                         format!("Удалить категорию «{name}»"),

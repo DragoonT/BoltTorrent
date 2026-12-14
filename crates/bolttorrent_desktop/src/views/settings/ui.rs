@@ -1514,6 +1514,7 @@ impl Row {
         let raise_2 = p.raise_2;
         let mut row = div()
             .id(id.clone())
+            .debug_selector(|| id.to_string())
             .group(group)
             .relative()
             .w_full()
@@ -1581,7 +1582,8 @@ impl Row {
                 .child(text)
                 .children(controls);
         }
-        // A dependent row whose switch is off takes no press at all.
+        // A dependent row whose switch is off takes no press at all (the wheel still scrolls
+        // the page over it).
         if inert {
             row = row.child(
                 div()
@@ -1590,7 +1592,7 @@ impl Row {
                     .top_0()
                     .left_0()
                     .size_full()
-                    .occlude(),
+                    .block_mouse_except_scroll(),
             );
         }
         if let Some(at) = report {
@@ -1739,8 +1741,10 @@ pub fn button(
 ) -> Stateful<Div> {
     let (bg, hover) = (p.raise_2, p.raise_3);
     let press = crate::views::dialogs::press_shade(bg, hover, p);
+    let id: SharedString = id.into();
     div()
-        .id(id.into())
+        .id(id.clone())
+        .debug_selector(|| id.to_string())
         .flex_shrink_0()
         .h(px(30.))
         .px(px(12.))
@@ -1772,8 +1776,10 @@ pub fn x_btn(
     p: &Palette,
 ) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let id: SharedString = id.into();
     div()
-        .id(id.into())
+        .id(id.clone())
+        .debug_selector(|| id.to_string())
         .flex_shrink_0()
         .size(px(28.))
         .rounded(theme::r(6.))
@@ -2031,7 +2037,7 @@ mod tests {
             "x",
             "search",
             "plus",
-            "trash-2",
+            "trash",
             "folder-plus",
             "circle-check",
         ] {
