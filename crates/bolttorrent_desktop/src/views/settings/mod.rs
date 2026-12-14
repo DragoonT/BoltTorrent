@@ -261,6 +261,11 @@ fn row_search(s: SettingsSection) -> bool {
             | SettingsSection::Appearance
             | SettingsSection::General
             | SettingsSection::Layout
+            | SettingsSection::Notifications
+            | SettingsSection::Speed
+            | SettingsSection::Search
+            | SettingsSection::Rss
+            | SettingsSection::Advanced
     )
 }
 
@@ -1346,6 +1351,11 @@ impl SettingsView {
         if self.assoc.is_none() {
             self.load_associations(cx);
         }
+        // Notifications and RSS (`alerts.json`, the RSS options); Search's plugins and
+        // Python (its indexers need the window for their boxes: they are found once the page
+        // has read them).
+        self.load_alerts(cx);
+        self.load_plugin_settings(cx);
     }
 
     /// Opens section `s` from the search: the search box is emptied, the section shows its
@@ -2126,11 +2136,7 @@ impl SettingsView {
             SettingsSection::Connections => self.connections(app, es, p, window, cx),
             SettingsSection::Network => self.network(app, snap, p, window, cx),
             SettingsSection::Privacy => self.privacy(es, p, window, cx),
-            SettingsSection::Search => div()
-                .flex()
-                .flex_col()
-                .child(self.plugin_blocks(p, window, cx))
-                .child(self.indexers(p, window, cx)),
+            SettingsSection::Search => self.search_page(p, window, cx),
             SettingsSection::Rss => self.rss_settings(app, p, window, cx),
             SettingsSection::Access => self.access(app, p, window, cx),
             SettingsSection::Advanced => self.advanced(app, es, p, window, cx),
@@ -2259,6 +2265,7 @@ impl SettingsView {
     /// *Deprecated: use `num_row`.* `NumberSetting`: a title, its hint (or the error) and a box
     /// with its unit.
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)] // kept while pages move; no page uses it any more
     fn number_row(
         &mut self,
         key: Key,
@@ -2320,6 +2327,7 @@ impl SettingsView {
     /// *Deprecated: use `num_row` with `.unit(L("KB/s", "КБ/с"))`.* `Limit`: a speed cap, "no
     /// limit" or KB/s (1024 bytes, like every speed here) from 16 up.
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)] // kept while pages move; no page uses it any more
     fn limit_row(
         &mut self,
         key: Key,

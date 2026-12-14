@@ -11,8 +11,8 @@ use super::{Key, SettingsView, tr, ui};
 use crate::{
     api::AppSettings,
     i18n::L,
-    theme::{Palette, glyph},
-    views::dialogs::{Btn, OnPick, Size, btn, select},
+    theme::Palette,
+    views::dialogs::{OnPick, select},
 };
 
 const LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
@@ -90,13 +90,14 @@ impl SettingsView {
             .child(web)
     }
 
+    /// The rows of «Журнал» on Advanced: how much the log keeps, and the way to it.
     pub(super) fn logs(
         &mut self,
         app: &AppSettings,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Vec<ui::Row> {
         // Capitalised like the values of the other lists in Settings.
         let labels = [
             L("Errors only", "Только ошибки"),
@@ -124,57 +125,41 @@ impl SettingsView {
             pick,
             open,
         );
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Log detail", "Подробность журнала"),
-                        Some((
-                            L(
-                                "A detailed log helps sort out a problem with a tracker or a peer, but grows fast.",
-                                "Подробный журнал помогает разобраться с трекером или пиром, но быстро растёт.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(level),
-            )
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("App log", "Журнал программы"),
-                        Some((
-                            L(
-                                "Engine messages as they come: what it is doing right now with trackers, peers and files.",
-                                "Сообщения движка по ходу работы: что он прямо сейчас делает с трекерами, пирами и файлами.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(
-                        btn(
-                            "set-open-log",
-                            Btn::Ghost,
-                            Size::Sm,
-                            Some(glyph::LOGS),
-                            L("Open log", "Открыть журнал"),
-                            false,
-                            p,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.model.update(cx, |m, cx| {
-                                m.open_settings(false, None, cx);
-                                m.open_logs(true, cx);
-                            })
-                        })),
-                    ),
-            )
+        let default = super::defaults::window().log_level.as_str();
+        let detail = ui::Row::new("set-log-level-row", L("Log detail", "Подробность журнала"))
+            .hint(L(
+                "A detailed log helps sort out a problem with a tracker or a peer, but grows fast.",
+                "Подробный журнал помогает разобраться с трекером или пиром, но быстро растёт.",
+            ))
+            .keywords("level debug trace уровень отладка")
+            .control(level)
+            .changed(
+                app.log_level != default,
+                cx.listener(|this, _, _, cx| {
+                    let d = super::defaults::window().log_level.clone();
+                    this.edit_app(cx, move |a| a.log_level = d)
+                }),
+            );
+        let open = ui::Row::new("set-open-log-row", L("App log", "Журнал программы"))
+            .hint(L(
+                "Engine messages as they come: what it is doing right now with trackers, peers and files.",
+                "Сообщения движка по ходу работы: что он прямо сейчас делает с трекерами, пирами и файлами.",
+            ))
+            .control(
+                ui::button(
+                    "set-open-log",
+                    Some("scroll-text"),
+                    L("Open log", "Открыть журнал"),
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.model.update(cx, |m, cx| {
+                        m.open_settings(false, None, cx);
+                        m.open_logs(true, cx);
+                    })
+                })),
+            );
+        vec![detail, open]
     }
 }
 

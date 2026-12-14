@@ -1,11 +1,9 @@
 //! qBittorrent 5.3 parity in Speed and Connections: the Quiet mode's own limits, what the rate
 //! limits apply to, upload slots and requests per peer, the overall queue cap, slow torrents,
-//! the inactive seeding time, what happens at the share limits and "match all".
+//! the inactive seeding time, what happens at the share limits and "match all". All as rows of
+//! the «Группы» pages (`ui`).
 
-use gpui_kit::{
-    Context, Div, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, prelude::FluentBuilder as _, px,
-};
+use gpui_kit::{Context, Window};
 
 use super::{Key, Num, SettingsView, carry, defaults, fmt_num, tr, ui};
 use crate::{
@@ -198,34 +196,6 @@ impl SettingsView {
         );
     }
 
-    /// *Deprecated: use `ui::switch_row`.* A switch row that flips one thing.
-    #[allow(clippy::too_many_arguments)]
-    fn switch_row(
-        &mut self,
-        id: &'static str,
-        on: bool,
-        title: &str,
-        text: &str,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        flip: impl Fn(&mut Self, &mut Context<Self>) + 'static,
-    ) -> Div {
-        ui::toggle_row(
-            ui::check_label(
-                id,
-                on,
-                title.to_owned(),
-                Some(text.to_owned().into()),
-                p,
-                window,
-                cx,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| flip(this, cx))),
-            p,
-        )
-    }
-
     // ---- Speed -------------------------------------------------------------------------------
 
     /// The Quiet mode's own upload and download limits (qBittorrent's alternative limits).
@@ -235,52 +205,55 @@ impl SettingsView {
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Vec<ui::Row> {
+        let d = &defaults::engine().alt;
         let file_value = speed(s.quiet_upload_bps);
         let up_empty = (s.quiet_upload_bps / 1024).to_string();
         let down_empty = s.download_limit_kib.map_or_else(
             || L("no limit", "без предела").to_owned(),
             |k| k.to_string(),
         );
-        let up_hint = SharedString::from(tr(
+        let up_hint = tr(
             format!(
                 "Quiet mode is the alternative speed: switch it in the status bar. Empty means the value from the settings file ({file_value})."
             ),
             format!(
                 "«Тихо» — запасная скорость, она включается в строке состояния. Пусто — значение из файла настроек ({file_value})."
             ),
-        ));
-        div()
-            .flex()
-            .flex_col()
-            .child(self.number_row(
-                Key::AltUp,
-                L("Upload in Quiet mode", "Отдача в режиме «Тихо»"),
-                up_hint,
-                s.alt.up_kib,
-                L("KB/s", "КБ/с"),
-                &up_empty,
+        );
+        vec![
+            self.num_row(
+                Num::new(
+                    Key::AltUp,
+                    L("Upload in Quiet mode", "Отдача в режиме «Тихо»"),
+                    s.alt.up_kib,
+                )
+                .hint(up_hint)
+                .unit(L("KB/s", "КБ/с"))
+                .empty(up_empty)
+                .default(d.up_kib),
                 p,
                 window,
                 cx,
-            ))
-            .child(
-                self.number_row(
+            ),
+            self.num_row(
+                Num::new(
                     Key::AltDown,
                     L("Download in Quiet mode", "Загрузка в режиме «Тихо»"),
-                    L(
-                        "Empty means the same as in Full mode.",
-                        "Пусто — как в режиме «Полная».",
-                    )
-                    .into(),
                     s.alt.down_kib,
-                    L("KB/s", "КБ/с"),
-                    &down_empty,
-                    p,
-                    window,
-                    cx,
-                ),
-            )
+                )
+                .hint(L(
+                    "Empty means the same as in Full mode.",
+                    "Пусто — как в режиме «Полная».",
+                ))
+                .unit(L("KB/s", "КБ/с"))
+                .empty(down_empty)
+                .default(d.down_kib),
+                p,
+                window,
+                cx,
+            ),
+        ]
     }
 
     /// What the rate limits apply to (qBittorrent's "Rate Limits Settings").
@@ -290,86 +263,58 @@ impl SettingsView {
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let r = s.rules.clone();
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(L("The limits apply to", "Пределы действуют на"), false, p))
-            .child(self.switch_row(
+    ) -> Vec<ui::Row> {
+        type Flag = fn(&mut PeerRules) -> &mut bool;
+        let rules: [(&'static str, &str, &str, Flag); 3] = [
+            (
                 "set-rule-utp",
-                r.limit_utp,
                 L("Connections over uTP", "Соединения по uTP"),
                 L(
                     "Off: peers over uTP are not limited.",
                     "Выключено — пиры по uTP не ограничиваются.",
                 ),
-                p,
-                window,
-                cx,
-                |this, cx| this.save_rules(cx, |r| r.limit_utp = !r.limit_utp),
-            ))
-            .child(self.switch_row(
+                |r| &mut r.limit_utp,
+            ),
+            (
                 "set-rule-lan",
-                r.limit_lan,
                 L("Peers on the local network", "Пиров в локальной сети"),
                 L(
                     "Off: peers with local addresses (192.168.x.x, 10.x.x.x and the like) are not limited. Air's limits always apply: its peers come through the VPN and can look local.",
                     "Выключено — пиры с локальными адресами (192.168.x.x, 10.x.x.x и подобными) не ограничиваются. В Эфире пределы действуют всегда: его пиры приходят через VPN и могут выглядеть локальными.",
                 ),
-                p,
-                window,
-                cx,
-                |this, cx| this.save_rules(cx, |r| r.limit_lan = !r.limit_lan),
-            ))
-            .child(self.switch_row(
+                |r| &mut r.limit_lan,
+            ),
+            (
                 "set-rule-overhead",
-                r.limit_overhead,
                 L("Protocol overhead", "Служебные данные протокола"),
                 L(
                     "On: the headers of data blocks and of requests count against the limits too.",
                     "Включено — заголовки блоков и запросов тоже идут в счёт пределов.",
                 ),
-                p,
-                window,
-                cx,
-                |this, cx| this.save_rules(cx, |r| r.limit_overhead = !r.limit_overhead),
-            ))
-    }
-
-    /// Quick choices of the schedule's days, next to the days themselves.
-    pub(super) fn day_presets(&mut self, days: &[u8], p: &Palette, cx: &mut Context<Self>) -> Div {
-        let presets: [(&str, &str, Vec<u8>); 3] = [
-            ("every", L("Every day", "Каждый день"), (0..7).collect()),
-            ("weekdays", L("Weekdays", "Будни"), vec![1, 2, 3, 4, 5]),
-            ("weekends", L("Weekends", "Выходные"), vec![0, 6]),
+                |r| &mut r.limit_overhead,
+            ),
         ];
-        let mut row = div().flex_shrink_0().flex().gap(px(4.));
-        for (id, label, set) in presets {
-            let on = days == set.as_slice();
-            row = row.child(
-                ui::chip(format!("set-days-{id}"), label, on, p).when(!on, |c| {
-                    c.on_click(cx.listener(move |this, _, _, cx| {
-                        let set = set.clone();
-                        this.edit_app(cx, move |a| a.schedule.days = set);
+        rules
+            .into_iter()
+            .map(|(id, title, hint, flag)| {
+                let on = *flag(&mut s.rules.clone());
+                let default = *flag(&mut defaults::engine().rules.clone());
+                ui::switch_row(id, on, title, p, window, cx)
+                    .hint(hint)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.save_rules(cx, |r| {
+                            let f = flag(r);
+                            *f = !*f;
+                        })
                     }))
-                }),
-            );
-        }
-        ui::row(p)
-            .child(ui::label(
-                L("Quick choice", "Быстрый выбор"),
-                Some((
-                    L(
-                        "Or pick the days one by one above.",
-                        "Или отметьте дни по одному выше.",
+                    .changed(
+                        on != default,
+                        cx.listener(move |this, _, _, cx| {
+                            this.save_rules(cx, move |r| *flag(r) = default)
+                        }),
                     )
-                    .into(),
-                    p.text_3,
-                )),
-                p,
-            ))
-            .child(row)
+            })
+            .collect()
     }
 
     // ---- Connections -------------------------------------------------------------------------

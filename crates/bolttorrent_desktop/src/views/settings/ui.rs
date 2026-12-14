@@ -59,7 +59,8 @@
 //!   "ПРИЁМНАЯ · …" into a heading), `.row(r)`, `.rows(iter)`, `.row_if(cond, || r)`, then
 //!   `.build(p)`.
 //! * [`Row::new`]`(id, title)` → `.hint(..)`, `.error(Some(..))` (red, instead of the hint),
-//!   `.control(el)` (right side), `.lead(el)` (before the title: a square check box),
+//!   `.warn(Some(..))` (amber, instead of the hint: a state to watch out for), `.control(el)`
+//!   (right side), `.lead(el)` (before the title: a square check box),
 //!   `.below(el)` (under the hint: a line of options), `.wide()` (the control under the text, the
 //!   whole width: lists, text areas, grids, long choices), `.sub(parent_on)` (a dependent row:
 //!   indented 40 px with a ⌐ connector; dimmed and inert while `parent_on` is false — keep it
@@ -72,7 +73,9 @@
 //!   `SettingsView::folder_row` (the one folder control: a path field with a folder icon,
 //!   «Обзор…» and × where clearing makes sense; empty it reads «Не выбрана»).
 //! * Controls for `.control(..)`: [`choice`] (segmented, content-sized), [`button`] (`.c-btn`),
-//!   [`x_btn`] (a quiet × or other icon), [`folder_control`], [`num_box`], [`text_area`] (the frame
+//!   [`x_btn`] (a quiet × or other icon), [`folder_control`] ([`folder_control_open`]: one that
+//!   is always set, opened by its tail), [`file_control`] (the same for a file: a python.exe),
+//!   [`num_box`], [`text_box`] ([`text_box_inert`] in a dependent row), [`text_area`] (the frame
 //!   of a `Textarea`), [`check_square`], [`switch_at`].
 //!
 //! ## Search
@@ -397,6 +400,7 @@ pub fn label(
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.chk-box`: the 18 px tick box.
+#[allow(dead_code)] // kept while pages move; no page uses it any more
 pub fn check_box(on: bool, p: &Palette) -> Div {
     theme::check_box(on, false, p)
 }
@@ -538,6 +542,7 @@ pub fn seg(p: &Palette) -> Div {
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.seg > button`; attach the click.
+#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
 pub fn seg_item(
     id: impl Into<SharedString>,
     text: impl Into<SharedString>,
@@ -655,6 +660,7 @@ pub fn input_box(
 }
 
 /// `.ibtn`: a 30 px glyph button with its label as a tooltip; attach the click.
+#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
 pub fn icon_btn(
     id: impl Into<SharedString>,
     g: char,
@@ -859,6 +865,7 @@ pub fn empty(g: char, text: impl Into<SharedString>, p: &Palette) -> Div {
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.set-bar`: a line of buttons under a list (`indent`: under a tick box).
+#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
 pub fn bar(indent: bool) -> Div {
     div()
         .flex()
@@ -1179,6 +1186,7 @@ pub struct Row {
     title: SharedString,
     hint: Option<SharedString>,
     error: Option<SharedString>,
+    warn: Option<SharedString>,
     control: Option<AnyElement>,
     lead: Option<AnyElement>,
     below: Option<AnyElement>,
@@ -1202,6 +1210,7 @@ impl Row {
             title: title.into(),
             hint: None,
             error: None,
+            warn: None,
             control: None,
             lead: None,
             below: None,
@@ -1225,6 +1234,14 @@ impl Row {
     /// What is wrong with the typed value: in red, instead of the hint (None: the hint).
     pub fn error(mut self, error: Option<impl Into<SharedString>>) -> Self {
         self.error = error.map(Into::into);
+        self
+    }
+
+    /// Something to watch out for in the current state (a VPN that Intake goes through, a port
+    /// no one reaches): in amber, instead of the hint (None: the hint). An error wins over it.
+    /// Search still looks in the hint.
+    pub fn warn(mut self, warn: Option<impl Into<SharedString>>) -> Self {
+        self.warn = warn.map(Into::into);
         self
     }
 
@@ -1332,6 +1349,7 @@ impl Row {
             title,
             hint,
             error,
+            warn,
             control,
             lead,
             below,
@@ -1392,9 +1410,10 @@ impl Row {
                         .bg(p.k),
                 )
             });
-        let line = match (error, hint) {
-            (Some(e), _) => Some(div().text_color(p.red).child(e)),
-            (None, Some(h)) => Some(div().text_color(p.text_3).child(marked(h))),
+        let line = match (error, warn, hint) {
+            (Some(e), _, _) => Some(div().text_color(p.red).child(e)),
+            (None, Some(w), _) => Some(div().text_color(warn_color(p)).child(w)),
+            (None, None, Some(h)) => Some(div().text_color(p.text_3).child(marked(h))),
             _ => None,
         }
         .map(|d| {
@@ -1403,6 +1422,7 @@ impl Row {
                 .text_size(theme::fs(12.))
                 .line_height(theme::fs(16.8))
         });
+
         // The text takes the room the control leaves, and never less than about 220 px: a
         // control that would leave less (a long choice, a folder in a narrow window) goes
         // under the text instead.
@@ -1748,6 +1768,67 @@ pub fn folder_control(
     clear: Option<OnClick>,
     p: &Palette,
 ) -> Div {
+    path_control(
+        id,
+        "folder",
+        path,
+        L("Not chosen", "Не выбрана"),
+        browse,
+        clear
+            .filter(|_| path.is_some())
+            .map(|f| (f, "x", L("Turn off", "Выключить"))),
+        p,
+    )
+}
+
+/// [`folder_control`] for a folder that is always there (the log's): its tail opens it in
+/// Explorer (`open`) instead of clearing it.
+pub fn folder_control_open(
+    id: &str,
+    path: &str,
+    browse: OnClick,
+    open: OnClick,
+    p: &Palette,
+) -> Div {
+    path_control(
+        id,
+        "folder",
+        Some(path),
+        "",
+        browse,
+        Some((open, "folder-open", L("Open the folder", "Открыть папку"))),
+        p,
+    )
+}
+
+/// The file sibling of [`folder_control`] (a program, a python.exe): the file in a field with a
+/// file icon (`empty` says what no file means: «Находится сам»), «Обзор…» (`browse`) and,
+/// where no file is allowed, × (`clear`, with its tooltip; shown only while there is one).
+pub fn file_control(
+    id: &str,
+    path: Option<&str>,
+    empty: &str,
+    browse: OnClick,
+    clear: Option<(OnClick, &str)>,
+    p: &Palette,
+) -> Div {
+    let clear = clear
+        .filter(|_| path.is_some())
+        .map(|(f, label)| (f, "x", label));
+    path_control(id, "file", path, empty, browse, clear, p)
+}
+
+/// `.c-path` with its icon, what an empty one says and its tail: a quiet icon button (×, or
+/// open), or the room of one, so that the paths of a card line up.
+fn path_control(
+    id: &str,
+    icon: &'static str,
+    path: Option<&str>,
+    empty: &str,
+    browse: OnClick,
+    tail: Option<(OnClick, &'static str, &str)>,
+    p: &Palette,
+) -> Div {
     let value = div()
         .id(SharedString::from(format!("{id}-path")))
         .flex_1()
@@ -1765,25 +1846,28 @@ pub fn folder_control(
             Some(_) => d.bg(field_bg(p)).text_color(p.text),
             None => d.border_dashed().text_color(p.text_3),
         })
-        .child(theme::svg_icon("folder", 14., p.text_3))
+        .child(theme::svg_icon(icon, 14., p.text_3))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .child(path.map_or_else(|| L("Not chosen", "Не выбрана").to_owned(), str::to_owned)),
+                .child(path.map_or_else(|| empty.to_owned(), str::to_owned)),
         )
         .when_some(path, |d, f| d.tooltip(tip(f.to_owned())));
-    let tail = match (clear, path.is_some()) {
-        (Some(f), true) => x_btn(
-            SharedString::from(format!("{id}-clear")),
-            "x",
-            L("Turn off", "Выключить"),
-            p,
-        )
-        .on_click(f)
-        .into_any_element(),
-        _ => div().flex_shrink_0().w(px(28.)).into_any_element(),
+    let tail = match tail {
+        Some((f, glyph, label)) => {
+            let which = if glyph == "x" { "clear" } else { glyph };
+            x_btn(
+                SharedString::from(format!("{id}-{which}")),
+                glyph,
+                label.to_owned(),
+                p,
+            )
+            .on_click(f)
+            .into_any_element()
+        }
+        None => div().flex_shrink_0().w(px(28.)).into_any_element(),
     };
     div()
         .flex_shrink_0()
@@ -1858,6 +1942,16 @@ pub fn num_box(
         })
 }
 
+/// The colour of a row's warning ([`Row::warn`]): amber, a shade darker on light themes so 12 px
+/// text stays readable.
+pub fn warn_color(p: &Palette) -> Hsla {
+    if p.dark {
+        p.amber
+    } else {
+        theme::mix(p.amber, gpui_kit::black(), 0.72)
+    }
+}
+
 /// A one-line text box in the look of [`num_box`] (a name, an address): `width` px, or the room
 /// left (None). A press anywhere in it puts the caret in it.
 pub fn text_box(
@@ -1866,6 +1960,20 @@ pub fn text_box(
     focused: bool,
     bad: bool,
     width: Option<f32>,
+    p: &Palette,
+) -> Div {
+    text_box_inert(state, focus, focused, bad, width, false, p)
+}
+
+/// [`text_box`] that takes no text while `inert` (the box of a dependent row whose switch is
+/// off: [`Row::sub`] dims it, this keeps the caret out).
+pub fn text_box_inert(
+    state: &Entity<InputState>,
+    focus: FocusHandle,
+    focused: bool,
+    bad: bool,
+    width: Option<f32>,
+    inert: bool,
     p: &Palette,
 ) -> Div {
     let h = (f32::from(theme::fs(13.)) + 17.).max(30.);
@@ -1893,13 +2001,16 @@ pub fn text_box(
         .cursor_text()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
-            window.focus(&focus, cx);
+            if !inert {
+                window.focus(&focus, cx);
+            }
         })
         .child(
             div().flex_1().min_w_0().child(
                 Input::new(state)
                     .appearance(false)
                     .bordered(false)
+                    .disabled(inert)
                     .h(px(h - 2.))
                     .px_0()
                     .text_size(theme::fs(13.)),
@@ -1978,6 +2089,8 @@ mod tests {
             "check",
             "chevron-right",
             "folder",
+            "folder-open",
+            "file",
             "undo-2",
             "x",
             "search",

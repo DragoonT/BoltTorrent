@@ -29,6 +29,24 @@ pub(super) const PEER_COUNTRIES: bool = false;
 /// «Показывать имена хостов пиров».
 pub(super) const PEER_HOSTS: bool = false;
 
+/// The window's settings on a new install, as the services fill them in (notifications, the
+/// schedule, the RSS interval, the log level, `behaviour` with the log file). Its paths and
+/// theme are empty: they depend on the machine, and no row compares against them.
+pub(super) fn window() -> &'static bolttorrent_services::AppSettings {
+    static W: LazyLock<bolttorrent_services::AppSettings> = LazyLock::new(|| {
+        serde_json::from_value(serde_json::json!({
+            "theme": "",
+            "after_done": "nothing",
+            "download_dir": "",
+            "interface": "",
+            "config_path": "",
+            "data_dir": "",
+        }))
+        .expect("the services fill in the rest")
+    });
+    &W
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -49,6 +67,17 @@ mod tests {
         assert_eq!(fresh.watch_enabled, WATCH_ENABLED);
         assert_eq!(fresh.resolve_peer_countries, PEER_COUNTRIES);
         assert_eq!(fresh.resolve_peer_hosts, PEER_HOSTS);
+    }
+
+    #[test]
+    fn the_window_defaults_are_not_zeros() {
+        let w = window();
+        assert!(!w.notify_done && w.notify_adapter);
+        assert_eq!(w.log_level, "info");
+        assert_eq!(w.rss_refresh_mins, 30);
+        assert_eq!(w.behaviour.refresh_ms, 500);
+        assert!(!w.behaviour.log_file.enabled && w.behaviour.log_file.backup_kib == 65);
+        assert!(!w.schedule.enabled && w.schedule.days.len() == 7);
     }
 
     #[test]

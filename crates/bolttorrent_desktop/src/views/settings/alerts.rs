@@ -2,33 +2,26 @@
 //! switches, "Run external program" on torrent added and finished with its parameters, e-mail
 //! on download completion with a test e-mail, and the RSS options (fetching, the interval,
 //! articles per feed, auto-download, the smart episode filter). The values come from
-//! `Backend::alerts` / `rss_options` when the section opens and go back whole with each change.
+//! `Backend::alerts` / `rss_options` when the section opens (or a search starts) and go back
+//! whole with each change; the toast's «Отменить» puts the fields that changed back. Both pages
+//! are groups of rows (`ui`, «Группы»).
 
 use std::collections::HashMap;
 
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::{
-    AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, Hsla, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
-    div, prelude::FluentBuilder as _, px,
+    AppContext as _, AsyncApp, Context, Div, Entity, FocusHandle, Focusable as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Key, SettingsView, Turns, newest, tr, ui};
+use super::{Key, SettingsView, Turns, carry, defaults, newest, tr, ui};
 use crate::{
     api::{Alerts, AppSettings, MailSecurity, RssOptions},
     i18n::L,
-    theme::{self, Palette, glyph},
-    views::dialogs::{Btn, Size, btn, input_frame, spinner},
+    theme::{self, Palette},
+    views::dialogs::spinner,
 };
-
-/// A switch kept in the window's own settings: id, value, title, hint, the field.
-type AppToggle = (
-    &'static str,
-    bool,
-    &'static str,
-    &'static str,
-    fn(&mut AppSettings) -> &mut bool,
-);
 
 /// What the settings search finds Notifications by.
 pub const ALERTS_KEYWORDS: &str = "notifications notify added finished complete error tracker io e-mail email mail smtp ssl tls starttls password test external program run console parameters уведомления добавлена готова ошибка трекер почта письмо пароль проверка программа запуск консоль параметры";
@@ -48,6 +41,14 @@ enum ABox {
     MaxArticles,
 }
 
+/// The two programs started on events: «При добавлении» (`alerts.json`) and «При завершении»
+/// (the window's settings, `Key::RunOnDone`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Prog {
+    Added,
+    Done,
+}
+
 /// What the pages keep between frames.
 #[derive(Default)]
 pub(super) struct AlertsPage {
@@ -59,6 +60,12 @@ pub(super) struct AlertsPage {
     boxes: HashMap<ABox, Entity<InputState>>,
     synced: HashMap<ABox, String>,
     errors: HashMap<ABox, String>,
+    /// The title of each box's row: the toast «Сохранено: …» names it when the box is left.
+    titles: HashMap<ABox, SharedString>,
+    /// A program picked with «Обзор…» that the app refuses: it goes into its box on the next
+    /// frame, with the reason under the row (the box needs the window).
+    pending: HashMap<ABox, String>,
+    pending_done: Option<String>,
     subs: Vec<Subscription>,
     filters: Option<Entity<TextareaState>>,
     filters_synced: Option<String>,
@@ -81,6 +88,8 @@ impl AlertsPage {
     pub(super) fn forget(&mut self) {
         self.synced.clear();
         self.errors.clear();
+        self.pending.clear();
+        self.pending_done = None;
         self.filters_synced = None;
         self.filters_error = None;
         if !self.testing {
@@ -119,6 +128,21 @@ fn addresses_ok(t: &str, many: bool) -> bool {
             addr.split_once('@')
                 .is_some_and(|(u, d)| !u.is_empty() && d.contains('.') && !d.ends_with('.'))
         })
+}
+
+/// The command line `cmd` with its program replaced by `exe` (in quotes); its arguments stay.
+fn with_program(cmd: &str, exe: &str) -> String {
+    let cmd = cmd.trim();
+    let args = match cmd.strip_prefix('"') {
+        Some(rest) => rest.find('"').map_or("", |i| &rest[i + 1..]),
+        None => cmd.find(char::is_whitespace).map_or("", |i| &cmd[i..]),
+    }
+    .trim();
+    if args.is_empty() {
+        format!("\"{exe}\"")
+    } else {
+        format!("\"{exe}\" {args}")
+    }
 }
 
 /// The parameters qBittorrent's "Run external program" offers, with their meaning.
@@ -162,7 +186,8 @@ pub fn parameters() -> [(&'static str, &'static str); 13] {
 }
 
 impl SettingsView {
-    /// Reads the notification and RSS settings (when either section opens, after a change).
+    /// Reads the notification and RSS settings (when either section opens, a search starts,
+    /// after a change).
     pub(super) fn load_alerts(&mut self, cx: &mut Context<Self>) {
         self.alerts.gen_ += 1;
         let gen_ = self.alerts.gen_;
@@ -223,18 +248,36 @@ impl SettingsView {
         if next == cur && password.is_none() {
             return;
         }
+        self.alerts_changed(cur, next, password, cx);
+    }
+
+    /// Sends `next` over `cur`: one save at a time, the newest last (a new password waiting is
+    /// kept), and a reading on its way would show the old value. «Отменить» puts the fields
+    /// that changed back; a password cannot be put back, so its save shows no toast.
+    fn alerts_changed(
+        &mut self,
+        cur: Alerts,
+        mut next: Alerts,
+        password: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let undoable = password.is_none();
         if let Some(pw) = &password {
             next.mail.password = (!pw.is_empty()).then(String::new);
         }
         self.alerts.alerts = Some(next.clone());
-        // One save at a time, the newest last (a new password waiting is kept), and a reading
-        // on its way would show the old value.
         self.alerts.gen_ += 1;
         let merge = |(_, old_pw): (Alerts, Option<String>), (new, new_pw): (Alerts, Option<String>)| {
             (new, new_pw.or(old_pw))
         };
-        if let Some(job) = self.alerts.turns.ask((next, password), merge) {
+        if let Some(job) = self.alerts.turns.ask((next.clone(), password), merge) {
             self.send_alerts(job, cx);
+        }
+        if undoable {
+            self.saved(
+                move |this, cx| this.save_alerts(cx, None, move |a| *a = carry(a, &next, &cur)),
+                cx,
+            );
         }
         cx.notify();
     }
@@ -272,11 +315,21 @@ impl SettingsView {
         if next == cur {
             return;
         }
+        self.rss_changed(cur, next, cx);
+    }
+
+    /// Sends `next` over `cur`, one save at a time; «Отменить» puts the fields that changed
+    /// back.
+    fn rss_changed(&mut self, cur: RssOptions, next: RssOptions, cx: &mut Context<Self>) {
         self.alerts.rss = Some(next.clone());
         self.alerts.gen_ += 1;
-        if let Some(next) = self.alerts.rss_turns.ask(next, newest) {
-            self.send_rss(next, cx);
+        if let Some(job) = self.alerts.rss_turns.ask(next.clone(), newest) {
+            self.send_rss(job, cx);
         }
+        self.saved(
+            move |this, cx| this.save_rss(cx, move |r| *r = carry(r, &next, &cur)),
+            cx,
+        );
         cx.notify();
     }
 
@@ -317,7 +370,19 @@ impl SettingsView {
                 &state,
                 window,
                 move |this, _, ev: &InputEvent, _, cx| match ev {
-                    InputEvent::Blur | InputEvent::PressEnter { .. } => this.commit_a(b, cx),
+                    // Saved under the name of the box's row; the row pressed to leave the box
+                    // keeps its name for its own change.
+                    InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                        let pressed = ui::take_touched();
+                        if let Some(t) = this.alerts.titles.get(&b).cloned() {
+                            ui::touch(t);
+                        }
+                        this.commit_a(b, cx);
+                        ui::untouch();
+                        if let Some(t) = pressed {
+                            ui::touch(t);
+                        }
+                    }
                     // The error goes once the text is right (a program's, once it is allowed).
                     InputEvent::Change => {
                         let keep = b == ABox::OnAdded
@@ -343,6 +408,10 @@ impl SettingsView {
             state.update(cx, |s, cx| s.set_value(value.clone(), window, cx));
             self.alerts.synced.insert(b, value);
             self.alerts.errors.remove(&b);
+        }
+        // A refused program picked with «Обзор…»: in the box, with its reason.
+        if let Some(t) = self.alerts.pending.remove(&b) {
+            state.update(cx, |s, cx| s.set_value(t, window, cx));
         }
         state
     }
@@ -463,66 +532,367 @@ impl SettingsView {
         }
     }
 
-    /// A row with a box on the right and its hint (or error) under the title.
+    /// The box `b` as a row's control (`unit`: a number box with its unit inside, else a text
+    /// box `width` px wide or as wide as the row lets it); its error and focus. `inert`: its
+    /// row is a dependent one whose switch is off, so the box takes no text.
+    #[allow(clippy::too_many_arguments)]
+    fn a_input(
+        &mut self,
+        b: ABox,
+        title: &str,
+        value: String,
+        placeholder: &str,
+        width: Option<f32>,
+        unit: Option<&str>,
+        inert: bool,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Div, Option<String>, FocusHandle) {
+        let state = self.a_box(b, value, placeholder, window, cx);
+        let focus = state.read(cx).focus_handle(cx);
+        let focused = focus.is_focused(window);
+        let error = self.alerts.errors.get(&b).cloned();
+        self.alerts.titles.insert(b, title.to_owned().into());
+        let bad = error.is_some();
+        let control = match unit {
+            Some(u) => ui::num_box(&state, focus.clone(), focused, bad, u, inert, p),
+            None => ui::text_box_inert(&state, focus.clone(), focused, bad, width, inert, p),
+        };
+        (control, error, focus)
+    }
+
+    /// A row with the box `b` on the right, its hint (or error) under the title; `parent`: a
+    /// dependent row, inert while it is false.
     #[allow(clippy::too_many_arguments)]
     fn a_row(
         &mut self,
         b: ABox,
+        id: &'static str,
         title: &str,
         hint: String,
         placeholder: &str,
-        width: f32,
-        value: String,
+        width: Option<f32>,
+        unit: Option<&str>,
+        parent: Option<bool>,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let state = self.a_box(b, value, placeholder, window, cx);
-        let focused = state.read(cx).focus_handle(cx).is_focused(window);
-        let error = self.alerts.errors.get(&b).cloned();
-        let line: (SharedString, Hsla) = match &error {
-            Some(e) => (e.clone().into(), p.red),
-            None => (hint.into(), p.text_3),
-        };
-        ui::row(p)
-            .child(ui::label(title.to_owned(), Some(line), p))
-            .child(ui::input_box(
-                &state,
-                focused,
-                error.is_some(),
-                b != ABox::Password,
-                Some(width),
-                32.,
-                p,
-            ))
+    ) -> ui::Row {
+        let (a, r, app) = (
+            self.alerts.alerts.clone().unwrap_or_default(),
+            self.alerts.rss.clone().unwrap_or_default(),
+            self.app(cx),
+        );
+        let value = app.map_or_else(String::new, |app| box_value(b, &a, &r, &app));
+        let (control, error, focus) = self.a_input(
+            b,
+            title,
+            value,
+            placeholder,
+            width,
+            unit,
+            parent == Some(false),
+            p,
+            window,
+            cx,
+        );
+        ui::Row::new(id, title.to_owned())
+            .hint(hint)
+            .error(error)
+            .control(control)
+            .focus_on_label(focus)
+            .when_some(parent, |r, on| r.sub(on))
     }
 
-    /// A switch of the notification settings.
+    /// An item of «Уведомления Windows» kept in `alerts.json`: a square tick box, inert while
+    /// «Показывать уведомления» is off.
     #[allow(clippy::too_many_arguments)]
-    fn a_toggle(
+    fn alert_check(
         &mut self,
         id: &'static str,
-        on: bool,
         title: &str,
         hint: &str,
+        a: &Alerts,
+        flag: fn(&mut Alerts) -> &mut bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
+        let on = *flag(&mut a.clone());
+        let default = *flag(&mut Alerts::default());
+        ui::check_row(id, on, title.to_owned(), p)
+            .hint(hint.to_owned())
+            .sub(a.show)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.save_alerts(cx, None, |a| {
+                    let f = flag(a);
+                    *f = !*f;
+                })
+            }))
+            .changed(
+                on != default,
+                cx.listener(move |this, _, _, cx| {
+                    this.save_alerts(cx, None, move |a| *flag(a) = default)
+                }),
+            )
+    }
+
+    /// An item of «Уведомления Windows» kept in the window's settings (`window.json`).
+    #[allow(clippy::too_many_arguments)]
+    fn app_check(
+        &mut self,
+        id: &'static str,
+        title: &str,
+        hint: &str,
+        app: &AppSettings,
+        show: bool,
+        flag: fn(&mut AppSettings) -> &mut bool,
+        default: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
+        let on = *flag(&mut app.clone());
+        ui::check_row(id, on, title.to_owned(), p)
+            .hint(hint.to_owned())
+            .sub(show)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.edit_app(cx, |a| {
+                    let f = flag(a);
+                    *f = !*f;
+                })
+            }))
+            .changed(
+                on != default,
+                cx.listener(move |this, _, _, cx| this.edit_app(cx, move |a| *flag(a) = default)),
+            )
+    }
+
+    /// A switch of `alerts.json`, with its changed mark (`parent`: a dependent row).
+    #[allow(clippy::too_many_arguments)]
+    fn alert_switch(
+        &mut self,
+        id: &'static str,
+        title: &str,
+        hint: &str,
+        a: &Alerts,
+        flag: fn(&mut Alerts) -> &mut bool,
+        parent: Option<bool>,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-        flip: fn(&mut Alerts),
-    ) -> Div {
-        ui::toggle_row(
-            ui::check_label(
-                id,
-                on,
-                title.to_owned(),
-                Some(hint.to_owned().into()),
-                p,
-                window,
-                cx,
+    ) -> ui::Row {
+        let on = *flag(&mut a.clone());
+        let default = *flag(&mut Alerts::default());
+        ui::switch_row(id, on, title.to_owned(), p, window, cx)
+            .hint(hint.to_owned())
+            .when_some(parent, |r, on| r.sub(on))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.save_alerts(cx, None, |a| {
+                    let f = flag(a);
+                    *f = !*f;
+                })
+            }))
+            .changed(
+                on != default,
+                cx.listener(move |this, _, _, cx| {
+                    this.save_alerts(cx, None, move |a| *flag(a) = default)
+                }),
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.save_alerts(cx, None, flip))),
-            p,
+    }
+
+    /// A switch of the RSS options, with its changed mark.
+    #[allow(clippy::too_many_arguments)]
+    fn rss_switch(
+        &mut self,
+        id: &'static str,
+        title: &str,
+        hint: &str,
+        r: &RssOptions,
+        flag: fn(&mut RssOptions) -> &mut bool,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
+        let on = *flag(&mut r.clone());
+        let default = *flag(&mut RssOptions::default());
+        ui::switch_row(id, on, title.to_owned(), p, window, cx)
+            .hint(hint.to_owned())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.save_rss(cx, |r| {
+                    let f = flag(r);
+                    *f = !*f;
+                })
+            }))
+            .changed(
+                on != default,
+                cx.listener(move |this, _, _, cx| this.save_rss(cx, move |r| *flag(r) = default)),
+            )
+    }
+
+    /// A program started on an event: its command line the whole width, «Обзор…» to pick the
+    /// program (its arguments stay), the reason when the app refuses it and a warning about
+    /// what it may not get.
+    fn program_row(
+        &mut self,
+        prog: Prog,
+        saved: Option<String>,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
+        let (id, pick_id, title, hint, placeholder) = match prog {
+            Prog::Added => (
+                "set-al-on-added",
+                "set-al-on-added-pick",
+                L("When a torrent is added", "При добавлении раздачи"),
+                L(
+                    "Empty: off. A program and its parameters (see «Parameters» below); «Browse…» picks the program and keeps the parameters.",
+                    "Пусто — выключено. Программа и её параметры (см. «Параметры» ниже); «Обзор…» выбирает программу, параметры остаются.",
+                ),
+                "\"C:\\Tools\\added.exe\" \"%N\" \"%L\"",
+            ),
+            Prog::Done => (
+                "set-al-on-done",
+                "set-al-on-done-pick",
+                L("When a download finishes", "При завершении загрузки"),
+                L(
+                    "Empty: off. %F is the content path, as in qBittorrent; the save folder is %D.",
+                    "Пусто — выключено. %F — путь к содержимому, как в qBittorrent; папка сохранения — %D.",
+                ),
+                "\"C:\\Tools\\done.exe\" \"%N\" \"%F\"",
+            ),
+        };
+        let value = saved.clone().unwrap_or_default();
+        let (control, error, focus) = match prog {
+            Prog::Added => {
+                self.a_input(ABox::OnAdded, title, value, placeholder, None, None, false, p, window, cx)
+            }
+            Prog::Done => {
+                let state = self.field(Key::RunOnDone, Some(value), placeholder, window, cx);
+                self.titles.insert(Key::RunOnDone, title.into());
+                if let Some(t) = self.alerts.pending_done.take() {
+                    state.update(cx, |s, cx| s.set_value(t, window, cx));
+                }
+                let focus = state.read(cx).focus_handle(cx);
+                let error = self.fields.get(&Key::RunOnDone).and_then(|f| f.error.clone());
+                let boxed = ui::text_box(&state, focus.clone(), focus.is_focused(window), error.is_some(), None, p);
+                (boxed, error, focus)
+            }
+        };
+        let browse = ui::button(pick_id, None, L("Browse…", "Обзор…"), p)
+            .on_click(cx.listener(move |this, _, _, cx| this.pick_program(prog, cx)));
+        let warning = saved.as_deref().and_then(bolttorrent_services::program_warning);
+        ui::Row::new(id, title)
+            .hint(hint)
+            .error(error)
+            .wide()
+            .focus_on_label(focus)
+            .control(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(control)
+                    .child(browse),
+            )
+            .warn(warning)
+            .changed(
+                saved.is_some(),
+                cx.listener(move |this, _, _, cx| this.clear_program(prog, cx)),
+            )
+    }
+
+    /// «Обзор…» of a program: the program picked replaces the one in its box.
+    fn pick_program(&mut self, prog: Prog, cx: &mut Context<Self>) {
+        self.pick_path(false, cx, move |this, exe, cx| this.program_picked(prog, exe, cx));
+    }
+
+    /// The program `exe` was picked: with the arguments typed in its box, saved, or left in the
+    /// box with the reason the app refuses it.
+    fn program_picked(&mut self, prog: Prog, exe: String, cx: &mut Context<Self>) {
+        let typed = match prog {
+            Prog::Added => self.a_text(ABox::OnAdded, cx),
+            Prog::Done => self.text_of(Key::RunOnDone, cx),
+        };
+        let cmd = with_program(&typed, &exe);
+        match (prog, bolttorrent_services::check_program(&cmd)) {
+            (Prog::Added, Ok(())) => {
+                self.alerts.errors.remove(&ABox::OnAdded);
+                self.save_alerts(cx, None, move |a| a.run_on_added = Some(cmd));
+            }
+            (Prog::Done, Ok(())) => {
+                self.set_error(Key::RunOnDone, None, cx);
+                self.edit_app(cx, move |a| a.run_on_done = Some(cmd));
+            }
+            (Prog::Added, Err(e)) => {
+                self.alerts.errors.insert(ABox::OnAdded, e);
+                self.alerts.pending.insert(ABox::OnAdded, cmd);
+                cx.notify();
+            }
+            (Prog::Done, Err(e)) => {
+                self.set_error(Key::RunOnDone, Some(e), cx);
+                self.alerts.pending_done = Some(cmd);
+                cx.notify();
+            }
+        }
+    }
+
+    /// «Вернуть как было» of a program: none is started.
+    fn clear_program(&mut self, prog: Prog, cx: &mut Context<Self>) {
+        match prog {
+            Prog::Added => {
+                self.alerts.errors.remove(&ABox::OnAdded);
+                self.save_alerts(cx, None, |a| a.run_on_added = None);
+            }
+            Prog::Done => {
+                self.set_error(Key::RunOnDone, None, cx);
+                self.edit_app(cx, |a| a.run_on_done = None);
+            }
+        }
+    }
+
+    /// The parameters of the command lines, with what each stands for.
+    fn params_row(&self, p: &Palette) -> ui::Row {
+        let mut grid = div().w_full().flex().flex_wrap().gap_y(px(3.));
+        for (k, v) in parameters() {
+            grid = grid.child(
+                div()
+                    .w(px(300.))
+                    .flex()
+                    .gap(px(8.))
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(17.))
+                    .child(
+                        div()
+                            .w(px(26.))
+                            .flex_shrink_0()
+                            .font_family(theme::font_mono())
+                            .text_color(p.text)
+                            .child(k),
+                    )
+                    .child(div().text_color(p.text_2).child(v)),
+            );
+        }
+        let note = div()
+            .text_size(theme::fs(12.))
+            .line_height(theme::fs(16.8))
+            .text_color(p.text_3)
+            .child(L(
+                "The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd.exe, PowerShell and other shells are refused as the program: point it at your own .exe, .cmd or .bat. Script hosts (python, wscript, bash, node…) get names and paths only in these variables, never in their arguments, because they can run an argument as code.",
+                "Значения приходят и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. cmd.exe, PowerShell и другие оболочки программой не принимаются: укажите свой .exe, .cmd или .bat. Интерпретаторы скриптов (python, wscript, bash, node…) получают названия и пути только в этих переменных, не в аргументах: аргумент они могут выполнить как код.",
+            ));
+        ui::Row::new(
+            "set-al-params",
+            L("Parameters", "Параметры"),
         )
+        .hint(L(
+            "Case sensitive. Each value stays one argument, even with spaces; quotes around a parameter (\"%N\") work too.",
+            "С учётом регистра. Каждое значение остаётся одним аргументом, даже с пробелами; кавычки вокруг параметра, например \"%N\", тоже работают.",
+        ))
+        .keywords("%N %L %G %F %R %D %C %Z %T %I %J %K %H BOLTTORRENT_NAME BOLTTORRENT_FOLDER")
+        .wide()
+        .control(div().w_full().flex().flex_col().gap(px(10.)).child(grid).child(note))
     }
 
     fn send_test(&mut self, cx: &mut Context<Self>) {
@@ -554,7 +924,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// «Уведомления»: the switches, the programs, the e-mail.
+    /// «Уведомления»: Windows notifications, the programs, the e-mail.
     pub(super) fn notifications(
         &mut self,
         app: &AppSettings,
@@ -565,437 +935,354 @@ impl SettingsView {
         let Some(a) = self.alerts.alerts.clone() else {
             return self.alerts_waiting(p, cx);
         };
-        let r = self.alerts.rss.clone().unwrap_or_default();
-        let mut body = div().flex().flex_col();
+        let da = Alerts::default();
+        let dw = defaults::window();
 
-        // ---- notifications ------------------------------------------------------------------
-        body = body.child(ui::sub(
-            L("Windows notifications", "Уведомления Windows"),
-            true,
-            p,
-        ));
-        body = body.child(self.a_toggle(
+        // ---- Windows notifications ----------------------------------------------------------
+        let show = self.alert_switch(
             "set-al-show",
-            a.show,
             L("Show notifications", "Показывать уведомления"),
             L(
-                "Off: BoltTorrent shows no Windows notifications at all; the switches below wait.",
-                "Выключено: BoltTorrent совсем не показывает уведомлений Windows; переключатели ниже ждут.",
+                "Off: BoltTorrent shows no Windows notifications at all, whatever is ticked below.",
+                "Выключено: BoltTorrent не показывает уведомлений Windows совсем, что бы ни было отмечено ниже.",
             ),
-            p,
-            window,
-            cx,
-            |a| a.show = !a.show,
-        ));
-        let dim = !a.show;
-        let app_toggles: [AppToggle; 2] = [
-            (
-                "set-notify-done",
-                app.notify_done,
-                L("Download finished", "Загрузка завершена"),
-                L(
-                    "For each finished Intake download, with buttons to open its folder.",
-                    "О каждой готовой загрузке Приёмной, с кнопкой «Открыть папку».",
-                ),
-                |a| &mut a.notify_done,
-            ),
-            (
-                "set-notify-adapter",
-                app.notify_adapter,
-                L("Air stopped", "Эфир встал"),
-                L(
-                    "When the adapter disappears and Air stops seeding.",
-                    "Когда адаптер пропал и Эфир перестал раздавать.",
-                ),
-                |a| &mut a.notify_adapter,
-            ),
-        ];
-        body = body.child(
-            self.a_toggle(
-                "set-al-added",
-                a.added,
-                L("Torrent added", "Раздача добавлена"),
-                L(
-                    "For every torrent added to Intake or Air, also by RSS, watch folders and links.",
-                    "О каждой раздаче, добавленной в Приёмную или Эфир, в том числе из RSS, папок слежения и по ссылкам.",
-                ),
-                p,
-                window,
-                cx,
-                |a| a.added = !a.added,
-            )
-            .when(dim, |d| d.opacity(0.55)),
-        );
-        for (id, on, title, text, flag) in app_toggles {
-            body = body.child(
-                ui::toggle_row(
-                    ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.edit_app(cx, |a| {
-                                let f = flag(a);
-                                *f = !*f;
-                            })
-                        }),
-                    ),
-                    p,
-                )
-                .when(dim, |d| d.opacity(0.55)),
-            );
-        }
-        body = body.child(
-            self.a_toggle(
-                "set-al-io",
-                a.io_errors,
-                L("Torrent errors", "Ошибки раздач"),
-                L(
-                    "When a torrent stops on a file or disk error (read, write, missing files).",
-                    "Когда раздача встала из-за ошибки файлов или диска (чтение, запись, нет файлов).",
-                ),
-                p,
-                window,
-                cx,
-                |a| a.io_errors = !a.io_errors,
-            )
-            .when(dim, |d| d.opacity(0.55)),
-        );
-        body = body.child(
-            self.a_toggle(
-                "set-al-tracker",
-                a.tracker_errors,
-                L("Tracker errors", "Ошибки трекеров"),
-                L(
-                    "When a tracker answers with an error; at most once an hour for a torrent.",
-                    "Когда трекер ответил ошибкой; не чаще раза в час для одной раздачи.",
-                ),
-                p,
-                window,
-                cx,
-                |a| a.tracker_errors = !a.tracker_errors,
-            )
-            .when(dim, |d| d.opacity(0.55)),
-        );
-
-        // ---- external programs --------------------------------------------------------------
-        body = body.child(ui::sub(
-            L("Run external program", "Запуск внешней программы"),
-            false,
-            p,
-        ));
-        body = body.child(
-            self.a_row(
-                ABox::OnAdded,
-                L("On torrent added", "При добавлении раздачи"),
-                L(
-                    "Empty means off. A command line with parameters, see below.",
-                    "Пусто — выключено. Командная строка с параметрами, см. ниже.",
-                )
-                .to_owned(),
-                "\"C:\\Tools\\added.exe\" \"%N\" \"%L\"",
-                380.,
-                box_value(ABox::OnAdded, &a, &r, app),
-                p,
-                window,
-                cx,
-            ),
-        );
-        body = body.child(self.text_block(
-            Key::RunOnDone,
-            L("On torrent finished", "При завершении загрузки"),
-            L(
-                "Empty means off. %F is the content path, as in qBittorrent; the save folder is %D.",
-                "Пусто — выключено. %F — путь к содержимому, как в qBittorrent; папка сохранения — %D.",
-            )
-            .to_owned()
-            .into(),
-            app.run_on_done.clone(),
-            "\"C:\\Tools\\done.exe\" \"%N\" \"%F\"",
+            &a,
+            |a| &mut a.show,
             None,
             p,
             window,
             cx,
-        ));
-        let script_warning = [
-            a.run_on_added.as_deref().unwrap_or(""),
-            app.run_on_done.as_deref().unwrap_or(""),
-        ]
-        .into_iter()
-        .find_map(bolttorrent_services::program_warning);
-        if let Some(w) = script_warning {
-            body = body.child(ui::block_small(w, p.amber).mb(px(6.)));
-        }
-        body = body.child(self.a_toggle(
+        );
+        let added = self.alert_check(
+            "set-al-added",
+            L("Torrent added", "Раздача добавлена"),
+            L(
+                "For every torrent added to Intake or Air, also by RSS, watch folders and links.",
+                "О каждой раздаче, добавленной в Приёмную или Эфир, в том числе из RSS, папок слежения и по ссылкам.",
+            ),
+            &a,
+            |a| &mut a.added,
+            p,
+            cx,
+        );
+        let done = self.app_check(
+            "set-notify-done",
+            L("Download finished", "Загрузка завершена"),
+            L(
+                "For each finished Intake download, with a button to open its folder.",
+                "О каждой готовой загрузке Приёмной, с кнопкой «Открыть папку».",
+            ),
+            app,
+            a.show,
+            |a| &mut a.notify_done,
+            dw.notify_done,
+            p,
+            cx,
+        );
+        let adapter = self.app_check(
+            "set-notify-adapter",
+            L("Air stopped", "Эфир встал"),
+            L(
+                "When the adapter disappears and Air stops seeding.",
+                "Когда адаптер пропал и Эфир перестал раздавать.",
+            ),
+            app,
+            a.show,
+            |a| &mut a.notify_adapter,
+            dw.notify_adapter,
+            p,
+            cx,
+        );
+        let io = self.alert_check(
+            "set-al-io",
+            L("Torrent errors", "Ошибки раздач"),
+            L(
+                "When a torrent stops on a file or disk error (read, write, missing files).",
+                "Когда раздача встала из-за ошибки файлов или диска (чтение, запись, нет файлов).",
+            ),
+            &a,
+            |a| &mut a.io_errors,
+            p,
+            cx,
+        );
+        let tracker = self.alert_check(
+            "set-al-tracker",
+            L("Tracker errors", "Ошибки трекеров"),
+            L(
+                "When a tracker answers with an error; at most once an hour for a torrent.",
+                "Когда трекер ответил ошибкой; не чаще раза в час для одной раздачи.",
+            ),
+            &a,
+            |a| &mut a.tracker_errors,
+            p,
+            cx,
+        );
+        let windows = ui::Group::new(L("Windows notifications", "Уведомления Windows"))
+            .row(show)
+            .row(added)
+            .row(done)
+            .row(adapter)
+            .row(io)
+            .row(tracker);
+
+        // ---- programs -----------------------------------------------------------------------
+        let on_added = self.program_row(Prog::Added, a.run_on_added.clone(), p, window, cx);
+        let on_done = self.program_row(Prog::Done, app.run_on_done.clone(), p, window, cx);
+        let console = self.alert_switch(
             "set-al-console",
-            a.console,
             L("Show console window", "Показывать окно консоли"),
             L(
                 "For a .cmd, .bat or another console program. Off: it runs without a window.",
                 "Для .cmd, .bat и других консольных программ. Выключено: они работают без окна.",
             ),
+            &a,
+            |a| &mut a.console,
+            None,
             p,
             window,
             cx,
-            |a| a.console = !a.console,
-        ));
-        let mut help = div()
-            .mt(px(4.))
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .child(ui::title(
-                L(
-                    "Supported parameters (case sensitive)",
-                    "Параметры (с учётом регистра)",
-                ),
-                p,
-            ));
-        let params = parameters();
-        let mut grid = div().mt(px(6.)).flex().flex_wrap().gap_y(px(3.));
-        for (k, v) in params {
-            grid = grid.child(
-                div()
-                    .w(px(330.))
-                    .flex()
-                    .gap(px(8.))
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(17.))
-                    .child(
-                        div()
-                            .w(px(26.))
-                            .flex_shrink_0()
-                            .font_family(theme::font_mono())
-                            .text_color(p.text)
-                            .child(k),
-                    )
-                    .child(div().text_color(p.text_2).child(v)),
-            );
-        }
-        help = help.child(grid).child(ui::block_small(
-            L(
-                "Each value stays one argument even with spaces; quotes around a parameter (\"%N\") work too. The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd.exe, PowerShell and other shells are refused as the program: point it at your own .exe, .cmd or .bat. Script hosts (python, wscript, bash, node…) get no names or paths in their arguments, only in these variables, because they can run an argument as code.",
-                "Каждое значение остаётся одним аргументом, даже с пробелами; кавычки вокруг параметра, например \"%N\", тоже работают. Значения приходят и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. cmd.exe, PowerShell и другие оболочки программой не принимаются: укажите свой .exe, .cmd или .bat. Интерпретаторы скриптов (python, wscript, bash, node…) получают названия и пути только в этих переменных, не в аргументах: аргумент они могут выполнить как код.",
-            ),
-            p.text_3,
-        ).mt(px(6.)));
-        body = body.child(
-            div()
-                .mb(px(8.))
-                .px(px(16.))
-                .py(px(13.))
-                .rounded(theme::r(10.))
-                .bg(p.raise)
-                .border_1()
-                .border_color(p.line)
-                .child(help),
         );
+        let programs = ui::Group::new(L("Run a program", "Запуск программы"))
+            .row(on_added)
+            .row(on_done)
+            .row(console)
+            .row(self.params_row(p));
 
         // ---- e-mail -------------------------------------------------------------------------
-        body = body.child(ui::sub(
-            L("E-mail on download completion", "Письмо о готовой загрузке"),
-            false,
-            p,
-        ));
-        body = body.child(self.a_toggle(
+        let mail_on = a.mail.enabled;
+        let auth_on = mail_on && a.mail.auth;
+        let mail = self.alert_switch(
             "set-al-mail",
-            a.mail.enabled,
-            L("Send an e-mail when a download finishes", "Присылать письмо, когда загрузка готова"),
+            L(
+                "Send an e-mail when a download finishes",
+                "Присылать письмо, когда загрузка готова",
+            ),
             L(
                 "Name, size, folder and how long it took. Sent over the regular network, never through Air's adapter.",
                 "Название, размер, папка и сколько качалось. Уходит через обычную сеть, никогда через адаптер Эфира.",
             ),
+            &a,
+            |a| &mut a.mail.enabled,
+            None,
             p,
             window,
             cx,
-            |a| a.mail.enabled = !a.mail.enabled,
-        ));
-        body = body.child(self.a_row(
+        );
+        let from = self.a_row(
             ABox::From,
+            "set-al-from",
             L("From", "От кого"),
             L("The sender's address.", "Адрес отправителя.").to_owned(),
             "bolttorrent@example.org",
-            320.,
-            box_value(ABox::From, &a, &r, app),
+            Some(320.),
+            None,
+            Some(mail_on),
             p,
             window,
             cx,
-        ));
-        body = body.child(
-            self.a_row(
-                ABox::To,
-                L("To", "Кому"),
-                L(
-                    "One or more addresses, separated by commas.",
-                    "Один или несколько адресов через запятую.",
-                )
-                .to_owned(),
-                "me@example.org, family@example.org",
-                320.,
-                box_value(ABox::To, &a, &r, app),
-                p,
-                window,
-                cx,
-            ),
         );
-        body = body.child(self.a_row(
+        let to = self.a_row(
+            ABox::To,
+            "set-al-to",
+            L("To", "Кому"),
+            L(
+                "One or more addresses, separated by commas.",
+                "Один или несколько адресов через запятую.",
+            )
+            .to_owned(),
+            "me@example.org, family@example.org",
+            Some(320.),
+            None,
+            Some(mail_on),
+            p,
+            window,
+            cx,
+        );
+        let port = a.mail.security.default_port();
+        let server = self.a_row(
             ABox::Server,
+            "set-al-server",
             L("SMTP server", "SMTP-сервер"),
             tr(
-                format!(
-                    "Without a port: {} for this security.",
-                    a.mail.security.default_port()
-                ),
-                format!(
-                    "Без порта: {} для этой защиты.",
-                    a.mail.security.default_port()
-                ),
+                format!("Without a port: {port}, the port of this security."),
+                format!("Без порта — {port}, порт этой защиты."),
             ),
             "smtp.example.org:587",
-            320.,
-            box_value(ABox::Server, &a, &r, app),
+            Some(320.),
+            None,
+            Some(mail_on),
             p,
             window,
             cx,
-        ));
-        let mut sec = ui::seg(p);
-        for (i, (v, label)) in [
-            (MailSecurity::None, L("None", "Нет")),
-            (MailSecurity::StartTls, "STARTTLS"),
-            (MailSecurity::Tls, "SSL/TLS"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let now = a.mail.security;
-            sec = sec.child(
-                ui::seg_item(format!("set-al-sec-{i}"), label, v == now, p).on_click(cx.listener(
-                    move |this, _, _, cx| this.save_alerts(cx, None, move |a| a.mail.security = v),
-                )),
-            );
-        }
-        body = body.child(
-            ui::row(p)
-                .child(ui::label(
-                    L("Secure connection", "Защищённое соединение"),
-                    Some((
-                        L(
-                            "STARTTLS: port 587 or 25. SSL/TLS: port 465. None only for a server on this computer or network.",
-                            "STARTTLS — порт 587 или 25. SSL/TLS — порт 465. «Нет» — только для сервера на этом компьютере или в своей сети.",
-                        )
-                        .into(),
-                        p.text_3,
-                    )),
-                    p,
-                ))
-                .child(sec),
         );
-        body = body.child(self.a_toggle(
-            "set-al-auth",
-            a.mail.auth,
-            L("Authentication", "Вход на сервер"),
-            L(
-                "The password is kept encrypted for your Windows user (DPAPI), never as plain text.",
-                "Пароль хранится зашифрованным для вашей учётной записи Windows (DPAPI), а не открытым текстом.",
-            ),
+        let security = ui::Row::new(
+            "set-al-sec-row",
+            L("Secure connection", "Защищённое соединение"),
+        )
+        .hint(L(
+            "STARTTLS: port 587 or 25. SSL/TLS: port 465. None only for a server on this computer or your own network.",
+            "STARTTLS — порт 587 или 25. SSL/TLS — порт 465. «Нет» — только для сервера на этом компьютере или в своей сети.",
+        ))
+        .control(ui::choice(
+            "set-al-sec",
+            &[
+                (MailSecurity::None, L("None", "Нет")),
+                (MailSecurity::StartTls, "STARTTLS"),
+                (MailSecurity::Tls, "SSL/TLS"),
+            ],
+            a.mail.security,
             p,
-            window,
-            cx,
-            |a| a.mail.auth = !a.mail.auth,
-        ));
-        if a.mail.auth {
-            body = body.child(self.a_row(
-                ABox::User,
-                L("Username", "Имя пользователя"),
-                L("Often the whole address.", "Часто это весь адрес.").to_owned(),
-                "me@example.org",
-                320.,
-                box_value(ABox::User, &a, &r, app),
-                p,
-                window,
-                cx,
-            ));
-            let saved = a.mail.password.is_some();
-            let mut pw = self.a_row(
-                ABox::Password,
-                L("Password", "Пароль"),
-                if saved {
-                    L(
-                        "Saved. Type a new one to replace it.",
-                        "Сохранён. Введите новый, чтобы заменить.",
-                    )
-                } else {
-                    L("Not saved yet.", "Пока не сохранён.")
-                }
-                .to_owned(),
-                if saved {
-                    "••••••••"
-                } else {
-                    ""
-                },
-                if saved { 284. } else { 320. },
-                String::new(),
-                p,
-                window,
-                cx,
-            );
-            if saved {
-                pw = pw.child(
-                    ui::icon_btn(
-                        "set-al-pw-x",
-                        glyph::CANCEL,
-                        L("Forget the password", "Забыть пароль"),
-                        p,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.alerts.typed_pw = None;
-                        this.save_alerts(cx, Some(String::new()), |_| {})
-                    })),
-                );
-            }
-            body = body.child(pw);
-        }
-        let mut test = div().mb(px(8.)).flex().items_center().gap(px(10.)).child(
-            btn(
-                "set-al-test",
-                Btn::Ghost,
-                Size::Md,
-                None,
-                L("Send test e-mail", "Отправить проверочное письмо"),
-                self.alerts.testing,
-                p,
-            )
-            .when(!self.alerts.testing, |b| {
-                b.on_click(cx.listener(|this, _, _, cx| this.send_test(cx)))
+            |v| {
+                Box::new(cx.listener(move |this, _, _, cx| {
+                    this.save_alerts(cx, None, move |a| a.mail.security = v)
+                }))
+            },
+        ))
+        .sub(mail_on)
+        .changed(
+            a.mail.security != da.mail.security,
+            cx.listener(|this, _, _, cx| {
+                this.save_alerts(cx, None, |a| a.mail.security = MailSecurity::default())
             }),
         );
-        if self.alerts.testing {
-            test = test.child(spinner("set-al-testing", 14., p));
-        }
-        match &self.alerts.test_result {
-            Some(Ok(to)) => {
-                test = test.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(theme::fs(12.))
-                        .text_color(p.green)
-                        .child(crate::views::dialogs::glyph_el(glyph::CHECK, 11.))
-                        .child(tr(format!("Sent to {to}"), format!("Отправлено: {to}"))),
+        let auth = self.alert_switch(
+            "set-al-auth",
+            L("Sign in to the server", "Вход на сервер"),
+            L(
+                "With the name and password below. The password is kept encrypted for your Windows user (DPAPI), never as plain text.",
+                "С именем и паролем ниже. Пароль хранится зашифрованным для вашей учётной записи Windows (DPAPI), а не открытым текстом.",
+            ),
+            &a,
+            |a| &mut a.mail.auth,
+            Some(mail_on),
+            p,
+            window,
+            cx,
+        );
+        let user = self.a_row(
+            ABox::User,
+            "set-al-user",
+            L("Username", "Имя пользователя"),
+            L("Often the whole address.", "Часто это весь адрес.").to_owned(),
+            "me@example.org",
+            Some(320.),
+            None,
+            Some(auth_on),
+            p,
+            window,
+            cx,
+        );
+        let pw_saved = a.mail.password.is_some();
+        let pw_title = L("Password", "Пароль");
+        let (pw_box, pw_error, pw_focus) = self.a_input(
+            ABox::Password,
+            pw_title,
+            String::new(),
+            if pw_saved { "••••••••" } else { "" },
+            Some(if pw_saved { 286. } else { 320. }),
+            None,
+            !auth_on,
+            p,
+            window,
+            cx,
+        );
+        let forget = pw_saved.then(|| {
+            ui::x_btn(
+                "set-al-pw-x",
+                "x",
+                L("Forget the password", "Забыть пароль"),
+                p,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.alerts.typed_pw = None;
+                this.save_alerts(cx, Some(String::new()), |_| {})
+            }))
+        });
+        let password = ui::Row::new("set-al-pw", pw_title)
+            .hint(if pw_saved {
+                L(
+                    "Saved. A new one typed here replaces it, × forgets it.",
+                    "Сохранён. Новый, введённый здесь, заменит его, а × — забудет.",
                 )
-            }
-            Some(Err(e)) => {
-                test = test.child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(theme::fs(12.))
-                        .line_height(theme::fs(16.))
-                        .text_color(p.red)
-                        .child(tr(format!("Not sent: {e}"), format!("Не отправлено: {e}"))),
+            } else {
+                L(
+                    "Not saved yet. Saved when you leave the box.",
+                    "Пока не сохранён. Сохраняется, когда уходите из поля.",
                 )
-            }
-            None => {}
-        }
-        body.child(test)
+            })
+            .error(pw_error)
+            .focus_on_label(pw_focus)
+            .control(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(pw_box)
+                    .children(forget),
+            )
+            .sub(auth_on);
+        let test = self.test_row(mail_on, p, cx);
+        let email = ui::Group::new(L("E-mail when a download finishes", "Письмо о готовой загрузке"))
+            .row(mail)
+            .row(from)
+            .row(to)
+            .row(server)
+            .row(security)
+            .row(auth)
+            .row(user)
+            .row(password)
+            .row(test);
+
+        div()
+            .flex()
+            .flex_col()
+            .child(windows.build(p))
+            .child(programs.build(p))
+            .child(email.build(p))
+    }
+
+    /// «Проверочное письмо»: sends one now with the settings above; the answer under the title.
+    fn test_row(&mut self, mail_on: bool, p: &Palette, cx: &mut Context<Self>) -> ui::Row {
+        let testing = self.alerts.testing;
+        let (hint, error, sent) = match &self.alerts.test_result {
+            Some(Ok(to)) => (
+                tr(format!("Sent to {to}."), format!("Отправлено: {to}.")),
+                None,
+                true,
+            ),
+            Some(Err(e)) => (
+                String::new(),
+                Some(tr(format!("Not sent: {e}"), format!("Не отправлено: {e}"))),
+                false,
+            ),
+            None => (
+                L(
+                    "Sends one now with the settings above, the password typed included.",
+                    "Отправляет письмо сейчас с настройками выше, включая только что введённый пароль.",
+                )
+                .to_owned(),
+                None,
+                false,
+            ),
+        };
+        let button = ui::button("set-al-test", Some("send"), L("Send", "Отправить"), p)
+        .when(testing, |b| b.opacity(0.5).cursor_default())
+        .when(!testing, |b| {
+            b.on_click(cx.listener(|this, _, _, cx| this.send_test(cx)))
+        });
+        ui::Row::new("set-al-test-row", L("Test e-mail", "Проверочное письмо"))
+            .hint(hint)
+            .error(error)
+            .control(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .when(testing, |d| d.child(spinner("set-al-testing", 14., p)))
+                    .when(sent, |d| d.child(theme::svg_icon("check", 14., p.green)))
+                    .child(button),
+            )
+            .sub(mail_on)
     }
 
     /// The smart filter's expressions, one a line; saved when the box is left.
@@ -1021,7 +1308,11 @@ impl SettingsView {
                         match bolttorrent_services::validate_smart_filters(&list) {
                             Ok(()) => {
                                 this.alerts.filters_error = None;
+                                ui::touch(
+                                    L("Smart episode filter", "Умный фильтр эпизодов").into(),
+                                );
                                 this.save_rss(cx, move |r| r.smart_filters = list);
+                                ui::untouch();
                             }
                             Err(e) => {
                                 this.alerts.filters_error = Some(e.to_string());
@@ -1048,7 +1339,8 @@ impl SettingsView {
         state
     }
 
-    /// «RSS»: fetching, the interval, articles per feed, auto-download, the smart filter.
+    /// «RSS»: the RSS window, fetching, the interval, articles per feed, auto-download, the
+    /// smart filter.
     pub(super) fn rss_settings(
         &mut self,
         app: &AppSettings,
@@ -1056,201 +1348,171 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let (Some(a), Some(r)) = (self.alerts.alerts.clone(), self.alerts.rss.clone()) else {
+        let Some(r) = self.alerts.rss.clone().filter(|_| self.alerts.alerts.is_some()) else {
             return self.alerts_waiting(p, cx);
         };
-        let mut body = div().flex().flex_col();
-        body = body.child(ui::sub(L("Reader", "Чтение лент"), true, p));
-        body = body.child(ui::toggle_row(
-            ui::check_label(
-                "set-rss-fetch",
-                r.fetching,
-                L("Enable fetching RSS feeds", "Проверять RSS-ленты"),
-                Some(
-                    L(
-                        "Off: feeds are checked only when you press Refresh in the RSS window.",
-                        "Выключено: ленты проверяются, только когда вы нажмёте «Обновить» в окне RSS.",
-                    )
-                    .into(),
+        let dr = RssOptions::default();
+        let d_mins = defaults::window().rss_refresh_mins;
+
+        // ---- reading feeds ------------------------------------------------------------------
+        let open = ui::Row::new("set-rss-open-row", L("RSS feeds and rules", "RSS-ленты и правила"))
+            .hint(L(
+                "The feeds, their folders and the auto-download rules are in the RSS window (Ctrl+R).",
+                "Ленты, их папки и правила автозагрузки — в окне RSS (Ctrl+R).",
+            ))
+            .control(
+                ui::button("set-rss-open", Some("rss"), L("Open…", "Открыть…"), p).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| {
+                            m.open_settings(false, None, cx);
+                            m.open_rss(true, cx);
+                        })
+                    }),
                 ),
+            );
+        let fetch = self.rss_switch(
+            "set-rss-fetch",
+            L("Check the feeds by themselves", "Проверять ленты самостоятельно"),
+            L(
+                "Off: feeds are checked only when you press Refresh in the RSS window.",
+                "Выключено: ленты проверяются, только когда вы нажмёте «Обновить» в окне RSS.",
+            ),
+            &r,
+            |r| &mut r.fetching,
+            p,
+            window,
+            cx,
+        );
+        let mins = self
+            .a_row(
+                ABox::RssMins,
+                "set-rss-mins",
+                L("Check every", "Проверять каждые"),
+                L(
+                    "A feed that keeps failing waits twice as long each time, at most a day.",
+                    "Лента, которая не открывается, ждёт каждый раз вдвое дольше, но не больше суток.",
+                )
+                .to_owned(),
+                "30",
+                None,
+                Some(L("min", "мин")),
+                Some(r.fetching),
                 p,
                 window,
                 cx,
             )
-            .on_click(cx.listener(|this, _, _, cx| this.save_rss(cx, |r| r.fetching = !r.fetching))),
-            p,
-        ));
-        body = body.child(self.a_row(
-            ABox::RssMins,
-            L("Feeds refresh interval", "Как часто проверять ленты"),
-            L(
-                "Minutes. A feed that keeps failing waits twice as long each time, at most a day.",
-                "В минутах. Лента, которая не открывается, ждёт каждый раз вдвое дольше, но не больше суток.",
-            )
-            .to_owned(),
-            "30",
-            120.,
-            box_value(ABox::RssMins, &a, &r, app),
-            p,
-            window,
-            cx,
-        ));
-        body = body.child(
-            self.a_row(
+            .keywords("refresh interval интервал обновления")
+            .changed(
+                app.rss_refresh_mins != d_mins,
+                cx.listener(move |this, _, _, cx| {
+                    this.edit_app(cx, move |a| a.rss_refresh_mins = d_mins)
+                }),
+            );
+        let max = self
+            .a_row(
                 ABox::MaxArticles,
-                L(
-                    "Maximum number of articles per feed",
-                    "Сколько записей хранить в ленте",
-                ),
+                "set-rss-max",
+                L("Articles kept per feed", "Записей хранить в ленте"),
                 L(
                     "The newest are kept. 0 keeps none.",
                     "Хранятся самые новые. 0 — не хранить.",
                 )
                 .to_owned(),
                 "300",
-                120.,
-                box_value(ABox::MaxArticles, &a, &r, app),
+                None,
+                Some(""),
+                None,
                 p,
                 window,
                 cx,
-            ),
-        );
+            )
+            .changed(
+                r.max_articles != dr.max_articles,
+                cx.listener(move |this, _, _, cx| {
+                    this.save_rss(cx, move |r| r.max_articles = dr.max_articles)
+                }),
+            );
+        let reading = ui::Group::new(L("Reading feeds", "Чтение лент"))
+            .row(open)
+            .row(fetch)
+            .row(mins)
+            .row(max);
 
-        body = body.child(ui::sub(L("Downloader", "Автозагрузка"), false, p));
-        body = body.child(ui::toggle_row(
-            ui::check_label(
-                "set-rss-auto",
-                r.auto_download,
-                L(
-                    "Enable auto downloading of RSS torrents",
-                    "Скачивать по правилам RSS",
-                ),
-                Some(
-                    L(
-                        "The rules add matching items to Intake by themselves. Air never uses RSS.",
-                        "Правила сами добавляют подходящие записи в Приёмную. Эфир RSS не использует.",
-                    )
-                    .into(),
-                ),
-                p,
-                window,
-                cx,
-            )
-            .on_click(
-                cx.listener(|this, _, _, cx| this.save_rss(cx, |r| r.auto_download = !r.auto_download)),
+        // ---- auto-download ------------------------------------------------------------------
+        let auto = self.rss_switch(
+            "set-rss-auto",
+            L("Download by the RSS rules", "Скачивать по правилам RSS"),
+            L(
+                "The rules add matching items to Intake by themselves; Air never uses RSS.",
+                "Правила сами добавляют подходящие записи в Приёмную; Эфир RSS не использует.",
             ),
+            &r,
+            |r| &mut r.auto_download,
             p,
-        ));
-        body = body.child(ui::toggle_row(
-            ui::check_label(
-                "set-rss-repack",
-                r.download_repacks,
-                L(
-                    "Download REPACK/PROPER episodes",
-                    "Скачивать эпизоды REPACK/PROPER",
-                ),
-                Some(
-                    L(
-                        "The smart episode filter takes a repack of an episode it already took.",
-                        "Умный фильтр эпизодов возьмёт исправленный выпуск уже скачанного эпизода.",
-                    )
-                    .into(),
-                ),
-                p,
-                window,
-                cx,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.save_rss(cx, |r| r.download_repacks = !r.download_repacks)
-            })),
+            window,
+            cx,
+        );
+        let repacks = self.rss_switch(
+            "set-rss-repack",
+            L(
+                "Download REPACK/PROPER episodes",
+                "Скачивать эпизоды REPACK/PROPER",
+            ),
+            L(
+                "The smart filter takes a corrected release of an episode it already took.",
+                "Умный фильтр возьмёт исправленный выпуск уже скачанного эпизода.",
+            ),
+            &r,
+            |r| &mut r.download_repacks,
             p,
-        ));
+            window,
+            cx,
+        );
         let filters = self.filters_box(&r.smart_filters.join("\n"), window, cx);
         let focused = filters.focus_handle(cx).contains_focused(window, cx);
         let err = self.alerts.filters_error.clone();
-        let is_default = r.smart_filters
-            == bolttorrent_services::DEFAULT_SMART_FILTERS
-                .iter()
-                .map(|s| (*s).to_owned())
-                .collect::<Vec<_>>();
-        body = body.child(
-            ui::block(p)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(ui::title(
-                            L("Smart episode filter", "Умный фильтр эпизодов"),
-                            p,
-                        ))
-                        .when(!is_default, |d| {
-                            d.child(
-                                btn(
-                                    "set-rss-filters-reset",
-                                    Btn::Ghost,
-                                    Size::Sm,
-                                    None,
-                                    L("As in qBittorrent", "Как в qBittorrent"),
-                                    false,
-                                    p,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    // The defaults are right: an error about the old text goes.
-                                    this.alerts.filters_error = None;
-                                    this.save_rss(cx, |r| {
-                                        r.smart_filters = bolttorrent_services::DEFAULT_SMART_FILTERS
-                                            .iter()
-                                            .map(|s| (*s).to_owned())
-                                            .collect()
-                                    })
-                                })),
-                            )
-                        }),
-                )
-                .child(
-                    input_frame(focused, err.is_some(), p)
-                        .font_family(theme::font_mono())
-                        .child(
-                            Textarea::new(&filters)
-                                .appearance(false)
-                                .bordered(false)
-                                .font_family(theme::font_mono())
-                                .text_size(theme::fs(12.5))
-                                .line_height(theme::fs(19.))
-                                .h(px(4. * 19. + 16.)),
-                        ),
-                )
-                .child(match err {
-                    Some(e) => ui::block_small(e, p.red),
-                    None => ui::block_small(
-                        L(
-                            "Regular expressions, one a line, that find the episode in a title: S01E02, 1x02, a date like 2026.12.11. A rule with the smart filter takes each episode once. Saved when you leave the box.",
-                            "Регулярные выражения по одному в строке: по ним в названии находится эпизод — S01E02, 1x02, дата вроде 2026.12.11. Правило с умным фильтром берёт каждый эпизод один раз. Сохраняется, когда уходите из поля.",
-                        ),
-                        p.text_3,
-                    ),
-                }),
-        );
-        body.child(
-            div().mt(px(12.)).flex().child(
-                btn(
-                    "set-rss-open",
-                    Btn::Ghost,
-                    Size::Md,
-                    Some(glyph::PAGE),
-                    L("Open RSS feeds and rules…", "Открыть RSS-ленты и правила…"),
-                    false,
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.model.update(cx, |m, cx| {
-                        m.open_settings(false, None, cx);
-                        m.open_rss(true, cx);
-                    })
-                })),
+        let is_default = r.smart_filters == dr.smart_filters;
+        let filters_row = ui::Row::new(
+            "set-rss-filters",
+            L("Smart episode filter", "Умный фильтр эпизодов"),
+        )
+        .hint(L(
+            "Regular expressions, one a line, that find the episode in a title: S01E02, 1x02, a date like 2026.12.11. A rule with the smart filter takes each episode once. Saved when you leave the box.",
+            "Регулярные выражения по одному в строке: по ним в названии находится эпизод — S01E02, 1x02, дата вроде 2026.12.11. Правило с умным фильтром берёт каждый эпизод один раз. Сохраняется, когда уходите из поля.",
+        ))
+        .error(err.clone())
+        .keywords("regex regular expressions регулярные выражения")
+        .wide()
+        .control(
+            ui::text_area(focused, err.is_some(), p).child(
+                Textarea::new(&filters)
+                    .appearance(false)
+                    .bordered(false)
+                    .font_family(theme::font_mono())
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(18.))
+                    .h(px(4. * f32::from(theme::fs(18.)) + 8.)),
             ),
         )
+        .changed(
+            !is_default,
+            cx.listener(|this, _, _, cx| {
+                // The defaults are right: an error about the old text goes.
+                this.alerts.filters_error = None;
+                this.save_rss(cx, |r| r.smart_filters = RssOptions::default().smart_filters)
+            }),
+        );
+        let downloading = ui::Group::new(L("Auto-download", "Автозагрузка"))
+            .intake()
+            .row(auto)
+            .row(repacks)
+            .row(filters_row);
+
+        div()
+            .flex()
+            .flex_col()
+            .child(reading.build(p))
+            .child(downloading.build(p))
     }
 }
 
@@ -1277,5 +1539,20 @@ mod tests {
         ] {
             assert!(keys.contains(&k), "{k}");
         }
+    }
+
+    #[test]
+    fn a_picked_program_keeps_the_arguments() {
+        let exe = "C:\\Tools\\new.exe";
+        assert_eq!(with_program("", exe), "\"C:\\Tools\\new.exe\"");
+        assert_eq!(
+            with_program("\"C:\\Old Tools\\a.exe\" \"%N\" \"%F\"", exe),
+            "\"C:\\Tools\\new.exe\" \"%N\" \"%F\""
+        );
+        assert_eq!(
+            with_program("C:\\old.exe %N", exe),
+            "\"C:\\Tools\\new.exe\" %N"
+        );
+        assert_eq!(with_program("  C:\\old.exe  ", exe), "\"C:\\Tools\\new.exe\"");
     }
 }
