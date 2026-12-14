@@ -378,9 +378,11 @@ impl SettingsView {
                     let n = u64::from(lf.keep);
                     match u {
                         AgeUnit::Days => plural(n, ["day", "days"], ["день", "дня", "дней"]),
-                        AgeUnit::Months => {
-                            plural(n, ["month", "months"], ["месяц", "месяца", "месяцев"])
-                        }
+                        AgeUnit::Months => plural(
+                            n,
+                            ["month", "months"],
+                            ["месяц", "месяца", "месяцев"],
+                        ),
                         AgeUnit::Years => plural(n, ["year", "years"], ["год", "года", "лет"]),
                     }
                     .to_owned()
