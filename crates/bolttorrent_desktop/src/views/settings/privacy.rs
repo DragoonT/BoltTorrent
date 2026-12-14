@@ -1,18 +1,17 @@
-//! Privacy (the IP blocklist, banned peers, Intake's SOCKS5 proxy), and the watched folders and
-//! categories of Downloads (in the «Группы» rows).
+//! Privacy (the IP blocklist, banned peers and bans by range, Intake's SOCKS5 proxy and
+//! anonymous mode), and the watched folders and categories of Downloads (in the «Группы» rows).
 
 use gpui_kit::{
-    AnyElement, AsyncWindowContext, Context, Div, Focusable as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    Window, div, px,
+    AsyncWindowContext, Context, Div, Focusable as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 
 use super::{Key, SettingsView, defaults, fmt_num, same_path, tr, ui};
 use crate::{
     api::{AppSettings, Category, EngineSettings},
     i18n::{L, plural},
-    theme::{Palette, glyph},
-    views::dialogs::{Btn, Size, btn, leaf},
+    theme::Palette,
+    views::dialogs::leaf,
 };
 
 impl SettingsView {
@@ -23,11 +22,15 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let d = defaults::engine();
+
+        // ---- IP blocklist ---------------------------------------------------------------------
         let n = s.blocklist_count;
+        let mut list_warn = None;
         let list_hint = if s.blocklist.is_none() {
             L(
-                "An address or a file of IP ranges. BoltTorrent doesn't connect to peers in them. Empty means off.",
-                "Адрес или файл с диапазонами IP. BoltTorrent не соединяется с пирами из них. Пусто — выключено.",
+                "An address or a file of IP ranges (.p2p, .dat, .txt). BoltTorrent doesn't connect to peers in them, in Air and in Intake. Empty means off.",
+                "Адрес или файл с диапазонами IP (.p2p, .dat, .txt). BoltTorrent не соединяется с пирами из них — ни в Эфире, ни в Приёмной. Пусто — выключено.",
             )
             .to_owned()
         } else if n > 0 {
@@ -47,128 +50,164 @@ impl SettingsView {
                 ),
             )
         } else {
-            L(
+            list_warn = Some(L(
                 "No ranges loaded from it yet. If this stays, check that the address opens or the file exists.",
                 "Из него пока ничего не загружено. Если так и останется, проверьте, что адрес открывается или файл на месте.",
+            ));
+            L(
+                "An address or a file of IP ranges.",
+                "Адрес или файл с диапазонами IP.",
             )
             .to_owned()
         };
-        let file_btn = btn(
-            "set-list-file",
-            Btn::Ghost,
-            Size::Sm,
-            Some(glyph::DOCUMENT),
-            L("File…", "Файл…"),
-            false,
-            p,
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.pick_path(false, cx, |this, f, cx| {
-                this.save_engine(
-                    L(
-                        "Couldn't change the blocklist",
-                        "Не удалось сменить чёрный список",
-                    ),
-                    cx,
-                    |o| o.blocklist = Some(f),
-                )
-            });
-        }))
-        .into_any_element();
-        let blocklist = self.text_block(
+        let list_title = L("List of IP ranges", "Список диапазонов IP");
+        let list_state = self.field(
             Key::Blocklist,
-            L("List of IP ranges", "Список диапазонов IP"),
-            list_hint.into(),
-            s.blocklist.clone(),
+            Some(s.blocklist.clone().unwrap_or_default()),
             L(
                 "https://… or C:\\Lists\\blocklist.p2p",
                 "https://… или C:\\Lists\\blocklist.p2p",
             ),
-            Some(file_btn),
-            p,
             window,
             cx,
         );
-
-        let banned: AnyElement = if s.banned.is_empty() {
-            ui::cs(
-                L(
-                    "No one is banned. Ban a peer below or in a torrent's details, Peers tab.",
-                    "Заблокированных нет. Заблокировать можно ниже или в подробностях раздачи, вкладка «Пиры».",
-                ),
-                true,
-                p,
-            )
-            .into_any_element()
-        } else {
-            let mut list = ui::list(false, p);
-            let last = s.banned.len() - 1;
-            for (i, ip) in s.banned.iter().enumerate() {
-                let ip_c = ip.clone();
-                list = list.child(
-                    ui::item(i == last, p)
-                        .child(ui::item_text(ip.clone(), None, true, p))
-                        .child(
-                            btn(
-                                SharedString::from(format!("set-unban-{i}")),
-                                Btn::Ghost,
-                                Size::Sm,
-                                None,
-                                L("Unban", "Разблокировать"),
-                                false,
-                                p,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    let ip = ip_c.clone();
-                                    let what = tr(
-                                        format!("Couldn't unban {ip}"),
-                                        format!("Не удалось разблокировать {ip}"),
-                                    );
-                                    this.call(&what, cx, move |b| b.unban_peer(&ip));
-                                },
-                            )),
+        self.titles.insert(Key::Blocklist, list_title.into());
+        let list_focus = list_state.read(cx).focus_handle(cx);
+        let list_error = self.fields.get(&Key::Blocklist).and_then(|f| f.error.clone());
+        let file_btn = ui::button("set-list-file", Some("file"), L("File…", "Файл…"), p)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.pick_path(false, cx, |this, f, cx| {
+                    this.save_engine(
+                        L(
+                            "Couldn't change the blocklist",
+                            "Не удалось сменить чёрный список",
                         ),
-                );
-            }
-            list.into_any_element()
-        };
-
-        let proxy = self.text_block(
-            Key::Proxy,
-            L("SOCKS5 proxy", "Прокси SOCKS5"),
-            L(
-                "Intake's peers and http trackers go through it; socks5h:// also resolves names on the proxy. While it is set, DHT, LSD, UPnP, uTP and UDP trackers are off for Intake. Never applies to Air: Air goes only through the adapter. Empty means off.",
-                "Пиры и http-трекеры Приёмной идут через него; socks5h:// ещё и разрешает имена на прокси. Пока он задан, DHT, LSD, UPnP, uTP и UDP-трекеры у Приёмной выключены. К Эфиру не относится: Эфир ходит только через адаптер. Пусто — выключено.",
+                        cx,
+                        |o| o.blocklist = Some(f),
+                    )
+                });
+            }));
+        let blocklist = ui::Row::new("set-blocklist", list_title)
+            .hint(list_hint)
+            .warn(list_warn)
+            .error(list_error.clone())
+            .keywords("blocklist ip filter p2p dat чёрный список фильтр")
+            .focus_on_label(list_focus.clone())
+            .wide()
+            .control(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(ui::text_box(
+                        &list_state,
+                        list_focus.clone(),
+                        list_focus.is_focused(window),
+                        list_error.is_some(),
+                        None,
+                        p,
+                    ))
+                    .child(file_btn),
             )
-            .to_owned()
-            .into(),
-            s.intake_proxy.clone(),
+            .changed(
+                s.blocklist != d.blocklist,
+                cx.listener(|this, _, _, cx| {
+                    this.save_engine(
+                        L(
+                            "Couldn't change the blocklist",
+                            "Не удалось сменить чёрный список",
+                        ),
+                        cx,
+                        |o| o.blocklist = None,
+                    )
+                }),
+            );
+        let lists = ui::Group::new(L("IP blocklist", "Чёрный список IP")).row(blocklist);
+
+        // ---- banned peers ---------------------------------------------------------------------
+        let words = "ban banned unban блокировка заблокированные разблокировать";
+        let mut banned = ui::Group::new(L("Banned peers", "Заблокированные пиры"));
+        if s.banned.is_empty() {
+            banned = banned.row(
+                ui::Row::new("set-banned-none", L("No one is banned", "Заблокированных нет"))
+                    .hint(L(
+                        "Ban a peer below, or in a torrent's details on the Peers tab.",
+                        "Заблокировать можно ниже или в подробностях раздачи, на вкладке «Пиры».",
+                    ))
+                    .keywords(words),
+            );
+        }
+        for (i, ip) in s.banned.iter().enumerate() {
+            let ip_c = ip.clone();
+            banned = banned.row(
+                ui::Row::new(SharedString::from(format!("set-banned-{i}")), ip.clone())
+                    .mono()
+                    .keywords(words)
+                    .control(
+                        ui::x_btn(
+                            SharedString::from(format!("set-unban-{i}")),
+                            "x",
+                            tr(format!("Unban {ip}"), format!("Разблокировать {ip}")),
+                            p,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.unban(ip_c.clone(), cx))),
+                    ),
+            );
+        }
+        let banned = banned.row(self.ban_row(p, window, cx));
+
+        // ---- Intake: proxy and anonymous mode -------------------------------------------------
+        let proxy_title = L("SOCKS5 proxy", "Прокси SOCKS5");
+        let proxy_state = self.field(
+            Key::Proxy,
+            Some(s.intake_proxy.clone().unwrap_or_default()),
             "socks5h://127.0.0.1:1080",
-            None,
-            p,
             window,
             cx,
         );
+        self.titles.insert(Key::Proxy, proxy_title.into());
+        let proxy_focus = proxy_state.read(cx).focus_handle(cx);
+        let proxy_error = self.fields.get(&Key::Proxy).and_then(|f| f.error.clone());
+        let proxy = ui::Row::new("set-proxy", proxy_title)
+            .hint(L(
+                "Intake's peers and http trackers go through it; socks5h:// also resolves names on the proxy. While it is set, DHT, LSD, UPnP, uTP and UDP trackers are off for Intake. Air never uses it: Air goes only through its adapter. Empty means off.",
+                "Пиры и http-трекеры Приёмной идут через него; socks5h:// ещё и разрешает имена на прокси. Пока он задан, DHT, LSD, UPnP, uTP и UDP-трекеры у Приёмной выключены. Эфир его не использует: он ходит только через свой адаптер. Пусто — выключено.",
+            ))
+            .error(proxy_error.clone())
+            .keywords("proxy socks socks5 socks5h прокси")
+            .focus_on_label(proxy_focus.clone())
+            .wide()
+            .control(div().w_full().flex().child(ui::text_box(
+                &proxy_state,
+                proxy_focus.clone(),
+                proxy_focus.is_focused(window),
+                proxy_error.is_some(),
+                None,
+                p,
+            )))
+            .changed(
+                s.intake_proxy != d.intake_proxy,
+                cx.listener(|this, _, _, cx| {
+                    this.save_engine(
+                        L("Couldn't change the proxy", "Не удалось сменить прокси"),
+                        cx,
+                        |o| o.intake_proxy = None,
+                    )
+                }),
+            );
+        let anon = self.anon_row(p, window, cx);
+        let intake = ui::Group::new(L("Proxy and anonymity", "Прокси и анонимность"))
+            .intake()
+            .row(proxy)
+            .row(anon);
 
-        // Bans by range and anonymous mode (`netx`).
-        let ban_box = self.ban_box(p, window, cx);
-        let anon = self.anon_block(p, window, cx);
         div()
             .flex()
             .flex_col()
-            .child(ui::sub(L("IP blocklist", "Чёрный список IP"), true, p))
-            .child(blocklist)
-            .child(ui::sub(L("Banned peers", "Заблокированные пиры"), false, p))
-            .child(banned)
-            .child(ban_box)
-            .child(ui::sub(
-                L("Proxy · Intake only", "Прокси · только Приёмная"),
-                false,
-                p,
-            ))
-            .child(proxy)
-            .child(anon)
+            .child(lists.build(p))
+            .child(banned.build(p))
+            .child(intake.build(p))
     }
 
     /// «Папки слежения» (↓ Intake) of Downloads. The app keeps the folders in `watch_dirs` with

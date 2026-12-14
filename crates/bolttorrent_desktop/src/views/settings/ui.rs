@@ -106,10 +106,10 @@
 //!
 //! # The older pieces
 //!
-//! The functions below the «Группы» section that are marked *Deprecated* (`sub`, `row`,
-//! `check_label`, `toggle_row`, `block`, `group`, `label`, `list`, `item`, `seg`, …) draw the
-//! round-10 cards (`.set-row`, `.set-sub`, `.set-block`, …). They stay until every page has moved
-//! to the blocks above; do not use them in new code.
+//! The functions below the «Группы» section that are marked *Deprecated* (`row`, `group`,
+//! `label`, `title`, `seg_item`, `chip`, …) draw the round-10 cards (`.set-row`, …). Every
+//! page is on the blocks above now; the few still used here and there go when their last use
+//! does. Do not use them in new code.
 
 use std::{
     cell::{Cell, RefCell},
@@ -134,27 +134,6 @@ use crate::{
     views::dialogs::{glyph_el, tip},
 };
 
-/// *Deprecated: use [`Group::new`].* `.set-sub`: sleek uppercase group label with a subtle
-/// accent dot.
-pub fn sub(text: &str, first: bool, p: &Palette) -> Div {
-    div()
-        .mt(px(if first { 2. } else { 20. }))
-        .mb(px(8.))
-        .flex()
-        .items_center()
-        .gap(px(7.))
-        .child(div().size(px(6.)).rounded_full().bg(p.k.opacity(0.8)))
-        .child(
-            div()
-                .font_family(theme::font_mono())
-                .text_size(theme::fs(11.))
-                .line_height(theme::fs(12.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(p.text_3)
-                .child(text.to_uppercase()),
-        )
-}
-
 fn card_surface(d: Div, p: &Palette) -> Div {
     let d = d
         .rounded(theme::r(12.))
@@ -172,24 +151,6 @@ fn card_surface(d: Div, p: &Palette) -> Div {
             inset: false,
         }])
     }
-}
-
-/// Subtle pill badge indicating a setting takes effect after restart.
-pub fn badge_restart(p: &Palette) -> Div {
-    div()
-        .flex_shrink_0()
-        .px(px(7.))
-        .py(px(2.))
-        .rounded(theme::r(5.))
-        .bg(p.amber.opacity(if p.dark { 0.14 } else { 0.12 }))
-        .border_1()
-        .border_color(p.amber.opacity(0.30))
-        .text_size(theme::fs(10.5))
-        .line_height(theme::fs(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(p.amber)
-        .whitespace_nowrap()
-        .child(crate::i18n::L("Restart", "Перезапуск"))
 }
 
 /// *Deprecated: use [`Row::new`] in a [`Group`].* `.set-row`: an elevated rounded setting card
@@ -459,86 +420,9 @@ fn switch_with_t(t: f32, p: &Palette) -> Div {
         )
 }
 
-/// *Deprecated: use the «Группы» blocks.* Full-width clickable switch row label: title & explanation on the left, animated pill switch on right.
-pub fn check_label(
-    id: impl Into<SharedString>,
-    on: bool,
-    title_text: impl Into<SharedString>,
-    text: Option<SharedString>,
-    p: &Palette,
-    window: &mut Window,
-    cx: &mut App,
-) -> Stateful<Div> {
-    let id: SharedString = id.into();
-    // Hover and press darken the border a step each.
-    let (hover, press) = (p.line_2, p.text_3);
-    div()
-        .id(id.clone())
-        .min_w_0()
-        .w_full()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(16.))
-        .px(px(16.))
-        .py(px(13.))
-        .rounded(theme::r(12.))
-        .bg(p.raise)
-        .border_1()
-        .border_color(p.line)
-        .when(!p.dark, |d| {
-            d.shadow(vec![gpui_kit::BoxShadow {
-                color: gpui_kit::black().opacity(0.035),
-                offset: gpui_kit::point(px(0.), px(1.)),
-                blur_radius: px(3.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-        })
-        .cursor_pointer()
-        .hover(move |s| s.border_color(hover))
-        .active(move |s| s.border_color(press))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(title(title_text, p))
-                .when_some(text, |this, t| {
-                    this.child(
-                        div()
-                            .mt(px(2.))
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.8))
-                            .text_color(p.text_3)
-                            .child(t),
-                    )
-                }),
-        )
-        .child(switch_at(id, on, p, window, cx))
-}
-
-/// *Deprecated: use the «Группы» blocks.* `Toggle` of Settings.tsx: spacing wrapper around the elevated interactive switch card.
-pub fn toggle_row(check: Stateful<Div>, _p: &Palette) -> Div {
-    div().mb(px(8.)).child(check)
-}
-
 /// How much the user's text size enlarges body text: 1 at 100 %, 1.25 at 125 %.
 pub fn text_scale() -> f32 {
     f32::from(theme::fs(13.)) / 13.
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.seg` (300 px wide in a settings row): the frame of a segmented choice.
-pub fn seg(p: &Palette) -> Div {
-    div()
-        .flex_shrink_0()
-        .min_w(px(300.))
-        .flex()
-        .gap(px(2.))
-        .p(px(3.))
-        .rounded(theme::r(8.))
-        .bg(p.raise_2)
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.seg > button`; attach the click.
@@ -550,17 +434,6 @@ pub fn seg_item(
     p: &Palette,
 ) -> Stateful<Div> {
     seg_item_inner(id, None, text, on, p)
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.seg > button` with a leading Lucide icon.
-pub fn seg_item_icon(
-    id: impl Into<SharedString>,
-    svg: &'static str,
-    text: impl Into<SharedString>,
-    on: bool,
-    p: &Palette,
-) -> Stateful<Div> {
-    seg_item_inner(id, Some(svg), text, on, p)
 }
 
 fn seg_item_inner(
@@ -731,29 +604,6 @@ pub fn cs(text: impl Into<SharedString>, lead: bool, p: &Palette) -> Div {
         .child(text.into())
 }
 
-/// *Deprecated: use the «Группы» blocks.* `.set-block`: an elevated card containing a label, controls, and explanation.
-pub fn block(p: &Palette) -> Div {
-    card_surface(
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .px(px(16.))
-            .py(px(13.))
-            .mb(px(8.)),
-        p,
-    )
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-block small`.
-pub fn block_small(text: impl Into<SharedString>, color: Hsla) -> Div {
-    div()
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(16.))
-        .text_color(color)
-        .child(text.into())
-}
-
 /// *Deprecated: use the «Группы» blocks.* `.set-group`: an elevated card holding a list of its own.
 #[allow(dead_code)] // kept while pages move; no page uses it any more
 pub fn group(p: &Palette) -> Div {
@@ -766,72 +616,6 @@ pub fn group(p: &Palette) -> Div {
             .mb(px(8.)),
         p,
     )
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-list` (`indent`: `.set-group > .set-list`, 28 px in, under a tick box).
-pub fn list(indent: bool, p: &Palette) -> Div {
-    div()
-        .mt(px(10.))
-        .when(indent, |this| this.ml(px(28.)))
-        .flex()
-        .flex_col()
-        .border_1()
-        .border_color(p.line)
-        .rounded(theme::r(8.))
-        .overflow_hidden()
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-item`: one line of a list; `last` has no hairline under it.
-pub fn item(last: bool, p: &Palette) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .min_h(px(40.))
-        .pt(px(4.))
-        .pb(px(4.))
-        .pr(px(6.))
-        .pl(px(12.))
-        .when(!last, |this| this.border_b_1().border_color(p.line))
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-item-t`: the bold line (cut with an ellipsis) and an optional quiet one.
-pub fn item_text(
-    b: impl Into<SharedString>,
-    line: Option<SharedString>,
-    mono: bool,
-    p: &Palette,
-) -> Div {
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .truncate()
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(18.))
-                .map(|this| {
-                    if mono {
-                        this.font_family(theme::font_mono())
-                    } else {
-                        this.font_weight(FontWeight::SEMIBOLD)
-                    }
-                })
-                .text_color(p.text)
-                .child(b.into()),
-        )
-        .when_some(line, |this, s| {
-            this.child(
-                div()
-                    .truncate()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
-                    .text_color(p.text_3)
-                    .child(s),
-            )
-        })
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.set-none`: the line of an empty list.
@@ -875,10 +659,12 @@ pub fn bar(indent: bool) -> Div {
         .when(indent, |this| this.pl(px(28.)))
 }
 
-/// Tactile keyboard chord rendered as discrete rounded `<kbd>` keycaps.
+/// Keys as rounded `<kbd>` keycaps: "Ctrl+Shift+O" is one chord, ", " separates keys that do
+/// things in turn ("Tab, ← / →"), " / " alternatives ("Ctrl+O / Ctrl+N"). A bare "," or "/" is
+/// a key ("Ctrl+,").
 pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
     let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
-    for (gi, group) in keys.split(',').enumerate() {
+    for (gi, group) in keys.split(", ").enumerate() {
         if gi > 0 {
             row = row.child(
                 div()
@@ -888,7 +674,7 @@ pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
             );
         }
         let mut g_div = div().flex().items_center().gap(px(4.));
-        for (ai, alt) in group.split('/').enumerate() {
+        for (ai, alt) in group.split(" / ").enumerate() {
             if ai > 0 {
                 g_div = g_div.child(
                     div()
@@ -935,29 +721,6 @@ pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
         row = row.child(g_div);
     }
     row
-}
-
-/// `.keys dt` / `.keys dd`: one shortcut card row with description + visual keycaps.
-pub fn key_line(keys: impl Into<SharedString>, what: impl Into<SharedString>, p: &Palette) -> Div {
-    let keys_str: SharedString = keys.into();
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(12.))
-        .px(px(14.))
-        .py(px(9.))
-        .border_b_1()
-        .border_color(p.line)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(theme::fs(13.))
-                .text_color(p.text_2)
-                .child(what.into()),
-        )
-        .child(kbd_chord(keys_str.as_ref(), p))
 }
 
 // ==== «Группы»: the blocks of every page (round 11) ============================================
@@ -1704,6 +1467,18 @@ pub fn button(
     text: impl Into<SharedString>,
     p: &Palette,
 ) -> Stateful<Div> {
+    button_if(id, icon, text, true, p)
+}
+
+/// [`button`], half seen and without pointer or hover when there is nothing to do (no port
+/// typed, nothing listening yet); attach the click only when `enabled`.
+pub fn button_if(
+    id: impl Into<SharedString>,
+    icon: Option<&'static str>,
+    text: impl Into<SharedString>,
+    enabled: bool,
+    p: &Palette,
+) -> Stateful<Div> {
     let (bg, hover) = (p.raise_2, p.raise_3);
     let press = crate::views::dialogs::press_shade(bg, hover, p);
     let id: SharedString = id.into();
@@ -1725,9 +1500,15 @@ pub fn button(
         .line_height(theme::fs(15.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(press))
+        .map(|d| {
+            if enabled {
+                d.cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(press))
+            } else {
+                d.opacity(0.5)
+            }
+        })
         .when_some(icon, |d, i| d.child(theme::svg_icon_inherit(i, 14.)))
         .child(text.into())
 }

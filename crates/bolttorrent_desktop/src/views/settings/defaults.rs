@@ -28,6 +28,10 @@ pub(super) const WATCH_ENABLED: bool = false;
 pub(super) const PEER_COUNTRIES: bool = false;
 /// «Показывать имена хостов пиров».
 pub(super) const PEER_HOSTS: bool = false;
+/// «Локальный HTTP API» (off).
+pub(super) const API_ENABLED: bool = false;
+/// The local API's port.
+pub(super) const API_PORT: u16 = 3030;
 
 /// The window's settings on a new install, as the services fill them in (notifications, the
 /// schedule, the RSS interval, the log level, `behaviour` with the log file). Its paths and
@@ -67,6 +71,8 @@ mod tests {
         assert_eq!(fresh.watch_enabled, WATCH_ENABLED);
         assert_eq!(fresh.resolve_peer_countries, PEER_COUNTRIES);
         assert_eq!(fresh.resolve_peer_hosts, PEER_HOSTS);
+        assert_eq!(fresh.api_enabled, API_ENABLED);
+        assert_eq!(fresh.api_port, API_PORT);
     }
 
     #[test]

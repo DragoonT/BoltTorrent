@@ -261,6 +261,10 @@ fn row_search(s: SettingsSection) -> bool {
             | SettingsSection::Appearance
             | SettingsSection::General
             | SettingsSection::Layout
+            | SettingsSection::Network
+            | SettingsSection::Privacy
+            | SettingsSection::Access
+            | SettingsSection::Keys
             | SettingsSection::Notifications
             | SettingsSection::Speed
             | SettingsSection::Search
@@ -530,8 +534,6 @@ pub struct SettingsView {
     plug: search_plugins::Page,
     /// Intake's I2P (Network).
     i2p: i2p::I2pPage,
-    /// Active sub-tab in Settings -> Network.
-    net_tab: network::NetTab,
     /// Last section change was keyboard Up/Down.
     nav_kbd: bool,
     /// The search that led to the open section (a result, a section of the menu or Enter
@@ -587,7 +589,6 @@ impl SettingsView {
             alerts: alerts::AlertsPage::default(),
             plug: search_plugins::Page::default(),
             i2p: i2p::I2pPage::default(),
-            net_tab: network::NetTab::default(),
             nav_kbd: false,
             find_q: String::new(),
             first_found: None,
@@ -1351,6 +1352,8 @@ impl SettingsView {
         if self.assoc.is_none() {
             self.load_associations(cx);
         }
+        // Network, Privacy and Access: the adapters, the extras, I2P and the Web UI.
+        self.load_net_for_search(cx);
         // Notifications and RSS (`alerts.json`, the RSS options); Search's plugins and
         // Python (its indexers need the window for their boxes: they are found once the page
         // has read them).
@@ -1362,9 +1365,6 @@ impl SettingsView {
     /// rows with the query marked and brings the first of them into view.
     fn open_found(&mut self, s: SettingsSection, window: &mut Window, cx: &mut Context<Self>) {
         let q = self.search_query.trim().to_lowercase();
-        if s == SettingsSection::Network {
-            self.net_tab_for(&q);
-        }
         self.search_query.clear();
         if let Some(st) = self.search.clone() {
             st.update(cx, |st, cx| st.set_value("", window, cx));
@@ -1374,46 +1374,6 @@ impl SettingsView {
         self.nav_kbd = true;
         self.go(s, window, cx);
         cx.notify();
-    }
-
-    /// The tab of Network a search for `q` belongs on.
-    fn net_tab_for(&mut self, q: &str) {
-        let any = |words: &[&str]| words.iter().any(|k| q.contains(k));
-        if any(&[
-            "tracker",
-            "announce",
-            "tier",
-            "webtorrent",
-            "i2p",
-            "sam",
-            "b32",
-            "tunnel",
-            "mixed",
-            "трекер",
-            "анонс",
-            "туннел",
-            "смешан",
-        ]) {
-            self.net_tab = network::NetTab::TrackersI2p;
-        } else if any(&[
-            "upnp",
-            "nat-pmp",
-            "natpmp",
-            "port",
-            "lsd",
-            "pex",
-            "encryption",
-            "router",
-            "порт",
-            "роутер",
-            "проброс",
-            "шифр",
-            "маршрут",
-        ]) {
-            self.net_tab = network::NetTab::Intake;
-        } else if any(&["vpn", "adapter", "kill switch", "адаптер"]) {
-            self.net_tab = network::NetTab::Air;
-        }
     }
 
     /// Scrolls the page so that `hit` (laid out at the current offset) is in view, a little
@@ -2351,48 +2311,6 @@ impl SettingsView {
         )
     }
 
-    /// *Deprecated: a wide `ui::Row` with the box as its control.* `TextSetting`: a title, a
-    /// full-width box (with buttons after it) and the hint or error.
-    #[allow(clippy::too_many_arguments)]
-    fn text_block(
-        &mut self,
-        key: Key,
-        label: &str,
-        hint: SharedString,
-        value: Option<String>,
-        placeholder: &str,
-        extra: Option<AnyElement>,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let (boxed, error) = self.input(
-            key,
-            Some(value.unwrap_or_default()),
-            placeholder,
-            true,
-            None,
-            32.,
-            p,
-            window,
-            cx,
-        );
-        let line = match error {
-            Some(e) => ui::block_small(e, p.red),
-            None => ui::block_small(hint, p.text_3),
-        };
-        ui::block(p)
-            .child(ui::title(label.to_owned(), p))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(boxed)
-                    .children(extra),
-            )
-            .child(line)
-    }
 }
 
 impl Render for SettingsView {

@@ -1,23 +1,22 @@
 //! Intake's network extras from qBittorrent 5.3 in Settings: trackers added to new downloads,
 //! the embedded tracker, announcing to trackers and the router's NAT-PMP status (Network), and
 //! anonymous mode and bans by range (Privacy). The values come from `Backend::net_extras`
-//! when the section opens and go back with `set_net_extras`.
+//! when the section opens and go back with `set_net_extras`; each save says `saved`, so the
+//! toast offers «Отменить».
 
 use std::collections::HashMap;
 
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::{
-    AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, Hsla, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
-    div, px,
+    AppContext as _, AsyncApp, Context, Entity, Focusable as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 
-use super::{SettingsView, Turns, newest, tr, ui};
+use super::{SettingsView, Turns, carry, defaults, newest, tr, ui};
 use crate::{
     api::{BanRule, NetExtras, NetExtrasView},
     i18n::{L, plural},
     theme::{self, Palette},
-    views::dialogs::{Btn, Size, btn, input_frame},
 };
 
 /// The one-line boxes of the extras.
@@ -44,6 +43,8 @@ pub(super) struct NetPage {
     /// The saved value each box showed last: a new one replaces the text.
     synced: HashMap<NetBox, String>,
     errors: HashMap<NetBox, String>,
+    /// The title of each box's row: the toast names the box that was left.
+    titles: HashMap<NetBox, SharedString>,
     subs: Vec<Subscription>,
     pub(super) turns: Turns<NetExtras>,
     /// The settings couldn't be read (else «Loading…» would stay for good).
@@ -58,6 +59,11 @@ impl NetPage {
         self.list_synced = None;
         self.list_error = None;
     }
+
+    /// The extras as last read, if they were.
+    pub(super) fn view(&self) -> Option<&NetExtrasView> {
+        self.view.as_ref()
+    }
 }
 
 /// The saved value a box shows.
@@ -70,6 +76,19 @@ fn box_value(b: NetBox, s: &NetExtras) -> String {
         NetBox::MaxHttp => s.max_http_announces.to_string(),
         NetBox::StopTimeout => s.stop_tracker_timeout_secs.to_string(),
         NetBox::Ban => String::new(),
+    }
+}
+
+/// Puts `from`'s value of box `b` into `to` («Вернуть как было»).
+fn copy_box(b: NetBox, to: &mut NetExtras, from: &NetExtras) {
+    match b {
+        NetBox::Url => to.add_trackers_url = from.add_trackers_url.clone(),
+        NetBox::TrackerPort => to.tracker_port = from.tracker_port,
+        NetBox::AnnounceIp => to.announce_ip = from.announce_ip.clone(),
+        NetBox::AnnouncePort => to.announce_port = from.announce_port,
+        NetBox::MaxHttp => to.max_http_announces = from.max_http_announces,
+        NetBox::StopTimeout => to.stop_tracker_timeout_secs = from.stop_tracker_timeout_secs,
+        NetBox::Ban => {}
     }
 }
 
@@ -137,6 +156,15 @@ fn ago_text(unix: u64) -> String {
     }
 }
 
+/// An on/off field of the extras.
+type NetFlag = fn(&mut NetExtras) -> &mut bool;
+
+/// How a box of the extras looks: a number with its unit, or a line of text `width` px wide.
+enum Look {
+    Num(&'static str),
+    Text(f32),
+}
+
 impl SettingsView {
     /// Reads the extras from the engine (when Network or Privacy opens, and after a change).
     pub(super) fn load_net_extras(&mut self, cx: &mut Context<Self>) {
@@ -162,11 +190,13 @@ impl SettingsView {
     }
 
     /// Saves the extras with one change; the box errors stay until the text is right.
+    /// «Отменить» puts the fields that changed back.
     fn save_net(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut NetExtras)) {
         let Some(view) = &self.net.view else { return };
-        let mut next = view.settings.clone();
+        let old = view.settings.clone();
+        let mut next = old.clone();
         edit(&mut next);
-        if next == view.settings {
+        if next == old {
             return;
         }
         // Shown at once; the engine's answer follows. A reading on its way would show the old
@@ -175,10 +205,20 @@ impl SettingsView {
             v.settings = next.clone();
         }
         self.net.gen_ += 1;
-        if let Some(next) = self.net.turns.ask(next, newest) {
-            self.send_net(next, cx);
+        if let Some(job) = self.net.turns.ask(next.clone(), newest) {
+            self.send_net(job, cx);
         }
+        self.net_saved(old, next, cx);
         cx.notify();
+    }
+
+    /// The extras were saved over `old`: «Отменить» puts back what changed. (Apart from
+    /// `save_net`: a closure made in a generic fn would make the next call generic again.)
+    fn net_saved(&mut self, old: NetExtras, new: NetExtras, cx: &mut Context<Self>) {
+        self.saved(
+            move |this, cx| this.save_net(cx, move |s| *s = carry(s, &new, &old)),
+            cx,
+        );
     }
 
     /// One save of the extras; the next waiting one follows it, the last reads them back.
@@ -224,7 +264,19 @@ impl SettingsView {
                 move |this, _, ev: &InputEvent, window, cx| match ev {
                     // Enter in the ban box is its «Ban».
                     InputEvent::PressEnter { .. } if b == NetBox::Ban => this.ban_typed(window, cx),
-                    InputEvent::Blur | InputEvent::PressEnter { .. } => this.commit_net(b, cx),
+                    InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                        // The toast names this box's row; the row pressed to leave it keeps
+                        // its name for its own change.
+                        let pressed = ui::take_touched();
+                        if let Some(t) = this.net.titles.get(&b).cloned() {
+                            ui::touch(t);
+                        }
+                        this.commit_net(b, cx);
+                        ui::untouch();
+                        if let Some(t) = pressed {
+                            ui::touch(t);
+                        }
+                    }
                     InputEvent::Change => {
                         if this.net.errors.contains_key(&b) {
                             let t = this.net_text(b, cx);
@@ -300,7 +352,15 @@ impl SettingsView {
                 &state,
                 window,
                 |this, _, ev: &InputEvent, _, cx| match ev {
-                    InputEvent::Blur => this.commit_net_list(cx),
+                    InputEvent::Blur => {
+                        let pressed = ui::take_touched();
+                        ui::touch(L("Trackers to add", "Какие трекеры добавлять").into());
+                        this.commit_net_list(cx);
+                        ui::untouch();
+                        if let Some(t) = pressed {
+                            ui::touch(t);
+                        }
+                    }
                     InputEvent::Change => {
                         if this.net.list_error.is_some() {
                             let t = this.net_list_text(cx);
@@ -351,190 +411,225 @@ impl SettingsView {
         self.save_net(cx, move |s| s.add_trackers = text);
     }
 
-    /// A switch of the extras.
+    /// A switch of the extras, with its changed mark against the real default.
     #[allow(clippy::too_many_arguments)]
-    fn net_toggle(
+    fn net_switch(
         &mut self,
         id: &'static str,
-        on: bool,
+        flag: NetFlag,
+        s: &NetExtras,
         title: &str,
         hint: &str,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-        flip: fn(&mut NetExtras),
-    ) -> Div {
-        ui::toggle_row(
-            ui::check_label(
-                id,
-                on,
-                title.to_owned(),
-                Some(hint.to_owned().into()),
-                p,
-                window,
-                cx,
+    ) -> ui::Row {
+        let on = *flag(&mut s.clone());
+        let default = *flag(&mut defaults::engine().net.clone());
+        ui::switch_row(id, on, title.to_owned(), p, window, cx)
+            .hint(hint.to_owned())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.save_net(cx, |s| {
+                    let f = flag(s);
+                    *f = !*f;
+                })
+            }))
+            .changed(
+                on != default,
+                cx.listener(move |this, _, _, cx| this.save_net(cx, move |s| *flag(s) = default)),
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.save_net(cx, flip))),
-            p,
-        )
     }
 
-    /// A row with a box on the right and its hint (or error) under the title.
+    /// A box of the extras as a row: its hint (or error), the changed mark against the real
+    /// default, dimmed and inert under a switch that is off (`parent`).
     #[allow(clippy::too_many_arguments)]
-    fn net_row(
+    fn net_field(
         &mut self,
         b: NetBox,
         title: &str,
         hint: String,
         placeholder: &str,
-        width: f32,
+        look: Look,
+        parent: Option<bool>,
         s: &NetExtras,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> ui::Row {
         let state = self.net_box(b, box_value(b, s), placeholder, window, cx);
-        let focused = state.read(cx).focus_handle(cx).is_focused(window);
+        let focus = state.read(cx).focus_handle(cx);
+        let focused = focus.is_focused(window);
         let error = self.net.errors.get(&b).cloned();
-        let line: (SharedString, Hsla) = match &error {
-            Some(e) => (e.clone().into(), p.red),
-            None => (hint.into(), p.text_3),
-        };
-        ui::row(p)
-            .child(ui::label(title.to_owned(), Some(line), p))
-            .child(ui::input_box(
+        let title: SharedString = title.to_owned().into();
+        self.net.titles.insert(b, title.clone());
+        let inert = parent == Some(false);
+        let control = match look {
+            Look::Num(unit) => ui::num_box(
                 &state,
+                focus.clone(),
                 focused,
                 error.is_some(),
-                true,
-                Some(width),
-                32.,
+                unit,
+                inert,
                 p,
-            ))
+            ),
+            Look::Text(w) => ui::text_box_inert(
+                &state,
+                focus.clone(),
+                focused,
+                error.is_some(),
+                Some(w),
+                inert,
+                p,
+            ),
+        };
+        let d = defaults::engine().net.clone();
+        let changed = box_value(b, s) != box_value(b, &d);
+        let id = SharedString::from(format!("set-net-{b:?}"));
+        let row = ui::Row::new(id, title)
+            .hint(hint)
+            .error(error)
+            .focus_on_label(focus)
+            .control(control)
+            .changed(
+                changed,
+                cx.listener(move |this, _, _, cx| {
+                    let d = d.clone();
+                    this.save_net(cx, move |s| copy_box(b, s, &d))
+                }),
+            );
+        match parent {
+            Some(on) => row.sub(on),
+            None => row,
+        }
     }
 
-    /// Intake sub-tab: the router's answer to UPnP / NAT-PMP.
-    pub(super) fn net_router_row(&self, forwarding: bool, p: &Palette) -> Div {
-        let Some(view) = self.net.view.as_ref() else {
-            return div();
-        };
+    /// Network, under UPnP / NAT-PMP: the router's answer (dimmed while UPnP is off).
+    /// `direct`: Intake uses no proxy (a proxy turns forwarding off).
+    pub(super) fn net_router_row(&self, upnp: bool, direct: bool) -> Option<ui::Row> {
+        let view = self.net.view.as_ref()?;
         let st = &view.status;
-        let (router_text, router_color) = if !forwarding {
-            (
-                L(
-                    "Off: UPnP / NAT-PMP is off for Intake (or Intake uses a proxy).",
-                    "Выключено: UPnP / NAT-PMP у Приёмной выключен (или она идёт через прокси).",
-                )
-                .to_owned(),
-                p.text_3,
-            )
+        let row = ui::Row::new(
+            "set-net-router",
+            L("Port forwarding on the router", "Проброс порта на роутере"),
+        )
+        .keywords("nat-pmp natpmp upnp router external address роутер внешний адрес")
+        .sub(upnp);
+        Some(if !upnp {
+            row.hint(L(
+                "Shows what the router answered while UPnP / NAT-PMP is on.",
+                "Покажет ответ роутера, пока UPnP / NAT-PMP включён.",
+            ))
+        } else if !direct {
+            row.hint(L(
+                "Off: Intake goes through a proxy.",
+                "Выключено: Приёмная идёт через прокси.",
+            ))
         } else if let Some(e) = &st.natpmp_error {
-            (
-                tr(
+            row.hint(L("The router's answer.", "Ответ роутера."))
+                .warn(Some(tr(
                     format!("NAT-PMP: {e}. UPnP may still have opened the port."),
                     format!("NAT-PMP: {e}. Порт мог открыть UPnP."),
-                ),
-                p.amber,
-            )
+                )))
         } else if !st.natpmp_mapped.is_empty() {
             let ext = st
                 .natpmp_external_ip
                 .clone()
                 .unwrap_or_else(|| "?".to_owned());
             let list = st.natpmp_mapped.join(", ");
-            (
-                tr(
-                    format!("NAT-PMP: the router forwards {list}; external address {ext}."),
-                    format!("NAT-PMP: роутер пробрасывает {list}; внешний адрес {ext}."),
-                ),
-                p.text_3,
-            )
+            row.hint(tr(
+                format!("NAT-PMP: the router forwards {list}; external address {ext}."),
+                format!("NAT-PMP: роутер пробрасывает {list}; внешний адрес {ext}."),
+            ))
         } else {
-            (
-                L(
-                    "Asking the router (NAT-PMP and UPnP)…",
-                    "Спрашиваем роутер (NAT-PMP и UPnP)…",
-                )
-                .to_owned(),
-                p.text_3,
-            )
-        };
-        ui::row(p).child(ui::label(
-            L("Port forwarding on the router", "Проброс порта на роутере"),
-            Some((router_text.into(), router_color)),
-            p,
-        ))
+            row.hint(L(
+                "Asking the router (NAT-PMP and UPnP)…",
+                "Спрашиваем роутер (NAT-PMP и UPnP)…",
+            ))
+        })
     }
 
-    /// Trackers & I2P sub-tab: trackers added to new downloads, the embedded tracker,
-    /// announcing to trackers.
-    pub(super) fn net_blocks(
+    /// Network: trackers added to new downloads, the embedded tracker, announcing to trackers
+    /// (each a group of Intake).
+    pub(super) fn net_groups(
         &mut self,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Vec<ui::Group> {
+        let title = L("Trackers for new downloads", "Трекеры для новых загрузок");
         let Some(view) = self.net.view.clone() else {
-            if self.net.failed {
-                return div().child(self.read_failed(
+            let row = if self.net.failed {
+                self.retry_row(
                     "set-net-retry",
                     L(
-                        "Couldn't read the network settings.",
-                        "Не удалось прочитать настройки сети.",
+                        "Couldn't read the tracker settings",
+                        "Не удалось прочитать настройки трекеров",
                     ),
                     p,
                     cx,
                     |this, cx| this.load_net_extras(cx),
-                ));
-            }
-            return div().child(ui::cs(L("Loading…", "Загрузка…"), false, p));
+                )
+            } else {
+                Self::loading_row("set-net-loading")
+            };
+            return vec![ui::Group::new(title).intake().row(row)];
         };
         let (s, st) = (&view.settings, &view.status);
+        let d = defaults::engine().net.clone();
 
-        // ---- Trackers for new downloads
-        let list_t = self.net_toggle(
+        // ---- trackers for new downloads -----------------------------------------------------
+        let list_t = self.net_switch(
             "set-net-addtr",
-            s.add_trackers_enabled,
+            |s| &mut s.add_trackers_enabled,
+            s,
             L(
                 "Add these trackers to new downloads",
                 "Добавлять эти трекеры к новым загрузкам",
             ),
             L(
-                "One address per line; an empty line starts the next tier. Private torrents keep only their own trackers.",
-                "По адресу в строке, пустая строка начинает следующий уровень. Закрытые раздачи остаются только со своими трекерами.",
+                "Private torrents keep only their own trackers.",
+                "Закрытые раздачи остаются только со своими трекерами.",
             ),
             p,
             window,
             cx,
-            |s| s.add_trackers_enabled = !s.add_trackers_enabled,
         );
+        let list_on = s.add_trackers_enabled;
         let list_state = self.net_list(&s.add_trackers, window, cx);
         let list_focused = list_state
             .read(cx)
             .focus_handle(cx)
             .contains_focused(window, cx);
-        let list_box = input_frame(list_focused, self.net.list_error.is_some(), p).child(
-            Textarea::new(&list_state)
-                .appearance(false)
-                .bordered(false)
-                .font_family(theme::font_mono())
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(18.))
-                .h(px(4. * 18. + 16.)),
-        );
-        let list_line = match &self.net.list_error {
-            Some(e) => ui::block_small(e.clone(), p.red),
-            None => ui::block_small(
-                L(
-                    "WebTorrent trackers (wss://) are skipped: BoltTorrent doesn't speak WebRTC.",
-                    "Трекеры WebTorrent (wss://) пропускаются: BoltTorrent не работает с WebRTC.",
+        let list_row = ui::Row::new("set-net-list", L("Trackers to add", "Какие трекеры добавлять"))
+            .hint(L(
+                "One address a line; an empty line starts the next tier. WebTorrent trackers (wss://) are skipped: BoltTorrent doesn't speak WebRTC. Saved when you leave the box.",
+                "По адресу в строке, пустая строка начинает следующий уровень. Трекеры WebTorrent (wss://) пропускаются: BoltTorrent не работает с WebRTC. Сохраняется, когда уходите из поля.",
+            ))
+            .error(self.net.list_error.clone())
+            .keywords("tier webtorrent udp announce уровень")
+            .wide()
+            .sub(list_on)
+            .control(
+                ui::text_area(list_focused, self.net.list_error.is_some(), p).child(
+                    Textarea::new(&list_state)
+                        .appearance(false)
+                        .bordered(false)
+                        .disabled(!list_on)
+                        .font_family(theme::font_mono())
+                        .text_size(theme::fs(12.))
+                        .line_height(theme::fs(18.))
+                        .h(px(4. * f32::from(theme::fs(18.)) + 8.)),
                 ),
-                p.text_3,
-            ),
-        };
-        let url_t = self.net_toggle(
+            )
+            .changed(
+                s.add_trackers != d.add_trackers,
+                cx.listener(|this, _, _, cx| this.save_net(cx, |s| s.add_trackers.clear())),
+            );
+        let url_t = self.net_switch(
             "set-net-urltr",
-            s.add_trackers_url_enabled,
+            |s| &mut s.add_trackers_url_enabled,
+            s,
             L(
                 "Add trackers from a list on the web",
                 "Добавлять трекеры из списка по ссылке",
@@ -546,15 +641,25 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.add_trackers_url_enabled = !s.add_trackers_url_enabled,
         );
-        let url_hint = if !s.add_trackers_url_enabled {
-            L("Off.", "Выключено.").to_owned()
+        let url_on = s.add_trackers_url_enabled;
+        let mut url_warn = None;
+        let url_hint = if !url_on {
+            L(
+                "A link to a text file with one tracker a line.",
+                "Ссылка на текстовый файл с трекером в каждой строке.",
+            )
+            .to_owned()
         } else if let Some(e) = &st.url_error {
-            tr(
+            url_warn = Some(tr(
                 format!("Couldn't load it: {e}. Trying again in 10 minutes."),
                 format!("Не удалось загрузить: {e}. Новая попытка через 10 минут."),
+            ));
+            L(
+                "A link to a text file with one tracker a line.",
+                "Ссылка на текстовый файл с трекером в каждой строке.",
             )
+            .to_owned()
         } else if let Some(at) = st.url_fetched_unix {
             let n = st.url_trackers as u64;
             let word = plural(
@@ -573,22 +678,32 @@ impl SettingsView {
             )
             .to_owned()
         };
-        let url_row = self.net_row(
-            NetBox::Url,
-            L("List address", "Адрес списка"),
-            url_hint,
-            "https://…/trackers.txt",
-            300.,
-            s,
-            p,
-            window,
-            cx,
-        );
+        let url_row = self
+            .net_field(
+                NetBox::Url,
+                L("List address", "Адрес списка"),
+                url_hint,
+                "https://…/trackers.txt",
+                Look::Text(300.),
+                Some(url_on),
+                s,
+                p,
+                window,
+                cx,
+            )
+            .warn(url_warn);
+        let trackers = ui::Group::new(title)
+            .intake()
+            .row(list_t)
+            .row(list_row)
+            .row(url_t)
+            .row(url_row);
 
-        // ---- Embedded tracker
-        let tracker_t = self.net_toggle(
+        // ---- embedded tracker -----------------------------------------------------------------
+        let tracker_t = self.net_switch(
             "set-net-tracker",
-            s.tracker_enabled,
+            |s| &mut s.tracker_enabled,
+            s,
             L("Embedded tracker", "Встроенный трекер"),
             L(
                 "A tracker on this computer for your own torrents: put http://your-address:port/announce in them. It never answers on Air's adapter.",
@@ -597,11 +712,16 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.tracker_enabled = !s.tracker_enabled,
         );
+        let tracker_on = s.tracker_enabled;
+        let mut tracker_warn = None;
         let tracker_hint = match (&st.tracker_error, st.tracker_listening) {
-            (Some(e), _) if s.tracker_enabled => {
-                tr(format!("Not listening: {e}."), format!("Не слушает: {e}."))
+            (Some(e), _) if tracker_on => {
+                tracker_warn = Some(tr(
+                    format!("Not listening: {e}."),
+                    format!("Не слушает: {e}."),
+                ));
+                L("The port it listens on.", "Порт, который он слушает.").to_owned()
             }
             (_, Some(port)) => {
                 let (t, n) = (st.tracker_torrents as u64, st.tracker_peers as u64);
@@ -618,38 +738,49 @@ impl SettingsView {
             )
             .to_owned(),
         };
-        let port_row = self.net_row(
-            NetBox::TrackerPort,
-            L("Tracker port", "Порт трекера"),
-            tracker_hint,
-            "9000",
-            96.,
-            s,
-            p,
-            window,
-            cx,
-        );
-        let forward_t = self.net_toggle(
-            "set-net-trfwd",
-            s.tracker_port_forwarding,
-            L(
-                "Forward the tracker's port on the router",
-                "Пробрасывать порт трекера на роутере",
-            ),
-            L(
-                "Through UPnP / NAT-PMP, while it is on for Intake.",
-                "Через UPnP / NAT-PMP, пока он включён у Приёмной.",
-            ),
-            p,
-            window,
-            cx,
-            |s| s.tracker_port_forwarding = !s.tracker_port_forwarding,
-        );
+        let port_row = self
+            .net_field(
+                NetBox::TrackerPort,
+                L("Tracker port", "Порт трекера"),
+                tracker_hint,
+                "9000",
+                Look::Num(""),
+                Some(tracker_on),
+                s,
+                p,
+                window,
+                cx,
+            )
+            .warn(tracker_warn);
+        let forward_t = self
+            .net_switch(
+                "set-net-trfwd",
+                |s| &mut s.tracker_port_forwarding,
+                s,
+                L(
+                    "Forward the tracker's port on the router",
+                    "Пробрасывать порт трекера на роутере",
+                ),
+                L(
+                    "Through UPnP / NAT-PMP, while it is on for Intake.",
+                    "Через UPnP / NAT-PMP, пока он включён у Приёмной.",
+                ),
+                p,
+                window,
+                cx,
+            )
+            .sub(tracker_on);
+        let tracker = ui::Group::new(L("Embedded tracker", "Встроенный трекер"))
+            .intake()
+            .row(tracker_t)
+            .row(port_row)
+            .row(forward_t);
 
-        // ---- Announcing to trackers
-        let tier_t = self.net_toggle(
+        // ---- announcing to trackers -------------------------------------------------------------
+        let tier_t = self.net_switch(
             "set-net-alltier",
-            s.announce_all_in_tier,
+            |s| &mut s.announce_all_in_tier,
+            s,
             L(
                 "Announce to every tracker of a tier",
                 "Анонсировать всем трекерам уровня",
@@ -661,11 +792,11 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.announce_all_in_tier = !s.announce_all_in_tier,
         );
-        let tiers_t = self.net_toggle(
+        let tiers_t = self.net_switch(
             "set-net-alltiers",
-            s.announce_all_tiers,
+            |s| &mut s.announce_all_tiers,
+            s,
             L("Announce to every tier", "Анонсировать всем уровням"),
             L(
                 "Off: only to the first tier that has a working tracker.",
@@ -674,9 +805,8 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.announce_all_tiers = !s.announce_all_tiers,
         );
-        let ip_row = self.net_row(
+        let ip_row = self.net_field(
             NetBox::AnnounceIp,
             L("IP address reported to trackers", "IP-адрес для трекеров"),
             L(
@@ -685,13 +815,14 @@ impl SettingsView {
             )
             .to_owned(),
             L("automatic", "автоматически"),
-            180.,
+            Look::Text(180.),
+            None,
             s,
             p,
             window,
             cx,
         );
-        let aport_row = self.net_row(
+        let aport_row = self.net_field(
             NetBox::AnnouncePort,
             L("Port reported to trackers", "Порт для трекеров"),
             L(
@@ -700,13 +831,14 @@ impl SettingsView {
             )
             .to_owned(),
             "0",
-            96.,
+            Look::Num(""),
+            None,
             s,
             p,
             window,
             cx,
         );
-        let http_row = self.net_row(
+        let http_row = self.net_field(
             NetBox::MaxHttp,
             L("HTTP announces at once", "HTTP-анонсов одновременно"),
             L(
@@ -715,33 +847,33 @@ impl SettingsView {
             )
             .to_owned(),
             "50",
-            96.,
+            Look::Num(""),
+            None,
             s,
             p,
             window,
             cx,
         );
-        let stop_row = self.net_row(
+        let stop_row = self.net_field(
             NetBox::StopTimeout,
+            L("Time to say “stopped”", "Время на анонс «остановлено»"),
             L(
-                "Time to say “stopped”, seconds",
-                "Время на анонс «остановлено», секунд",
-            ),
-            L(
-                "How long a stopped download may take to tell its trackers it left. 0: it doesn't tell them.",
-                "Сколько остановленная загрузка может сообщать трекерам, что ушла. 0 — не сообщать.",
+                "How long a stopped download may take to tell its trackers it left, up to 60 s. 0: it doesn't tell them.",
+                "Сколько остановленная загрузка может сообщать трекерам, что ушла, — до 60 с. 0 — не сообщать.",
             )
             .to_owned(),
             "5",
-            96.,
+            Look::Num(L("s", "с")),
+            None,
             s,
             p,
             window,
             cx,
         );
-        let change_t = self.net_toggle(
+        let change_t = self.net_switch(
             "set-net-reann",
-            s.reannounce_on_address_change,
+            |s| &mut s.reannounce_on_address_change,
+            s,
             L(
                 "Announce again when the IP or port changes",
                 "Повторять анонс при смене IP или порта",
@@ -753,11 +885,11 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.reannounce_on_address_change = !s.reannounce_on_address_change,
         );
-        let tls_t = self.net_toggle(
+        let tls_t = self.net_switch(
             "set-net-tls",
-            s.validate_https_trackers,
+            |s| &mut s.validate_https_trackers,
+            s,
             L(
                 "Check HTTPS tracker certificates",
                 "Проверять сертификаты HTTPS-трекеров",
@@ -769,98 +901,66 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.validate_https_trackers = !s.validate_https_trackers,
         );
+        let announce = ui::Group::new(L("Announcing to trackers", "Анонсы трекерам"))
+            .intake()
+            .row(tier_t)
+            .row(tiers_t)
+            .row(ip_row)
+            .row(aport_row)
+            .row(http_row)
+            .row(stop_row)
+            .row(change_t)
+            .row(tls_t);
 
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(
-                L("Intake · trackers for new downloads", "Приёмная · трекеры для новых загрузок"),
-                true,
-                p,
-            ))
-            .child(list_t)
-            .child(
-                div()
-                    .mb(px(8.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(list_box)
-                    .child(list_line),
-            )
-            .child(url_t)
-            .child(url_row)
-            .child(ui::sub(
-                L("Intake · embedded tracker", "Приёмная · встроенный трекер"),
-                false,
-                p,
-            ))
-            .child(tracker_t)
-            .child(port_row)
-            .child(forward_t)
-            .child(ui::sub(
-                L("Intake · announcing to trackers", "Приёмная · анонсы трекерам"),
-                false,
-                p,
-            ))
-            .child(tier_t)
-            .child(tiers_t)
-            .child(ip_row)
-            .child(aport_row)
-            .child(http_row)
-            .child(stop_row)
-            .child(change_t)
-            .child(tls_t)
-            .child(ui::cs(
-                L(
-                    "Only for Intake. Changing these restarts the download session; downloads go on where they were. Air announces only through its adapter, as before.",
-                    "Только для Приёмной. При изменении сессия загрузок перезапустится, загрузки продолжатся с того же места. Эфир по-прежнему анонсирует только через адаптер.",
-                ),
-                false,
-                p,
-            ))
+        vec![trackers, tracker, announce]
     }
 
-    /// Privacy page: anonymous mode for Intake.
-    pub(super) fn anon_block(
+    /// Privacy: anonymous mode for Intake (or why it can't be shown).
+    pub(super) fn anon_row(
         &mut self,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let on = self.net.view.as_ref().is_some_and(|v| v.settings.anonymous);
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(
-                L("Anonymous mode · Intake only", "Анонимный режим · только Приёмная"),
-                false,
-                p,
-            ))
-            .child(self.net_toggle(
-                "set-net-anon",
-                on,
-                L("Anonymous mode", "Анонимный режим"),
-                L(
-                    "Trackers and peers aren't told the client's name or version, the peer id has no client prefix, LSD is off and no IP address is reported. Some private trackers refuse unknown clients. The download session restarts.",
-                    "Трекеры и пиры не узнают название и версию клиента, в идентификаторе пира нет его префикса, LSD выключен, IP-адрес трекерам не сообщается. Некоторые закрытые трекеры не пускают неизвестные клиенты. Сессия загрузок перезапустится.",
-                ),
-                p,
-                window,
-                cx,
-                |s| s.anonymous = !s.anonymous,
-            ))
+    ) -> ui::Row {
+        let Some(view) = self.net.view.clone() else {
+            if self.net.failed {
+                return self.retry_row(
+                    "set-net-anon-retry",
+                    L(
+                        "Couldn't read anonymous mode",
+                        "Не удалось прочитать анонимный режим",
+                    ),
+                    p,
+                    cx,
+                    |this, cx| this.load_net_extras(cx),
+                );
+            }
+            return Self::loading_row("set-net-anon-loading");
+        };
+        self.net_switch(
+            "set-net-anon",
+            |s| &mut s.anonymous,
+            &view.settings,
+            L("Anonymous mode", "Анонимный режим"),
+            L(
+                "Trackers and peers aren't told the client's name or version, the peer id has no client prefix, LSD is off and no IP address is reported. Some private trackers refuse unknown clients. The download session restarts.",
+                "Трекеры и пиры не узнают название и версию клиента, в идентификаторе пира нет его префикса, LSD выключен, IP-адрес трекерам не сообщается. Некоторые закрытые трекеры не пускают неизвестные клиенты. Сессия загрузок перезапустится.",
+            ),
+            p,
+            window,
+            cx,
+        )
+        .keywords("anonymous peer id client анонимность")
     }
 
-    /// Privacy page, under the banned peers: a box to ban an address, a CIDR block or a range.
-    pub(super) fn ban_box(
+    /// Privacy, under the banned peers: a box to ban an address, a CIDR block or a range.
+    pub(super) fn ban_row(
         &mut self,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> ui::Row {
         let state = self.net_box(
             NetBox::Ban,
             String::new(),
@@ -871,56 +971,41 @@ impl SettingsView {
             window,
             cx,
         );
-        let focused = state.read(cx).focus_handle(cx).is_focused(window);
+        let focus = state.read(cx).focus_handle(cx);
+        let focused = focus.is_focused(window);
         let error = self.net.errors.get(&NetBox::Ban).cloned();
-        let line = match &error {
-            Some(e) => ui::block_small(e.clone(), p.red),
-            None => ui::block_small(
-                L(
-                    "An address, a CIDR block or a range from–to, IPv4 or IPv6; /32 and /128 are one address. Each refused peer goes to the log.",
-                    "Адрес, блок CIDR или диапазон «от–до», IPv4 или IPv6; /32 и /128 — один адрес. Каждый отклонённый пир попадает в журнал.",
-                ),
-                p.text_3,
-            ),
-        };
-        let ban = btn(
-            "set-net-ban",
-            Btn::Ghost,
-            Size::Sm,
-            None,
-            L("Ban", "Заблокировать"),
-            false,
-            p,
-        )
-        .on_click(cx.listener(|this, _, window, cx| this.ban_typed(window, cx)));
-        ui::block(p)
-            .child(ui::title(
-                L(
-                    "Ban an address or a range",
-                    "Заблокировать адрес или диапазон",
-                ),
-                p,
+        let title = L(
+            "Ban an address or a range",
+            "Заблокировать адрес или диапазон",
+        );
+        let ban = ui::button("set-net-ban", Some("ban"), L("Ban", "Заблокировать"), p).on_click(
+            cx.listener(move |this, _, window, cx| {
+                ui::touch(title.into());
+                this.ban_typed(window, cx)
+            }),
+        );
+        ui::Row::new("set-net-ban-row", title)
+            .hint(L(
+                "An address, a CIDR block or a range from–to, IPv4 or IPv6; /32 and /128 are one address. Each refused peer goes to the log.",
+                "Адрес, блок CIDR или диапазон «от–до», IPv4 или IPv6; /32 и /128 — один адрес. Каждый отклонённый пир попадает в журнал.",
             ))
-            .child(
+            .error(error.clone())
+            .keywords("ban block cidr range ip блокировка диапазон")
+            .focus_on_label(focus.clone())
+            .wide()
+            .control(
                 div()
+                    .w_full()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .child(ui::input_box(
-                        &state,
-                        focused,
-                        error.is_some(),
-                        true,
-                        None,
-                        32.,
-                        p,
-                    ))
+                    .gap(px(6.))
+                    .child(ui::text_box(&state, focus, focused, error.is_some(), None, p))
                     .child(ban),
             )
-            .child(line)
     }
 
-    /// "Ban": the typed rule goes to the engine; the box empties when it took it.
+    /// «Заблокировать»: the typed rule goes to the engine; the box empties when it took it.
+    /// «Отменить» unbans it.
     fn ban_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let t = self.net_text(NetBox::Ban, cx);
         let rule = match BanRule::parse(&t) {
@@ -939,16 +1024,33 @@ impl SettingsView {
             }
         };
         self.net.errors.remove(&NetBox::Ban);
-        let text = rule.to_text();
-        let what = tr(
-            format!("Couldn't ban {text}"),
-            format!("Не удалось заблокировать {text}"),
-        );
-        self.call(&what, cx, move |b| b.ban_peer(&text));
+        self.ban(rule.to_text(), cx);
         if let Some(state) = self.net.boxes.get(&NetBox::Ban) {
             state.update(cx, |s, cx| s.set_value("", window, cx));
         }
         cx.notify();
+    }
+
+    /// Bans an address or a range; «Отменить» unbans it.
+    pub(super) fn ban(&mut self, text: String, cx: &mut Context<Self>) {
+        let what = tr(
+            format!("Couldn't ban {text}"),
+            format!("Не удалось заблокировать {text}"),
+        );
+        let t = text.clone();
+        self.call(&what, cx, move |b| b.ban_peer(&t));
+        self.saved(move |this, cx| this.unban(text, cx), cx);
+    }
+
+    /// Unbans an address or a range; «Отменить» bans it again.
+    pub(super) fn unban(&mut self, text: String, cx: &mut Context<Self>) {
+        let what = tr(
+            format!("Couldn't unban {text}"),
+            format!("Не удалось разблокировать {text}"),
+        );
+        let t = text.clone();
+        self.call(&what, cx, move |b| b.unban_peer(&t));
+        self.saved(move |this, cx| this.ban(text, cx), cx);
     }
 }
 
@@ -970,5 +1072,18 @@ mod tests {
         assert!(apply_box(NetBox::Url, "ftp://x/list", &mut s).is_err());
         apply_box(NetBox::Url, "https://x/list.txt", &mut s).unwrap();
         assert_eq!(bad_lines("udp://a:1/x\n\n# c\nnope\nhttp://b/"), vec![4]);
+    }
+
+    #[test]
+    fn reset_puts_the_default_of_one_box_back() {
+        let d = NetExtras::default();
+        let mut s = NetExtras {
+            tracker_port: 9100,
+            max_http_announces: 7,
+            ..NetExtras::default()
+        };
+        copy_box(NetBox::TrackerPort, &mut s, &d);
+        assert_eq!(s.tracker_port, d.tracker_port);
+        assert_eq!(s.max_http_announces, 7, "the other boxes keep their values");
     }
 }

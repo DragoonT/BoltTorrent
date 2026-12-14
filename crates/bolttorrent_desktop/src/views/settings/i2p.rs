@@ -1,23 +1,22 @@
 //! I2P for Intake in Settings → Network (qBittorrent 5.3: Connection → I2P and the Advanced
 //! I2P options): the switch, the SAM bridge, mixed mode, I2P PEX, the tunnels, and what the
 //! SAM session is doing with our `.b32.i2p` address. The values come from `Backend::i2p` when
-//! the section opens and go back with `set_i2p`.
+//! the section opens and go back with `set_i2p`; each save says `saved`, so the toast offers
+//! «Отменить».
 
 use std::collections::HashMap;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AppContext as _, AsyncApp, ClipboardItem, Context, Div, Entity, Focusable as _, Hsla,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div,
+    AppContext as _, AsyncApp, ClipboardItem, Context, Entity, Focusable as _, SharedString,
+    StatefulInteractiveElement as _, Subscription, WeakEntity, Window,
 };
 
-use super::{SettingsView, Turns, newest, tr, ui};
+use super::{SettingsView, Turns, carry, defaults, newest, tr, ui};
 use crate::{
     api::{I2pSettings, I2pView},
     i18n::L,
     theme::Palette,
-    views::dialogs::{Btn, Size, btn},
 };
 
 /// The boxes of the I2P block.
@@ -41,6 +40,8 @@ pub(super) struct I2pPage {
     boxes: HashMap<I2pBox, Entity<InputState>>,
     synced: HashMap<I2pBox, String>,
     errors: HashMap<I2pBox, String>,
+    /// The title of each box's row: the toast names the box that was left.
+    titles: HashMap<I2pBox, SharedString>,
     subs: Vec<Subscription>,
     pub(super) turns: Turns<I2pSettings>,
     /// The settings couldn't be read (the block would stay empty for good).
@@ -52,6 +53,11 @@ impl I2pPage {
     pub(super) fn forget(&mut self) {
         self.synced.clear();
         self.errors.clear();
+    }
+
+    /// The settings and state as last read, if they were.
+    pub(super) fn view(&self) -> Option<&I2pView> {
+        self.view.as_ref()
     }
 }
 
@@ -65,6 +71,20 @@ fn box_value(b: I2pBox, s: &I2pSettings) -> String {
         I2pBox::OutLen => s.outbound_length.to_string(),
         I2pBox::InVar => s.inbound_length_variance.to_string(),
         I2pBox::OutVar => s.outbound_length_variance.to_string(),
+    }
+}
+
+/// Puts `from`'s value of box `b` into `to` («Вернуть как было»).
+fn copy_box(b: I2pBox, to: &mut I2pSettings, from: &I2pSettings) {
+    match b {
+        I2pBox::Host => to.sam_host = from.sam_host.clone(),
+        I2pBox::Port => to.sam_port = from.sam_port,
+        I2pBox::InQty => to.inbound_quantity = from.inbound_quantity,
+        I2pBox::OutQty => to.outbound_quantity = from.outbound_quantity,
+        I2pBox::InLen => to.inbound_length = from.inbound_length,
+        I2pBox::OutLen => to.outbound_length = from.outbound_length,
+        I2pBox::InVar => to.inbound_length_variance = from.inbound_length_variance,
+        I2pBox::OutVar => to.outbound_length_variance = from.outbound_length_variance,
     }
 }
 
@@ -108,6 +128,9 @@ fn apply_box(b: I2pBox, t: &str, s: &mut I2pSettings) -> Result<(), String> {
     Ok(())
 }
 
+/// An on/off field of the I2P settings.
+type I2pFlag = fn(&mut I2pSettings) -> &mut bool;
+
 impl SettingsView {
     /// Reads the I2P settings and state (when Network opens, and after a change).
     pub(super) fn load_i2p(&mut self, cx: &mut Context<Self>) {
@@ -132,11 +155,13 @@ impl SettingsView {
         .detach();
     }
 
+    /// Saves the I2P settings with one change; «Отменить» puts the fields that changed back.
     fn save_i2p(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut I2pSettings)) {
         let Some(view) = &self.i2p.view else { return };
-        let mut next = view.settings.clone();
+        let old = view.settings.clone();
+        let mut next = old.clone();
         edit(&mut next);
-        if next == view.settings {
+        if next == old {
             return;
         }
         if let Some(v) = self.i2p.view.as_mut() {
@@ -146,10 +171,20 @@ impl SettingsView {
         // show the old value. While Network is open its state is read again every few seconds
         // (`poll_status`): the SAM session comes up a while after the restart.
         self.i2p.gen_ += 1;
-        if let Some(next) = self.i2p.turns.ask(next, newest) {
-            self.send_i2p(next, cx);
+        if let Some(job) = self.i2p.turns.ask(next.clone(), newest) {
+            self.send_i2p(job, cx);
         }
+        self.i2p_saved(old, next, cx);
         cx.notify();
+    }
+
+    /// The I2P settings were saved over `old`: «Отменить» puts back what changed (apart from
+    /// `save_i2p`, which is generic).
+    fn i2p_saved(&mut self, old: I2pSettings, new: I2pSettings, cx: &mut Context<Self>) {
+        self.saved(
+            move |this, cx| this.save_i2p(cx, move |s| *s = carry(s, &new, &old)),
+            cx,
+        );
     }
 
     fn send_i2p(&mut self, next: I2pSettings, cx: &mut Context<Self>) {
@@ -190,7 +225,19 @@ impl SettingsView {
                 &state,
                 window,
                 move |this, _, ev: &InputEvent, _, cx| match ev {
-                    InputEvent::Blur | InputEvent::PressEnter { .. } => this.commit_i2p(b, cx),
+                    InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                        // The toast names this box's row; the row pressed to leave it keeps
+                        // its name for its own change.
+                        let pressed = ui::take_touched();
+                        if let Some(t) = this.i2p.titles.get(&b).cloned() {
+                            ui::touch(t);
+                        }
+                        this.commit_i2p(b, cx);
+                        ui::untouch();
+                        if let Some(t) = pressed {
+                            ui::touch(t);
+                        }
+                    }
                     InputEvent::Change => {
                         if this.i2p.errors.contains_key(&b) {
                             let t = this.i2p_text(b, cx);
@@ -239,153 +286,182 @@ impl SettingsView {
         }
     }
 
+    /// A switch of the I2P settings, with its changed mark against the real default.
     #[allow(clippy::too_many_arguments)]
-    fn i2p_toggle(
+    fn i2p_switch(
         &mut self,
         id: &'static str,
-        on: bool,
+        flag: I2pFlag,
+        s: &I2pSettings,
         title: &str,
         hint: &str,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-        flip: fn(&mut I2pSettings),
-    ) -> Div {
-        ui::toggle_row(
-            ui::check_label(
-                id,
-                on,
-                title.to_owned(),
-                Some(hint.to_owned().into()),
-                p,
-                window,
-                cx,
+    ) -> ui::Row {
+        let on = *flag(&mut s.clone());
+        let default = *flag(&mut defaults::engine().i2p.clone());
+        ui::switch_row(id, on, title.to_owned(), p, window, cx)
+            .hint(hint.to_owned())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.save_i2p(cx, |s| {
+                    let f = flag(s);
+                    *f = !*f;
+                })
+            }))
+            .changed(
+                on != default,
+                cx.listener(move |this, _, _, cx| this.save_i2p(cx, move |s| *flag(s) = default)),
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.save_i2p(cx, flip))),
-            p,
-        )
     }
 
+    /// A box of the I2P settings as a row (`text`: a line of text, else a number), with its
+    /// changed mark against the real default; `parent`: dimmed and inert under a switch that is
+    /// off.
     #[allow(clippy::too_many_arguments)]
-    fn i2p_row(
+    fn i2p_field(
         &mut self,
         b: I2pBox,
         title: &str,
-        hint: String,
+        hint: &str,
         placeholder: &str,
-        width: f32,
+        text: bool,
+        parent: Option<bool>,
         s: &I2pSettings,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> ui::Row {
         let state = self.i2p_box(b, box_value(b, s), placeholder, window, cx);
-        let focused = state.read(cx).focus_handle(cx).is_focused(window);
+        let focus = state.read(cx).focus_handle(cx);
+        let focused = focus.is_focused(window);
         let error = self.i2p.errors.get(&b).cloned();
-        let line: (SharedString, Hsla) = match &error {
-            Some(e) => (e.clone().into(), p.red),
-            None => (hint.into(), p.text_3),
-        };
-        ui::row(p)
-            .child(ui::label(title.to_owned(), Some(line), p))
-            .child(ui::input_box(
+        let title: SharedString = title.to_owned().into();
+        self.i2p.titles.insert(b, title.clone());
+        let inert = parent == Some(false);
+        let control = if text {
+            ui::text_box_inert(
                 &state,
+                focus.clone(),
                 focused,
                 error.is_some(),
-                true,
-                Some(width),
-                32.,
+                Some(180.),
+                inert,
                 p,
-            ))
+            )
+        } else {
+            ui::num_box(
+                &state,
+                focus.clone(),
+                focused,
+                error.is_some(),
+                "",
+                inert,
+                p,
+            )
+        };
+        let d = defaults::engine().i2p.clone();
+        let changed = box_value(b, s) != box_value(b, &d);
+        let row = ui::Row::new(SharedString::from(format!("set-i2p-{b:?}")), title)
+            .hint(hint.to_owned())
+            .error(error)
+            .focus_on_label(focus)
+            .control(control)
+            .changed(
+                changed,
+                cx.listener(move |this, _, _, cx| {
+                    let d = d.clone();
+                    this.save_i2p(cx, move |s| copy_box(b, s, &d))
+                }),
+            );
+        match parent {
+            Some(on) => row.sub(on),
+            None => row,
+        }
     }
 
-    /// Network page, at the end: I2P for Intake.
-    pub(super) fn i2p_block(
+    /// Network, at the end: I2P for Intake and its tunnels (two groups of Intake).
+    pub(super) fn i2p_groups(
         &mut self,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Vec<ui::Group> {
         let Some(view) = self.i2p.view.clone() else {
-            if self.i2p.failed {
-                return div().child(self.read_failed(
+            let row = if self.i2p.failed {
+                self.retry_row(
                     "set-i2p-retry",
                     L(
-                        "Couldn't read the I2P settings.",
-                        "Не удалось прочитать настройки I2P.",
+                        "Couldn't read the I2P settings",
+                        "Не удалось прочитать настройки I2P",
                     ),
                     p,
                     cx,
                     |this, cx| this.load_i2p(cx),
-                ));
-            }
-            return div();
+                )
+            } else {
+                Self::loading_row("set-i2p-loading")
+            };
+            return vec![ui::Group::new("I2P").intake().row(row)];
         };
         let (s, st) = (&view.settings, &view.state);
+        let on = s.enabled;
 
-        let enable = self.i2p_toggle(
-            "set-i2p-on",
-            s.enabled,
-            L("Enable I2P (experimental)", "Включить I2P (экспериментально)"),
-            L(
-                "Downloads find peers in the I2P network through an I2P router (i2pd, or Java I2P with SAM turned on). Air never uses I2P.",
-                "Загрузки находят пиров в сети I2P через маршрутизатор I2P (i2pd или Java I2P с включённым SAM). Эфир I2P не использует.",
-            ),
-            p,
-            window,
-            cx,
-            |s| s.enabled = !s.enabled,
+        let enable = self
+            .i2p_switch(
+                "set-i2p-on",
+                |s| &mut s.enabled,
+                s,
+                L("Enable I2P (experimental)", "Включить I2P (экспериментально)"),
+                L(
+                    "Downloads find peers in the I2P network through an I2P router (i2pd, or Java I2P with SAM turned on). Air never uses I2P. While I2P is on, a change here restarts the download session.",
+                    "Загрузки находят пиров в сети I2P через маршрутизатор I2P (i2pd или Java I2P с включённым SAM). Эфир I2P не использует. Пока I2P включён, изменение здесь перезапускает сессию загрузок.",
+                ),
+                p,
+                window,
+                cx,
+            )
+            .keywords("i2p sam anonymous network анонимная сеть");
+
+        let mut status = ui::Row::new("set-i2p-state", L("I2P router", "Маршрутизатор I2P"))
+            .keywords("b32 address sam адрес")
+            .sub(on);
+        let keep = L(
+            "Your I2P address stays the same: its key is kept in the data folder.",
+            "Ваш адрес I2P не меняется: его ключ хранится в папке данных.",
         );
-
-        let (state_text, state_color) = if !s.enabled {
-            (L("Off.", "Выключено.").to_owned(), p.text_3)
+        status = if !on {
+            status.hint(format!("{} {keep}", L("Off.", "Выключено.")))
         } else if st.connected {
             let addr = st.b32.clone().unwrap_or_default();
             let ver = st.version.clone().unwrap_or_else(|| "3".to_owned());
-            (
-                tr(
-                    format!("Connected (SAM {ver}). Your address: {addr}"),
-                    format!("Подключено (SAM {ver}). Ваш адрес: {addr}"),
-                ),
-                p.green,
-            )
+            status.hint(tr(
+                format!("Connected (SAM {ver}). Your address: {addr}. It stays the same: its key is kept in the data folder."),
+                format!("Подключено (SAM {ver}). Ваш адрес: {addr}. Он не меняется: ключ хранится в папке данных."),
+            ))
         } else if let Some(e) = &st.error {
-            (
-                tr(
-                    format!("Not connected: {e}. Check that the I2P router runs and SAM is on."),
-                    format!(
-                        "Нет связи: {e}. Проверьте, что маршрутизатор I2P запущен и SAM включён."
-                    ),
-                ),
-                p.amber,
-            )
+            status.hint(keep).warn(Some(tr(
+                format!("Not connected: {e}. Check that the I2P router runs and SAM is on."),
+                format!("Нет связи: {e}. Проверьте, что маршрутизатор I2P запущен и SAM включён."),
+            )))
         } else {
-            (
+            status.hint(format!(
+                "{} {keep}",
                 L(
                     "Connecting to the router…",
-                    "Подключаемся к маршрутизатору…",
+                    "Подключаемся к маршрутизатору…"
                 )
-                .to_owned(),
-                p.text_3,
-            )
+            ))
         };
-        let mut status = ui::row(p).child(ui::label(
-            L("I2P router", "Маршрутизатор I2P"),
-            Some((state_text.into(), state_color)),
-            p,
-        ));
-        if s.enabled
+        if on
             && st.connected
             && let Some(addr) = st.b32.clone()
         {
-            status = status.child(
-                btn(
+            status = status.control(
+                ui::button(
                     "set-i2p-copy",
-                    Btn::Ghost,
-                    Size::Sm,
-                    None,
+                    Some("copy"),
                     L("Copy address", "Копировать адрес"),
-                    false,
                     p,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -398,58 +474,72 @@ impl SettingsView {
             );
         }
 
-        let host = self.i2p_row(
+        let host = self.i2p_field(
             I2pBox::Host,
             L("SAM host", "Адрес SAM"),
             L(
                 "The computer with the I2P router; usually this one, 127.0.0.1.",
                 "Компьютер с маршрутизатором I2P; обычно этот же, 127.0.0.1.",
-            )
-            .to_owned(),
+            ),
             "127.0.0.1",
-            180.,
+            true,
+            Some(on),
             s,
             p,
             window,
             cx,
         );
-        let port = self.i2p_row(
+        let port = self.i2p_field(
             I2pBox::Port,
             L("SAM port", "Порт SAM"),
-            L("7656 by default.", "По умолчанию 7656.").to_owned(),
+            L("7656 in i2pd and Java I2P.", "В i2pd и Java I2P — 7656."),
             "7656",
-            96.,
+            false,
+            Some(on),
             s,
             p,
             window,
             cx,
         );
-        let mixed = self.i2p_toggle(
-            "set-i2p-mixed",
-            s.mixed_mode,
-            L("Mixed mode", "Смешанный режим"),
-            L(
-                "I2P and ordinary peers for every download. Off: a download whose trackers are all .i2p uses only I2P, the others never use it.",
-                "I2P и обычные пиры для всех загрузок. Если выключить, загрузка только с трекерами .i2p идёт лишь через I2P, остальные его не используют.",
-            ),
-            p,
-            window,
-            cx,
-            |s| s.mixed_mode = !s.mixed_mode,
-        );
-        let pex = self.i2p_toggle(
-            "set-i2p-pex",
-            s.pex,
-            L("I2P peer exchange", "Обмен пирами в I2P"),
-            L(
-                "Learn of I2P peers from the I2P peers you are connected to.",
-                "Узнавать о пирах I2P от подключённых пиров I2P.",
-            ),
-            p,
-            window,
-            cx,
-            |s| s.pex = !s.pex,
-        );
+        let mixed = self
+            .i2p_switch(
+                "set-i2p-mixed",
+                |s| &mut s.mixed_mode,
+                s,
+                L("Mixed mode", "Смешанный режим"),
+                L(
+                    "I2P and ordinary peers for every download. Off: a download whose trackers are all .i2p uses only I2P, the others never use it.",
+                    "I2P и обычные пиры для всех загрузок. Если выключить, загрузка только с трекерами .i2p идёт лишь через I2P, остальные его не используют.",
+                ),
+                p,
+                window,
+                cx,
+            )
+            .sub(on);
+        let pex = self
+            .i2p_switch(
+                "set-i2p-pex",
+                |s| &mut s.pex,
+                s,
+                L("I2P peer exchange", "Обмен пирами в I2P"),
+                L(
+                    "Learn of I2P peers from the I2P peers you are connected to.",
+                    "Узнавать о пирах I2P от подключённых пиров I2P.",
+                ),
+                p,
+                window,
+                cx,
+            )
+            .sub(on)
+            .keywords("pex");
+        let main = ui::Group::new("I2P")
+            .intake()
+            .row(enable)
+            .row(status)
+            .row(host)
+            .row(port)
+            .row(mixed)
+            .row(pex);
 
         let quantity_hint = L(
             "From 1 to 16. More tunnels are steadier and take more traffic.",
@@ -501,45 +591,13 @@ impl SettingsView {
                 "0",
             ),
         ];
-        let mut tunnels = div().flex().flex_col();
+        let mut tunnels = ui::Group::new(L("I2P tunnels", "Туннели I2P")).intake();
         for (b, title, hint, placeholder) in rows {
-            tunnels = tunnels.child(self.i2p_row(
-                b,
-                title,
-                hint.to_owned(),
-                placeholder,
-                96.,
-                s,
-                p,
-                window,
-                cx,
-            ));
+            let row = self.i2p_field(b, title, hint, placeholder, false, None, s, p, window, cx);
+            tunnels = tunnels.row(row.keywords("i2p tunnel hops туннель узлы"));
         }
 
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(L("Intake · I2P", "Приёмная · I2P"), false, p))
-            .child(enable)
-            .child(status)
-            .child(host)
-            .child(port)
-            .child(mixed)
-            .child(pex)
-            .child(ui::sub(
-                L("Intake · I2P tunnels", "Приёмная · туннели I2P"),
-                false,
-                p,
-            ))
-            .child(tunnels)
-            .child(ui::cs(
-                L(
-                    "Only for Intake. While I2P is on (or being turned on or off), a change restarts the download session; downloads go on where they were. Your I2P address stays the same: its key is kept in the data folder.",
-                    "Только для Приёмной. Пока I2P включён (и когда его включают или выключают), изменение перезапускает сессию загрузок, загрузки продолжатся с того же места. Ваш адрес I2P не меняется: его ключ хранится в папке данных.",
-                ),
-                false,
-                p,
-            ))
+        vec![main, tunnels]
     }
 }
 
@@ -564,5 +622,9 @@ mod tests {
         assert_eq!(s.inbound_length_variance, -3);
         assert!(apply_box(I2pBox::OutVar, "8", &mut s).is_err());
         s.validate().unwrap();
+        let d = I2pSettings::default();
+        copy_box(I2pBox::InVar, &mut s, &d);
+        assert_eq!(s.inbound_length_variance, d.inbound_length_variance);
+        assert_eq!(s.outbound_quantity, 16, "the other boxes keep their values");
     }
 }
