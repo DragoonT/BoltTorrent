@@ -599,6 +599,98 @@ fn shortcuts_work_again_after_a_dialog_with_a_focused_box_closes(cx: &mut TestAp
     );
 }
 
+#[gpui::test]
+fn tab_stays_inside_the_dialog(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let under: Vec<TextBox> = w.boxes_on_screen().into_iter().map(|(b, _)| b).collect();
+    assert!(!under.is_empty(), "the list's search box is under the dialog");
+    for (place, show) in [
+        (
+            "Settings",
+            Box::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
+                m.open_settings(true, Some(crate::model::SettingsSection::Notifications), cx)
+            }) as Box<dyn Fn(&mut AppModel, &mut Context<AppModel>)>,
+        ),
+        ("Create", Box::new(|m, cx| m.open_create(true, cx))),
+        ("Log", Box::new(|m, cx| m.open_logs(true, cx))),
+        ("Search", Box::new(|m, cx| m.open_search(true, cx))),
+    ] {
+        w.update_model(|m, cx| show(m, cx));
+        for i in 0..12 {
+            w.keys("tab");
+            for b in &under {
+                assert!(
+                    !b.focused(&mut w.cx),
+                    "{place}: Tab number {} went to a box under the dialog",
+                    i + 1
+                );
+            }
+        }
+        w.keys("escape");
+        w.update_model(|m, cx| {
+            m.close_all_dialogs(cx);
+        });
+    }
+}
+
+#[gpui::test]
+fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.open_settings(true, None, cx));
+    w.update_model(|m, cx| {
+        m.win.confirm = Some(crate::views::session_ctl::Confirm {
+            title: "Quit?".into(),
+            text: "".into(),
+            ok: "Quit".into(),
+            danger: false,
+            run: std::rc::Rc::new(|_, _| {}),
+        });
+        cx.notify();
+    });
+    w.keys("escape");
+    assert!(
+        w.read(|m| m.win.confirm.is_none() && m.settings_open),
+        "Esc answers the question on top and leaves Settings open"
+    );
+    // With the focus nowhere in the question (the window's own), the same.
+    w.update_model(|m, cx| {
+        m.win.confirm = Some(crate::views::session_ctl::Confirm {
+            title: "Quit?".into(),
+            text: "".into(),
+            ok: "Quit".into(),
+            danger: false,
+            run: std::rc::Rc::new(|_, _| {}),
+        });
+        cx.notify();
+    });
+    w.cx.update(|window, cx| window.blur(cx));
+    w.settle();
+    w.keys("escape");
+    assert!(
+        w.read(|m| m.win.confirm.is_none() && m.settings_open),
+        "Esc reaching the window answers the question first"
+    );
+}
+
+#[gpui::test]
+fn the_palette_runs_what_is_typed_and_pasted(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.keys("ctrl-p");
+    assert!(w.read(|m| m.palette_open));
+    w.clip("RSS");
+    w.keys("ctrl-v");
+    let pal = w.find(&[
+        "Type a command, setting, or torrent…",
+        "Введите команду, настройку или торрент…",
+    ]);
+    assert_eq!(pal.value(&mut w.cx), "RSS");
+    w.keys("enter");
+    assert!(
+        w.read(|m| !m.palette_open && m.rss_open),
+        "Enter runs the first command found"
+    );
+}
+
 fn first_hash(w: &mut Win) -> String {
     w.read(|m| {
         m.snap

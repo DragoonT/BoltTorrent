@@ -1472,7 +1472,17 @@ impl SettingsView {
                     .pt(px(DIALOG_TOP))
                     .px(px(DIALOG_EDGE))
                     .pb(px(DIALOG_EDGE))
-                    .child(card_at(card, at)),
+                    // Tab and Shift+Tab go round the card's boxes, never to the window under it.
+                    .child(if leaving {
+                        card_at(card, at).into_any_element()
+                    } else {
+                        let trap = gpui_kit::base::FocusTrapElement::focus_trap(
+                            card,
+                            "settings-dlg",
+                            &focus,
+                        );
+                        card_at(trap, at).into_any_element()
+                    }),
             )
             .into_any_element()
     }

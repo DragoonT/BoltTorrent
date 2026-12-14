@@ -430,6 +430,17 @@ pub fn dialog<V: 'static>(
             )
         })
         .when(leaving, |this| this.child(inert_cover(id)));
+    // Tab and Shift+Tab go round the card's boxes, never to one of the window under the smoke.
+    let card = if leaving {
+        card_at(card, f.at).into_any_element()
+    } else {
+        let id = SharedString::from(format!("{id}-dlg"));
+        card_at(
+            gpui_kit::base::FocusTrapElement::focus_trap(card, id, focus),
+            f.at,
+        )
+        .into_any_element()
+    };
     let smoke = if leaving {
         smoke_still(p)
     } else {
@@ -474,7 +485,7 @@ pub fn dialog<V: 'static>(
                 .pt(px(DIALOG_TOP))
                 .px(px(DIALOG_EDGE))
                 .pb(px(DIALOG_EDGE))
-                .child(card_at(card, f.at)),
+                .child(card),
         )
         .into_any_element()
 }
