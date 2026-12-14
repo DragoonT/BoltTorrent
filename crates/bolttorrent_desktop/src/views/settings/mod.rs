@@ -1168,7 +1168,9 @@ impl SettingsView {
         if view.size.height <= px(0.) {
             return;
         }
-        let top = view.origin.y + px(8.);
+        // What a page pins over its top (Appearance's preview) hides what is under it.
+        let pin = px(self.pinned_top());
+        let top = view.origin.y + pin + px(8.);
         let bottom = view.origin.y + view.size.height - px(8.);
         if hit.origin.y >= top && hit.origin.y + hit.size.height <= bottom {
             return;
@@ -1177,7 +1179,7 @@ impl SettingsView {
         let max = self.scroll.max_offset().y.max(px(0.));
         // Where the hit is in the page, from the page's top.
         let at = hit.origin.y - view.origin.y - off.y;
-        let y = (at - px(56.)).max(px(0.)).min(max);
+        let y = (at - pin - px(56.)).max(px(0.)).min(max);
         self.scroll.set_offset(point(px(0.), -y));
     }
 

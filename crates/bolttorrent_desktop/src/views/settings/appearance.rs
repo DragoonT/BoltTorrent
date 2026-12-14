@@ -288,6 +288,16 @@ impl SettingsView {
 
     // ---- the preview ---------------------------------------------------------------------------
 
+    /// How much of the visible body the open page covers with what it pins over its top: a
+    /// setting the search brings into view goes below it.
+    pub(super) fn pinned_top(&self) -> f32 {
+        if self.shown == Some(crate::model::SettingsSection::Appearance) {
+            HEAD_H
+        } else {
+            0.
+        }
+    }
+
     /// The look, theme and accent the preview shows: what the pointer rests on, else what is
     /// chosen. A theme of the other look (left under the pointer by a change of look) is not
     /// shown.
