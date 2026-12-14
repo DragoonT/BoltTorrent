@@ -925,10 +925,12 @@ pub fn bar(indent: bool) -> Div {
         .when(indent, |this| this.pl(px(28.)))
 }
 
-/// Tactile keyboard chord rendered as discrete rounded `<kbd>` keycaps.
+/// Keys as rounded `<kbd>` keycaps: "Ctrl+Shift+O" is one chord, ", " separates keys that do
+/// things in turn ("Tab, ← / →"), " / " alternatives ("Ctrl+O / Ctrl+N"). A bare "," or "/" is
+/// a key ("Ctrl+,").
 pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
     let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
-    for (gi, group) in keys.split(',').enumerate() {
+    for (gi, group) in keys.split(", ").enumerate() {
         if gi > 0 {
             row = row.child(
                 div()
@@ -938,7 +940,7 @@ pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
             );
         }
         let mut g_div = div().flex().items_center().gap(px(4.));
-        for (ai, alt) in group.split('/').enumerate() {
+        for (ai, alt) in group.split(" / ").enumerate() {
             if ai > 0 {
                 g_div = g_div.child(
                     div()
@@ -985,29 +987,6 @@ pub fn kbd_chord(keys: &str, p: &Palette) -> Div {
         row = row.child(g_div);
     }
     row
-}
-
-/// `.keys dt` / `.keys dd`: one shortcut card row with description + visual keycaps.
-pub fn key_line(keys: impl Into<SharedString>, what: impl Into<SharedString>, p: &Palette) -> Div {
-    let keys_str: SharedString = keys.into();
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(12.))
-        .px(px(14.))
-        .py(px(9.))
-        .border_b_1()
-        .border_color(p.line)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(theme::fs(13.))
-                .text_color(p.text_2)
-                .child(what.into()),
-        )
-        .child(kbd_chord(keys_str.as_ref(), p))
 }
 
 // ==== «Группы»: the blocks of every page (round 11) ============================================

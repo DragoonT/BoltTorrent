@@ -254,6 +254,8 @@ impl Num {
 /// all of it is groups and rows.
 fn row_search(s: SettingsSection) -> bool {
     matches!(s, SettingsSection::Downloads | SettingsSection::Connections)
+        || matches!(s, SettingsSection::Network | SettingsSection::Privacy)
+        || matches!(s, SettingsSection::Access | SettingsSection::Keys)
 }
 
 /// The name of the group of sections `s` is in («Передача» for Downloads), for the crumb of a
@@ -517,8 +519,6 @@ pub struct SettingsView {
     plug: search_plugins::Page,
     /// Intake's I2P (Network).
     i2p: i2p::I2pPage,
-    /// Active sub-tab in Settings -> Network.
-    net_tab: network::NetTab,
     /// Last section change was keyboard Up/Down.
     nav_kbd: bool,
     /// The search that led to the open section (a result, a section of the menu or Enter
@@ -574,7 +574,6 @@ impl SettingsView {
             alerts: alerts::AlertsPage::default(),
             plug: search_plugins::Page::default(),
             i2p: i2p::I2pPage::default(),
-            net_tab: network::NetTab::default(),
             nav_kbd: false,
             find_q: String::new(),
             first_found: None,
@@ -1313,6 +1312,7 @@ impl SettingsView {
                     this.scroll.set_offset(point(px(0.), px(0.)));
                     if was_empty && !this.search_query.trim().is_empty() {
                         this.load_for_search(cx);
+                        this.load_net_for_search(cx);
                     }
                     cx.notify();
                 }
@@ -1339,9 +1339,6 @@ impl SettingsView {
     /// rows with the query marked and brings the first of them into view.
     fn open_found(&mut self, s: SettingsSection, window: &mut Window, cx: &mut Context<Self>) {
         let q = self.search_query.trim().to_lowercase();
-        if s == SettingsSection::Network {
-            self.net_tab_for(&q);
-        }
         self.search_query.clear();
         if let Some(st) = self.search.clone() {
             st.update(cx, |st, cx| st.set_value("", window, cx));
@@ -1351,46 +1348,6 @@ impl SettingsView {
         self.nav_kbd = true;
         self.go(s, window, cx);
         cx.notify();
-    }
-
-    /// The tab of Network a search for `q` belongs on.
-    fn net_tab_for(&mut self, q: &str) {
-        let any = |words: &[&str]| words.iter().any(|k| q.contains(k));
-        if any(&[
-            "tracker",
-            "announce",
-            "tier",
-            "webtorrent",
-            "i2p",
-            "sam",
-            "b32",
-            "tunnel",
-            "mixed",
-            "трекер",
-            "анонс",
-            "туннел",
-            "смешан",
-        ]) {
-            self.net_tab = network::NetTab::TrackersI2p;
-        } else if any(&[
-            "upnp",
-            "nat-pmp",
-            "natpmp",
-            "port",
-            "lsd",
-            "pex",
-            "encryption",
-            "router",
-            "порт",
-            "роутер",
-            "проброс",
-            "шифр",
-            "маршрут",
-        ]) {
-            self.net_tab = network::NetTab::Intake;
-        } else if any(&["vpn", "adapter", "kill switch", "адаптер"]) {
-            self.net_tab = network::NetTab::Air;
-        }
     }
 
     /// Scrolls the page so that `hit` (laid out at the current offset) is in view, a little

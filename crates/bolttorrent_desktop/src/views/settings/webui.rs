@@ -1,22 +1,25 @@
 //! Settings → Access → Web UI: the qBittorrent-compatible Web UI and WebAPI (qBittorrent 5.3's
-//! Options → Web UI). The values come from `Backend::webui` when Access opens and go back with
-//! `set_webui`; the password is write-only (kept by the app only as a PBKDF2 hash).
+//! Options → Web UI), as groups of «Группы» rows. The values come from `Backend::webui` when
+//! Access opens and go back with `set_webui`; each save says `saved`, so the toast offers
+//! «Отменить» (not for a password: it is write-only, kept by the app only as a PBKDF2 hash, or
+//! encrypted for the DynDNS service, and there is nothing to put back).
 
 use std::{collections::HashMap, rc::Rc};
 
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::{
-    AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, Hsla, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
-    div, prelude::FluentBuilder as _, px,
+    AppContext as _, AsyncApp, Context, Entity, Focusable as _, InteractiveElement as _,
+    ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
-use super::{SettingsView, Turns, tr, ui};
+use super::{SettingsView, Turns, carry, tr, ui};
 use crate::{
     api::{DynDnsService, WebUiSettings, WebUiView},
     i18n::L,
-    theme::{self, Palette, glyph},
-    views::dialogs::{Btn, OnPick, Size, btn, input_frame, select},
+    theme::{self, Palette},
+    views::dialogs::{OnPick, select},
 };
 
 /// The one-line boxes of the page.
@@ -34,7 +37,6 @@ enum WebBox {
     Sessions,
     Domains,
     Proxies,
-    AltPath,
     DynDomain,
     DynUser,
     DynPass,
@@ -47,6 +49,8 @@ pub(super) struct WebPage {
     boxes: HashMap<WebBox, Entity<InputState>>,
     synced: HashMap<WebBox, String>,
     errors: HashMap<WebBox, String>,
+    /// The title of each box's row: the toast names the box that was left.
+    titles: HashMap<WebBox, SharedString>,
     headers: Option<Entity<TextareaState>>,
     headers_synced: Option<String>,
     headers_error: Option<String>,
@@ -58,6 +62,8 @@ pub(super) struct WebPage {
     pub(super) turns: Turns<(WebUiSettings, Option<String>)>,
     /// A switch that was not flipped (its id) and what it needs first.
     refused: Option<(&'static str, String)>,
+    /// A switch that was refused: the rows under it stay open to fill in, though it is off.
+    opened: Option<&'static str>,
     /// The settings couldn't be read (else «Loading…» would stay for good).
     failed: bool,
 }
@@ -82,8 +88,8 @@ fn web_precheck(s: &WebUiSettings) -> Option<String> {
         if dir.is_empty() {
             return Some(
                 L(
-                    "Fill in the folder below first.",
-                    "Сначала укажите папку ниже.",
+                    "Choose the folder below first.",
+                    "Сначала выберите папку ниже.",
                 )
                 .to_owned(),
             );
@@ -106,6 +112,12 @@ impl WebPage {
         self.headers_synced = None;
         self.headers_error = None;
         self.refused = None;
+        self.opened = None;
+    }
+
+    /// The settings as last read, if they were.
+    pub(super) fn view(&self) -> Option<&WebUiView> {
+        self.view.as_ref()
     }
 }
 
@@ -123,10 +135,29 @@ fn box_value(b: WebBox, s: &WebUiSettings) -> String {
         WebBox::Sessions => s.max_sessions.to_string(),
         WebBox::Domains => s.domains.clone(),
         WebBox::Proxies => s.trusted_proxies.clone(),
-        WebBox::AltPath => s.alt_webui_path.clone(),
         WebBox::DynDomain => s.dyndns_domain.clone(),
         WebBox::DynUser => s.dyndns_username.clone(),
         WebBox::DynPass => String::new(),
+    }
+}
+
+/// Puts `from`'s value of box `b` into `to` («Вернуть как было»; never a password).
+fn copy_box(b: WebBox, to: &mut WebUiSettings, from: &WebUiSettings) {
+    match b {
+        WebBox::Port => to.port = from.port,
+        WebBox::Cert => to.cert_path = from.cert_path.clone(),
+        WebBox::Key => to.key_path = from.key_path.clone(),
+        WebBox::User => to.username = from.username.clone(),
+        WebBox::Whitelist => to.bypass_whitelist = from.bypass_whitelist.clone(),
+        WebBox::MaxFail => to.max_auth_fail = from.max_auth_fail,
+        WebBox::BanSecs => to.ban_secs = from.ban_secs,
+        WebBox::Timeout => to.session_timeout_secs = from.session_timeout_secs,
+        WebBox::Sessions => to.max_sessions = from.max_sessions,
+        WebBox::Domains => to.domains = from.domains.clone(),
+        WebBox::Proxies => to.trusted_proxies = from.trusted_proxies.clone(),
+        WebBox::DynDomain => to.dyndns_domain = from.dyndns_domain.clone(),
+        WebBox::DynUser => to.dyndns_username = from.dyndns_username.clone(),
+        WebBox::Pass | WebBox::DynPass => {}
     }
 }
 
@@ -189,13 +220,21 @@ fn apply_box(b: WebBox, t: &str, s: &mut WebUiSettings) -> Result<(), String> {
             subnets_ok(t)?;
             s.trusted_proxies = t.to_owned();
         }
-        WebBox::AltPath => s.alt_webui_path = t.to_owned(),
         WebBox::DynDomain => s.dyndns_domain = t.to_owned(),
         WebBox::DynUser => s.dyndns_username = t.to_owned(),
         WebBox::DynPass => s.dyndns_password = t.to_owned(),
     }
     Ok(())
 }
+
+/// How a box of the page looks: a number (with its unit), or a line of text `width` px wide.
+enum Look {
+    Num(&'static str),
+    Text(f32),
+}
+
+/// An on/off field of the Web UI's settings.
+type WebFlag = fn(&mut WebUiSettings) -> &mut bool;
 
 impl SettingsView {
     /// Reads the Web UI's settings (when Access opens, and after a change).
@@ -228,9 +267,10 @@ impl SettingsView {
         edit: impl FnOnce(&mut WebUiSettings),
     ) {
         let Some(view) = &self.web.view else { return };
-        let mut next = view.settings.clone();
+        let old = view.settings.clone();
+        let mut next = old.clone();
         edit(&mut next);
-        if next == view.settings && password.is_none() {
+        if next == old && password.is_none() {
             return;
         }
         if let Some(v) = self.web.view.as_mut() {
@@ -244,10 +284,26 @@ impl SettingsView {
                      (new, new_pw): (WebUiSettings, Option<String>)| {
             (new, new_pw.or(old_pw))
         };
-        if let Some(job) = self.web.turns.ask((next, password), merge) {
+        let secret = password.is_some();
+        if let Some(job) = self.web.turns.ask((next.clone(), password), merge) {
             self.send_web(job, cx);
         }
+        self.web_saved(old, next, secret, cx);
         cx.notify();
+    }
+
+    /// The Web UI's settings were saved over `old`: «Отменить» puts back what changed. A new
+    /// password (`secret`, or the DynDNS one alone) has nothing to put back: no toast.
+    fn web_saved(&mut self, old: WebUiSettings, new: WebUiSettings, secret: bool, cx: &mut Context<Self>) {
+        let mut probe = old.clone();
+        probe.dyndns_password = new.dyndns_password.clone();
+        if secret || probe == new {
+            return;
+        }
+        self.saved(
+            move |this, cx| this.save_web(cx, None, move |s| *s = carry(s, &new, &old)),
+            cx,
+        );
     }
 
     fn send_web(&mut self, (next, password): (WebUiSettings, Option<String>), cx: &mut Context<Self>) {
@@ -288,7 +344,17 @@ impl SettingsView {
                 window,
                 move |this, _, ev: &InputEvent, window, cx| match ev {
                     InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                        this.commit_web(b, window, cx)
+                        // The toast names this box's row; the row pressed to leave it keeps
+                        // its name for its own change.
+                        let pressed = ui::take_touched();
+                        if let Some(t) = this.web.titles.get(&b).cloned() {
+                            ui::touch(t);
+                        }
+                        this.commit_web(b, window, cx);
+                        ui::untouch();
+                        if let Some(t) = pressed {
+                            ui::touch(t);
+                        }
                     }
                     InputEvent::Change => {
                         if this.web.errors.contains_key(&b) {
@@ -361,7 +427,7 @@ impl SettingsView {
             Ok(()) => {
                 self.web.errors.remove(&b);
                 // What a refused switch asked for may be here now.
-                if matches!(b, WebBox::Cert | WebBox::Key | WebBox::AltPath) {
+                if matches!(b, WebBox::Cert | WebBox::Key) {
                     self.web.refused = None;
                 }
                 self.save_web(cx, None, move |s| *s = next);
@@ -385,7 +451,15 @@ impl SettingsView {
                 &state,
                 window,
                 |this, _, ev: &InputEvent, _, cx| match ev {
-                    InputEvent::Blur => this.commit_web_headers(cx),
+                    InputEvent::Blur => {
+                        let pressed = ui::take_touched();
+                        ui::touch(L("Headers", "Заголовки").into());
+                        this.commit_web_headers(cx);
+                        ui::untouch();
+                        if let Some(t) = pressed {
+                            ui::touch(t);
+                        }
+                    }
                     InputEvent::Change => cx.notify(),
                     _ => {}
                 },
@@ -432,140 +506,185 @@ impl SettingsView {
         self.save_web(cx, None, move |s| s.custom_headers = text);
     }
 
+    /// A switch of the Web UI, with its changed mark against the real default. A switch the
+    /// Web UI would refuse (HTTPS without its files, another web UI without its folder) stays
+    /// as it is and says in red what is missing, instead of flipping back with an English
+    /// toast; the rows under it open to be filled in.
     #[allow(clippy::too_many_arguments)]
-    fn web_toggle(
+    fn web_switch(
         &mut self,
         id: &'static str,
-        on: bool,
+        flag: WebFlag,
+        s: &WebUiSettings,
         title: &str,
         hint: &str,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-        flip: fn(&mut WebUiSettings),
-    ) -> Div {
-        // A switch the Web UI would refuse (HTTPS without its files, another web UI without its
-        // folder) stays as it is and says what is missing, instead of flipping back with an
-        // English toast.
+    ) -> ui::Row {
         let refused = self
             .web
             .refused
             .as_ref()
             .filter(|(at, _)| *at == id)
             .map(|(_, e)| e.clone());
-        let red = p.red;
-        ui::toggle_row(
-            ui::check_label(
-                id,
-                on,
-                title.to_owned(),
-                Some(hint.to_owned().into()),
-                p,
-                window,
-                cx,
-            )
-            .when(refused.is_some(), |d| d.border_color(red))
+        let on = *flag(&mut s.clone());
+        let default = *flag(&mut WebUiSettings::default());
+        ui::switch_row(id, on, title.to_owned(), p, window, cx)
+            .hint(hint.to_owned())
+            .error(refused)
             .on_click(cx.listener(move |this, _, _, cx| {
                 let Some(view) = &this.web.view else { return };
                 let mut next = view.settings.clone();
-                flip(&mut next);
+                let to = !*flag(&mut next);
+                *flag(&mut next) = to;
                 match web_precheck(&next) {
-                    Some(e) => this.web.refused = Some((id, e)),
+                    Some(e) => {
+                        this.web.refused = Some((id, e));
+                        this.web.opened = Some(id);
+                    }
                     None => {
                         this.web.refused = None;
-                        this.save_web(cx, None, flip);
+                        if this.web.opened == Some(id) {
+                            this.web.opened = None;
+                        }
+                        this.save_web(cx, None, move |s| *flag(s) = to);
                     }
                 }
                 cx.notify();
-            })),
-            p,
-        )
-        .when_some(refused, |d, e| {
-            d.child(ui::block_small(e, red).mt(px(6.)).px(px(16.)))
-        })
+            }))
+            .changed(
+                on != default,
+                cx.listener(move |this, _, _, cx| {
+                    this.web.refused = None;
+                    this.save_web(cx, None, move |s| *flag(s) = default)
+                }),
+            )
     }
 
+    /// A box of the Web UI as a row: its hint (or error), the changed mark against the real
+    /// default (not for passwords), dimmed and inert under a switch that is off (`parent`).
     #[allow(clippy::too_many_arguments)]
-    fn web_row(
+    fn web_field(
         &mut self,
         b: WebBox,
         title: &str,
         hint: String,
         placeholder: &str,
-        width: f32,
+        look: Look,
+        parent: Option<bool>,
         s: &WebUiSettings,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> ui::Row {
         let state = self.web_box(b, box_value(b, s), placeholder, window, cx);
-        let focused = state.read(cx).focus_handle(cx).is_focused(window);
+        let focus = state.read(cx).focus_handle(cx);
+        let focused = focus.is_focused(window);
         let error = self.web.errors.get(&b).cloned();
-        // A row without a description has its title alone, centred like the field.
-        let line: Option<(SharedString, Hsla)> = match &error {
-            Some(e) => Some((e.clone().into(), p.red)),
-            None if hint.is_empty() => None,
-            None => Some((hint.into(), p.text_3)),
-        };
-        ui::row(p)
-            .child(ui::label(title.to_owned(), line, p))
-            .child(ui::input_box(
+        let title: SharedString = title.to_owned().into();
+        self.web.titles.insert(b, title.clone());
+        let inert = parent == Some(false);
+        let control = match look {
+            Look::Num(unit) => {
+                ui::num_box(&state, focus.clone(), focused, error.is_some(), unit, inert, p)
+            }
+            Look::Text(w) => ui::text_box_inert(
                 &state,
+                focus.clone(),
                 focused,
                 error.is_some(),
-                // Plain text as in every other settings field (the API's port above).
-                false,
-                Some(width),
-                32.,
+                Some(w),
+                inert,
                 p,
-            ))
+            ),
+        };
+        let d = WebUiSettings::default();
+        let secret = matches!(b, WebBox::Pass | WebBox::DynPass);
+        let changed = !secret && box_value(b, s) != box_value(b, &d);
+        let row = ui::Row::new(SharedString::from(format!("set-web-{b:?}")), title)
+            .when(!hint.is_empty(), |r| r.hint(hint))
+            .error(error)
+            .focus_on_label(focus)
+            .control(control)
+            .changed(
+                changed,
+                cx.listener(move |this, _, _, cx| {
+                    let d = d.clone();
+                    this.save_web(cx, None, move |s| copy_box(b, s, &d))
+                }),
+            );
+        match parent {
+            Some(on) => row.sub(on),
+            None => row,
+        }
     }
 
-    /// Access → Web UI.
-    pub(super) fn webui_blocks(
+    /// Access → Web UI: the server, sign-in, security and dynamic DNS (four groups).
+    pub(super) fn webui_groups(
         &mut self,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Vec<ui::Group> {
+        let head = L("Web UI for qBittorrent clients", "Веб-интерфейс для клиентов qBittorrent");
         let Some(view) = self.web.view.clone() else {
-            let head = ui::sub(L("Web UI (qBittorrent)", "Веб-интерфейс (qBittorrent)"), false, p);
-            if self.web.failed {
-                return div().child(head).child(self.read_failed(
+            let row = if self.web.failed {
+                self.retry_row(
                     "set-web-retry",
                     L(
-                        "Couldn't read the Web UI settings.",
-                        "Не удалось прочитать настройки веб-интерфейса.",
+                        "Couldn't read the Web UI settings",
+                        "Не удалось прочитать настройки веб-интерфейса",
                     ),
                     p,
                     cx,
                     |this, cx| this.load_webui(cx),
-                ));
-            }
-            return div()
-                .child(head)
-                .child(ui::cs(L("Loading…", "Загрузка…"), false, p));
+                )
+            } else {
+                Self::loading_row("set-web-loading")
+            };
+            return vec![ui::Group::new(head).row(row)];
         };
         let s = &view.settings;
         let st = &view.status;
+        let d = WebUiSettings::default();
 
-        // ---- what it is doing
-        let (state_text, state_color) = if !s.enabled {
+        // ---- the server -------------------------------------------------------------------------
+        let enable = self
+            .web_switch(
+                "set-web-on",
+                |s| &mut s.enabled,
+                s,
+                L(
+                    "Web UI and qBittorrent WebAPI",
+                    "Веб-интерфейс и WebAPI qBittorrent",
+                ),
+                L(
+                    "Control BoltTorrent from a browser or another program, as qBittorrent's Web UI. Downloads it adds go to Intake; your Air releases are listed, and Air's rules still apply.",
+                    "Управление BoltTorrent из браузера или другой программы, как через веб-интерфейс qBittorrent. Добавленное через него идёт в Приёмную; раздачи Эфира видны, и правила Эфира действуют.",
+                ),
+                p,
+                window,
+                cx,
+            )
+            .keywords("webui web ui webapi qbittorrent vuetorrent sonarr radarr remote удалённый");
+
+        let (state_text, state_error) = if !s.enabled {
             (
                 L(
                     "Off. qBittorrent clients (VueTorrent, Sonarr, Radarr, phone apps) connect here when it is on.",
                     "Выключен. Когда включён, сюда подключаются клиенты qBittorrent: VueTorrent, Sonarr, Radarr, приложения для телефона.",
                 )
                 .to_owned(),
-                p.text_3,
+                None,
             )
         } else if let Some(e) = &st.error {
             (
-                tr(format!("Not running: {e}"), format!("Не работает: {e}")),
-                p.red,
+                L("Not running.", "Не работает.").to_owned(),
+                Some(tr(format!("Not running: {e}"), format!("Не работает: {e}"))),
             )
         } else if st.listening.is_empty() {
-            (L("Starting…", "Запускается…").to_owned(), p.text_3)
+            (L("Starting…", "Запускается…").to_owned(), None)
         } else {
             let list = st
                 .listening
@@ -578,123 +697,87 @@ impl SettingsView {
                     format!("Listening on {list}. Address: {}", view.url),
                     format!("Слушает {list}. Адрес: {}", view.url),
                 ),
-                p.text_3,
+                None,
             )
         };
-        let enable = self.web_toggle(
-            "set-web-on",
-            s.enabled,
-            L(
-                "Web UI and qBittorrent WebAPI",
-                "Веб-интерфейс и WebAPI qBittorrent",
-            ),
-            L(
-                "Control BoltTorrent from a browser or another program, as qBittorrent's Web UI. Downloads it adds go to Intake; your Air releases are listed, and Air's rules still apply.",
-                "Управление BoltTorrent из браузера или другой программы, как через веб-интерфейс qBittorrent. Добавленное через него идёт в Приёмную; раздачи Эфира видны, и правила Эфира действуют.",
-            ),
-            p,
-            window,
-            cx,
-            |s| s.enabled = !s.enabled,
-        );
         let url = view.url.clone();
         // Nothing answers at the address while it is off or not listening yet.
         let can_open = s.enabled && !st.listening.is_empty();
-        let mut open = btn(
+        let mut open = ui::button(
             "set-web-open",
-            Btn::Ghost,
-            Size::Sm,
-            Some(glyph::GLOBE),
+            Some("external-link"),
             L("Open Web UI", "Открыть веб-интерфейс"),
-            !can_open,
             p,
         );
         if can_open {
             open = open.on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)));
+        } else {
+            let bg = p.raise_2;
+            open = open
+                .opacity(0.5)
+                .cursor_default()
+                .hover(move |s| s.bg(bg))
+                .active(move |s| s.bg(bg));
         }
-        let status_row = ui::row(p)
-            .child(ui::label(
-                L("Status", "Состояние"),
-                Some((state_text.into(), state_color)),
-                p,
-            ))
-            .child(open);
 
-        // ---- warnings
+        // What to watch out for, under the state.
         let air_pick = view
             .addresses
             .iter()
             .any(|a| a.air && a.address == s.address);
-        let mut warnings: Vec<String> = Vec::new();
+        let mut warnings: Vec<&str> = Vec::new();
         if view.plain_on_network {
-            warnings.push(
-                L(
-                    "It listens on the network without HTTPS: the password and the session cookie travel in plain text. Turn on HTTPS, or choose 127.0.0.1 to keep it on this computer.",
-                    "Он слушает сеть без HTTPS: пароль и cookie сеанса передаются открытым текстом. Включите HTTPS или выберите 127.0.0.1, чтобы он был доступен только с этого компьютера.",
-                )
-                .to_owned(),
-            );
+            warnings.push(L(
+                "It listens on the network without HTTPS: the password and the session cookie travel in plain text. Turn on HTTPS, or choose 127.0.0.1 to keep it on this computer.",
+                "Он слушает сеть без HTTPS: пароль и cookie сеанса передаются открытым текстом. Включите HTTPS или выберите 127.0.0.1, чтобы он был доступен только с этого компьютера.",
+            ));
         }
         if air_pick {
-            warnings.push(
-                L(
-                    "This is Air's adapter: the Web UI would answer through the VPN. Air's guarantee covers torrent traffic only; choose another address unless you really want this.",
-                    "Это адаптер Эфира: веб-интерфейс будет отвечать через VPN. Гарантия Эфира касается только торрент-трафика; выберите другой адрес, если это не нужно специально.",
-                )
-                .to_owned(),
-            );
+            warnings.push(L(
+                "This is Air's adapter: the Web UI would answer through the VPN. Air's guarantee covers torrent traffic only; choose another address unless you really want this.",
+                "Это адаптер Эфира: веб-интерфейс будет отвечать через VPN. Гарантия Эфира касается только торрент-трафика; выберите другой адрес, если это не нужно специально.",
+            ));
         }
         if s.enabled && (s.bypass_local_auth || s.bypass_whitelist_enabled) {
-            warnings.push(
-                L(
-                    "Sign-in is skipped for some clients: every program there gets full control without a password. The skip works only when the address is an IP, localhost or a server domain written out in full (not a * pattern), so a web page cannot use it by pointing its own name at this computer.",
-                    "Для части клиентов вход не нужен: любая программа оттуда получает полный доступ без пароля. Обход действует, только если адрес — IP, localhost или домен сервера, записанный полностью (не шаблон с *), поэтому чужая веб-страница не сможет им воспользоваться, направив своё имя на этот компьютер.",
-                )
-                .to_owned(),
-            );
+            warnings.push(L(
+                "Sign-in is skipped for some clients: every program there gets full control without a password. The skip works only when the address is an IP, localhost or a server domain written out in full (not a * pattern), so a web page cannot use it by pointing its own name at this computer.",
+                "Для части клиентов вход не нужен: любая программа оттуда получает полный доступ без пароля. Обход действует, только если адрес — IP, localhost или домен сервера, записанный полностью (не шаблон с *), поэтому чужая веб-страница не сможет им воспользоваться, направив своё имя на этот компьютер.",
+            ));
         }
-        if s.enabled && !view.has_password && !s.bypass_local_auth && !s.bypass_whitelist_enabled
-        {
-            warnings.push(
-                L(
-                    "No password yet: nobody can sign in until you set one below.",
-                    "Пароль не задан: войти никто не сможет, пока вы не зададите его ниже.",
-                )
-                .to_owned(),
-            );
+        if s.enabled && !view.has_password && !s.bypass_local_auth && !s.bypass_whitelist_enabled {
+            warnings.push(L(
+                "No password yet: nobody can sign in until you set one below.",
+                "Пароль не задан: войти никто не сможет, пока вы не зададите его ниже.",
+            ));
         }
-        let mut warn_box = div().flex().flex_col();
-        for w in warnings {
-            warn_box = warn_box.child(
+        let warn_color = ui::warn_color(p);
+        let mut warn_list = div().flex().flex_col().gap(px(6.));
+        for w in &warnings {
+            warn_list = warn_list.child(
                 div()
-                    .px(px(14.))
-                    .py(px(10.))
-                    .mb(px(8.))
-                    .rounded(theme::r(10.))
-                    .bg(p.amber.opacity(if p.dark { 0.12 } else { 0.10 }))
-                    .border_1()
-                    .border_color(p.amber.opacity(0.28))
                     .flex()
                     .items_start()
-                    .gap(px(10.))
-                    .child(div().pt(px(2.)).child(theme::svg_icon(
-                        "triangle-alert",
-                        14.,
-                        p.amber,
-                    )))
+                    .gap(px(7.))
+                    .child(div().pt(px(2.)).child(theme::svg_icon("triangle-alert", 13., warn_color)))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(theme::fs(12.5))
-                            .line_height(theme::fs(17.))
-                            .text_color(if p.dark { p.amber } else { p.text })
-                            .child(w),
+                            .max_w(px(36. * f32::from(theme::fs(12.))))
+                            .text_size(theme::fs(12.))
+                            .line_height(theme::fs(16.8))
+                            .text_color(warn_color)
+                            .child(w.to_string()),
                     ),
             );
         }
+        let status = ui::Row::new("set-web-state", L("Status", "Состояние"))
+            .hint(state_text)
+            .error(state_error)
+            .keywords("listening address url адрес")
+            .control(open)
+            .when(!warnings.is_empty(), |r| r.below(warn_list));
 
-        // ---- address
         let mut choices: Vec<String> = view
             .addresses
             .iter()
@@ -726,7 +809,7 @@ impl SettingsView {
             this.save_web(cx, None, move |s| s.address = v);
         });
         let open_menu = self.menus.open == Some("set-web-addr");
-        let address = select(
+        let address_list = select(
             "set-web-addr",
             &choices,
             chosen,
@@ -738,98 +821,114 @@ impl SettingsView {
             pick,
             open_menu,
         );
-        let address_row = ui::row(p)
-            .child(ui::label(
-                L("Listen on", "Адрес"),
-                Some((
-                    L(
-                        "Air's adapter is left out of “all addresses”. 127.0.0.1: this computer only.",
-                        "Адаптер Эфира в «все адреса» не входит. 127.0.0.1 — только этот компьютер.",
-                    )
-                    .into(),
-                    p.text_3,
-                )),
-                p,
+        let d_addr = d.address.clone();
+        let address = ui::Row::new("set-web-addr-row", L("Listen on", "Слушать адрес"))
+            .hint(L(
+                "Air's adapter is left out of “all addresses”. 127.0.0.1: this computer only.",
+                "Адаптер Эфира в «все адреса» не входит. 127.0.0.1 — только этот компьютер.",
             ))
-            .child(address);
-        let port = self.web_row(
+            .keywords("address interface адрес интерфейс")
+            .control(address_list)
+            .changed(
+                s.address != d.address,
+                cx.listener(move |this, _, _, cx| {
+                    let a = d_addr.clone();
+                    this.save_web(cx, None, move |s| s.address = a)
+                }),
+            );
+        let port = self.web_field(
             WebBox::Port,
-            L("Port", "Порт"),
-            L("8080 in qBittorrent.", "В qBittorrent — 8080.").to_owned(),
+            L("Web UI port", "Порт веб-интерфейса"),
+            L("From 1024 to 65535; 8080 in qBittorrent.", "От 1024 до 65535; в qBittorrent — 8080.")
+                .to_owned(),
             "8080",
-            96.,
+            Look::Num(""),
+            None,
             s,
             p,
             window,
             cx,
         );
-        let upnp = self.web_toggle(
+        let upnp = self.web_switch(
             "set-web-upnp",
-            s.upnp,
+            |s| &mut s.upnp,
+            s,
             L(
                 "Forward the port on the router",
                 "Пробрасывать порт на роутере",
             ),
             L(
-                "UPnP / NAT-PMP, while port forwarding is on for Intake (Settings → Network). Never through Air's adapter.",
-                "UPnP / NAT-PMP, пока проброс портов включён у Приёмной (Настройки → Сеть). Никогда через адаптер Эфира.",
+                "UPnP / NAT-PMP, while port forwarding is on for Intake (Network). Never through Air's adapter.",
+                "UPnP / NAT-PMP, пока проброс портов включён у Приёмной (раздел «Сеть»). Никогда через адаптер Эфира.",
             ),
             p,
             window,
             cx,
-            |s| s.upnp = !s.upnp,
         );
-
-        // ---- HTTPS
-        let https = self.web_toggle(
-            "set-web-https",
-            s.https,
-            L("Use HTTPS", "Использовать HTTPS"),
-            L(
-                "A certificate and its key in PEM files (for example from Let's Encrypt).",
-                "Сертификат и ключ в файлах PEM (например, от Let's Encrypt).",
-            ),
-            p,
-            window,
-            cx,
-            |s| s.https = !s.https,
-        );
-        let cert = self.web_row(
+        let https = self
+            .web_switch(
+                "set-web-https",
+                |s| &mut s.https,
+                s,
+                L("Use HTTPS", "Использовать HTTPS"),
+                L(
+                    "A certificate and its key in PEM files (for example from Let's Encrypt).",
+                    "Сертификат и ключ в файлах PEM (например, от Let's Encrypt).",
+                ),
+                p,
+                window,
+                cx,
+            )
+            .keywords("https tls ssl certificate сертификат");
+        let https_open = s.https || self.web.opened == Some("set-web-https");
+        let cert = self.web_field(
             WebBox::Cert,
             L("Certificate", "Сертификат"),
             L("Path to the .pem or .crt file.", "Путь к файлу .pem или .crt.").to_owned(),
             "C:\\certs\\fullchain.pem",
-            300.,
+            Look::Text(300.),
+            Some(https_open),
             s,
             p,
             window,
             cx,
         );
-        let key = self.web_row(
+        let key = self.web_field(
             WebBox::Key,
             L("Key", "Ключ"),
             L("Path to the private key file.", "Путь к файлу закрытого ключа.").to_owned(),
             "C:\\certs\\privkey.pem",
-            300.,
+            Look::Text(300.),
+            Some(https_open),
             s,
             p,
             window,
             cx,
         );
+        let server = ui::Group::new(head)
+            .row(enable)
+            .row(status)
+            .row(address)
+            .row(port)
+            .row(upnp)
+            .row(https)
+            .row(cert)
+            .row(key);
 
-        // ---- sign-in
-        let user = self.web_row(
+        // ---- sign-in ------------------------------------------------------------------------------
+        let user = self.web_field(
             WebBox::User,
             L("User name", "Имя пользователя"),
-            String::new(),
+            L("At least 3 characters.", "Не короче 3 символов.").to_owned(),
             "admin",
-            180.,
+            Look::Text(180.),
+            None,
             s,
             p,
             window,
             cx,
         );
-        let pass = self.web_row(
+        let pass = self.web_field(
             WebBox::Pass,
             L("Password", "Пароль"),
             if view.has_password {
@@ -846,15 +945,17 @@ impl SettingsView {
                 .to_owned()
             },
             if view.has_password { "••••••" } else { "" },
-            180.,
+            Look::Text(180.),
+            None,
             s,
             p,
             window,
             cx,
         );
-        let local = self.web_toggle(
+        let local = self.web_switch(
             "set-web-local",
-            s.bypass_local_auth,
+            |s| &mut s.bypass_local_auth,
+            s,
             L(
                 "No sign-in for this computer",
                 "Без входа с этого компьютера",
@@ -866,11 +967,11 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.bypass_local_auth = !s.bypass_local_auth,
         );
-        let wl = self.web_toggle(
+        let wl = self.web_switch(
             "set-web-wl",
-            s.bypass_whitelist_enabled,
+            |s| &mut s.bypass_whitelist_enabled,
+            s,
             L(
                 "No sign-in for these subnets",
                 "Без входа из этих подсетей",
@@ -882,64 +983,67 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.bypass_whitelist_enabled = !s.bypass_whitelist_enabled,
         );
-        let wl_row = self.web_row(
+        let wl_row = self.web_field(
             WebBox::Whitelist,
             L("Subnets", "Подсети"),
-            L(
-                "Separated by commas.",
-                "Через запятую.",
-            )
-            .to_owned(),
+            L("Separated by commas.", "Через запятую.").to_owned(),
             "192.168.1.0/24",
-            240.,
+            Look::Text(240.),
+            Some(s.bypass_whitelist_enabled),
             s,
             p,
             window,
             cx,
         );
-        let fails = self.web_row(
+        let fails = self.web_field(
             WebBox::MaxFail,
             L(
                 "Ban after failed sign-ins",
                 "Блокировать после неудачных входов",
             ),
-            L("0: never.", "0 — никогда.").to_owned(),
+            L(
+                "How many wrong passwords in a row ban the address. 0: never.",
+                "Сколько неверных паролей подряд блокируют адрес. 0 — никогда.",
+            )
+            .to_owned(),
             "5",
-            96.,
+            Look::Num(""),
+            None,
             s,
             p,
             window,
             cx,
         );
-        let ban = self.web_row(
+        let ban = self.web_field(
             WebBox::BanSecs,
-            L("Ban for, seconds", "Блокировать на, секунд"),
-            String::new(),
+            L("Ban for", "Блокировать на"),
+            L("3600 s is an hour.", "3600 с — это час.").to_owned(),
             "3600",
-            96.,
+            Look::Num(L("s", "с")),
+            Some(s.max_auth_fail > 0),
             s,
             p,
             window,
             cx,
         );
-        let timeout = self.web_row(
+        let timeout = self.web_field(
             WebBox::Timeout,
-            L("Session timeout, seconds", "Время сеанса, секунд"),
+            L("Session timeout", "Время сеанса"),
             L(
                 "An idle session ends after this. 0: never.",
                 "Неактивный сеанс завершится через это время. 0 — никогда.",
             )
             .to_owned(),
             "3600",
-            96.,
+            Look::Num(L("s", "с")),
+            None,
             s,
             p,
             window,
             cx,
         );
-        let sessions = self.web_row(
+        let sessions = self.web_field(
             WebBox::Sessions,
             L("Sessions at most", "Сеансов не больше"),
             L(
@@ -948,17 +1052,29 @@ impl SettingsView {
             )
             .to_owned(),
             "15",
-            96.,
+            Look::Num(""),
+            None,
             s,
             p,
             window,
             cx,
         );
+        let sign_in = ui::Group::new(L("Sign-in", "Вход"))
+            .row(user)
+            .row(pass)
+            .row(local)
+            .row(wl)
+            .row(wl_row)
+            .row(fails)
+            .row(ban)
+            .row(timeout)
+            .row(sessions);
 
-        // ---- security
-        let click = self.web_toggle(
+        // ---- security -------------------------------------------------------------------------------
+        let click = self.web_switch(
             "set-web-click",
-            s.clickjacking,
+            |s| &mut s.clickjacking,
+            s,
             L("Clickjacking protection", "Защита от кликджекинга"),
             L(
                 "Other sites can't show the Web UI in a frame.",
@@ -967,11 +1083,11 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.clickjacking = !s.clickjacking,
         );
-        let csrf = self.web_toggle(
+        let csrf = self.web_switch(
             "set-web-csrf",
-            s.csrf,
+            |s| &mut s.csrf,
+            s,
             L(
                 "Cross-site request protection (CSRF)",
                 "Защита от межсайтовых запросов (CSRF)",
@@ -983,11 +1099,11 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.csrf = !s.csrf,
         );
-        let secure = self.web_toggle(
+        let secure = self.web_switch(
             "set-web-secure",
-            s.secure_cookie,
+            |s| &mut s.secure_cookie,
+            s,
             L("Secure cookie over HTTPS", "Защищённый cookie при HTTPS"),
             L(
                 "The session cookie is never sent over plain HTTP.",
@@ -996,11 +1112,11 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.secure_cookie = !s.secure_cookie,
         );
-        let host = self.web_toggle(
+        let host = self.web_switch(
             "set-web-host",
-            s.host_validation,
+            |s| &mut s.host_validation,
+            s,
             L("Check the Host header", "Проверять заголовок Host"),
             L(
                 "Only this computer's address and the server domains below are answered.",
@@ -1009,9 +1125,8 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.host_validation = !s.host_validation,
         );
-        let domains = self.web_row(
+        let domains = self.web_field(
             WebBox::Domains,
             L("Server domains", "Домены сервера"),
             L(
@@ -1020,42 +1135,63 @@ impl SettingsView {
             )
             .to_owned(),
             "*",
-            240.,
+            Look::Text(240.),
+            Some(s.host_validation),
             s,
             p,
             window,
             cx,
         );
-        let headers_t = self.web_toggle(
+        let headers_t = self.web_switch(
             "set-web-headers",
-            s.custom_headers_enabled,
+            |s| &mut s.custom_headers_enabled,
+            s,
             L("Add HTTP headers", "Добавлять заголовки HTTP"),
             L(
-                "Sent with every answer, one Name: value a line.",
-                "Отправляются с каждым ответом, по «Имя: значение» в строке.",
+                "Sent with every answer.",
+                "Отправляются с каждым ответом.",
             ),
             p,
             window,
             cx,
-            |s| s.custom_headers_enabled = !s.custom_headers_enabled,
         );
+        let headers_on = s.custom_headers_enabled;
         let headers_state = self.web_headers(&s.custom_headers, window, cx);
         let headers_focused = headers_state
             .read(cx)
             .focus_handle(cx)
             .contains_focused(window, cx);
-        let headers_box = input_frame(headers_focused, self.web.headers_error.is_some(), p).child(
-            Textarea::new(&headers_state)
-                .appearance(false)
-                .bordered(false)
-                .font_family(theme::font_mono())
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(18.))
-                .h(px(3. * 18. + 16.)),
-        );
-        let proxy = self.web_toggle(
+        let headers = ui::Row::new("set-web-headers-list", L("Headers", "Заголовки"))
+            .hint(L(
+                "One Name: value a line. Saved when you leave the box.",
+                "По «Имя: значение» в строке. Сохраняется, когда уходите из поля.",
+            ))
+            .error(self.web.headers_error.clone())
+            .keywords("http headers заголовки")
+            .wide()
+            .sub(headers_on)
+            .control(
+                ui::text_area(headers_focused, self.web.headers_error.is_some(), p).child(
+                    Textarea::new(&headers_state)
+                        .appearance(false)
+                        .bordered(false)
+                        .disabled(!headers_on)
+                        .font_family(theme::font_mono())
+                        .text_size(theme::fs(12.))
+                        .line_height(theme::fs(18.))
+                        .h(px(3. * f32::from(theme::fs(18.)) + 8.)),
+                ),
+            )
+            .changed(
+                s.custom_headers != d.custom_headers,
+                cx.listener(|this, _, _, cx| {
+                    this.save_web(cx, None, |s| s.custom_headers.clear())
+                }),
+            );
+        let proxy = self.web_switch(
             "set-web-proxy",
-            s.reverse_proxy,
+            |s| &mut s.reverse_proxy,
+            s,
             L("Behind a reverse proxy", "За обратным прокси"),
             L(
                 "The client's address is taken from X-Forwarded-For, but only from the proxies listed below.",
@@ -1064,63 +1200,86 @@ impl SettingsView {
             p,
             window,
             cx,
-            |s| s.reverse_proxy = !s.reverse_proxy,
-        );
-        let proxies = self.web_row(
+        )
+        .keywords("reverse proxy nginx x-forwarded-for прокси");
+        let proxies = self.web_field(
             WebBox::Proxies,
             L("Trusted proxies", "Доверенные прокси"),
             L("Addresses or subnets, separated by commas.", "Адреса или подсети через запятую.")
                 .to_owned(),
             "10.0.0.5",
-            240.,
+            Look::Text(240.),
+            Some(s.reverse_proxy),
             s,
             p,
             window,
             cx,
         );
-        let alt = self.web_toggle(
-            "set-web-alt",
-            s.alt_webui_enabled,
-            L("Alternative Web UI", "Другой веб-интерфейс"),
-            L(
-                "A folder with a qBittorrent web UI such as VueTorrent; it is served instead of BoltTorrent's own page.",
-                "Папка с веб-интерфейсом для qBittorrent, например VueTorrent; он открывается вместо страницы BoltTorrent.",
-            ),
-            p,
-            window,
-            cx,
-            |s| s.alt_webui_enabled = !s.alt_webui_enabled,
-        );
-        let alt_path = self.web_row(
-            WebBox::AltPath,
-            L("Folder", "Папка"),
-            L(
-                "The folder that holds public\\ (and private\\).",
-                "Папка, в которой лежит public\\ (и private\\).",
+        let alt = self
+            .web_switch(
+                "set-web-alt",
+                |s| &mut s.alt_webui_enabled,
+                s,
+                L("Alternative Web UI", "Другой веб-интерфейс"),
+                L(
+                    "A folder with a qBittorrent web UI such as VueTorrent; it is served instead of BoltTorrent's own page.",
+                    "Папка с веб-интерфейсом для qBittorrent, например VueTorrent; он открывается вместо страницы BoltTorrent.",
+                ),
+                p,
+                window,
+                cx,
             )
-            .to_owned(),
-            "C:\\vuetorrent",
-            300.,
-            s,
-            p,
-            window,
-            cx,
-        );
+            .keywords("vuetorrent alternative webui");
+        let alt_open = s.alt_webui_enabled || self.web.opened == Some("set-web-alt");
+        let alt_path = self
+            .folder_row(
+                "set-web-altpath",
+                L("Folder", "Папка"),
+                (!s.alt_webui_path.trim().is_empty()).then(|| s.alt_webui_path.clone()),
+                L(
+                    "The folder that holds public\\ (and private\\).",
+                    "Папка, в которой лежит public\\ (и private\\).",
+                ),
+                None,
+                Rc::new(|this, f, cx| {
+                    // What a refused switch asked for may be here now.
+                    this.web.refused = None;
+                    this.save_web(cx, None, move |s| s.alt_webui_path = f.unwrap_or_default())
+                }),
+                p,
+                cx,
+            )
+            .sub(alt_open);
+        let security = ui::Group::new(L("Security", "Безопасность"))
+            .row(click)
+            .row(csrf)
+            .row(secure)
+            .row(host)
+            .row(domains)
+            .row(headers_t)
+            .row(headers)
+            .row(proxy)
+            .row(proxies)
+            .row(alt)
+            .row(alt_path);
 
-        // ---- Dynamic DNS
-        let dyn_t = self.web_toggle(
-            "set-web-dyn",
-            s.dyndns_enabled,
-            L("Update a dynamic DNS name", "Обновлять динамическое DNS-имя"),
-            L(
-                "Every 30 minutes the public address is checked and sent when it changed. Over the regular network, never through Air.",
-                "Раз в 30 минут проверяется внешний адрес и отправляется, если сменился. Через обычную сеть, никогда через Эфир.",
-            ),
-            p,
-            window,
-            cx,
-            |s| s.dyndns_enabled = !s.dyndns_enabled,
-        );
+        // ---- dynamic DNS ------------------------------------------------------------------------------
+        let dyn_on = s.dyndns_enabled;
+        let dyn_t = self
+            .web_switch(
+                "set-web-dyn",
+                |s| &mut s.dyndns_enabled,
+                s,
+                L("Update a dynamic DNS name", "Обновлять динамическое DNS-имя"),
+                L(
+                    "Every 30 minutes the public address is checked and sent when it changed. Over the regular network, never through Air.",
+                    "Раз в 30 минут проверяется внешний адрес и отправляется, если сменился. Через обычную сеть, никогда через Эфир.",
+                ),
+                p,
+                window,
+                cx,
+            )
+            .keywords("dyndns no-ip ddns");
         let services = vec!["DynDNS".to_owned(), "No-IP".to_owned()];
         let chosen_service = usize::from(s.dyndns_service == DynDnsService::NoIp);
         let pick_service: OnPick<Self> = Rc::new(|this: &mut Self, i, _, cx| {
@@ -1132,7 +1291,7 @@ impl SettingsView {
             this.save_web(cx, None, move |s| s.dyndns_service = svc);
         });
         let dyn_open = self.menus.open == Some("set-web-dynsvc");
-        let service = select(
+        let service_list = select(
             "set-web-dynsvc",
             &services,
             chosen_service,
@@ -1144,58 +1303,58 @@ impl SettingsView {
             pick_service,
             dyn_open,
         );
-        let dyn_status = if let Some(e) = &st.dyndns_error {
-            (
-                tr(format!("Last update failed: {e}"), format!("Последнее обновление не удалось: {e}")),
-                p.red,
-            )
+        let mut service = ui::Row::new("set-web-dynsvc-row", L("Service", "Сервис"))
+            .keywords("dyndns no-ip")
+            .sub(dyn_on)
+            .control(service_list)
+            .changed(
+                s.dyndns_service != d.dyndns_service,
+                cx.listener(move |this, _, _, cx| {
+                    this.save_web(cx, None, move |s| s.dyndns_service = DynDnsService::default())
+                }),
+            );
+        service = if let Some(e) = &st.dyndns_error {
+            service
+                .hint(L("Where the name is kept.", "Где хранится имя."))
+                .error(Some(tr(
+                    format!("Last update failed: {e}"),
+                    format!("Последнее обновление не удалось: {e}"),
+                )))
         } else if let Some(ip) = &st.dyndns_ip {
-            (
-                tr(format!("Points to {ip}."), format!("Указывает на {ip}.")),
-                p.text_3,
-            )
+            service.hint(tr(format!("Points to {ip}."), format!("Указывает на {ip}.")))
         } else {
-            (
-                L(
-                    "Updates while the Web UI is on.",
-                    "Обновляется, пока веб-интерфейс включён.",
-                )
-                .to_owned(),
-                p.text_3,
-            )
-        };
-        let service_row = ui::row(p)
-            .child(ui::label(
-                L("Service", "Сервис"),
-                Some((dyn_status.0.into(), dyn_status.1)),
-                p,
+            service.hint(L(
+                "Updates while the Web UI is on.",
+                "Обновляется, пока веб-интерфейс включён.",
             ))
-            .child(service);
-        let dyn_domain = self.web_row(
+        };
+        let dyn_domain = self.web_field(
             WebBox::DynDomain,
             L("Domain name", "Доменное имя"),
             String::new(),
             "changeme.dyndns.org",
-            240.,
+            Look::Text(240.),
+            Some(dyn_on),
             s,
             p,
             window,
             cx,
         );
-        let dyn_user = self.web_row(
+        let dyn_user = self.web_field(
             WebBox::DynUser,
-            L("User name", "Имя пользователя"),
+            L("User name at the service", "Имя у сервиса"),
             String::new(),
             "",
-            180.,
+            Look::Text(180.),
+            Some(dyn_on),
             s,
             p,
             window,
             cx,
         );
-        let dyn_pass = self.web_row(
+        let dyn_pass = self.web_field(
             WebBox::DynPass,
-            L("Password", "Пароль"),
+            L("Password at the service", "Пароль у сервиса"),
             if view.has_dyndns_password {
                 L(
                     "Set. Kept encrypted for your Windows user; type a new one to change it.",
@@ -1210,77 +1369,58 @@ impl SettingsView {
                 .to_owned()
             },
             if view.has_dyndns_password { "••••••" } else { "" },
-            180.,
+            Look::Text(180.),
+            Some(dyn_on),
             s,
             p,
             window,
             cx,
         );
+        let dyndns = ui::Group::new(L("Dynamic DNS", "Динамический DNS"))
+            .row(dyn_t)
+            .row(service)
+            .row(dyn_domain)
+            .row(dyn_user)
+            .row(dyn_pass);
 
-        let headers_line = match &self.web.headers_error {
-            Some(e) => ui::block_small(e.clone(), p.red),
-            None => div(),
+        vec![server, sign_in, security, dyndns]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_switch_that_needs_a_field_says_so() {
+        let mut s = WebUiSettings {
+            enabled: true,
+            https: true,
+            ..WebUiSettings::default()
         };
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(
-                L("Web UI (qBittorrent)", "Веб-интерфейс (qBittorrent)"),
-                false,
-                p,
-            ))
-            .child(enable)
-            .child(status_row)
-            .child(div().mb(px(6.)).child(warn_box))
-            .child(address_row)
-            .child(port)
-            .child(upnp)
-            .child(https)
-            .child(cert)
-            .child(key)
-            .child(ui::sub(L("Web UI · sign-in", "Веб-интерфейс · вход"), false, p))
-            .child(user)
-            .child(pass)
-            .child(local)
-            .child(wl)
-            .child(wl_row)
-            .child(fails)
-            .child(ban)
-            .child(timeout)
-            .child(sessions)
-            .child(ui::sub(
-                L("Web UI · security", "Веб-интерфейс · безопасность"),
-                false,
-                p,
-            ))
-            .child(click)
-            .child(csrf)
-            .child(secure)
-            .child(host)
-            .child(domains)
-            .child(headers_t)
-            .child(
-                div()
-                    .mb(px(8.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(headers_box)
-                    .child(headers_line),
-            )
-            .child(proxy)
-            .child(proxies)
-            .child(alt)
-            .child(alt_path)
-            .child(ui::sub(
-                L("Web UI · dynamic DNS", "Веб-интерфейс · динамический DNS"),
-                false,
-                p,
-            ))
-            .child(dyn_t)
-            .child(service_row)
-            .child(dyn_domain)
-            .child(dyn_user)
-            .child(dyn_pass)
+        assert!(web_precheck(&s).is_some(), "HTTPS without its files");
+        s.cert_path = "C:\\c.pem".into();
+        s.key_path = "C:\\k.pem".into();
+        assert!(web_precheck(&s).is_none());
+        s.alt_webui_enabled = true;
+        assert!(web_precheck(&s).is_some(), "another web UI without its folder");
+        s.enabled = false;
+        assert!(web_precheck(&s).is_none(), "nothing is checked while it is off");
+    }
+
+    #[test]
+    fn reset_puts_the_default_of_one_box_back_and_never_a_password() {
+        let d = WebUiSettings::default();
+        let mut s = WebUiSettings {
+            port: 9090,
+            max_sessions: 3,
+            dyndns_password: "secret".into(),
+            ..WebUiSettings::default()
+        };
+        copy_box(WebBox::Port, &mut s, &d);
+        assert_eq!(s.port, d.port);
+        assert_eq!(s.max_sessions, 3);
+        copy_box(WebBox::DynPass, &mut s, &d);
+        assert_eq!(s.dyndns_password, "secret");
     }
 }
