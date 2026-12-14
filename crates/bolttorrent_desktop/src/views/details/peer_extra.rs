@@ -4,7 +4,8 @@
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncApp, ClipboardItem, Context, Entity, Focusable as _, Hsla,
+    AnyElement, App, AppContext as _, AsyncApp, ClipboardItem, Context, Entity, Focusable as _,
+    Hsla,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, anchored,
     deferred, div, point, prelude::FluentBuilder as _, px,
@@ -160,6 +161,14 @@ impl DetailsView {
             host: x.host.clone(),
         });
         cx.notify();
+    }
+
+    /// Whether the HTTP sources' box has the focus.
+    pub(super) fn source_box_focused(&self, window: &Window, cx: &App) -> bool {
+        self.extra
+            .source_box
+            .as_ref()
+            .is_some_and(|s| s.focus_handle(cx).is_focused(window))
     }
 
     /// Closes the peer menu (Esc); false when none was open.

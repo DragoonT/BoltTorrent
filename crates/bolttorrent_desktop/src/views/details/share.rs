@@ -26,7 +26,7 @@ use super::{
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Which {
+pub(super) enum Which {
     Ratio,
     Time,
     Idle,
@@ -104,7 +104,82 @@ pub fn action_label(a: ShareAction) -> &'static str {
     }
 }
 
+/// An own limit as typed: a ratio above zero, or whole minutes from 1.
+fn own_typed(which: Which, text: &str) -> Result<f64, ()> {
+    match which {
+        Which::Ratio => ratio_num(text).map(f64::from),
+        Which::Time | Which::Idle => match num(text) {
+            Ok(Some(m)) => Ok(f64::from(m)),
+            _ => Err(()),
+        },
+    }
+}
+
+/// The own limit the torrent has now, or `fallback` when it has none of its own.
+fn own_saved(limits: SeedLimits, which: Which, fallback: f64) -> f64 {
+    match which {
+        Which::Ratio => match limits.ratio {
+            LimitChoice::Own(r) => f64::from(r),
+            _ => fallback,
+        },
+        Which::Time | Which::Idle => match if which == Which::Time {
+            limits.seed_time_mins
+        } else {
+            limits.inactive_mins
+        } {
+            LimitChoice::Own(m) => f64::from(m),
+            _ => fallback,
+        },
+    }
+}
+
+/// What an own limit starts from: the one in effect.
+fn fallback_of(t: &Torrent, which: Which) -> f64 {
+    match which {
+        Which::Ratio => t.ratio_limit.unwrap_or(2.0) as f64,
+        Which::Time => t.seed_time_limit_mins.unwrap_or(1440) as f64,
+        Which::Idle => t.inactive_limit_mins.unwrap_or(60) as f64,
+    }
+}
+
 impl DetailsView {
+    /// Applies an own share limit as its box has it (Enter, or its Apply), if it is valid and
+    /// another than the one in effect.
+    pub(super) fn apply_own_limit(&mut self, t: &Torrent, which: Which, cx: &mut Context<Self>) {
+        let Some(i) = &self.inputs else { return };
+        let input = match which {
+            Which::Ratio => &i.ratio,
+            Which::Time => &i.seed_time,
+            Which::Idle => &i.idle,
+        };
+        let limits = t.share;
+        let current = match which {
+            Which::Ratio => choice(limits.ratio),
+            Which::Time => choice(limits.seed_time_mins),
+            Which::Idle => choice(limits.inactive_mins),
+        };
+        if current != Choice::Own {
+            return;
+        }
+        let text = input.read(cx).value().to_string();
+        let Ok(v) = own_typed(which, &text) else {
+            return;
+        };
+        if (v - own_saved(limits, which, fallback_of(t, which))).abs() <= 1e-3 {
+            return;
+        }
+        let h = t.info_hash.clone();
+        let next = with(limits, which, Choice::Own, v);
+        self.fire(
+            L(
+                "Couldn't change the share limits",
+                "Не удалось сменить пределы раздачи",
+            ),
+            move |b| b.set_share_limits(&h, next),
+            cx,
+        );
+    }
+
     pub(super) fn render_share(
         &mut self,
         t: &Torrent,
@@ -171,14 +246,14 @@ impl DetailsView {
                 L("Ratio", "Рейтинг"),
                 global_ratio,
                 ratio_s,
-                t.ratio_limit.unwrap_or(2.0) as f64,
+                fallback_of(t, Which::Ratio),
             ),
             (
                 Which::Time,
                 L("Seeding time, minutes", "Время раздачи, минут"),
                 global_time,
                 time_s,
-                t.seed_time_limit_mins.unwrap_or(1440) as f64,
+                fallback_of(t, Which::Time),
             ),
             (
                 Which::Idle,
@@ -188,7 +263,7 @@ impl DetailsView {
                 ),
                 global_idle,
                 idle_s,
-                t.inactive_limit_mins.unwrap_or(60) as f64,
+                fallback_of(t, Which::Idle),
             ),
         ];
         for (which, label, global, input, fallback) in rows {
@@ -298,37 +373,12 @@ impl DetailsView {
         if current == Choice::Own {
             let text = input.read(cx).value().to_string();
             let focused = input.read(cx).focus_handle(cx).is_focused(window);
-            let (typed, saved): (Result<f64, ()>, f64) = match which {
-                Which::Ratio => (
-                    ratio_num(&text).map(f64::from),
-                    match limits.ratio {
-                        LimitChoice::Own(r) => f64::from(r),
-                        _ => fallback,
-                    },
-                ),
-                Which::Time | Which::Idle => {
-                    let own = match if which == Which::Time {
-                        limits.seed_time_mins
-                    } else {
-                        limits.inactive_mins
-                    } {
-                        LimitChoice::Own(m) => f64::from(m),
-                        _ => fallback,
-                    };
-                    (
-                        match num(&text) {
-                            Ok(Some(m)) => Ok(f64::from(m)),
-                            _ => Err(()),
-                        },
-                        own,
-                    )
-                }
-            };
+            let typed = own_typed(which, &text);
+            let saved = own_saved(limits, which, fallback);
             line = line.child(div().w(px(90.)).child(ui::input(input, focused, p)));
             match typed {
                 Ok(v) if (v - saved).abs() > 1e-3 => {
                     let h = t.info_hash.clone();
-                    let next = with(limits, which, Choice::Own, v);
                     line = line.child(
                         button(
                             SharedString::from(format!("to-share-{id}-apply")),
@@ -340,15 +390,9 @@ impl DetailsView {
                             p,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            let h = h.clone();
-                            this.fire(
-                                L(
-                                    "Couldn't change the share limits",
-                                    "Не удалось сменить пределы раздачи",
-                                ),
-                                move |b| b.set_share_limits(&h, next),
-                                cx,
-                            );
+                            if let Some(t) = this.model.read(cx).torrent(&h).cloned() {
+                                this.apply_own_limit(&t, which, cx);
+                            }
                         })),
                     );
                 }

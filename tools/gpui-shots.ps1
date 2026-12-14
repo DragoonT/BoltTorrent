@@ -174,6 +174,12 @@ $views = [ordered]@{
     "tablo-tiles"        = "mode=intake&theme=dark&layout=tablo-tiles"
     "settings-layout"    = "open=settings&section=layout&theme=dark"
     "settings-layout-classic" = "look=classic&open=settings&section=layout&theme=light"
+    # The column hidden: the details come as the drawer (Tablo, both networks).
+    "drawer-air"         = "open=details&pick=blender&layout=tablo-drawer"
+    "drawer-intake-files" = "mode=intake&open=details&pick=kdenlive&tab=2&layout=tablo-drawer"
+    "drawer-intake-peers" = "mode=intake&open=details&pick=arch&tab=3&layout=tablo-drawer"
+    "drawer-intake-options" = "mode=intake&open=details&pick=arch&tab=5&layout=tablo-drawer"
+    "drawer-intake-trackers" = "mode=intake&open=details&pick=arch&tab=4&layout=tablo-drawer"
     "tabs-merged"        = "theme=dark&pick=arch&layout=tabs-merged"
     "tabs-merged-classic" = "look=classic&theme=light&pick=arch&layout=tabs-merged"
     "tabs-renamed"       = "mode=intake&theme=dark&layout=tabs-renamed"

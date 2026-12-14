@@ -441,13 +441,13 @@ impl DetailsView {
             .border_1()
             .border_color(p.line)
             .text_size(theme::fs(13.))
-            .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
-                // Esc closes an open select or the peer menu first; the window lets the
-                // selection go.
+            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
+                // Esc closes an open select or the peer menu first, then leaves a text box
+                // (what was typed stays); after that the window lets the selection go.
                 if this.popup.is_some() {
                     this.close_select();
                     cx.notify();
-                } else if !this.close_peer_menu(cx) {
+                } else if !this.close_peer_menu(cx) && !this.esc_in_field(window, cx) {
                     cx.propagate();
                 }
             }))
@@ -1145,7 +1145,8 @@ impl DetailsView {
                         .child(x.host.clone().unwrap_or_else(|| x.addr.clone()))
                         .tooltip(ui::tip(peer_tip(&x))),
                 )
-                .when(!kind.is_empty(), |d| {
+                // A narrow column gives the address the room (the tooltip names the transport).
+                .when(!kind.is_empty() && !narrow, |d| {
                     d.child(
                         div()
                             .flex_shrink_0()
@@ -2080,7 +2081,12 @@ impl DetailsView {
 /// their own columns (relevance, contribution, files, flags).
 fn peer_tip(x: &crate::api::PeerDetail) -> String {
     use super::peer_extra::{files_text, pct1};
-    let mut lines = vec![x.addr.clone()];
+    // The transport too: a narrow column leaves it off the line.
+    let mut lines = vec![match x.conn_kind.as_deref() {
+        Some(k) if k.eq_ignore_ascii_case("utp") => format!("{} · uTP", x.addr),
+        Some(k) => format!("{} · {}", x.addr, k.to_uppercase()),
+        None => x.addr.clone(),
+    }];
     if let Some(h) = &x.host {
         lines.push(h.clone());
     }
