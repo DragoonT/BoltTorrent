@@ -9,7 +9,7 @@
 
 use chrono::Datelike as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight,
+    AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
     PathBuilder, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     canvas, div, fill, point, prelude::FluentBuilder as _, px, relative, size,
@@ -266,29 +266,9 @@ impl DetailsView {
         let footer = (tab == PaneTab::Files)
             .then(|| self.render_files_apply(&t, &p, cx))
             .flatten();
-        // Tabs are switched often: the new one only fades in, quickly and in place; the tab
-        // shown when the pane first draws is simply there.
-        let turn = window.use_keyed_state("pane-tab-turn", cx, |_, _| (tab, 0usize));
-        let n = turn.update(cx, |(last, n), _| {
-            if *last != tab {
-                *last = tab;
-                *n += 1;
-            }
-            *n
-        });
-        let body = if n == 0 {
-            div().child(body).into_any_element()
-        } else {
-            div()
-                .child(body)
-                .with_animation(
-                    ("pane-tab-in", n),
-                    Animation::new(crate::motion::d(crate::motion::HOVER))
-                        .with_easing(crate::motion::ease_out),
-                    |this, v| this.opacity(v),
-                )
-                .into_any_element()
-        };
+        // Tabs are switched often: the new one is simply there (the owner's rule: no motion
+        // on tab switches).
+        let body = div().child(body).into_any_element();
         div()
             .id("pane")
             .size_full()
