@@ -38,6 +38,8 @@ pub enum Act {
     Menu(f32, f32),
     /// A keystroke in GPUI's words: `ctrl-p`, `escape`, `down`.
     Key(String),
+    /// Text typed into what has the focus, a key a character: `type ubuntu 24`.
+    Type(String),
     /// Mouse wheel notches over a point: `wheel 300,400 -3` is one notch down at three lines
     /// a notch (Windows' default), as the platform reports it.
     Wheel(f32, f32, f32),
@@ -130,10 +132,11 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
                 }
                 Act::Key(arg)
             }
+            "type" if !arg.is_empty() => Act::Type(arg),
             _ => {
                 return Err(format!(
                     "«{verb}»: acts are open, close, air, intake, stats, toast, move, down, up, \
-                     click, menu, key, wheel"
+                     click, menu, key, type, wheel"
                 ));
             }
         };
@@ -250,6 +253,25 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
                 window.refresh();
             }
         }
+        Act::Type(text) => {
+            for c in text.chars() {
+                let key = if c == ' ' {
+                    "space".to_owned()
+                } else {
+                    c.to_lowercase().to_string()
+                };
+                let k = Keystroke {
+                    modifiers: Modifiers {
+                        shift: c.is_uppercase(),
+                        ..Modifiers::default()
+                    },
+                    key,
+                    key_char: Some(c.to_string()),
+                };
+                window.dispatch_keystroke(k, cx);
+            }
+            window.refresh();
+        }
         Act::Wheel(x, y, lines) => {
             pointer(
                 window,
@@ -299,6 +321,11 @@ mod tests {
         assert!(parse_acts("soon close").is_err());
         assert!(parse_acts("10 fly").is_err());
         assert!(parse_acts("10 move 3").is_err());
+        assert_eq!(
+            parse_acts("10 type ubuntu 24.04").unwrap(),
+            vec![(10, Act::Type("ubuntu 24.04".into()))]
+        );
+        assert!(parse_acts("10 type").is_err());
     }
 
     #[test]

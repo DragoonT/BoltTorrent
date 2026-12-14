@@ -691,6 +691,23 @@ fn the_palette_runs_what_is_typed_and_pasted(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+fn enter_starts_a_line_and_ctrl_enter_adds_the_links(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.open_links(Some(String::new()), cx));
+    let area = w.find(&[LINKS_PLACEHOLDER]);
+    w.click(&area);
+    w.clip(MAGNET);
+    w.keys("ctrl-v enter");
+    let second = MAGNET.replace("0123", "4567");
+    w.clip(&second);
+    w.keys("ctrl-v");
+    assert_eq!(area.value(&mut w.cx), format!("{MAGNET}\n{second}"));
+    assert!(w.read(|m| m.links.is_some()), "Enter only starts a new line");
+    w.keys("ctrl-enter");
+    w.wait(|m| m.links.is_none());
+}
+
 fn first_hash(w: &mut Win) -> String {
     w.read(|m| {
         m.snap
