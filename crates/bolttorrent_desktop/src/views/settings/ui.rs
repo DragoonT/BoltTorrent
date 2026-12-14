@@ -73,9 +73,10 @@
 //!   `SettingsView::folder_row` (the one folder control: a path field with a folder icon,
 //!   «Обзор…» and × where clearing makes sense; empty it reads «Не выбрана»).
 //! * Controls for `.control(..)`: [`choice`] (segmented, content-sized), [`button`] (`.c-btn`),
-//!   [`x_btn`] (a quiet × or other icon), [`folder_control`], [`num_box`], [`text_box`]
-//!   ([`text_box_inert`] in a dependent row), [`text_area`] (the frame of a `Textarea`),
-//!   [`check_square`], [`switch_at`].
+//!   [`x_btn`] (a quiet × or other icon), [`folder_control`] ([`folder_control_open`]: one that
+//!   is always set, opened by its tail), [`file_control`] (the same for a file: a python.exe),
+//!   [`num_box`], [`text_box`] ([`text_box_inert`] in a dependent row), [`text_area`] (the frame
+//!   of a `Textarea`), [`check_square`], [`switch_at`].
 //!
 //! ## Search
 //!
@@ -105,10 +106,10 @@
 //!
 //! # The older pieces
 //!
-//! The functions below the «Группы» section that are marked *Deprecated* (`sub`, `row`,
-//! `check_label`, `toggle_row`, `block`, `group`, `label`, `seg`, …) draw the
-//! round-10 cards (`.set-row`, `.set-sub`, `.set-block`, …). They stay until every page has moved
-//! to the blocks above; do not use them in new code.
+//! The functions below the «Группы» section that are marked *Deprecated* (`row`, `group`,
+//! `label`, `title`, `seg_item`, `chip`, …) draw the round-10 cards (`.set-row`, …). Every
+//! page is on the blocks above now; the few still used here and there go when their last use
+//! does. Do not use them in new code.
 
 use std::{
     cell::{Cell, RefCell},
@@ -133,27 +134,6 @@ use crate::{
     views::dialogs::{glyph_el, tip},
 };
 
-/// *Deprecated: use [`Group::new`].* `.set-sub`: sleek uppercase group label with a subtle
-/// accent dot.
-pub fn sub(text: &str, first: bool, p: &Palette) -> Div {
-    div()
-        .mt(px(if first { 2. } else { 20. }))
-        .mb(px(8.))
-        .flex()
-        .items_center()
-        .gap(px(7.))
-        .child(div().size(px(6.)).rounded_full().bg(p.k.opacity(0.8)))
-        .child(
-            div()
-                .font_family(theme::font_mono())
-                .text_size(theme::fs(11.))
-                .line_height(theme::fs(12.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(p.text_3)
-                .child(text.to_uppercase()),
-        )
-}
-
 fn card_surface(d: Div, p: &Palette) -> Div {
     let d = d
         .rounded(theme::r(12.))
@@ -171,24 +151,6 @@ fn card_surface(d: Div, p: &Palette) -> Div {
             inset: false,
         }])
     }
-}
-
-/// Subtle pill badge indicating a setting takes effect after restart.
-pub fn badge_restart(p: &Palette) -> Div {
-    div()
-        .flex_shrink_0()
-        .px(px(7.))
-        .py(px(2.))
-        .rounded(theme::r(5.))
-        .bg(p.amber.opacity(if p.dark { 0.14 } else { 0.12 }))
-        .border_1()
-        .border_color(p.amber.opacity(0.30))
-        .text_size(theme::fs(10.5))
-        .line_height(theme::fs(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(p.amber)
-        .whitespace_nowrap()
-        .child(crate::i18n::L("Restart", "Перезапуск"))
 }
 
 /// *Deprecated: use [`Row::new`] in a [`Group`].* `.set-row`: an elevated rounded setting card
@@ -399,6 +361,7 @@ pub fn label(
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.chk-box`: the 18 px tick box.
+#[allow(dead_code)] // kept while pages move; no page uses it any more
 pub fn check_box(on: bool, p: &Palette) -> Div {
     theme::check_box(on, false, p)
 }
@@ -457,89 +420,13 @@ fn switch_with_t(t: f32, p: &Palette) -> Div {
         )
 }
 
-/// *Deprecated: use the «Группы» blocks.* Full-width clickable switch row label: title & explanation on the left, animated pill switch on right.
-pub fn check_label(
-    id: impl Into<SharedString>,
-    on: bool,
-    title_text: impl Into<SharedString>,
-    text: Option<SharedString>,
-    p: &Palette,
-    window: &mut Window,
-    cx: &mut App,
-) -> Stateful<Div> {
-    let id: SharedString = id.into();
-    // Hover and press darken the border a step each.
-    let (hover, press) = (p.line_2, p.text_3);
-    div()
-        .id(id.clone())
-        .min_w_0()
-        .w_full()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(16.))
-        .px(px(16.))
-        .py(px(13.))
-        .rounded(theme::r(12.))
-        .bg(p.raise)
-        .border_1()
-        .border_color(p.line)
-        .when(!p.dark, |d| {
-            d.shadow(vec![gpui_kit::BoxShadow {
-                color: gpui_kit::black().opacity(0.035),
-                offset: gpui_kit::point(px(0.), px(1.)),
-                blur_radius: px(3.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-        })
-        .cursor_pointer()
-        .hover(move |s| s.border_color(hover))
-        .active(move |s| s.border_color(press))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(title(title_text, p))
-                .when_some(text, |this, t| {
-                    this.child(
-                        div()
-                            .mt(px(2.))
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.8))
-                            .text_color(p.text_3)
-                            .child(t),
-                    )
-                }),
-        )
-        .child(switch_at(id, on, p, window, cx))
-}
-
-/// *Deprecated: use the «Группы» blocks.* `Toggle` of Settings.tsx: spacing wrapper around the elevated interactive switch card.
-pub fn toggle_row(check: Stateful<Div>, _p: &Palette) -> Div {
-    div().mb(px(8.)).child(check)
-}
-
 /// How much the user's text size enlarges body text: 1 at 100 %, 1.25 at 125 %.
 pub fn text_scale() -> f32 {
     f32::from(theme::fs(13.)) / 13.
 }
 
-/// *Deprecated: use the «Группы» blocks.* `.seg` (300 px wide in a settings row): the frame of a segmented choice.
-pub fn seg(p: &Palette) -> Div {
-    div()
-        .flex_shrink_0()
-        .min_w(px(300.))
-        .flex()
-        .gap(px(2.))
-        .p(px(3.))
-        .rounded(theme::r(8.))
-        .bg(p.raise_2)
-}
-
 /// *Deprecated: use the «Группы» blocks.* `.seg > button`; attach the click.
+#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
 pub fn seg_item(
     id: impl Into<SharedString>,
     text: impl Into<SharedString>,
@@ -646,6 +533,7 @@ pub fn input_box(
 }
 
 /// `.ibtn`: a 30 px glyph button with its label as a tooltip; attach the click.
+#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
 pub fn icon_btn(
     id: impl Into<SharedString>,
     g: char,
@@ -716,29 +604,6 @@ pub fn cs(text: impl Into<SharedString>, lead: bool, p: &Palette) -> Div {
         .child(text.into())
 }
 
-/// *Deprecated: use the «Группы» blocks.* `.set-block`: an elevated card containing a label, controls, and explanation.
-pub fn block(p: &Palette) -> Div {
-    card_surface(
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .px(px(16.))
-            .py(px(13.))
-            .mb(px(8.)),
-        p,
-    )
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-block small`.
-pub fn block_small(text: impl Into<SharedString>, color: Hsla) -> Div {
-    div()
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(16.))
-        .text_color(color)
-        .child(text.into())
-}
-
 /// *Deprecated: use the «Группы» blocks.* `.set-group`: an elevated card holding a list of its own.
 #[allow(dead_code)] // kept while pages move; no page uses it any more
 pub fn group(p: &Palette) -> Div {
@@ -784,6 +649,7 @@ pub fn empty(g: char, text: impl Into<SharedString>, p: &Palette) -> Div {
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.set-bar`: a line of buttons under a list (`indent`: under a tick box).
+#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
 pub fn bar(indent: bool) -> Div {
     div()
         .flex()
@@ -1319,6 +1185,7 @@ impl Row {
                 .text_size(theme::fs(12.))
                 .line_height(theme::fs(16.8))
         });
+
         // The text takes the room the control leaves, and never less than about 220 px: a
         // control that would leave less (a long choice, a folder in a narrow window) goes
         // under the text instead.
@@ -1682,6 +1549,67 @@ pub fn folder_control(
     clear: Option<OnClick>,
     p: &Palette,
 ) -> Div {
+    path_control(
+        id,
+        "folder",
+        path,
+        L("Not chosen", "Не выбрана"),
+        browse,
+        clear
+            .filter(|_| path.is_some())
+            .map(|f| (f, "x", L("Turn off", "Выключить"))),
+        p,
+    )
+}
+
+/// [`folder_control`] for a folder that is always there (the log's): its tail opens it in
+/// Explorer (`open`) instead of clearing it.
+pub fn folder_control_open(
+    id: &str,
+    path: &str,
+    browse: OnClick,
+    open: OnClick,
+    p: &Palette,
+) -> Div {
+    path_control(
+        id,
+        "folder",
+        Some(path),
+        "",
+        browse,
+        Some((open, "folder-open", L("Open the folder", "Открыть папку"))),
+        p,
+    )
+}
+
+/// The file sibling of [`folder_control`] (a program, a python.exe): the file in a field with a
+/// file icon (`empty` says what no file means: «Находится сам»), «Обзор…» (`browse`) and,
+/// where no file is allowed, × (`clear`, with its tooltip; shown only while there is one).
+pub fn file_control(
+    id: &str,
+    path: Option<&str>,
+    empty: &str,
+    browse: OnClick,
+    clear: Option<(OnClick, &str)>,
+    p: &Palette,
+) -> Div {
+    let clear = clear
+        .filter(|_| path.is_some())
+        .map(|(f, label)| (f, "x", label));
+    path_control(id, "file", path, empty, browse, clear, p)
+}
+
+/// `.c-path` with its icon, what an empty one says and its tail: a quiet icon button (×, or
+/// open), or the room of one, so that the paths of a card line up.
+fn path_control(
+    id: &str,
+    icon: &'static str,
+    path: Option<&str>,
+    empty: &str,
+    browse: OnClick,
+    tail: Option<(OnClick, &'static str, &str)>,
+    p: &Palette,
+) -> Div {
     let value = div()
         .id(SharedString::from(format!("{id}-path")))
         .flex_1()
@@ -1699,25 +1627,28 @@ pub fn folder_control(
             Some(_) => d.bg(field_bg(p)).text_color(p.text),
             None => d.border_dashed().text_color(p.text_3),
         })
-        .child(theme::svg_icon("folder", 14., p.text_3))
+        .child(theme::svg_icon(icon, 14., p.text_3))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .child(path.map_or_else(|| L("Not chosen", "Не выбрана").to_owned(), str::to_owned)),
+                .child(path.map_or_else(|| empty.to_owned(), str::to_owned)),
         )
         .when_some(path, |d, f| d.tooltip(tip(f.to_owned())));
-    let tail = match (clear, path.is_some()) {
-        (Some(f), true) => x_btn(
-            SharedString::from(format!("{id}-clear")),
-            "x",
-            L("Turn off", "Выключить"),
-            p,
-        )
-        .on_click(f)
-        .into_any_element(),
-        _ => div().flex_shrink_0().w(px(28.)).into_any_element(),
+    let tail = match tail {
+        Some((f, glyph, label)) => {
+            let which = if glyph == "x" { "clear" } else { glyph };
+            x_btn(
+                SharedString::from(format!("{id}-{which}")),
+                glyph,
+                label.to_owned(),
+                p,
+            )
+            .on_click(f)
+            .into_any_element()
+        }
+        None => div().flex_shrink_0().w(px(28.)).into_any_element(),
     };
     div()
         .flex_shrink_0()
@@ -1939,6 +1870,8 @@ mod tests {
             "check",
             "chevron-right",
             "folder",
+            "folder-open",
+            "file",
             "undo-2",
             "x",
             "search",
