@@ -1256,13 +1256,6 @@ impl ListView {
                             .update(cx, |m, cx| m.set_search(String::new(), cx));
                         window.focus(&this.focus, cx);
                     }))
-                    // The window's Esc (bound without a context) outranks the box's own: it
-                    // arrives here first and does the same, instead of dropping the selection.
-                    .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
-                        this.model
-                            .update(cx, |m, cx| m.set_search(String::new(), cx));
-                        window.focus(&this.focus, cx);
-                    }))
                     .flex_shrink_0()
                     .w(px(fit.search_w))
                     .h(px(30.))
