@@ -253,7 +253,16 @@ impl Num {
 /// The others are found by their section's name, description and keywords. Add a page here once
 /// all of it is groups and rows.
 fn row_search(s: SettingsSection) -> bool {
-    matches!(s, SettingsSection::Downloads | SettingsSection::Connections)
+    matches!(
+        s,
+        SettingsSection::Downloads
+            | SettingsSection::Connections
+            | SettingsSection::Notifications
+            | SettingsSection::Speed
+            | SettingsSection::Search
+            | SettingsSection::Rss
+            | SettingsSection::Advanced
+    )
 }
 
 /// The name of the group of sections `s` is in («Передача» for Downloads), for the crumb of a
@@ -1333,7 +1342,13 @@ impl SettingsView {
     /// starts (their rows must be there to be found). Downloads and Connections need nothing
     /// beyond the engine's snapshot and the app's settings; a page that does adds its loads
     /// here.
-    fn load_for_search(&mut self, _cx: &mut Context<Self>) {}
+    fn load_for_search(&mut self, cx: &mut Context<Self>) {
+        // Notifications and RSS (`alerts.json`, the RSS options); Search's plugins and
+        // Python (its indexers need the window for their boxes: they are found once the page
+        // has read them).
+        self.load_alerts(cx);
+        self.load_plugin_settings(cx);
+    }
 
     /// Opens section `s` from the search: the search box is emptied, the section shows its
     /// rows with the query marked and brings the first of them into view.
@@ -2111,11 +2126,7 @@ impl SettingsView {
             SettingsSection::Connections => self.connections(app, es, p, window, cx),
             SettingsSection::Network => self.network(app, snap, p, window, cx),
             SettingsSection::Privacy => self.privacy(es, p, window, cx),
-            SettingsSection::Search => div()
-                .flex()
-                .flex_col()
-                .child(self.plugin_blocks(p, window, cx))
-                .child(self.indexers(p, window, cx)),
+            SettingsSection::Search => self.search_page(p, window, cx),
             SettingsSection::Rss => self.rss_settings(app, p, window, cx),
             SettingsSection::Access => self.access(app, p, window, cx),
             SettingsSection::Advanced => self.advanced(app, es, p, window, cx),
@@ -2244,6 +2255,7 @@ impl SettingsView {
     /// *Deprecated: use `num_row`.* `NumberSetting`: a title, its hint (or the error) and a box
     /// with its unit.
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)] // kept while pages move; no page uses it any more
     fn number_row(
         &mut self,
         key: Key,
@@ -2305,6 +2317,7 @@ impl SettingsView {
     /// *Deprecated: use `num_row` with `.unit(L("KB/s", "КБ/с"))`.* `Limit`: a speed cap, "no
     /// limit" or KB/s (1024 bytes, like every speed here) from 16 up.
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)] // kept while pages move; no page uses it any more
     fn limit_row(
         &mut self,
         key: Key,

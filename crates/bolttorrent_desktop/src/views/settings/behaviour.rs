@@ -3,22 +3,23 @@
 //! while seeding, the session started paused, Mark-of-the-Web, Windows' default apps; and the
 //! log file of Log. The tray, starting minimized and the status bar keep their places
 //! (Windows, Layout): this page links to them. The number and text boxes of this page and of
-//! Advanced are owned here (`owns`, `value`, `spec`, `save`).
+//! Advanced are owned here (`owns`, `value`, `spec`, `save`). The engine's Behaviour options
+//! are saved by `edit_engine_behaviour` (the toast's «Отменить» puts them back).
 
 use std::rc::Rc;
 
 use gpui_kit::{
-    Context, Div, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    Context, Div, Focusable as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use bolttorrent_services::log_file::AgeUnit;
+use bolttorrent_services::log_file::{AgeUnit, LogFileSettings};
 
-use super::{Key, SettingsView, carry, fmt_num, tr, ui};
+use super::{Key, Num, SettingsView, carry, defaults, fmt_num, tr, ui};
 use crate::{
     api::{AppSettings, EngineBehaviour, EngineSettings},
     i18n::{L, Lang, lang, plural},
     model::ToastTone,
-    theme::{Palette, glyph},
+    theme::Palette,
     views::dialogs::{Btn, OnPick, Size, btn, select},
 };
 
@@ -273,191 +274,260 @@ impl SettingsView {
             .child(lock_row)
     }
 
-    /// Log → "Log file": qBittorrent's file with its backups and their age.
+    /// Log → "Log file": qBittorrent's file with its backups and their age, as the rows of
+    /// «Файл журнала» on Advanced (dimmed while the file is off).
     pub(super) fn log_file(
         &mut self,
         app: &AppSettings,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let lf = &app.behaviour.log_file;
+    ) -> Vec<ui::Row> {
+        let lf = app.behaviour.log_file.clone();
+        let d = defaults::window().behaviour.log_file.clone();
+        let on = lf.enabled;
         let dir = lf.dir(std::path::Path::new(&app.data_dir));
-        let dir_text = dir.join(bolttorrent_services::log_file::FILE_NAME);
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .child(ui::sub(L("Log file", "Файл журнала"), false, p))
-            .child(ui::toggle_row(
-                ui::check_label(
-                    "set-log-file",
-                    lf.enabled,
-                    L("Write the log to a file", "Записывать журнал в файл"),
-                    Some(dir_text.display().to_string().into()),
-                    p,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_app(cx, |a| {
-                        a.behaviour.log_file.enabled = !a.behaviour.log_file.enabled
-                    })
-                })),
-                p,
-            ));
-        if !lf.enabled {
-            return body;
-        }
-        let dir_s = dir.display().to_string();
-        body = body
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Log folder", "Папка журнала"),
-                        Some((dir_s.clone().into(), p.text_3)),
-                        p,
-                    ))
-                    .child(
-                        ui::icon_btn(
-                            "set-log-dir",
-                            glyph::FOLDER,
-                            L("Open the folder", "Открыть папку"),
-                            p,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let dir = dir_s.clone();
-                            this.call(
-                                L("Couldn't open the folder", "Не удалось открыть папку"),
-                                cx,
-                                move |b| b.reveal(&dir),
-                            );
-                        })),
-                    ),
-            )
-            .child(ui::toggle_row(
-                ui::check_label(
-                    "set-log-backup",
-                    lf.backup,
-                    L(
-                        "Start a new file past a size",
-                        "Начинать новый файл по размеру",
-                    ),
-                    Some(
-                        L(
-                            "The full file is kept next to it as a backup.",
-                            "Полный файл остаётся рядом как резервная копия.",
-                        )
-                        .into(),
-                    ),
-                    p,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_app(cx, |a| {
-                        a.behaviour.log_file.backup = !a.behaviour.log_file.backup
-                    })
-                })),
-                p,
-            ));
-        if lf.backup {
-            body = body.child(
-                self.number_row(
-                    Key::LogBackupKib,
-                    L("Back up after", "Копия после"),
-                    L(
-                        "65 KB, as qBittorrent does by default.",
-                        "65 КБ — как в qBittorrent по умолчанию.",
-                    )
-                    .into(),
-                    Some(lf.backup_kib),
-                    L("KB", "КБ"),
-                    "65",
-                    p,
-                    window,
-                    cx,
-                ),
-            );
-        }
-        body = body.child(ui::toggle_row(
-            ui::check_label(
-                "set-log-delete",
-                lf.delete_old,
-                L("Delete old backups", "Удалять старые копии"),
-                Some(
-                    L(
-                        "Backups older than the age below go when a new one starts.",
-                        "Копии старше указанного срока удаляются, когда начинается новая.",
-                    )
-                    .into(),
-                ),
-                p,
-                window,
-                cx,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.edit_app(cx, |a| {
-                    a.behaviour.log_file.delete_old = !a.behaviour.log_file.delete_old
-                })
-            })),
+        let file = dir.join(bolttorrent_services::log_file::FILE_NAME);
+
+        let enabled = ui::switch_row(
+            "set-log-file",
+            on,
+            L("Write the log to a file", "Записывать журнал в файл"),
             p,
-        ));
-        if lf.delete_old {
-            let units = [AgeUnit::Days, AgeUnit::Months, AgeUnit::Years];
-            let labels: Vec<String> = units
-                .iter()
-                .map(|u| {
-                    // In agreement with the number beside it: 1 month, 2 months.
-                    let n = u64::from(lf.keep);
-                    match u {
-                        AgeUnit::Days => plural(n, ["day", "days"], ["день", "дня", "дней"]),
-                        AgeUnit::Months => plural(
-                            n,
-                            ["month", "months"],
-                            ["месяц", "месяца", "месяцев"],
-                        ),
-                        AgeUnit::Years => plural(n, ["year", "years"], ["год", "года", "лет"]),
-                    }
-                    .to_owned()
-                })
-                .collect();
-            let chosen = units.iter().position(|u| *u == lf.unit).unwrap_or(1);
-            let pick: OnPick<Self> = Rc::new(move |this: &mut Self, i, _, cx| {
-                let Some(u) = units.get(i).copied() else {
-                    return;
-                };
-                this.edit_app(cx, move |a| a.behaviour.log_file.unit = u);
-            });
-            let open = self.menus.open == Some("set-log-unit");
-            let unit = select(
-                "set-log-unit",
-                &labels,
-                chosen,
-                30.,
-                p,
-                window,
-                cx,
-                |this: &mut Self| &mut this.menus,
-                pick,
-                open,
+            window,
+            cx,
+        )
+        .hint(file.display().to_string())
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.edit_app(cx, |a| {
+                a.behaviour.log_file.enabled = !a.behaviour.log_file.enabled
+            })
+        }))
+        .changed(
+            on != d.enabled,
+            cx.listener(move |this, _, _, cx| {
+                this.edit_app(cx, move |a| a.behaviour.log_file.enabled = d.enabled)
+            }),
+        );
+
+        // ---- where it goes: its own folder or the data folder's «logs» ---------------------
+        let dir_s = dir.display().to_string();
+        let custom = lf.folder.is_some();
+        let browse: ui::OnClick = Box::new(cx.listener(|this, _, _, cx| {
+            this.pick_path(true, cx, |this, f, cx| {
+                this.edit_app(cx, move |a| a.behaviour.log_file.folder = Some(f))
+            })
+        }));
+        let reveal = ui::x_btn(
+            "set-log-dir-open",
+            "folder-open",
+            L("Open the folder", "Открыть папку"),
+            p,
+        )
+        .on_click(cx.listener({
+            let dir = dir_s.clone();
+            move |this, _, _, cx| {
+                let dir = dir.clone();
+                this.call(
+                    L("Couldn't open the folder", "Не удалось открыть папку"),
+                    cx,
+                    move |b| b.reveal(&dir),
+                );
+            }
+        }));
+        let folder = ui::Row::new("set-log-dir", L("Log folder", "Папка журнала"))
+            .hint(if custom {
+                L(
+                    "A folder of your own. «Reset to default» puts the log back into the data folder.",
+                    "Своя папка. «Вернуть как было» вернёт журнал в папку данных.",
+                )
+            } else {
+                L(
+                    "The «logs» folder in the data folder.",
+                    "Папка «logs» в папке данных.",
+                )
+            })
+            .control(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(reveal)
+                    .child(ui::folder_control("set-log-dir", Some(&dir_s), browse, None, p)),
+            )
+            .sub(on)
+            .changed(
+                custom,
+                cx.listener(|this, _, _, cx| {
+                    this.edit_app(cx, |a| a.behaviour.log_file.folder = None)
+                }),
             );
-            let row = self.number_row(
-                Key::LogKeep,
-                L("Older than", "Старше"),
-                match lang() {
-                    Lang::En => "Counted from the backup's last change.",
-                    Lang::Ru => "Считается от последнего изменения копии.",
+
+        // ---- a new file past a size ---------------------------------------------------------
+        let backup = ui::switch_row(
+            "set-log-backup",
+            lf.backup,
+            L(
+                "Start a new file past a size",
+                "Начинать новый файл по размеру",
+            ),
+            p,
+            window,
+            cx,
+        )
+        .hint(L(
+            "The full file is kept next to it as a backup.",
+            "Полный файл остаётся рядом как резервная копия.",
+        ))
+        .sub(on)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.edit_app(cx, |a| {
+                a.behaviour.log_file.backup = !a.behaviour.log_file.backup
+            })
+        }))
+        .changed(
+            lf.backup != d.backup,
+            cx.listener(move |this, _, _, cx| {
+                this.edit_app(cx, move |a| a.behaviour.log_file.backup = d.backup)
+            }),
+        );
+        let size = self.num_row(
+            Num::new(
+                Key::LogBackupKib,
+                L("Back up after", "Копия после"),
+                Some(lf.backup_kib),
+            )
+            .hint(L(
+                "Empty means 65 KB, as in qBittorrent.",
+                "Пусто — 65 КБ, как в qBittorrent.",
+            ))
+            .unit(L("KB", "КБ"))
+            .empty("65")
+            .sub(on && lf.backup)
+            .default(Some(d.backup_kib)),
+            p,
+            window,
+            cx,
+        );
+
+        // ---- old backups --------------------------------------------------------------------
+        let delete = ui::switch_row(
+            "set-log-delete",
+            lf.delete_old,
+            L("Delete old backups", "Удалять старые копии"),
+            p,
+            window,
+            cx,
+        )
+        .hint(L(
+            "Backups older than the age below go when a new one starts.",
+            "Копии старше указанного срока удаляются, когда начинается новая.",
+        ))
+        .sub(on)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.edit_app(cx, |a| {
+                a.behaviour.log_file.delete_old = !a.behaviour.log_file.delete_old
+            })
+        }))
+        .changed(
+            lf.delete_old != d.delete_old,
+            cx.listener(move |this, _, _, cx| {
+                this.edit_app(cx, move |a| a.behaviour.log_file.delete_old = d.delete_old)
+            }),
+        );
+        let age = self.age_row(&lf, &d, on && lf.delete_old, p, window, cx);
+        vec![enabled, folder, backup, size, delete, age]
+    }
+
+    /// «Старше»: the age of the backups to delete, a number and its unit (1 month, 2 months).
+    fn age_row(
+        &mut self,
+        lf: &LogFileSettings,
+        d: &LogFileSettings,
+        parent_on: bool,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ui::Row {
+        let title = L("Older than", "Старше");
+        let state = self.field(Key::LogKeep, Some(lf.keep.to_string()), "1", window, cx);
+        self.titles.insert(Key::LogKeep, title.into());
+        let focus = state.read(cx).focus_handle(cx);
+        let focused = focus.is_focused(window);
+        let error = self.fields.get(&Key::LogKeep).and_then(|f| f.error.clone());
+        let boxed = ui::num_box(
+            &state,
+            focus.clone(),
+            focused,
+            error.is_some(),
+            "",
+            !parent_on,
+            p,
+        );
+        let units = [AgeUnit::Days, AgeUnit::Months, AgeUnit::Years];
+        // In agreement with the number beside it: 1 month, 2 months.
+        let n = u64::from(lf.keep);
+        let labels: Vec<String> = units
+            .iter()
+            .map(|u| {
+                match u {
+                    AgeUnit::Days => plural(n, ["day", "days"], ["день", "дня", "дней"]),
+                    AgeUnit::Months => plural(
+                        n,
+                        ["month", "months"],
+                        ["месяц", "месяца", "месяцев"],
+                    ),
+                    AgeUnit::Years => plural(n, ["year", "years"], ["год", "года", "лет"]),
                 }
-                .into(),
-                Some(lf.keep),
-                "",
-                "1",
-                p,
-                window,
-                cx,
-            );
-            body = body.child(row.child(unit));
-        }
-        body
+                .to_owned()
+            })
+            .collect();
+        let chosen = units.iter().position(|u| *u == lf.unit).unwrap_or(1);
+        let pick: OnPick<Self> = Rc::new(move |this: &mut Self, i, _, cx| {
+            let Some(u) = units.get(i).copied() else {
+                return;
+            };
+            ui::touch(L("Older than", "Старше").into());
+            this.edit_app(cx, move |a| a.behaviour.log_file.unit = u);
+        });
+        let open = self.menus.open == Some("set-log-unit");
+        let unit = select(
+            "set-log-unit",
+            &labels,
+            chosen,
+            30.,
+            p,
+            window,
+            cx,
+            |this: &mut Self| &mut this.menus,
+            pick,
+            open,
+        );
+        let (keep, age_unit) = (d.keep, d.unit);
+        ui::Row::new("set-log-keep", title)
+            .hint(match lang() {
+                Lang::En => "Counted from the backup's last change.",
+                Lang::Ru => "Считается от последнего изменения копии.",
+            })
+            .error(error)
+            .focus_on_label(focus)
+            .control(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(boxed)
+                    .child(unit),
+            )
+            .sub(parent_on)
+            .changed(
+                lf.keep != d.keep || lf.unit != d.unit,
+                cx.listener(move |this, _, _, cx| {
+                    this.edit_app(cx, move |a| {
+                        a.behaviour.log_file.keep = keep;
+                        a.behaviour.log_file.unit = age_unit;
+                    })
+                }),
+            )
     }
 }
