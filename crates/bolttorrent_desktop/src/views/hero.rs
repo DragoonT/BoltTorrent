@@ -1015,8 +1015,15 @@ impl Render for HeroView {
                     .collect();
                 let queued = list.iter().filter(|t| t.state == StateName::Queued).count();
                 let unfinished = list.iter().filter(|t| !t.finished).count();
-                let left: u64 = downloading
+                // The whole queue's time left, as the mini window says it: what the running
+                // ones and the waiting ones still have to fetch, at today's speed. ("When done"
+                // waits for all of them.)
+                let left: u64 = list
                     .iter()
+                    .filter(|t| {
+                        !t.finished
+                            && matches!(t.state, StateName::Downloading | StateName::Queued)
+                    })
                     .map(|t| t.selected_bytes.saturating_sub(t.progress_bytes))
                     .sum();
                 let rate: u64 = downloading.iter().map(|t| t.down_bps).sum();

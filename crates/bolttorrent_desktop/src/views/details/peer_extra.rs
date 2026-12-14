@@ -163,6 +163,31 @@ impl DetailsView {
         cx.notify();
     }
 
+    /// Add (or Save, while one is edited): the box's address goes into the HTTP sources.
+    fn submit_source(&mut self, cx: &mut Context<Self>) {
+        let (Some(h), Some(list), Some(state)) = (
+            self.hash.clone(),
+            self.extra.sources.clone(),
+            self.extra.source_box.clone(),
+        ) else {
+            return;
+        };
+        let text = state.read(cx).value().trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        let next = match self.extra.editing.filter(|&i| i < list.len()) {
+            // The others stay as they are (qBittorrent 5.3 lost them on edit).
+            Some(i) => bolttorrent_core::web_seeds::edit_source(&list, i, &text),
+            None => {
+                let mut next = list;
+                next.push(HttpSource::web(text));
+                next
+            }
+        };
+        self.save_sources(h, next, cx);
+    }
+
     /// Whether the HTTP sources' box has the focus.
     pub(super) fn source_box_focused(&self, window: &Window, cx: &App) -> bool {
         self.extra
@@ -402,10 +427,11 @@ impl DetailsView {
                 InputState::new(window, cx).placeholder("https://mirror.example.org/files/")
             });
             self.subs
-                .push(cx.subscribe(&s, |_, _, ev: &InputEvent, cx| {
-                    if matches!(ev, InputEvent::Change) {
-                        cx.notify();
-                    }
+                .push(cx.subscribe(&s, |this, _, ev: &InputEvent, cx| match ev {
+                    InputEvent::Change => cx.notify(),
+                    // Enter does what Add (or Save) does.
+                    InputEvent::PressEnter { .. } => this.submit_source(cx),
+                    _ => {}
                 }));
             self.extra.source_box = Some(s);
         }
@@ -525,19 +551,7 @@ impl DetailsView {
             p,
         );
         if !empty {
-            let (h, list) = (h.clone(), list.clone());
-            go = go.on_click(cx.listener(move |this, _, _, cx| {
-                let next = match editing {
-                    // The others stay as they are (qBittorrent 5.3 lost them on edit).
-                    Some(i) => bolttorrent_core::web_seeds::edit_source(&list, i, &text),
-                    None => {
-                        let mut next = list.clone();
-                        next.push(HttpSource::web(text.clone()));
-                        next
-                    }
-                };
-                this.save_sources(h.clone(), next, cx);
-            }));
+            go = go.on_click(cx.listener(|this, _, _, cx| this.submit_source(cx)));
         }
         let mut row = div()
             .flex()
