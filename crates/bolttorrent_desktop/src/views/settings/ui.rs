@@ -59,7 +59,8 @@
 //!   "ПРИЁМНАЯ · …" into a heading), `.row(r)`, `.rows(iter)`, `.row_if(cond, || r)`, then
 //!   `.build(p)`.
 //! * [`Row::new`]`(id, title)` → `.hint(..)`, `.error(Some(..))` (red, instead of the hint),
-//!   `.warning(Some(..))` (amber, under the hint: works, but needs a look), `.control(el)` (right side), `.lead(el)` (before the title: a square check box),
+//!   `.warn(Some(..))` (amber, instead of the hint: a state to watch out for), `.control(el)`
+//!   (right side), `.lead(el)` (before the title: a square check box),
 //!   `.below(el)` (under the hint: a line of options), `.wide()` (the control under the text, the
 //!   whole width: lists, text areas, grids, long choices), `.sub(parent_on)` (a dependent row:
 //!   indented 40 px with a ⌐ connector; dimmed and inert while `parent_on` is false — keep it
@@ -74,9 +75,8 @@
 //! * Controls for `.control(..)`: [`choice`] (segmented, content-sized), [`button`] (`.c-btn`),
 //!   [`x_btn`] (a quiet × or other icon), [`folder_control`] ([`folder_control_open`]: one that
 //!   is always set, opened by its tail), [`file_control`] (the same for a file: a python.exe),
-//!   [`num_box`], [`text_box`] / [`text_box_if`] (one line; `_if` takes no
-//!   text in a dependent row whose switch is off), [`text_area`] (the frame of a `Textarea`),
-//!   [`check_square`], [`switch_at`].
+//!   [`num_box`], [`text_box`] ([`text_box_inert`] in a dependent row), [`text_area`] (the frame
+//!   of a `Textarea`), [`check_square`], [`switch_at`].
 //!
 //! ## Search
 //!
@@ -542,6 +542,7 @@ pub fn seg(p: &Palette) -> Div {
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.seg > button`; attach the click.
+#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
 pub fn seg_item(
     id: impl Into<SharedString>,
     text: impl Into<SharedString>,
@@ -659,6 +660,7 @@ pub fn input_box(
 }
 
 /// `.ibtn`: a 30 px glyph button with its label as a tooltip; attach the click.
+#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
 pub fn icon_btn(
     id: impl Into<SharedString>,
     g: char,
@@ -679,61 +681,6 @@ pub fn icon_btn(
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .child(glyph_el(g, 13.))
         .tooltip(tip(label.into()))
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.btn.btn-sm.btn-tint`: the tab colour, quietly; attach the click.
-pub fn tint_btn(
-    id: impl Into<SharedString>,
-    g: Option<char>,
-    text: impl Into<SharedString>,
-    p: &Palette,
-) -> Stateful<Div> {
-    tint_btn_if(id, g, text, true, p)
-}
-
-/// `tint_btn`, quiet (half seen, no pointer, no hover) when there is nothing to do; attach the
-/// click only when `enabled`.
-pub fn tint_btn_if(
-    id: impl Into<SharedString>,
-    g: Option<char>,
-    text: impl Into<SharedString>,
-    enabled: bool,
-    p: &Palette,
-) -> Stateful<Div> {
-    let (bg, fg, hover) = if p.dark {
-        (p.k.opacity(0.15), p.k, p.k.opacity(0.24))
-    } else {
-        let white = gpui_kit::white();
-        (
-            theme::mix(p.k, white, 0.13),
-            theme::mix(p.k, gpui_kit::black(), 0.75),
-            theme::mix(p.k, white, 0.22),
-        )
-    };
-    div()
-        .id(id.into())
-        .flex_shrink_0()
-        .h(px(28.))
-        .px(px(10.))
-        .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .whitespace_nowrap()
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(12.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .bg(bg)
-        .text_color(fg)
-        .map(|this| {
-            if enabled {
-                this.cursor_pointer().hover(move |s| s.bg(hover))
-            } else {
-                this.opacity(0.5)
-            }
-        })
-        .when_some(g, |this, g| this.child(glyph_el(g, 13.)))
-        .child(text.into())
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.chip` (`.sch-days .chip`: at least 42 px, centred); attach the click.
@@ -918,6 +865,7 @@ pub fn empty(g: char, text: impl Into<SharedString>, p: &Palette) -> Div {
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.set-bar`: a line of buttons under a list (`indent`: under a tick box).
+#[allow(dead_code)] // kept while pages move; no page of this branch uses it any more
 pub fn bar(indent: bool) -> Div {
     div()
         .flex()
@@ -1238,7 +1186,7 @@ pub struct Row {
     title: SharedString,
     hint: Option<SharedString>,
     error: Option<SharedString>,
-    warning: Option<SharedString>,
+    warn: Option<SharedString>,
     control: Option<AnyElement>,
     lead: Option<AnyElement>,
     below: Option<AnyElement>,
@@ -1262,7 +1210,7 @@ impl Row {
             title: title.into(),
             hint: None,
             error: None,
-            warning: None,
+            warn: None,
             control: None,
             lead: None,
             below: None,
@@ -1289,10 +1237,11 @@ impl Row {
         self
     }
 
-    /// A warning in amber under the hint (or under the error): the row works, but something
-    /// needs a look (a program that gets no paths in its arguments, Python missing).
-    pub fn warning(mut self, warning: Option<impl Into<SharedString>>) -> Self {
-        self.warning = warning.map(Into::into);
+    /// Something to watch out for in the current state (a VPN that Intake goes through, a port
+    /// no one reaches): in amber, instead of the hint (None: the hint). An error wins over it.
+    /// Search still looks in the hint.
+    pub fn warn(mut self, warn: Option<impl Into<SharedString>>) -> Self {
+        self.warn = warn.map(Into::into);
         self
     }
 
@@ -1400,7 +1349,7 @@ impl Row {
             title,
             hint,
             error,
-            warning,
+            warn,
             control,
             lead,
             below,
@@ -1461,9 +1410,10 @@ impl Row {
                         .bg(p.k),
                 )
             });
-        let line = match (error, hint) {
-            (Some(e), _) => Some(div().text_color(p.red).child(e)),
-            (None, Some(h)) => Some(div().text_color(p.text_3).child(marked(h))),
+        let line = match (error, warn, hint) {
+            (Some(e), _, _) => Some(div().text_color(p.red).child(e)),
+            (None, Some(w), _) => Some(div().text_color(warn_color(p)).child(w)),
+            (None, None, Some(h)) => Some(div().text_color(p.text_3).child(marked(h))),
             _ => None,
         }
         .map(|d| {
@@ -1472,15 +1422,7 @@ impl Row {
                 .text_size(theme::fs(12.))
                 .line_height(theme::fs(16.8))
         });
-        let warning = warning.map(|w| {
-            div()
-                .mt(px(2.))
-                .max_w(hint_width())
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(16.8))
-                .text_color(p.amber)
-                .child(w)
-        });
+
         // The text takes the room the control leaves, and never less than about 220 px: a
         // control that would leave less (a long choice, a folder in a narrow window) goes
         // under the text instead.
@@ -1497,7 +1439,6 @@ impl Row {
             .flex_col()
             .child(title_line)
             .children(line)
-            .children(warning)
             .when_some(below, |d, b| {
                 d.child(div().mt(px(8.)).when(inert, |d| d.opacity(0.5)).child(b))
             });
@@ -2001,6 +1942,16 @@ pub fn num_box(
         })
 }
 
+/// The colour of a row's warning ([`Row::warn`]): amber, a shade darker on light themes so 12 px
+/// text stays readable.
+pub fn warn_color(p: &Palette) -> Hsla {
+    if p.dark {
+        p.amber
+    } else {
+        theme::mix(p.amber, gpui_kit::black(), 0.72)
+    }
+}
+
 /// A one-line text box in the look of [`num_box`] (a name, an address): `width` px, or the room
 /// left (None). A press anywhere in it puts the caret in it.
 pub fn text_box(
@@ -2011,18 +1962,18 @@ pub fn text_box(
     width: Option<f32>,
     p: &Palette,
 ) -> Div {
-    text_box_if(state, focus, focused, bad, width, false, p)
+    text_box_inert(state, focus, focused, bad, width, false, p)
 }
 
-/// [`text_box`] that takes no text while `disabled` (the box of a dependent row whose switch is
-/// off: the row dims it, and it must not take the caret either).
-pub fn text_box_if(
+/// [`text_box`] that takes no text while `inert` (the box of a dependent row whose switch is
+/// off: [`Row::sub`] dims it, this keeps the caret out).
+pub fn text_box_inert(
     state: &Entity<InputState>,
     focus: FocusHandle,
     focused: bool,
     bad: bool,
     width: Option<f32>,
-    disabled: bool,
+    inert: bool,
     p: &Palette,
 ) -> Div {
     let h = (f32::from(theme::fs(13.)) + 17.).max(30.);
@@ -2050,7 +2001,7 @@ pub fn text_box_if(
         .cursor_text()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
-            if !disabled {
+            if !inert {
                 window.focus(&focus, cx);
             }
         })
@@ -2059,7 +2010,7 @@ pub fn text_box_if(
                 Input::new(state)
                     .appearance(false)
                     .bordered(false)
-                    .disabled(disabled)
+                    .disabled(inert)
                     .h(px(h - 2.))
                     .px_0()
                     .text_size(theme::fs(13.)),

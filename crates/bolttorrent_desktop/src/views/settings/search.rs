@@ -388,7 +388,10 @@ impl SettingsView {
                     "Unlike the other settings, the indexers are saved only with «Save indexers» (or Enter in one of their boxes). Unsaved changes are lost when you leave the page.",
                     "В отличие от остальных настроек, индексаторы сохраняются только кнопкой «Сохранить индексаторы» (или Enter в их поле). Несохранённое пропадёт, если уйти со страницы.",
                 ))
-                .warning(dirty.then_some(L("Unsaved changes.", "Изменения не сохранены.")))
+                .warn(dirty.then_some(L(
+                    "Not saved yet: the indexers are saved only with «Save indexers» (or Enter in one of their boxes), and unsaved changes are lost when you leave the page.",
+                    "Изменения не сохранены: индексаторы сохраняются только кнопкой «Сохранить индексаторы» (или Enter в их поле), а несохранённое пропадёт, если уйти со страницы.",
+                )))
                 .control(
                     div()
                         .flex()

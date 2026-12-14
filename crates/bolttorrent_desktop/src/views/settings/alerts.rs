@@ -557,7 +557,7 @@ impl SettingsView {
         let bad = error.is_some();
         let control = match unit {
             Some(u) => ui::num_box(&state, focus.clone(), focused, bad, u, inert, p),
-            None => ui::text_box_if(&state, focus.clone(), focused, bad, width, inert, p),
+            None => ui::text_box_inert(&state, focus.clone(), focused, bad, width, inert, p),
         };
         (control, error, focus)
     }
@@ -796,7 +796,7 @@ impl SettingsView {
                     .child(control)
                     .child(browse),
             )
-            .warning(warning)
+            .warn(warning)
             .changed(
                 saved.is_some(),
                 cx.listener(move |this, _, _, cx| this.clear_program(prog, cx)),

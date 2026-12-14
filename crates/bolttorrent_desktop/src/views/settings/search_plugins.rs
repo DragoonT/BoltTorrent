@@ -298,7 +298,7 @@ impl SettingsView {
         } else {
             // Without Python: the path and both ways out under the line (its text says to
             // press «Найти снова» once Python is installed: that is here).
-            python.warning(Some(py_text)).wide().control(
+            python.warn(Some(py_text)).wide().control(
                 div()
                     .w_full()
                     .flex()

@@ -283,7 +283,7 @@ impl SettingsView {
         let focus = state.read(cx).focus_handle(cx);
         let focused = focus.is_focused(window);
         let error = self.fields.get(&key).and_then(|f| f.error.clone());
-        let boxed = ui::text_box_if(
+        let boxed = ui::text_box_inert(
             &state,
             focus.clone(),
             focused,
