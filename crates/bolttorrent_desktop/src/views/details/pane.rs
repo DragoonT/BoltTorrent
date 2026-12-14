@@ -327,17 +327,13 @@ impl DetailsView {
     /// How wide the pane is: the window of its own, the right dock's width, or the window less
     /// the sidebar under the table.
     fn pane_width(&self, window: &Window, cx: &Context<Self>) -> f32 {
-        use crate::layout::PaneDock;
         let vw = window.viewport_size().width.as_f32();
         if self.always_docked {
             return vw;
         }
-        let l = &self.model.read(cx).prefs.layout.classic;
-        match l.pane {
-            PaneDock::Right => l.pane_w.min(vw),
-            // The sidebar grows with the text (`ClassicView::side_w`).
-            _ => vw - if l.side { l.side_w * text_scale() } else { 0. },
-        }
+        // As Classic draws it: a right pane gives way to the table in a narrow window, and
+        // the sidebar grows with the text.
+        crate::views::classic::pane_width(&self.model.read(cx).prefs.layout.classic, vw)
     }
 
     // ---- General ------------------------------------------------------------------------------
@@ -1352,8 +1348,10 @@ impl DetailsView {
                     .child(legend(blue, L("Download", "Приём"), now_d))
                     .child(legend(green, L("Upload", "Отдача"), now_u))
                     .child(div().flex_1())
+                    // The scale's top, not the peak: it stands a little above the fastest
+                    // second (and at no less than 64 KiB/s).
                     .child(div().text_color(p.text_3).child(l2(
-                        format!("whole session · peak {} · last 5 min", speed(top as u64)),
+                        format!("whole session · scale to {} · last 5 min", speed(top as u64)),
                         format!("вся сессия · шкала до {} · 5 мин", speed(top as u64)),
                     ))),
             )

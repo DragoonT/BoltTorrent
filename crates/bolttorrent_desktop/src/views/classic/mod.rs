@@ -85,6 +85,8 @@ actions!(
         /// View → Look
         LookTablo,
         LookClassic,
+        /// View → Both networks: the merged list shows Intake and Air (the sidebar's «Все»)
+        ShowBothNets,
         /// File → Quit
         Quit,
         /// Help → About
@@ -118,6 +120,17 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-j", TogglePane, Some(ROOT)),
         KeyBinding::new("ctrl-shift-j", SwapPaneDock, Some(ROOT)),
     ]);
+}
+
+/// How wide the docked details pane is drawn in a window `vw` wide: beside the table, the
+/// user's width as far as the table keeps its least; under it, the window less the sidebar.
+/// The pane's content lays itself out by it (`DetailsView::pane_width`).
+pub(crate) fn pane_width(l: &ClassicLayout, vw: f32) -> f32 {
+    let main_w = vw - ClassicView::side_room(l);
+    match l.pane {
+        PaneDock::Right => l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN)),
+        _ => main_w,
+    }
 }
 
 /// The status groups of the sidebar.
@@ -553,6 +566,41 @@ impl ClassicView {
             .cloned()
     }
 
+    /// What Start, Pause and Remove of the toolbar and the menu bar would change: some target
+    /// to start, some to pause, any target at all.
+    fn can_act(&self, cx: &App) -> (bool, bool, bool) {
+        let targets = self.targets(cx);
+        (
+            targets.iter().any(paused_now),
+            targets
+                .iter()
+                .any(|t| !paused_now(t) && t.state != StateName::Error),
+            !targets.is_empty(),
+        )
+    }
+
+    /// Whether the selected torrent can go up and down the download queue: not past its
+    /// first and last places.
+    fn queue_room(&self, cx: &App) -> (bool, bool) {
+        let Some(q) = self
+            .cursor(cx)
+            .filter(|t| t.kind == Kind::Intake && !t.finished)
+            .and_then(|t| t.queue_pos)
+        else {
+            return (false, false);
+        };
+        let last = self
+            .model
+            .read(cx)
+            .torrents_of(Kind::Intake)
+            .into_iter()
+            .filter(|t| !t.finished)
+            .filter_map(|t| t.queue_pos)
+            .max()
+            .unwrap_or(q);
+        (q > 0, q < last)
+    }
+
     // ---- what the toolbar and the menus do ---------------------------------------------------
 
     fn start_selected(&mut self, cx: &mut Context<Self>) {
@@ -589,7 +637,8 @@ impl ClassicView {
         else {
             return;
         };
-        if up && q == 0 {
+        let (can_up, can_down) = self.queue_room(cx);
+        if (up && !can_up) || (!up && !can_down) {
             return;
         }
         let pos = if up { q - 1 } else { q + 1 };
@@ -770,8 +819,14 @@ impl ClassicView {
         }
     }
 
-    /// Ctrl+J: folds or unfolds the pane; a hidden pane comes back under the table.
+    /// Ctrl+J: folds or unfolds the pane; a hidden pane comes back under the table, and the
+    /// details in a window of their own come back into the pane.
     fn toggle_pane(&mut self, cx: &mut Context<Self>) {
+        if popout::is_open(cx, Panel::Details) {
+            cx.defer(|cx| popout::close(cx, Panel::Details));
+            self.model.update(cx, |m, cx| m.fold_pane(false, cx));
+            return;
+        }
         if self.layout(cx).pane == PaneDock::Hidden {
             self.edit_layout(cx, |l| l.pane = PaneDock::Bottom);
             self.model.update(cx, |m, cx| m.fold_pane(false, cx));
@@ -781,6 +836,16 @@ impl ClassicView {
             let folded = !m.pane_folded;
             m.fold_pane(folded, cx)
         });
+    }
+
+    /// A double click or Enter on a row: its details, in the pane (a hidden one comes back
+    /// under the table) or in their own window when they are there.
+    pub(super) fn open_row(&mut self, hash: String, cx: &mut Context<Self>) {
+        if self.layout(cx).pane == PaneDock::Hidden && !popout::is_open(cx, Panel::Details) {
+            self.edit_layout(cx, |l| l.pane = PaneDock::Bottom);
+        }
+        self.model
+            .update(cx, |m, cx| m.open_details(Some(hash), None, cx));
     }
 
     /// The pane under the table or beside it.
@@ -885,12 +950,14 @@ impl Render for ClassicView {
             window.focus(&self.table_focus, cx);
         }
 
-        // Drops that ended outside their targets leave nothing behind.
+        // Drops that ended outside their targets leave nothing behind. A column's resize is
+        // kept: it is noted on the press, before the drag begins, and a frame drawn in
+        // between (the engine's snapshot comes twice a second) must not forget it, or the
+        // drag that follows would resize nothing. The next press on an edge replaces it.
         if !cx.has_active_drag() {
             self.col_drop = None;
             self.col_moving = None;
             self.section_drop = None;
-            self.resizing = None;
         }
         let l = self.layout(cx);
         // A menu bar put away takes its open menu with it.
@@ -1048,6 +1115,27 @@ impl Render for ClassicView {
                     _ => PaneDock::Right,
                 };
                 this.dock_pane(next, cx);
+            }))
+            // View → a network: in the merged list it filters the rows as the sidebar's «Сеть»
+            // does (the window's own handler then makes it the open network).
+            .on_action(cx.listener(|this, _: &crate::app::ShowIntake, _, cx| {
+                if this.model.read(cx).merged() {
+                    this.net = Some(Kind::Intake);
+                    cx.notify();
+                }
+                cx.propagate();
+            }))
+            .on_action(cx.listener(|this, _: &crate::app::ShowAir, _, cx| {
+                if this.model.read(cx).merged() {
+                    this.net = Some(Kind::Air);
+                    cx.notify();
+                }
+                cx.propagate();
+            }))
+            .on_action(cx.listener(|this, _: &ShowBothNets, _, cx| {
+                this.net = None;
+                this.model.update(cx, |m, cx| m.close_stats(cx));
+                cx.notify();
             }))
             .on_action(cx.listener(|this, _: &LookTablo, _, cx| {
                 this.model.update(cx, |m, cx| m.set_look(Look::Tablo, cx));

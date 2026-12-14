@@ -312,8 +312,8 @@ impl ClassicView {
                         d.child(format!("({})", bytes(st.downloaded_bytes)))
                     })
                     .tooltip(tip(L(
-                        "Download now (this session). Click for the statistics",
-                        "Приём сейчас (за сессию). Нажмите, чтобы открыть статистику",
+                        "Download now / its limit (this session). Click for the statistics",
+                        "Приём сейчас / предел (за сессию). Нажмите, чтобы открыть статистику",
                     )))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
