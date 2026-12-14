@@ -525,7 +525,7 @@ fn ctrl_v_pastes_into_a_dialog_text_area(cx: &mut TestAppContext) {
 fn typing_in_settings_keeps_the_focus(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| m.open_settings(true, None, cx));
-    let find = w.find(&["Search settings…", "Поиск настроек…"]);
+    let find = w.find(&["Find a setting", "Найти настройку"]);
     w.click(&find);
     assert!(
         find.focused(&mut w.cx),
@@ -882,4 +882,111 @@ fn every_box_of_the_details_takes_text_in_both_looks(cx: &mut TestAppContext) {
         w.sweep(&format!("Classic pane → {tab:?}"), &mut out);
     }
     assert_clean(out);
+}
+
+// ---- Settings, «Группы» (round 11) ---------------------------------------------------------
+
+impl Win {
+    /// A click in the middle of the element drawn with `debug_selector(selector)`.
+    fn click_at(&mut self, selector: &'static str) {
+        self.settle();
+        let b = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("nothing drawn as {selector}"));
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    /// The placeholders of the boxes that take text on screen.
+    fn placeholders(&mut self) -> Vec<String> {
+        self.boxes_on_screen().into_iter().map(|(_, p)| p).collect()
+    }
+}
+
+#[gpui_kit::test]
+fn settings_search_finds_rows_and_enter_opens_their_page(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Connections), cx)
+    });
+    // Connections shows the queue's box (empty means 3).
+    assert!(w.placeholders().contains(&"3".to_owned()));
+    let find = w.find(&["Find a setting", "Найти настройку"]);
+    w.click(&find);
+    let word = match crate::i18n::lang() {
+        crate::i18n::Lang::En => "minimum",
+        crate::i18n::Lang::Ru => "минимум",
+    };
+    w.type_text(word);
+    // The rows that answer, from Downloads, live: the minimum's box (empty means 2); the queue
+    // of Connections does not answer.
+    let shown = w.placeholders();
+    assert!(
+        shown.contains(&"2".to_owned()) && !shown.contains(&"3".to_owned()),
+        "boxes while searching: {shown:?}"
+    );
+    assert!(
+        w.cx.debug_bounds("set-disk-guard").is_some(),
+        "the minimum brings its switch along"
+    );
+    assert!(
+        w.cx.debug_bounds("set-dl-dir").is_none(),
+        "a row that does not answer is left out"
+    );
+    // Enter opens the page of the first result, the search emptied.
+    w.keys("enter");
+    assert_eq!(
+        w.read(|m| m.settings_section),
+        crate::model::SettingsSection::Downloads
+    );
+    assert_eq!(find.value(&mut w.cx), "");
+    assert!(w.cx.debug_bounds("set-dl-dir").is_some(), "the whole page is back");
+}
+
+#[gpui_kit::test]
+fn a_switch_row_saves_dims_its_dependents_and_undo_takes_it_back(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Downloads), cx)
+    });
+    fn guard(m: &AppModel) -> bool {
+        m.app.as_ref().is_some_and(|a| a.disk_guard)
+    }
+    assert!(w.read(guard), "the demo starts with the guard on");
+    assert!(w.placeholders().contains(&"2".to_owned()));
+    // The whole row is the switch.
+    w.click_at("set-disk-guard");
+    assert!(!w.read(guard), "a click on the row turns the guard off");
+    // Its minimum stays in sight but takes no text while the guard is off.
+    assert!(
+        !w.placeholders().contains(&"2".to_owned()),
+        "the dependent box is inert"
+    );
+    // «Отменить» in the toast turns it back on.
+    w.click_at("set-saved-undo");
+    assert!(w.read(guard), "undo puts the guard back");
+    assert!(
+        w.cx.debug_bounds("set-saved-undo").is_none(),
+        "the toast goes with its undo"
+    );
+}
+
+#[gpui_kit::test]
+fn the_folder_button_asks_for_a_folder_and_reset_clears_it(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Downloads), cx)
+    });
+    let dir = |w: &mut Win| w.read(|m| m.app.as_ref().map(|a| a.download_dir.clone()));
+    let before = dir(&mut w);
+    // «Обзор…» asks the system for a folder (the test platform answers).
+    w.click_at("set-dl-dir-pick");
+    assert!(w.cx.did_prompt_for_paths(), "Browse… opens the folder picker");
+    w.cx.simulate_path_prompt_response(|_| Some(vec![std::path::PathBuf::from("D:\\Picked")]));
+    w.settle();
+    assert_eq!(dir(&mut w).as_deref(), Some("D:\\Picked"));
+    // «Отменить» puts the old folder back.
+    w.click_at("set-saved-undo");
+    assert_eq!(dir(&mut w), before);
 }

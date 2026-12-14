@@ -1682,6 +1682,14 @@ impl AppModel {
 
     /// Serialises engine-options changes against the latest pending values so quick edits in
     /// different fields never overwrite each other.
+    /// The engine options as the next save will build on them: a save still on its way, else
+    /// the snapshot's (Settings keeps them to take a change back).
+    pub fn engine_options_now(&self) -> Option<EngineOptions> {
+        self.pending_engine
+            .clone()
+            .or_else(|| self.snap.as_deref().map(|s| engine_options_of(&s.settings)))
+    }
+
     pub fn save_engine_options(
         &mut self,
         what: impl Into<String>,

@@ -5,16 +5,16 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    Context, Div, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use super::{SettingsView, ui};
+use super::{SettingsView, defaults, ui};
 use crate::{
     api::{ContentLayout, EngineSettings, TorrentFileAfter, WatchFolder},
     i18n::L,
-    theme::{Palette, glyph},
-    views::dialogs::{Btn, Size, btn, check, leaf, select},
+    theme::Palette,
+    views::dialogs::{leaf, select},
 };
 
 /// Menu ids of the selects of the first watched folders (a menu id is a `&'static str`).
@@ -120,10 +120,7 @@ impl SettingsView {
             .flex_wrap()
             .items_center()
             .gap(px(8.))
-            .pl(px(34.))
-            .pr(px(6.))
-            .pb(px(8.))
-            .text_size(crate::theme::fs(12.));
+            .text_size(crate::theme::fs(12.5));
         // Where its torrents download.
         let folder_label = match &w.save_path {
             Some(f) => leaf(&f.display().to_string()).to_owned(),
@@ -131,13 +128,10 @@ impl SettingsView {
         };
         let d = dir.to_owned();
         line = line.child(
-            btn(
+            ui::button(
                 SharedString::from(format!("set-wf-dir-{i}")),
-                Btn::Ghost,
-                Size::Sm,
-                Some(glyph::FOLDER),
+                Some("folder"),
                 folder_label,
-                false,
                 p,
             )
             .max_w(px(200.))
@@ -164,9 +158,9 @@ impl SettingsView {
         if w.save_path.is_some() {
             let d = dir.to_owned();
             line = line.child(
-                ui::icon_btn(
+                ui::x_btn(
                     SharedString::from(format!("set-wf-dir-off-{i}")),
-                    glyph::CANCEL,
+                    "x",
                     L("Use the download folder", "В папку загрузок"),
                     p,
                 )
@@ -226,75 +220,78 @@ impl SettingsView {
         }
         let paused = w.start_paused.unwrap_or(s.adding.start_paused);
         let d = dir.to_owned();
+        let (hover, press) = (p.raise_2, p.raise_3);
         line.child(
-            check(
-                SharedString::from(format!("set-wf-paused-{i}")),
-                paused,
-                false,
-                div()
-                    .text_color(p.text_2)
-                    .child(L("Start paused", "На паузе")),
-                p,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.edit_watch(d.clone(), cx, move |w| w.start_paused = Some(!paused))
-            })),
+            div()
+                .id(SharedString::from(format!("set-wf-paused-{i}")))
+                .h(px(30.))
+                .px(px(8.))
+                .rounded(crate::theme::r(7.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .text_color(p.text_2)
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(press))
+                .child(ui::check_square(paused, p))
+                .child(L("Start paused", "На паузе"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.edit_watch(d.clone(), cx, move |w| w.start_paused = Some(!paused))
+                })),
         )
     }
 
-    /// "Delete .torrent files afterwards".
+    /// «Файл .torrent после добавления» (qBittorrent's "Delete .torrent files afterwards"): a
+    /// dependent row of the watched folders, the choice under its text.
     pub(super) fn watch_after(
         &mut self,
         s: &EngineSettings,
+        parent_on: bool,
         p: &Palette,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> ui::Row {
         let now = s.adding.watch_after;
-        let mut seg = ui::seg(p);
-        for (i, (v, label)) in [
-            (
-                TorrentFileAfter::Never,
-                L("Rename to .added", "Переименовать в .added"),
-            ),
-            (
-                TorrentFileAfter::IfAdded,
-                L("Delete if added", "Удалить, если добавлен"),
-            ),
-            (
-                TorrentFileAfter::Always,
-                L("Always delete", "Удалять всегда"),
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            seg = seg.child(
-                ui::seg_item(format!("set-wf-after-{i}"), label, v == now, p).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        if v != now {
-                            this.save_adding(cx, move |a| a.watch_after = v);
-                        }
-                    }),
+        let default = defaults::engine().adding.watch_after;
+        let control = ui::choice(
+            "set-wf-after",
+            &[
+                (
+                    TorrentFileAfter::Never,
+                    L("Rename to .added", "Переименовать в .added"),
                 ),
-            );
-        }
-        div()
-            .mt(px(10.))
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(ui::label(
-                L("The .torrent file afterwards", "Файл .torrent после добавления"),
-                Some((
-                    L(
-                        "Renamed, it is taken only once. A file that could not be added becomes .error unless it is always deleted.",
-                        "Переименованный берётся только раз. Файл, который не добавился, станет .error, если не выбрано «удалять всегда».",
-                    )
-                    .into(),
-                    p.text_3,
-                )),
-                p,
-            ))
-            .child(seg)
+                (
+                    TorrentFileAfter::IfAdded,
+                    L("Delete if added", "Удалить, если добавлен"),
+                ),
+                (
+                    TorrentFileAfter::Always,
+                    L("Always delete", "Удалять всегда"),
+                ),
+            ],
+            now,
+            p,
+            |v| {
+                Box::new(cx.listener(move |this, _, _, cx| {
+                    this.save_adding(cx, move |a| a.watch_after = v)
+                }))
+            },
+        );
+        ui::Row::new(
+            "set-wf-after-row",
+            L("The .torrent file afterwards", "Файл .torrent после добавления"),
+        )
+        .hint(L(
+            "Renamed, it is taken only once. A file that could not be added becomes .error unless it is always deleted.",
+            "Переименованный берётся только раз. Файл, который не добавился, станет .error, если не выбрано «удалять всегда».",
+        ))
+        .control(control)
+        .sub(parent_on)
+        .changed(
+            now != default,
+            cx.listener(move |this, _, _, cx| {
+                this.save_adding(cx, move |a| a.watch_after = default)
+            }),
+        )
     }
 }
