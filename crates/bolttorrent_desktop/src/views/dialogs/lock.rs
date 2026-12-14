@@ -196,6 +196,9 @@ impl Render for LockView {
             .left_0()
             .size_full()
             .occlude()
+            // Esc in the password box changes nothing under the lock (it used to close the
+            // drawer or drop the selection of the hidden window).
+            .on_action(cx.listener(|_, _: &crate::app::CloseTop, _, _| {}))
             .bg(p.window_bg())
             .flex()
             .items_center()
