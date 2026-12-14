@@ -549,17 +549,6 @@ pub fn seg_item(
     seg_item_inner(id, None, text, on, p)
 }
 
-/// *Deprecated: use the «Группы» blocks.* `.seg > button` with a leading Lucide icon.
-pub fn seg_item_icon(
-    id: impl Into<SharedString>,
-    svg: &'static str,
-    text: impl Into<SharedString>,
-    on: bool,
-    p: &Palette,
-) -> Stateful<Div> {
-    seg_item_inner(id, Some(svg), text, on, p)
-}
-
 fn seg_item_inner(
     id: impl Into<SharedString>,
     svg: Option<&'static str>,
@@ -679,61 +668,6 @@ pub fn icon_btn(
         .tooltip(tip(label.into()))
 }
 
-/// *Deprecated: use the «Группы» blocks.* `.btn.btn-sm.btn-tint`: the tab colour, quietly; attach the click.
-pub fn tint_btn(
-    id: impl Into<SharedString>,
-    g: Option<char>,
-    text: impl Into<SharedString>,
-    p: &Palette,
-) -> Stateful<Div> {
-    tint_btn_if(id, g, text, true, p)
-}
-
-/// `tint_btn`, quiet (half seen, no pointer, no hover) when there is nothing to do; attach the
-/// click only when `enabled`.
-pub fn tint_btn_if(
-    id: impl Into<SharedString>,
-    g: Option<char>,
-    text: impl Into<SharedString>,
-    enabled: bool,
-    p: &Palette,
-) -> Stateful<Div> {
-    let (bg, fg, hover) = if p.dark {
-        (p.k.opacity(0.15), p.k, p.k.opacity(0.24))
-    } else {
-        let white = gpui_kit::white();
-        (
-            theme::mix(p.k, white, 0.13),
-            theme::mix(p.k, gpui_kit::black(), 0.75),
-            theme::mix(p.k, white, 0.22),
-        )
-    };
-    div()
-        .id(id.into())
-        .flex_shrink_0()
-        .h(px(28.))
-        .px(px(10.))
-        .rounded(theme::r(6.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .whitespace_nowrap()
-        .text_size(theme::fs(12.))
-        .line_height(theme::fs(12.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .bg(bg)
-        .text_color(fg)
-        .map(|this| {
-            if enabled {
-                this.cursor_pointer().hover(move |s| s.bg(hover))
-            } else {
-                this.opacity(0.5)
-            }
-        })
-        .when_some(g, |this, g| this.child(glyph_el(g, 13.)))
-        .child(text.into())
-}
-
 /// *Deprecated: use the «Группы» blocks.* `.chip` (`.sch-days .chip`: at least 42 px, centred); attach the click.
 pub fn chip(
     id: impl Into<SharedString>,
@@ -817,72 +751,6 @@ pub fn group(p: &Palette) -> Div {
             .mb(px(8.)),
         p,
     )
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-list` (`indent`: `.set-group > .set-list`, 28 px in, under a tick box).
-pub fn list(indent: bool, p: &Palette) -> Div {
-    div()
-        .mt(px(10.))
-        .when(indent, |this| this.ml(px(28.)))
-        .flex()
-        .flex_col()
-        .border_1()
-        .border_color(p.line)
-        .rounded(theme::r(8.))
-        .overflow_hidden()
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-item`: one line of a list; `last` has no hairline under it.
-pub fn item(last: bool, p: &Palette) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .min_h(px(40.))
-        .pt(px(4.))
-        .pb(px(4.))
-        .pr(px(6.))
-        .pl(px(12.))
-        .when(!last, |this| this.border_b_1().border_color(p.line))
-}
-
-/// *Deprecated: use the «Группы» blocks.* `.set-item-t`: the bold line (cut with an ellipsis) and an optional quiet one.
-pub fn item_text(
-    b: impl Into<SharedString>,
-    line: Option<SharedString>,
-    mono: bool,
-    p: &Palette,
-) -> Div {
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .truncate()
-                .text_size(theme::fs(13.))
-                .line_height(theme::fs(18.))
-                .map(|this| {
-                    if mono {
-                        this.font_family(theme::font_mono())
-                    } else {
-                        this.font_weight(FontWeight::SEMIBOLD)
-                    }
-                })
-                .text_color(p.text)
-                .child(b.into()),
-        )
-        .when_some(line, |this, s| {
-            this.child(
-                div()
-                    .truncate()
-                    .text_size(theme::fs(12.))
-                    .line_height(theme::fs(16.))
-                    .text_color(p.text_3)
-                    .child(s),
-            )
-        })
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.set-none`: the line of an empty list.

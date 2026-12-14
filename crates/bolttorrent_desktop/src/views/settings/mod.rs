@@ -34,6 +34,7 @@ mod network;
 mod netx;
 mod i2p;
 mod peerlist;
+mod preview;
 mod privacy;
 mod search;
 mod search_plugins;
@@ -253,9 +254,18 @@ impl Num {
 /// The others are found by their section's name, description and keywords. Add a page here once
 /// all of it is groups and rows.
 fn row_search(s: SettingsSection) -> bool {
-    matches!(s, SettingsSection::Downloads | SettingsSection::Connections)
-        || matches!(s, SettingsSection::Network | SettingsSection::Privacy)
-        || matches!(s, SettingsSection::Access | SettingsSection::Keys)
+    matches!(
+        s,
+        SettingsSection::Downloads
+            | SettingsSection::Connections
+            | SettingsSection::Appearance
+            | SettingsSection::General
+            | SettingsSection::Layout
+            | SettingsSection::Network
+            | SettingsSection::Privacy
+            | SettingsSection::Access
+            | SettingsSection::Keys
+    )
 }
 
 /// The name of the group of sections `s` is in («Передача» for Downloads), for the crumb of a
@@ -315,14 +325,14 @@ pub use alerts::{ALERTS_KEYWORDS, RSS_KEYWORDS};
 fn section_desc(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => L(
-            "Look, language, startup, tray, confirmations, and associations",
-            "Оформление, язык, автозапуск, трей, подтверждения и ссылки",
+            "Language, startup, tray, confirmations and associations",
+            "Язык, автозапуск, трей, подтверждения и ссылки",
         ),
         // One line in the header even at 960 px and 125 % text (about 60 letters): longer ones
         // are cut with an ellipsis.
         SettingsSection::Appearance => L(
-            "Theme presets, accent colour, fonts, text size and density",
-            "Темы, акцентный цвет, шрифты, размер текста и плотность",
+            "Window look, themes, accent, fonts, text size and density",
+            "Вид окна, темы, акцент, шрифты, размер текста и плотность",
         ),
         SettingsSection::Layout => L(
             "Tabs, panels and where they dock, table columns and tiles",
@@ -378,10 +388,10 @@ fn section_desc(s: SettingsSection) -> &'static str {
 fn section_keywords(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => {
-            "theme language dark light look eta seconds time left tray startup launch notifications magnet associations window confirm exit remove lock password recheck speed title paused motw wake sleep защита экран сон тема язык папка секунды осталось трей автозапуск уведомления ссылки подтверждение выход удаление блокировка пароль заголовок"
+            "language eta seconds time left tray startup launch notifications magnet associations window confirm exit remove lock password recheck speed title paused motw wake sleep защита экран сон язык папка секунды осталось трей автозапуск уведомления ссылки подтверждение выход удаление блокировка пароль заголовок"
         }
         SettingsSection::Appearance => {
-            "theme colors accent font size density тема цвет шрифт размер оформление"
+            "theme dark light look tablo classic colors accent font size density corners motion mica тема тёмная светлая вид окна табло классика цвет акцент шрифт размер плотность углы анимация оформление"
         }
         SettingsSection::Layout => {
             "tabs rename merge panels columns dock tiles move вкладки переименовать объединить панели колонки плитки раскладка"
@@ -1312,7 +1322,6 @@ impl SettingsView {
                     this.scroll.set_offset(point(px(0.), px(0.)));
                     if was_empty && !this.search_query.trim().is_empty() {
                         this.load_for_search(cx);
-                        this.load_net_for_search(cx);
                     }
                     cx.notify();
                 }
@@ -1333,7 +1342,14 @@ impl SettingsView {
     /// starts (their rows must be there to be found). Downloads and Connections need nothing
     /// beyond the engine's snapshot and the app's settings; a page that does adds its loads
     /// here.
-    fn load_for_search(&mut self, _cx: &mut Context<Self>) {}
+    fn load_for_search(&mut self, cx: &mut Context<Self>) {
+        // General: what Windows says about .torrent files and magnet links.
+        if self.assoc.is_none() {
+            self.load_associations(cx);
+        }
+        // Network, Privacy and Access: the adapters, the extras, I2P and the Web UI.
+        self.load_net_for_search(cx);
+    }
 
     /// Opens section `s` from the search: the search box is emptied, the section shows its
     /// rows with the query marked and brings the first of them into view.
@@ -1357,7 +1373,9 @@ impl SettingsView {
         if view.size.height <= px(0.) {
             return;
         }
-        let top = view.origin.y + px(8.);
+        // What a page pins over its top (Appearance's preview) hides what is under it.
+        let pin = px(self.pinned_top());
+        let top = view.origin.y + pin + px(8.);
         let bottom = view.origin.y + view.size.height - px(8.);
         if hit.origin.y >= top && hit.origin.y + hit.size.height <= bottom {
             return;
@@ -1366,7 +1384,7 @@ impl SettingsView {
         let max = self.scroll.max_offset().y.max(px(0.));
         // Where the hit is in the page, from the page's top.
         let at = hit.origin.y - view.origin.y - off.y;
-        let y = (at - px(56.)).max(px(0.)).min(max);
+        let y = (at - pin - px(56.)).max(px(0.)).min(max);
         self.scroll.set_offset(point(px(0.), -y));
     }
 
@@ -2354,6 +2372,7 @@ impl Render for SettingsView {
                 self.find_pending = false;
                 self.nav_kbd = false;
                 self.saved = None;
+                self.look_page.forget();
                 if let Some(s) = &self.search {
                     s.update(cx, |st, cx| st.set_value("", window, cx));
                 }
@@ -2382,6 +2401,7 @@ impl Render for SettingsView {
             self.alerts.forget();
             self.plug.forget();
             self.dl_page.forget();
+            self.look_page.forget();
             cx.defer_in(window, move |this, window, cx| {
                 this.enter(section, window, cx)
             });
