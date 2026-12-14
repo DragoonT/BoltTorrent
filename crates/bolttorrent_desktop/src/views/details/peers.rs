@@ -38,18 +38,25 @@ pub enum PeerSort {
     Files,
 }
 
-/// Column widths; the table is wider than the drawer and scrolls sideways, as in React.
+/// Column widths at 100 % text (`w` scales them); the table is wider than the drawer and
+/// scrolls sideways (Shift+wheel, a touchpad), as in React. A cell cuts what does not fit
+/// with "…" rather than running into the next one.
 const W_ADDR: f32 = 168.;
 const W_CLIENT: f32 = 112.;
-const W_HAS: f32 = 36.;
-const W_SPEED: f32 = 72.;
-const W_TOTAL: f32 = 66.;
+const W_HAS: f32 = 52.;
+const W_SPEED: f32 = 88.;
+const W_TOTAL: f32 = 80.;
 const W_ACT: f32 = 34.;
-const W_CC: f32 = 40.;
+const W_CC: f32 = 58.;
 const W_FLAGS: f32 = 100.;
-const W_PCT: f32 = 70.;
+const W_PCT: f32 = 76.;
 const W_FILES: f32 = 150.;
 const PAD: f32 = 6.;
+
+/// A column's width at the user's text size.
+fn w(base: f32) -> f32 {
+    base * super::panel::text_scale()
+}
 
 fn state_word(s: &str) -> String {
     match s {
@@ -108,15 +115,16 @@ pub fn sorted(rows: &[PeerDetail], key: PeerSort, all: bool) -> Vec<PeerDetail> 
     v
 }
 
-fn cell(w: f32, right: bool) -> Div {
+fn cell(width: f32, right: bool) -> Div {
     div()
-        .w(px(w))
+        .w(px(width))
         .flex_shrink_0()
         .px(px(PAD))
         .flex()
         .flex_col()
         .when(right, |s| s.items_end())
         .whitespace_nowrap()
+        .overflow_hidden()
 }
 
 fn sub(text: String, p: &Palette) -> Div {
@@ -151,8 +159,12 @@ impl DetailsView {
             .gap(px(10.))
             .mb(px(10.))
             .text_size(theme::fs(12.))
+            // The count gives way ("…") so the link and the button keep inside the drawer.
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
                     .font_features(theme::tnum())
                     .text_color(p.text_3)
                     .child(l2(
@@ -160,10 +172,11 @@ impl DetailsView {
                         format!("на связи {live}, всего известно {known}"),
                     )),
             )
-            .child(div().flex_1())
             .child(
                 div()
                     .id("dt-peers-all")
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
                     .text_color(p.k)
                     .underline()
                     .cursor_pointer()
@@ -187,6 +200,7 @@ impl DetailsView {
                     false,
                     p,
                 )
+                .flex_shrink_0()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let h = h.clone();
                     this.model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx));
@@ -207,11 +221,13 @@ impl DetailsView {
 
         let intake = t.kind == Kind::Intake;
         let sort = self.peer_sort;
-        let th = |key: PeerSort, label: &str, w: f32, right: bool, cx: &mut Context<Self>| {
+        let th = |key: PeerSort, label: &str, width: f32, right: bool, cx: &mut Context<Self>| {
             let on = sort == key;
-            cell(w, right).child(
+            cell(width, right).child(
                 div()
                     .id(SharedString::from(format!("dt-th-{key:?}")))
+                    .max_w_full()
+                    .truncate()
                     .cursor_pointer()
                     .text_color(if on { p.text } else { p.text_3 })
                     .child(label.to_owned())
@@ -239,61 +255,44 @@ impl DetailsView {
                 d.child(th(
                     PeerSort::Country,
                     L("Country", "Страна"),
-                    W_CC,
+                    w(W_CC),
                     false,
                     cx,
                 ))
             })
-            .child(th(PeerSort::Addr, L("Address", "Адрес"), W_ADDR, false, cx))
+            .child(th(PeerSort::Addr, L("Address", "Адрес"), w(W_ADDR), false, cx))
             .child(th(
                 PeerSort::Client,
                 L("Client", "Клиент"),
-                W_CLIENT,
+                w(W_CLIENT),
                 false,
                 cx,
             ))
-            .child(th(PeerSort::Progress, L("Has", "Есть"), W_HAS, true, cx))
-            .child(th(
-                speed_key,
-                L("Speed ↓ ↑", "Скорость ↓ ↑"),
-                W_SPEED,
-                true,
-                cx,
-            ))
-            .child(th(
-                total_key,
-                L("Total ↓ ↑", "Всего ↓ ↑"),
-                W_TOTAL,
-                true,
-                cx,
-            ))
-            .child(th(PeerSort::Flags, L("Flags", "Флаги"), W_FLAGS, false, cx))
+            .child(th(PeerSort::Progress, L("Has", "Есть"), w(W_HAS), true, cx))
+            // The cells say ↓ and ↑ on their two lines; the heading only names the column.
+            .child(th(speed_key, L("Speed", "Скорость"), w(W_SPEED), true, cx))
+            .child(th(total_key, L("Total", "Всего"), w(W_TOTAL), true, cx))
+            .child(th(PeerSort::Flags, L("Flags", "Флаги"), w(W_FLAGS), false, cx))
             .child(th(
                 PeerSort::Relevance,
                 L("Relevance", "Нужность"),
-                W_PCT,
+                w(W_PCT),
                 true,
                 cx,
             ))
             .child(th(
                 PeerSort::Contribution,
                 L("Contribution", "Наш вклад"),
-                W_PCT + 14.,
+                w(W_PCT + 14.),
                 true,
                 cx,
             ))
-            .child(th(PeerSort::Files, L("Files", "Файлы"), W_FILES, false, cx))
+            .child(th(PeerSort::Files, L("Files", "Файлы"), w(W_FILES), false, cx))
             .child(cell(W_ACT, true));
-        let extra_w = W_FLAGS + W_PCT * 2. + 14. + W_FILES + if countries { W_CC } else { 0. };
+        let extra_w = w(W_FLAGS + W_PCT * 2. + 14. + W_FILES + if countries { W_CC } else { 0. });
 
         let mut table = div()
-            .w(px(W_ADDR
-                + W_CLIENT
-                + W_HAS
-                + W_SPEED
-                + W_TOTAL
-                + W_ACT
-                + extra_w))
+            .w(px(w(W_ADDR + W_CLIENT + W_HAS + W_SPEED + W_TOTAL) + W_ACT + extra_w))
             .flex()
             .flex_col()
             .text_size(theme::fs(12.))
@@ -310,6 +309,8 @@ impl DetailsView {
                     .mx(px(-16.))
                     .px(px(16.))
                     .overflow_x_scroll()
+                    // The plain wheel scrolls the drawer, not the table sideways as well.
+                    .restrict_scroll_to_axis()
                     .child(table),
             )
             .into_any_element()
@@ -336,11 +337,12 @@ impl DetailsView {
             state_word(&x.state)
         };
         let addr = x.addr.clone();
-        let mut first = div().flex().items_center();
+        let mut first = div().flex().items_center().max_w_full().min_w_0();
         if x.encrypted {
             first = first.child(
                 div()
                     .id(SharedString::from(format!("dt-enc-{i}")))
+                    .flex_shrink_0()
                     .mr(px(4.))
                     .text_color(p.green)
                     .child(icon(glyph::LOCK, 11.))
@@ -350,13 +352,20 @@ impl DetailsView {
                     ))),
             );
         }
+        // A long host name is cut with "…": the tooltip has it whole, with the address.
+        let addr_tip = match &x.host {
+            Some(h) => format!("{h}\n{}", x.addr),
+            None => x.addr.clone(),
+        };
         first = first.child(
             div()
                 .id(SharedString::from(format!("dt-addr-{i}")))
+                .min_w_0()
+                .truncate()
                 .font_family(theme::font_mono())
                 .text_size(theme::fs(12.))
                 .child(x.host.clone().unwrap_or_else(|| x.addr.clone()))
-                .when(x.host.is_some(), |d| d.tooltip(ui::tip(x.addr.clone()))),
+                .tooltip(ui::tip(addr_tip)),
         );
         let client = match &x.client {
             Some(c) => div()
@@ -377,7 +386,7 @@ impl DetailsView {
         let tail = div()
             .flex()
             .child(
-                cell(W_FLAGS, false).child(
+                cell(w(W_FLAGS), false).child(
                     div()
                         .id(SharedString::from(format!("dt-flags-{i}")))
                         .font_family(theme::font_mono())
@@ -393,17 +402,17 @@ impl DetailsView {
                 ),
             )
             .child(
-                cell(W_PCT, true)
+                cell(w(W_PCT), true)
                     .font_features(theme::tnum())
                     .child(pct(x.relevance)),
             )
             .child(
-                cell(W_PCT + 14., true)
+                cell(w(W_PCT + 14.), true)
                     .font_features(theme::tnum())
                     .child(pct((x.uploaded_bytes > 0).then_some(x.contribution))),
             )
             .child(
-                cell(W_FILES, false).overflow_hidden().child(
+                cell(w(W_FILES), false).overflow_hidden().child(
                     div()
                         .id(SharedString::from(format!("dt-files-{i}")))
                         .truncate()
@@ -430,7 +439,7 @@ impl DetailsView {
             )
             .when(countries, |d| {
                 d.child(
-                    cell(W_CC, false).child(match &x.country {
+                    cell(w(W_CC), false).child(match &x.country {
                         Some(c) => div()
                             .id(SharedString::from(format!("dt-cc-{i}")))
                             .font_family(theme::font_mono())
@@ -442,13 +451,13 @@ impl DetailsView {
                 )
             })
             .child(
-                cell(W_ADDR, false)
+                cell(w(W_ADDR), false)
                     .child(first)
                     .child(sub(format!("{kind} {st}").trim().to_owned(), p)),
             )
-            .child(cell(W_CLIENT, false).overflow_hidden().child(client))
+            .child(cell(w(W_CLIENT), false).overflow_hidden().child(client))
             .child(
-                cell(W_HAS, true)
+                cell(w(W_HAS), true)
                     .font_features(theme::tnum())
                     .child(match x.progress {
                         Some(v) => percent(v as f64),
@@ -456,13 +465,13 @@ impl DetailsView {
                     }),
             )
             .child(
-                cell(W_SPEED, true)
+                cell(w(W_SPEED), true)
                     .font_features(theme::tnum())
                     .child(format!("↓ {}", dash(x.down_bps, speed)))
                     .child(sub(format!("↑ {}", dash(x.up_bps, speed)), p)),
             )
             .child(
-                cell(W_TOTAL, true)
+                cell(w(W_TOTAL), true)
                     .font_features(theme::tnum())
                     .child(format!("↓ {}", dash(x.downloaded_bytes, bytes)))
                     .child(sub(format!("↑ {}", dash(x.uploaded_bytes, bytes)), p)),

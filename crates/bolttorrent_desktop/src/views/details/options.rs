@@ -120,7 +120,96 @@ fn value(s: &Entity<InputState>, cx: &Context<DetailsView>) -> String {
     s.read(cx).value().to_string()
 }
 
+/// Which button Enter in an Options field presses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EnterIn {
+    /// The name and the tags: Save.
+    Meta,
+    /// The three limits: Apply limits.
+    Limits,
+    /// An own share limit: its Apply.
+    Ratio,
+    Time,
+    Idle,
+}
+
 impl DetailsView {
+    /// Enter in an Options field does what its button does, when the button is there.
+    pub(super) fn enter_in(&mut self, which: EnterIn, cx: &mut Context<Self>) {
+        let Some(t) = self
+            .hash
+            .as_deref()
+            .and_then(|h| self.model.read(cx).torrent(h))
+            .cloned()
+        else {
+            return;
+        };
+        match which {
+            EnterIn::Meta => self.save_meta(&t, cx),
+            EnterIn::Limits => self.apply_limits(&t, cx),
+            EnterIn::Ratio => self.apply_own_limit(&t, super::share::Which::Ratio, cx),
+            EnterIn::Time => self.apply_own_limit(&t, super::share::Which::Time, cx),
+            EnterIn::Idle => self.apply_own_limit(&t, super::share::Which::Idle, cx),
+        }
+    }
+
+    /// Saves the name, the category and the tags as the boxes have them, if they changed.
+    fn save_meta(&mut self, t: &Torrent, cx: &mut Context<Self>) {
+        let Some(i) = &self.inputs else { return };
+        let name = value(&i.name, cx);
+        let tags = tag_list(&value(&i.tags, cx));
+        let cat = self.category.clone();
+        let dirty = name != t.display_name.clone().unwrap_or_default()
+            || cat != t.category.clone().unwrap_or_default()
+            || tags != t.tags;
+        if !dirty {
+            return;
+        }
+        let (h, name) = (t.info_hash.clone(), name.trim().to_owned());
+        self.fire(
+            L(
+                "Couldn't save the name and category",
+                "Не удалось сохранить название и категорию",
+            ),
+            move |b| {
+                b.set_torrent_meta(
+                    &h,
+                    (!name.is_empty()).then_some(name),
+                    (!cat.is_empty()).then_some(cat),
+                    tags,
+                )
+            },
+            cx,
+        );
+    }
+
+    /// Applies the three limits as the boxes have them, if they are numbers and changed.
+    fn apply_limits(&mut self, t: &Torrent, cx: &mut Context<Self>) {
+        let Some(i) = &self.inputs else { return };
+        let intake = t.kind == Kind::Intake;
+        let (up, down, peers) = (
+            num(&value(&i.up, cx)),
+            if intake {
+                num(&value(&i.down, cx))
+            } else {
+                Ok(None)
+            },
+            num(&value(&i.peers, cx)),
+        );
+        let (Ok(up), Ok(down), Ok(peers)) = (up, down, peers) else {
+            return;
+        };
+        if up == t.up_limit_kib && down == t.down_limit_kib && peers == t.peer_limit {
+            return;
+        }
+        let h = t.info_hash.clone();
+        self.fire(
+            L("Couldn't set the limits", "Не удалось задать пределы"),
+            move |b| b.set_torrent_limits(&h, up, down, peers),
+            cx,
+        );
+    }
+
     pub(super) fn render_options(
         &mut self,
         t: &Torrent,
@@ -270,8 +359,6 @@ impl DetailsView {
                 ))),
         );
         if meta_dirty {
-            let h = t.info_hash.clone();
-            let (name, cat, tags) = (name.trim().to_owned(), self.category.clone(), tag_v.clone());
             body = body.child(apply_line(
                 button(
                     "to-save",
@@ -282,24 +369,7 @@ impl DetailsView {
                     false,
                     p,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let (h, name, cat, tags) = (h.clone(), name.clone(), cat.clone(), tags.clone());
-                    this.fire(
-                        L(
-                            "Couldn't save the name and category",
-                            "Не удалось сохранить название и категорию",
-                        ),
-                        move |b| {
-                            b.set_torrent_meta(
-                                &h,
-                                (!name.is_empty()).then_some(name),
-                                (!cat.is_empty()).then_some(cat),
-                                tags,
-                            )
-                        },
-                        cx,
-                    );
-                })),
+                .on_click(cx.listener(|this, _, _, cx| this.enter_in(EnterIn::Meta, cx))),
             ));
         }
 
@@ -357,9 +427,7 @@ impl DetailsView {
             );
         }
         if limits_dirty {
-            if let (Ok(up), Ok(down), Ok(peers)) = (up, down_eff, peers) {
-                let h = t.info_hash.clone();
-                let down = if intake { down } else { None };
+            if let (Ok(_), Ok(_), Ok(_)) = (up, down_eff, peers) {
                 body = body.child(apply_line(
                     button(
                         "to-limits",
@@ -370,14 +438,7 @@ impl DetailsView {
                         false,
                         p,
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let h = h.clone();
-                        this.fire(
-                            L("Couldn't set the limits", "Не удалось задать пределы"),
-                            move |b| b.set_torrent_limits(&h, up, down, peers),
-                            cx,
-                        );
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.enter_in(EnterIn::Limits, cx))),
                 ));
             } else {
                 body = body.child(

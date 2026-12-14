@@ -32,8 +32,8 @@ use std::{
 
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncApp, Context, Entity, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render,
+    AnyElement, AppContext as _, AsyncApp, Context, Entity, FocusHandle, Focusable as _,
+    FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render,
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
     WeakEntity, Window, anchored, deferred, div, point, prelude::FluentBuilder as _, px,
 };
@@ -205,16 +205,17 @@ fn tab_icon(t: DetailsTab) -> &'static str {
     }
 }
 
-/// The label of a tab, with the peer count and a mark for a tracker in error.
-fn tab_label(k: DetailsTab, t: &Torrent) -> String {
+/// The label of a tab, with the peer count and a mark for a tracker in error; `name` gives the
+/// tab's name (`tab_name`, or the short `panel_tab_name`).
+fn tab_label(k: DetailsTab, t: &Torrent, name: fn(DetailsTab) -> &'static str) -> String {
     match k {
         DetailsTab::Peers if t.peers_connected > 0 => {
-            format!("{} · {}", tab_name(k), t.peers_connected)
+            format!("{} · {}", name(k), t.peers_connected)
         }
         DetailsTab::Trackers if t.trackers.iter().any(|x| x.error.is_some()) => {
-            format!("{} · !", tab_name(k))
+            format!("{} · !", name(k))
         }
-        _ => tab_name(k).to_owned(),
+        _ => name(k).to_owned(),
     }
 }
 
@@ -685,6 +686,10 @@ impl DetailsView {
         window.focus(&self.focus, cx);
         self.restart(cx);
         self.load_info(cx);
+        // The file list tells whether Files has a tab (the Files tab loads it itself).
+        if self.tab != DetailsTab::Files {
+            self.reload_files(cx);
+        }
     }
 
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -713,6 +718,24 @@ impl DetailsView {
         files_q.update(cx, |s, cx| {
             s.set_placeholder(L("Find a file", "Найти файл"), window, cx)
         });
+        // Enter in an Options field presses its button (Save, Apply limits, Apply).
+        for (s, which) in [
+            (&name, options::EnterIn::Meta),
+            (&tags, options::EnterIn::Meta),
+            (&up, options::EnterIn::Limits),
+            (&down, options::EnterIn::Limits),
+            (&peers, options::EnterIn::Limits),
+            (&ratio, options::EnterIn::Ratio),
+            (&seed_time, options::EnterIn::Time),
+            (&idle, options::EnterIn::Idle),
+        ] {
+            self.subs
+                .push(cx.subscribe(s, move |this, _, ev: &InputEvent, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. }) {
+                        this.enter_in(which, cx);
+                    }
+                }));
+        }
         let trackers = cx.new(|cx| {
             TextareaState::new(window, cx).placeholder("udp://tracker.example.org:1337/announce")
         });
@@ -734,6 +757,40 @@ impl DetailsView {
             trackers,
             files_q,
         });
+    }
+
+    /// Esc in one of the panel's text boxes: the file filter empties first; otherwise the box
+    /// lets the focus go to the panel and keeps what was typed (the next Esc closes). False
+    /// when no box of the panel has the focus.
+    fn esc_in_field(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(i) = &self.inputs else {
+            return false;
+        };
+        if i.files_q.focus_handle(cx).is_focused(window) && !i.files_q.read(cx).value().is_empty()
+        {
+            let q = i.files_q.clone();
+            q.update(cx, |s, cx| s.set_value(String::new(), window, cx));
+            cx.notify();
+            return true;
+        }
+        let boxes = [
+            i.name.focus_handle(cx),
+            i.tags.focus_handle(cx),
+            i.up.focus_handle(cx),
+            i.down.focus_handle(cx),
+            i.peers.focus_handle(cx),
+            i.seed_time.focus_handle(cx),
+            i.ratio.focus_handle(cx),
+            i.idle.focus_handle(cx),
+            i.files_q.focus_handle(cx),
+            i.trackers.focus_handle(cx),
+        ];
+        if boxes.iter().any(|f| f.is_focused(window)) || self.source_box_focused(window, cx) {
+            window.focus(&self.focus, cx);
+            cx.notify();
+            return true;
+        }
+        false
     }
 
     /// Fills the boxes from the torrent when another one opens; the placeholders follow the
@@ -1077,25 +1134,61 @@ impl DetailsView {
         );
     }
 
+    /// The drawer's tabs for `t`: as the panel's, Files only with more than one file and HTTP
+    /// sources only for Intake (Air never uses them).
+    fn drawer_tabs(&self, t: &Torrent) -> Vec<DetailsTab> {
+        let mut tabs = panel::shown_tabs(self.files.as_ref().map(Vec::len));
+        if t.kind != Kind::Intake {
+            tabs.retain(|&k| k != DetailsTab::Sources);
+        }
+        tabs
+    }
+
     fn render_tabs(
         &self,
         t: &Torrent,
-        window: &Window,
+        window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focused = self.tabs_focus.is_focused(window);
+        let tabs = self.drawer_tabs(t);
+        // The strip keeps to the drawer: the full names when they fit (Russian ones with HTTP
+        // sources did not), else the short ones with tighter gaps; past that it scrolls.
+        let room = size::DRAWER - 2. * 18. - 2.;
+        let width = |window: &mut Window, name: fn(DetailsTab) -> &'static str, gap: f32| {
+            tabs.iter()
+                .map(|&k| {
+                    ui::text_width(
+                        window,
+                        &tab_label(k, t, name),
+                        theme::fs(12.5),
+                        FontWeight::MEDIUM,
+                    )
+                })
+                .sum::<f32>()
+                + gap * tabs.len().saturating_sub(1) as f32
+        };
+        let (name, gap): (fn(DetailsTab) -> &'static str, f32) =
+            if width(window, tab_name, 16.) <= room {
+                (tab_name, 16.)
+            } else if width(window, panel_tab_name, 12.) <= room {
+                (panel_tab_name, 12.)
+            } else {
+                (panel_tab_name, 10.)
+            };
+        let shown = tabs.clone();
         let mut strip = div()
             .id("dr-tabs")
             .track_focus(&self.tabs_focus)
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
                 let right = match e.keystroke.key.as_str() {
                     "right" => true,
                     "left" => false,
                     _ => return,
                 };
                 cx.stop_propagation();
-                let next = step_tab(&DetailsTab::SHOWN, this.tab, right);
+                let next = step_tab(&shown, this.tab, right);
                 this.set_tab(next, cx);
             }))
             .mx(px(18.))
@@ -1104,8 +1197,10 @@ impl DetailsView {
             .border_color(p.line)
             .flex()
             .items_center()
-            .gap(px(16.));
-        for (i, k) in DetailsTab::SHOWN.into_iter().enumerate() {
+            .gap(px(gap))
+            .overflow_x_scroll()
+            .restrict_scroll_to_axis();
+        for (i, k) in tabs.into_iter().enumerate() {
             let on = self.tab == k;
             // A press shows where the underline will go, in the hairline's colour.
             let (hover, line) = (p.text, p.line_2);
@@ -1136,7 +1231,8 @@ impl DetailsView {
                         }
                     })
                     .when(on && focused, |this| this.underline())
-                    .child(tab_label(k, t))
+                    .flex_shrink_0()
+                    .child(tab_label(k, t, name))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.tabs_focus, cx);
                         this.set_tab(k, cx);
@@ -1193,6 +1289,14 @@ impl Render for DetailsView {
         let Some(t) = live.filter(|_| open).or_else(|| self.last.clone()) else {
             return div().into_any_element();
         };
+        // A tab the torrent has not got (Files of a single file, HTTP sources of Air's) shows
+        // the Overview, as in the panel.
+        if !leaving
+            && (self.files.is_some() || self.tab != DetailsTab::Files)
+            && !self.drawer_tabs(&t).contains(&self.tab)
+        {
+            self.set_tab(DetailsTab::Overview, cx);
+        }
         // The drawer's own palette: `--k` is its torrent's tab colour, whatever tab is open.
         let mut p = theme::colors(cx);
         (p.k, p.k_ink) = p.accent(t.kind);
@@ -1249,12 +1353,13 @@ impl Render for DetailsView {
             .border_color(p.line_2)
             .shadow(vec![shadow])
             .text_size(theme::fs(14.))
-            .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
-                // Esc closes an open select first; the window closes the drawer.
+            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
+                // Esc closes an open select or the peer menu first, then leaves a text box
+                // (what was typed stays); after that the window closes the drawer.
                 if this.popup.is_some() {
                     this.close_select();
                     cx.notify();
-                } else {
+                } else if !this.close_peer_menu(cx) && !this.esc_in_field(window, cx) {
                     cx.propagate();
                 }
             }))
