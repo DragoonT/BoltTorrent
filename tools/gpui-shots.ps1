@@ -261,6 +261,13 @@ $views = [ordered]@{
     "classic-confirm-exit"= "look=classic&mode=intake&open=confirm&theme=light"
     "log-peers"           = "open=logpeers&theme=dark"
     "classic-log-peers"   = "look=classic&open=logpeers&theme=light"
+    # RSS, search and the search plugins at the biggest text; also meant for a run with
+    # -Width 960 -Height 640 (the feed list and the form then scroll together).
+    "rss-large"            = "mode=intake&open=rss&appearance={'text_size':125}"
+    "rss-rules-large"      = "mode=intake&open=rss&rss=rules&appearance={'text_size':125}"
+    "rss-test-large"       = "mode=intake&open=rss&rss=test&appearance={'text_size':125}"
+    "search-large"         = "mode=intake&open=search&q=amd64&appearance={'text_size':125}"
+    "search-plugins-large" = "look=classic&mode=intake&open=plugins&theme=light&appearance={'text_size':125}"
 }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

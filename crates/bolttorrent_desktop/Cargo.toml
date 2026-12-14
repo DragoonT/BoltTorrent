@@ -27,6 +27,10 @@ async-channel = "2"
 futures-timer = "3"
 png = "0.18"
 
+[dev-dependencies]
+# Headless windows for UI tests (clicks, keys, the test platform's clipboard).
+gpui-kit = { version = "0.12.0", features = ["test-support"] }
+
 [target.'cfg(windows)'.dependencies]
 tray-icon = { version = "0.27", default-features = false }
 raw-window-handle = "0.6"
