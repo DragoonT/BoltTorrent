@@ -1,51 +1,27 @@
 //! The peer list's settings under Connections (qBittorrent's "Resolve peer countries" and
-//! "Resolve peer host names") and the time left with seconds under General.
+//! "Resolve peer host names").
 
-use gpui_kit::{
-    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
-};
+use gpui_kit::{Context, Window};
 
-use super::{SettingsView, ui};
+use super::{SettingsView, defaults, ui};
 use crate::{api::AppSettings, i18n::L, theme::Palette};
 
 type Flag = fn(&mut AppSettings) -> &mut bool;
 
 impl SettingsView {
-    fn flag_rows(
-        &mut self,
-        rows: Vec<(&'static str, bool, &'static str, &'static str, Flag)>,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let mut body = div().flex().flex_col();
-        for (id, on, title, text, flag) in rows {
-            body = body.child(ui::toggle_row(
-                ui::check_label(id, on, title, Some(text.to_owned().into()), p, window, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.edit_app(cx, |a| {
-                            let f = flag(a);
-                            *f = !*f;
-                        })
-                    })),
-                p,
-            ));
-        }
-        body
-    }
-
-    /// Under Connections: what the peer tables show of each peer.
+    /// The rows of «Список пиров»: what the peer tables show of each peer.
     pub(super) fn peer_list(
         &mut self,
         app: &AppSettings,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let rows: Vec<(&'static str, bool, &'static str, &'static str, Flag)> = vec![
+    ) -> Vec<ui::Row> {
+        let rows: [(&'static str, bool, bool, &'static str, &'static str, Flag); 2] = [
             (
                 "set-peer-countries",
                 app.resolve_peer_countries,
+                defaults::PEER_COUNTRIES,
                 L("Resolve peer countries", "Показывать страны пиров"),
                 L(
                     "A Country column in the peer tables. The country database (IP to Country Lite by DB-IP.com, CC BY 4.0) is downloaded once a month over the regular network, never through Air's adapter.",
@@ -56,6 +32,7 @@ impl SettingsView {
             (
                 "set-peer-hosts",
                 app.resolve_peer_hosts,
+                defaults::PEER_HOSTS,
                 L("Resolve peer host names", "Показывать имена хостов пиров"),
                 L(
                     "Only for Intake's peers: the name is asked from the system's DNS, which would go around the adapter for Air's peers.",
@@ -64,8 +41,21 @@ impl SettingsView {
                 |a| &mut a.resolve_peer_hosts,
             ),
         ];
-        div()
-            .child(ui::sub(L("Peer list", "Список пиров"), false, p))
-            .child(self.flag_rows(rows, p, window, cx))
+        rows.into_iter()
+            .map(|(id, on, default, title, hint, flag)| {
+                ui::switch_row(id, on, title, p, window, cx)
+                    .hint(hint)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.edit_app(cx, |a| {
+                            let f = flag(a);
+                            *f = !*f;
+                        })
+                    }))
+                    .changed(
+                        on != default,
+                        cx.listener(move |this, _, _, cx| this.edit_app(cx, |a| *flag(a) = default)),
+                    )
+            })
+            .collect()
     }
 }

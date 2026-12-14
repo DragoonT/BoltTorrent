@@ -76,6 +76,16 @@ $views = [ordered]@{
     # qBittorrent's adding and placing options («Загрузки»), in both looks.
     "settings-downloads"   = "open=settings&section=downloads&theme=dark"
     "settings-downloads-classic" = "look=classic&open=settings&section=downloads&theme=light"
+    # Round 11, «Группы»: the two reference pages in the four themes, and at 125 % text (the
+    # *-large ones are meant for -Width 960 -Height 640 too).
+    "settings-downloads-light"         = "open=settings&section=downloads&theme=light"
+    "settings-downloads-classic-dark"  = "look=classic&open=settings&section=downloads&theme=dark"
+    "settings-connections-dark"        = "open=settings&section=connections&theme=dark"
+    "settings-connections-light"       = "open=settings&section=connections&theme=light"
+    "settings-connections-classic"     = "look=classic&open=settings&section=connections&theme=light"
+    "settings-connections-classic-dark" = "look=classic&open=settings&section=connections&theme=dark"
+    "settings-downloads-large"         = "open=settings&section=downloads&theme=dark&appearance={'text_size':125}"
+    "settings-connections-large"       = "look=classic&open=settings&section=connections&theme=light&appearance={'text_size':125}"
     # Notifications, programs, e-mail and the RSS options, in both looks.
     "settings-notifications"     = "open=settings&section=notifications&theme=dark"
     "settings-notifications-classic" = "look=classic&open=settings&section=notifications&theme=light"

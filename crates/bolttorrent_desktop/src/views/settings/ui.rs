@@ -1,26 +1,138 @@
-//! The pieces of Settings as app.css and features.css draw them: `.set-row`, `.set-sub`,
-//! `.set-block`, `.set-check`, `.seg`, `.chip`, `.lim`, `.set-list` / `.set-item`,
-//! `.set-empty`, `.ibtn`, `.btn-tint`, `.keys`.
+//! The pieces every Settings page is built from.
+//!
+//! # «Группы» (round 11): how to build a page
+//!
+//! The owner picked the «Группы» look (concept: `docs\internal\ui-research\bolttorrent10`). A page
+//! is a column of **groups**. A group is a plain semibold heading (13 px, no caps, no dot), with
+//! an optional scope tag such as «↓ Приёмная», over **one rounded card** that holds the group's
+//! **rows**, one under another with hairlines between them. A row is a title (13.5 px medium), an
+//! optional hint under it (12 px, quiet) and its control on the right. There is one row system for
+//! everything: switches, numbers, folders, choices, lists, text areas.
+//!
+//! Everything saves the moment it changes. The frame (`mod.rs`) then shows «Сохранено: <title of
+//! the row> · Отменить» at the bottom for 6 s; «Отменить» puts back what was there before.
+//!
+//! ## A page, step by step
+//!
+//! ```ignore
+//! use super::{Key, Num, SettingsView, ui};
+//!
+//! pub(super) fn my_page(&mut self, s: &EngineSettings, p: &Palette, window: &mut Window,
+//!                       cx: &mut Context<Self>) -> Div {
+//!     let a = s.adding.clone();
+//!     // The REAL defaults (bolttorrent_core / bolttorrent_services, see `defaults.rs`), never a
+//!     // derive(Default) of a UI struct: they decide the «changed» marks.
+//!     let d = AddingSettings::default();
+//!
+//!     // A switch: the whole row is the button.
+//!     let paused = ui::switch_row("set-dl-paused", a.start_paused,
+//!             L("Don't start downloads automatically", "Не начинать загрузку сразу"), p, window, cx)
+//!         .hint(L("New downloads are added paused.", "Новые загрузки добавляются на паузе."))
+//!         .on_click(cx.listener(|this, _, _, cx| {
+//!             this.save_adding(cx, |a| a.start_paused = !a.start_paused)
+//!         }))
+//!         // Changed against the default: a dot after the title and «Вернуть как было».
+//!         .changed(a.start_paused != d.start_paused, cx.listener(move |this, _, _, cx| {
+//!             this.save_adding(cx, move |a| a.start_paused = d.start_paused)
+//!         }));
+//!
+//!     // A number: «без предела» (or what empty means) and the unit sit inside the box; the
+//!     // error replaces the hint in red; a click on the title puts the caret in the box.
+//!     let queue = self.num_row(
+//!         Num::new(Key::Downloads, L("Downloads at once", "Качать одновременно"),
+//!                  Some(s.max_active_downloads))
+//!             .hint(L("The rest wait in the queue.", "Остальные ждут в очереди."))
+//!             .empty("3")
+//!             .default(Some(3)),
+//!         p, window, cx);
+//!
+//!     div().flex().flex_col()
+//!         .child(ui::Group::new(L("When adding", "При добавлении")).row(paused).build(p))
+//!         .child(ui::Group::new(L("Download queue", "Очередь загрузок")).intake()
+//!             .row(queue).build(p))
+//! }
+//! ```
+//!
+//! ## The blocks
+//!
+//! * [`Group::new`]`(title)` → `.scope(tag)` / `.intake()` (the «↓ Приёмная» tag; never write
+//!   "ПРИЁМНАЯ · …" into a heading), `.row(r)`, `.rows(iter)`, `.row_if(cond, || r)`, then
+//!   `.build(p)`.
+//! * [`Row::new`]`(id, title)` → `.hint(..)`, `.error(Some(..))` (red, instead of the hint),
+//!   `.control(el)` (right side), `.lead(el)` (before the title: a square check box),
+//!   `.below(el)` (under the hint: a line of options), `.wide()` (the control under the text, the
+//!   whole width: lists, text areas, grids, long choices), `.sub(parent_on)` (a dependent row:
+//!   indented 40 px with a ⌐ connector; dimmed and inert while `parent_on` is false — keep it
+//!   drawn, do not hide it), `.on_click(..)` (the whole row is a button), `.changed(is, reset)`,
+//!   `.keywords("…")` (more words search finds it by), `.focus_on_label(handle)`, `.mono()` (a
+//!   path as the title), `.link()` (a row that goes somewhere: hover shade).
+//! * Ready rows: [`switch_row`] (on/off), [`check_row`] (a SQUARE tick box before the title, for
+//!   items of a list: which notifications, which columns), `SettingsView::num_row`
+//!   ([`super::Num`]: a number box with its unit and «без предела» inside), and
+//!   `SettingsView::folder_row` (the one folder control: a path field with a folder icon,
+//!   «Обзор…» and × where clearing makes sense; empty it reads «Не выбрана»).
+//! * Controls for `.control(..)`: [`choice`] (segmented, content-sized), [`button`] (`.c-btn`),
+//!   [`x_btn`] (a quiet × or other icon), [`folder_control`], [`num_box`], [`text_area`] (the frame
+//!   of a `Textarea`), [`check_square`], [`switch_at`].
+//!
+//! ## Search
+//!
+//! The settings search finds **rows**, not sections. While it is active, `mod.rs` builds every
+//! page listed in `row_search()` in a search pass: [`Group::build`] then keeps only the rows whose
+//! title, hint or keywords hold the query at the start of a word (a dependent row brings its
+//! parent along, a parent its dependents), and hands them to the frame instead of drawing the
+//! page. The frame shows them, live, under a crumb («Передача › Загрузки»), counts them in the
+//! menu and dims the sections without hits. So: build the whole page from groups and rows (what is
+//! not in a group is not searchable), and once it is, add its section to `row_search()` in
+//! `mod.rs`. A page that needs data loaded on entry must load it in `load_for_search()` too.
+//! Pages not yet listed are found as before, by section (a link row to the section).
+//!
+//! ## The toast and «Отменить»
+//!
+//! A saver calls `self.saved(undo, cx)` after it sent a change: `undo` puts the struct from
+//! before the change back (only the fields that changed; `carry` / `carry_app` do that). The
+//! central savers do it already: `edit_app`, `save_engine`, `save_adding`, `save_share`,
+//! `save_rules`, the disk options, categories, the queue size, the ratio, the speed limits. A row
+//! records its title when it is pressed (and `num_row` for its box), so the toast can name it.
+//!
+//! ## Rules
+//!
+//! Texts as `L("English", "Русский")`; sizes via `theme::fs(..)`, radii via `theme::r(..)`,
+//! colours from the palette. No animation (the switch knob and the toast's entrance are the only
+//! motion). Pages are drawn in both looks (Tablo, Classic), light and dark, 960×640 at 125 % text.
+//!
+//! # The older pieces
+//!
+//! The functions below the «Группы» section that are marked *Deprecated* (`sub`, `row`,
+//! `check_label`, `toggle_row`, `block`, `group`, `label`, `list`, `item`, `seg`, …) draw the
+//! round-10 cards (`.set-row`, `.set-sub`, `.set-block`, …). They stay until every page has moved
+//! to the blocks above; do not use them in new code.
 
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    App, Bounds, Div, Entity, FontWeight, Hsla, InteractiveElement as _, MouseButton,
-    ParentElement as _, Pixels, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, Bounds, ClickEvent, Div, Entity, FocusHandle, FontWeight, HighlightStyle,
+    Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Window,
+    canvas, div,
+    prelude::FluentBuilder,
+    px,
 };
 
 use crate::{
+    i18n::L,
     motion,
     theme::{self, Palette},
     views::dialogs::{glyph_el, tip},
 };
 
-/// `.set-sub`: sleek uppercase group label with a subtle accent dot.
+/// *Deprecated: use [`Group::new`].* `.set-sub`: sleek uppercase group label with a subtle
+/// accent dot.
 pub fn sub(text: &str, first: bool, p: &Palette) -> Div {
     div()
         .mt(px(if first { 2. } else { 20. }))
@@ -77,7 +189,8 @@ pub fn badge_restart(p: &Palette) -> Div {
         .child(crate::i18n::L("Restart", "Перезапуск"))
 }
 
-/// `.set-row`: an elevated rounded setting card (`p.raise` + hairline border).
+/// *Deprecated: use [`Row::new`] in a [`Group`].* `.set-row`: an elevated rounded setting card
+/// (`p.raise` + hairline border).
 pub fn row(p: &Palette) -> Div {
     card_surface(
         div()
@@ -92,43 +205,148 @@ pub fn row(p: &Palette) -> Div {
     )
 }
 
-/// While a page of Settings is built: what the settings search asks for (lowercase), whether
-/// a title has answered it yet, and where the first one was drawn.
-struct Find {
+/// How a page of Settings is being built (`mod.rs` sets it around each page it builds).
+///
+/// * A page pass: the page is shown. `q` is the search that led to it (empty: none); the rows
+///   (and the older titles) that hold it are marked, and the first tells `at` where it is so
+///   the page can scroll it into view.
+/// * A search pass: the page is not shown. Groups keep only the rows that answer `q` and hand
+///   them to `found`, which the frame draws under the section's crumb.
+struct Pass {
     q: String,
+    search: bool,
     hit: bool,
     at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    found: Vec<AnyElement>,
 }
 
 thread_local! {
-    static FIND: RefCell<Option<Find>> = const { RefCell::new(None) };
+    static PASS: RefCell<Option<Pass>> = const { RefCell::new(None) };
+    /// The title of the row last pressed, and when: the toast «Сохранено: …» names it.
+    static TOUCHED: RefCell<Option<(SharedString, Instant)>> = const { RefCell::new(None) };
 }
 
-/// The page about to be built marks the titles that hold `q` (lowercase; empty: none) and
-/// tells `at` where the first of them was laid out.
-pub fn find_begin(q: &str, at: Rc<Cell<Option<Bounds<Pixels>>>>) {
-    FIND.with(|f| {
-        *f.borrow_mut() = (!q.is_empty()).then(|| Find {
+/// The page about to be built is shown: the rows and titles that hold `q` (lowercase; empty:
+/// none) are marked and `at` hears where the first of them was laid out.
+pub fn page_begin(q: &str, at: Rc<Cell<Option<Bounds<Pixels>>>>) {
+    PASS.with(|f| {
+        *f.borrow_mut() = Some(Pass {
             q: q.to_owned(),
+            search: false,
             hit: false,
             at,
+            found: Vec::new(),
         })
     });
 }
 
-/// The page is built: whether one of its titles held the search.
-pub fn find_end() -> bool {
-    FIND.with(|f| f.borrow_mut().take().is_some_and(|f| f.hit))
+/// The page is built: whether one of its rows or titles held the search.
+pub fn page_end() -> bool {
+    PASS.with(|f| f.borrow_mut().take().is_some_and(|f| f.hit))
 }
 
-/// `<b>` of a settings row. A title that holds the settings search is in the tab colour, and
-/// the first such title reports where it is (the page scrolls it into view).
+/// The page about to be built is searched for `q` (lowercase, not empty), not shown.
+pub fn search_begin(q: &str) {
+    PASS.with(|f| {
+        *f.borrow_mut() = Some(Pass {
+            q: q.to_owned(),
+            search: true,
+            hit: false,
+            at: Rc::default(),
+            found: Vec::new(),
+        })
+    });
+}
+
+/// The page is searched: its rows that answered, in order.
+pub fn search_end() -> Vec<AnyElement> {
+    PASS.with(|f| f.borrow_mut().take().map(|f| f.found).unwrap_or_default())
+}
+
+/// Whether the page being built is only searched (nothing of it will be shown but the rows
+/// that answer). A page can skip work that matters only on screen.
+#[allow(dead_code)] // for the pages still to move
+pub fn searching() -> bool {
+    PASS.with(|f| f.borrow().as_ref().is_some_and(|f| f.search))
+}
+
+/// The search of the pass under way (lowercase; empty: none).
+fn pass_query() -> (String, bool) {
+    PASS.with(|f| {
+        f.borrow()
+            .as_ref()
+            .map(|f| (f.q.clone(), f.search))
+            .unwrap_or_default()
+    })
+}
+
+/// A row with `title` was pressed: a change saved soon after is named after it.
+pub fn touch(title: SharedString) {
+    TOUCHED.with(|t| *t.borrow_mut() = Some((title, Instant::now())));
+}
+
+/// The row pressed last, if it was pressed in the last few seconds; it is forgotten. (A folder
+/// picker takes longer: `pick_path` keeps the name across it.)
+pub fn take_touched() -> Option<SharedString> {
+    TOUCHED.with(|t| {
+        t.borrow_mut()
+            .take()
+            .filter(|(_, at)| at.elapsed() < Duration::from_secs(10))
+            .map(|(name, _)| name)
+    })
+}
+
+/// The row pressed last, kept (for a save that comes later, after a folder picker).
+pub fn touched() -> Option<SharedString> {
+    TOUCHED.with(|t| t.borrow().as_ref().map(|(name, _)| name.clone()))
+}
+
+/// Forgets the row pressed last (a press beside the rows).
+pub fn untouch() {
+    TOUCHED.with(|t| *t.borrow_mut() = None);
+}
+
+/// Where `q` (lowercase) starts a word of `text`, in any case: «пир» finds «Пиров» and
+/// «пирам», not «Копировать»; «е» finds «ё». A query that starts with a sign (".!qb") may
+/// start anywhere. The byte range in `text`.
+pub fn word_at(text: &str, q: &str) -> Option<std::ops::Range<usize>> {
+    fn fold(c: char) -> char {
+        let c = c.to_lowercase().next().unwrap_or(c);
+        if c == 'ё' { 'е' } else { c }
+    }
+    let q: Vec<char> = q.chars().map(fold).collect();
+    if q.is_empty() {
+        return None;
+    }
+    let anywhere = !q[0].is_alphanumeric();
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    for i in 0..chars.len() {
+        if i + q.len() > chars.len() {
+            break;
+        }
+        if !anywhere && i > 0 && chars[i - 1].1.is_alphanumeric() {
+            continue;
+        }
+        if q.iter()
+            .enumerate()
+            .all(|(j, qc)| fold(chars[i + j].1) == *qc)
+        {
+            let (last_at, last) = chars[i + q.len() - 1];
+            return Some(chars[i].0..last_at + last.len_utf8());
+        }
+    }
+    None
+}
+
+/// *Deprecated: [`Row`] draws its own title.* `<b>` of a settings row. A title that holds the
+/// search that led to the page is in the tab colour, and the first such title reports where it
+/// is (the page scrolls it into view).
 pub fn title(text: impl Into<SharedString>, p: &Palette) -> Div {
     let text: SharedString = text.into();
-    let mark = FIND.with(|f| {
+    let mark = PASS.with(|f| {
         let mut f = f.borrow_mut();
         let f = f.as_mut()?;
-        if !text.to_lowercase().contains(&f.q) {
+        if f.search || f.q.is_empty() || !text.to_lowercase().contains(&f.q) {
             return None;
         }
         let first = !f.hit;
@@ -153,7 +371,7 @@ pub fn title(text: impl Into<SharedString>, p: &Palette) -> Div {
         })
 }
 
-/// `.set-row small`: the quiet line under a title, in `color` (`.set-err`, `.st-amber`).
+/// *Deprecated: use the «Группы» blocks.* `.set-row small`: the quiet line under a title, in `color` (`.set-err`, `.st-amber`).
 pub fn small(text: impl Into<SharedString>, color: Hsla) -> Div {
     div()
         .mt(px(2.))
@@ -163,7 +381,7 @@ pub fn small(text: impl Into<SharedString>, color: Hsla) -> Div {
         .child(text.into())
 }
 
-/// `.set-row > div:first-child`: the title and, under it, a line.
+/// *Deprecated: use the «Группы» blocks.* `.set-row > div:first-child`: the title and, under it, a line.
 pub fn label(
     title_text: impl Into<SharedString>,
     line: Option<(SharedString, Hsla)>,
@@ -178,7 +396,7 @@ pub fn label(
         .when_some(line, |this, (t, c)| this.child(small(t, c)))
 }
 
-/// `.chk-box`: the 18 px tick box.
+/// *Deprecated: use the «Группы» blocks.* `.chk-box`: the 18 px tick box.
 pub fn check_box(on: bool, p: &Palette) -> Div {
     theme::check_box(on, false, p)
 }
@@ -197,13 +415,14 @@ pub fn switch_at(
     switch_with_t(t, p)
 }
 
+/// `.c-sw`: a 38×22 track with a 16 px knob; off, a hairline ring inside the track (a shadow,
+/// so it takes no room), on, the tab colour.
 fn switch_with_t(t: f32, p: &Palette) -> Div {
     let t = t.clamp(0., 1.);
     let off_knob = if p.dark { p.text_2 } else { gpui_kit::white() };
     let off_track = if p.dark { p.raise_3 } else { p.line_2 };
     let knob = theme::mix(p.k_ink, off_knob, t);
     let track = theme::mix(p.k, off_track, t);
-    let border = theme::mix(p.k, p.line_2, t);
     div()
         .flex_shrink_0()
         .w(px(38.))
@@ -211,14 +430,19 @@ fn switch_with_t(t: f32, p: &Palette) -> Div {
         .p(px(3.))
         .rounded_full()
         .bg(track)
-        .border_1()
-        .border_color(border)
+        .shadow(vec![gpui_kit::BoxShadow {
+            color: p.line_2.opacity(1. - t),
+            offset: gpui_kit::point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(1.),
+            inset: true,
+        }])
         .flex()
         .items_center()
         .child(
             div()
                 .ml(px(t * 16.))
-                .size(px(14.))
+                .size(px(16.))
                 .rounded_full()
                 .bg(knob)
                 .shadow(vec![gpui_kit::BoxShadow {
@@ -231,7 +455,7 @@ fn switch_with_t(t: f32, p: &Palette) -> Div {
         )
 }
 
-/// Full-width clickable switch row label: title & explanation on the left, animated pill switch on right.
+/// *Deprecated: use the «Группы» blocks.* Full-width clickable switch row label: title & explanation on the left, animated pill switch on right.
 pub fn check_label(
     id: impl Into<SharedString>,
     on: bool,
@@ -291,7 +515,7 @@ pub fn check_label(
         .child(switch_at(id, on, p, window, cx))
 }
 
-/// `Toggle` of Settings.tsx: spacing wrapper around the elevated interactive switch card.
+/// *Deprecated: use the «Группы» blocks.* `Toggle` of Settings.tsx: spacing wrapper around the elevated interactive switch card.
 pub fn toggle_row(check: Stateful<Div>, _p: &Palette) -> Div {
     div().mb(px(8.)).child(check)
 }
@@ -301,7 +525,7 @@ pub fn text_scale() -> f32 {
     f32::from(theme::fs(13.)) / 13.
 }
 
-/// `.seg` (300 px wide in a settings row): the frame of a segmented choice.
+/// *Deprecated: use the «Группы» blocks.* `.seg` (300 px wide in a settings row): the frame of a segmented choice.
 pub fn seg(p: &Palette) -> Div {
     div()
         .flex_shrink_0()
@@ -313,7 +537,7 @@ pub fn seg(p: &Palette) -> Div {
         .bg(p.raise_2)
 }
 
-/// `.seg > button`; attach the click.
+/// *Deprecated: use the «Группы» blocks.* `.seg > button`; attach the click.
 pub fn seg_item(
     id: impl Into<SharedString>,
     text: impl Into<SharedString>,
@@ -323,7 +547,7 @@ pub fn seg_item(
     seg_item_inner(id, None, text, on, p)
 }
 
-/// `.seg > button` with a leading Lucide icon.
+/// *Deprecated: use the «Группы» blocks.* `.seg > button` with a leading Lucide icon.
 pub fn seg_item_icon(
     id: impl Into<SharedString>,
     svg: &'static str,
@@ -383,7 +607,7 @@ fn seg_item_inner(
         .child(text.into())
 }
 
-/// `.input` (`mono`: `.input-m`) of `width` (None: the whole width) around a text box. Clicks
+/// *Deprecated: use the «Группы» blocks.* `.input` (`mono`: `.input-m`) of `width` (None: the whole width) around a text box. Clicks
 /// inside it stay inside, so the card's click-to-blur does not take the focus back.
 pub fn input_box(
     state: &Entity<InputState>,
@@ -453,7 +677,7 @@ pub fn icon_btn(
         .tooltip(tip(label.into()))
 }
 
-/// `.btn.btn-sm.btn-tint`: the tab colour, quietly; attach the click.
+/// *Deprecated: use the «Группы» blocks.* `.btn.btn-sm.btn-tint`: the tab colour, quietly; attach the click.
 pub fn tint_btn(
     id: impl Into<SharedString>,
     g: Option<char>,
@@ -508,7 +732,7 @@ pub fn tint_btn_if(
         .child(text.into())
 }
 
-/// `.chip` (`.sch-days .chip`: at least 42 px, centred); attach the click.
+/// *Deprecated: use the «Группы» blocks.* `.chip` (`.sch-days .chip`: at least 42 px, centred); attach the click.
 pub fn chip(
     id: impl Into<SharedString>,
     text: impl Into<SharedString>,
@@ -545,7 +769,7 @@ pub fn chip(
         .child(text.into())
 }
 
-/// `.cs`: a quiet paragraph (`lead`: `.set-lead`, 4 px above and under).
+/// *Deprecated: use the «Группы» blocks.* `.cs`: a quiet paragraph (`lead`: `.set-lead`, 4 px above and under).
 pub fn cs(text: impl Into<SharedString>, lead: bool, p: &Palette) -> Div {
     div()
         .mt(px(if lead { 4. } else { 8. }))
@@ -556,7 +780,7 @@ pub fn cs(text: impl Into<SharedString>, lead: bool, p: &Palette) -> Div {
         .child(text.into())
 }
 
-/// `.set-block`: an elevated card containing a label, controls, and explanation.
+/// *Deprecated: use the «Группы» blocks.* `.set-block`: an elevated card containing a label, controls, and explanation.
 pub fn block(p: &Palette) -> Div {
     card_surface(
         div()
@@ -570,7 +794,7 @@ pub fn block(p: &Palette) -> Div {
     )
 }
 
-/// `.set-block small`.
+/// *Deprecated: use the «Группы» blocks.* `.set-block small`.
 pub fn block_small(text: impl Into<SharedString>, color: Hsla) -> Div {
     div()
         .text_size(theme::fs(12.))
@@ -579,7 +803,8 @@ pub fn block_small(text: impl Into<SharedString>, color: Hsla) -> Div {
         .child(text.into())
 }
 
-/// `.set-group`: an elevated card holding a list of its own.
+/// *Deprecated: use the «Группы» blocks.* `.set-group`: an elevated card holding a list of its own.
+#[allow(dead_code)] // kept while pages move; no page uses it any more
 pub fn group(p: &Palette) -> Div {
     card_surface(
         div()
@@ -592,7 +817,7 @@ pub fn group(p: &Palette) -> Div {
     )
 }
 
-/// `.set-list` (`indent`: `.set-group > .set-list`, 28 px in, under a tick box).
+/// *Deprecated: use the «Группы» blocks.* `.set-list` (`indent`: `.set-group > .set-list`, 28 px in, under a tick box).
 pub fn list(indent: bool, p: &Palette) -> Div {
     div()
         .mt(px(10.))
@@ -605,7 +830,7 @@ pub fn list(indent: bool, p: &Palette) -> Div {
         .overflow_hidden()
 }
 
-/// `.set-item`: one line of a list; `last` has no hairline under it.
+/// *Deprecated: use the «Группы» blocks.* `.set-item`: one line of a list; `last` has no hairline under it.
 pub fn item(last: bool, p: &Palette) -> Div {
     div()
         .flex()
@@ -619,7 +844,7 @@ pub fn item(last: bool, p: &Palette) -> Div {
         .when(!last, |this| this.border_b_1().border_color(p.line))
 }
 
-/// `.set-item-t`: the bold line (cut with an ellipsis) and an optional quiet one.
+/// *Deprecated: use the «Группы» blocks.* `.set-item-t`: the bold line (cut with an ellipsis) and an optional quiet one.
 pub fn item_text(
     b: impl Into<SharedString>,
     line: Option<SharedString>,
@@ -658,7 +883,7 @@ pub fn item_text(
         })
 }
 
-/// `.set-none`: the line of an empty list.
+/// *Deprecated: use the «Группы» blocks.* `.set-none`: the line of an empty list.
 pub fn none(text: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .px(px(12.))
@@ -688,7 +913,7 @@ pub fn empty(g: char, text: impl Into<SharedString>, p: &Palette) -> Div {
         .child(div().flex_1().min_w_0().child(text.into()))
 }
 
-/// `.set-bar`: a line of buttons under a list (`indent`: under a tick box).
+/// *Deprecated: use the «Группы» blocks.* `.set-bar`: a line of buttons under a list (`indent`: under a tick box).
 pub fn bar(indent: bool) -> Div {
     div()
         .flex()
@@ -781,4 +1006,1045 @@ pub fn key_line(keys: impl Into<SharedString>, what: impl Into<SharedString>, p:
                 .child(what.into()),
         )
         .child(kbd_chord(keys_str.as_ref(), p))
+}
+
+// ==== «Группы»: the blocks of every page (round 11) ============================================
+
+/// What a press on a row or on one of its buttons does: a page's `cx.listener(…)`.
+pub type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// The width a hint wraps at: about 62 characters of 12 px text.
+fn hint_width() -> Pixels {
+    px(36. * f32::from(theme::fs(12.)))
+}
+
+/// `--field`: the background of a box (a number, a path, a text area).
+pub fn field_bg(p: &Palette) -> Hsla {
+    if p.dark {
+        p.raise_2
+    } else if p.look == crate::prefs::Look::Classic {
+        gpui_kit::white()
+    } else {
+        p.raise
+    }
+}
+
+/// A group of a page: a plain semibold heading (with an optional scope tag) over one card that
+/// holds its rows. See the module's documentation.
+pub struct Group {
+    title: SharedString,
+    scope: Option<(&'static str, SharedString)>,
+    rows: Vec<Row>,
+}
+
+impl FluentBuilder for Group {}
+
+impl Group {
+    pub fn new(title: impl Into<SharedString>) -> Self {
+        Group {
+            title: title.into(),
+            scope: None,
+            rows: Vec::new(),
+        }
+    }
+
+    /// A tag after the heading: a Lucide icon and a word (`.c-scope`).
+    pub fn scope(mut self, icon: &'static str, text: impl Into<SharedString>) -> Self {
+        self.scope = Some((icon, text.into()));
+        self
+    }
+
+    /// «↓ Приёмная»: the group is about Intake only.
+    pub fn intake(self) -> Self {
+        self.scope("arrow-down", L("Intake", "Приёмная"))
+    }
+
+    /// «↑ Эфир»: the group is about Air only.
+    #[allow(dead_code)] // for the pages still to move
+    pub fn air(self) -> Self {
+        self.scope("arrow-up", L("Air", "Эфир"))
+    }
+
+    pub fn row(mut self, row: Row) -> Self {
+        self.rows.push(row);
+        self
+    }
+
+    pub fn rows(mut self, rows: impl IntoIterator<Item = Row>) -> Self {
+        self.rows.extend(rows);
+        self
+    }
+
+    /// A row only when `cond` holds (it is made only then).
+    #[allow(dead_code)] // for the pages still to move
+    pub fn row_if(self, cond: bool, row: impl FnOnce() -> Row) -> Self {
+        if cond { self.row(row()) } else { self }
+    }
+
+    /// The heading and the card; in a search pass, nothing: the rows that answer the search go
+    /// to the frame (a dependent row brings its parent along, a parent all its dependents).
+    pub fn build(self, p: &Palette) -> AnyElement {
+        let (q, search) = pass_query();
+        if search {
+            let rows: Vec<AnyElement> = keep(self.rows, &q)
+                .into_iter()
+                .map(|r| r.draw(p))
+                .collect();
+            PASS.with(|f| {
+                if let Some(f) = f.borrow_mut().as_mut() {
+                    f.found.extend(rows);
+                }
+            });
+            return div().into_any_element();
+        }
+        if self.rows.is_empty() {
+            return div().into_any_element();
+        }
+        let rows: Vec<AnyElement> = self.rows.into_iter().map(|r| r.draw(p)).collect();
+        div()
+            .mt(px(20.))
+            .flex()
+            .flex_col()
+            .child(heading(self.title, self.scope, p))
+            .child(card(rows, p))
+            .into_any_element()
+    }
+}
+
+/// The rows of a group that answer `q`: each row with its dependents is one family; a family is
+/// kept when any of it answers, with its first row and the dependents that answer (all of them
+/// when the first row does).
+fn keep(rows: Vec<Row>, q: &str) -> Vec<Row> {
+    fn flush(fam: &mut Vec<Row>, out: &mut Vec<Row>, q: &str) {
+        if fam.is_empty() {
+            return;
+        }
+        let top = fam[0].matches(q);
+        let subs: Vec<bool> = fam[1..].iter().map(|r| r.matches(q)).collect();
+        if top || subs.iter().any(|s| *s) {
+            for (i, r) in fam.drain(..).enumerate() {
+                if i == 0 || top || subs[i - 1] {
+                    out.push(r);
+                }
+            }
+        }
+        fam.clear();
+    }
+    let mut out = Vec::new();
+    let mut fam: Vec<Row> = Vec::new();
+    for r in rows {
+        if r.sub.is_none() {
+            flush(&mut fam, &mut out, q);
+        }
+        fam.push(r);
+    }
+    flush(&mut fam, &mut out, q);
+    out
+}
+
+/// `.g-gh`: the heading of a group (13 px semibold, the scope tag after it).
+pub fn heading(
+    title: impl IntoElement,
+    scope: Option<(&'static str, SharedString)>,
+    p: &Palette,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .mx(px(2.))
+        .mb(px(8.))
+        .text_size(theme::fs(13.))
+        .line_height(theme::fs(18.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.text)
+        .child(title)
+        .when_some(scope, |d, (icon, text)| d.child(scope_tag(icon, text, p)))
+}
+
+/// The heading of a section's search results: «Передача ›» quiet, then the section.
+pub fn crumb(group: &str, section: &str, p: &Palette) -> Div {
+    heading(
+        div()
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .mr(px(5.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.text_3)
+                    .child(format!("{group} ›")),
+            )
+            .child(section.to_owned()),
+        None,
+        p,
+    )
+}
+
+/// `.g-card`: one rounded card (radius 12, `raise`, a hairline; light themes add a faint
+/// shadow) with hairlines between its rows.
+pub fn card(rows: Vec<AnyElement>, p: &Palette) -> Div {
+    let line = p.line;
+    let mut c = div()
+        .flex()
+        .flex_col()
+        .rounded(theme::r(12.))
+        .bg(p.raise)
+        .border_1()
+        .border_color(p.line)
+        .overflow_hidden();
+    if !p.dark {
+        c = c.shadow(vec![gpui_kit::BoxShadow {
+            color: gpui_kit::black().opacity(0.04),
+            offset: gpui_kit::point(px(0.), px(1.)),
+            blur_radius: px(2.),
+            spread_radius: px(0.),
+            inset: false,
+        }]);
+    }
+    for (i, r) in rows.into_iter().enumerate() {
+        c = c.child(div().when(i > 0, |d| d.border_t_1().border_color(line)).child(r));
+    }
+    c
+}
+
+/// `.c-scope`: «↓ Приёмная» after a group's heading.
+pub fn scope_tag(icon: &'static str, text: impl Into<SharedString>, p: &Palette) -> Div {
+    div()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .h(px(20.))
+        .pl(px(5.))
+        .pr(px(7.))
+        .ml(px(8.))
+        .rounded(theme::r(10.))
+        .bg(p.raise_2)
+        .text_color(p.text_2)
+        .text_size(theme::fs(11.))
+        .line_height(theme::fs(14.))
+        .font_weight(FontWeight::MEDIUM)
+        .child(theme::svg_icon(icon, 11., p.text_2))
+        .child(text.into())
+}
+
+/// One setting: a row of a group's card. See the module's documentation.
+pub struct Row {
+    id: SharedString,
+    title: SharedString,
+    hint: Option<SharedString>,
+    error: Option<SharedString>,
+    control: Option<AnyElement>,
+    lead: Option<AnyElement>,
+    below: Option<AnyElement>,
+    sub: Option<bool>,
+    wide: bool,
+    mono: bool,
+    link: bool,
+    on_click: Option<OnClick>,
+    reset: Option<OnClick>,
+    keywords: &'static str,
+    label_focus: Option<FocusHandle>,
+}
+
+impl FluentBuilder for Row {}
+
+impl Row {
+    /// `id`: unique in the window (`set-…`); `title`: what the setting is.
+    pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
+        Row {
+            id: id.into(),
+            title: title.into(),
+            hint: None,
+            error: None,
+            control: None,
+            lead: None,
+            below: None,
+            sub: None,
+            wide: false,
+            mono: false,
+            link: false,
+            on_click: None,
+            reset: None,
+            keywords: "",
+            label_focus: None,
+        }
+    }
+
+    /// The quiet line under the title: what it does, what empty means.
+    pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// What is wrong with the typed value: in red, instead of the hint (None: the hint).
+    pub fn error(mut self, error: Option<impl Into<SharedString>>) -> Self {
+        self.error = error.map(Into::into);
+        self
+    }
+
+    /// The control on the right (under the text in a wide row).
+    pub fn control(mut self, control: impl IntoElement) -> Self {
+        self.control = Some(control.into_any_element());
+        self
+    }
+
+    /// Something before the title: the square tick box of a list item, an icon.
+    #[allow(dead_code)] // for the pages still to move (`check_row`)
+    pub fn lead(mut self, lead: impl IntoElement) -> Self {
+        self.lead = Some(lead.into_any_element());
+        self
+    }
+
+    /// Something under the title and hint, in the text's column: a line of options.
+    pub fn below(mut self, below: impl IntoElement) -> Self {
+        self.below = Some(below.into_any_element());
+        self
+    }
+
+    /// A dependent row: indented 40 px with a ⌐ connector; dimmed and inert while `parent_on`
+    /// is false. Put it right after its parent in the group.
+    pub fn sub(mut self, parent_on: bool) -> Self {
+        self.sub = Some(parent_on);
+        self
+    }
+
+    /// The control under the text, the whole width (lists, text areas, grids, long choices).
+    pub fn wide(mut self) -> Self {
+        self.wide = true;
+        self
+    }
+
+    /// The title in the mono font (a path, an address).
+    pub fn mono(mut self) -> Self {
+        self.mono = true;
+        self
+    }
+
+    /// A row that leads somewhere (a search result of a page without rows): a hover shade.
+    pub fn link(mut self) -> Self {
+        self.link = true;
+        self
+    }
+
+    /// The whole row is a button (a switch row, a list item, a link).
+    pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_click = Some(Box::new(f));
+        self
+    }
+
+    /// `changed`: the value differs from its REAL default. The row then shows a dot after its
+    /// title and «Вернуть как было», which runs `reset` (it saves the default).
+    pub fn changed(
+        mut self,
+        changed: bool,
+        reset: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.reset = changed.then(|| Box::new(reset) as OnClick);
+        self
+    }
+
+    /// More words the settings search finds this row by (it always looks in the title and
+    /// the hint).
+    pub fn keywords(mut self, words: &'static str) -> Self {
+        self.keywords = words;
+        self
+    }
+
+    /// A press on the title or the hint puts the caret in this box (`<label for>`).
+    pub fn focus_on_label(mut self, focus: FocusHandle) -> Self {
+        self.label_focus = Some(focus);
+        self
+    }
+
+    /// Whether the row answers `q` (lowercase): at the start of a word of its title, hint or
+    /// keywords.
+    pub fn matches(&self, q: &str) -> bool {
+        !q.is_empty()
+            && (word_at(&self.title, q).is_some()
+                || self.hint.as_ref().is_some_and(|h| word_at(h, q).is_some())
+                || word_at(self.keywords, q).is_some())
+    }
+
+    /// The row as the card shows it (`.g-row`).
+    pub fn draw(self, p: &Palette) -> AnyElement {
+        let (q, search) = pass_query();
+        let hit = self.matches(&q);
+        // On a page the search led to, the first row that answers it says where it is.
+        let report = if hit && !search {
+            PASS.with(|f| {
+                let mut f = f.borrow_mut();
+                let f = f.as_mut()?;
+                let first = !f.hit;
+                f.hit = true;
+                first.then(|| f.at.clone())
+            })
+        } else {
+            None
+        };
+        let Row {
+            id,
+            title,
+            hint,
+            error,
+            control,
+            lead,
+            below,
+            sub,
+            wide,
+            mono,
+            link,
+            on_click,
+            reset,
+            keywords: _,
+            label_focus,
+        } = self;
+        let indent = sub.is_some();
+        let inert = sub == Some(false);
+        let changed = reset.is_some();
+        let group = SharedString::from(format!("{id}-g"));
+        let mark = p.k.opacity(if p.dark { 0.30 } else { 0.24 });
+        let marked = |t: SharedString| -> AnyElement {
+            match word_at(&t, &q) {
+                Some(r) => StyledText::new(t)
+                    .with_highlights([(
+                        r,
+                        HighlightStyle {
+                            background_color: Some(mark),
+                            ..Default::default()
+                        },
+                    )])
+                    .into_any_element(),
+                None => t.into_any_element(),
+            }
+        };
+
+        let size = if indent { 13. } else { 13.5 };
+        let title_line = div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .child(
+                div()
+                    .min_w_0()
+                    .text_size(theme::fs(size))
+                    .line_height(theme::fs(size + 5.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if inert { p.text_3 } else { p.text })
+                    .when(mono, |d| {
+                        d.font_family(theme::font_mono())
+                            .text_size(theme::fs(12.5))
+                    })
+                    .child(marked(title.clone())),
+            )
+            .when(changed, |d| {
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .ml(px(7.))
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(p.k),
+                )
+            });
+        let line = match (error, hint) {
+            (Some(e), _) => Some(div().text_color(p.red).child(e)),
+            (None, Some(h)) => Some(div().text_color(p.text_3).child(marked(h))),
+            _ => None,
+        }
+        .map(|d| {
+            d.mt(px(2.))
+                .max_w(hint_width())
+                .text_size(theme::fs(12.))
+                .line_height(theme::fs(16.8))
+        });
+        // The text takes the room the control leaves, and never less than about 220 px: a
+        // control that would leave less (a long choice, a folder in a narrow window) goes
+        // under the text instead.
+        let basis = px(220. * text_scale());
+        let column = |d: Div| -> Div {
+            if wide {
+                d.flex_1().min_w_0()
+            } else {
+                d.flex_grow_1().flex_shrink_1().flex_basis(basis).min_w_0()
+            }
+        };
+        let mut text = div()
+            .flex()
+            .flex_col()
+            .child(title_line)
+            .children(line)
+            .when_some(below, |d, b| {
+                d.child(div().mt(px(8.)).when(inert, |d| d.opacity(0.5)).child(b))
+            });
+        if let Some(f) = label_focus.filter(|_| !inert) {
+            text = text.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                window.focus(&f, cx);
+            });
+        }
+        let text = match lead {
+            Some(l) => column(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(div().flex_shrink_0().when(inert, |d| d.opacity(0.5)).child(l))
+                    .child(text.flex_1().min_w_0()),
+            ),
+            None => column(text),
+        };
+
+        let reset_btn = reset.filter(|_| !inert).map(|f| {
+            x_btn(
+                SharedString::from(format!("{id}-reset")),
+                "undo-2",
+                L("Reset to default", "Вернуть как было"),
+                p,
+            )
+            .opacity(0.)
+            .group_hover(group.clone(), |s| s.opacity(1.))
+            .on_click(move |e, window, cx| {
+                cx.stop_propagation();
+                f(e, window, cx)
+            })
+        });
+        let cover = |d: Div| -> Div { if inert { d.opacity(0.5) } else { d } };
+
+        let raise_2 = p.raise_2;
+        let mut row = div()
+            .id(id.clone())
+            .debug_selector(|| id.to_string())
+            .group(group)
+            .relative()
+            .w_full()
+            .flex()
+            .min_h(px(if indent { 48. } else { 54. }))
+            .pt(px(11.))
+            .pb(px(11.))
+            .pr(px(12.))
+            .pl(px(if indent { 40. } else { 16. }))
+            .when(indent, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(22.))
+                        .top_0()
+                        .h(gpui_kit::relative(0.5))
+                        .w(px(10.))
+                        .border_l(px(1.5))
+                        .border_b(px(1.5))
+                        .border_color(p.line_2)
+                        .rounded_bl(theme::r(6.)),
+                )
+            });
+        if !inert {
+            let t = title.clone();
+            row = row.on_mouse_down(MouseButton::Left, move |_, _, _| touch(t.clone()));
+            if let Some(f) = on_click {
+                row = row.cursor_pointer().on_click(f);
+            }
+            if link {
+                row = row.hover(move |s| s.bg(raise_2));
+            }
+        }
+        if wide {
+            row = row
+                .flex_col()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_start()
+                        .gap(px(18.))
+                        .child(text)
+                        .children(reset_btn),
+                )
+                .children(control.map(|c| cover(div().relative().w_full().child(c))));
+        } else {
+            // «Вернуть как было» comes before the control, so the controls of a card stay in
+            // one line at its right edge whether a row is changed or not.
+            let controls = (control.is_some() || reset_btn.is_some()).then(|| {
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .children(reset_btn)
+                    .children(control.map(|c| cover(div().relative().child(c))))
+            });
+            row = row
+                .flex_wrap()
+                .items_center()
+                .gap_x(px(18.))
+                .gap_y(px(10.))
+                .child(text)
+                .children(controls);
+        }
+        // A dependent row whose switch is off takes no press at all (the wheel still scrolls
+        // the page over it).
+        if inert {
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!("{id}-inert")))
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .block_mouse_except_scroll(),
+            );
+        }
+        if let Some(at) = report {
+            row = row.child(
+                canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {})
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+            );
+        }
+        row.into_any_element()
+    }
+}
+
+/// An on/off setting: the switch on the right, the whole row is the button (attach
+/// `.on_click`).
+pub fn switch_row(
+    id: impl Into<SharedString>,
+    on: bool,
+    title: impl Into<SharedString>,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+) -> Row {
+    let id: SharedString = id.into();
+    Row::new(id.clone(), title).control(switch_at(id, on, p, window, cx))
+}
+
+/// An item of a list (which notifications, which columns): a square tick box before the title,
+/// the whole row is the button (attach `.on_click`).
+#[allow(dead_code)] // for the pages still to move (Notifications, Layout)
+pub fn check_row(
+    id: impl Into<SharedString>,
+    on: bool,
+    title: impl Into<SharedString>,
+    p: &Palette,
+) -> Row {
+    Row::new(id, title).lead(check_square(on, p))
+}
+
+/// `.c-chk`: the square 18 px tick box of Settings (both looks); ticked, the tab colour and a
+/// check.
+pub fn check_square(on: bool, p: &Palette) -> Div {
+    div()
+        .flex_shrink_0()
+        .size(px(18.))
+        .rounded(theme::r(5.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .map(|d| {
+            if on {
+                d.bg(p.k).child(theme::svg_icon("check", 12., p.k_ink))
+            } else {
+                d.bg(field_bg(p)).border(px(1.5)).border_color(p.text_3)
+            }
+        })
+}
+
+/// `.c-seg`: a segmented choice, each item as wide as its words; a press on another item runs
+/// `on_pick(value)` (a page's `cx.listener`).
+pub fn choice<T: Copy + PartialEq + 'static>(
+    id: &str,
+    items: &[(T, &str)],
+    now: T,
+    p: &Palette,
+    on_pick: impl Fn(T) -> OnClick,
+) -> Div {
+    let mut d = segmented(p);
+    for (i, (v, label)) in items.iter().enumerate() {
+        let on = *v == now;
+        let item = segment(SharedString::from(format!("{id}-{i}")), *label, on, p);
+        d = d.child(if on { item } else { item.on_click(on_pick(*v)) });
+    }
+    d
+}
+
+/// The frame of `.c-seg` (for a choice built by hand: put [`segment`]s in it).
+pub fn segmented(p: &Palette) -> Div {
+    div()
+        .flex_shrink_0()
+        .flex()
+        .gap(px(2.))
+        .p(px(3.))
+        .rounded(theme::r(9.))
+        .bg(p.raise_2)
+}
+
+/// `.c-seg button`: one item of a segmented choice; attach the click to the others.
+pub fn segment(
+    id: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    on: bool,
+    p: &Palette,
+) -> Stateful<Div> {
+    let on_bg = if p.dark { p.raise_3 } else { gpui_kit::white() };
+    let hover = p.text;
+    div()
+        .id(id.into())
+        .flex_shrink_0()
+        .min_h(px(26.))
+        .py(px(4.))
+        .px(px(11.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::r(6.))
+        .whitespace_nowrap()
+        .text_size(theme::fs(12.5))
+        .line_height(theme::fs(17.))
+        .font_weight(FontWeight::MEDIUM)
+        .map(|d| {
+            if on {
+                d.bg(on_bg).text_color(p.text).shadow(vec![
+                    gpui_kit::BoxShadow {
+                        color: gpui_kit::black().opacity(0.14),
+                        offset: gpui_kit::point(px(0.), px(1.)),
+                        blur_radius: px(2.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    },
+                    gpui_kit::BoxShadow {
+                        color: p.line,
+                        offset: gpui_kit::point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(1.),
+                        inset: false,
+                    },
+                ])
+            } else {
+                d.text_color(p.text_2)
+                    .cursor_pointer()
+                    .hover(move |s| s.text_color(hover))
+            }
+        })
+        .child(text.into())
+}
+
+/// `.c-btn`: a quiet 30 px button with an optional Lucide icon; attach the click.
+pub fn button(
+    id: impl Into<SharedString>,
+    icon: Option<&'static str>,
+    text: impl Into<SharedString>,
+    p: &Palette,
+) -> Stateful<Div> {
+    let (bg, hover) = (p.raise_2, p.raise_3);
+    let press = crate::views::dialogs::press_shade(bg, hover, p);
+    let id: SharedString = id.into();
+    div()
+        .id(id.clone())
+        .debug_selector(|| id.to_string())
+        .flex_shrink_0()
+        .h(px(30.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .rounded(theme::r(7.))
+        .bg(bg)
+        .border_1()
+        .border_color(p.line_2)
+        .whitespace_nowrap()
+        .text_size(theme::fs(12.5))
+        .line_height(theme::fs(15.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.text)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(press))
+        .when_some(icon, |d, i| d.child(theme::svg_icon_inherit(i, 14.)))
+        .child(text.into())
+}
+
+/// `.c-x`: a quiet 28 px icon button (×, a bin, «Вернуть как было») with its label as a
+/// tooltip; attach the click.
+pub fn x_btn(
+    id: impl Into<SharedString>,
+    icon: &'static str,
+    label: impl Into<SharedString>,
+    p: &Palette,
+) -> Stateful<Div> {
+    let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let id: SharedString = id.into();
+    div()
+        .id(id.clone())
+        .debug_selector(|| id.to_string())
+        .flex_shrink_0()
+        .size(px(28.))
+        .rounded(theme::r(6.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(p.text_3)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .child(theme::svg_icon_inherit(icon, 13.))
+        .tooltip(tip(label.into()))
+}
+
+/// `.c-path`: the one folder control: the folder in a field with a folder icon («Не выбрана»
+/// when there is none), «Обзор…» (`browse`) and, where the folder may be empty, × (`clear`,
+/// shown only while there is one). Use it through `SettingsView::folder_row`.
+pub fn folder_control(
+    id: &str,
+    path: Option<&str>,
+    browse: OnClick,
+    clear: Option<OnClick>,
+    p: &Palette,
+) -> Div {
+    let value = div()
+        .id(SharedString::from(format!("{id}-path")))
+        .flex_1()
+        .min_w_0()
+        .h(px(30.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(10.))
+        .rounded(theme::r(7.))
+        .border_1()
+        .border_color(p.line_2)
+        .text_size(theme::fs(12.5))
+        .map(|d| match path {
+            Some(_) => d.bg(field_bg(p)).text_color(p.text),
+            None => d.border_dashed().text_color(p.text_3),
+        })
+        .child(theme::svg_icon("folder", 14., p.text_3))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(path.map_or_else(|| L("Not chosen", "Не выбрана").to_owned(), str::to_owned)),
+        )
+        .when_some(path, |d, f| d.tooltip(tip(f.to_owned())));
+    let tail = match (clear, path.is_some()) {
+        (Some(f), true) => x_btn(
+            SharedString::from(format!("{id}-clear")),
+            "x",
+            L("Turn off", "Выключить"),
+            p,
+        )
+        .on_click(f)
+        .into_any_element(),
+        _ => div().flex_shrink_0().w(px(28.)).into_any_element(),
+    };
+    div()
+        .flex_shrink_0()
+        .w(px(340.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .child(value)
+        .child(
+            button(SharedString::from(format!("{id}-pick")), None, L("Browse…", "Обзор…"), p)
+                .on_click(browse),
+        )
+        .child(tail)
+}
+
+/// `.c-num`: a number box 140 px wide (more at a larger text size) with its unit inside on the
+/// right; what empty means («без предела») is the box's placeholder. A press anywhere in it puts
+/// the caret in it. Use it through `SettingsView::num_row`.
+pub fn num_box(
+    state: &Entity<InputState>,
+    focus: FocusHandle,
+    focused: bool,
+    bad: bool,
+    unit: &str,
+    disabled: bool,
+    p: &Palette,
+) -> Div {
+    let h = (f32::from(theme::fs(13.)) + 17.).max(30.);
+    let input = Input::new(state)
+        .appearance(false)
+        .bordered(false)
+        .disabled(disabled)
+        .h(px(h - 2.))
+        .px_0()
+        .text_size(theme::fs(13.));
+    div()
+        .flex_shrink_0()
+        .w(px(140. * text_scale()))
+        .h(px(h))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .rounded(theme::r(7.))
+        .bg(field_bg(p))
+        .border_1()
+        .border_color(if bad {
+            p.red
+        } else if focused {
+            p.k
+        } else {
+            p.line_2
+        })
+        .text_size(theme::fs(13.))
+        .text_color(p.text)
+        .cursor_text()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            if !disabled {
+                window.focus(&focus, cx);
+            }
+        })
+        .child(div().flex_1().min_w_0().child(input))
+        .when(!unit.is_empty(), |d| {
+            d.child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(theme::fs(12.))
+                    .text_color(p.text_3)
+                    .child(unit.to_owned()),
+            )
+        })
+}
+
+/// A one-line text box in the look of [`num_box`] (a name, an address): `width` px, or the room
+/// left (None). A press anywhere in it puts the caret in it.
+pub fn text_box(
+    state: &Entity<InputState>,
+    focus: FocusHandle,
+    focused: bool,
+    bad: bool,
+    width: Option<f32>,
+    p: &Palette,
+) -> Div {
+    let h = (f32::from(theme::fs(13.)) + 17.).max(30.);
+    div()
+        .map(|d| match width {
+            Some(w) => d.flex_shrink_0().w(px(w * text_scale())),
+            None => d.flex_1().min_w(px(120.)),
+        })
+        .h(px(h))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .rounded(theme::r(7.))
+        .bg(field_bg(p))
+        .border_1()
+        .border_color(if bad {
+            p.red
+        } else if focused {
+            p.k
+        } else {
+            p.line_2
+        })
+        .text_size(theme::fs(13.))
+        .text_color(p.text)
+        .cursor_text()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            window.focus(&focus, cx);
+        })
+        .child(
+            div().flex_1().min_w_0().child(
+                Input::new(state)
+                    .appearance(false)
+                    .bordered(false)
+                    .h(px(h - 2.))
+                    .px_0()
+                    .text_size(theme::fs(13.)),
+            ),
+        )
+}
+
+/// `.c-ta`: the frame of a `Textarea` in a wide row (the field's colour, mono 12 px).
+pub fn text_area(focused: bool, bad: bool, p: &Palette) -> Div {
+    div()
+        .w_full()
+        .rounded(theme::r(7.))
+        .bg(field_bg(p))
+        .border_1()
+        .border_color(if bad {
+            p.red
+        } else if focused {
+            p.k
+        } else {
+            p.line_2
+        })
+        .px(px(10.))
+        .py(px(4.))
+        .text_size(theme::fs(12.))
+        .text_color(p.text)
+        .font_family(theme::font_mono())
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+/// The chevron of a row that leads to a page.
+pub fn chevron(p: &Palette) -> Div {
+    theme::svg_icon("chevron-right", 15., p.text_3)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_matches_the_start_of_a_word() {
+        assert_eq!(word_at("Пиров на раздачу", "пир"), Some(0..6));
+        assert!(word_at("Соединений с пирами", "пир").is_some());
+        assert!(word_at("Копировать .torrent", "пир").is_none());
+        assert!(word_at("Добавлять .!qB к файлам", ".!qb").is_some());
+        assert!(word_at("Ещё раз", "еще").is_some());
+        assert!(word_at("Upload slots", "SLOT".to_lowercase().as_str()).is_some());
+        assert!(word_at("anything", "").is_none());
+        let t = "Держать недокачанное в";
+        let r = word_at(t, "недо").expect("found");
+        assert_eq!(&t[r], "недо");
+    }
+
+    #[test]
+    fn a_family_comes_with_its_parent_or_its_dependents() {
+        let rows = || {
+            vec![
+                Row::new("a", "Защита от нехватки места"),
+                Row::new("b", "Минимум свободного места").sub(true),
+                Row::new("c", "Папка загрузок"),
+            ]
+        };
+        let ids = |q: &str| -> Vec<String> {
+            keep(rows(), q).into_iter().map(|r| r.id.to_string()).collect()
+        };
+        assert_eq!(ids("минимум"), ["a", "b"]);
+        assert_eq!(ids("защита"), ["a", "b"]);
+        assert_eq!(ids("папк"), ["c"]);
+        assert!(ids("порт").is_empty());
+    }
+
+    #[test]
+    fn the_icons_of_the_blocks_exist() {
+        for name in [
+            "arrow-down",
+            "arrow-up",
+            "check",
+            "chevron-right",
+            "folder",
+            "undo-2",
+            "x",
+            "search",
+            "plus",
+            "trash",
+            "folder-plus",
+            "circle-check",
+        ] {
+            let path = format!("icons/{name}.svg");
+            let bytes = gpui_kit::AssetSource::load(&gpui_kit::assets::AllAssets, &path)
+                .expect("AllAssets load error");
+            assert!(bytes.is_some_and(|b| !b.is_empty()), "missing {path}");
+        }
+    }
 }
