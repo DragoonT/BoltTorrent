@@ -25,7 +25,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     Anchor, AnyElement, AnyView, App, AsyncApp, Bounds, Context, Div, Entity, FocusHandle,
     FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement as _, PathPromptOptions, Pixels, Point, SharedString, Stateful,
+    ParentElement as _, PathPromptOptions, Pixels, Point, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled, WeakEntity, Window, anchored, canvas, deferred, div,
     prelude::FluentBuilder as _, px,
 };
@@ -167,7 +167,14 @@ impl DialogFocus {
             let h = self.handle.clone();
             window.defer(cx, move |window, cx| window.focus(&h, cx));
         } else if let Some(back) = self.restore.take() {
-            window.defer(cx, move |window, cx| window.focus(&back, cx));
+            // Unless another dialog opened in the same frame took the focus (the add dialog
+            // handing several links to «Add links»): the focus stays where it went.
+            let was = window.focused(cx);
+            window.defer(cx, move |window, cx| {
+                if window.focused(cx) == was {
+                    window.focus(&back, cx);
+                }
+            });
         } else if self.handle.contains_focused(window, cx) {
             // Nothing to give the focus back to: let it go, so that a box of the dialog on its
             // way out takes no keys. Unless something else took it in the meantime.
@@ -180,6 +187,13 @@ impl DialogFocus {
         }
         open
     }
+}
+
+/// Moves the focus to `h` once the frame is drawn: the first text box of a dialog that has just
+/// opened (after `DialogFocus::sync` gave the focus to the card, so this one wins), or the card
+/// again when the box that had it is gone.
+pub fn focus_later<V: 'static>(h: FocusHandle, window: &mut Window, cx: &mut Context<V>) {
+    window.defer(cx, move |window, cx| window.focus(&h, cx));
 }
 
 /// The parts of one dialog (`Dialog` of Dialog.tsx).
@@ -311,7 +325,7 @@ pub fn dialog<V: 'static>(
     f: Frame,
     focus: &FocusHandle,
     p: &Palette,
-    window: &Window,
+    window: &mut Window,
     cx: &mut Context<V>,
     close: OnClose<V>,
 ) -> AnyElement {
@@ -321,6 +335,19 @@ pub fn dialog<V: 'static>(
     let caps = 3. * sz::CAPTION_BUTTON;
     let max_h = (window.viewport_size().height - px(DIALOG_TOP + DIALOG_EDGE)).max(px(200.));
     let body_scrolls = f.body_scrolls;
+    // The scroll of a body the dialog scrolls itself: kept while the dialog is drawn, so its
+    // thumb shows how much is below (a short window, bigger text); a new opening starts at
+    // the top.
+    let body_scroll = (!body_scrolls).then(|| {
+        window
+            .use_keyed_state(
+                SharedString::from(format!("{id}-body-scroll")),
+                cx,
+                |_, _| ScrollHandle::new(),
+            )
+            .read(cx)
+            .clone()
+    });
     let header = div()
         .flex()
         .items_start()
@@ -394,23 +421,34 @@ pub fn dialog<V: 'static>(
         .line_height(theme::fs(20.))
         .text_color(p.text)
         .child(header)
-        .child(if body_scrolls {
-            div()
+        .child(match body_scroll {
+            None => div()
                 .id(SharedString::from(format!("{id}-c")))
                 .flex_shrink(1.)
                 .min_h_0()
                 .flex()
                 .flex_col()
                 .child(f.body)
-        } else {
-            div()
-                .id(SharedString::from(format!("{id}-c")))
+                .into_any_element(),
+            Some(scroll) => div()
+                .relative()
                 .flex_shrink(1.)
                 .min_h_0()
-                .overflow_y_scroll()
-                .px(px(24.))
-                .py(px(8.))
-                .child(f.body)
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{id}-c")))
+                        .track_scroll(&scroll)
+                        .flex_shrink(1.)
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .px(px(24.))
+                        .py(px(8.))
+                        .child(f.body),
+                )
+                .children(scroll_thumb(&scroll, p.line_2))
+                .into_any_element(),
         })
         .when_some(f.footer, |this, footer| {
             this.child(

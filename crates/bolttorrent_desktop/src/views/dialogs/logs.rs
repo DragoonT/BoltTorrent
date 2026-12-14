@@ -94,6 +94,12 @@ fn level_name(l: LogLevel) -> &'static str {
     }
 }
 
+/// `n` ems of text `size` px tall at the text size in use: the width of a column that has to
+/// hold the same text at 100 % and at 125 % (a time, a level, a tab's name).
+fn em(size: f32, n: f32) -> gpui_kit::Pixels {
+    theme::fs(size) * n
+}
+
 /// "15:49:12": the local time of a line.
 fn time(ms: u64) -> String {
     clock(ms / 1000, true)
@@ -108,16 +114,45 @@ pub fn filter<'a>(lines: &'a [LogLine], min: usize, q: &str) -> Vec<&'a LogLine>
             rank(l.level) <= min
                 && (needle.is_empty()
                     || l.text.to_lowercase().contains(&needle)
-                    || l.target.contains(&needle))
+                    || l.target.to_lowercase().contains(&needle))
         })
         .collect()
+}
+
+/// The level buttons: what each shows, as an index in `LEVELS` («All» takes trace too).
+const SEG_MIN: [usize; 4] = [0, 1, 2, LEVELS.len() - 1];
+
+/// The list of a page in its frame: as tall as about half the window, shorter when the window
+/// leaves less room (the dialog's body gives way, the list first).
+fn list_frame(
+    rows: gpui_kit::Stateful<gpui_kit::Div>,
+    scroll: &ScrollHandle,
+    window: &Window,
+    p: &Palette,
+) -> AnyElement {
+    div()
+        .relative()
+        .h(window.viewport_size().height * 0.52)
+        .flex_shrink(1.)
+        .min_h(px(120.))
+        .flex()
+        .flex_col()
+        .rounded(theme::r(8.))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.bg)
+        .overflow_hidden()
+        .child(rows.flex_1().min_h_0())
+        .children(scroll_thumb(scroll, p.line_2))
+        .into_any_element()
 }
 
 pub struct LogsView {
     model: Entity<AppModel>,
     focus: DialogFocus,
     presence: Shown<()>,
-    /// Index in `LEVELS` of the least important level shown: ERROR, WARN, INFO or DEBUG (all).
+    /// Index in `LEVELS` of the least important level shown: ERROR, WARN, INFO or TRACE (all,
+    /// `SEG_MIN`).
     min: usize,
     query: Option<Entity<InputState>>,
     q: String,
@@ -230,7 +265,7 @@ impl LogsView {
     /// Shows every level and clears the search: the action of an empty filter.
     fn show_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // «All»: the last of the four level buttons.
-        self.min = 3;
+        self.min = SEG_MIN[3];
         self.q.clear();
         if let Some(q) = &self.query {
             q.update(cx, |s, cx| s.set_value("", window, cx));
@@ -250,7 +285,6 @@ impl LogsView {
             .id("events-box")
             .track_scroll(&self.events_scroll)
             .overflow_y_scroll()
-            .h(window.viewport_size().height * 0.52)
             .py(px(6.))
             .text_size(theme::fs(12.5))
             .line_height(theme::fs(18.));
@@ -282,7 +316,7 @@ impl LogsView {
                     .hover(move |s| s.bg(hover))
                     .child(
                         div()
-                            .w(px(128.))
+                            .w(em(12., 10.7))
                             .flex_shrink_0()
                             .whitespace_nowrap()
                             .font_family(theme::font_mono())
@@ -298,7 +332,7 @@ impl LogsView {
                     )
                     .child(
                         div()
-                            .w(px(70.))
+                            .w(em(12.5, 5.6))
                             .flex_shrink_0()
                             .text_color(p.text_3)
                             .child(tab),
@@ -337,16 +371,7 @@ impl LogsView {
                     ),
             );
         }
-        div()
-            .relative()
-            .rounded(theme::r(8.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.bg)
-            .overflow_hidden()
-            .child(rows)
-            .children(scroll_thumb(&self.events_scroll, p.line_2))
-            .into_any_element()
+        list_frame(rows, &self.events_scroll, window, p)
     }
 }
 
@@ -370,7 +395,6 @@ impl LogsView {
             .id("peers-box")
             .track_scroll(&self.events_scroll)
             .overflow_y_scroll()
-            .h(window.viewport_size().height * 0.52)
             .py(px(6.))
             .font_family(theme::font_mono())
             .text_size(theme::fs(12.))
@@ -407,14 +431,14 @@ impl LogsView {
                     .hover(move |s| s.bg(hover))
                     .child(
                         div()
-                            .w(px(64.))
+                            .w(em(12., 5.4))
                             .flex_shrink_0()
                             .text_color(p.text_3)
                             .child(time(b.at_ms)),
                     )
                     .child(
                         div()
-                            .w(px(260.))
+                            .w(em(12., 21.7))
                             .flex_shrink_0()
                             .truncate()
                             .text_color(p.red)
@@ -429,16 +453,7 @@ impl LogsView {
                     ),
             );
         }
-        div()
-            .relative()
-            .rounded(theme::r(8.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.bg)
-            .overflow_hidden()
-            .child(rows)
-            .children(scroll_thumb(&self.events_scroll, p.line_2))
-            .into_any_element()
+        list_frame(rows, &self.events_scroll, window, p)
     }
 }
 
@@ -583,7 +598,6 @@ impl Render for LogsView {
             .id("logs-box")
             .track_scroll(&self.scroll)
             .overflow_y_scroll()
-            .h(window.viewport_size().height * 0.52)
             .py(px(6.))
             .font_family(theme::font_mono())
             .text_size(theme::fs(12.))
@@ -681,14 +695,14 @@ impl Render for LogsView {
                     .hover(move |s| s.bg(hover))
                     .child(
                         div()
-                            .w(px(64.))
+                            .w(em(12., 5.4))
                             .flex_shrink_0()
                             .text_color(p.text_3)
                             .child(time(l.at_ms)),
                     )
                     .child(
                         div()
-                            .w(px(72.))
+                            .w(em(12., 6.))
                             .flex_shrink_0()
                             .text_color(lc)
                             .child(level_name(l.level)),
@@ -696,7 +710,7 @@ impl Render for LogsView {
                     .child(
                         div()
                             .id(("lg-target", i))
-                            .w(px(210.))
+                            .w(em(12., 17.5))
                             .flex_shrink_0()
                             .truncate()
                             .text_color(p.text_3)
@@ -731,10 +745,10 @@ impl Render for LogsView {
             .p(px(3.))
             .rounded(theme::r(8.))
             .bg(p.raise_2);
-        for (i, (id, label)) in segs.into_iter().enumerate() {
-            seg_box = seg_box.child(seg(id, label, self.min == i, &p).on_click(cx.listener(
+        for ((id, label), min) in segs.into_iter().zip(SEG_MIN) {
+            seg_box = seg_box.child(seg(id, label, self.min == min, &p).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    this.min = i;
+                    this.min = min;
                     cx.notify();
                 },
             )));
@@ -757,16 +771,26 @@ impl Render for LogsView {
         ] {
             pages = pages.child(seg(id, label, on, &p).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    this.events = id == "pg-events";
-                    this.peers = id == "pg-peers";
+                    let (events, peers) = (id == "pg-events", id == "pg-peers");
+                    if (events, peers) != (this.events, this.peers) {
+                        // Events and Peers share a scroll: each page starts at its top.
+                        this.events_scroll
+                            .set_offset(gpui_kit::point(px(0.), px(0.)));
+                    }
+                    this.events = events;
+                    this.peers = peers;
                     cx.notify();
                 },
             )));
         }
+        // Too narrow for one line (a small window, Russian, bigger text): the search and the
+        // pause move to a second line instead of running out of the card.
         let bar = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(10.))
+            .gap_y(px(8.))
             .mb(px(10.))
             .child(pages)
             .when(log_page, |d| d.child(seg_box))
@@ -921,18 +945,19 @@ impl Render for LogsView {
             });
             self.render_events(&events_shown, empty, window, &p)
         } else {
-            div()
-                .relative()
-                .rounded(theme::r(8.))
-                .border_1()
-                .border_color(p.line)
-                .bg(p.bg)
-                .overflow_hidden()
-                .child(rows)
-                .children(scroll_thumb(&self.scroll, p.line_2))
-                .into_any_element()
+            list_frame(rows, &self.scroll, window, &p)
         };
-        let body = div().flex().flex_col().child(bar).child(list);
+        // The body gives way to a short window or bigger text by itself (the list first), so
+        // the dialog never scrolls a second time around the list.
+        let body = div()
+            .flex_shrink(1.)
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .px(px(24.))
+            .py(px(8.))
+            .child(bar)
+            .child(list);
         dialog(
             Frame {
                 id: "logs",
@@ -967,7 +992,7 @@ impl Render for LogsView {
                 body: body.into_any_element(),
                 footer: Some(footer),
                 at,
-                body_scrolls: false,
+                body_scrolls: true,
             },
             &self.focus.handle,
             &p,
@@ -1004,5 +1029,19 @@ mod tests {
         assert_eq!(filter(&lines, 3, "").len(), 4);
         assert_eq!(filter(&lines, 3, "DISK").len(), 1);
         assert_eq!(filter(&lines, 3, "tracker").len(), 1);
+        // The search finds a target in any case.
+        assert_eq!(filter(&lines, 3, "TRACKER_COMMS").len(), 1);
+    }
+
+    #[test]
+    fn all_shows_every_level_trace_too() {
+        let lines = vec![
+            line(LogLevel::Debug, "core", "tick"),
+            line(LogLevel::Trace, "core", "bytes"),
+        ];
+        // «All» (the last level button) shows trace lines as well as debug ones.
+        assert_eq!(filter(&lines, SEG_MIN[3], "").len(), 2);
+        // «+ info» shows neither.
+        assert!(filter(&lines, SEG_MIN[2], "").is_empty());
     }
 }

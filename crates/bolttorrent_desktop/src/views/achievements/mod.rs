@@ -414,7 +414,8 @@ impl AchievementsView {
         if self.picked != Some(a) {
             self.picked = Some(a);
             self.picked_at = Some(Instant::now());
-            self.detail_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+            self.detail_scroll
+                .set_offset(gpui_kit::point(px(0.), px(0.)));
             cx.notify();
         }
     }
@@ -496,7 +497,8 @@ impl Render for AchievementsView {
             self.picked = asked;
             self.picked_at = None;
             self.filter = Filter::All;
-            self.detail_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+            self.detail_scroll
+                .set_offset(gpui_kit::point(px(0.), px(0.)));
             // Opened at a badge (a toast, the Statistics tile): its section comes into view.
             let section = asked
                 .and_then(|a| AwardGroup::ALL.iter().position(|g| *g == a.rule().group))
@@ -509,7 +511,8 @@ impl Render for AchievementsView {
             .is_none_or(|a| !list.iter().any(|s| s.award == a))
         {
             self.picked = first_pick(&list);
-            self.detail_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+            self.detail_scroll
+                .set_offset(gpui_kit::point(px(0.), px(0.)));
         }
         let classic = p.look == Look::Classic;
         let radius = if classic { 6. } else { 12. };
@@ -544,7 +547,11 @@ impl Render for AchievementsView {
             segs = segs.child(
                 seg(id, format!("{label} {n}"), self.filter == f, &p).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        this.filter = f;
+                        if this.filter != f {
+                            this.filter = f;
+                            // Another list: it starts at its top, not where the last one was.
+                            this.scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+                        }
                         cx.notify();
                     },
                 )),
@@ -708,29 +715,40 @@ impl Render for AchievementsView {
             .and_then(|a| list.iter().find(|s| s.award == a))
             .map(|s| detail(s, &list, fade, &self.detail_scroll, &p, cx));
 
-        // The dialog's header and its room around it take that much of the window's height:
-        // the grid scrolls, not the dialog.
-        let body_h = (vh - 94. - dialogs::DIALOG_TOP - dialogs::DIALOG_EDGE).max(240.);
-        let body = div().h(px(body_h)).flex().flex_col().child(bar).child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .gap(px(16.))
-                .pb(px(12.))
-                .child(
-                    div()
-                        .relative()
-                        .flex_1()
-                        .min_w_0()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .child(grid)
-                        .children(dialogs::scroll_thumb(&self.scroll, p.line_2)),
-                )
-                .children(detail),
-        );
+        // As tall as the window leaves, whatever the header takes at the text size in use: the
+        // body asks for all of it and gives way to the card's height (`body_scrolls`), so the
+        // grid scrolls and the dialog never scrolls around it.
+        let body_h = (vh - dialogs::DIALOG_TOP - dialogs::DIALOG_EDGE).max(240.);
+        let body = div()
+            .h(px(body_h))
+            .flex_shrink(1.)
+            .min_h_0()
+            .px(px(24.))
+            .pt(px(8.))
+            .pb(px(8.))
+            .flex()
+            .flex_col()
+            .child(bar)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .gap(px(16.))
+                    .pb(px(12.))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .child(grid)
+                            .children(dialogs::scroll_thumb(&self.scroll, p.line_2)),
+                    )
+                    .children(detail),
+            );
         dialog(
             Frame {
                 id: "achievements",
@@ -740,7 +758,7 @@ impl Render for AchievementsView {
                 body: body.into_any_element(),
                 footer: None,
                 at,
-                body_scrolls: false,
+                body_scrolls: true,
             },
             &self.focus.handle,
             &p,
@@ -782,14 +800,15 @@ fn detail(
                 Lang::Ru => format!("Получено {when}"),
             }
         };
+        // The words wrap under a bigger text instead of running out of the panel.
         div()
             .flex()
             .items_center()
             .gap(px(8.))
             .text_size(theme::fs(12.5))
             .text_color(p.text)
-            .child(theme::svg_icon("circle-check", 15., done_color(p)))
-            .child(text)
+            .child(theme::svg_icon("circle-check", 15., done_color(p)).flex_shrink_0())
+            .child(div().flex_1().min_w_0().child(text))
     } else if let Some(progress) = copy::progress(s) {
         div()
             .flex()

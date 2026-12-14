@@ -154,6 +154,12 @@ fn figure_tile(f: Figure, skin: &Skin, window: &mut Window, cx: &mut Context<Sta
         window,
         cx,
     );
+    // A narrow tile (Classic beside its side panel, a small window) cuts the line under the
+    // number: the whole of it is in a tooltip.
+    let whole = match &f.foot {
+        Foot::Change(share, _, versus) => format!("{} {versus}", data::signed_percent(*share)),
+        Foot::Text(text) => text.clone(),
+    };
     let foot = match f.foot {
         Foot::Change(share, good, versus) => {
             let color = match good {
@@ -199,9 +205,13 @@ fn figure_tile(f: Figure, skin: &Skin, window: &mut Window, cx: &mut Context<Sta
         .child(readout(digits, f.value.1, skin.fig, p).mt(px(if skin.classic { 4. } else { 8. })))
         .child(
             div()
+                .id(gpui_kit::SharedString::from(format!("{}-foot", f.id)))
                 .mt_auto()
                 .text_size(theme::fs(11.))
                 .text_color(p.text_2)
+                .when(!whole.is_empty(), |d| {
+                    d.tooltip(crate::views::dialogs::tip(whole))
+                })
                 .child(foot),
         )
 }
@@ -746,7 +756,7 @@ impl Render for StatsView {
                 "За этот период ничего не передано.",
             ))
         } else {
-            intro(&skin, &self.model)
+            intro(&skin, &self.model, self.docked)
         };
         let chart = chart::chart(
             chart::ChartArgs {
@@ -772,7 +782,7 @@ impl Render for StatsView {
             .flex_shrink(1.)
             .flex_basis(px(380.))
             .min_w(px(360.))
-            .child(badge::tile(&achievements, &self.model, &p));
+            .child(badge::tile(&achievements, &self.model, self.docked, &p));
 
         let page = div()
             .id("stats")
@@ -894,8 +904,9 @@ impl Foot {
 }
 
 /// What the screen will show, before anything has moved, and the way to start: said inside
-/// the chart, so the page has the shape it will have.
-fn intro(skin: &Skin, model: &Entity<AppModel>) -> Div {
+/// the chart, so the page has the shape it will have. In the Statistics window of its own
+/// (`docked` false) the add dialog opens in the main window, which comes forward.
+fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
     let p = &skin.p;
     let model = model.clone();
     let (hover, press) = (p.raise_2, p.raise_3);
@@ -932,6 +943,9 @@ fn intro(skin: &Skin, model: &Entity<AppModel>) -> Div {
                 };
                 m.open_gate(Some(gate), cx);
             });
+            if !docked {
+                crate::views::mini::show_main(cx);
+            }
         });
     div()
         .flex_1()

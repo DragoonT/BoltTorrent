@@ -9,8 +9,8 @@ use std::{rc::Rc, time::Duration};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, AsyncApp, Context, Entity, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
@@ -194,9 +194,8 @@ impl CreateView {
                 .placeholder("http://bt.t-example.org/ann?pk=…")
         });
         let comment = cx.new(|cx| InputState::new(window, cx));
-        let web_seeds = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("https://mirror.example/files/")
-        });
+        let web_seeds =
+            cx.new(|cx| InputState::new(window, cx).placeholder("https://mirror.example/files/"));
         let source = cx.new(|cx| InputState::new(window, cx));
         for s in [&name, &comment, &web_seeds, &source] {
             cx.observe(s, |_, _, cx| cx.notify()).detach();
@@ -211,8 +210,13 @@ impl CreateView {
         });
     }
 
-    /// A fresh form each time the dialog opens.
+    /// A fresh form each time the dialog opens; while a creation still runs (the dialog was
+    /// closed during it), the form it came from with its progress.
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menus = Menus::default();
+        if self.busy {
+            return;
+        }
         self.path.clear();
         self.private = true;
         self.piece = 0;
@@ -224,7 +228,6 @@ impl CreateView {
         self.progress = None;
         self.errors = Errors::default();
         self.done = None;
-        self.menus = Menus::default();
         if let Some(i) = &self.inputs {
             i.name.update(cx, |s, cx| s.set_value("", window, cx));
             i.trackers.update(cx, |s, cx| s.set_value("", window, cx));
@@ -234,12 +237,12 @@ impl CreateView {
         }
     }
 
+    /// Esc, the smoke and the close button. While the hashes are counted the dialog only goes
+    /// out of the way: the creation goes on, its toast says when it is done (or why not), and
+    /// opening the dialog again shows its progress. "Stop" stops it.
     fn close(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if self.menus.close() {
             cx.notify();
-            return;
-        }
-        if self.busy {
             return;
         }
         self.model.update(cx, |m, cx| m.open_create(false, cx));
@@ -462,15 +465,22 @@ impl CreateView {
                     Err(err) => {
                         let why = format!("{err:#}");
                         let why = why.trim_end_matches('.');
+                        let text = match lang() {
+                            Lang::En => format!(
+                                "Couldn't create the .torrent: {why}. Check that the files can be read."
+                            ),
+                            Lang::Ru => format!(
+                                "Не получилось создать .torrent: {why}. Проверьте, что файлы доступны для чтения."
+                            ),
+                        };
+                        // Closed while it worked: nobody would see the note in the form.
+                        if !model.read(cx).create_open {
+                            model.update(cx, |m, cx| {
+                                m.toast(text.clone(), ToastTone::Error, None, None, cx)
+                            });
+                        }
                         this.errors = Errors {
-                            form: Some(match lang() {
-                                Lang::En => format!(
-                                    "Couldn't create the .torrent: {why}. Check that the files can be read."
-                                ),
-                                Lang::Ru => format!(
-                                    "Не получилось создать .torrent: {why}. Проверьте, что файлы доступны для чтения."
-                                ),
-                            }),
+                            form: Some(text),
                             ..Errors::default()
                         };
                     }
@@ -718,9 +728,12 @@ impl Render for CreateView {
                 .child(field(L("What to seed", "Что раздавать"), what, &p))
                 .child(field(L("Name", "Название"), name_box, &p))
                 .child(
+                    // Short of room (bigger text, Russian) the last select moves to a line of
+                    // its own instead of running out of the card.
                     div()
                         .flex()
-                        .gap(px(12.))
+                        .flex_wrap()
+                        .gap_x(px(12.))
                         .child(field(L("Format", "Формат"), formats, &p))
                         .child(field(L("Piece size", "Размер куска"), pieces, &p))
                         .when_some(align, |d, align| {
@@ -920,7 +933,10 @@ impl Render for CreateView {
                         this.model.update(cx, |m, cx| {
                             let call = m.backend().cancel_create();
                             m.act(
-                                L("Couldn't stop the creation", "Не удалось остановить создание"),
+                                L(
+                                    "Couldn't stop the creation",
+                                    "Не удалось остановить создание",
+                                ),
                                 call,
                                 cx,
                             )

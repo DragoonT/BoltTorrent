@@ -249,8 +249,8 @@ impl Skin {
 }
 
 /// Choices side by side, one of them on: the period switch and the tabs of the panels.
-/// `small` is the size inside a panel's title. The highlight of the choice slides to a new
-/// one; the others answer the pointer with a shade and Tab with a ring, Enter or Space picks.
+/// `small` is the size inside a panel's title. The highlight moves to a new choice at once;
+/// the others answer the pointer with a shade and Tab with a ring, Enter or Space picks.
 #[allow(clippy::too_many_arguments)]
 pub fn segmented(
     id: &'static str,
@@ -270,7 +270,9 @@ pub fn segmented(
     };
     let radius = if skin.classic { 6. } else { 9. };
     let n = labels.len();
-    let still = cx.reduce_motion();
+    // A switch answers at once (the owner's rule for tab and filter switches: no sliding
+    // highlight, as in the title bar and Classic's side panel).
+    let still = true;
     let pill = window.use_keyed_state(SharedString::from(format!("{id}-pill")), cx, |_, _| {
         Pill::new(on)
     });
@@ -334,14 +336,7 @@ pub fn segmented(
             let pick = pick.clone();
             let boxes = boxes.clone();
             let ring = ring.clone();
-            // The label's colour follows the highlight rather than jumping ahead of it.
-            let k = motion::fade(
-                window,
-                cx,
-                SharedString::from(format!("{id}-{i}-on")),
-                selected,
-                motion::MOVE,
-            );
+            let k = if selected { 1. } else { 0. };
             div()
                 .id(SharedString::from(format!("{id}-{i}")))
                 .relative()

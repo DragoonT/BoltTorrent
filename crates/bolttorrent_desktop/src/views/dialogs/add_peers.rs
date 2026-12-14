@@ -7,7 +7,7 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::{
     AppContext as _, AsyncApp, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
-    px,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -31,6 +31,8 @@ pub struct AddPeersView {
     error: Option<String>,
     /// The torrent the dialog was opened for: a new one empties the box.
     for_hash: Option<String>,
+    /// The addresses are on their way to the engine.
+    busy: bool,
 }
 
 impl AddPeersView {
@@ -44,6 +46,7 @@ impl AddPeersView {
             _sub: None,
             error: None,
             for_hash: None,
+            busy: false,
         }
     }
 
@@ -110,6 +113,9 @@ impl AddPeersView {
             cx.notify();
             return;
         }
+        if self.busy {
+            return;
+        }
         let model = self.model.clone();
         let air = model.read(cx).kind_of(&hash) == Some(Kind::Air);
         let total = lines.len();
@@ -121,8 +127,16 @@ impl AddPeersView {
                 cx,
             )
         });
-        cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Some(n) = task.await else { return };
+        // One request at a time: a second click while the first is on its way sends nothing.
+        self.busy = true;
+        cx.notify();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let n = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                cx.notify();
+            });
+            let Some(n) = n else { return };
             let text = match (lang(), air) {
                 (Lang::En, true) => {
                     format!("Peers accepted: {n} of {total}. They connect through the adapter.")
@@ -164,12 +178,14 @@ impl Render for AddPeersView {
         let hash = m.add_peers_for.clone();
         let t = hash.as_deref().and_then(|h| m.torrent(h)).cloned();
         let open = t.is_some();
-        self.focus.sync(open, window, cx);
+        let opened = self.focus.sync(open, window, cx);
         let text = self.ensure_text(window, cx);
-        if open && hash != self.for_hash {
+        if open && (opened || hash != self.for_hash) {
             self.for_hash = hash;
             self.error = None;
             text.update(cx, |s, cx| s.set_value("", window, cx));
+            // The cursor waits in the box: an address can be typed or pasted at once.
+            super::focus_later(text.focus_handle(cx), window, cx);
         }
         // On its way out it keeps the torrent and the addresses it had.
         let Some((t, at)) = self.shown.tick(t, window, cx) else {
@@ -229,10 +245,12 @@ impl Render for AddPeersView {
                 Size::Md,
                 Some(glyph::PEOPLE),
                 L("Add peers", "Добавить пиров"),
-                false,
+                self.busy,
                 &p,
             )
-            .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+            .when(!self.busy, |b| {
+                b.on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+            })
             .into_any_element(),
         ];
         dialog(

@@ -70,7 +70,10 @@ pub struct LinksView {
     category: String,
     start_now: bool,
     menus: Menus,
+    /// What is wrong with the links in the box.
     error: Option<String>,
+    /// "Add" was pressed with no folder: the folder's box says so, not the links' box.
+    folder_error: bool,
     /// (done, all) while adding, and the link being added.
     busy: Option<(usize, usize, String)>,
     stop: bool,
@@ -95,6 +98,7 @@ impl LinksView {
             start_now: true,
             menus: Menus::default(),
             error: None,
+            folder_error: false,
             busy: None,
             stop: false,
             failed: Vec::new(),
@@ -140,12 +144,12 @@ impl LinksView {
             multiple: false,
             prompt: None,
         });
+        let model = self.model.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Ok(Ok(Some(paths))) = rx.await
-                && let Some(p) = paths.into_iter().next()
-            {
+            if let Some(dir) = super::picked_folder(rx, &model, cx).await {
                 let _ = this.update(cx, |this, cx| {
-                    this.folder = p.to_string_lossy().into_owned();
+                    this.folder = dir;
+                    this.folder_error = false;
                     cx.notify();
                 });
             }
@@ -181,13 +185,7 @@ impl LinksView {
             return;
         }
         if self.folder.trim().is_empty() {
-            self.error = Some(
-                L(
-                    "Choose the folder to download into.",
-                    "Выберите папку для загрузки.",
-                )
-                .to_owned(),
-            );
+            self.folder_error = true;
             cx.notify();
             return;
         }
@@ -320,8 +318,11 @@ impl Render for LinksView {
             // "Do not start the download automatically" (Settings → Downloads).
             self.start_now = !add_stopped;
             self.error = None;
+            self.folder_error = false;
             self.failed.clear();
             self.menus.close();
+            // The cursor waits in the box: Ctrl+V pastes the links at once.
+            super::focus_later(text.focus_handle(cx), window, cx);
         }
         self.was_open = open;
         if !open {
@@ -399,20 +400,28 @@ impl Render for LinksView {
             b.on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx)))
         })
         .into_any_element();
+        let no_folder = self.folder_error && self.folder.trim().is_empty();
         body = body.child(field(
             L("Download to", "Куда скачивать"),
             folder_box(
-                None,
+                no_folder.then_some(false),
                 if self.folder.is_empty() {
                     L("No folder chosen", "Папка не выбрана").to_owned()
                 } else {
                     self.folder.clone()
                 },
                 Some(
-                    L(
-                        "A torrent of several files gets a folder of its own inside.",
-                        "Для раздачи из нескольких файлов внутри появится своя папка.",
-                    )
+                    if no_folder {
+                        L(
+                            "Choose the folder to download into.",
+                            "Выберите папку для загрузки.",
+                        )
+                    } else {
+                        L(
+                            "A torrent of several files gets a folder of its own inside.",
+                            "Для раздачи из нескольких файлов внутри появится своя папка.",
+                        )
+                    }
                     .into(),
                 ),
                 vec![change],
