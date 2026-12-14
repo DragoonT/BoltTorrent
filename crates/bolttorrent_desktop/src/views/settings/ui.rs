@@ -72,8 +72,9 @@
 //!   `SettingsView::folder_row` (the one folder control: a path field with a folder icon,
 //!   «Обзор…» and × where clearing makes sense; empty it reads «Не выбрана»).
 //! * Controls for `.control(..)`: [`choice`] (segmented, content-sized), [`button`] (`.c-btn`),
-//!   [`x_btn`] (a quiet × or other icon), [`folder_control`], [`file_control`] (the same for a
-//!   file: a python.exe), [`num_box`], [`text_box`] / [`text_box_if`] (one line; `_if` takes no
+//!   [`x_btn`] (a quiet × or other icon), [`folder_control`] ([`folder_control_open`]: one that
+//!   is always set, opened by its tail), [`file_control`] (the same for a file: a python.exe),
+//!   [`num_box`], [`text_box`] / [`text_box_if`] (one line; `_if` takes no
 //!   text in a dependent row whose switch is off), [`text_area`] (the frame of a `Textarea`),
 //!   [`check_square`], [`switch_at`].
 //!
@@ -1832,7 +1833,29 @@ pub fn folder_control(
         path,
         L("Not chosen", "Не выбрана"),
         browse,
-        clear.map(|f| (f, L("Turn off", "Выключить"))),
+        clear
+            .filter(|_| path.is_some())
+            .map(|f| (f, "x", L("Turn off", "Выключить"))),
+        p,
+    )
+}
+
+/// [`folder_control`] for a folder that is always there (the log's): its tail opens it in
+/// Explorer (`open`) instead of clearing it.
+pub fn folder_control_open(
+    id: &str,
+    path: &str,
+    browse: OnClick,
+    open: OnClick,
+    p: &Palette,
+) -> Div {
+    path_control(
+        id,
+        "folder",
+        Some(path),
+        "",
+        browse,
+        Some((open, "folder-open", L("Open the folder", "Открыть папку"))),
         p,
     )
 }
@@ -1848,17 +1871,21 @@ pub fn file_control(
     clear: Option<(OnClick, &str)>,
     p: &Palette,
 ) -> Div {
+    let clear = clear
+        .filter(|_| path.is_some())
+        .map(|(f, label)| (f, "x", label));
     path_control(id, "file", path, empty, browse, clear, p)
 }
 
-/// `.c-path` with its icon and what an empty one says.
+/// `.c-path` with its icon, what an empty one says and its tail: a quiet icon button (×, or
+/// open), or the room of one, so that the paths of a card line up.
 fn path_control(
     id: &str,
     icon: &'static str,
     path: Option<&str>,
     empty: &str,
     browse: OnClick,
-    clear: Option<(OnClick, &str)>,
+    tail: Option<(OnClick, &'static str, &str)>,
     p: &Palette,
 ) -> Div {
     let value = div()
@@ -1887,16 +1914,19 @@ fn path_control(
                 .child(path.map_or_else(|| empty.to_owned(), str::to_owned)),
         )
         .when_some(path, |d, f| d.tooltip(tip(f.to_owned())));
-    let tail = match (clear, path.is_some()) {
-        (Some((f, label)), true) => x_btn(
-            SharedString::from(format!("{id}-clear")),
-            "x",
-            label.to_owned(),
-            p,
-        )
-        .on_click(f)
-        .into_any_element(),
-        _ => div().flex_shrink_0().w(px(28.)).into_any_element(),
+    let tail = match tail {
+        Some((f, glyph, label)) => {
+            let which = if glyph == "x" { "clear" } else { glyph };
+            x_btn(
+                SharedString::from(format!("{id}-{which}")),
+                glyph,
+                label.to_owned(),
+                p,
+            )
+            .on_click(f)
+            .into_any_element()
+        }
+        None => div().flex_shrink_0().w(px(28.)).into_any_element(),
     };
     div()
         .flex_shrink_0()
@@ -2108,6 +2138,7 @@ mod tests {
             "check",
             "chevron-right",
             "folder",
+            "folder-open",
             "file",
             "undo-2",
             "x",

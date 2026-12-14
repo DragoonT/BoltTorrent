@@ -1201,8 +1201,8 @@ impl SettingsView {
         let password = ui::Row::new("set-al-pw", pw_title)
             .hint(if pw_saved {
                 L(
-                    "Saved. Type a new one to replace it; × forgets it.",
-                    "Сохранён. Введите новый, чтобы заменить; × — забыть.",
+                    "Saved. A new one typed here replaces it, × forgets it.",
+                    "Сохранён. Новый, введённый здесь, заменит его, а × — забудет.",
                 )
             } else {
                 L(
@@ -1265,12 +1265,7 @@ impl SettingsView {
                 false,
             ),
         };
-        let button = ui::button(
-            "set-al-test",
-            Some("send"),
-            L("Send test e-mail", "Отправить проверочное письмо"),
-            p,
-        )
+        let button = ui::button("set-al-test", Some("send"), L("Send", "Отправить"), p)
         .when(testing, |b| b.opacity(0.5).cursor_default())
         .when(!testing, |b| {
             b.on_click(cx.listener(|this, _, _, cx| this.send_test(cx)))

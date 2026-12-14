@@ -318,13 +318,7 @@ impl SettingsView {
                 this.edit_app(cx, move |a| a.behaviour.log_file.folder = Some(f))
             })
         }));
-        let reveal = ui::x_btn(
-            "set-log-dir-open",
-            "folder-open",
-            L("Open the folder", "Открыть папку"),
-            p,
-        )
-        .on_click(cx.listener({
+        let reveal: ui::OnClick = Box::new(cx.listener({
             let dir = dir_s.clone();
             move |this, _, _, cx| {
                 let dir = dir.clone();
@@ -347,14 +341,7 @@ impl SettingsView {
                     "Папка «logs» в папке данных.",
                 )
             })
-            .control(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(reveal)
-                    .child(ui::folder_control("set-log-dir", Some(&dir_s), browse, None, p)),
-            )
+            .control(ui::folder_control_open("set-log-dir", &dir_s, browse, reveal, p))
             .sub(on)
             .changed(
                 custom,
