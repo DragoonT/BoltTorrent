@@ -256,7 +256,10 @@ impl Num {
 fn row_search(s: SettingsSection) -> bool {
     matches!(
         s,
-        SettingsSection::Downloads | SettingsSection::Connections | SettingsSection::Appearance
+        SettingsSection::Downloads
+            | SettingsSection::Connections
+            | SettingsSection::Appearance
+            | SettingsSection::General
     )
 }
 
@@ -1337,7 +1340,12 @@ impl SettingsView {
     /// starts (their rows must be there to be found). Downloads and Connections need nothing
     /// beyond the engine's snapshot and the app's settings; a page that does adds its loads
     /// here.
-    fn load_for_search(&mut self, _cx: &mut Context<Self>) {}
+    fn load_for_search(&mut self, cx: &mut Context<Self>) {
+        // General: what Windows says about .torrent files and magnet links.
+        if self.assoc.is_none() {
+            self.load_associations(cx);
+        }
+    }
 
     /// Opens section `s` from the search: the search box is emptied, the section shows its
     /// rows with the query marked and brings the first of them into view.

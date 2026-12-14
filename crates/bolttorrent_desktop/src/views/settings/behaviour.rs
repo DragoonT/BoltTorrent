@@ -8,7 +8,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    Context, Div, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
     Window, div, px,
 };
 use bolttorrent_services::log_file::AgeUnit;
@@ -19,7 +19,7 @@ use crate::{
     i18n::{L, Lang, lang, plural},
     model::ToastTone,
     theme::{Palette, glyph},
-    views::dialogs::{Btn, OnPick, Size, btn, select},
+    views::dialogs::{OnPick, select},
 };
 
 /// The number boxes of this page and of Advanced.
@@ -180,14 +180,15 @@ impl SettingsView {
         });
     }
 
-    /// Lock password row (General → Confirmations & Window).
+    /// Lock password row (General → Confirmations and window): a password box (Enter saves its
+    /// hash) and, while one is set, «Убрать».
     pub(super) fn lock_row(
         &mut self,
         app: &AppSettings,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> ui::Row {
         let b = &app.behaviour;
         let has = b.lock_hash.is_some();
         let placeholder = if has {
@@ -200,60 +201,46 @@ impl SettingsView {
             let state = self.field(Key::LockPw, None, placeholder, window, cx);
             state.update(cx, |s, cx| s.set_masked(true, window, cx));
         }
-        let (boxed, error) = self.input(
-            Key::LockPw,
-            None,
-            placeholder,
-            false,
-            Some(180.),
-            32.,
-            p,
-            window,
-            cx,
-        );
-        let hint = match (error, has) {
-            (Some(e), _) => (SharedString::from(e), p.red),
-            (None, true) => (
-                L(
-                    "Set. Ctrl+Alt+L or Tools → Lock covers the window until the password is typed. Enter saves a new one.",
-                    "Задан. Ctrl+Alt+L или «Сервис → Заблокировать» закрывает окно, пока не введён пароль. Enter сохраняет новый.",
-                )
-                .into(),
-                p.text_3,
-            ),
-            (None, false) => (
-                L(
-                    "Type a password and press Enter. Only its hash is kept.",
-                    "Введите пароль и нажмите Enter. Хранится только его хеш.",
-                )
-                .into(),
-                p.text_3,
-            ),
+        let state = self.field(Key::LockPw, None, placeholder, window, cx);
+        let focus = gpui_kit::Focusable::focus_handle(state.read(cx), cx);
+        let focused = focus.is_focused(window);
+        let error = self.fields.get(&Key::LockPw).and_then(|f| f.error.clone());
+        let title = L("Lock password", "Пароль блокировки");
+        self.titles.insert(Key::LockPw, title.into());
+        let hint = if has {
+            L(
+                "Set. Ctrl+Alt+L or Tools → Lock covers the window until the password is typed. Enter saves a new one.",
+                "Задан. Ctrl+Alt+L или «Сервис → Заблокировать» закрывает окно, пока не введён пароль. Enter сохраняет новый.",
+            )
+        } else {
+            L(
+                "Type a password and press Enter. Only its hash is kept.",
+                "Введите пароль и нажмите Enter. Хранится только его хеш.",
+            )
         };
-        let mut lock_row = div().flex().items_center().gap(px(8.)).child(boxed);
+        let mut control = div().flex().items_center().gap(px(6.)).child(ui::text_box(
+            &state,
+            focus.clone(),
+            focused,
+            error.is_some(),
+            Some(180.),
+            p,
+        ));
         if has {
-            lock_row = lock_row.child(
-                btn(
-                    "set-lock-clear",
-                    Btn::Caution,
-                    Size::Sm,
-                    None,
-                    L("Remove", "Убрать"),
-                    false,
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_app(cx, |a| a.behaviour.lock_hash = None)
-                })),
+            control = control.child(
+                ui::button("set-lock-clear", None, L("Remove", "Убрать"), p).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.edit_app(cx, |a| a.behaviour.lock_hash = None)
+                    }),
+                ),
             );
         }
-        ui::row(p)
-            .child(ui::label(
-                L("Lock password", "Пароль блокировки"),
-                Some(hint),
-                p,
-            ))
-            .child(lock_row)
+        ui::Row::new("set-lock-row", title)
+            .hint(hint)
+            .error(error)
+            .keywords("lock password блокировка пароль")
+            .focus_on_label(focus)
+            .control(control)
     }
 
     /// Log → "Log file": qBittorrent's file with its backups and their age.
