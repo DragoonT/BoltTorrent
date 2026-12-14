@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathPromptOptions,
@@ -67,6 +67,9 @@ pub struct PluginsDialog {
     link: Option<Entity<InputState>>,
     link_open: bool,
     link_err: Option<String>,
+    /// A plugin came from the link: the box is emptied and the dialog takes the focus back on
+    /// the next frame.
+    link_done: bool,
     pending: Option<Pending>,
     /// Version and site columns as wide as their texts.
     fitted: bool,
@@ -89,6 +92,7 @@ impl PluginsDialog {
             link: None,
             link_open: false,
             link_err: None,
+            link_done: false,
             pending: None,
             fitted: false,
             header_menu: false,
@@ -103,6 +107,15 @@ impl PluginsDialog {
             return;
         }
         self.model.update(cx, |m, cx| m.open_plugins(false, cx));
+    }
+
+    /// The link box goes (Cancel, or Esc in it); the dialog keeps the focus, so the next Esc
+    /// reaches it.
+    fn close_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.link_open = false;
+        self.link_err = None;
+        window.focus(&self.focus.handle, cx);
+        cx.notify();
     }
 
     fn load(&mut self, fresh_python: bool, cx: &mut Context<Self>) {
@@ -298,7 +311,10 @@ impl PluginsDialog {
                         ToastTone::Ok,
                         cx,
                     );
-                    this.link_open = false;
+                    if this.link_open {
+                        this.link_open = false;
+                        this.link_done = true;
+                    }
                 }
                 this.load(false, cx);
             });
@@ -641,6 +657,8 @@ impl PluginsDialog {
             .flex()
             .flex_col()
             .mb(px(12.))
+            // Esc in the box gives up the link, not the whole window.
+            .on_action(cx.listener(|this, _: &Escape, window, cx| this.close_link(window, cx)))
             .child(
                 div()
                     .flex()
@@ -688,11 +706,9 @@ impl PluginsDialog {
                             false,
                             p,
                         )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.link_open = false;
-                            this.link_err = None;
-                            cx.notify();
-                        })),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.close_link(window, cx)),
+                        ),
                     ),
             )
             .when_some(self.link_err.clone(), |d, e| d.child(field_err(e, p)))
@@ -928,6 +944,15 @@ impl Render for PluginsDialog {
                 }));
             self.link = Some(s);
         }
+        if std::mem::take(&mut self.link_done)
+            && let Some(s) = &self.link
+        {
+            s.update(cx, |s, cx| s.set_value("", window, cx));
+            if open {
+                let h = self.focus.handle.clone();
+                window.defer(cx, move |window, cx| window.focus(&h, cx));
+            }
+        }
         if !open && self.shown {
             self.shown = false;
             self.pending = None;
@@ -989,6 +1014,7 @@ impl Render for PluginsDialog {
         let footer = vec![
             div()
                 .flex_1()
+                .min_w_0()
                 .text_size(theme::fs(13.))
                 .font_features(theme::tnum())
                 .text_color(p.text_2)

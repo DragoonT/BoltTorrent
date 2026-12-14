@@ -11,7 +11,7 @@ use std::{
 };
 
 use chrono::{Datelike as _, Timelike as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, AsyncApp, ClipboardItem, Context, Div, Entity, Focusable as _,
     FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
@@ -343,6 +343,12 @@ fn fx_tab(id: &'static str, label: &str, n: usize, on: bool, p: &Palette) -> Sta
                 .text_color(p.text_3)
                 .child(n.to_string()),
         )
+}
+
+/// How much the user's text size (90–125 %) grows the body text: columns sized for 13 px
+/// text grow by as much.
+pub(crate) fn text_scale() -> f32 {
+    theme::fs(13.).as_f32() / 13.
 }
 
 /// A text box in the frame of `.input` (`mono`: `.input-m`).
@@ -685,6 +691,9 @@ pub struct RssView {
     pending_rename: Option<String>,
     /// A folder was made: its box is emptied on the next frame.
     clear_folder_box: bool,
+    /// A box in the feed list went away (renamed, made, cancelled): the dialog takes the focus
+    /// back on the next frame, so Esc and the keys keep reaching it.
+    focus_dialog: bool,
 }
 
 impl RssView {
@@ -728,6 +737,7 @@ impl RssView {
             adding_folder: false,
             pending_rename: None,
             clear_folder_box: false,
+            focus_dialog: false,
         }
     }
 
@@ -746,7 +756,12 @@ impl RssView {
         let must = cx.new(|cx| InputState::new(window, cx).placeholder("fedora workstation"));
         let not = cx.new(|cx| InputState::new(window, cx).placeholder("beta|rc"));
         let episodes = cx.new(|cx| InputState::new(window, cx).placeholder("1x2;8-15;5;30-;"));
-        let days = cx.new(|cx| InputState::new(window, cx).placeholder("0"));
+        // Whole days only: a letter typed or pasted here is refused instead of reading as 0.
+        let days = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("0")
+                .validate(|s, _| s.len() <= 5 && s.chars().all(|c| c.is_ascii_digit()))
+        });
         let tags =
             cx.new(|cx| InputState::new(window, cx).placeholder(L("series, hd", "сериалы, hd")));
         let rename = cx.new(|cx| InputState::new(window, cx));
@@ -790,7 +805,10 @@ impl RssView {
                 }
             }),
             cx.subscribe(&rename, |this, _, ev: &InputEvent, cx| match ev {
-                InputEvent::PressEnter { .. } => this.commit_rename(cx),
+                InputEvent::PressEnter { .. } => {
+                    this.commit_rename(cx);
+                    this.focus_dialog = true;
+                }
                 InputEvent::Blur => {
                     this.renaming = None;
                     cx.notify();
@@ -798,7 +816,10 @@ impl RssView {
                 _ => {}
             }),
             cx.subscribe(&new_folder, |this, _, ev: &InputEvent, cx| match ev {
-                InputEvent::PressEnter { .. } => this.commit_new_folder(cx),
+                InputEvent::PressEnter { .. } => {
+                    this.commit_new_folder(cx);
+                    this.focus_dialog = true;
+                }
                 InputEvent::Blur => {
                     this.adding_folder = false;
                     cx.notify();
@@ -1204,6 +1225,38 @@ impl RssView {
             .collect()
     }
 
+    /// Whether a feed can go up and down among the feeds of its folder.
+    fn feed_moves(&self, id: &str) -> (bool, bool) {
+        let sib = self.siblings_of_feed(id);
+        match sib.iter().position(|x| x == id) {
+            Some(at) => (at > 0, at + 1 < sib.len()),
+            None => (false, false),
+        }
+    }
+
+    /// The folders next to `path` (the same parent), in order.
+    fn siblings_of_folder(&self, path: &str) -> Vec<String> {
+        let parent = |p: &str| {
+            p.rsplit_once(bolttorrent_services::FOLDER_SEP)
+                .map_or(String::new(), |(a, _)| a.to_owned())
+        };
+        let mine = parent(path);
+        self.folders
+            .iter()
+            .filter(|f| parent(f) == mine)
+            .cloned()
+            .collect()
+    }
+
+    /// Whether a folder can go up and down among the folders next to it.
+    fn folder_moves(&self, path: &str) -> (bool, bool) {
+        let sib = self.siblings_of_folder(path);
+        match sib.iter().position(|x| x == path) {
+            Some(at) => (at > 0, at + 1 < sib.len()),
+            None => (false, false),
+        }
+    }
+
     /// Moves a feed one place up (`up`) or down among the feeds of its folder.
     fn move_feed(&mut self, id: String, up: bool, cx: &mut Context<Self>) {
         let sib = self.siblings_of_feed(&id);
@@ -1233,17 +1286,7 @@ impl RssView {
 
     /// Moves a folder one place up or down among the folders next to it.
     fn move_folder(&mut self, path: String, up: bool, cx: &mut Context<Self>) {
-        let parent = |p: &str| {
-            p.rsplit_once(bolttorrent_services::FOLDER_SEP)
-                .map_or(String::new(), |(a, _)| a.to_owned())
-        };
-        let mine = parent(&path);
-        let sib: Vec<String> = self
-            .folders
-            .iter()
-            .filter(|f| parent(f) == mine)
-            .cloned()
-            .collect();
+        let sib = self.siblings_of_folder(&path);
         let Some(at) = sib.iter().position(|x| *x == path) else {
             return;
         };
@@ -1643,6 +1686,14 @@ impl Render for RssView {
             self.load(cx);
         }
 
+        // The window's height less the dialog's header, footer and its room around it.
+        let body_h = (window.viewport_size().height.as_f32() - 202. - DIALOG_TOP - DIALOG_EDGE)
+            .clamp(360., 560.);
+        // The feed list keeps room for about three feeds between «All feeds» and the form that
+        // adds one; in a window too low for that (960×640, larger text) the list and the form
+        // scroll together instead of the list shrinking to a sliver.
+        let compact = body_h < 348. + 84. * text_scale();
+
         // The boxes of the editor follow the chosen rule; then whatever asked for the focus.
         if let Some(i) = &self.inputs {
             if self.clear_add {
@@ -1691,10 +1742,19 @@ impl Render for RssView {
                     Field::Rename => i.rename.clone(),
                     Field::NewFolder => i.new_folder.clone(),
                 };
+                // In the compact column the form is at the end of the list: brought into sight.
+                if compact && f == Field::AddUrl {
+                    self.feeds_scroll.scroll_to_bottom();
+                }
                 window.defer(cx, move |window, cx| {
                     h.update(cx, |s, cx| s.focus(window, cx));
                 });
+                self.focus_dialog = false;
             }
+        }
+        if std::mem::take(&mut self.focus_dialog) && open {
+            let h = self.focus.handle.clone();
+            window.defer(cx, move |window, cx| window.focus(&h, cx));
         }
         if self.show_test {
             self.show_test = false;
@@ -1702,10 +1762,7 @@ impl Render for RssView {
         }
 
         let p = tinted(&theme::colors(cx), Kind::Intake);
-        // The window's height less the dialog's header, footer and its room around it.
-        let body_h = (window.viewport_size().height.as_f32() - 202. - DIALOG_TOP - DIALOG_EDGE)
-            .clamp(360., 560.);
-        let side = self.render_side(window, &p, cx);
+        let side = self.render_side(compact, window, &p, cx);
         let main = self.render_main(window, &p, cx);
         let body = div()
             .h(px(body_h))
@@ -1743,8 +1800,14 @@ impl Render for RssView {
 
 impl RssView {
     /// `.rss-side`: "All feeds" (it stays on top), the folders and feeds as a tree, then the
-    /// form that adds a feed.
-    fn render_side(&self, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> Div {
+    /// form that adds a feed (`compact`: at the end of the list, scrolling with it).
+    fn render_side(
+        &self,
+        compact: bool,
+        window: &mut Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let feeds = self.feeds.clone().unwrap_or_default();
         let now = unix_now();
         let busy = self.refreshing.is_some();
@@ -1851,13 +1914,19 @@ impl RssView {
             && let Some(i) = &self.inputs
         {
             let focused = i.new_folder.focus_handle(cx).contains_focused(window, cx);
-            list = list.child(div().flex_shrink_0().px(px(2.)).py(px(4.)).child(text_box(
-                &i.new_folder,
-                focused,
-                false,
-                false,
-                p,
-            )));
+            list = list.child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(2.))
+                    .py(px(4.))
+                    // Esc gives up the new folder, not the whole window.
+                    .on_action(cx.listener(|this, _: &Escape, _, cx| {
+                        this.adding_folder = false;
+                        this.focus_dialog = true;
+                        cx.notify();
+                    }))
+                    .child(text_box(&i.new_folder, focused, false, false, p)),
+            );
         }
 
         for entry in tree(&self.folders, &feeds) {
@@ -1922,6 +1991,8 @@ impl RssView {
                             path.clone(),
                             path.clone(),
                         );
+                        // The first can't go up nor the last down: those look off.
+                        let (can_up, can_down) = self.folder_moves(&path);
                         let tools = div()
                             .flex()
                             .items_center()
@@ -1944,10 +2015,19 @@ impl RssView {
                                 )),
                             )
                             .child(
-                                ibtn("rss-fo-up", glyph::UP, 28., L("Move up", "Выше"), false, p)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                ibtn(
+                                    "rss-fo-up",
+                                    glyph::UP,
+                                    28.,
+                                    L("Move up", "Выше"),
+                                    !can_up,
+                                    p,
+                                )
+                                .when(can_up, |x| {
+                                    x.on_click(cx.listener(move |this, _, _, cx| {
                                         this.move_folder(b.clone(), true, cx)
-                                    })),
+                                    }))
+                                }),
                             )
                             .child(
                                 ibtn(
@@ -1955,12 +2035,14 @@ impl RssView {
                                     glyph::DOWN,
                                     28.,
                                     L("Move down", "Ниже"),
-                                    false,
+                                    !can_down,
                                     p,
                                 )
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| this.move_folder(c.clone(), false, cx),
-                                )),
+                                .when(can_down, |x| {
+                                    x.on_click(cx.listener(move |this, _, _, cx| {
+                                        this.move_folder(c.clone(), false, cx)
+                                    }))
+                                }),
                             )
                             .child(
                                 ibtn(
@@ -2081,6 +2163,11 @@ impl RssView {
             }
             None => div(),
         };
+        let (list, add) = if compact {
+            (list.child(add.pb(px(4.))), None)
+        } else {
+            (list, Some(add))
+        };
 
         div()
             .w(px(290.))
@@ -2103,7 +2190,7 @@ impl RssView {
                     .child(list)
                     .children(scroll_thumb(&self.feeds_scroll, p.line_2)),
             )
-            .child(add)
+            .children(add)
     }
 
     /// The box a feed or folder is renamed in, in its place.
@@ -2122,6 +2209,12 @@ impl RssView {
                 .pl(px(8. + depth as f32 * 14.))
                 .pr(px(8.))
                 .py(px(4.))
+                // Esc keeps the old name and leaves the window open.
+                .on_action(cx.listener(|this, _: &Escape, _, cx| {
+                    this.renaming = None;
+                    this.focus_dialog = true;
+                    cx.notify();
+                }))
                 .child(text_box(&i.rename, focused, false, false, p)),
         )
     }
@@ -2302,6 +2395,7 @@ impl RssView {
                 .chain(self.folders.iter().cloned())
                 .collect();
             let fid = f.id.clone();
+            let (can_up, can_down) = self.feed_moves(&f.id);
             let move_to = select(
                 "rss-move-to",
                 &choices,
@@ -2347,9 +2441,19 @@ impl RssView {
                     })),
                 )
                 .child(
-                    ibtn("rss-f-up", glyph::UP, 28., L("Move up", "Выше"), false, p).on_click(
-                        cx.listener(move |this, _, _, cx| this.move_feed(b.clone(), true, cx)),
-                    ),
+                    ibtn(
+                        "rss-f-up",
+                        glyph::UP,
+                        28.,
+                        L("Move up", "Выше"),
+                        !can_up,
+                        p,
+                    )
+                    .when(can_up, |x| {
+                        x.on_click(
+                            cx.listener(move |this, _, _, cx| this.move_feed(b.clone(), true, cx)),
+                        )
+                    }),
                 )
                 .child(
                     ibtn(
@@ -2357,12 +2461,14 @@ impl RssView {
                         glyph::DOWN,
                         28.,
                         L("Move down", "Ниже"),
-                        false,
+                        !can_down,
                         p,
                     )
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.move_feed(c.clone(), false, cx)),
-                    ),
+                    .when(can_down, |x| {
+                        x.on_click(
+                            cx.listener(move |this, _, _, cx| this.move_feed(c.clone(), false, cx)),
+                        )
+                    }),
                 )
                 .child(
                     ibtn(
@@ -2559,8 +2665,13 @@ impl RssView {
                     )
                 },
             );
+        // The card's width less its padding, the feed column and the gap between them.
+        let main_w = (window.viewport_size().width.as_f32() - 2. * DIALOG_EDGE).min(1060.)
+            - 2. * 24.
+            - 290.
+            - 20.;
         let panel = match self.tab {
-            Tab::Items => self.render_items(&shown, &names, p, cx),
+            Tab::Items => self.render_items(&shown, &names, main_w, p, cx),
             Tab::Rules => self.render_rules(window, p, cx),
         };
         div()
@@ -2610,6 +2721,7 @@ impl RssView {
         &self,
         shown: &[RssItem],
         names: &HashMap<String, String>,
+        main_w: f32,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2730,17 +2842,25 @@ impl RssView {
         // and a square button for the article's page in front of it
         let any_done = shown.iter().any(|x| x.downloaded);
         let any_page = shown.iter().any(|x| x.page_link);
-        let act_w = if any_done || any_page { 170. } else { 150. };
+        // The fixed columns grow with the text size, so «✓ Downloaded» and a date never run
+        // into each other.
+        let s = text_scale();
+        let act_w = if any_done || any_page { 170. } else { 150. } * s;
         // «вчера в 23:13» needs less than "yesterday at 23:13".
         let date_w = match lang() {
             Lang::En => 150.,
             Lang::Ru => 128.,
-        };
-        let size_w = 84.;
+        } * s;
+        let size_w = 84. * s;
+        // Too little left for the titles (960 px, larger text): the date goes under the title
+        // instead of having a column of its own.
+        let narrow = main_w - size_w - date_w - act_w < 200.;
         let head = thead(p)
             .child(th(L("Title", "Название"), None, false))
             .child(th(L("Size", "Размер"), Some(size_w), true))
-            .child(th(L("Published", "Опубликовано"), Some(date_w), false))
+            .when(!narrow, |h| {
+                h.child(th(L("Published", "Опубликовано"), Some(date_w), false))
+            })
             .child(div().w(px(act_w)).flex_shrink_0());
         let mut rows = div()
             .id("rss-rows")
@@ -2817,21 +2937,39 @@ impl RssView {
                             )
                         })
                         .child(
+                            // Cut to the column; the whole title on hover.
                             fx_title(it.title.clone(), it.downloaded || it.read, p)
                                 .min_w_0()
-                                .truncate(),
+                                .truncate()
+                                .id(SharedString::from(format!("rss-tt-{i}")))
+                                .tooltip(tip(it.title.clone())),
                         ),
                 )
-                .when(self.feed.is_none(), |c| {
-                    c.child(
-                        div()
-                            .mt(px(1.))
-                            .text_size(theme::fs(12.))
-                            .line_height(theme::fs(16.))
-                            .text_color(p.text_3)
-                            .child(names.get(&it.feed_id).cloned().unwrap_or_default()),
-                    )
-                })
+                .when_some(
+                    {
+                        // The feed's name when all feeds are shown; and the date, in a narrow
+                        // table.
+                        let mut parts = Vec::new();
+                        if self.feed.is_none() {
+                            parts.push(names.get(&it.feed_id).cloned().unwrap_or_default());
+                        }
+                        if narrow && let Some(t) = it.pub_unix {
+                            parts.push(ago(t, now));
+                        }
+                        (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+                    },
+                    |c, line| {
+                        c.child(
+                            div()
+                                .mt(px(1.))
+                                .truncate()
+                                .text_size(theme::fs(12.))
+                                .line_height(theme::fs(16.))
+                                .text_color(p.text_3)
+                                .child(line),
+                        )
+                    },
+                )
                 .when(has_links && !it.content_links.is_empty(), |c| {
                     c.child(links_line)
                 });
@@ -2929,7 +3067,7 @@ impl RssView {
                             .whitespace_nowrap()
                             .child(it.size.map(bytes).unwrap_or_else(|| "\u{2014}".to_owned())),
                     )
-                    .child(cell(Some(date_w), false).child(date))
+                    .when(!narrow, |r| r.child(cell(Some(date_w), false).child(date)))
                     .child(
                         cell(Some(act_w), true).child(
                             div()
@@ -3330,9 +3468,16 @@ impl RssView {
                     },
                 )),
             )
-            .child(
-                seg_btn("rr-seg-some", L("Chosen feeds", "Выбранные"), some, p).on_click(
-                    cx.listener(move |this, _, _, cx| {
+            .child({
+                let b = seg_btn("rr-seg-some", L("Chosen feeds", "Выбранные"), some, p);
+                if first_feed.is_empty() && !some {
+                    // Nothing to choose from yet: it says so instead of doing nothing.
+                    b.opacity(0.45).cursor_default().tooltip(tip(L(
+                        "Add a feed on the left first",
+                        "Сначала добавьте ленту слева",
+                    )))
+                } else {
+                    b.on_click(cx.listener(move |this, _, _, cx| {
                         let first = first_feed.clone();
                         this.edit_rule(cx, move |r| {
                             if !r.feeds.is_empty() {
@@ -3341,9 +3486,9 @@ impl RssView {
                             r.feeds = first;
                             !r.feeds.is_empty()
                         })
-                    }),
-                ),
-            );
+                    }))
+                }
+            });
         let mut feeds_field = ed_field(L("Feeds", "Ленты"), div().flex().child(seg), p);
         if some {
             let mut boxes = div()
@@ -3537,8 +3682,9 @@ impl RssView {
         ed = ed.child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_end()
-                .gap(px(12.))
+                .gap_x(px(12.))
                 .child(ed_field(
                     L(
                         "Ignore subsequent matches for (days)",
@@ -3676,15 +3822,18 @@ impl RssView {
                 })),
             );
         }
+        // Side by side when there is room; in a narrow editor the folder goes under the
+        // category, so its path and button are not squeezed to a few letters.
         ed = ed.child(
             div()
                 .flex()
-                .gap(px(12.))
+                .flex_wrap()
+                .gap_x(px(12.))
                 .child(ed_field(L("Category", "Категория"), cat_select, p))
                 .child(
                     ed_field(L("Save to", "Куда сохранять"), folder_row, p)
                         .flex_1()
-                        .min_w_0(),
+                        .min_w(px(250.)),
                 ),
         );
         if cats.is_empty() {
@@ -3788,53 +3937,71 @@ impl RssView {
         // Test and delete
         let test_off = self.testing || must_err.is_some() || not_err.is_some() || ep_err.is_some();
         let tested = rule.clone();
+        // Test on the left, the copy and the delete on the right; in a narrow editor (960 px,
+        // Russian) the right pair wraps under it instead of running out of the column.
         ed = ed.child(
             div()
                 .mt(px(16.))
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .gap(px(10.))
+                .justify_between()
+                .gap_x(px(10.))
+                .gap_y(px(8.))
                 .child(
-                    btn(
-                        "rr-test",
-                        Btn::Ghost,
-                        Size::Md,
-                        Some(glyph::FILTER),
-                        L("Test", "Проверить"),
-                        test_off,
-                        p,
-                    )
-                    .when(!test_off, |b| {
-                        b.on_click(
-                            cx.listener(move |this, _, _, cx| this.run_test(tested.clone(), cx)),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(
+                            btn(
+                                "rr-test",
+                                Btn::Ghost,
+                                Size::Md,
+                                Some(glyph::FILTER),
+                                L("Test", "Проверить"),
+                                test_off,
+                                p,
+                            )
+                            .when(!test_off, |b| {
+                                b.on_click(cx.listener(move |this, _, _, cx| {
+                                    this.run_test(tested.clone(), cx)
+                                }))
+                            }),
                         )
-                    }),
-                )
-                .when(self.testing, |d| d.child(spinner("rr-testing", 14., p)))
-                .child(div().flex_1())
-                .child(
-                    btn(
-                        "rr-clone",
-                        Btn::Quiet,
-                        Size::Md,
-                        Some(glyph::COPY),
-                        L("Clone rule", "Копия правила"),
-                        false,
-                        p,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.clone_current(cx))),
+                        .when(self.testing, |d| d.child(spinner("rr-testing", 14., p))),
                 )
                 .child(
-                    btn(
-                        "rr-delete",
-                        Btn::Quiet,
-                        Size::Md,
-                        Some(glyph::DELETE),
-                        L("Delete rule", "Удалить правило"),
-                        false,
-                        p,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.delete_rule(cx))),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x(px(10.))
+                        .gap_y(px(8.))
+                        .child(
+                            btn(
+                                "rr-clone",
+                                Btn::Quiet,
+                                Size::Md,
+                                Some(glyph::COPY),
+                                L("Clone rule", "Копия правила"),
+                                false,
+                                p,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.clone_current(cx))),
+                        )
+                        .child(
+                            btn(
+                                "rr-delete",
+                                Btn::Quiet,
+                                Size::Md,
+                                Some(glyph::DELETE),
+                                L("Delete rule", "Удалить правило"),
+                                false,
+                                p,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.delete_rule(cx))),
+                        ),
                 ),
         );
 
@@ -3872,17 +4039,22 @@ impl RssView {
                             .gap(px(8.))
                             .pl(px(6.))
                             .child(div().flex_shrink_0().child("\u{2022}"))
-                            .child(div().flex_1().min_w_0().child(x.title.clone()).when(
-                                x.downloaded,
-                                |d| {
-                                    d.child(div().text_color(p.text_3).child(L(
-                                        " \u{b7} already downloaded",
-                                        " \u{b7} уже скачано",
-                                    )))
+                            // A long title wraps inside the box; «already downloaded» follows it,
+                            // or goes under it when the line is full.
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
                                     .flex()
                                     .flex_wrap()
-                                },
-                            )),
+                                    .child(div().min_w_0().child(x.title.clone()))
+                                    .when(x.downloaded, |d| {
+                                        d.child(div().text_color(p.text_3).child(L(
+                                            "\u{a0}\u{b7} already downloaded",
+                                            "\u{a0}\u{b7} уже скачано",
+                                        )))
+                                    }),
+                            ),
                     );
                 }
                 box_ = box_
@@ -3940,14 +4112,17 @@ impl RssView {
             self.menus.open == Some("rss-every"),
         );
         let dirty = self.dirty();
+        // In a narrow window with larger text the words give way (they wrap), never the
+        // buttons, and nothing runs off the card.
         let mut out = vec![
             div()
+                .min_w_0()
                 .flex()
                 .items_center()
                 .gap(px(8.))
                 .text_size(theme::fs(13.))
                 .text_color(p.text_2)
-                .child(L("Check feeds every", "Проверять ленты раз в"))
+                .child(div().min_w_0().child(L("Check feeds every", "Проверять ленты раз в")))
                 .child(sel)
                 .into_any_element(),
             div().flex_1().into_any_element(),
@@ -3955,6 +4130,7 @@ impl RssView {
         if dirty {
             out.push(
                 div()
+                    .min_w_0()
                     .text_size(theme::fs(12.))
                     .text_color(p.amber)
                     .child(L(
@@ -4279,5 +4455,319 @@ mod tests {
         assert_eq!(base36(36), "10");
         assert!(new_rule(Some("f1")).id.starts_with("r-"));
         assert_eq!(new_rule(Some("f1")).feeds, vec!["f1".to_owned()]);
+    }
+}
+
+/// The tool windows (RSS, Search, Search plugins) in a headless GPUI window on the demo engine,
+/// with the app's own key bindings: what a click, a key or Ctrl+V really does. The clipboard is
+/// the test platform's, never the system's.
+#[cfg(test)]
+pub(crate) mod ui {
+    use std::sync::Arc;
+
+    use gpui_kit::{
+        AnyWindowHandle, AppContext as _, Bounds, ClipboardItem, Context, Entity, FocusHandle,
+        InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
+        TestAppContext, Window, WindowBounds, WindowOptions, component::input::InputState, div,
+        point, px, size,
+        test::TestWindowExt as _,
+    };
+
+    use super::*;
+    use crate::{
+        api::{
+            Backend,
+            demo::{DemoBackend, DemoOptions},
+        },
+        app::{CloseTop, PasteLink},
+        appearance::Appearance,
+        model::StartOptions,
+        prefs::{Look, Prefs},
+        views::{search::SearchView, search_plugins::PluginsDialog},
+    };
+
+    /// A bare root under the three windows that answers Ctrl+V and Esc as the app's root does.
+    pub struct Harness {
+        pub model: Entity<AppModel>,
+        pub rss: Entity<RssView>,
+        pub search: Entity<SearchView>,
+        pub plugins: Entity<PluginsDialog>,
+        focus: FocusHandle,
+        /// How often Ctrl+V got past a text box to the window (the app would add a link).
+        pub pasted_links: usize,
+    }
+
+    impl Render for Harness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .relative()
+                .size_full()
+                .track_focus(&self.focus)
+                .on_action(cx.listener(|this, _: &PasteLink, _, _| this.pasted_links += 1))
+                .on_action(cx.listener(|this, _: &CloseTop, _, cx| {
+                    this.model.update(cx, |m, cx| m.escape(cx))
+                }))
+                .child(self.rss.clone())
+                .child(self.search.clone())
+                .child(self.plugins.clone())
+        }
+    }
+
+    pub struct Ui {
+        pub window: AnyWindowHandle,
+        pub h: Entity<Harness>,
+        _lang: parking_lot::MutexGuard<'static, ()>,
+    }
+
+    impl Ui {
+        pub fn model(&self, cx: &mut TestAppContext) -> Entity<AppModel> {
+            self.h.read_with(cx, |h, _| h.model.clone())
+        }
+
+        /// Runs `f` in the window, then lets the answers of the demo engine come in and the
+        /// window draw them.
+        pub fn act<R>(
+            &self,
+            cx: &mut TestAppContext,
+            f: impl FnOnce(&mut Window, &mut gpui_kit::App) -> R,
+        ) -> R {
+            let r = cx.update_window(self.window, |_, w, cx| f(w, cx)).unwrap();
+            self.settle(cx);
+            r
+        }
+
+        pub fn settle(&self, cx: &mut TestAppContext) {
+            for _ in 0..3 {
+                cx.run_until_parked();
+                cx.update_window(self.window, |_, w, cx| w.render_frame(cx))
+                    .unwrap();
+            }
+        }
+
+        /// Puts the caret in a box, as a click would.
+        pub fn focus(&self, cx: &mut TestAppContext, s: &Entity<InputState>) {
+            let s = s.clone();
+            self.act(cx, move |w, cx| s.update(cx, |s, cx| s.focus(w, cx)));
+        }
+
+        pub fn press(&self, cx: &mut TestAppContext, keys: &str) {
+            self.act(cx, |w, cx| w.press(keys, cx));
+        }
+
+        pub fn typing(&self, cx: &mut TestAppContext, text: &str) {
+            self.act(cx, |w, cx| w.input(text, cx));
+        }
+
+        pub fn pasted_links(&self, cx: &mut TestAppContext) -> usize {
+            self.h.read_with(cx, |h, _| h.pasted_links)
+        }
+    }
+
+    /// The demo engine standing still, the window 1200×820, English.
+    pub fn open(cx: &mut TestAppContext) -> Ui {
+        let lang = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::app::bind_keys(cx);
+            crate::theme::apply(
+                cx,
+                true,
+                Kind::Intake,
+                false,
+                Look::Tablo,
+                &Appearance::default(),
+            );
+        });
+        let backend: Arc<dyn Backend> = Arc::new(DemoBackend::without_clock(DemoOptions::default()));
+        let model = cx.new(|cx| {
+            AppModel::new_with_prefs(backend, Prefs::default(), None, StartOptions::default(), cx)
+        });
+        let (window, h) = cx
+            .update(|cx| {
+                gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(Bounds {
+                            origin: point(px(0.), px(0.)),
+                            size: size(px(1200.), px(820.)),
+                        })),
+                        ..Default::default()
+                    },
+                    cx,
+                    |window, cx| {
+                        let rss = cx.new(|cx| RssView::new(model.clone(), cx));
+                        let search = cx.new(|cx| SearchView::new(model.clone(), cx));
+                        let plugins = cx.new(|cx| PluginsDialog::new(model.clone(), cx));
+                        cx.new(|cx| {
+                            let focus = cx.focus_handle();
+                            window.focus(&focus, cx);
+                            Harness {
+                                model: model.clone(),
+                                rss,
+                                search,
+                                plugins,
+                                focus,
+                                pasted_links: 0,
+                            }
+                        })
+                    },
+                )
+            })
+            .expect("a test window");
+        let ui = Ui {
+            window,
+            h,
+            _lang: lang,
+        };
+        ui.settle(cx);
+        ui
+    }
+
+    /// The RSS window open on its feeds, read from the demo engine.
+    fn open_rss(cx: &mut TestAppContext) -> (Ui, Entity<RssView>) {
+        let ui = open(cx);
+        let rss = ui.h.read_with(cx, |h, _| h.rss.clone());
+        let model = ui.model(cx);
+        ui.act(cx, |_, cx| model.update(cx, |m, cx| m.open_rss(true, cx)));
+        assert!(rss.read_with(cx, |r, _| r.feeds.is_some()), "the feeds were read");
+        (ui, rss)
+    }
+
+    fn inputs<T>(rss: &Entity<RssView>, cx: &mut TestAppContext, f: impl Fn(&Inputs) -> T) -> T {
+        rss.read_with(cx, |r, _| f(r.inputs.as_ref().expect("the boxes are made")))
+    }
+
+    fn value(s: &Entity<InputState>, cx: &mut TestAppContext) -> String {
+        s.read_with(cx, |s, _| s.value().to_string())
+    }
+
+    #[gpui_kit::test]
+    fn a_pasted_feed_address_is_added_with_enter(cx: &mut TestAppContext) {
+        let (ui, rss) = open_rss(cx);
+        let before = rss.read_with(cx, |r, _| r.feeds.as_ref().map_or(0, Vec::len));
+        let url = inputs(&rss, cx, |i| i.add_url.clone());
+        ui.focus(cx, &url);
+        cx.write_to_clipboard(ClipboardItem::new_string(
+            "https://example.org/releases.rss".into(),
+        ));
+        ui.press(cx, "ctrl-v");
+        assert_eq!(value(&url, cx), "https://example.org/releases.rss");
+        assert_eq!(ui.pasted_links(cx), 0, "the box took Ctrl+V, not the window");
+
+        ui.press(cx, "enter");
+        let (feeds, chosen, err) = rss.read_with(cx, |r, _| {
+            (
+                r.feeds.clone().unwrap_or_default(),
+                r.feed.clone(),
+                r.add_err.clone(),
+            )
+        });
+        assert_eq!(err, None);
+        assert_eq!(feeds.len(), before + 1, "the feed was added");
+        let added = feeds
+            .iter()
+            .find(|f| f.url == "https://example.org/releases.rss")
+            .expect("the new feed is listed");
+        assert_eq!(chosen.as_deref(), Some(added.id.as_str()), "and chosen");
+        assert_eq!(value(&url, cx), "", "the box is emptied for the next one");
+    }
+
+    #[gpui_kit::test]
+    fn the_name_box_copies_cuts_and_undoes(cx: &mut TestAppContext) {
+        let (ui, rss) = open_rss(cx);
+        let name = inputs(&rss, cx, |i| i.add_name.clone());
+        ui.focus(cx, &name);
+        ui.typing(cx, "Releases");
+        ui.press(cx, "ctrl-a");
+        ui.press(cx, "ctrl-c");
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+            Some("Releases")
+        );
+        ui.press(cx, "ctrl-x");
+        assert_eq!(value(&name, cx), "");
+        ui.press(cx, "ctrl-z");
+        assert_eq!(value(&name, cx), "Releases");
+        ui.press(cx, "end");
+        ui.press(cx, "ctrl-v");
+        assert_eq!(value(&name, cx), "ReleasesReleases");
+        assert_eq!(ui.pasted_links(cx), 0);
+    }
+
+    #[gpui_kit::test]
+    fn a_bad_address_says_why_and_keeps_the_caret(cx: &mut TestAppContext) {
+        let (ui, rss) = open_rss(cx);
+        let url = inputs(&rss, cx, |i| i.add_url.clone());
+        ui.focus(cx, &url);
+        ui.typing(cx, "example.org/rss");
+        ui.press(cx, "enter");
+        assert!(rss.read_with(cx, |r, _| r.add_err.is_some()));
+        let focused = ui.act(cx, |w, cx| url.read(cx).focus_handle(cx).is_focused(w));
+        assert!(focused, "the address box keeps the caret");
+    }
+
+    #[gpui_kit::test]
+    fn esc_in_the_rename_box_keeps_the_window(cx: &mut TestAppContext) {
+        let (ui, rss) = open_rss(cx);
+        let folder = rss
+            .read_with(cx, |r, _| r.folders.first().cloned())
+            .expect("the demo has folders");
+        ui.act(cx, |_, cx| {
+            rss.update(cx, |r, cx| r.start_rename(Renaming::Folder(folder.clone()), cx))
+        });
+        let ren = inputs(&rss, cx, |i| i.rename.clone());
+        assert_eq!(value(&ren, cx), folder_name(&folder));
+        ui.typing(cx, " x");
+        ui.press(cx, "escape");
+        let model = ui.model(cx);
+        assert!(model.read_with(cx, |m, _| m.rss_open), "Esc gave up the rename only");
+        assert!(rss.read_with(cx, |r, _| r.renaming.is_none()));
+        assert!(
+            rss.read_with(cx, |r, _| r.folders.contains(&folder)),
+            "the folder kept its name"
+        );
+        // The dialog has the focus back: the next Esc closes it.
+        ui.press(cx, "escape");
+        assert!(!model.read_with(cx, |m, _| m.rss_open));
+    }
+
+    #[gpui_kit::test]
+    fn a_folder_is_renamed_with_enter(cx: &mut TestAppContext) {
+        let (ui, rss) = open_rss(cx);
+        let folder = rss
+            .read_with(cx, |r, _| r.folders.first().cloned())
+            .expect("the demo has folders");
+        ui.act(cx, |_, cx| {
+            rss.update(cx, |r, cx| r.start_rename(Renaming::Folder(folder.clone()), cx))
+        });
+        ui.press(cx, "ctrl-a");
+        ui.typing(cx, "Distros");
+        ui.press(cx, "enter");
+        let folders = rss.read_with(cx, |r, _| r.folders.clone());
+        assert!(folders.iter().any(|f| folder_name(f) == "Distros"), "{folders:?}");
+        let model = ui.model(cx);
+        assert!(model.read_with(cx, |m, _| m.rss_open));
+    }
+
+    #[gpui_kit::test]
+    fn the_rule_boxes_edit_the_rule(cx: &mut TestAppContext) {
+        let (ui, rss) = open_rss(cx);
+        ui.act(cx, |_, cx| rss.update(cx, |r, cx| r.add_rule(cx)));
+        let (name, must, days) = inputs(&rss, cx, |i| (i.name.clone(), i.must.clone(), i.days.clone()));
+        let focused = ui.act(cx, |w, cx| name.read(cx).focus_handle(cx).is_focused(w));
+        assert!(focused, "a new rule puts the caret in its name");
+        ui.typing(cx, "Weekly");
+        ui.focus(cx, &must);
+        cx.write_to_clipboard(ClipboardItem::new_string("show 1080p".into()));
+        ui.press(cx, "ctrl-v");
+        ui.focus(cx, &days);
+        ui.typing(cx, "3");
+        ui.typing(cx, "x");
+        let r = rss.read_with(cx, |r, _| r.rule().cloned()).expect("the new rule");
+        assert_eq!(r.name, "Weekly");
+        assert_eq!(r.must_contain, "show 1080p");
+        assert_eq!(r.ignore_days, 3);
+        assert_eq!(value(&days, cx), "3", "a letter is refused, not read as 0");
+        assert!(rss.read_with(cx, |r, _| r.dirty()));
     }
 }
