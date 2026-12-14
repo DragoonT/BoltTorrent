@@ -1851,13 +1851,18 @@ impl RssView {
             && let Some(i) = &self.inputs
         {
             let focused = i.new_folder.focus_handle(cx).contains_focused(window, cx);
-            list = list.child(div().flex_shrink_0().px(px(2.)).py(px(4.)).child(text_box(
-                &i.new_folder,
-                focused,
-                false,
-                false,
-                p,
-            )));
+            list = list.child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(2.))
+                    .py(px(4.))
+                    // Esc drops the new folder, not the whole window.
+                    .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
+                        this.adding_folder = false;
+                        cx.notify();
+                    }))
+                    .child(text_box(&i.new_folder, focused, false, false, p)),
+            );
         }
 
         for entry in tree(&self.folders, &feeds) {
@@ -2122,6 +2127,11 @@ impl RssView {
                 .pl(px(8. + depth as f32 * 14.))
                 .pr(px(8.))
                 .py(px(4.))
+                // Esc drops the new name, not the whole window (the box is what is on top).
+                .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
+                    this.renaming = None;
+                    cx.notify();
+                }))
                 .child(text_box(&i.rename, focused, false, false, p)),
         )
     }
