@@ -1118,6 +1118,11 @@ impl Render for ClassicView {
                     .flatten()
                     .find(|m| m.is_open());
                 let Some(m) = open else {
+                    // A menu bar that Alt showed goes again, as in Windows' own programs.
+                    if std::mem::take(&mut this.menu_peek) {
+                        cx.notify();
+                        return;
+                    }
                     cx.propagate();
                     return;
                 };

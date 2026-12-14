@@ -429,16 +429,17 @@ impl ClassicView {
                         t.category.as_deref() == Some(of.as_str())
                     })),
                     mark: Mark::Tag(cat_color(&c, &p)),
-                    on: self.category.as_deref() == Some(c.as_str()),
+                    // Statistics in the main area: no filter of the list is lit, as above.
+                    on: !stats && self.category.as_deref() == Some(c.as_str()),
                     label: c,
                     count,
                     click: Rc::new(
                         move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
-                            this.category = if this.category.as_deref() == Some(name.as_str()) {
-                                None
-                            } else {
-                                Some(name.clone())
-                            };
+                            // A second click lets the filter go; from Statistics (where it is
+                            // not lit) a click shows the list with it.
+                            let lit = !this.model.read(cx).stats_open
+                                && this.category.as_deref() == Some(name.as_str());
+                            this.category = if lit { None } else { Some(name.clone()) };
                             this.model.update(cx, |m, cx| m.close_stats(cx));
                             cx.notify();
                         },
@@ -467,16 +468,14 @@ impl ClassicView {
             let (pick, of) = (tf.clone(), tf.clone());
             Item {
                 mark: Mark::Icon(tf.icon(), color),
-                on: self.tracker.as_ref() == Some(&tf),
+                on: !stats && self.tracker.as_ref() == Some(&tf),
                 label: tf.label(),
                 count,
                 click: Rc::new(
                     move |this: &mut ClassicView, cx: &mut Context<ClassicView>| {
-                        this.tracker = if this.tracker.as_ref() == Some(&pick) {
-                            None
-                        } else {
-                            Some(pick.clone())
-                        };
+                        let lit = !this.model.read(cx).stats_open
+                            && this.tracker.as_ref() == Some(&pick);
+                        this.tracker = if lit { None } else { Some(pick.clone()) };
                         this.model.update(cx, |m, cx| m.close_stats(cx));
                         cx.notify();
                     },
