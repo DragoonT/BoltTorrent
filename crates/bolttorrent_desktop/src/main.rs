@@ -59,6 +59,9 @@ fn main() {
     }
 
     let offscreen = args.offscreen;
+    // The services' own texts (program warnings, notifications) follow the window's language in
+    // the demo too, so its pictures show what the real window shows.
+    bolttorrent_services::set_notification_localizer(i18n::L);
     let code = if args.demo {
         let (scenario, reach_none) = (args.scenario, args.reach_none);
         let options = run_options(args, None);
@@ -184,7 +187,6 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     let starts_minimized =
         cfg!(windows) && !offscreen && (args.minimized || services.app_settings().start_minimized);
     let mut options = run_options(args, Some(data_dir.join("window.json")));
-    bolttorrent_services::set_notification_localizer(i18n::L);
 
     let result = (|| {
         rt.block_on(services.start())?;
