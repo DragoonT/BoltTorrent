@@ -1,6 +1,7 @@
 //! Tablo's details panel: the selected torrent in the right column, where the inspector stood
 //! (round 8, «Панель», docs/internal/ui-research/bolttorrent8/decision.md). The list stays in view
-//! and ↑ ↓ there change the torrent; the panel follows the selection without taking the focus.
+//! and ↑ ↓ there change the torrent; the panel follows the selection. A click in the panel gives
+//! it the focus: Esc then closes its own select or menu first, and ↑ ↓ go on to the list.
 //!
 //! Top: the kind and what it is, the name, the state in a line, the big copies figure (the
 //! share while it downloads) with sent, size and peers beside it. Underline tabs: Overview
@@ -412,6 +413,25 @@ impl DetailsView {
 
         div()
             .id("panel")
+            // A click in the panel gives it the focus (not the window's root), so Esc reaches
+            // its open select or peer menu first, and ↑ ↓ still move through the list.
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                let down = match e.keystroke.key.as_str() {
+                    "down" => true,
+                    "up" => false,
+                    _ => return,
+                };
+                let m = &e.keystroke.modifiers;
+                let plain = !(m.shift || m.control || m.alt || m.platform);
+                let ours = this.focus.is_focused(window) || this.tabs_focus.is_focused(window);
+                if plain && ours && this.popup.is_none() {
+                    cx.stop_propagation();
+                    this.model.update(cx, |_, cx| {
+                        cx.emit(crate::views::list::StepList(down))
+                    });
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -422,11 +442,12 @@ impl DetailsView {
             .border_color(p.line)
             .text_size(theme::fs(13.))
             .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
-                // Esc closes an open select first; the window lets the selection go.
+                // Esc closes an open select or the peer menu first; the window lets the
+                // selection go.
                 if this.popup.is_some() {
                     this.close_select();
                     cx.notify();
-                } else {
+                } else if !this.close_peer_menu(cx) {
                     cx.propagate();
                 }
             }))

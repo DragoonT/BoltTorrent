@@ -261,7 +261,8 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             }
             .to_owned(),
             "move location folder relocate перенести место папка",
-            Some("Ctrl+Alt+R"),
+            // No key of its own (Ctrl+Alt+R resumes every torrent of the tab).
+            None,
             if intake {
                 RowAct::MoveFiles
             } else {
@@ -306,7 +307,8 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             "circle-play",
             L("Play in your player", "Смотреть в плеере").to_owned(),
             "play watch player video смотреть плеер",
-            Some("Ctrl+Alt+P"),
+            // No key of its own (Ctrl+Alt+P pauses every torrent of the tab).
+            None,
             RowAct::Play,
         ));
     }

@@ -422,13 +422,17 @@ impl DetailsView {
             )),
         ));
         if t.web_seeds > 0 {
-            let n = t.web_seeds;
-            let s = if n == 1 { "" } else { "s" };
+            // «1 HTTP-источник», «2 HTTP-источника», «5 HTTP-источников».
+            let n = count(
+                u64::from(t.web_seeds),
+                ["HTTP source", "HTTP sources"],
+                ["HTTP-источник", "HTTP-источника", "HTTP-источников"],
+            );
             rows.push((
                 L("Web seeds", "Веб-сиды").into(),
                 text(l2(
-                    format!("{n} HTTP source{s}, used while downloading"),
-                    format!("{n} HTTP-источника, качаем и с них"),
+                    format!("{n}, used while downloading"),
+                    format!("{n}, качаем и с них"),
                 )),
             ));
         }

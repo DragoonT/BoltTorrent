@@ -162,6 +162,16 @@ impl DetailsView {
         cx.notify();
     }
 
+    /// Closes the peer menu (Esc); false when none was open.
+    pub(super) fn close_peer_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.extra.menu.take().is_some() {
+            cx.notify();
+            true
+        } else {
+            false
+        }
+    }
+
     fn copy_and_say(&mut self, text: String, said: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.extra.menu = None;

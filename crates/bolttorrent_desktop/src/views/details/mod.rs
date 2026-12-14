@@ -1250,11 +1250,12 @@ impl Render for DetailsView {
             .shadow(vec![shadow])
             .text_size(theme::fs(14.))
             .on_action(cx.listener(|this, _: &crate::app::CloseTop, _, cx| {
-                // Esc closes an open select first; the window closes the drawer.
+                // Esc closes an open select or the peer menu first; the window closes the
+                // drawer.
                 if this.popup.is_some() {
                     this.close_select();
                     cx.notify();
-                } else {
+                } else if !this.close_peer_menu(cx) {
                     cx.propagate();
                 }
             }))
