@@ -59,7 +59,7 @@
 //!   "ПРИЁМНАЯ · …" into a heading), `.row(r)`, `.rows(iter)`, `.row_if(cond, || r)`, then
 //!   `.build(p)`.
 //! * [`Row::new`]`(id, title)` → `.hint(..)`, `.error(Some(..))` (red, instead of the hint),
-//!   `.control(el)` (right side), `.lead(el)` (before the title: a square check box),
+//!   `.warning(Some(..))` (amber, under the hint: works, but needs a look), `.control(el)` (right side), `.lead(el)` (before the title: a square check box),
 //!   `.below(el)` (under the hint: a line of options), `.wide()` (the control under the text, the
 //!   whole width: lists, text areas, grids, long choices), `.sub(parent_on)` (a dependent row:
 //!   indented 40 px with a ⌐ connector; dimmed and inert while `parent_on` is false — keep it
@@ -72,8 +72,10 @@
 //!   `SettingsView::folder_row` (the one folder control: a path field with a folder icon,
 //!   «Обзор…» and × where clearing makes sense; empty it reads «Не выбрана»).
 //! * Controls for `.control(..)`: [`choice`] (segmented, content-sized), [`button`] (`.c-btn`),
-//!   [`x_btn`] (a quiet × or other icon), [`folder_control`], [`num_box`], [`text_area`] (the frame
-//!   of a `Textarea`), [`check_square`], [`switch_at`].
+//!   [`x_btn`] (a quiet × or other icon), [`folder_control`], [`file_control`] (the same for a
+//!   file: a python.exe), [`num_box`], [`text_box`] / [`text_box_if`] (one line; `_if` takes no
+//!   text in a dependent row whose switch is off), [`text_area`] (the frame of a `Textarea`),
+//!   [`check_square`], [`switch_at`].
 //!
 //! ## Search
 //!
@@ -397,6 +399,7 @@ pub fn label(
 }
 
 /// *Deprecated: use the «Группы» blocks.* `.chk-box`: the 18 px tick box.
+#[allow(dead_code)] // kept while pages move; no page uses it any more
 pub fn check_box(on: bool, p: &Palette) -> Div {
     theme::check_box(on, false, p)
 }
@@ -1234,6 +1237,7 @@ pub struct Row {
     title: SharedString,
     hint: Option<SharedString>,
     error: Option<SharedString>,
+    warning: Option<SharedString>,
     control: Option<AnyElement>,
     lead: Option<AnyElement>,
     below: Option<AnyElement>,
@@ -1257,6 +1261,7 @@ impl Row {
             title: title.into(),
             hint: None,
             error: None,
+            warning: None,
             control: None,
             lead: None,
             below: None,
@@ -1280,6 +1285,13 @@ impl Row {
     /// What is wrong with the typed value: in red, instead of the hint (None: the hint).
     pub fn error(mut self, error: Option<impl Into<SharedString>>) -> Self {
         self.error = error.map(Into::into);
+        self
+    }
+
+    /// A warning in amber under the hint (or under the error): the row works, but something
+    /// needs a look (a program that gets no paths in its arguments, Python missing).
+    pub fn warning(mut self, warning: Option<impl Into<SharedString>>) -> Self {
+        self.warning = warning.map(Into::into);
         self
     }
 
@@ -1387,6 +1399,7 @@ impl Row {
             title,
             hint,
             error,
+            warning,
             control,
             lead,
             below,
@@ -1458,6 +1471,15 @@ impl Row {
                 .text_size(theme::fs(12.))
                 .line_height(theme::fs(16.8))
         });
+        let warning = warning.map(|w| {
+            div()
+                .mt(px(2.))
+                .max_w(hint_width())
+                .text_size(theme::fs(12.))
+                .line_height(theme::fs(16.8))
+                .text_color(p.amber)
+                .child(w)
+        });
         // The text takes the room the control leaves, and never less than about 220 px: a
         // control that would leave less (a long choice, a folder in a narrow window) goes
         // under the text instead.
@@ -1474,6 +1496,7 @@ impl Row {
             .flex_col()
             .child(title_line)
             .children(line)
+            .children(warning)
             .when_some(below, |d, b| {
                 d.child(div().mt(px(8.)).when(inert, |d| d.opacity(0.5)).child(b))
             });
@@ -1803,6 +1826,41 @@ pub fn folder_control(
     clear: Option<OnClick>,
     p: &Palette,
 ) -> Div {
+    path_control(
+        id,
+        "folder",
+        path,
+        L("Not chosen", "Не выбрана"),
+        browse,
+        clear.map(|f| (f, L("Turn off", "Выключить"))),
+        p,
+    )
+}
+
+/// The file sibling of [`folder_control`] (a program, a python.exe): the file in a field with a
+/// file icon (`empty` says what no file means: «Находится сам»), «Обзор…» (`browse`) and,
+/// where no file is allowed, × (`clear`, with its tooltip; shown only while there is one).
+pub fn file_control(
+    id: &str,
+    path: Option<&str>,
+    empty: &str,
+    browse: OnClick,
+    clear: Option<(OnClick, &str)>,
+    p: &Palette,
+) -> Div {
+    path_control(id, "file", path, empty, browse, clear, p)
+}
+
+/// `.c-path` with its icon and what an empty one says.
+fn path_control(
+    id: &str,
+    icon: &'static str,
+    path: Option<&str>,
+    empty: &str,
+    browse: OnClick,
+    clear: Option<(OnClick, &str)>,
+    p: &Palette,
+) -> Div {
     let value = div()
         .id(SharedString::from(format!("{id}-path")))
         .flex_1()
@@ -1820,20 +1878,20 @@ pub fn folder_control(
             Some(_) => d.bg(field_bg(p)).text_color(p.text),
             None => d.border_dashed().text_color(p.text_3),
         })
-        .child(theme::svg_icon("folder", 14., p.text_3))
+        .child(theme::svg_icon(icon, 14., p.text_3))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .child(path.map_or_else(|| L("Not chosen", "Не выбрана").to_owned(), str::to_owned)),
+                .child(path.map_or_else(|| empty.to_owned(), str::to_owned)),
         )
         .when_some(path, |d, f| d.tooltip(tip(f.to_owned())));
     let tail = match (clear, path.is_some()) {
-        (Some(f), true) => x_btn(
+        (Some((f, label)), true) => x_btn(
             SharedString::from(format!("{id}-clear")),
             "x",
-            L("Turn off", "Выключить"),
+            label.to_owned(),
             p,
         )
         .on_click(f)
@@ -1923,6 +1981,20 @@ pub fn text_box(
     width: Option<f32>,
     p: &Palette,
 ) -> Div {
+    text_box_if(state, focus, focused, bad, width, false, p)
+}
+
+/// [`text_box`] that takes no text while `disabled` (the box of a dependent row whose switch is
+/// off: the row dims it, and it must not take the caret either).
+pub fn text_box_if(
+    state: &Entity<InputState>,
+    focus: FocusHandle,
+    focused: bool,
+    bad: bool,
+    width: Option<f32>,
+    disabled: bool,
+    p: &Palette,
+) -> Div {
     let h = (f32::from(theme::fs(13.)) + 17.).max(30.);
     div()
         .map(|d| match width {
@@ -1948,13 +2020,16 @@ pub fn text_box(
         .cursor_text()
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
-            window.focus(&focus, cx);
+            if !disabled {
+                window.focus(&focus, cx);
+            }
         })
         .child(
             div().flex_1().min_w_0().child(
                 Input::new(state)
                     .appearance(false)
                     .bordered(false)
+                    .disabled(disabled)
                     .h(px(h - 2.))
                     .px_0()
                     .text_size(theme::fs(13.)),
@@ -2033,6 +2108,7 @@ mod tests {
             "check",
             "chevron-right",
             "folder",
+            "file",
             "undo-2",
             "x",
             "search",
