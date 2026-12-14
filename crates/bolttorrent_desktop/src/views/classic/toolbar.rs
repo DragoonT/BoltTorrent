@@ -413,6 +413,8 @@ impl ClassicView {
                 if !field.focus_handle(cx).is_focused(window) {
                     field.update(cx, |s, cx| s.focus(window, cx));
                 }
+                // The layout's root would hand the keys to the table otherwise.
+                window.prevent_default();
             })
             .ml_auto()
             .flex_shrink_0()

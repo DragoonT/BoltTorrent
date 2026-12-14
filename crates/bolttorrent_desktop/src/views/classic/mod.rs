@@ -324,6 +324,10 @@ pub struct ClassicView {
     /// The drive of the download folder and its free bytes.
     free: Option<(String, u64)>,
     focus_taken: bool,
+    /// A dialog was open last frame (`AppModel::modal_open`), and until when the table takes
+    /// back a focus the closed dialog left outside the layout.
+    modal_was: bool,
+    reclaim_until: Option<std::time::Instant>,
     /// Where a dragged column or section would land: before (false) or after this one.
     col_drop: Option<(Column, bool)>,
     /// The column whose header is being dragged.
@@ -396,6 +400,8 @@ impl ClassicView {
             session: None,
             free: None,
             focus_taken: false,
+            modal_was: false,
+            reclaim_until: None,
             col_drop: None,
             col_moving: None,
             section_drop: None,
@@ -955,6 +961,38 @@ impl Render for ClassicView {
             self.focus_taken = true;
             window.focus(&self.table_focus, cx);
         }
+        // The keys belong to the table whenever nothing else here asked for them: the
+        // layout's root holds the focus only for a moment (a menu of the bar runs its command
+        // from it), and a dialog gives the focus back to it, to nothing, or to the window's
+        // root when it closes (its own give-back runs at the end of the frame, so for a moment
+        // after a dialog the focus is taken from outside the layout too). Without this the
+        // arrows, Space, Enter and Del did nothing until the table was clicked. A field here
+        // that has the focus keeps it.
+        let modal = self.model.read(cx).modal_open();
+        if self.modal_was && !modal {
+            self.reclaim_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+        }
+        self.modal_was = modal;
+        let reclaim = self
+            .reclaim_until
+            .is_some_and(|t| std::time::Instant::now() < t);
+        if !reclaim {
+            self.reclaim_until = None;
+        }
+        let menu_open = [self.bar.as_ref(), self.row_menu.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|m| m.is_open());
+        if f.ready && !f.stats_open && !modal && !menu_open {
+            let stray = match window.focused(cx) {
+                None => true,
+                Some(_) if self.focus.is_focused(window) => true,
+                Some(_) => reclaim && !self.focus.contains_focused(window, cx),
+            };
+            if stray {
+                window.focus(&self.table_focus, cx);
+            }
+        }
 
         // Drops that ended outside their targets leave nothing behind. A column's resize is
         // kept: it is noted on the press, before the drag begins, and a frame drawn in
@@ -1164,6 +1202,20 @@ impl Render for ClassicView {
             .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, _| {
                 this.alt_alone = false;
             }))
+            // A press on anything that takes no focus itself (a toolbar button, a filter of
+            // the sidebar, the status bar, the pane's tabs) leaves the keys with the table
+            // rather than with this root, which the press would focus otherwise (it tracks
+            // the focus for the menus). Fields and menus focus themselves first.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if window.default_prevented() || this.model.read(cx).stats_open {
+                        return;
+                    }
+                    window.focus(&this.table_focus, cx);
+                    window.prevent_default();
+                }),
+            )
             .child(self.render_title(window, cx))
             .child(self.render_toolbar(&f, window, cx))
             .child(

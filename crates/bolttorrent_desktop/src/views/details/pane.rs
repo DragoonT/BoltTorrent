@@ -981,6 +981,16 @@ impl DetailsView {
                 }
             }
         }
+        // Still too narrow (a right pane in a small window): the client goes as a whole
+        // rather than shrink to nothing under its name, and the address takes what is left.
+        if need(&cols) > room {
+            cols.retain(|c| c.0 != Some(PeerSort::Client));
+            for c in cols.iter_mut() {
+                if c.0 == Some(PeerSort::Addr) {
+                    c.2 = 0.;
+                }
+            }
+        }
         let cell = |w: f32, right: bool| {
             div()
                 .h_full()
