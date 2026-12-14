@@ -5,17 +5,21 @@
 //!
 //! A live preview of the window (`preview`) is pinned to the top of the page. Resting the
 //! pointer on a look, a theme or an accent shows it there without applying it; a click applies
-//! it to the whole window and the toast offers to undo it. Under the preview, top to bottom:
-//! the two looks, light/dark and the dark and the light presets of the window's look, the accent
-//! (the preset's own, a swatch or any colour), the three fonts with a searchable list of the
-//! installed ones, text size, density, corners, motion, smooth scrolling and Mica, and a bar to
-//! reset, export or import the whole appearance.
+//! it to the whole window, and the Settings toast «Сохранено · Отменить» takes it back. Under
+//! the preview, in the groups of «Группы»: the two looks; light/dark and the dark and the light
+//! presets of the window's look; the accent (the preset's own, a swatch or any colour); the
+//! three fonts with a searchable list of the installed ones; text size, density and corners;
+//! motion, smooth scrolling and Mica; then export, import and reset.
+//!
+//! The looks, the presets and the accent are drawn as the concept draws them (a heading over the
+//! tiles, cells without a title in a card); in a search pass the page hands the search the same
+//! choices as titled rows, so «тема» or «акцент» finds them.
 
-use std::{ops::Range, path::PathBuf, rc::Rc};
+use std::{ops::Range, path::PathBuf};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight, Hsla,
+    AnyElement, AppContext as _, AsyncApp, Context, Div, Entity, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _, PathPromptOptions,
     ScrollEvent, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Subscription, UniformListScrollHandle, WeakEntity, Window, div, prelude::FluentBuilder as _,
@@ -27,10 +31,10 @@ use crate::{
     api::{AppSettings, Kind, ThemePref},
     appearance::{self as ap, Appearance, Corners, Density, FontSlot, MotionPref, TEXT_SIZES},
     i18n::{L, Lang, lang},
-    model::{AppModel, ToastAction, ToastTone},
+    model::{AppModel, SettingsSection, ToastTone},
     prefs::Look,
     theme::{self, Palette, Preset, glyph},
-    views::dialogs::{Btn, Size, btn, tip},
+    views::dialogs::tip,
 };
 
 /// The page's own state, kept in `SettingsView`.
@@ -51,8 +55,8 @@ pub(super) struct Page {
     subs: Vec<Subscription>,
     /// What the pointer rests on, shown by the preview instead of what is chosen.
     hover: Option<Hover>,
-    /// The toast of the last click on a look, theme or accent, and what its «Undo» puts back.
-    undo: Option<(u64, Before)>,
+    /// The height of the pinned head as last drawn (it is smaller in a low window).
+    head_h: f32,
 }
 
 impl Page {
@@ -72,7 +76,7 @@ enum Hover {
     Accent(Option<u32>),
 }
 
-/// What a click on a look, a theme or an accent may change, as it was before.
+/// What a change on this page may touch, as it was before: «Отменить» puts it back.
 #[derive(Clone, PartialEq)]
 struct Before {
     a: Appearance,
@@ -92,16 +96,7 @@ impl Before {
     fn restore(&self, m: &mut AppModel, cx: &mut Context<AppModel>) {
         m.set_appearance(self.a.clone(), cx);
         if m.prefs.theme != self.theme {
-            let t = self.theme;
-            m.set_theme(t, cx);
-            m.save_app_settings(
-                L(
-                    "Couldn't save the settings",
-                    "Не удалось сохранить настройки",
-                ),
-                |s| s.theme = t,
-                cx,
-            );
+            save_theme(m, self.theme, cx);
         }
         if m.look() != self.look {
             m.set_look(self.look, cx);
@@ -109,15 +104,32 @@ impl Before {
     }
 }
 
-/// The frame's padding around a page (`set-body` in `mod.rs`): the pinned preview reaches over
-/// it to the pane's edges.
-const BODY_TOP: f32 = 18.;
-const BODY_X: f32 = 26.;
-/// The room above and below the preview.
-const HEAD_PAD: f32 = 14.;
-/// The height of the pinned head under the frame's padding, its hairline included: the page
-/// leaves this much room at its top.
-const HEAD_H: f32 = HEAD_PAD * 2. + preview::H + 1.;
+/// Light, dark or as Windows: the window's own pref and the app's settings, as General's
+/// switch saved it before it moved here.
+fn save_theme(m: &mut AppModel, t: ThemePref, cx: &mut Context<AppModel>) {
+    m.set_theme(t, cx);
+    m.save_app_settings(
+        L(
+            "Couldn't save the settings",
+            "Не удалось сохранить настройки",
+        ),
+        |s| s.theme = t,
+        cx,
+    );
+}
+
+/// The frame's padding around a page (`set-body` in `mod.rs`: 4 px at the top, 28 at the
+/// sides): the pinned head reaches over it to the pane's edges.
+const BODY_TOP: f32 = 4.;
+const BODY_X: f32 = 28.;
+/// Below this window height the preview is drawn lower, so the groups keep most of the body.
+const LOW_WINDOW: f32 = 720.;
+/// The preview's height and the room above and below it: full, and in a low window.
+const FULL: (f32, f32) = (preview::H, 14.);
+const LOW: (f32, f32) = (150., 10.);
+
+/// The names of every theme, for the search.
+const THEME_WORDS: &str = "themes presets night graphite midnight contrast paper sand chalk dark fjord oled frost parchment темы ночь графит полночь контраст бумага песок мел тёмная фьорд иней пергамент";
 
 /// Whether the list moved for this wheel event (it has already taken it): it could still go
 /// that way before. A list without overflow, or at its end, leaves the event to the page.
@@ -140,7 +152,7 @@ fn list_takes_wheel(h: &UniformListScrollHandle, e: &ScrollEvent, window: &Windo
     }
 }
 
-/// A preset card's width: four fit in a row at the narrowest window.
+/// A preset tile's width: four fit in a row at the narrowest window.
 const CARD_W: f32 = 146.;
 /// The height of a line of the font list.
 const FONT_ROW_H: f32 = 34.;
@@ -157,133 +169,37 @@ impl SettingsView {
             let m = self.model.read(cx);
             (m.prefs.appearance.clone(), m.look(), m.prefs.theme, m.mode)
         };
+        let searching = ui::searching();
+        let (pv_h, pad) = if window.viewport_size().height < px(LOW_WINDOW) {
+            LOW
+        } else {
+            FULL
+        };
+        // Under the frame's padding, its hairline included.
+        let head_h = pad * 2. + pv_h + 1.;
+        if !searching {
+            self.look_page.head_h = head_h;
+        }
 
-        let mut body = div()
+        let body = div()
             .relative()
             .flex()
             .flex_col()
             // The room the pinned preview covers at the top.
-            .child(div().flex_shrink_0().h(px(HEAD_H)))
-            .child(ui::sub(L("Window look", "Вид окна"), false, p))
-            .child(self.look_tiles(look, p, cx))
-            .child(ui::sub(L("Theme", "Тема"), false, p))
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Light or dark", "Светлая или тёмная"),
-                        Some((
-                            L(
-                                "«Match Windows» follows the app mode of Windows.",
-                                "«Как в Windows» следует за режимом приложений Windows.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(self.mode_seg(theme_now, p, cx)),
-            );
-        for dark in [true, false] {
-            let title = if dark {
-                L("Dark", "Тёмные")
-            } else {
-                L("Light", "Светлые")
-            };
-            // Both heads are as tall as the «on screen» pill, which only one of them shows: the
-            // tiles under them stay put when the theme flips.
-            let head = div()
-                .mt(px(if dark { 4. } else { 14. }))
-                .mb(px(8.))
-                .min_h(px(PILL_H))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .text_size(theme::fs(12.))
-                .line_height(theme::fs(16.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text_2)
-                .child(title)
-                .when(dark == p.dark, |d| d.child(now_pill(p)));
-            // Four to a row; a short row keeps the tiles as wide as a full one.
-            let mut grid = div().flex().gap(px(10.));
-            let mut n = 0;
-            for pr in theme::presets(look, dark) {
-                let on = theme::chosen(&a, look, dark).key == pr.key;
-                grid = grid.child(self.preset_tile(pr, on, &a, p, cx));
-                n += 1;
-            }
-            for _ in n..4 {
-                grid = grid.child(div().flex_1().min_w(px(CARD_W - 16.)));
-            }
-            body = body.child(head).child(grid);
+            .when(!searching, |d| d.child(div().flex_shrink_0().h(px(head_h))))
+            .child(self.look_group(look, p, cx))
+            .child(self.theme_group(&a, look, theme_now, p, cx))
+            .child(self.accent_group(&a, look, p, window, cx))
+            .child(self.fonts_group(&a, p, window, cx))
+            .child(self.sizes_group(&a, p, cx))
+            .child(self.motion_group(&a, p, window, cx));
+        if searching {
+            return body;
         }
-        body = body
-            .child(ui::sub(L("Accent", "Акцент"), false, p))
-            .child(self.accent_block(&a, look, p, window, cx))
-            .child(ui::sub(L("Fonts", "Шрифты"), false, p));
-        for slot in FontSlot::ALL {
-            body = body.child(self.font_row(slot, &a, p, window, cx));
-        }
-        let head = self.preview_head(&a, look, kind, p);
-        body.child(ui::sub(
-            L("Size and density", "Размер и плотность"),
-            false,
-            p,
-        ))
-        .child(self.sizes(&a, p, window, cx))
-        .child(
-            ui::bar(false)
-                .pt(px(16.))
-                .child(
-                    btn(
-                        "set-look-reset",
-                        Btn::Ghost,
-                        Size::Sm,
-                        Some(glyph::REFRESH),
-                        L("Reset appearance", "Сбросить оформление"),
-                        a == Appearance::default(),
-                        p,
-                    )
-                    .when(a != Appearance::default(), |b| {
-                        b.on_click(cx.listener(|this, _, _, cx| this.reset_appearance(cx)))
-                    }),
-                )
-                .child(div().flex_1())
-                .child(
-                    btn(
-                        "set-look-export",
-                        Btn::Ghost,
-                        Size::Sm,
-                        Some(glyph::SAVE),
-                        L("Export…", "Экспорт…"),
-                        false,
-                        p,
-                    )
-                    .tooltip(tip(L(
-                        "Save the appearance as a .json file",
-                        "Сохранить оформление в файл .json",
-                    )))
-                    .on_click(cx.listener(|this, _, _, cx| this.export_appearance(cx))),
-                )
-                .child(
-                    btn(
-                        "set-look-import",
-                        Btn::Ghost,
-                        Size::Sm,
-                        Some(glyph::OPEN),
-                        L("Import…", "Импорт…"),
-                        false,
-                        p,
-                    )
-                    .tooltip(tip(L(
-                        "Load an appearance saved with Export",
-                        "Загрузить оформление, сохранённое кнопкой «Экспорт»",
-                    )))
-                    .on_click(cx.listener(|this, _, _, cx| this.import_appearance(cx))),
-                ),
-        )
-        // Last, so it paints over the groups that slide under it.
-        .child(preview::pinned(&self.scroll, head))
+        let head = self.preview_head(&a, look, kind, pv_h, pad, p);
+        body.child(self.look_foot(&a, p, cx))
+            // Last, so it paints over the groups that slide under it.
+            .child(preview::pinned(&self.scroll, head))
     }
 
     // ---- the preview ---------------------------------------------------------------------------
@@ -291,8 +207,8 @@ impl SettingsView {
     /// How much of the visible body the open page covers with what it pins over its top: a
     /// setting the search brings into view goes below it.
     pub(super) fn pinned_top(&self) -> f32 {
-        if self.shown == Some(crate::model::SettingsSection::Appearance) {
-            HEAD_H
+        if self.shown == Some(SettingsSection::Appearance) {
+            self.look_page.head_h
         } else {
             0.
         }
@@ -333,7 +249,15 @@ impl SettingsView {
 
     /// The head pinned over the page: the preview and what it is about. It reaches over the
     /// frame's padding to the pane's edges and covers what scrolls under it.
-    fn preview_head(&self, a: &Appearance, look: Look, kind: Kind, p: &Palette) -> Div {
+    fn preview_head(
+        &self,
+        a: &Appearance,
+        look: Look,
+        kind: Kind,
+        pv_h: f32,
+        pad: f32,
+        p: &Palette,
+    ) -> Div {
         let (l, pr, accent) = self.shown(a, look, p.dark);
         let q = Palette::of(&pr.tokens, pr.dark, kind, false, l, accent);
         let trying =
@@ -382,9 +306,9 @@ impl SettingsView {
             .top(px(-BODY_TOP))
             .left(px(-BODY_X))
             .right(px(-BODY_X))
-            .h(px(BODY_TOP + HEAD_H))
-            .pt(px(BODY_TOP + HEAD_PAD))
-            .pb(px(HEAD_PAD))
+            .h(px(BODY_TOP + pad * 2. + pv_h + 1.))
+            .pt(px(BODY_TOP + pad))
+            .pb(px(pad))
             .px(px(BODY_X))
             .flex()
             .items_center()
@@ -394,52 +318,63 @@ impl SettingsView {
             .border_color(p.line)
             // What slides under it takes no pointer; the wheel still scrolls the page.
             .block_mouse_except_scroll()
-            .child(preview::window(l, &q))
+            .child(preview::window(l, &q, pv_h))
             .child(note)
     }
 
     // ---- changing ------------------------------------------------------------------------------
 
-    /// Runs a click on a look, a theme or an accent, with a toast to undo it. Clicks in a row,
-    /// while the last toast is still up, go back to before the first of them.
+    /// Runs a change of the look, the theme or the appearance. The toast «Сохранено · Отменить»
+    /// names `name` (else the row pressed), and «Отменить» puts all three back as they were.
     fn undoable(
         &mut self,
-        text: String,
+        name: Option<String>,
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut Self, &mut Context<Self>),
     ) {
-        let now = Before::of(self.model.read(cx));
-        let before = match self.look_page.undo.take() {
-            Some((id, b)) if self.model.read(cx).toasts.iter().any(|t| t.id == id) => {
-                self.model.update(cx, |m, cx| m.dismiss(id, cx));
-                b
-            }
-            _ => now.clone(),
-        };
+        let before = Before::of(self.model.read(cx));
+        if let Some(n) = name {
+            ui::touch(n.into());
+        }
         change(self, cx);
         if Before::of(self.model.read(cx)) == before {
-            // Back where the row of clicks started: nothing to undo.
+            ui::untouch();
             return;
         }
-        let back = before.clone();
-        let id = self.model.update(cx, |m, cx| {
-            let action = ToastAction {
-                label: L("Undo", "Отменить").to_owned(),
-                run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
-                    back.restore(m, cx)
-                }),
-            };
-            m.toast(text, ToastTone::Info, Some(8), Some(action), cx)
+        self.saved(
+            move |this, cx| this.model.update(cx, |m, cx| before.restore(m, cx)),
+            cx,
+        );
+    }
+
+    /// Changes the appearance (named after the row pressed).
+    fn edit_appearance(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Appearance)) {
+        self.undoable(None, cx, |this, cx| {
+            this.model.update(cx, |m, cx| {
+                let mut a = m.prefs.appearance.clone();
+                edit(&mut a);
+                m.set_appearance(a, cx);
+            })
         });
-        self.look_page.undo = Some((id, before));
+    }
+
+    /// Light, dark or as Windows.
+    fn pick_mode(&mut self, t: ThemePref, cx: &mut Context<Self>) {
+        self.undoable(None, cx, |this, cx| {
+            this.model.update(cx, |m, cx| {
+                if m.prefs.theme != t {
+                    save_theme(m, t, cx);
+                }
+            })
+        });
     }
 
     fn pick_look(&mut self, l: Look, cx: &mut Context<Self>) {
-        let text = match lang() {
-            Lang::En => format!("Window look: {}", look_name(l)),
-            Lang::Ru => format!("Вид окна: {}", look_name(l)),
+        let name = match lang() {
+            Lang::En => format!("window look “{}”", look_name(l)),
+            Lang::Ru => format!("вид окна «{}»", look_name(l)),
         };
-        self.undoable(text, cx, |this, cx| {
+        self.undoable(Some(name), cx, |this, cx| {
             this.model.update(cx, |m, cx| {
                 if m.look() != l {
                     m.set_look(l, cx);
@@ -450,23 +385,28 @@ impl SettingsView {
 
     /// A preset picks it for its mode and, when the other mode is on screen, switches to it.
     fn pick_preset(&mut self, pr: &'static Preset, shown_dark: bool, cx: &mut Context<Self>) {
-        let text = match lang() {
-            Lang::En => format!("Theme: {}", pr.name()),
-            Lang::Ru => format!("Тема: {}", pr.name()),
+        let name = match lang() {
+            Lang::En => format!("theme “{}”", pr.name()),
+            Lang::Ru => format!("тема «{}»", pr.name()),
         };
         let (look, dark, key) = (pr.look, pr.dark, pr.key);
-        self.undoable(text, cx, |this, cx| {
-            this.edit_appearance(cx, |a| a.set_preset(look, dark, key));
-            if dark != shown_dark {
-                this.set_mode(
-                    if dark {
-                        ThemePref::Dark
-                    } else {
-                        ThemePref::Light
-                    },
-                    cx,
-                );
-            }
+        self.undoable(Some(name), cx, |this, cx| {
+            this.model.update(cx, |m, cx| {
+                let mut a = m.prefs.appearance.clone();
+                a.set_preset(look, dark, key);
+                m.set_appearance(a, cx);
+                if dark != shown_dark {
+                    save_theme(
+                        m,
+                        if dark {
+                            ThemePref::Dark
+                        } else {
+                            ThemePref::Light
+                        },
+                        cx,
+                    );
+                }
+            })
         });
     }
 
@@ -476,79 +416,67 @@ impl SettingsView {
         // the choice was already this one).
         self.look_page.hex_bad = false;
         self.look_page.hex_synced = None;
-        let text = match (lang(), rgb) {
-            (Lang::En, Some(_)) => format!("Accent: {name}"),
-            (Lang::Ru, Some(_)) => format!("Акцент: {name}"),
-            (_, None) => L("The theme's own accent", "Акцент из темы").to_owned(),
+        let name = match (lang(), rgb) {
+            (Lang::En, Some(_)) => format!("accent “{name}”"),
+            (Lang::Ru, Some(_)) => format!("акцент «{name}»"),
+            (_, None) => L("the theme's own accent", "акцент из темы").to_owned(),
         };
-        self.undoable(text, cx, |this, cx| {
-            this.edit_appearance(cx, |a| a.set_accent(look, rgb))
+        self.undoable(Some(name), cx, |this, cx| {
+            this.model.update(cx, |m, cx| {
+                let mut a = m.prefs.appearance.clone();
+                a.set_accent(look, rgb);
+                m.set_appearance(a, cx);
+            })
         });
         cx.notify();
-    }
-
-    fn edit_appearance(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Appearance)) {
-        self.model.update(cx, |m, cx| {
-            let mut a = m.prefs.appearance.clone();
-            edit(&mut a);
-            m.set_appearance(a, cx);
-        });
-    }
-
-    /// Light, dark or as Windows: saved like the switch in General.
-    fn set_mode(&mut self, t: ThemePref, cx: &mut Context<Self>) {
-        self.model.update(cx, |m, cx| m.set_theme(t, cx));
-        self.edit_app(cx, |a| a.theme = t);
     }
 
     fn reset_appearance(&mut self, cx: &mut Context<Self>) {
         self.look_page.picking = None;
         self.look_page.hex_bad = false;
-        self.model.update(cx, |m, cx| {
-            let before = m.prefs.appearance.clone();
-            m.set_appearance(Appearance::default(), cx);
-            m.toast_undo(
-                L("The appearance is reset", "Оформление сброшено"),
-                move |m, cx| m.set_appearance(before.clone(), cx),
-                cx,
-            );
+        let name = L("the appearance by default", "оформление по умолчанию").to_owned();
+        self.undoable(Some(name), cx, |this, cx| {
+            this.model
+                .update(cx, |m, cx| m.set_appearance(Appearance::default(), cx))
         });
     }
 
     fn pick_font(&mut self, slot: FontSlot, family: Option<String>, cx: &mut Context<Self>) {
+        ui::touch(slot_title(slot).into());
         self.edit_appearance(cx, |a| a.set_font(slot, family));
     }
 
-    // ---- light and dark, presets ---------------------------------------------------------------
+    // ---- the window's look ---------------------------------------------------------------------
 
-    fn mode_seg(&mut self, now: ThemePref, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let mut seg = ui::seg(p);
-        for (t, svg, label) in [
-            (
-                ThemePref::System,
-                "monitor",
-                L("Match Windows", "Как в Windows"),
-            ),
-            (ThemePref::Dark, "moon", L("Dark", "Тёмная")),
-            (ThemePref::Light, "sun", L("Light", "Светлая")),
-        ] {
-            seg = seg.child(
-                ui::seg_item_icon(
-                    format!("set-look-mode-{}", t.as_str()),
-                    svg,
-                    label,
-                    t == now,
-                    p,
+    /// «Вид окна»: the two tiles under the heading; in a search pass, a row that holds them.
+    fn look_group(&mut self, look: Look, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let title = L("Window look", "Вид окна");
+        if ui::searching() {
+            let tiles = self.look_tiles(look, false, p, cx);
+            return ui::Group::new(title)
+                .row(
+                    ui::Row::new("set-look-row", title)
+                        .hint(L("Tablo or Classic", "Табло или Классика"))
+                        .keywords("look tablo classic табло классика")
+                        .wide()
+                        .control(tiles),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.set_mode(t, cx))),
-            );
+                .build(p);
         }
-        seg
+        div()
+            .mt(px(20.))
+            .flex()
+            .flex_col()
+            .child(ui::heading(title, None, p))
+            .child(self.look_tiles(look, true, p, cx))
+            .into_any_element()
     }
 
     /// The two looks as tiles, each with a small drawing of itself in the theme on screen.
-    fn look_tiles(&mut self, look: Look, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let mut row = div().flex().gap(px(10.)).mb(px(8.));
+    /// `live`: the pointer on a tile shows it in the preview (not in search results, where there
+    /// is no preview).
+    fn look_tiles(&mut self, look: Look, live: bool, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut row = div().flex().gap(px(10.));
         for (l, line) in [
             (
                 Look::Tablo,
@@ -612,13 +540,116 @@ impl SettingsView {
                     .when(on, |d| {
                         d.child(check_badge(p).absolute().top(px(9.)).right(px(9.)))
                     })
-                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                        this.hover_preview(Hover::Look(l), *on, cx)
-                    }))
+                    .when(live, |d| {
+                        d.on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                            this.hover_preview(Hover::Look(l), *on, cx)
+                        }))
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| this.pick_look(l, cx))),
             );
         }
         row
+    }
+
+    // ---- light and dark, presets ---------------------------------------------------------------
+
+    /// «Тема»: light or dark, then the presets of the window's look in a cell of their own.
+    fn theme_group(
+        &mut self,
+        a: &Appearance,
+        look: Look,
+        now: ThemePref,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let title = L("Theme", "Тема");
+        let items = [
+            (ThemePref::System, L("Match Windows", "Как в Windows")),
+            (ThemePref::Dark, L("Dark", "Тёмная")),
+            (ThemePref::Light, L("Light", "Светлая")),
+        ];
+        let mode = ui::Row::new(
+            "set-look-mode-row",
+            L("Light or dark", "Светлая или тёмная"),
+        )
+        .hint(L(
+            "«Match Windows» follows the app mode of Windows.",
+            "«Как в Windows» следует за режимом приложений Windows.",
+        ))
+        .keywords("theme dark light тема тёмная светлая")
+        .control(ui::choice("set-look-mode", &items, now, p, |t| {
+            Box::new(cx.listener(move |this, _, _, cx| this.pick_mode(t, cx)))
+        }))
+        .changed(
+            now != ThemePref::default(),
+            cx.listener(|this, _, _, cx| this.pick_mode(ThemePref::default(), cx)),
+        );
+        let live = !ui::searching();
+        let grid = self.preset_grid(a, look, live, p, cx);
+        if !live {
+            return ui::Group::new(title)
+                .row(mode)
+                .row(
+                    ui::Row::new("set-presets-row", L("Themes", "Темы"))
+                        .hint(L(
+                            "The dark and the light themes of the window's look.",
+                            "Тёмные и светлые темы вида окна.",
+                        ))
+                        .keywords(THEME_WORDS)
+                        .wide()
+                        .control(grid),
+                )
+                .build(p);
+        }
+        concept_group(title, vec![mode.draw(p), wide_cell(grid)], p)
+    }
+
+    /// The dark and the light presets of `look`, each under its heading (the one on screen
+    /// says so), four tiles to a row.
+    fn preset_grid(
+        &mut self,
+        a: &Appearance,
+        look: Look,
+        live: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut out = div().flex().flex_col();
+        for dark in [true, false] {
+            let title = if dark {
+                L("Dark", "Тёмные")
+            } else {
+                L("Light", "Светлые")
+            };
+            // Both heads are as tall as the «on screen» pill, which only one of them shows: the
+            // tiles under them stay put when the theme flips.
+            let head = div()
+                .mt(px(if dark { 0. } else { 14. }))
+                .mb(px(8.))
+                .min_h(px(PILL_H))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(theme::fs(12.))
+                .line_height(theme::fs(16.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text_2)
+                .child(title)
+                .when(dark == p.dark, |d| d.child(now_pill(p)));
+            // Four to a row; a short row keeps the tiles as wide as a full one.
+            let mut grid = div().flex().gap(px(10.));
+            let mut n = 0;
+            for pr in theme::presets(look, dark) {
+                let on = theme::chosen(a, look, dark).key == pr.key;
+                grid = grid.child(self.preset_tile(pr, on, a, live, p, cx));
+                n += 1;
+            }
+            for _ in n..4 {
+                grid = grid.child(div().flex_1().min_w(px(CARD_W - 16.)));
+            }
+            out = out.child(head).child(grid);
+        }
+        out
     }
 
     /// A preset as a tile: a sample of the window in its colours with the accent on it, its
@@ -628,6 +659,7 @@ impl SettingsView {
         pr: &'static Preset,
         on: bool,
         a: &Appearance,
+        live: bool,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -743,18 +775,50 @@ impl SettingsView {
             )
             // Over the sample, so the ring is not hidden under it.
             .when(on, |d| d.child(ring(theme::r(9.), p.k)))
-            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                this.hover_preview(Hover::Preset(key), *on, cx)
-            }))
+            .when(live, |d| {
+                d.on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                    this.hover_preview(Hover::Preset(key), *on, cx)
+                }))
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.pick_preset(pr, shown_dark, cx)))
     }
 
     // ---- accent --------------------------------------------------------------------------------
 
+    /// «Акцент»: the swatches and a colour of one's own in one cell; in a search pass, a row.
+    fn accent_group(
+        &mut self,
+        a: &Appearance,
+        look: Look,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let title = L("Accent", "Акцент");
+        let live = !ui::searching();
+        let block = self.accent_block(a, look, live, p, window, cx);
+        if !live {
+            return ui::Group::new(title)
+                .row(
+                    ui::Row::new("set-accent-row", title)
+                        .hint(L(
+                            "The colour of buttons, selection and bars, or your own #RRGGBB.",
+                            "Цвет кнопок, выделения и полос или свой #RRGGBB.",
+                        ))
+                        .keywords("accent colour color hex swatch цвет свой")
+                        .wide()
+                        .control(block),
+                )
+                .build(p);
+        }
+        concept_group(title, vec![wide_cell(block)], p)
+    }
+
     fn accent_block(
         &mut self,
         a: &Appearance,
         look: Look,
+        live: bool,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -767,43 +831,27 @@ impl SettingsView {
         })
         .into();
 
-        let ring = |id: SharedString, on: bool, inner: Div| {
-            div()
-                .id(id)
-                .flex_shrink_0()
-                .size(px(30.))
-                .rounded_full()
-                .border_2()
-                .border_color(if on {
-                    p.text
-                } else {
-                    gpui_kit::transparent_black()
-                })
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .child(inner)
-        };
-        let mut row = div().flex().flex_wrap().items_center().gap(px(6.));
+        let mut row = div().flex().flex_wrap().items_center().gap(px(8.));
         let own_on = saved.is_none();
-        let hover = p.line_2;
+        let hover = p.text_3;
         row = row.child(
             div()
                 .id("set-accent-own")
+                .relative()
                 .flex_shrink_0()
                 .h(px(30.))
-                .pl(px(5.))
-                .pr(px(11.))
-                .mr(px(6.))
+                .pl(px(6.))
+                .pr(px(12.))
+                .mr(px(4.))
                 .rounded_full()
-                .border_2()
+                .border_1()
                 .border_color(if own_on { p.text } else { p.line_2 })
                 .flex()
                 .items_center()
                 .gap(px(7.))
                 .cursor_pointer()
                 .when(!own_on, |d| d.hover(move |s| s.border_color(hover)))
+                .when(own_on, |d| d.child(ring(px(15.), p.text)))
                 .child(
                     // Classic's own accent is two colours: blue Intake, green Air.
                     div()
@@ -828,28 +876,45 @@ impl SettingsView {
                         .text_color(if own_on { p.text } else { p.text_2 })
                         .child(L("Theme's own", "Из темы")),
                 )
-                .on_hover(cx.listener(|this, on: &bool, _, cx| {
-                    this.hover_preview(Hover::Accent(None), *on, cx)
-                }))
+                .when(live, |d| {
+                    d.on_hover(cx.listener(|this, on: &bool, _, cx| {
+                        this.hover_preview(Hover::Accent(None), *on, cx)
+                    }))
+                })
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_accent(look, None, "", cx))),
         );
         for (en, ru, rgb) in theme::SWATCHES {
+            let on = saved == Some(rgb);
+            let c = Hsla::from(gpui_kit::rgb(rgb));
+            let hover = p.line_2;
             row = row.child(
-                ring(
-                    format!("set-accent-{rgb:06x}").into(),
-                    saved == Some(rgb),
-                    div()
-                        .size(px(22.))
-                        .rounded_full()
-                        .bg(Hsla::from(gpui_kit::rgb(rgb))),
-                )
-                .tooltip(tip(L(en, ru)))
-                .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                    this.hover_preview(Hover::Accent(Some(rgb)), *on, cx)
-                }))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.pick_accent(look, Some(rgb), L(en, ru), cx)
-                })),
+                div()
+                    .id(SharedString::from(format!("set-accent-{rgb:06x}")))
+                    .flex_shrink_0()
+                    .size(px(34.))
+                    .p(px(2.))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(if on { c } else { gpui_kit::transparent_black() })
+                    .cursor_pointer()
+                    .when(!on, |d| d.hover(move |s| s.border_color(hover)))
+                    .child(
+                        div()
+                            .size_full()
+                            .rounded_full()
+                            .bg(c)
+                            .border_1()
+                            .border_color(gpui_kit::black().opacity(0.14)),
+                    )
+                    .tooltip(tip(L(en, ru)))
+                    .when(live, |d| {
+                        d.on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                            this.hover_preview(Hover::Accent(Some(rgb)), *on, cx)
+                        }))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.pick_accent(look, Some(rgb), L(en, ru), cx)
+                    })),
             );
         }
         let hex = self.hex_box(window, cx);
@@ -863,71 +928,100 @@ impl SettingsView {
         }
         let preview = ap::parse_hex(hex.read(cx).value().trim()).or(saved);
         let bad = self.look_page.hex_bad;
-        let own_row = div()
+        let focus = hex.read(cx).focus_handle(cx);
+        let field_h = (f32::from(theme::fs(13.)) + 17.).max(30.);
+        let field = div()
+            .flex_shrink_0()
+            .w(px(150. * ui::text_scale()))
+            .h(px(field_h))
+            .px(px(10.))
             .flex()
             .items_center()
-            .gap(px(10.))
+            .gap(px(8.))
+            .rounded(theme::r(7.))
+            .bg(ui::field_bg(p))
+            .border_1()
+            .border_color(if bad {
+                p.red
+            } else if focused {
+                p.k
+            } else {
+                p.line_2
+            })
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                window.focus(&focus, cx);
+            })
             .child(
                 div()
-                    .text_size(theme::fs(12.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.text_2)
-                    .child(L("Your own colour", "Свой цвет")),
+                    .flex_shrink_0()
+                    .size(px(14.))
+                    .rounded_full()
+                    .border_1()
+                    .map(|d| match preview {
+                        Some(c) => d
+                            .bg(Hsla::from(gpui_kit::rgb(c)))
+                            .border_color(gpui_kit::black().opacity(0.18)),
+                        None => d.border_color(p.line_2),
+                    }),
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .size(px(22.))
-                            .rounded_full()
-                            .border_1()
-                            .border_color(if preview.is_some() { p.text } else { p.line_2 })
-                            .bg(preview.map_or(gpui_kit::transparent_black(), |c| {
-                                Hsla::from(gpui_kit::rgb(c))
-                            })),
-                    )
-                    .child(ui::input_box(&hex, focused, bad, true, Some(96.), 30., p)),
+                div().flex_1().min_w_0().child(
+                    Input::new(&hex)
+                        .appearance(false)
+                        .bordered(false)
+                        .h(px(field_h - 2.))
+                        .px_0()
+                        .font_family(theme::font_mono())
+                        .text_size(theme::fs(12.)),
+                ),
             );
         let line = if bad {
-            ui::block_small(
-                L(
-                    "A colour is written #RRGGBB, for example #FF5D8F.",
-                    "Цвет записывается как #RRGGBB, например #FF5D8F.",
-                ),
-                p.red,
-            )
+            div().text_color(p.red).child(L(
+                "A colour is written #RRGGBB, for example #FF5D8F.",
+                "Цвет записывается как #RRGGBB, например #FF5D8F.",
+            ))
         } else {
-            ui::block_small(
-                match look {
-                    Look::Tablo => L(
-                        "The colour of the switch, selection, buttons and bars. Too pale for paper, it turns into the ink of a dark pill, like the lime.",
-                        "Цвет переключателя, выделения, кнопок и полос. Слишком светлый для «бумаги» становится надписью на тёмной плашке, как лайм.",
-                    ),
-                    Look::Classic => L(
-                        "The theme's own: blue Intake, green Air. A colour of your own paints both tabs; the colours of states stay.",
-                        "Свой у темы: синяя Приёмная, зелёный Эфир. Выбранный цвет красит обе вкладки; цвета состояний раздач остаются.",
-                    ),
-                },
-                p.text_3,
-            )
+            div().text_color(p.text_3).child(match look {
+                Look::Tablo => L(
+                    "The colour of the switch, selection, buttons and bars. Too pale for paper, it turns into the ink of a dark pill, like the lime.",
+                    "Цвет переключателя, выделения, кнопок и полос. Слишком светлый для «бумаги» становится надписью на тёмной плашке, как лайм.",
+                ),
+                Look::Classic => L(
+                    "The theme's own: blue Intake, green Air. A colour of your own paints both tabs; the colours of states stay.",
+                    "Свой у темы: синяя Приёмная, зелёный Эфир. Выбранный цвет красит обе вкладки; цвета состояний раздач остаются.",
+                ),
+            })
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .px(px(16.))
-            .py(px(13.))
-            .mb(px(8.))
-            .rounded(theme::r(10.))
-            .bg(p.raise)
-            .border_1()
-            .border_color(p.line)
-            .child(row)
-            .child(own_row)
-            .child(line)
+        div().flex().flex_col().child(row).child(
+            div()
+                .mt(px(12.))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(14.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .text_size(theme::fs(12.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.text_2)
+                                .child(L("Your own colour", "Свой цвет")),
+                        )
+                        .child(field),
+                )
+                .child(
+                    line.flex_1()
+                        .min_w(px(200.))
+                        .text_size(theme::fs(12.))
+                        .line_height(theme::fs(16.8)),
+                ),
+        )
     }
 
     /// The box for a colour of one's own, made once.
@@ -968,6 +1062,7 @@ impl SettingsView {
             _ if t.is_empty() => false,
             Some(rgb) if digits.len() == 6 || done => {
                 if self.model.read(cx).prefs.appearance.accent(look) != Some(rgb) {
+                    ui::touch(L("Your own colour", "Свой цвет").into());
                     self.edit_appearance(cx, |a| a.set_accent(look, Some(rgb)));
                 }
                 false
@@ -983,68 +1078,83 @@ impl SettingsView {
 
     // ---- fonts ---------------------------------------------------------------------------------
 
+    /// «Шрифты»: a row a slot, its sample under the title and its family on a button; the open
+    /// one's list is a cell under it.
+    fn fonts_group(
+        &mut self,
+        a: &Appearance,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let title = L("Fonts", "Шрифты");
+        if ui::searching() {
+            let rows: Vec<ui::Row> = FontSlot::ALL
+                .into_iter()
+                .map(|slot| self.font_row(slot, a, p, cx))
+                .collect();
+            return ui::Group::new(title).rows(rows).build(p);
+        }
+        let mut cells = Vec::new();
+        for slot in FontSlot::ALL {
+            cells.push(self.font_row(slot, a, p, cx).draw(p));
+            if self.look_page.picking == Some(slot) {
+                let now = slot_font(slot);
+                cells.push(
+                    self.font_picker(slot, now, a, p, window, cx)
+                        .into_any_element(),
+                );
+            }
+        }
+        concept_group(title, cells, p)
+    }
+
     fn font_row(
         &mut self,
         slot: FontSlot,
         a: &Appearance,
         p: &Palette,
-        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> ui::Row {
         let now = slot_font(slot);
-        let (title, sample, size) = match slot {
+        let (sample, size) = match slot {
             FontSlot::Text => (
-                L("Interface", "Интерфейс"),
                 L("Seeding 4 files to 12 peers", "Раздаётся 4 файла, 12 пиров"),
-                14.,
-            ),
-            FontSlot::Display => (
-                L("Big figures and headings", "Крупные цифры и заголовки"),
-                L("1.24 GB/s · Settings", "1,24 ГБ/с · Настройки"),
-                19.,
-            ),
-            FontSlot::Mono => (
-                L("Monospaced", "Моноширинный"),
-                "a3f9 0c12 · 192.168.1.10:51413",
                 13.,
             ),
+            FontSlot::Display => (L("1.24 GB/s · Settings", "1,24 ГБ/с · Настройки"), 17.),
+            FontSlot::Mono => ("D:\\Downloads · 25e6438e…3a09", 12.),
         };
         let missing = a.font(slot).filter(|f| !f.eq_ignore_ascii_case(now));
         let open = self.look_page.picking == Some(slot);
-        let hover = p.line_2;
+        let hover = p.text_3;
         let picker = div()
             .id(SharedString::from(format!("set-font-{}", slot.key())))
             .flex_shrink_0()
+            .min_w(px(190.))
             .max_w(px(230.))
-            .h(px(32.))
+            .h(px(30.))
             .px(px(10.))
             .rounded(theme::r(7.))
-            .bg(p.raise_2)
+            .bg(ui::field_bg(p))
             .border_1()
             .border_color(if open { p.k } else { p.line_2 })
             .flex()
             .items_center()
             .gap(px(8.))
             .cursor_pointer()
-            .hover(move |s| s.border_color(hover))
+            .when(!open, |d| d.hover(move |s| s.border_color(hover)))
             .child(
                 div()
+                    .flex_1()
                     .min_w_0()
                     .truncate()
                     .font_family(now)
-                    .text_size(theme::fs(13.))
+                    .text_size(theme::fs(12.5))
                     .text_color(p.text)
                     .child(now),
             )
-            .child(theme::icon(
-                if open {
-                    glyph::CHEVRON_UP
-                } else {
-                    glyph::CHEVRON_DOWN
-                },
-                12.,
-                p.text_2,
-            ))
+            .child(theme::svg_icon("chevrons-up-down", 13., p.text_3))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let pg = &mut this.look_page;
                 pg.picking = if pg.picking == Some(slot) {
@@ -1054,13 +1164,10 @@ impl SettingsView {
                 };
                 cx.notify();
             }));
-        let label = div()
-            .flex_1()
-            .min_w_0()
+        let below = div()
             .flex()
             .flex_col()
-            .gap(px(3.))
-            .child(ui::title(title, p))
+            .gap(px(4.))
             .child(
                 div()
                     .truncate()
@@ -1068,34 +1175,38 @@ impl SettingsView {
                     .text_size(theme::fs(size))
                     .line_height(theme::fs(size + 6.))
                     .when(slot == FontSlot::Display, |d| {
-                        d.font_weight(FontWeight::SEMIBOLD)
+                        d.font_weight(FontWeight::SEMIBOLD).text_color(p.text)
                     })
-                    .text_color(p.text_2)
+                    .when(slot != FontSlot::Display, |d| d.text_color(p.text_2))
                     .child(sample),
             )
             .when_some(missing, |d, f| {
-                d.child(ui::small(
-                    match lang() {
-                        Lang::En => format!("“{f}” is not installed; {now} stands in."),
-                        Lang::Ru => format!("Шрифта «{f}» нет в системе — вместо него {now}."),
-                    },
-                    p.amber,
-                ))
+                d.child(
+                    div()
+                        .text_size(theme::fs(12.))
+                        .line_height(theme::fs(16.))
+                        .text_color(p.amber)
+                        .child(match lang() {
+                            Lang::En => format!("“{f}” is not installed; {now} stands in."),
+                            Lang::Ru => format!("Шрифта «{f}» нет в системе — вместо него {now}."),
+                        }),
+                )
             });
-        let mut out = div().flex().flex_col().child(
-            ui::row(p)
-                .when(open, |r| r.mb(px(0.)).rounded_b(theme::r(0.)))
-                .child(label)
-                .child(picker),
-        );
-        if open {
-            out = out.child(self.font_picker(slot, now, a, p, window, cx));
-        }
-        out
+        ui::Row::new(
+            SharedString::from(format!("set-font-row-{}", slot.key())),
+            slot_title(slot),
+        )
+        .keywords("font family typeface шрифт гарнитура")
+        .below(below)
+        .control(picker)
+        .changed(
+            a.font(slot).is_some(),
+            cx.listener(move |this, _, _, cx| this.pick_font(slot, None, cx)),
+        )
     }
 
     /// The open list of a font slot: quick choices, a search box and every installed family,
-    /// each name in itself.
+    /// each name in itself. A cell of the fonts' card, under its row.
     fn font_picker(
         &mut self,
         slot: FontSlot,
@@ -1189,18 +1300,14 @@ impl SettingsView {
             Lang::Ru => format!("Шрифтов: {count}"),
         };
         div()
-            .mb(px(8.))
-            .px(px(12.))
+            .pl(px(16.))
+            .pr(px(12.))
             .pt(px(12.))
             .pb(px(8.))
             .flex()
             .flex_col()
             .gap(px(10.))
-            .rounded_b(theme::r(10.))
-            .bg(p.raise)
-            .border_1()
-            .border_t_0()
-            .border_color(p.line)
+            .bg(p.bg_2.opacity(if p.dark { 0.35 } else { 0.5 }))
             .child(chips)
             .child(
                 div()
@@ -1213,7 +1320,7 @@ impl SettingsView {
                             .h(px(32.))
                             .px(px(9.))
                             .rounded(theme::r(8.))
-                            .bg(p.raise_2)
+                            .bg(ui::field_bg(p))
                             .border_1()
                             .border_color(p.line_2)
                             .flex()
@@ -1294,207 +1401,271 @@ impl SettingsView {
         st
     }
 
-    // ---- sizes ---------------------------------------------------------------------------------
+    // ---- sizes, motion -------------------------------------------------------------------------
 
-    fn sizes(
-        &mut self,
-        a: &Appearance,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let mut text = ui::seg(p);
+    /// «Размер и плотность»: text size, density and corners.
+    fn sizes_group(&mut self, a: &Appearance, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let d = Appearance::default();
         // A size between the choices (from an imported file) lights the nearest one.
         let near = TEXT_SIZES
             .iter()
             .copied()
             .min_by_key(|n| (i64::from(*n) - i64::from(a.text_size)).abs())
             .unwrap_or(a.text_size);
-        for n in TEXT_SIZES {
-            text = text.child(
-                ui::seg_item(format!("set-text-{n}"), format!("{n}\u{a0}%"), near == n, p)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+        let labels: Vec<String> = TEXT_SIZES.iter().map(|n| format!("{n}\u{a0}%")).collect();
+        let sizes: Vec<(u32, &str)> = TEXT_SIZES
+            .iter()
+            .copied()
+            .zip(labels.iter().map(String::as_str))
+            .collect();
+        let text =
+            ui::Row::new("set-text-row", L("Text size", "Размер текста"))
+                .hint(L(
+                    "Big figures grow less, so the tiles keep their room.",
+                    "Крупные цифры растут меньше — плиткам хватает места.",
+                ))
+                .keywords("scale zoom масштаб")
+                .control(ui::choice("set-text", &sizes, near, p, |n| {
+                    Box::new(cx.listener(move |this, _, _, cx| {
                         this.edit_appearance(cx, |a| a.text_size = n)
-                    })),
+                    }))
+                }))
+                .changed(
+                    a.text_size != d.text_size,
+                    cx.listener(move |this, _, _, cx| {
+                        this.edit_appearance(cx, |a| a.text_size = d.text_size)
+                    }),
+                );
+        let densities = Density::ALL.map(|v| {
+            (
+                v,
+                match v {
+                    Density::Compact => L("Compact", "Плотно"),
+                    Density::Normal => L("Normal", "Обычно"),
+                    Density::Comfortable => L("Roomy", "Просторно"),
+                },
+            )
+        });
+        let density = ui::Row::new("set-density-row", L("Density", "Плотность"))
+            .hint(L(
+                "The height of the rows in the list and the table.",
+                "Высота строк в списке и таблице.",
+            ))
+            .control(ui::choice("set-density", &densities, a.density, p, |v| {
+                Box::new(
+                    cx.listener(move |this, _, _, cx| this.edit_appearance(cx, |a| a.density = v)),
+                )
+            }))
+            .changed(
+                a.density != d.density,
+                cx.listener(move |this, _, _, cx| {
+                    this.edit_appearance(cx, |a| a.density = d.density)
+                }),
             );
-        }
-        let mut density = ui::seg(p);
-        for d in Density::ALL {
-            let label = match d {
-                Density::Compact => L("Compact", "Плотно"),
-                Density::Normal => L("Normal", "Обычно"),
-                Density::Comfortable => L("Roomy", "Просторно"),
-            };
-            density = density.child(
-                ui::seg_item(format!("set-density-{d:?}"), label, a.density == d, p).on_click(
-                    cx.listener(move |this, _, _, cx| this.edit_appearance(cx, |a| a.density = d)),
-                ),
+        let corner_items = Corners::ALL.map(|v| {
+            (
+                v,
+                match v {
+                    Corners::Rounded => L("Rounded", "Круглые"),
+                    Corners::Soft => L("Soft", "Мягкие"),
+                    Corners::Square => L("Square", "Прямые"),
+                },
+            )
+        });
+        let corners = ui::Row::new("set-corners-row", L("Corners", "Углы"))
+            .hint(L(
+                "Of cards, buttons, fields and menus.",
+                "У карточек, кнопок, полей и меню.",
+            ))
+            .keywords("radius rounded скругление")
+            .control(ui::choice(
+                "set-corners",
+                &corner_items,
+                a.corners,
+                p,
+                |v| {
+                    Box::new(cx.listener(move |this, _, _, cx| {
+                        this.edit_appearance(cx, |a| a.corners = v)
+                    }))
+                },
+            ))
+            .changed(
+                a.corners != d.corners,
+                cx.listener(move |this, _, _, cx| {
+                    this.edit_appearance(cx, |a| a.corners = d.corners)
+                }),
             );
-        }
-        let mut corners = ui::seg(p);
-        for c in Corners::ALL {
-            let label = match c {
-                Corners::Rounded => L("Rounded", "Круглые"),
-                Corners::Soft => L("Soft", "Мягкие"),
-                Corners::Square => L("Square", "Прямые"),
-            };
-            corners = corners.child(
-                ui::seg_item(format!("set-corners-{c:?}"), label, a.corners == c, p).on_click(
-                    cx.listener(move |this, _, _, cx| this.edit_appearance(cx, |a| a.corners = c)),
-                ),
+        ui::Group::new(L("Size and density", "Размер и плотность"))
+            .row(text)
+            .row(density)
+            .row(corners)
+            .build(p)
+    }
+
+    /// «Движение и окно»: motion, smooth scrolling and Mica.
+    fn motion_group(
+        &mut self,
+        a: &Appearance,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let d = Appearance::default();
+        let motions = MotionPref::ALL.map(|v| {
+            (
+                v,
+                match v {
+                    MotionPref::System => L("As Windows", "Как в Windows"),
+                    MotionPref::Full => L("All", "Вся"),
+                    MotionPref::Reduced => L("Less", "Меньше"),
+                },
+            )
+        });
+        let motion = ui::Row::new("set-motion-row", L("Motion", "Анимация"))
+            .hint(L(
+                "«As Windows» follows «Show animations». «Less» keeps the fades and drops the movement.",
+                "«Как в Windows» — по настройке «Показывать анимацию». «Меньше» — без движения, только плавная смена.",
+            ))
+            .keywords("animation animations анимации движение")
+            .control(ui::choice("set-motion", &motions, a.motion, p, |v| {
+                Box::new(cx.listener(move |this, _, _, cx| {
+                    this.edit_appearance(cx, |a| a.motion = v)
+                }))
+            }))
+            .changed(
+                a.motion != d.motion,
+                cx.listener(move |this, _, _, cx| this.edit_appearance(cx, |a| a.motion = d.motion)),
             );
-        }
-        let mut motion = ui::seg(p);
-        for m in MotionPref::ALL {
-            let label = match m {
-                MotionPref::System => L("As Windows", "Как в Windows"),
-                MotionPref::Full => L("All", "Вся"),
-                MotionPref::Reduced => L("Less", "Меньше"),
-            };
-            motion = motion.child(
-                ui::seg_item(format!("set-motion-{m:?}"), label, a.motion == m, p).on_click(
-                    cx.listener(move |this, _, _, cx| this.edit_appearance(cx, |a| a.motion = m)),
-                ),
-            );
-        }
-        let has_mica = crate::sys::windows_build() >= crate::app::MICA_BUILD;
-        let mica_text = if has_mica {
+        // With less motion (the choice above, or Windows') the wheel steps at once whatever
+        // this says (app.rs, `sync_theme`).
+        let smooth = ui::switch_row(
+            "set-smooth-scroll",
+            a.smooth_scroll,
+            L("Smooth scrolling", "Плавная прокрутка"),
+            p,
+            window,
+            cx,
+        )
+        .hint(if cx.reduce_motion() {
             L(
-                "Windows 11's backdrop shows a hint of the wallpaper's colour through the window.",
-                "Фон Windows 11: сквозь окно чуть проступает цвет обоев.",
+                "Not now: with less motion (above, or Windows' «Show animations» off) the wheel moves a step at once.",
+                "Сейчас не действует: при сокращённой анимации (выше или «Показывать анимацию» в Windows) колесо прокручивает сразу на шаг.",
             )
         } else {
             L(
-                "This version of Windows has no Mica; the window stays opaque.",
-                "В этой версии Windows нет Mica — окно остаётся непрозрачным.",
+                "The mouse wheel glides to its place instead of jumping a notch at a time.",
+                "Колесо мыши плавно доводит список до места, а не прыгает на щелчок.",
             )
+        })
+        .keywords("wheel scroll колесо")
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.edit_appearance(cx, |a| a.smooth_scroll = !a.smooth_scroll)
+        }))
+        .changed(
+            a.smooth_scroll != d.smooth_scroll,
+            cx.listener(move |this, _, _, cx| {
+                this.edit_appearance(cx, |a| a.smooth_scroll = d.smooth_scroll)
+            }),
+        );
+        let has_mica = crate::sys::windows_build() >= crate::app::MICA_BUILD;
+        let mica = if has_mica {
+            ui::switch_row(
+                "set-mica",
+                a.mica,
+                L("Mica backdrop", "Фон Mica"),
+                p,
+                window,
+                cx,
+            )
+            .hint(L(
+                "Windows 11's backdrop shows a hint of the wallpaper's colour through the window.",
+                "Фон Windows 11: сквозь окно чуть проступает цвет обоев.",
+            ))
+            .on_click(cx.listener(|this, _, _, cx| this.edit_appearance(cx, |a| a.mica = !a.mica)))
+            .changed(
+                a.mica != d.mica,
+                cx.listener(move |this, _, _, cx| this.edit_appearance(cx, |a| a.mica = d.mica)),
+            )
+        } else {
+            // Nothing to switch here: the switch stands off and dimmed, the row takes no press.
+            ui::Row::new("set-mica", L("Mica backdrop", "Фон Mica"))
+                .hint(L(
+                    "This version of Windows has no Mica; the window stays opaque.",
+                    "В этой версии Windows нет Mica — окно остаётся непрозрачным.",
+                ))
+                .control(
+                    div()
+                        .opacity(0.5)
+                        .child(ui::switch_at("set-mica", false, p, window, cx)),
+                )
         };
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Text size", "Размер текста"),
-                        Some((
-                            L(
-                                "Big figures grow less, so the tiles keep their room.",
-                                "Крупные цифры растут меньше — плиткам хватает места.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(text),
-            )
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Density", "Плотность"),
-                        Some((
-                            L(
-                                "The height of the rows in the list and the table.",
-                                "Высота строк в списке и таблице.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(density),
-            )
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Corners", "Углы"),
-                        Some((
-                            L(
-                                "Of cards, buttons, fields and menus.",
-                                "У карточек, кнопок, полей и меню.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(corners),
-            )
-            .child(
-                ui::row(p)
-                    .child(ui::label(
-                        L("Motion", "Анимация"),
-                        Some((
-                            L(
-                                "«As Windows» follows «Show animations». «Less» keeps the fades and drops the movement.",
-                                "«Как в Windows» — по настройке «Показывать анимацию». «Меньше» — без движения, только плавная смена.",
-                            )
-                            .into(),
-                            p.text_3,
-                        )),
-                        p,
-                    ))
-                    .child(motion),
-            )
-            .child(ui::toggle_row(
-                ui::check_label(
-                    "set-smooth-scroll",
-                    a.smooth_scroll,
-                    L("Smooth scrolling", "Плавная прокрутка"),
-                    // With less motion (the choice above, or Windows') the wheel steps at once
-                    // whatever this says (app.rs, `sync_theme`).
-                    Some(
-                        if cx.reduce_motion() {
-                            L(
-                                "Not now: with less motion (above, or Windows' «Show animations» off) the wheel moves a step at once.",
-                                "Сейчас не действует: при сокращённой анимации (выше или «Показывать анимацию» в Windows) колесо прокручивает сразу на шаг.",
-                            )
-                        } else {
-                            L(
-                                "The mouse wheel glides to its place instead of jumping a notch at a time.",
-                                "Колесо мыши плавно доводит список до места, а не прыгает на щелчок.",
-                            )
-                        }
-                        .into(),
-                    ),
-                    p,
-                    window,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit_appearance(cx, |a| a.smooth_scroll = !a.smooth_scroll)
-                })),
-                p,
-            ))
-            .child(ui::toggle_row(
-                ui::check_label(
-                    "set-mica",
-                    a.mica && has_mica,
-                    L("Mica backdrop", "Фон Mica"),
-                    Some(mica_text.into()),
-                    p,
-                    window,
-                    cx,
-                )
-                .map(|d| {
-                    if has_mica {
-                        d.on_click(cx.listener(|this, _, _, cx| {
-                            this.edit_appearance(cx, |a| a.mica = !a.mica)
-                        }))
-                    } else {
-                        // Nothing to switch here: no pointer, no hover, quiet.
-                        let line = p.line;
-                        d.cursor_default()
-                            .opacity(0.6)
-                            .hover(move |s| s.border_color(line))
-                            .active(move |s| s.border_color(line))
-                    }
-                }),
-                p,
-            ))
+        ui::Group::new(L("Motion and window", "Движение и окно"))
+            .row(motion)
+            .row(smooth)
+            .row(mica.keywords("transparent backdrop прозрачность фон"))
+            .build(p)
     }
 
-    // ---- export and import ---------------------------------------------------------------------
+    // ---- export, import, reset -----------------------------------------------------------------
+
+    /// Under the groups: «Экспорт…», «Импорт…» and, at the right, «Сбросить оформление».
+    fn look_foot(&mut self, a: &Appearance, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let changed = *a != Appearance::default();
+        let (text, quiet) = (p.text, p.text_3);
+        div()
+            .mt(px(20.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                ui::button(
+                    "set-look-export",
+                    Some("upload"),
+                    L("Export…", "Экспорт…"),
+                    p,
+                )
+                .tooltip(tip(L(
+                    "Save the appearance as a .json file",
+                    "Сохранить оформление в файл .json",
+                )))
+                .on_click(cx.listener(|this, _, _, cx| this.export_appearance(cx))),
+            )
+            .child(
+                ui::button(
+                    "set-look-import",
+                    Some("download"),
+                    L("Import…", "Импорт…"),
+                    p,
+                )
+                .tooltip(tip(L(
+                    "Load an appearance saved with Export",
+                    "Загрузить оформление, сохранённое кнопкой «Экспорт»",
+                )))
+                .on_click(cx.listener(|this, _, _, cx| this.import_appearance(cx))),
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .id("set-look-reset")
+                    .text_size(theme::fs(12.5))
+                    .line_height(theme::fs(17.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .whitespace_nowrap()
+                    .map(|d| {
+                        if changed {
+                            d.text_color(p.text_2)
+                                .underline()
+                                .cursor_pointer()
+                                .hover(move |s| s.text_color(text))
+                                .on_click(cx.listener(|this, _, _, cx| this.reset_appearance(cx)))
+                        } else {
+                            // Already the default: nothing to reset.
+                            d.text_color(quiet)
+                        }
+                    })
+                    .child(L("Reset appearance", "Сбросить оформление")),
+            )
+    }
 
     fn export_appearance(&mut self, cx: &mut Context<Self>) {
         let a = self.model.read(cx).prefs.appearance.clone();
@@ -1569,20 +1740,15 @@ impl SettingsView {
                 .map_err(anyhow::Error::from)
                 .and_then(|t| Appearance::from_json(&t).map_err(anyhow::Error::msg));
             match read {
+                // Loaded: the Settings toast says so, and «Отменить» brings the old one back.
                 Ok(a) => {
-                    let _ = this.update(cx, |this, _| {
+                    let _ = this.update(cx, |this, cx| {
                         this.look_page.picking = None;
                         this.look_page.hex_bad = false;
-                    });
-                    model.update(cx, |m, cx| {
-                        m.set_appearance(a, cx);
-                        m.toast(
-                            L("Appearance loaded", "Оформление загружено"),
-                            ToastTone::Info,
-                            None,
-                            None,
-                            cx,
-                        );
+                        let name = L("the appearance from the file", "оформление из файла");
+                        this.undoable(Some(name.to_owned()), cx, |this, cx| {
+                            this.model.update(cx, |m, cx| m.set_appearance(a, cx))
+                        });
                     });
                 }
                 Err(e) => model.update(cx, |m, cx| {
@@ -1598,6 +1764,38 @@ impl SettingsView {
             }
         })
         .detach();
+    }
+}
+
+/// A group as the concept draws it on the page: its heading over one card of `cells` (rows,
+/// and blocks without a title such as a grid of tiles).
+fn concept_group(title: &str, cells: Vec<AnyElement>, p: &Palette) -> AnyElement {
+    div()
+        .mt(px(20.))
+        .flex()
+        .flex_col()
+        .child(ui::heading(title.to_owned(), None, p))
+        .child(ui::card(cells, p))
+        .into_any_element()
+}
+
+/// A cell of a card without a title (`.g-row.wide`): the row's padding around `content`.
+fn wide_cell(content: impl gpui_kit::IntoElement) -> AnyElement {
+    div()
+        .pt(px(12.))
+        .pb(px(14.))
+        .pl(px(16.))
+        .pr(px(12.))
+        .child(content)
+        .into_any_element()
+}
+
+/// The title of a font slot's row.
+fn slot_title(slot: FontSlot) -> &'static str {
+    match slot {
+        FontSlot::Text => L("Interface", "Интерфейс"),
+        FontSlot::Display => L("Big figures and headings", "Крупные цифры и заголовки"),
+        FontSlot::Mono => L("Monospaced", "Моноширинный"),
     }
 }
 
@@ -1652,7 +1850,7 @@ fn quick_fonts(slot: FontSlot, names: &'static [String]) -> Vec<(&'static str, O
 }
 
 /// The height of the «on screen» pill.
-const PILL_H: f32 = 16.;
+const PILL_H: f32 = 18.;
 
 /// «на экране»: the mode on screen.
 fn now_pill(p: &Palette) -> Div {

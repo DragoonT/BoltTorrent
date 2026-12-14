@@ -81,12 +81,13 @@ fn seg_on(q: &Palette) -> Hsla {
     if q.dark { q.raise_3 } else { gpui_kit::white() }
 }
 
-/// The window drawn in `q` as `look` shows it.
-pub(super) fn window(look: Look, q: &Palette) -> Div {
+/// The window drawn in `q` as `look` shows it, `h` px high (`H`, or less in a low window: Tablo
+/// then leaves out the tile's bars, so its list still shows).
+pub(super) fn window(look: Look, q: &Palette, h: f32) -> Div {
     let root = div()
         .flex_shrink_0()
         .w(px(W))
-        .h(px(H))
+        .h(px(h))
         .flex()
         .flex_col()
         .overflow_hidden()
@@ -109,7 +110,7 @@ pub(super) fn window(look: Look, q: &Palette) -> Div {
     match look {
         Look::Tablo => root
             .child(tablo_title(q))
-            .child(tablo_tiles(q))
+            .child(tablo_tiles(q, h >= H - 20.))
             .child(tablo_list(q)),
         Look::Classic => root
             .child(classic_menu(q))
@@ -188,7 +189,7 @@ fn tablo_title(q: &Palette) -> Div {
         )
 }
 
-fn tablo_tiles(q: &Palette) -> Div {
+fn tablo_tiles(q: &Palette, with_bars: bool) -> Div {
     const BARS: [f32; 24] = [
         5., 7., 6., 9., 8., 6., 7., 10., 9., 7., 6., 8., 9., 7., 5., 6., 8., 9., 10., 8., 7., 6.,
         7., 9.,
@@ -252,7 +253,7 @@ fn tablo_tiles(q: &Palette) -> Div {
             tile(Some(272.))
                 .child(small(L("Upload", "Отдача")))
                 .child(fig(L("4.9", "4,9"), L("MB/s", "МБ/с")))
-                .child(bars),
+                .when(with_bars, |d| d.child(bars)),
         )
         .child(
             tile(None)
