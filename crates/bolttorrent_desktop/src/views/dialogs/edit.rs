@@ -195,10 +195,11 @@ impl EditView {
         let mut make = |cx: &mut Context<Self>| {
             let s = cx.new(|cx| InputState::new(window, cx));
             self.subs
-                .push(cx.subscribe(&s, |_, _, ev: &InputEvent, cx| {
-                    if matches!(ev, InputEvent::Change) {
-                        cx.notify();
-                    }
+                .push(cx.subscribe(&s, |this, _, ev: &InputEvent, cx| match ev {
+                    InputEvent::Change => cx.notify(),
+                    // Enter in any box applies, as the button does.
+                    InputEvent::PressEnter { .. } => this.apply_open(cx),
+                    _ => {}
                 }));
             s
         };
@@ -235,7 +236,36 @@ impl EditView {
         })
     }
 
+    /// "Apply" for the torrents the dialog is open for (Enter in a box).
+    fn apply_open(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let targets: Vec<Torrent> = {
+            let m = self.model.read(cx);
+            let Some(hashes) = m.editing.as_ref() else {
+                return;
+            };
+            m.snap
+                .as_deref()
+                .map(|s| {
+                    s.torrents
+                        .iter()
+                        .filter(|t| hashes.contains(&t.info_hash))
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        if !targets.is_empty() {
+            self.apply(targets, cx);
+        }
+    }
+
     fn apply(&mut self, targets: Vec<Torrent>, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         let Ok(c) = self.read(cx) else { return };
         let plan: Vec<(String, Vec<Step>)> = targets
             .iter()
@@ -371,8 +401,12 @@ impl Render for EditView {
             })
             .unwrap_or_default();
         let open = hashes.is_some() && !targets.is_empty();
-        self.focus.sync(open, window, cx);
+        let opened = self.focus.sync(open, window, cx);
         self.ensure_boxes(window, cx);
+        if opened && let Some(b) = &self.boxes {
+            // The cursor waits in the first box: tags can be typed or pasted at once.
+            super::focus_later(b.add_tags.focus_handle(cx), window, cx);
+        }
         if open && hashes != self.for_hashes {
             self.for_hashes = hashes;
             self.category = CatChoice::Keep;
@@ -505,10 +539,12 @@ impl Render for EditView {
             cx,
             &p,
         );
+        // A box keeps room for its placeholder ("now: no limit"): with bigger text a row of
+        // three wraps rather than cutting it mid-word.
         let half = |label: &str, control: gpui_kit::AnyElement| {
             div()
                 .flex_1()
-                .min_w_0()
+                .min_w(theme::fs(13.) * 13.)
                 .child(field(label.to_owned(), control, &p))
         };
         let mut body = div()
@@ -518,7 +554,8 @@ impl Render for EditView {
             .child(
                 div()
                     .flex()
-                    .gap(px(12.))
+                    .flex_wrap()
+                    .gap_x(px(12.))
                     .child(half(
                         L("Add tags", "Добавить метки"),
                         add_box.into_any_element(),
@@ -541,7 +578,7 @@ impl Render for EditView {
         let down_ph = now(targets.iter().map(|t| t.down_limit_kib).collect());
         let peers_ph = now(targets.iter().map(|t| t.peer_limit).collect());
         let up_box = self.text_box(&b_up, up_ph, bad("up"), window, cx, &p);
-        let mut limits = div().flex().gap(px(12.)).child(half(
+        let mut limits = div().flex().flex_wrap().gap_x(px(12.)).child(half(
             L("Upload, KB/s", "Отдача, КБ/с"),
             up_box.into_any_element(),
         ));
@@ -613,7 +650,8 @@ impl Render for EditView {
             body = body.child(
                 div()
                     .flex()
-                    .gap(px(12.))
+                    .flex_wrap()
+                    .gap_x(px(12.))
                     .child(half(
                         L("After download, seed up to", "Раздавать после загрузки до"),
                         ratio_select,

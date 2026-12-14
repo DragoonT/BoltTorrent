@@ -1195,16 +1195,32 @@ fn size_cell(text: String, p: &Palette) -> Div {
 impl Render for GateView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let gate = self.model.read(cx).gate.clone();
-        self.focus.sync(gate.is_some(), window, cx);
+        let opened = self.focus.sync(gate.is_some(), window, cx);
         self.ensure_inputs(window, cx);
+        let mut fresh = opened;
         if gate != self.seen {
             self.seen = gate.clone();
             if let Some(g) = gate.clone() {
                 self.body_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
-                self.files_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+                self.files_scroll
+                    .set_offset(gpui_kit::point(px(0.), px(0.)));
                 self.reset(g, window, cx);
+                fresh = true;
             } else {
                 self.gate_gen += 1;
+            }
+        }
+        // Opened to ask for a link: the cursor waits in its box, so Ctrl+V pastes at once.
+        // Once a source is chosen the box is gone: the focus goes back to the card, where Esc
+        // and Tab still work.
+        if gate.is_some()
+            && let Some(i) = &self.inputs
+        {
+            let link = i.link.focus_handle(cx);
+            if self.source.is_none() && fresh {
+                dialogs::focus_later(link, window, cx);
+            } else if self.source.is_some() && link.is_focused(window) {
+                dialogs::focus_later(self.focus.handle.clone(), window, cx);
             }
         }
         if gate.is_none() {
@@ -1361,8 +1377,7 @@ impl Render for GateView {
         let mut files_list = None;
         let mut opts = None;
         let inner_body = if self.source.is_none() {
-            scroll_body()
-                .child(self.render_source(&p, window, cx))
+            scroll_body().child(self.render_source(&p, window, cx))
         } else {
             let source = self.source.clone();
             // Below the default window's height the two choices give up their second line (it
@@ -1757,10 +1772,7 @@ impl Render for GateView {
                     )));
                 }
             }
-            scroll_body()
-                .child(b)
-                .children(files_list)
-                .children(opts)
+            scroll_body().child(b).children(files_list).children(opts)
         };
         let body = div()
             .relative()
