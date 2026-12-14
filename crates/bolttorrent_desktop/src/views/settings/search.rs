@@ -83,10 +83,10 @@ impl SettingsView {
                         this.idx_typed(s);
                         cx.notify();
                     }
-                    InputEvent::PressEnter { .. } => {
-                        if !this.idx_busy && this.idx_values(cx) != this.idx_saved {
-                            this.idx_submit(window, cx);
-                        }
+                    InputEvent::PressEnter { .. }
+                        if !this.idx_busy && this.idx_values(cx) != this.idx_saved =>
+                    {
+                        this.idx_submit(window, cx);
                     }
                     _ => {}
                 },

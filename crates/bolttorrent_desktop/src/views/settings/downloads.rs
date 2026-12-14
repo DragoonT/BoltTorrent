@@ -680,8 +680,8 @@ impl SettingsView {
                 "«Удалить с файлами» удаляет их",
             ),
             L(
-                "To the Recycle Bin: Explorer can put them back. Only a download's own files go; Air's files are never deleted.",
-                "В корзину: Проводник сможет вернуть их. Уходят только файлы самой загрузки; файлы Эфира не удаляются никогда.",
+                "Permanently: the files are gone at once. To the Recycle Bin: Explorer can put them back. Only a download's own files go; Air's files are never deleted.",
+                "Насовсем: файлы удаляются сразу. В корзину: Проводник сможет вернуть их. Уходят только файлы самой загрузки; файлы Эфира не удаляются никогда.",
             ),
             seg(
                 "set-dl-remove",

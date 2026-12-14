@@ -334,8 +334,8 @@ impl SettingsView {
             ),
             IntakeLink::Starting { .. } => L("Starting…", "Запускается…").to_owned(),
         } + L(
-            " The port is changed in the settings file (the config.toml button by Air's adapter above) and applies after a restart.",
-            " Порт меняется в файле настроек (кнопка «config.toml» у адаптера Эфира выше) и действует после перезапуска.",
+            " The port is changed in the settings file (the config.toml button on the Air · VPN tab) and applies after a restart.",
+            " Порт меняется в файле настроек (кнопка «config.toml» на вкладке «Эфир · VPN») и действует после перезапуска.",
         );
         let adapters = self.adapters.clone().unwrap_or_default();
         let windows_default = adapters.iter().find(|a| a.default_route).cloned();
@@ -401,9 +401,22 @@ impl SettingsView {
             },
         };
         let current = s.intake_adapter.clone();
+        let picked_names = choices.clone();
         let pick: OnPick<Self> = Rc::new(move |this: &mut Self, i, _, cx| {
             let Some(next) = names.get(i) else { return };
             if i > 0 && next.is_none() {
+                // An adapter without an address can't carry Intake: say so instead of a pick
+                // that silently does nothing.
+                let name = picked_names
+                    .get(i)
+                    .and_then(|c| c.split(" · ").next())
+                    .unwrap_or_default()
+                    .to_owned();
+                let text = tr(
+                    format!("{name} isn't connected: it can be picked once it has an address."),
+                    format!("{name} не подключён: его можно выбрать, когда у него появится адрес."),
+                );
+                this.toast_info(&text, cx);
                 return;
             }
             if *next == current {

@@ -207,16 +207,18 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Look, language, startup, tray, confirmations, and associations",
             "Оформление, язык, автозапуск, трей, подтверждения и ссылки",
         ),
+        // One line in the header even at 960 px and 125 % text (about 60 letters): longer ones
+        // are cut with an ellipsis.
         SettingsSection::Appearance => L(
             "Theme presets, accent colour, fonts, text size and density",
-            "Темы оформления, акцентный цвет, шрифты, размер текста и плотность",
+            "Темы, акцентный цвет, шрифты, размер текста и плотность",
         ),
         SettingsSection::Layout => L(
             "Tabs, panels and where they dock, table columns and tiles",
             "Вкладки, панели и где они стоят, колонки таблицы и плитки",
         ),
         SettingsSection::Notifications => L(
-            "Windows notifications, programs to run, and e-mail when a download finishes",
+            "Windows notifications, programs to run and e-mail when done",
             "Уведомления Windows, запуск программ и письмо о готовой загрузке",
         ),
         SettingsSection::Downloads => L(
@@ -232,7 +234,7 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Очередь загрузок, пределы пиров и правила раздачи",
         ),
         SettingsSection::Network => L(
-            "Strict Air VPN adapter binding, Intake routing, ports, trackers and I2P",
+            "Air's VPN binding, Intake's network, ports, trackers and I2P",
             "Привязка Эфира к VPN, сеть Приёмной, порты, трекеры и I2P",
         ),
         SettingsSection::Privacy => L(
@@ -244,16 +246,16 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Поисковые плагины, Python, вкладки поиска и индексаторы Torznab",
         ),
         SettingsSection::Rss => L(
-            "Checking feeds, how many items they keep, auto-download and the episode filter",
-            "Проверка лент, сколько записей хранить, автозагрузка и фильтр эпизодов",
+            "Feed checks, items kept, auto-download and the episode filter",
+            "Проверка лент, число записей, автозагрузка и фильтр эпизодов",
         ),
         SettingsSection::Access => L(
             "The local HTTP API, and the qBittorrent-compatible Web UI",
             "Локальный HTTP API и веб-интерфейс, совместимый с qBittorrent",
         ),
         SettingsSection::Advanced => L(
-            "Log level, log file, peer timeouts, DHT nodes, refresh interval and quitting",
-            "Журнал и файл лога, тайм-ауты пиров, узлы DHT, обновление окна и выход",
+            "Log, peer timeouts, DHT nodes, window refresh and quitting",
+            "Журнал, тайм-ауты пиров, узлы DHT, обновление окна и выход",
         ),
         SettingsSection::Keys => L(
             "Keyboard shortcuts across navigation, queue, and speed chart",
@@ -532,10 +534,8 @@ impl SettingsView {
                                         this.load_i2p(cx);
                                     }
                                 }
-                                SettingsSection::Access => {
-                                    if !this.web.turns.busy() {
-                                        this.load_webui(cx);
-                                    }
+                                SettingsSection::Access if !this.web.turns.busy() => {
+                                    this.load_webui(cx);
                                 }
                                 _ => {}
                             }
