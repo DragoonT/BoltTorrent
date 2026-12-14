@@ -406,6 +406,13 @@ impl SearchView {
             .is_some_and(|v| v.python.state == PythonState::Ok)
     }
 
+    /// Some engine would answer: an indexer that is on, or a plugin that is on with Python to
+    /// run it. Without one a search would open a tab that only says «nothing found».
+    fn can_search(&self) -> bool {
+        !self.enabled_indexers().is_empty()
+            || (!self.enabled_plugins().is_empty() && self.python_ok())
+    }
+
     fn tab_index(&self, id: u64) -> Option<usize> {
         self.tabs.iter().position(|t| t.id == id)
     }
@@ -415,7 +422,7 @@ impl SearchView {
     /// Searches for `text` (the demo's query; else what is typed) in a new tab.
     fn run(&mut self, text: Option<String>, cx: &mut Context<Self>) {
         let query = text.unwrap_or_else(|| self.text(cx)).trim().to_owned();
-        if query.is_empty() {
+        if query.is_empty() || !self.can_search() {
             return;
         }
         self.history_open = false;
@@ -1184,19 +1191,28 @@ impl SearchView {
                     "Its results weren't kept. Search again to see what the engines have now.",
                     "Результаты не сохранялись. Повторите поиск, чтобы увидеть, что есть сейчас.",
                 ),
-                Some(
+                Some({
+                    let can = self.can_search();
                     btn(
                         "sx-again-tab",
                         Btn::Primary,
                         Size::Md,
                         Some(glyph::SEARCH),
                         L("Search again", "Искать снова"),
-                        false,
+                        !can,
                         p,
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| this.again(tid, cx)))
-                    .into_any_element(),
-                ),
+                    .when(can, |b| {
+                        b.on_click(cx.listener(move |this, _, _, cx| this.again(tid, cx)))
+                    })
+                    .when(!can, |b| {
+                        b.tooltip(tip(L(
+                            "No indexer or search plugin can search now",
+                            "Сейчас искать не через что",
+                        )))
+                    })
+                    .into_any_element()
+                }),
                 p,
             )
             .into_any_element()
@@ -1345,6 +1361,7 @@ impl SearchView {
     ) -> Div {
         let focused = query.focus_handle(cx).contains_focused(window, cx);
         let typed = !self.text(cx).trim().is_empty();
+        let can = self.can_search();
         let busy = self.tabs.get(self.current).is_some_and(Tab::busy);
         let submit = btn(
             "sx-go",
@@ -1352,12 +1369,19 @@ impl SearchView {
             Size::Md,
             Some(glyph::SEARCH),
             L("Search", "Найти"),
-            !typed,
+            !(typed && can),
             p,
         )
         .h(px(36.))
-        .when(typed, |b| {
+        .when(typed && can, |b| {
             b.on_click(cx.listener(|this, _, _, cx| this.run(None, cx)))
+        })
+        // Off with words typed: it says why instead of opening a tab that finds nothing.
+        .when(typed && !can, |b| {
+            b.tooltip(tip(L(
+                "No indexer or search plugin can search now: turn one on, or install Python for the plugins",
+                "Сейчас искать не через что: включите индексатор или поисковый плагин, а для плагинов установите Python",
+            )))
         });
         let stop = busy.then(|| {
             btn(

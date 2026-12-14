@@ -1005,17 +1005,28 @@ impl RssView {
         self.model.update(cx, |m, cx| m.open_rss(false, cx));
     }
 
+    /// To Intake: through the add dialog, or at once when Settings → Downloads switched the
+    /// dialog off (as Search and an opened file do); then the window stays.
     fn download(&mut self, link: String, cx: &mut Context<Self>) {
         self.confirm = None;
+        let source = source_of(&link);
         self.model.update(cx, |m, cx| {
-            m.open_rss(false, cx);
-            m.open_gate(
-                Some(Gate {
-                    kind: Kind::Intake,
-                    source: Some(source_of(&link)),
-                }),
-                cx,
-            );
+            let direct = m
+                .snap
+                .as_deref()
+                .is_some_and(|s| !s.settings.adding.show_dialog);
+            if direct {
+                crate::views::dialogs::quick::add_now(m, vec![source], cx);
+            } else {
+                m.open_rss(false, cx);
+                m.open_gate(
+                    Some(Gate {
+                        kind: Kind::Intake,
+                        source: Some(source),
+                    }),
+                    cx,
+                );
+            }
         });
     }
 
@@ -1869,6 +1880,9 @@ impl RssView {
                     this.adding_folder = true;
                     this.renaming = None;
                     this.focus_next = Some(Field::NewFolder);
+                    // The box opens at the top of the list: in sight even when it was scrolled.
+                    this.feeds_scroll
+                        .set_offset(gpui_kit::point(px(0.), px(0.)));
                     cx.notify();
                 })),
             )
@@ -2262,7 +2276,8 @@ impl RssView {
         } else {
             L("not checked", "не проверяется").to_owned()
         };
-        if f.enabled && f.unread > 0 {
+        // Its new items count while it is off too, as in its folder's and All feeds' numbers.
+        if f.unread > 0 {
             state = format!(
                 "{state} \u{b7} {}",
                 count(
@@ -2282,7 +2297,8 @@ impl RssView {
         let id = f.id.clone();
         let mut button = feed_button(("rss-fb", i), p)
             .pl(px(8. + depth as f32 * 14.))
-            .tooltip(tip(f.url.clone()))
+            // The name may be cut beside the buttons: whole on hover, over the address.
+            .tooltip(tip(format!("{}\n{}", f.name, f.url)))
             .child(feed_name(&f.name, !f.enabled, p))
             // A line each: side by side they rarely fit the column, and the wrap left the
             // dot between them hanging at the end of the first line.
@@ -3237,6 +3253,7 @@ impl RssView {
                             d.hover(move |s| s.bg(hover)).active(move |s| s.bg(press))
                         }
                     })
+                    .tooltip(tip(name.clone()))
                     .child(feed_name(&name, !r.enabled, p))
                     .child(
                         div()
@@ -4781,6 +4798,35 @@ pub(crate) mod ui {
         );
         let model = ui.model(cx);
         assert!(model.read_with(cx, |m, _| m.rss_open));
+    }
+
+    #[gpui_kit::test]
+    fn download_follows_the_add_dialog_setting(cx: &mut TestAppContext) {
+        let (ui, rss) = open_rss(cx);
+        let model = ui.model(cx);
+        let link = rss
+            .read_with(cx, |r, _| r.items.first().map(|i| i.link.clone()))
+            .expect("the demo has items");
+        // The add dialog on (the default): it opens with the link, the RSS window goes.
+        ui.act(cx, |_, cx| {
+            rss.update(cx, |r, cx| r.download(link.clone(), cx))
+        });
+        assert!(model.read_with(cx, |m, _| m.gate.is_some() && !m.rss_open));
+
+        // Off (Settings → Downloads): straight to Intake, the RSS window stays.
+        ui.act(cx, |_, cx| {
+            model.update(cx, |m, cx| {
+                m.open_gate(None, cx);
+                let mut s = (**m.snap.as_ref().expect("a snapshot")).clone();
+                s.settings.adding.show_dialog = false;
+                m.snap = Some(Arc::new(s));
+                m.open_rss(true, cx);
+            })
+        });
+        ui.act(cx, |_, cx| {
+            rss.update(cx, |r, cx| r.download(link.clone(), cx))
+        });
+        assert!(model.read_with(cx, |m, _| m.gate.is_none() && m.rss_open));
     }
 
     #[gpui_kit::test]
