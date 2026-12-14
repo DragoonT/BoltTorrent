@@ -43,6 +43,8 @@ pub(super) struct I2pPage {
     errors: HashMap<I2pBox, String>,
     subs: Vec<Subscription>,
     pub(super) turns: Turns<I2pSettings>,
+    /// The settings couldn't be read (the block would stay empty for good).
+    failed: bool,
 }
 
 impl I2pPage {
@@ -113,10 +115,16 @@ impl SettingsView {
         let gen_ = self.i2p.gen_;
         let call = self.model.read(cx).backend().i2p();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok(got) = call.await else { return };
+            let got = call.await;
             let _ = this.update(cx, |this, cx| {
                 if this.i2p.gen_ == gen_ {
-                    this.i2p.view = Some(got);
+                    match got {
+                        Ok(v) => {
+                            this.i2p.view = Some(v);
+                            this.i2p.failed = false;
+                        }
+                        Err(_) => this.i2p.failed = this.i2p.view.is_none(),
+                    }
                     cx.notify();
                 }
             });
@@ -299,6 +307,18 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let Some(view) = self.i2p.view.clone() else {
+            if self.i2p.failed {
+                return div().child(self.read_failed(
+                    "set-i2p-retry",
+                    L(
+                        "Couldn't read the I2P settings.",
+                        "Не удалось прочитать настройки I2P.",
+                    ),
+                    p,
+                    cx,
+                    |this, cx| this.load_i2p(cx),
+                ));
+            }
             return div();
         };
         let (s, st) = (&view.settings, &view.state);

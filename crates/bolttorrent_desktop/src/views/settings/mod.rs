@@ -1025,6 +1025,29 @@ impl SettingsView {
         .detach();
     }
 
+    /// What a page shows when its settings couldn't be read: the line and «Try again».
+    fn read_failed(
+        &self,
+        id: &'static str,
+        what: &str,
+        p: &Palette,
+        cx: &mut Context<Self>,
+        again: fn(&mut Self, &mut Context<Self>),
+    ) -> Div {
+        ui::empty(theme::glyph::WARNING, what.to_owned(), p).child(
+            crate::views::dialogs::btn(
+                id,
+                crate::views::dialogs::Btn::Ghost,
+                crate::views::dialogs::Size::Sm,
+                Some(theme::glyph::REFRESH),
+                L("Try again", "Повторить"),
+                false,
+                p,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| again(this, cx))),
+        )
+    }
+
     fn toast_info(&mut self, text: &str, cx: &mut Context<Self>) {
         let text = text.to_owned();
         self.model

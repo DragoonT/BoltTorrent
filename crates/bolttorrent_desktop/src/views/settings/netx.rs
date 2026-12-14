@@ -46,6 +46,8 @@ pub(super) struct NetPage {
     errors: HashMap<NetBox, String>,
     subs: Vec<Subscription>,
     pub(super) turns: Turns<NetExtras>,
+    /// The settings couldn't be read (else «Loading…» would stay for good).
+    failed: bool,
 }
 
 impl NetPage {
@@ -142,10 +144,16 @@ impl SettingsView {
         let gen_ = self.net.gen_;
         let call = self.model.read(cx).backend().net_extras();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok(got) = call.await else { return };
+            let got = call.await;
             let _ = this.update(cx, |this, cx| {
                 if this.net.gen_ == gen_ {
-                    this.net.view = Some(got);
+                    match got {
+                        Ok(v) => {
+                            this.net.view = Some(v);
+                            this.net.failed = false;
+                        }
+                        Err(_) => this.net.failed = this.net.view.is_none(),
+                    }
                     cx.notify();
                 }
             });
@@ -467,6 +475,18 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let Some(view) = self.net.view.clone() else {
+            if self.net.failed {
+                return div().child(self.read_failed(
+                    "set-net-retry",
+                    L(
+                        "Couldn't read the network settings.",
+                        "Не удалось прочитать настройки сети.",
+                    ),
+                    p,
+                    cx,
+                    |this, cx| this.load_net_extras(cx),
+                ));
+            }
             return div().child(ui::cs(L("Loading…", "Загрузка…"), false, p));
         };
         let (s, st) = (&view.settings, &view.status);

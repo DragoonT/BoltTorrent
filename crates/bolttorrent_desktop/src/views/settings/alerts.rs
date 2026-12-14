@@ -53,6 +53,8 @@ enum ABox {
 pub(super) struct AlertsPage {
     alerts: Option<Alerts>,
     rss: Option<RssOptions>,
+    /// The settings couldn't be read (else «Loading…» would stay for good).
+    failed: bool,
     gen_: u64,
     boxes: HashMap<ABox, Entity<InputState>>,
     synced: HashMap<ABox, String>,
@@ -168,16 +170,42 @@ impl SettingsView {
         let call: crate::api::Call<(Alerts, RssOptions)> =
             Box::pin(futures::future::try_join(b.alerts(), b.rss_options()));
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok((a, r)) = call.await else { return };
+            let got = call.await;
             let _ = this.update(cx, |this, cx| {
                 if this.alerts.gen_ == gen_ {
-                    this.alerts.alerts = Some(a);
-                    this.alerts.rss = Some(r);
+                    match got {
+                        Ok((a, r)) => {
+                            this.alerts.alerts = Some(a);
+                            this.alerts.rss = Some(r);
+                            this.alerts.failed = false;
+                        }
+                        Err(_) => {
+                            this.alerts.failed =
+                                this.alerts.alerts.is_none() || this.alerts.rss.is_none();
+                        }
+                    }
                     cx.notify();
                 }
             });
         })
         .detach();
+    }
+
+    /// «Loading…», or what failed and «Try again».
+    fn alerts_waiting(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        if self.alerts.failed {
+            return div().child(self.read_failed(
+                "set-alerts-retry",
+                L(
+                    "Couldn't read the notification and RSS settings.",
+                    "Не удалось прочитать настройки уведомлений и RSS.",
+                ),
+                p,
+                cx,
+                |this, cx| this.load_alerts(cx),
+            ));
+        }
+        div().child(ui::cs(L("Loading…", "Загрузка…"), false, p))
     }
 
     /// Saves the notification settings with one change (`password`: a new SMTP password).
@@ -535,7 +563,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let Some(a) = self.alerts.alerts.clone() else {
-            return div().child(ui::cs(L("Loading…", "Загрузка…"), false, p));
+            return self.alerts_waiting(p, cx);
         };
         let r = self.alerts.rss.clone().unwrap_or_default();
         let mut body = div().flex().flex_col();
@@ -1029,7 +1057,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let (Some(a), Some(r)) = (self.alerts.alerts.clone(), self.alerts.rss.clone()) else {
-            return div().child(ui::cs(L("Loading…", "Загрузка…"), false, p));
+            return self.alerts_waiting(p, cx);
         };
         let mut body = div().flex().flex_col();
         body = body.child(ui::sub(L("Reader", "Чтение лент"), true, p));

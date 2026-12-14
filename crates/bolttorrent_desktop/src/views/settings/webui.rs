@@ -58,6 +58,8 @@ pub(super) struct WebPage {
     pub(super) turns: Turns<(WebUiSettings, Option<String>)>,
     /// A switch that was not flipped (its id) and what it needs first.
     refused: Option<(&'static str, String)>,
+    /// The settings couldn't be read (else «Loading…» would stay for good).
+    failed: bool,
 }
 
 /// What the Web UI would refuse in `s` because a switch needs a field below it, in the
@@ -202,10 +204,16 @@ impl SettingsView {
         let gen_ = self.web.gen_;
         let call = self.model.read(cx).backend().webui();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let Ok(got) = call.await else { return };
+            let got = call.await;
             let _ = this.update(cx, |this, cx| {
                 if this.web.gen_ == gen_ {
-                    this.web.view = Some(got);
+                    match got {
+                        Ok(v) => {
+                            this.web.view = Some(v);
+                            this.web.failed = false;
+                        }
+                        Err(_) => this.web.failed = this.web.view.is_none(),
+                    }
                     cx.notify();
                 }
             });
@@ -521,8 +529,21 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let Some(view) = self.web.view.clone() else {
+            let head = ui::sub(L("Web UI (qBittorrent)", "Веб-интерфейс (qBittorrent)"), false, p);
+            if self.web.failed {
+                return div().child(head).child(self.read_failed(
+                    "set-web-retry",
+                    L(
+                        "Couldn't read the Web UI settings.",
+                        "Не удалось прочитать настройки веб-интерфейса.",
+                    ),
+                    p,
+                    cx,
+                    |this, cx| this.load_webui(cx),
+                ));
+            }
             return div()
-                .child(ui::sub(L("Web UI", "Веб-интерфейс"), false, p))
+                .child(head)
                 .child(ui::cs(L("Loading…", "Загрузка…"), false, p));
         };
         let s = &view.settings;
