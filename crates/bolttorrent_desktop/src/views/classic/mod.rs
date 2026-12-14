@@ -841,11 +841,17 @@ impl ClassicView {
     /// A double click or Enter on a row: its details, in the pane (a hidden one comes back
     /// under the table) or in their own window when they are there.
     pub(super) fn open_row(&mut self, hash: String, cx: &mut Context<Self>) {
+        self.show_hidden_pane(cx);
+        self.model
+            .update(cx, |m, cx| m.open_details(Some(hash), None, cx));
+    }
+
+    /// A pane the layout hid comes back under the table (the details in their own window
+    /// stay there).
+    pub(super) fn show_hidden_pane(&mut self, cx: &mut Context<Self>) {
         if self.layout(cx).pane == PaneDock::Hidden && !popout::is_open(cx, Panel::Details) {
             self.edit_layout(cx, |l| l.pane = PaneDock::Bottom);
         }
-        self.model
-            .update(cx, |m, cx| m.open_details(Some(hash), None, cx));
     }
 
     /// The pane under the table or beside it.

@@ -534,6 +534,10 @@ impl ClassicView {
     // ---- the row menu ------------------------------------------------------------------------
 
     pub(super) fn run_row(&mut self, act: RowAct, hash: &str, cx: &mut Context<Self>) {
+        // «Details» shows them in the pane, which comes back if the layout hid it.
+        if matches!(act, RowAct::Details | RowAct::Options) {
+            self.show_hidden_pane(cx);
+        }
         row_actions::run_row(&self.model, act, hash, cx);
     }
 

@@ -399,6 +399,13 @@ impl ClassicView {
                     .update(cx, |m, cx| m.set_search(String::new(), cx));
                 window.focus(&this.table_focus, cx);
             }))
+            // The app's Esc has no context, so it outranks this box's own (SearchEscape) and
+            // arrives here as CloseTop: it empties the box and hands the keys to the table.
+            .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
+                this.model
+                    .update(cx, |m, cx| m.set_search(String::new(), cx));
+                window.focus(&this.table_focus, cx);
+            }))
             // The whole box is the field: a press on its icon, its key hint or its padding
             // puts the caret in it too (a press on the text places the caret itself).
             .cursor_text()
