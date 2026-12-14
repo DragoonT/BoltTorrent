@@ -58,7 +58,14 @@ fn pick(list: &[AwardState]) -> Vec<&AwardState> {
 
 /// The tile fits the 180 px the Statistics screen gives its lower row at the smallest window:
 /// a line of four badges; the head's caption («Все награды →») opens the gallery.
-pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -> Div {
+/// `docked`: on the main window's Statistics; in the Statistics window of its own the gallery
+/// opens in the main window, which comes forward to show it.
+pub(super) fn tile(
+    list: &[AwardState],
+    model: &Entity<AppModel>,
+    docked: bool,
+    p: &Palette,
+) -> Div {
     let earned = list.iter().filter(|s| s.earned()).count();
     let caption = match lang() {
         Lang::En => format!("{earned} of {} · All awards →", list.len()),
@@ -106,6 +113,9 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
             .child(status_line(s, 68., p))
             .on_click(move |_, _, cx| {
                 model.update(cx, |m, cx| m.open_achievements(true, Some(a), cx));
+                if !docked {
+                    crate::views::mini::show_main(cx);
+                }
             })
     };
     // The newest on the left, what comes next on the right; each group as wide as its badges.
@@ -178,6 +188,9 @@ pub(super) fn tile(list: &[AwardState], model: &Entity<AppModel>, p: &Palette) -
                 .child(caption)
                 .on_click(move |_, _, cx| {
                     model.update(cx, |m, cx| m.open_achievements(true, None, cx));
+                    if !docked {
+                        crate::views::mini::show_main(cx);
+                    }
                 }),
         );
     panel(p)
