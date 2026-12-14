@@ -486,9 +486,7 @@ impl ClassicView {
             self.select(Some(hash.to_owned()), cx);
         }
         if ev.click_count() == 2 {
-            let h = hash.to_owned();
-            self.model
-                .update(cx, |m, cx| m.open_details(Some(h), None, cx));
+            self.open_row(hash.to_owned(), cx);
         }
     }
 
@@ -536,6 +534,10 @@ impl ClassicView {
     // ---- the row menu ------------------------------------------------------------------------
 
     pub(super) fn run_row(&mut self, act: RowAct, hash: &str, cx: &mut Context<Self>) {
+        // «Details» shows them in the pane, which comes back if the layout hid it.
+        if matches!(act, RowAct::Details | RowAct::Options) {
+            self.show_hidden_pane(cx);
+        }
         row_actions::run_row(&self.model, act, hash, cx);
     }
 
@@ -1462,8 +1464,7 @@ impl ClassicView {
             .on_action(cx.listener(|this, _: &tablo::OpenRow, _, cx| {
                 if let Some(i) = this.cur_index(cx) {
                     let h = this.rows[i].clone();
-                    this.model
-                        .update(cx, |m, cx| m.open_details(Some(h), None, cx));
+                    this.open_row(h, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &tablo::ToggleRow, _, cx| {
