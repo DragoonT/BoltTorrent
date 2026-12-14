@@ -65,37 +65,54 @@ impl RemoveView {
             m.set_picked(Vec::new(), cx);
         });
         cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let total = list.len();
-            let mut failed = 0;
+            // What went with its files (Intake, when asked) and what only left the list.
+            let (mut deleted, mut removed) = (0, 0);
             for (hash, name, kind) in list {
                 let what = match lang() {
                     Lang::En => format!("Couldn't remove “{name}”"),
                     Lang::Ru => format!("Не удалось убрать «{name}»"),
                 };
+                let files = kind == Kind::Intake && with_files;
                 let task = model.update(cx, |m, cx| {
-                    let call = m
-                        .backend()
-                        .remove(&hash, kind == Kind::Intake && with_files);
+                    let call = m.backend().remove(&hash, files);
                     m.act(what, call, cx)
                 });
-                if task.await.is_none() {
-                    failed += 1;
+                if task.await.is_some() {
+                    if files {
+                        deleted += 1;
+                    } else {
+                        removed += 1;
+                    }
                 }
             }
-            let done = total - failed;
-            if done > 0 {
-                let text = match (lang(), with_files) {
-                    (Lang::En, true) => format!("Deleted with files: {done}"),
-                    (Lang::Ru, true) => format!("Удалено с файлами: {done}"),
-                    (Lang::En, false) => format!("Removed from the list: {done}"),
-                    (Lang::Ru, false) => format!("Убрано из списка: {done}"),
-                };
+            if let Some(text) = removed_text(deleted, removed) {
                 model.update(cx, |m, cx| {
                     m.toast(text, ToastTone::Ok, None, None, cx);
                 });
             }
         })
         .detach();
+    }
+}
+
+/// The toast after removing: how many went with their files and how many only left the list
+/// (Air's files are never deleted, so a mixed list says both).
+fn removed_text(deleted: usize, removed: usize) -> Option<String> {
+    let with = match lang() {
+        Lang::En => format!("Deleted with files: {deleted}"),
+        Lang::Ru => format!("Удалено с файлами: {deleted}"),
+    };
+    let only = |first: bool| match (lang(), first) {
+        (Lang::En, true) => format!("Removed from the list: {removed}"),
+        (Lang::En, false) => format!("removed from the list: {removed}"),
+        (Lang::Ru, true) => format!("Убрано из списка: {removed}"),
+        (Lang::Ru, false) => format!("убрано из списка: {removed}"),
+    };
+    match (deleted, removed) {
+        (0, 0) => None,
+        (_, 0) => Some(with),
+        (0, _) => Some(only(true)),
+        _ => Some(format!("{with}; {}", only(false))),
     }
 }
 
@@ -116,8 +133,10 @@ impl Render for RemoveView {
             })
             .unwrap_or_default();
         let open = hashes.is_some() && !list.is_empty();
-        self.focus.sync(open, window, cx);
-        if open && hashes != self.for_hashes {
+        let opened = self.focus.sync(open, window, cx);
+        // Every opening starts unticked, also one for the same torrents while the last one is
+        // still fading out: deleting the files is never carried over.
+        if open && (opened || hashes != self.for_hashes) {
             self.for_hashes = hashes;
             self.with_files = false;
         }
@@ -316,5 +335,25 @@ impl Render for RemoveView {
             cx,
             Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mixed_list_says_what_lost_its_files_and_what_only_left() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(Lang::Ru);
+        assert_eq!(removed_text(0, 0), None);
+        assert_eq!(removed_text(2, 0).unwrap(), "Удалено с файлами: 2");
+        assert_eq!(removed_text(0, 3).unwrap(), "Убрано из списка: 3");
+        // Two Intake downloads with their files and an Air torrent, whose files stay.
+        assert_eq!(
+            removed_text(2, 1).unwrap(),
+            "Удалено с файлами: 2; убрано из списка: 1"
+        );
+        crate::i18n::set_lang(Lang::En);
     }
 }

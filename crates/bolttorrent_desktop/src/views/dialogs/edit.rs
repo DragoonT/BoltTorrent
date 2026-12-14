@@ -407,7 +407,7 @@ impl Render for EditView {
             // The cursor waits in the first box: tags can be typed or pasted at once.
             super::focus_later(b.add_tags.focus_handle(cx), window, cx);
         }
-        if open && hashes != self.for_hashes {
+        if open && (opened || hashes != self.for_hashes) {
             self.for_hashes = hashes;
             self.category = CatChoice::Keep;
             self.ratio = 0;
