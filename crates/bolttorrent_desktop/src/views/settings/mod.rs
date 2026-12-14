@@ -260,6 +260,7 @@ fn row_search(s: SettingsSection) -> bool {
             | SettingsSection::Connections
             | SettingsSection::Appearance
             | SettingsSection::General
+            | SettingsSection::Layout
     )
 }
 

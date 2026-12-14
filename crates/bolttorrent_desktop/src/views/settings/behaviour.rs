@@ -8,8 +8,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use bolttorrent_services::log_file::AgeUnit;
 
@@ -228,11 +227,9 @@ impl SettingsView {
         ));
         if has {
             control = control.child(
-                ui::button("set-lock-clear", None, L("Remove", "Убрать"), p).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.edit_app(cx, |a| a.behaviour.lock_hash = None)
-                    }),
-                ),
+                ui::button("set-lock-clear", None, L("Remove", "Убрать"), p).on_click(cx.listener(
+                    |this, _, _, cx| this.edit_app(cx, |a| a.behaviour.lock_hash = None),
+                )),
             );
         }
         ui::Row::new("set-lock-row", title)
@@ -381,11 +378,9 @@ impl SettingsView {
                     let n = u64::from(lf.keep);
                     match u {
                         AgeUnit::Days => plural(n, ["day", "days"], ["день", "дня", "дней"]),
-                        AgeUnit::Months => plural(
-                            n,
-                            ["month", "months"],
-                            ["месяц", "месяца", "месяцев"],
-                        ),
+                        AgeUnit::Months => {
+                            plural(n, ["month", "months"], ["месяц", "месяца", "месяцев"])
+                        }
                         AgeUnit::Years => plural(n, ["year", "years"], ["год", "года", "лет"]),
                     }
                     .to_owned()
