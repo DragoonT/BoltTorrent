@@ -219,6 +219,49 @@ pub const DIALOG_TOP: f32 = sz::TITLE_BAR + 8.;
 /// The room a dialog leaves at the window's bottom and sides.
 pub const DIALOG_EDGE: f32 = 24.;
 
+/// The round corners of a box whose children reach them. GPUI clips children to a rectangle,
+/// not to the curve, so a row that scrolls or is shaded under a corner shows a square one. Put
+/// this last in such a box (rounded by `radius`, with `overflow_hidden`): it paints the four
+/// bits outside the curve in `backdrop`, the colour around the box, and draws the box's hairline
+/// (`border_w` px wide, `border` its colour, `None` when it has none) again over the children.
+/// Only for a box on a known solid colour (a list on the window, a box in a dialog's body).
+pub fn round_corners(radius: Pixels, border_w: f32, border: Option<Hsla>, backdrop: Hsla) -> Div {
+    // An absolute child is placed in the box's padding box (inside its border): step out by
+    // the border to reach the box's outer edge. The ring's inner edge is that edge, curve and all
+    // (GPUI draws the inner edge of a border as the outer curve less its width).
+    let b = px(border_w);
+    let t = radius + px(2.);
+    div()
+        .absolute()
+        .top(-b)
+        .left(-b)
+        .right(-b)
+        .bottom(-b)
+        .child(
+            div()
+                .absolute()
+                .top(-t)
+                .left(-t)
+                .right(-t)
+                .bottom(-t)
+                .rounded(radius + t)
+                .border(t)
+                .border_color(backdrop),
+        )
+        .when_some(border.filter(|_| border_w > 0.), |d, c| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .rounded(radius)
+                    .border(b)
+                    .border_color(c),
+            )
+        })
+}
+
 /// A thin bar at the right edge of a list that scrolls, as long and as far down as the part in
 /// sight is of the whole; none when the list fits. Only a sign: the wheel moves the list. Put
 /// it, absolute, in a relative box the list fills.
@@ -455,6 +498,7 @@ pub fn dialog<V: 'static>(
                 div()
                     .flex_shrink_0()
                     .bg(p.bg_2)
+                    .rounded_b(theme::r_in(14., 1.))
                     .border_t_1()
                     .border_color(p.line)
                     .flex()

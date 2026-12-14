@@ -385,7 +385,13 @@ fn tablo_list(q: &Palette) -> Div {
             });
         list = list.child(row);
     }
-    list
+    // The picked first row keeps the list's round corners.
+    list.relative().child(crate::views::dialogs::round_corners(
+        theme::r(10.),
+        1.,
+        Some(q.line),
+        q.bg,
+    ))
 }
 
 // ---- Classic -----------------------------------------------------------------------------------

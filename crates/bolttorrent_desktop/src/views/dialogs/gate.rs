@@ -1778,7 +1778,13 @@ impl Render for GateView {
                                 .py(px(4.))
                                 .children(rows),
                         )
-                        .children(scroll_thumb(&self.files_scroll, p.line_2)),
+                        .children(scroll_thumb(&self.files_scroll, p.line_2))
+                        .child(super::round_corners(
+                            theme::r(8.),
+                            1.,
+                            Some(p.line),
+                            p.surface,
+                        )),
                 );
                 if !air {
                     opts = Some(div().flex_shrink_0().child(self.render_opts(

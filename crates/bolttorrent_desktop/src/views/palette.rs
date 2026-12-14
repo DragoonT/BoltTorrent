@@ -1246,6 +1246,7 @@ impl gpui_kit::Render for PaletteView {
             .px(px(14.))
             .py(px(8.))
             .bg(p.bg_2)
+            .rounded_b(theme::r_in(14., 1.))
             .border_t_1()
             .border_color(p.line)
             .flex()

@@ -595,11 +595,18 @@ impl Render for LookPicker {
                     .child(
                         div()
                             .h(px(236.))
+                            .relative()
                             .rounded(theme::r(10.))
                             .overflow_hidden()
                             .border_1()
                             .border_color(p.line)
-                            .child(mini),
+                            .child(mini)
+                            .child(crate::views::dialogs::round_corners(
+                                theme::r(10.),
+                                1.,
+                                Some(p.line),
+                                tk.card,
+                            )),
                     )
                     .child(
                         div()

@@ -330,6 +330,7 @@ impl ListView {
             .flex()
             .flex_shrink_0()
             .bg(p.bg_2)
+            .rounded_t(theme::r_in(16., 1.))
             .border_b_1()
             .border_color(p.line_2)
             .child(self.head_cell(
@@ -364,7 +365,10 @@ impl ListView {
         // The name column's room for the text: its width less the padding, the tone bar's air
         // and the type icon (a picked line's tick takes a little more).
         let name_room = name_w - 14. - 8. - 13. - 8.;
-        for t in &f.rows {
+        let n_rows = f.rows.len();
+        for (i, t) in f.rows.iter().enumerate() {
+            // The last line's shade takes the panel's round corners when the list reaches them.
+            let last = i + 1 == n_rows;
             let h = t.info_hash.clone();
             let key = |what: &str| SharedString::from(format!("tt-{what}-{h}"));
             let selected = f.selected.as_deref() == Some(h.as_str());
@@ -411,6 +415,7 @@ impl ListView {
                                 .top_0()
                                 .left_0()
                                 .size_full()
+                                .when(last, |d| d.rounded_b(theme::r_in(16., 1.)))
                                 .bg(c.opacity(v))
                         }),
                 )
@@ -549,6 +554,13 @@ impl ListView {
                     .child(body.children(extra))
                     .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
             )
+            // A line scrolled half under a corner keeps it round.
+            .child(crate::views::dialogs::round_corners(
+                theme::r(16.),
+                1.,
+                Some(p.line),
+                p.window_bg(),
+            ))
             .into_any_element()
     }
 }

@@ -1157,6 +1157,14 @@ pub fn r(radius: f32) -> Pixels {
     px(rounded(radius, live().corners))
 }
 
+/// The radius of a part that fills a corner of a box rounded by `r(outer)` inside its `border`
+/// px border (a menu, a header, a footer with a background of its own). GPUI clips children only
+/// to a rectangle, so such a part must be rounded itself, or its square corner shows over the
+/// box's round one.
+pub fn r_in(outer: f32, border: f32) -> Pixels {
+    (r(outer) - px(border)).max(px(0.))
+}
+
 fn rounded(radius: f32, factor: f32) -> f32 {
     if factor == 1. || radius <= 3. {
         return radius;

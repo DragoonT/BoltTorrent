@@ -144,6 +144,12 @@ fn list_frame(
         .overflow_hidden()
         .child(rows.flex_1().min_h_0())
         .children(scroll_thumb(scroll, p.line_2))
+        .child(super::round_corners(
+            theme::r(8.),
+            1.,
+            Some(p.line),
+            p.surface,
+        ))
         .into_any_element()
 }
 

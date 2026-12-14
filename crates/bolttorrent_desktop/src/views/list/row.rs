@@ -122,6 +122,13 @@ impl ListView {
             .overflow_hidden()
             .child(list.children(extra))
             .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
+            // A row scrolled half under a corner keeps it round.
+            .child(crate::views::dialogs::round_corners(
+                crate::theme::r(16.),
+                1.,
+                Some(p.line),
+                p.window_bg(),
+            ))
             .into_any_element()
     }
 
@@ -177,7 +184,7 @@ impl ListView {
         let sel: f32 = if marks.selected { 1. } else { 0. };
         let pk: f32 = if marks.picked { 1. } else { 0. };
         let under = sel.max(pk).max(if marks.hl { 1. } else { 0. });
-        let radius = crate::theme::r(15.);
+        let radius = crate::theme::r_in(16., 1.);
         let layer = |c: gpui_kit::Hsla| {
             div()
                 .absolute()

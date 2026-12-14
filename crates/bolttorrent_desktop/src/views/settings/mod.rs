@@ -1834,8 +1834,8 @@ impl SettingsView {
             .text_size(theme::fs(14.))
             .line_height(theme::fs(20.))
             .text_color(p.text)
-            .child(nav)
-            .child(right_pane)
+            .child(nav.rounded_l(theme::r_in(14., 1.)))
+            .child(right_pane.rounded_r(theme::r_in(14., 1.)))
             .when(leaving, |this| this.child(inert_cover("settings")));
         let smoke = if leaving {
             smoke_still(p)
@@ -2121,7 +2121,7 @@ impl SettingsView {
             if row_search(s) {
                 ui::search_begin(q);
                 let _ = self.page(s, app, snap, p, window, cx);
-                let rows = ui::search_end();
+                let rows = ui::search_end(p);
                 if !rows.is_empty() {
                     out.push((s, rows, true));
                 }
@@ -2131,9 +2131,10 @@ impl SettingsView {
                     .hint(section_desc(s))
                     .control(ui::chevron(p))
                     .link()
+                    .ends(true, true)
                     .on_click(cx.listener(move |this, _, window, cx| this.open_found(s, window, cx)))
                     .draw(p);
-                let _ = ui::search_end();
+                let _ = ui::search_end(p);
                 out.push((s, vec![link], false));
             }
         }

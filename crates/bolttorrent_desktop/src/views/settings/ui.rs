@@ -181,7 +181,7 @@ struct Pass {
     search: bool,
     hit: bool,
     at: Rc<Cell<Option<Bounds<Pixels>>>>,
-    found: Vec<AnyElement>,
+    found: Vec<Row>,
 }
 
 thread_local! {
@@ -222,9 +222,27 @@ pub fn search_begin(q: &str) {
     });
 }
 
-/// The page is searched: its rows that answered, in order.
-pub fn search_end() -> Vec<AnyElement> {
-    PASS.with(|f| f.borrow_mut().take().map(|f| f.found).unwrap_or_default())
+/// The page is searched: its rows that answered, in order, drawn as one card's rows.
+pub fn search_end(p: &Palette) -> Vec<AnyElement> {
+    let rows = PASS.with(|f| {
+        f.borrow_mut()
+            .as_mut()
+            .map(|f| std::mem::take(&mut f.found))
+            .unwrap_or_default()
+    });
+    // Drawn while the pass is still on: a row marks what answered the search.
+    let drawn = in_card(rows, p);
+    PASS.with(|f| f.borrow_mut().take());
+    drawn
+}
+
+/// Rows drawn for one card: the first and the last know they sit in its rounded corners.
+fn in_card(rows: Vec<Row>, p: &Palette) -> Vec<AnyElement> {
+    let n = rows.len();
+    rows.into_iter()
+        .enumerate()
+        .map(|(i, r)| r.ends(i == 0, i + 1 == n).draw(p))
+        .collect()
 }
 
 /// Whether the page being built is only searched (nothing of it will be shown but the rows
@@ -801,10 +819,7 @@ impl Group {
     pub fn build(self, p: &Palette) -> AnyElement {
         let (q, search) = pass_query();
         if search {
-            let rows: Vec<AnyElement> = keep(self.rows, &q)
-                .into_iter()
-                .map(|r| r.draw(p))
-                .collect();
+            let rows = keep(self.rows, &q);
             PASS.with(|f| {
                 if let Some(f) = f.borrow_mut().as_mut() {
                     f.found.extend(rows);
@@ -815,7 +830,7 @@ impl Group {
         if self.rows.is_empty() {
             return div().into_any_element();
         }
-        let rows: Vec<AnyElement> = self.rows.into_iter().map(|r| r.draw(p)).collect();
+        let rows = in_card(self.rows, p);
         div()
             .mt(px(20.))
             .flex()
@@ -961,6 +976,8 @@ pub struct Row {
     reset: Option<OnClick>,
     keywords: &'static str,
     label_focus: Option<FocusHandle>,
+    /// First and last in its card: its shade on hover takes the card's round corners.
+    ends: (bool, bool),
 }
 
 impl FluentBuilder for Row {}
@@ -985,7 +1002,15 @@ impl Row {
             reset: None,
             keywords: "",
             label_focus: None,
+            ends: (false, false),
         }
+    }
+
+    /// The row is the first (`top`) or the last (`bottom`) of its card. [`Group`] says it; a
+    /// row drawn alone into a card of its own says `ends(true, true)`.
+    pub fn ends(mut self, top: bool, bottom: bool) -> Self {
+        self.ends = (top, bottom);
+        self
     }
 
     /// The quiet line under the title: what it does, what empty means.
@@ -1124,6 +1149,7 @@ impl Row {
             reset,
             keywords: _,
             label_focus,
+            ends,
         } = self;
         let indent = sub.is_some();
         let inert = sub == Some(false);
@@ -1252,6 +1278,8 @@ impl Row {
             .pb(px(11.))
             .pr(px(12.))
             .pl(px(if indent { 40. } else { 16. }))
+            .when(ends.0, |d| d.rounded_t(theme::r_in(12., 1.)))
+            .when(ends.1, |d| d.rounded_b(theme::r_in(12., 1.)))
             .when(indent, |d| {
                 d.child(
                     div()
