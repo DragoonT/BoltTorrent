@@ -24,7 +24,8 @@ use std::{collections::HashSet, path::PathBuf, rc::Rc};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     Anchor, AnyElement, AnyView, App, AsyncApp, Bounds, Context, Div, Entity, FocusHandle,
-    FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    MouseDownEvent,
     ParentElement as _, PathPromptOptions, Pixels, Point, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled, WeakEntity, Window, anchored, canvas, deferred, div,
     prelude::FluentBuilder as _, px,
@@ -330,7 +331,7 @@ pub fn icon_button(
 pub fn close_button(id: SharedString, p: &Palette) -> Stateful<Div> {
     icon_button(
         id,
-        theme::icon_inherit(glyph::CLOSE, 13.),
+        theme::icon_inherit(glyph::CLOSE, 16.),
         30.,
         40.,
         6.,
@@ -371,6 +372,34 @@ pub fn dialog<V: 'static>(
     window: &mut Window,
     cx: &mut Context<V>,
     close: OnClose<V>,
+) -> AnyElement {
+    dialog_with(f, focus, p, window, cx, close, None)
+}
+
+/// `dialog` for a question (remove, quit, check again): Enter answers it with its main button
+/// `ok`, destructive or not, as Windows' own dialogs do; but only while the dialog itself has
+/// the focus (it takes it when it opens), not from a text box or a button Tab moved to (a
+/// focused button presses itself with Enter or Space).
+pub fn question<V: 'static>(
+    f: Frame,
+    focus: &FocusHandle,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    close: OnClose<V>,
+    ok: OnClose<V>,
+) -> AnyElement {
+    dialog_with(f, focus, p, window, cx, close, Some(ok))
+}
+
+fn dialog_with<V: 'static>(
+    f: Frame,
+    focus: &FocusHandle,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    close: OnClose<V>,
+    ok: Option<OnClose<V>>,
 ) -> AnyElement {
     let id = f.id;
     let At { v, leaving } = f.at;
@@ -445,6 +474,16 @@ pub fn dialog<V: 'static>(
         .when(!leaving, |this| {
             this.track_focus(focus)
                 .on_action(cx.listener(move |this, _: &CloseTop, window, cx| c2(this, window, cx)))
+        })
+        .when_some(ok.filter(|_| !leaving), |this, ok| {
+            let card = focus.clone();
+            this.on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                let k = &e.keystroke;
+                if k.key == "enter" && !k.modifiers.modified() && card.is_focused(window) {
+                    cx.stop_propagation();
+                    ok(this, window, cx);
+                }
+            }))
         })
         .relative()
         .occlude()
@@ -630,7 +669,8 @@ pub fn press_shade(rest: Hsla, hover: Hsla, p: &Palette) -> Hsla {
 
 /// `.btn` with its variant and size; a disabled one is dimmed and takes no hover (attach the
 /// click only when it is enabled). Hover and press change only the colours: the label keeps its
-/// weight and place.
+/// weight and place. An enabled one is a Tab stop in the order it is drawn: Enter or Space
+/// presses it, and the keyboard's focus shows as a 2 px ring (`theme::focus_ring`).
 pub fn btn(
     id: impl Into<SharedString>,
     v: Btn,
@@ -662,6 +702,8 @@ pub fn btn(
         ),
     };
     let press_bg = press_shade(bg, hover_bg, p);
+    // Most of them sit in a dialog's footer.
+    let ring = theme::focus_ring_on(p, p.bg_2);
     let (h, pad, font) = match size {
         Size::Sm => (28., 10., 12.),
         Size::Md => (32., 14., 13.),
@@ -694,11 +736,13 @@ pub fn btn(
                 }
             } else {
                 this.cursor_pointer()
+                    .tab_index(0)
+                    .focus_visible(move |s| s.shadow(ring))
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     .active(move |s| s.bg(press_bg).text_color(hover_fg))
             }
         })
-        .when_some(g, |this, g| this.child(glyph_el(g, 13.)))
+        .when_some(g, |this, g| this.child(glyph_el(g, 16.)))
         .child(label.into())
 }
 
@@ -707,7 +751,9 @@ pub fn glyph_el(g: char, size: f32) -> Div {
     theme::icon_inherit(g, size)
 }
 
-/// `.chk`: an 18 px box and its label; `mixed` draws the dash of a part-checked folder.
+/// `.chk`: an 18 px box and its label; `mixed` draws the dash of a part-checked folder. A Tab
+/// stop: Space (or Enter) ticks it, and the keyboard's focus shows as a ring round box and
+/// label.
 pub fn check(
     id: impl Into<SharedString>,
     checked: bool,
@@ -715,13 +761,18 @@ pub fn check(
     label: impl IntoElement,
     p: &Palette,
 ) -> Stateful<Div> {
+    // In a dialog's body.
+    let ring = theme::focus_ring_on(p, p.surface);
     div()
         .id(id.into())
         .min_w_0()
         .flex()
         .items_center()
         .gap(px(10.))
+        .rounded(theme::r(4.))
         .cursor_pointer()
+        .tab_index(0)
+        .focus_visible(move |s| s.shadow(ring))
         .child(theme::check_box(checked, mixed, p))
         .child(div().min_w_0().child(label))
 }
@@ -793,7 +844,7 @@ pub fn note(info: bool, text: impl Into<SharedString>, p: &Palette) -> Div {
         .text_size(theme::fs(13.))
         .line_height(theme::fs(18.))
         .text_color(c)
-        .child(glyph_el(if info { glyph::INFO } else { glyph::ERROR }, 14.))
+        .child(glyph_el(if info { glyph::INFO } else { glyph::ERROR }, 16.))
         .child(
             div()
                 .flex_1()
@@ -827,7 +878,7 @@ pub fn folder_box(
         .rounded(theme::r(8.))
         .border_1()
         .border_color(border)
-        .child(theme::icon(glyph::FOLDER, 18., icon_c))
+        .child(theme::icon(glyph::FOLDER, 20., icon_c))
         .child(
             div()
                 .flex_1()
@@ -863,11 +914,11 @@ pub fn wait(id: &'static str, text: impl Into<SharedString>, p: &Palette) -> Div
         .py(px(18.))
         .px(px(4.))
         .text_color(p.text_2)
-        .child(spinner(id, 18., p))
+        .child(spinner(id, 20., p))
         .child(text.into())
 }
 
-/// `.spin`: crisp Lucide `loader-circle` rotating smoothly.
+/// `.spin`: the set's spinner (`loader-circle`) turning smoothly.
 pub fn spinner(id: &'static str, size: f32, p: &Palette) -> AnyElement {
     crate::motion::spinner(id, size, p.k).into_any_element()
 }
@@ -978,7 +1029,7 @@ pub fn select<V: 'static>(
                 .size_full(),
         )
         .child(div().min_w_0().whitespace_nowrap().child(label))
-        .child(glyph_el(glyph::CHEVRON_DOWN, 9.).text_color(p.text_2))
+        .child(glyph_el(glyph::CHEVRON_DOWN, 12.).text_color(p.text_2))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -1039,7 +1090,7 @@ pub fn select<V: 'static>(
                     .child(
                         div()
                             .w(px(12.))
-                            .when(on, |this| this.child(glyph_el(glyph::CHECK, 10.))),
+                            .when(on, |this| this.child(glyph_el(glyph::CHECK, 12.))),
                     )
                     .child(c.clone())
                     .when(!leaving, |this| {

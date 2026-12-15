@@ -240,8 +240,8 @@ impl SettingsView {
                 "Готовая загрузка переезжает сюда. Файлы Эфира не переносятся никогда.",
             ),
             Some(L(
-                "Off: files stay where they were downloaded. Air's files are never moved.",
-                "Выключено: файлы остаются там, куда скачались. Файлы Эфира не переносятся никогда.",
+                "Off: files stay where they were downloaded.",
+                "Выключено: файлы остаются там, куда скачались.",
             )),
             Rc::new(move |this, f, cx| {
                 this.save_engine(move_what, cx, move |o| o.move_completed_to = f)

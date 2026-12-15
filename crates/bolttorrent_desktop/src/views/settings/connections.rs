@@ -2,7 +2,10 @@
 //! Intake downloads seed, and what the peer list shows. Its rows are in `limits.rs`
 //! (`slot_rows`, `queue_extras`, `share_rows`) and `peerlist.rs`; the page is built here.
 
-use gpui_kit::{Context, Div, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::{
+    Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
+};
 
 use super::{Key, Num, SettingsView, defaults, ui};
 use crate::{
@@ -148,13 +151,32 @@ impl SettingsView {
             L("3.0×", "3,0×"),
             "∞",
         ];
-        let items: Vec<(usize, &str)> = labels.into_iter().enumerate().collect();
-        let now = ratio_index(limit).unwrap_or(usize::MAX);
-        let control = ui::choice("set-ratio", &items, now, p, |i| {
-            Box::new(cx.listener(move |this, _, _, cx| this.set_ratio(RATIOS[i], cx)))
-        });
+        let now = ratio_index(limit);
+        // A limit set elsewhere (the Web UI, the API: 1.2×) is none of the five: it shows as a
+        // chosen segment of its own, in its place by size, so the row says what is set.
+        let mut own = limit.filter(|_| now.is_none());
+        let mut control = ui::segmented(p);
+        for (i, label) in labels.into_iter().enumerate() {
+            if let Some(r) = own
+                && RATIOS[i].is_none_or(|v| r < v)
+            {
+                control = control.child(
+                    ui::segment("set-ratio-own", crate::format::ratio(f64::from(r)), true, p)
+                        .debug_selector(|| "set-ratio-own".into()),
+                );
+                own = None;
+            }
+            let on = now == Some(i);
+            let item = ui::segment(SharedString::from(format!("set-ratio-{i}")), label, on, p);
+            control = control.child(if on {
+                item
+            } else {
+                item.on_click(cx.listener(move |this, _, _, cx| this.set_ratio(RATIOS[i], cx)))
+            });
+        }
         let d = defaults::engine().default_ratio_limit;
         ui::Row::new("set-ratio-row", L("Seed up to", "Раздавать до"))
+            .keywords("ratio share limit seeding рейтинг ратио предел раздача")
             .hint(L(
                 "How much a new download sends before it stops; ∞ never stops. A torrent's own limit is in its details.",
                 "Сколько новая загрузка отдаст, прежде чем остановиться; ∞ — без остановки. Свой предел — в подробностях раздачи.",

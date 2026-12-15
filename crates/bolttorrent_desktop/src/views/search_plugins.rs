@@ -19,7 +19,7 @@ use crate::{
     api::{Kind, PluginSettings, PluginsView, PythonState, SearchPlugin},
     app::CloseTop,
     i18n::{L, Lang, lang},
-    model::{AppModel, ToastTone},
+    model::{AppModel, ToastAction, ToastTone},
     theme::{self, Palette, glyph},
     views::{
         dialogs::{
@@ -77,7 +77,14 @@ pub struct PluginsDialog {
     header_menu: bool,
     scroll: ScrollHandle,
     _subs: Vec<Subscription>,
+    /// A plugin «Удалить» was pressed on: hidden from the list, uninstalled when its toast's
+    /// «Вернуть» has had its time (`UNDO_FOR`), and the number of that press.
+    going: Option<(SearchPlugin, u64)>,
+    goings: u64,
 }
+
+/// How long «Вернуть» is offered after a plugin is removed.
+const UNDO_FOR: u32 = 6;
 
 impl PluginsDialog {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
@@ -99,6 +106,8 @@ impl PluginsDialog {
             header_menu: false,
             scroll: ScrollHandle::new(),
             _subs: Vec::new(),
+            going: None,
+            goings: 0,
         }
     }
 
@@ -173,6 +182,55 @@ impl PluginsDialog {
         cx.notify();
     }
 
+    /// «Удалить»: the plugin leaves the list at once and «Вернуть» is offered in a toast; the
+    /// file is deleted when the toast has had its time (a plugin is not easily found again).
+    /// One at a time: a second press uninstalls the first now.
+    fn remove(&mut self, plugin: SearchPlugin, cx: &mut Context<Self>) {
+        if let Some((before, _)) = self.going.take() {
+            self.uninstall(before, cx);
+        }
+        self.goings += 1;
+        let n = self.goings;
+        let name = plugin.display_name().to_owned();
+        self.going = Some((plugin, n));
+        let weak = cx.entity().downgrade();
+        let back = ToastAction {
+            label: L("Undo", "Вернуть").to_owned(),
+            run: Rc::new(move |_: &mut AppModel, cx: &mut Context<AppModel>| {
+                let _ = weak.update(cx, |this, cx| {
+                    if this.going.as_ref().is_some_and(|(_, k)| *k == n) {
+                        this.going = None;
+                        cx.notify();
+                    }
+                });
+            }),
+        };
+        self.model.update(cx, |m, cx| {
+            m.toast(
+                l2(
+                    format!("\u{201c}{name}\u{201d} removed"),
+                    format!("«{name}» удалён"),
+                ),
+                ToastTone::Info,
+                Some(UNDO_FOR),
+                Some(back),
+                cx,
+            );
+        });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(u64::from(UNDO_FOR)))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some((plugin, _)) = this.going.take_if(|(_, k)| *k == n) {
+                    this.uninstall(plugin, cx);
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn uninstall(&mut self, plugin: SearchPlugin, cx: &mut Context<Self>) {
         let call = self.model.read(cx).backend().uninstall_plugin(&plugin.id);
         let task = self.model.update(cx, |m, cx| {
@@ -184,20 +242,9 @@ impl PluginsDialog {
         });
         let name = plugin.display_name().to_owned();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let ok = task.await.is_some();
-            let _ = this.update(cx, |this, cx| {
-                if ok {
-                    this.toast(
-                        l2(
-                            format!("\u{201c}{name}\u{201d} uninstalled"),
-                            format!("«{name}» удалён"),
-                        ),
-                        ToastTone::Ok,
-                        cx,
-                    );
-                }
-                this.load(false, cx);
-            });
+            // Said already, with «Вернуть», when it left the list; a failure has its own toast.
+            let _ = (task.await, name);
+            let _ = this.update(cx, |this, cx| this.load(false, cx));
         })
         .detach();
     }
@@ -510,7 +557,7 @@ impl PluginsDialog {
             .rounded(theme::r(8.))
             .border_1()
             .border_color(border)
-            .child(theme::icon(glyph::CODE, 18., icon))
+            .child(theme::icon(glyph::CODE, 20., icon))
             .child(
                 div()
                     .flex_1()
@@ -593,7 +640,7 @@ impl PluginsDialog {
                     .items_center()
                     .gap(px(8.))
                     .text_color(p.amber)
-                    .child(glyph_el(glyph::WARNING, 14.))
+                    .child(glyph_el(glyph::WARNING, 16.))
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -763,7 +810,12 @@ impl PluginsDialog {
             .overflow_y_scroll()
             .flex()
             .flex_col();
+        let going = self.going.as_ref().map(|(g, _)| g.id.clone());
         for (i, x) in v.plugins.iter().enumerate() {
+            // Removed a moment ago: gone from the list while «Вернуть» is offered.
+            if going.as_ref() == Some(&x.id) {
+                continue;
+            }
             let (id, on) = (x.id.clone(), x.enabled);
             let gone = x.clone();
             let name = div()
@@ -842,7 +894,7 @@ impl PluginsDialog {
                                 p,
                             )
                             .on_click(
-                                cx.listener(move |this, _, _, cx| this.uninstall(gone.clone(), cx)),
+                                cx.listener(move |this, _, _, cx| this.remove(gone.clone(), cx)),
                             ),
                         ),
                     ),
@@ -1191,6 +1243,45 @@ mod tests {
                 !model.read_with(cx, |m, _| m.plugins_open),
                 "the next Esc closes the window"
             );
+        }
+
+        /// Audit 15: «Удалить» hides the plugin and offers «Вернуть»; the file goes only when
+        /// the toast has had its time.
+        #[gpui_kit::test]
+        fn a_removed_plugin_can_come_back(cx: &mut TestAppContext) {
+            let ui = open(cx);
+            let view = ui.h.read_with(cx, |h, _| h.plugins.clone());
+            let model = ui.model(cx);
+            ui.act(cx, |_, cx| {
+                model.update(cx, |m, cx| m.open_plugins(true, cx))
+            });
+            let installed = |cx: &mut TestAppContext| {
+                view.read_with(cx, |v, _| v.view.as_ref().map_or(0, |v| v.plugins.len()))
+            };
+            let first = view
+                .read_with(cx, |v, _| v.view.as_ref().and_then(|v| v.plugins.first().cloned()))
+                .expect("the demo has plugins");
+            let before = installed(cx);
+            ui.act(cx, |_, cx| view.update(cx, |v, cx| v.remove(first.clone(), cx)));
+            let toast = model
+                .read_with(cx, |m, _| m.toasts.last().filter(|t| t.action.is_some()).map(|t| t.id))
+                .expect("a toast with «Undo»");
+            assert!(view.read_with(cx, |v, _| v.going.is_some()), "hidden from the list");
+            ui.act(cx, |_, cx| model.update(cx, |m, cx| m.run_toast_action(toast, cx)));
+            assert!(view.read_with(cx, |v, _| v.going.is_none()), "back in the list");
+            // The toast's time is the executor's clock in a test.
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(u64::from(UNDO_FOR) + 1));
+            ui.settle(cx);
+            assert_eq!(installed(cx), before, "«Undo» kept the plugin");
+
+            ui.act(cx, |_, cx| view.update(cx, |v, cx| v.remove(first.clone(), cx)));
+            // The toast's time is the executor's clock in a test.
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(u64::from(UNDO_FOR) + 1));
+            ui.settle(cx);
+            assert!(view.read_with(cx, |v, _| v.going.is_none()));
+            assert_eq!(installed(cx), before - 1, "uninstalled when the toast was done");
         }
     }
 

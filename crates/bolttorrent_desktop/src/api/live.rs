@@ -791,23 +791,31 @@ fn log_line(line: service::LogLine) -> LogLine {
 }
 
 fn snapshot(services: &Services, s: &core::Snapshot) -> Snapshot {
-    convert_snapshot(s, services.quiet_upload_bps(), services.network(), |row| {
-        services.content_hint(row)
-    })
+    let adapter = services.adapter_name();
+    convert_snapshot(
+        s,
+        services.quiet_upload_bps(),
+        services.network(),
+        &adapter,
+        |row| services.content_hint(row),
+    )
 }
 
 fn convert_snapshot(
     s: &core::Snapshot,
     quiet_upload_bps: u64,
     (dht, utp): (bool, bool),
+    adapter: &str,
     content: impl Fn(&core::TorrentRow) -> &'static str,
 ) -> Snapshot {
     let link = match &s.link {
         core::Link::Starting { reason } => Link::Starting {
             reason: reason.clone(),
+            adapter: adapter.to_owned(),
         },
         core::Link::Waiting { reason } => Link::Waiting {
             reason: reason.clone(),
+            adapter: adapter.to_owned(),
         },
         core::Link::Up { adapter, listen } => Link::Up {
             adapter: adapter.name.clone(),
@@ -1520,7 +1528,7 @@ mod tests {
             ..Default::default()
         });
 
-        let converted = convert_snapshot(&source, 2048, (true, false), |_| "video");
+        let converted = convert_snapshot(&source, 2048, (true, false), "WireGuard", |_| "video");
         assert_eq!(
             converted.link,
             Link::Up {
@@ -1529,6 +1537,12 @@ mod tests {
                 listen_port: Some(51413),
             }
         );
+        // Gone or looked for, the adapter keeps the name config.toml gives it (audit 5: the
+        // window used to write "TorrentVPN" whatever the adapter was called).
+        let gone = core::Snapshot::empty("Adapter \"WireGuard\" not found");
+        let waiting = convert_snapshot(&gone, 0, (true, false), "WireGuard", |_| "video");
+        assert!(matches!(waiting.link, Link::Waiting { .. }));
+        assert_eq!(waiting.link.adapter(), "WireGuard");
         assert!(converted.settings.dht && !converted.settings.utp);
         assert_eq!(converted.settings.quiet_upload_bps, 2048);
         assert_eq!(converted.settings.speed_mode, SpeedMode::Quiet);

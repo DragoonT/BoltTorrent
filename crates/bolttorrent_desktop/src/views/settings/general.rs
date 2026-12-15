@@ -282,8 +282,8 @@ impl SettingsView {
                 ed.start_paused,
                 L("Start the session paused", "Запускать сессию на паузе"),
                 L(
-                    "BoltTorrent starts with every torrent stopped; Edit → Pause the session resumes them.",
-                    "BoltTorrent запускается с остановленными раздачами; «Правка → Приостановить сессию» их продолжит.",
+                    "BoltTorrent starts with every torrent stopped; «Resume the session» in the command palette (Ctrl+P) resumes them, as does unticking Edit → Pause the session in Classic.",
+                    "BoltTorrent запускается с остановленными раздачами; продолжить их можно командой «Продолжить сессию» (Ctrl+P) или в Классике снять отметку «Правка → Приостановить сессию».",
                 ),
                 |b| &mut b.start_paused,
                 p,

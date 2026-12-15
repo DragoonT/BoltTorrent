@@ -10,10 +10,7 @@
 
 use std::{cmp::Ordering, collections::HashMap};
 
-use gpui_kit::component::{
-    Icon,
-    menu::{PopupMenu, PopupMenuItem},
-};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
@@ -369,7 +366,7 @@ fn type_icon(t: &Torrent, p: &Palette) -> Div {
         None => {
             let (bg, icon) = content_color(t.content, p);
             sq.bg(bg)
-                .child(theme::svg_icon(icon, 11., gpui_kit::white()))
+                .child(theme::svg_icon(icon, 12., gpui_kit::white()))
         }
     }
 }
@@ -542,6 +539,7 @@ impl ClassicView {
     }
 
     /// The row menu of `hash` at `at`; `by_keys` (the Menu key) shows it without its entrance.
+    /// Its shortcuts are Tablo's (`Item::hint`); its icons stand 8 px from their text.
     fn open_row_menu(
         &mut self,
         hash: String,
@@ -578,10 +576,7 @@ impl ClassicView {
                             order.clone()
                         };
                         let (h, view) = (hash.clone(), view.clone());
-                        let icon = it
-                            .glyph
-                            .and_then(theme::svg_for_glyph)
-                            .map(|path| Icon::empty().path(path));
+                        let icon = Some(theme::menu_icon(it.glyph.and_then(theme::glyph_key), false));
                         menu = menu.submenu_with_icon(icon, it.label, window, cx, move |mut sub, _, _| {
                             for e in &order {
                                 let Entry::Item(o) = e else { continue };
@@ -603,14 +598,40 @@ impl ClassicView {
                     Entry::Item(it) => {
                         let Pick::Row(act) = it.pick else { continue };
                         let (h, view) = (hash.clone(), view.clone());
-                        let mut item = PopupMenuItem::new(it.label).disabled(it.disabled).on_click(
-                            move |_, _, cx| {
-                                let _ = view.update(cx, |this, cx| this.run_row(act, &h, cx));
-                            },
-                        );
-                        if let Some(path) = it.glyph.and_then(theme::svg_for_glyph) {
-                            item = item.icon(Icon::empty().path(path));
+                        // A shortcut on the right, faint, as Tablo's menu shows it.
+                        let hint = it.hint.filter(|_| !it.danger);
+                        let mut item = match hint {
+                            Some(hint) => {
+                                let label = SharedString::from(it.label.clone());
+                                let disabled = it.disabled;
+                                PopupMenuItem::element(move |_, cx| {
+                                    let p = theme::colors(cx);
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap(px(16.))
+                                        .child(div().min_w_0().truncate().child(label.clone()))
+                                        .child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .text_size(theme::fs(11.5))
+                                                .text_color(if disabled { p.faint } else { p.text_3 })
+                                                .child(hint),
+                                        )
+                                })
+                                .accessibility_label(it.label.clone())
+                            }
+                            None => PopupMenuItem::new(it.label),
                         }
+                        .disabled(it.disabled)
+                        .on_click(move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| this.run_row(act, &h, cx));
+                        });
+                        // Every line gets the 16 px slot, so the labels line up.
+                        item = item.icon(theme::menu_icon(it.glyph.and_then(theme::glyph_key), false));
                         if it.danger {
                             item = item.danger();
                         }
@@ -625,7 +646,7 @@ impl ClassicView {
                         "Details in a separate window",
                         "Подробности в отдельном окне",
                     ))
-                    .icon(Icon::empty().path("icons/external-link.svg"))
+                    .icon(theme::menu_icon(Some("external-link"), false))
                     .on_click(|_, _, cx| {
                         cx.defer(|cx| {
                             if let Err(e) = crate::views::popout::open(cx, Panel::Details) {
@@ -829,8 +850,8 @@ impl ClassicView {
                     if sort.desc { 1. } else { 0. },
                 );
                 gpui_kit::svg()
-                    .path("icons/chevron-up.svg")
-                    .size(px(11.))
+                    .path(theme::icon_path("chevron-up", false))
+                    .size(px(12.))
                     .flex_shrink_0()
                     .text_color(p.text)
                     .with_transformation(Transformation::rotate(radians(
@@ -1088,7 +1109,7 @@ impl ClassicView {
                     .gap(px(6.))
                     .min_w_0()
                     .text_color(if err { p.red } else { p.text })
-                    .child(theme::svg_icon(lk.icon, 13., lk.color))
+                    .child(theme::svg_icon(lk.icon, 16., lk.color))
                     .child(div().min_w_0().truncate().child(lk.word))
                     .into_any_element(),
                 Col::Seeds | Col::Peers => {
@@ -1173,6 +1194,19 @@ impl ClassicView {
 
     /// The network has no torrents yet.
     fn render_empty(&self, mode: Kind, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let name = self
+            .model
+            .read(cx)
+            .adapter_name()
+            .unwrap_or_else(|| "VPN".to_owned());
+        let air_text = match crate::i18n::lang() {
+            crate::i18n::Lang::En => format!(
+                "Drop a .torrent on the window and pick the folder with its files. BoltTorrent seeds them only through {name} and never writes to them."
+            ),
+            crate::i18n::Lang::Ru => format!(
+                "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent раздаёт их только через {name} и ничего в них не пишет."
+            ),
+        };
         let (icon, title, text) = match mode {
             Kind::Air => (
                 "upload",
@@ -1180,10 +1214,7 @@ impl ClassicView {
                     "Nothing is seeded on Air yet",
                     "В Эфире пока ничего не раздаётся",
                 ),
-                L(
-                    "Drop a .torrent on the window and pick the folder with its files. BoltTorrent seeds them only through TorrentVPN and never writes to them.",
-                    "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent раздаёт их только через TorrentVPN и ничего в них не пишет.",
-                ),
+                air_text,
             ),
             Kind::Intake => (
                 "download",
@@ -1191,7 +1222,8 @@ impl ClassicView {
                 L(
                     "Drop a .torrent on the window or paste a magnet link (Ctrl+V). Downloads use your regular connection, not the VPN.",
                     "Перетащите .torrent в окно или вставьте magnet-ссылку (Ctrl+V). Загрузки идут через обычный интернет, а не через VPN.",
-                ),
+                )
+                .to_owned(),
             ),
         };
         let content = div()
@@ -1304,7 +1336,7 @@ impl ClassicView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(theme::svg_icon("funnel-x", 18., p.text_2)),
+                    .child(theme::svg_icon("funnel-x", 20., p.text_2)),
             )
             .child(
                 div()
@@ -1399,7 +1431,7 @@ impl ClassicView {
                 .justify_center()
                 .gap(px(8.))
                 .text_color(p.text_2)
-                .child(motion::spinner_in("cl-boot-spin", 14., p.k, cx.reduce_motion()))
+                .child(motion::spinner_in("cl-boot-spin", 16., p.k, cx.reduce_motion()))
                 .child(L("Starting BoltTorrent…", "Запуск BoltTorrent…"))
                 .into_any_element()
         } else if f.all.is_empty() {

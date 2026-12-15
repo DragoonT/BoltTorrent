@@ -109,7 +109,7 @@ impl ClassicView {
                 } else {
                     "chevron-down"
                 },
-                11.,
+                12.,
             ))
             .child(
                 div()
@@ -255,17 +255,18 @@ impl ClassicView {
             let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
             let fg = if it.on { p.text } else { p.text_2 };
             let mark = match it.mark {
-                Mark::Icon(name, c) => theme::svg_icon(name, 14., c).into_any_element(),
+                // The chosen filter's icon is filled; dots and tags sit in the icons' 16 px.
+                Mark::Icon(name, c) => theme::svg_icon_as(name, 16., c, it.on).into_any_element(),
                 Mark::Dot(c) => div()
                     .flex_shrink_0()
-                    .mx(px(3.))
+                    .mx(px(4.))
                     .size(px(8.))
                     .rounded_full()
                     .bg(c)
                     .into_any_element(),
                 Mark::Tag(c) => div()
                     .flex_shrink_0()
-                    .mx(px(2.5))
+                    .mx(px(3.5))
                     .size(px(9.))
                     .rounded(theme::r(3.))
                     .bg(c)
@@ -343,11 +344,8 @@ impl ClassicView {
         let vpn = match m.snap.as_deref().map(|s| &s.link) {
             Some(Link::Up { adapter, .. }) => adapter.clone(),
             _ => m
-                .app
-                .as_ref()
-                .map(|a| a.interface.clone())
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| "TorrentVPN".to_owned()),
+                .adapter_name()
+                .unwrap_or_else(|| L("Adapter", "Адаптер").to_owned()),
         };
         // In the user's order and names; merged, «all» first and the networks filter it. «All»
         // is no third network: it has the merged tab's icon, as «Все» of the statuses has its

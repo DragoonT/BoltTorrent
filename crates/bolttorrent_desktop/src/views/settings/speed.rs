@@ -24,6 +24,11 @@ fn day_sets() -> [(&'static str, &'static str, Vec<u8>); 3] {
     ]
 }
 
+/// The speed limits' words for the settings search: qBittorrent's «limit» and the everyday
+/// ones (the titles say «Отдача», «Загрузка»).
+pub(super) const LIMIT_WORDS: &str =
+    "limit limits rate bandwidth speed throttle лимит лимиты ограничение ограничить скорость";
+
 impl SettingsView {
     pub(super) fn speed(
         &mut self,
@@ -50,7 +55,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .keywords(LIMIT_WORDS);
         let down = self.num_row(
             Num::new(Key::Down, L("Download", "Загрузка"), s.download_limit_kib)
                 .hint(L(
@@ -62,7 +68,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .keywords(LIMIT_WORDS);
         let global = ui::Group::new(L("Global limits", "Общие пределы"))
             .row(up)
             .row(down);

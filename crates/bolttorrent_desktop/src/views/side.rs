@@ -77,7 +77,7 @@ fn shadow(color: u32, y: f32, blur: f32) -> Vec<BoxShadow> {
     }]
 }
 
-/// `.card`: a raised box with a title, optional Lucide icon, and an optional note on the right.
+/// `.card`: a raised box with a title, an optional icon, and an optional note on the right.
 fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palette) -> Div {
     div()
         .flex()
@@ -103,7 +103,7 @@ fn card(title: &str, svg: Option<&'static str>, aside: Option<String>, p: &Palet
                         .items_center()
                         .gap(px(7.))
                         .when_some(svg, |this, name| {
-                            this.child(theme::svg_icon(name, 13., p.text_3))
+                            this.child(theme::svg_icon(name, 16., p.text_3))
                         })
                         .child(
                             div()
@@ -212,7 +212,7 @@ fn segmented<T: Copy + PartialEq + 'static>(
                 let s = s.text_color(hover);
                 if on { s } else { s.bg(press) }
             })
-            .when_some(o.glyph, |this, g| this.child(theme::icon_inherit(g, 12.)))
+            .when_some(o.glyph, |this, g| this.child(theme::icon_inherit_as(g, 12., on)))
             .child(o.label)
             .when_some(o.hint, |this, h| this.tooltip(tip(h)))
             .on_click(move |_, _, cx: &mut App| {
@@ -225,7 +225,7 @@ fn segmented<T: Copy + PartialEq + 'static>(
     row
 }
 
-/// `.ibtn` of the stepper: 26 px, a Lucide glyph, dimmed and inert when `enabled` is false.
+/// `.ibtn` of the stepper: 26 px, an icon of the set, dimmed and inert when `enabled` is false.
 /// It takes clicks on a 30 × 34 box around its circle (the row is 34 px high, the number
 /// beside it 4 px away).
 fn step_button(
@@ -248,7 +248,7 @@ fn step_button(
         .border_1()
         .border_color(p.line_2)
         .text_color(p.text_2)
-        .child(theme::svg_icon_inherit(svg, 11.))
+        .child(theme::svg_icon_inherit(svg, 12.))
         .when(enabled, |this| {
             this.group_hover(group.clone(), move |s| s.bg(hover_bg).text_color(hover_fg))
                 .group_active(group.clone(), move |s| s.bg(press).text_color(hover_fg))
@@ -407,7 +407,7 @@ impl SideView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(theme::svg_icon(dot_svg, 11., dot)),
+                    .child(theme::svg_icon(dot_svg, 12., dot)),
             )
             .child(
                 div()
@@ -595,16 +595,7 @@ impl SideView {
             ],
             p,
             &self.model,
-            |m, v, cx| {
-                m.save_app_settings(
-                    L(
-                        "Couldn't save the setting",
-                        "Не удалось сохранить настройку",
-                    ),
-                    move |app| app.after_done = v,
-                    cx,
-                );
-            },
+            |m, v, cx| m.set_after_done(v, cx),
         );
 
         let queue_what = L("Couldn't change the queue", "Не удалось изменить очередь");
@@ -743,7 +734,7 @@ impl SideView {
             .hover(move |s| s.bg(hover_bg).border_color(line_2))
             .active(move |s| s.bg(press).border_color(line_2))
             .child(ratio_label(limit))
-            .child(theme::icon(glyph::CHEVRON_DOWN, 10., p.text_2))
+            .child(theme::icon(glyph::CHEVRON_DOWN, 12., p.text_2))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.ratio_open = !this.ratio_open;
                 cx.notify();
@@ -784,7 +775,7 @@ impl SideView {
                 .child(
                     div()
                         .w(px(12.))
-                        .when(on, |this| this.child(theme::icon(glyph::CHECK, 11., p.k))),
+                        .when(on, |this| this.child(theme::icon(glyph::CHECK, 12., p.k))),
                 )
                 .child(ratio_label(r));
             if !live {
@@ -899,7 +890,7 @@ impl SideView {
                             .absolute()
                             .top(px(7.))
                             .right(px(7.))
-                            .child(theme::icon(content_glyph(t.content), 14., p.text_3)),
+                            .child(theme::icon(content_glyph(t.content), 16., p.text_3)),
                     )
                     .child(
                         div()

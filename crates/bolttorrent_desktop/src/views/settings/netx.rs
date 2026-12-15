@@ -811,7 +811,7 @@ impl SettingsView {
             L("IP address reported to trackers", "IP-адрес для трекеров"),
             L(
                 "Empty: trackers see the address you connect from. Not sent in anonymous mode.",
-                "Пусто — трекер видит адрес, с которого вы подключились. В анонимном режиме не отправляется.",
+                "Пусто\u{a0}— трекер видит адрес, с\u{a0}которого вы подключились. В\u{a0}анонимном режиме не отправляется.",
             )
             .to_owned(),
             L("automatic", "автоматически"),
@@ -859,7 +859,7 @@ impl SettingsView {
             L("Time to say “stopped”", "Время на анонс «остановлено»"),
             L(
                 "How long a stopped download may take to tell its trackers it left, up to 60 s. 0: it doesn't tell them.",
-                "Сколько остановленная загрузка может сообщать трекерам, что ушла, — до 60 с. 0 — не сообщать.",
+                "Сколько остановленная загрузка может сообщать трекерам, что ушла,\u{a0}— до\u{a0}60\u{a0}с. 0\u{a0}— не сообщать.",
             )
             .to_owned(),
             "5",

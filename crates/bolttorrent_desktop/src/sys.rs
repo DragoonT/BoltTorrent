@@ -31,7 +31,9 @@ mod imp {
             HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::ReleaseCapture,
             WindowsAndMessaging::{
-                EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowRect,
+                EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowPlacement,
+                GetWindowRect, IsZoomed, SW_SHOWMINIMIZED, WINDOWPLACEMENT,
+                WPF_RESTORETOMAXIMIZED,
                 GetWindowTextW, GetWindowThreadProcessId, HTCAPTION, HWND_BOTTOM, HWND_TOPMOST,
                 LWA_ALPHA, MB_ICONERROR, MB_OK, MessageBoxW, PostMessageW, SC_MOVE,
                 SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
@@ -176,6 +178,23 @@ mod imp {
         }
     }
 
+    /// Whether the main window is maximised, also while it is minimised (it comes back
+    /// maximised) or hidden in the tray: for the next start.
+    pub fn maximized(window: &gpui_kit::Window) -> Option<bool> {
+        let hwnd = window_target(window)?.hwnd();
+        let mut wp = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        if unsafe { GetWindowPlacement(hwnd, &mut wp) } == 0 {
+            return None;
+        }
+        let minimized = wp.showCmd == SW_SHOWMINIMIZED as u32;
+        Some(
+            unsafe { IsZoomed(hwnd) } != 0
+                || (minimized && wp.flags & WPF_RESTORETOMAXIMIZED != 0),
+        )
+    }
     pub fn window_position(window: &gpui_kit::Window) -> Option<[i32; 2]> {
         let mut rect = RECT::default();
         let target = window_target(window)?;
@@ -420,6 +439,9 @@ mod imp {
     pub fn park_window(_: WindowTarget, _: (f32, f32)) {}
     pub fn show_mini(_: WindowTarget, _: (f32, f32), _: Option<[i32; 2]>) {}
     pub fn window_position(_: &gpui_kit::Window) -> Option<[i32; 2]> {
+        None
+    }
+    pub fn maximized(_: &gpui_kit::Window) -> Option<bool> {
         None
     }
     pub fn start_mini_move(window: &gpui_kit::Window) {

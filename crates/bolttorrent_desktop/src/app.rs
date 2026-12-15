@@ -184,6 +184,10 @@ pub struct AppView {
     _visibility: gpui_kit::Subscription,
     /// Takes the focus back when the focused element goes away (`focus_back`).
     _focus_back: gpui_kit::Subscription,
+    /// Remembers where the window is and how big (`placement_changed`); not off screen or in
+    /// the demo.
+    _placing: Option<gpui_kit::Subscription>,
+    save_place: Option<gpui_kit::Task<()>>,
 }
 
 impl AppView {
@@ -223,6 +227,8 @@ impl AppView {
                 .unwrap_or_else(|| this.focus.clone());
             window.focus(&back, cx);
         });
+        let placing = (!offscreen && !model.read(cx).is_demo())
+            .then(|| cx.observe_window_bounds(window, Self::placement_changed));
         let m = &model;
         let details = cx.new(|cx| DetailsView::new(m.clone(), cx));
         let stats = cx.new(|cx| StatsView::new(m.clone(), cx));
@@ -262,9 +268,48 @@ impl AppView {
             model,
             _visibility: visibility,
             _focus_back: focus_back,
+            _placing: placing,
+            save_place: None,
         };
         this.sync_theme(window, cx);
         this
+    }
+
+    /// The window moved, was resized, maximised or restored: its place is saved a moment after
+    /// the last change, for the next start (`run` opens it there).
+    fn placement_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wb = window.window_bounds();
+        let b = wb.get_bounds();
+        let place = crate::prefs::MainPlacement {
+            bounds: [
+                b.origin.x.as_f32(),
+                b.origin.y.as_f32(),
+                b.size.width.as_f32(),
+                b.size.height.as_f32(),
+            ],
+            maximized: sys::maximized(window)
+                .unwrap_or(matches!(wb, WindowBounds::Maximized(_))),
+            display: window
+                .display(cx)
+                .and_then(|d| d.uuid().ok())
+                .map(|u| u.to_string()),
+        };
+        if !place.sane() {
+            return;
+        }
+        if self.model.read(cx).prefs.main.as_ref() == Some(&place) {
+            return;
+        }
+        self.model.update(cx, |m, _| m.prefs.main = Some(place));
+        self.save_place = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(400))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.model.read(cx).save_main_place();
+                this.save_place = None;
+            });
+        }));
     }
 
     pub fn focus_handle(&self) -> FocusHandle {
@@ -542,7 +587,7 @@ impl Render for AppView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(theme::svg_icon("radio", 22., p.k)),
+                        .child(theme::svg_icon("radio", 24., p.k)),
                 )
                 .child(
                     div()
@@ -552,7 +597,7 @@ impl Render for AppView {
                         .text_color(p.text_2)
                         .child(motion::spinner_in(
                             "app-boot-spin",
-                            14.,
+                            16.,
                             p.k,
                             cx.reduce_motion(),
                         ))
@@ -802,7 +847,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
     let mica = !o.offscreen && sys::windows_build() >= MICA_BUILD;
 
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::AllAssets)
+        .with_assets(crate::icons::Assets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             theme::load_fonts(cx);
@@ -831,17 +876,52 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
 
             // Size and display are chosen together: with several monitors of different scale
             // GPUI throws a size away that does not belong to the display the window opens on.
-            let display_id = cx.primary_display().map(|d| d.id());
             let (w, h) = o.size;
-            let bounds = Bounds::centered(display_id, size(px(w), px(h)), cx);
             let (min_w, min_h) = sz::WINDOW_MIN;
+            // The real window opens where it was last time, as big, maximised if it was, on
+            // the display it was on (`AppView::placement_changed`). A display that is gone, or
+            // a place off it (GPUI checks), opens it in the middle of the main one. Pictures,
+            // films and the demo keep their own size.
+            let saved = (o.live.is_some() && !o.offscreen && o.shot.is_none() && o.film.is_none())
+                .then(|| o.prefs.main.clone())
+                .flatten()
+                .and_then(|p| {
+                    let want = p.display.clone()?;
+                    let d = cx
+                        .displays()
+                        .into_iter()
+                        .find(|d| d.uuid().ok().is_some_and(|u| u.to_string() == want))?;
+                    Some((d.id(), p))
+                });
+            let (display_id, window_bounds) = match saved {
+                Some((id, p)) => {
+                    let [x, y, bw, bh] = p.bounds;
+                    let b = Bounds::new(
+                        gpui_kit::point(px(x), px(y)),
+                        size(px(bw.max(min_w)), px(bh.max(min_h))),
+                    );
+                    (
+                        Some(id),
+                        if p.maximized {
+                            WindowBounds::Maximized(b)
+                        } else {
+                            WindowBounds::Windowed(b)
+                        },
+                    )
+                }
+                None => {
+                    let display_id = cx.primary_display().map(|d| d.id());
+                    let bounds = Bounds::centered(display_id, size(px(w), px(h)), cx);
+                    (display_id, WindowBounds::Windowed(bounds))
+                }
+            };
             let options = WindowOptions {
                 display_id,
                 // `--offscreen`: created hidden and never activated; `sys` shows it parked
                 // and transparent, so automatic checks flash nothing on the user's screen.
                 show,
                 focus: show,
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(window_bounds),
                 window_background: if mica && o.prefs.appearance.mica {
                     WindowBackgroundAppearance::MicaBackdrop
                 } else {
