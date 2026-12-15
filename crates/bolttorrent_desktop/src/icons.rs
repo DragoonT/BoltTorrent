@@ -216,6 +216,105 @@ mod tests {
         assert!(listed.iter().any(|p| p.as_ref() == "icons/fill/folder.svg"));
     }
 
+    /// The arguments of the call whose `(` is at `open`, split at its top-level commas.
+    fn args_of(text: &str, open: usize) -> Option<Vec<&str>> {
+        let (mut depth, mut start, mut args, mut in_str) = (0i32, open + 1, Vec::new(), false);
+        let bytes = text.as_bytes();
+        let mut i = open;
+        while i < bytes.len() {
+            let c = bytes[i];
+            if in_str {
+                if c == b'\\' {
+                    i += 1;
+                } else if c == b'"' {
+                    in_str = false;
+                }
+            } else {
+                match c {
+                    b'"' => in_str = true,
+                    b'(' | b'[' | b'{' => depth += 1,
+                    b')' | b']' | b'}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            args.push(&text[start..i]);
+                            return Some(args);
+                        }
+                    }
+                    b',' if depth == 1 => {
+                        args.push(&text[start..i]);
+                        start = i + 1;
+                    }
+                    _ => {}
+                }
+            }
+            i += 1;
+        }
+        None
+    }
+
+    fn rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok()) {
+            let p = e.path();
+            if p.is_dir() {
+                rs_files(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+
+    /// Every icon size written as a number at a call site is 12, 16, 20 or 24: the helpers snap
+    /// anyway, but the code says what is drawn. (`views/settings/` is the Settings work of round
+    /// 12, which moves its own sizes; its preview is a scaled copy of the window.)
+    #[test]
+    fn literal_icon_sizes_at_call_sites_are_allowed() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let call = regex::Regex::new(
+            r"(?:^|[^A-Za-z0-9_])(svg_icon|svg_icon_as|svg_icon_inherit|svg_icon_inherit_as|icon|icon_as|icon_inherit|icon_inherit_as|glyph_el|spinner|spinner_in|state_icon)\(",
+        )
+        .unwrap();
+        let plain = regex::Regex::new(r"^\s*(\d+(?:\.\d*)?)\s*$").unwrap();
+        let either =
+            regex::Regex::new(r"^\s*if\s+[\w.]+\s*\{\s*(\d+(?:\.\d*)?)\s*\}\s*else\s*\{\s*(\d+(?:\.\d*)?)\s*\}\s*$")
+                .unwrap();
+        let mut files = Vec::new();
+        rs_files(&src, &mut files);
+        let (mut bad, mut seen) = (Vec::new(), 0);
+        for f in files {
+            let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+            if rel.starts_with("views/settings/") || rel == "icons.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&f).unwrap();
+            for m in call.captures_iter(&text) {
+                let whole = m.get(0).unwrap();
+                let line_start = text[..whole.start()].rfind('\n').map_or(0, |i| i + 1);
+                if text[line_start..whole.start() + 1].trim_end().ends_with("fn") {
+                    continue;
+                }
+                let Some(args) = args_of(&text, whole.end() - 1) else { continue };
+                let Some(size) = args.get(1) else { continue };
+                let nums: Vec<&str> = if let Some(c) = plain.captures(size) {
+                    vec![c.get(1).unwrap().as_str()]
+                } else if let Some(c) = either.captures(size) {
+                    vec![c.get(1).unwrap().as_str(), c.get(2).unwrap().as_str()]
+                } else {
+                    continue;
+                };
+                for n in nums {
+                    seen += 1;
+                    let v: f32 = n.trim_end_matches('.').parse().unwrap();
+                    if !SIZES.contains(&v) {
+                        let line = text[..whole.start()].matches('\n').count() + 1;
+                        bad.push(format!("{rel}:{line}: {} {n}", &m[1]));
+                    }
+                }
+            }
+        }
+        assert!(seen > 100, "the scan found only {seen} sizes");
+        assert!(bad.is_empty(), "icon sizes outside 12/16/20/24:\n{}", bad.join("\n"));
+    }
+
     #[test]
     fn sizes_snap_to_multiples_of_four() {
         for s in SIZES {
