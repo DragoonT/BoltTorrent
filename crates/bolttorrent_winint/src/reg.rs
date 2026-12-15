@@ -571,6 +571,14 @@ impl Reg for MemReg {
 
     fn delete_value(&self, path: &str, name: &str) -> io::Result<()> {
         let mut s = self.lock();
+        // as in Windows: a value that is not there is "not found" before any access check
+        let there = s
+            .keys
+            .get(&norm(path))
+            .is_some_and(|k| k.values.contains_key(&name.to_lowercase()));
+        if !there {
+            return Ok(());
+        }
         Self::writable(&s, path)?;
         if let Some(key) = s.keys.get_mut(&norm(path)) {
             key.values.remove(&name.to_lowercase());
@@ -591,8 +599,11 @@ impl Reg for MemReg {
 
     fn delete_tree(&self, path: &str) -> io::Result<()> {
         let mut s = self.lock();
-        Self::writable(&s, path)?;
         let p = norm(path);
+        if !s.keys.contains_key(&p) {
+            return Ok(());
+        }
+        Self::writable(&s, path)?;
         let below = format!("{p}\\");
         s.keys.retain(|k, _| *k != p && !k.starts_with(&below));
         self.save(&s)
