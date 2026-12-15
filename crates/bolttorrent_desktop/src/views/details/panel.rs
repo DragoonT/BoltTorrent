@@ -857,6 +857,7 @@ impl DetailsView {
     fn panel_foot(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let air = t.kind == Kind::Air;
         let paused = matches!(t.state, StateName::Paused | StateName::Done);
+        let broken = t.state == StateName::Error;
         let h = t.info_hash.clone();
         let folder = t.folder.clone();
         let pause_hover = theme::mix(p.k, gpui_kit::white(), 0.88);
@@ -928,27 +929,39 @@ impl DetailsView {
                     .cursor_pointer()
                     .hover(move |s| s.bg(pause_hover))
                     .active(move |s| s.bg(pause_press))
-                    .child(theme::icon_inherit(
-                        if paused { glyph::PLAY } else { glyph::PAUSE },
-                        13.,
-                    ))
-                    .child(if paused {
-                        L("Resume", "Продолжить")
-                    } else {
-                        L("Pause", "Пауза")
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let h = hp.clone();
-                        this.fire(
-                            if paused {
-                                L("Couldn't resume", "Не удалось продолжить")
+                    .map(|d| {
+                        if broken {
+                            // A torrent in error does nothing to pause: the wide button is the
+                            // way out the error names.
+                            let t2 = t.clone();
+                            d.debug_selector(|| "panel-mend".into())
+                                .child(theme::icon_inherit(glyph::FOLDER, 13.))
+                                .child(Self::mend_label(t))
+                                .on_click(cx.listener(move |this, _, _, cx| this.mend(&t2, cx)))
+                        } else {
+                            d.child(theme::icon_inherit(
+                                if paused { glyph::PLAY } else { glyph::PAUSE },
+                                13.,
+                            ))
+                            .child(if paused {
+                                L("Resume", "Продолжить")
                             } else {
-                                L("Couldn't pause", "Не удалось поставить на паузу")
-                            },
-                            move |b| b.set_paused(&h, !paused),
-                            cx,
-                        );
-                    })),
+                                L("Pause", "Пауза")
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let h = hp.clone();
+                                this.fire(
+                                    if paused {
+                                        L("Couldn't resume", "Не удалось продолжить")
+                                    } else {
+                                        L("Couldn't pause", "Не удалось поставить на паузу")
+                                    },
+                                    move |b| b.set_paused(&h, !paused),
+                                    cx,
+                                );
+                            }))
+                        }
+                    }),
             )
             .child(
                 round(format!("panel-more-{h}"), glyph::MORE, p)
@@ -1304,6 +1317,8 @@ impl DetailsView {
         let downloading = !air && !t.finished;
         let mut body = div().px(px(16.)).pt(px(14.)).pb(px(18.)).flex().flex_col();
         if let Some(e) = &t.error {
+            // What went wrong, and under it the two ways out: the folder, a new check.
+            let mend = self.mend_buttons(t, p, cx);
             body = body.child(
                 div()
                     .mb(px(14.))
@@ -1311,10 +1326,17 @@ impl DetailsView {
                     .px(px(12.))
                     .rounded(theme::r(10.))
                     .bg(p.red.opacity(0.1))
-                    .text_color(p.red)
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(17.))
-                    .child(crate::present::engine_text(e)),
+                    .flex()
+                    .flex_col()
+                    .gap(px(9.))
+                    .child(
+                        div()
+                            .text_color(p.red)
+                            .text_size(theme::fs(12.5))
+                            .line_height(theme::fs(17.))
+                            .child(crate::present::engine_text(e)),
+                    )
+                    .child(mend),
             );
         }
         let mut first = true;

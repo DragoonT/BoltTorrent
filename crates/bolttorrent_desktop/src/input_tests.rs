@@ -1089,3 +1089,39 @@ fn enter_answers_a_question_and_tab_goes_through_its_buttons(cx: &mut TestAppCon
     assert!(w.read(|m| m.removing.is_none()), "Enter answered");
     w.wait(|m| !has(m, &hash));
 }
+fn state_of(m: &AppModel, hash: &str) -> Option<crate::api::StateName> {
+    m.snap
+        .as_ref()
+        .and_then(|s| s.torrents.iter().find(|t| t.info_hash == hash))
+        .map(|t| t.state)
+}
+
+/// Audit 4: a torrent in error has its way out in the panel: the wide button and the plate's
+/// «Указать папку…» ask for the folder, «Проверить снова» checks the files again.
+#[gpui_kit::test]
+fn a_torrent_in_error_offers_its_folder_and_a_new_check(cx: &mut TestAppContext) {
+    use crate::api::StateName;
+    let mut w = open(cx, Look::Tablo);
+    let hash = w.read(|m| {
+        m.snap
+            .as_ref()
+            .and_then(|s| s.torrents.iter().find(|t| t.state == StateName::Error))
+            .map(|t| t.info_hash.clone())
+            .expect("the demo has a torrent in error")
+    });
+    let h = hash.clone();
+    w.update_model(|m, cx| m.open_details(Some(h), None, cx));
+    w.click_at("panel-mend");
+    assert!(
+        w.cx.did_prompt_for_paths(),
+        "the wide button asks for the folder"
+    );
+    w.cx.simulate_path_prompt_response(|_| None);
+    w.settle();
+    w.click_at("mend-folder");
+    assert!(w.cx.did_prompt_for_paths(), "so does the plate's button");
+    w.cx.simulate_path_prompt_response(|_| None);
+    w.settle();
+    w.click_at("mend-check");
+    w.wait(|m| state_of(m, &hash) == Some(StateName::Checking));
+}
