@@ -27,9 +27,11 @@ Changes made to rqbit for bolttorrent:
 The windows use GPUI Kit (https://gpui-kit.com, Apache-2.0), built on GPUI from Zed
 Industries (Apache-2.0), with Lucide icons (ISC).
 
-The window's icons are Phosphor Icons (https://phosphoricons.com, https://github.com/phosphor-icons/core),
-Bold and Fill, Copyright (c) 2023 Phosphor Icons, MIT License; bundled as SVG files in
-crates/bolttorrent_desktop/assets/icons/ (licence text in crates/bolttorrent_desktop/assets/icons/LICENSE.txt):
+The window's icons, and the installer window's (bolttorrent-setup.exe), are Phosphor Icons
+(https://phosphoricons.com, https://github.com/phosphor-icons/core), Bold and Fill, Copyright (c)
+2023 Phosphor Icons, MIT License; bundled as SVG files in crates/bolttorrent_desktop/assets/icons/ and
+crates/bolttorrent_setup/assets/icons/ (licence text in crates/bolttorrent_desktop/assets/icons/LICENSE.txt;
+the installer puts a copy, LICENSE-phosphor-icons.txt, next to bolttorrent.exe):
 
   Permission is hereby granted, free of charge, to any person obtaining a copy of this software
   and associated documentation files (the "Software"), to deal in the Software without
