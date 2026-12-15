@@ -1,13 +1,24 @@
-bolttorrent is built on rqbit (https://github.com/ikatson/rqbit), version 9.1.0,
-Copyright Igor Katson, licensed under the Apache License 2.0 (see LICENSE).
+BoltTorrent
+Copyright 2026 [COPYRIGHT HOLDER]
 
-Changes made to rqbit for bolttorrent:
-  * removed the HTTP API, UPnP media server, Postgres store;
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+BoltTorrent is built on rqbit (https://github.com/ikatson/rqbit), version 9.1.0,
+Copyright 2021 Igor Katson, licensed under the Apache License, Version 2.0.
+The crates under crates/librqbit, crates/librqbit_core, crates/librqbit_lsd, crates/bencode,
+crates/buffers, crates/clone_to_owned, crates/sha1w, crates/peer_binary_protocol, crates/dht,
+crates/tracker_comms and crates/upnp come from rqbit; crates/dualstack_sockets comes from
+librqbit-dualstack-sockets 0.7.0 (https://github.com/ikatson/librqbit-dualstack-sockets),
+Copyright Igor Katson, Apache-2.0.
+
+Changes made to rqbit for BoltTorrent:
+  * removed rqbit's HTTP API, UPnP media server and Postgres store (BoltTorrent's own local server
+    in crates/bolttorrent_services stands in for the API);
   * crates/dualstack_sockets: Windows support for binding to one network adapter
-    (IP_UNICAST_IF + adapter address), based on librqbit-dualstack-sockets 0.7.0 (Apache-2.0);
+    (IP_UNICAST_IF + adapter address);
   * crates/tracker_comms, crates/librqbit: tracker traffic through the adapter (own HTTP and DNS
     client), seed-only mode per torrent, read-only file storage, the torrent list restored by
-    bolttorrent (not by rqbit), counters kept across pauses, tracker status for the UI;
+    BoltTorrent (not by rqbit), counters kept across pauses, tracker status for the UI;
   * crates/dht, crates/librqbit: DHT and uTP bound to the adapter, DHT names resolved through the
     adapter's DNS, .torrent links fetched through the adapter, torrents created with the private
     flag, a comment and one tracker per tier;
@@ -16,19 +27,24 @@ Changes made to rqbit for bolttorrent:
     changed live; a session-wide peer cap; file priorities (high files picked first); tracker
     lists changed in place and "announce now"; a blocklist loaded from a URL or a file and
     swapped live, with banned peers; forgetting a torrent while keeping its fastresume data;
-  * crates/bolttorrent_core: the engine (Air: seeding own files read-only through the adapter;
-    Intake: downloads on the regular network with a queue, ratio and time limits, categories),
-    kill switch, history and events;
-  * crates/bolttorrent_services: desktop automation services (app state, local stream/API server,
-    watch folders, RSS feeds & rules, Torznab search, schedule, notifications, Windows integration);
-  * crates/bolttorrent_desktop: the desktop window on GPUI + GPUI Kit (`bolttorrent.exe`);
-  * crates/bolttorrent: the first window, kept as bolttorrent-classic.exe.
+    BitTorrent v2 and hybrid torrents; I2P through a SAM v3 bridge (crates/i2p_sam).
 
-The windows use GPUI Kit (https://gpui-kit.com, Apache-2.0), built on GPUI from Zed
-Industries (Apache-2.0), with Lucide icons (ISC).
+BoltTorrent's own work: crates/bolttorrent_core (the engine: Air, seeding own files read-only through
+the adapter with a kill switch; Intake, downloads on the regular network), crates/bolttorrent_services
+(desktop services: settings, local server, Web UI and qBittorrent-compatible WebAPI, RSS, search,
+watch folders, notifications, Windows integration), crates/bolttorrent_desktop (the window,
+bolttorrent.exe) and crates/bolttorrent (the first window, bolttorrent-classic.exe).
+
+The windows use GPUI Kit (https://github.com/longbridge/gpui-kit, Copyright Longbridge,
+Apache-2.0), built on GPUI from Zed Industries (https://github.com/zed-industries/zed,
+Apache-2.0), with Lucide icons (https://lucide.dev, ISC; icons derived from Feather, MIT).
+
+The Inter typeface (https://rsms.me/inter/), Copyright 2016 The Inter Project Authors, is
+bundled under the SIL Open Font License 1.1 (crates/bolttorrent_desktop/assets/fonts/OFL.txt).
 
 Peer countries (off by default, Settings -> Connections) use the "IP to Country Lite" database
 by DB-IP (https://db-ip.com), licensed under the Creative Commons Attribution 4.0 International
 License (https://creativecommons.org/licenses/by/4.0/). BoltTorrent downloads it monthly into its
-data folder; it is not part of this repository or the installer. The database is read with the
-maxminddb crate (ISC).
+data folder; it is not part of this repository or the installer.
+
+Other third-party components and their licences are listed in THIRD-PARTY-NOTICES.md.

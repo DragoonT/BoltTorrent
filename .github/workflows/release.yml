@@ -1,0 +1,104 @@
+name: Release
+
+# Push a tag like v2.1.0: the exes are built, packed (installer and portable zip) and attached to a
+# DRAFT release with notes. Nothing is published until a maintainer opens the draft and presses
+# Publish.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build (it must exist), e.g. v2.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  release:
+    name: Build and draft the release
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.0"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-release
+
+      - name: Build
+        run: cargo build --locked --release -p bolttorrent-desktop -p bolttorrent
+
+      - name: Pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = $env:TAG.TrimStart("v")
+          $rel = Join-Path $PWD "target\release"
+          $out = New-Item -ItemType Directory -Force "out"
+
+          # The portable zip: always.
+          $stage = New-Item -ItemType Directory -Force "stage\BoltTorrent"
+          Copy-Item "$rel\bolttorrent.exe", "$rel\bolttorrent-classic.exe" $stage
+          Copy-Item LICENSE, NOTICE, THIRD-PARTY-NOTICES.md, README.md $stage
+          Compress-Archive -Path "$stage\*" -DestinationPath "$out\bolttorrent-$ver-windows-x64.zip"
+
+          # The installer, when the repository has its maker. tools\make-setup.ps1 must run
+          # without questions on a build machine after `cargo build --release` and leave
+          # bolttorrent-setup*.exe in dist\ or target\ (it gets BOLTTORRENT_RELEASE_DIR and
+          # BOLTTORRENT_VERSION).
+          if (Test-Path "tools\make-setup.ps1") {
+            $env:BOLTTORRENT_RELEASE_DIR = $rel
+            $env:BOLTTORRENT_VERSION = $ver
+            & ".\tools\make-setup.ps1"
+            if ($LASTEXITCODE) { throw "make-setup.ps1 failed ($LASTEXITCODE)" }
+            $setup = Get-ChildItem -Recurse -File -Include "bolttorrent-setup*.exe" -Path dist, target -ErrorAction SilentlyContinue |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if (-not $setup) { throw "make-setup.ps1 ran but no bolttorrent-setup*.exe was found" }
+            Copy-Item $setup.FullName "$out\bolttorrent-setup.exe"
+          } else {
+            Write-Host "No tools\make-setup.ps1: the release gets the zip only."
+          }
+
+          Get-ChildItem $out -File | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content -Encoding ascii "$out\SHA256SUMS.txt"
+          Get-Content "$out\SHA256SUMS.txt"
+
+      - name: Draft the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = $env:TAG.TrimStart("v")
+          $setupLine = if (Test-Path "out\bolttorrent-setup.exe") {
+            "- **bolttorrent-setup.exe** installs BoltTorrent for your user (no administrator rights), with a Start menu shortcut and an entry in Settings → Apps."
+          } else { "" }
+          @"
+          ## Install
+
+          $setupLine
+          - **bolttorrent-$ver-windows-x64.zip** is the portable build: unpack it anywhere and run ``bolttorrent.exe``.
+
+          Seeds and settings live in ``%APPDATA%\bolttorrent`` and survive updates. Windows 10 or 11, 64-bit.
+          The files are not code-signed yet, so Windows SmartScreen may ask before the first start.
+          Checksums are in ``SHA256SUMS.txt``.
+
+          ## Changes
+
+          "@ -replace "(?m)^          ", "" | Set-Content -Encoding utf8 notes.md
+          gh release create $env:TAG --draft --title "BoltTorrent $ver" --notes-file notes.md --generate-notes (Get-ChildItem out -File).FullName
