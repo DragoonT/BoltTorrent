@@ -105,6 +105,19 @@ fn a_marks_label_stands_alone_under_its_sign(cx: &mut TestAppContext) {
     w.frames(2);
     assert!(!w.drawn("hero-tip"));
     assert!(w.bounds("hero-ev-label").top() >= mark.bottom());
+    // In a window too narrow for it beside the sign the label moves, never past an edge.
+    w.cx.simulate_resize(gpui_kit::size(px(960.), px(640.)));
+    w.frames(3);
+    for id in ["hero-ev-0", "hero-ev-1", "hero-ev-2", "hero-ev-3", "hero-ev-4"] {
+        let at = w.bounds(id).center();
+        w.cx.simulate_mouse_move(at, None, Modifiers::none());
+        w.frames(2);
+        let label = w.bounds("hero-ev-label");
+        assert!(
+            label.left() >= px(0.) && label.right() <= px(960.),
+            "{id}: {label:?}"
+        );
+    }
 }
 
 /// ▲ is about the adapter: with a torrent of Air selected its journal tells of the loss; with

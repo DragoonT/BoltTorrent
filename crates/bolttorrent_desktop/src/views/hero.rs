@@ -987,7 +987,7 @@ impl Render for HeroView {
                 let show = self.hover_mark == Some((head.at_unix, i));
                 // Where a click leads: a torrent's journal, or the window's.
                 let to_torrent = m.journal_of(head).is_some();
-                event_mark(&told, i, x, x > wc * 0.6, show, to_torrent, sign, &p, cx)
+                event_mark(&told, i, x, show, to_torrent, sign, &p, cx)
             })
             .collect();
 
@@ -1929,7 +1929,6 @@ fn event_mark(
     told: &[&EngineEvent],
     i: usize,
     x: f32,
-    right: bool,
     show: bool,
     to_torrent: bool,
     sign: f32,
@@ -1961,9 +1960,7 @@ fn event_mark(
     let key = (e.at_unix, i);
     let label_el = div()
         .debug_selector(|| "hero-ev-label".to_owned())
-        .absolute()
-        // Under the sign, over the columns: the figure above stays in sight.
-        .top(px(MARK_HIT + 2.))
+        .max_w(theme::fs(540.))
         .px(px(9.))
         .py(px(6.))
         .rounded(theme::r(8.))
@@ -1975,7 +1972,6 @@ fn event_mark(
         .flex_col()
         .gap(px(2.))
         .text_size(theme::fs(11.5))
-        .whitespace_nowrap()
         .children(told.iter().take(MARK_LINES).map(|e| line(e)))
         .when(more > 0, |d| {
             d.child(div().text_color(p.text_2).child(match crate::i18n::lang() {
@@ -1994,11 +1990,20 @@ fn event_mark(
                 "Щёлкните\u{a0}— откроется общий журнал на\u{a0}этом событии",
             )
         }));
-    let label_el = if right {
-        label_el.right(px(0.))
-    } else {
-        label_el.left(px(0.))
-    };
+    // Under the sign, over the columns (the figure above stays in sight), and never past the
+    // window's edge.
+    let label_el = div()
+        .absolute()
+        .top(px(MARK_HIT + 2.))
+        .left_0()
+        .child(
+            deferred(
+                anchored()
+                    .snap_to_window_with_margin(px(8.))
+                    .child(label_el),
+            )
+            .with_priority(1),
+        );
     let (icon, solid) = mark_sign(e.kind);
     let color = tone_color(tone, p);
     let ev = e.clone();
@@ -2050,7 +2055,7 @@ fn event_mark(
                         .text_color(color),
                 ),
         )
-        .when(show, |el| el.child(deferred(label_el).with_priority(1)))
+        .when(show, |el| el.child(label_el))
         .into_any_element()
 }
 

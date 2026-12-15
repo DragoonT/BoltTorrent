@@ -131,6 +131,12 @@ pub fn as_cards(n: usize, width: f32) -> bool {
     room >= n * CARD_MIN * ui::text_scale() + (n - 1.) * GAP
 }
 
+/// Rows so narrow (the pane docked at the right in a small window, a big text size) that a
+/// button beside the words would squeeze them: it goes under them.
+fn tight(width: f32) -> bool {
+    width < 420. * ui::text_scale()
+}
+
 /// The pane's content: the ways to add a torrent to `kind`, in a pane `width` px wide.
 pub fn render(model: &Entity<AppModel>, kind: Kind, width: f32, p: &Palette) -> AnyElement {
     let list = ways(kind);
@@ -164,7 +170,7 @@ pub fn render(model: &Entity<AppModel>, kind: Kind, width: f32, p: &Palette) -> 
         let way = if cards {
             card(&w, p).children(button.map(|b| div().mt_auto().pt(px(6.)).flex().child(b)))
         } else {
-            row(&w, i > 0, p).children(button)
+            row(&w, i > 0, button, tight(width), p)
         };
         body = body.child(way.debug_selector(move || w.id.to_owned()));
     }
@@ -221,9 +227,16 @@ fn card(w: &Way, p: &Palette) -> gpui_kit::Stateful<Div> {
         .child(words(w, p))
 }
 
-/// A row: the sign, what to do and how beside it; its button at the right. `ruled`: a hairline
-/// over it parts it from the one above.
-fn row(w: &Way, ruled: bool, p: &Palette) -> gpui_kit::Stateful<Div> {
+/// A row: the sign, what to do and how beside it; its button at the right, or under the words
+/// when `tight`. `ruled`: a hairline over it parts it from the one above.
+fn row(
+    w: &Way,
+    ruled: bool,
+    button: Option<gpui_kit::Stateful<Div>>,
+    tight: bool,
+    p: &Palette,
+) -> gpui_kit::Stateful<Div> {
+    let (under, beside) = if tight { (button, None) } else { (None, button) };
     div()
         .id(w.id)
         .flex()
@@ -239,8 +252,10 @@ fn row(w: &Way, ruled: bool, p: &Palette) -> gpui_kit::Stateful<Div> {
                 .flex()
                 .flex_col()
                 .child(title(w, 12.5, p))
-                .child(words(w, p)),
+                .child(words(w, p))
+                .children(under.map(|b| div().pt(px(5.)).pb(px(3.)).flex().child(b))),
         )
+        .children(beside)
 }
 
 #[cfg(test)]
