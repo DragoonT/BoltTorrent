@@ -117,7 +117,7 @@ impl HealthView {
         self.model.update(cx, |m, cx| match act {
             Act::PickAdapter => m.pick_adapter(cx),
             Act::RestorePort(_) => trouble::restore_port(m, Kind::Air, cx),
-            Act::RemoveTracker { host, hashes } => trouble::remove_tracker(m, host, hashes, cx),
+            Act::RemoveTracker { host, hashes, .. } => trouble::remove_tracker(m, host, hashes, cx),
             Act::AskAgain(hashes) => trouble::ask_again(m, hashes, cx),
         });
     }
@@ -134,13 +134,15 @@ impl HealthView {
                 "rotate-ccw",
                 format!("{} {port}", L("Go back to port", "Вернуть порт")),
             ),
-            Act::RemoveTracker { hashes, .. } => (
+            Act::RemoveTracker { hashes, all, .. } => (
                 Btn::Ghost,
                 "trash",
-                match (hashes.len(), lang()) {
-                    (1, _) => L("Remove it", "Убрать").to_owned(),
-                    (n, Lang::En) => format!("Remove from all {n}"),
-                    (n, Lang::Ru) => format!("Убрать у всех {n}"),
+                match (hashes.len(), *all, lang()) {
+                    (1, true, _) => L("Remove it", "Убрать").to_owned(),
+                    (n, true, Lang::En) => format!("Remove from all {n}"),
+                    (n, true, Lang::Ru) => format!("Убрать у всех {n}"),
+                    (n, false, Lang::En) => format!("Remove from {n}"),
+                    (n, false, Lang::Ru) => format!("Убрать у {n}"),
                 },
             ),
             Act::AskAgain(_) => (
@@ -149,9 +151,14 @@ impl HealthView {
                 L("Ask again", "Обновить").to_owned(),
             ),
         };
-        let name = id.clone();
+        let some = matches!(act, Act::RemoveTracker { all: false, .. });
         svg_btn(id, v, Size::Sm, icon, label, false, p)
-            .debug_selector(move || name)
+            .when(some, |b| {
+                b.tooltip(tip(L(
+                    "Where it is the only tracker, it stays",
+                    "Где других трекеров нет, он останется",
+                )))
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.run(act.clone(), cx)))
             .into_any_element()
     }
@@ -301,15 +308,16 @@ fn day_row(name: &str, chart: impl IntoElement, figure: Option<(String, Hsla)>, 
         .line_height(theme::fs(16.))
         .child(
             div()
-                .w(theme::fs(NAME_W))
+                .w(px(with_text(NAME_W)))
                 .flex_shrink_0()
+                .whitespace_nowrap()
                 .text_color(p.text_2)
                 .child(name.to_owned()),
         )
         .child(div().flex_1().min_w_0().child(chart))
         .child(
             div()
-                .w(theme::fs(FIGURE_W))
+                .w(px(with_text(FIGURE_W)))
                 .flex_shrink_0()
                 .flex()
                 .justify_end()
@@ -322,6 +330,11 @@ fn day_row(name: &str, chart: impl IntoElement, figure: Option<(String, Hsla)>, 
 
 const NAME_W: f32 = 72.;
 const FIGURE_W: f32 = 72.;
+
+/// A width that holds words, grown as the text is (`theme::fs` grows big sizes less).
+fn with_text(w: f32) -> f32 {
+    w * theme::fs(12.).as_f32() / 12.
+}
 
 /// A tooltip of several lines.
 fn lines_tip(lines: Vec<String>) -> impl Fn(&mut Window, &mut App) -> AnyView {
@@ -399,7 +412,8 @@ fn strip(d: &Day, p: &Palette) -> Div {
         .rounded(radius)
         .bg(p.piece_miss)
         .children(runs.into_iter().map(|(from, to)| {
-            let (a, b) = (from as f32 / 24., to as f32 / 24.);
+            // The hour that has only begun is there as far as now.
+            let (a, b) = (from as f32 / 24., (to as f32 / 24.).min(d.now_x));
             div()
                 .absolute()
                 .top_0()
@@ -407,7 +421,6 @@ fn strip(d: &Day, p: &Palette) -> Div {
                 .left(relative(a))
                 .w(relative(b - a))
                 .when(from == 0, |d| d.rounded_l(radius))
-                .when(to == 24, |d| d.rounded_r(radius))
                 .bg(p.k)
         }))
         .children(hour_cells(Row::Adapter, &d.hours))
@@ -495,7 +508,9 @@ fn incoming(d: &Day, p: &Palette) -> Div {
 
 /// The hours under the day: every fourth, or every eighth when there is little room.
 fn axis(d: &Day, room: f32, p: &Palette) -> Div {
-    let step = if room >= theme::fs(250.).as_f32() { 4 } else { 8 };
+    let step = if room >= with_text(250.) { 4 } else { 8 };
+    // The last ones would run into «сейчас».
+    let free = room - with_text(80.);
     div()
         .relative()
         .h(theme::fs(14.))
@@ -504,8 +519,9 @@ fn axis(d: &Day, room: f32, p: &Palette) -> Div {
         .text_color(p.text_3)
         .font_features(theme::tnum())
         .children(
-            (0..20)
+            (0..24)
                 .step_by(step)
+                .filter(|i| *i as f32 / 24. * room <= free)
                 .filter_map(|i| d.hours.get(i).map(|h| (i, h)))
                 .map(|(i, h)| {
                     div()
@@ -538,7 +554,7 @@ fn day(h: &Health, up_since: Option<u64>, now: u64, room: f32, p: &Palette) -> D
         None => (!counted.is_empty())
             .then(|| (counted.iter().sum::<u64>().to_string(), p.text)),
     };
-    let charts = room - theme::fs(NAME_W + FIGURE_W).as_f32() - 20.;
+    let charts = room - with_text(NAME_W + FIGURE_W) - 20.;
     div()
         .flex()
         .flex_col()
@@ -764,6 +780,7 @@ impl Render for HealthView {
                 false,
                 &p,
             )
+            .debug_selector(|| "health-done".into())
             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
             .into_any_element(),
         ];

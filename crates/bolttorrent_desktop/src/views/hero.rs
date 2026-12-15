@@ -1674,7 +1674,7 @@ impl Render for HeroView {
                 let used = 2. * 12. + 2. + 3. * 4. + 2. + 1.
                     + s * ((12.5 + 10.5) * 1.618 + status_lines.len() as f32 * 15. + 11. * 1.618);
                 let fit = ((H - used) / (13.5 * s)).floor().clamp(0., 2.) as usize;
-                // A warning keeps a line (it opens the network settings); the foot gives way.
+                // A warning keeps a line (it says why to press the tile); the foot gives way.
                 let squeezed = warn && fit == 0 && adapter.note.is_some();
                 let note_lines = if squeezed { 1 } else { fit };
                 // A note with no room at all is the status's tooltip.

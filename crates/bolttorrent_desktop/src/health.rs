@@ -61,7 +61,12 @@ pub enum State {
 pub enum Act {
     PickAdapter,
     RestorePort(u16),
-    RemoveTracker { host: String, hashes: Vec<String> },
+    /// Off every torrent that has another one (`all`: each of them does).
+    RemoveTracker {
+        host: String,
+        hashes: Vec<String>,
+        all: bool,
+    },
     AskAgain(Vec<String>),
 }
 
@@ -689,7 +694,7 @@ fn incoming(f: &Facts) -> Check {
     let (state, value, text) = if n > 0 {
         let hour = reach.hours[23].map(|h| h.incoming).filter(|h| *h > 0);
         let lately = hour.map_or_else(String::new, |h| {
-            l2(format!(", {h} of them in this hour"), format!(", из них {h} в этом часу"))
+            l2(format!(". {h} in this hour"), format!(". В этом часу — {h}"))
         });
         (
             State::Ok,
@@ -829,15 +834,31 @@ fn trackers(f: &Facts) -> Check {
                 format!("on {}", count(n, ["torrent", "torrents"], ["", "", ""])),
                 format!("у {}", count(n, ["", ""], ["раздачи", "раздач", "раздач"])),
             );
+            // The engine keeps a private torrent's only tracker, and without any a public one
+            // would be found through DHT alone: it stays there.
+            let spare: Vec<String> = b
+                .hashes
+                .iter()
+                .filter(|h| {
+                    f.i.s
+                        .torrents
+                        .iter()
+                        .any(|t| t.info_hash == **h && t.trackers.len() > 1)
+                })
+                .cloned()
+                .collect();
+            let mut acts = Vec::new();
+            if !spare.is_empty() {
+                acts.push(Act::RemoveTracker {
+                    host: b.host.clone(),
+                    all: spare.len() == b.hashes.len(),
+                    hashes: spare,
+                });
+            }
+            acts.push(Act::AskAgain(b.hashes.clone()));
             Part {
                 text: format!("{}: {}, {whose}", b.host, after_colon(&human_error(&b.error))),
-                acts: vec![
-                    Act::RemoveTracker {
-                        host: b.host.clone(),
-                        hashes: b.hashes.clone(),
-                    },
-                    Act::AskAgain(b.hashes.clone()),
-                ],
+                acts,
             }
         })
         .collect();
@@ -1213,6 +1234,9 @@ mod tests {
         // A dead tracker the torrents can do without does not spoil it; the only one does.
         dead(&mut s.torrents[0], "dead.example", true);
         assert_eq!(of(&s), (Level::Amber, "Трекеры не отвечают".into()));
+        // Its only tracker is never taken away.
+        let h = health(&s, &[]);
+        assert!(matches!(check(&h, "trackers").parts[0].acts[..], [Act::AskAgain(_)]));
         dead(&mut s.torrents[0], "ok.example", false);
         assert_eq!(of(&s).0, Level::Calm);
         let h = health(&s, &[]);

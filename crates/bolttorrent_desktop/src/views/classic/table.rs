@@ -1046,7 +1046,8 @@ impl ClassicView {
                 .items_center()
                 .when(c.right(), |d| d.justify_end())
                 .whitespace_nowrap()
-                .overflow_hidden()
+                // The status cuts its own word; its mark lights up past the cell's edge.
+                .when(c != Col::Status, |d| d.overflow_hidden())
                 .map(|d| match c {
                     Col::Name => d.flex_1().min_w_0(),
                     _ => d.w(px(w)).flex_shrink_0(),

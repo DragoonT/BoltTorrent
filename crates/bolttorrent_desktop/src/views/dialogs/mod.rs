@@ -718,7 +718,9 @@ pub fn svg_btn(
 ) -> Stateful<Div> {
     let side = if size == Size::Sm { 12. } else { 16. };
     let icon = Some(theme::svg_icon_inherit(icon, side));
-    btn_with(id.into(), v, size, icon, label.into(), disabled, p)
+    let id: SharedString = id.into();
+    let name = id.to_string();
+    btn_with(id, v, size, icon, label.into(), disabled, p).debug_selector(move || name)
 }
 
 fn btn_with(

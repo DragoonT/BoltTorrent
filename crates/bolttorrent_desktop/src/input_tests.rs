@@ -27,6 +27,8 @@ use crate::{
 mod marks_and_hints;
 /// Round 13, idea 10: the whole window by keyboard.
 mod keyboard;
+/// Round 14, ideas 2 and 4: «Здоровье Эфира» and the health mark in a row.
+mod health;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
@@ -1186,9 +1188,14 @@ fn changed_by_you_lists_resets_one_and_resets_all_with_undo(cx: &mut TestAppCont
         let was = at.replace(w.cx.debug_bounds("set-saved-undo"));
         was.is_some() && was == at
     });
-    w.click_at("set-saved-undo");
-    assert!(!w.drawn("set-saved-undo"), "«Отменить» took the press");
-    w.tick_until("the guard is off again", |w| !w.read(guard));
+    // The look is one for the whole process: a test beside this one may move the toast between
+    // the look at it and the press, so the press is made again until it lands.
+    w.tick_until("«Отменить» took the press and the guard is off again", |w| {
+        if w.read(guard) && w.drawn("set-saved-undo") {
+            w.click_at("set-saved-undo");
+        }
+        !w.read(guard)
+    });
     assert_eq!(w.read(ask_remove), ask0, "a row put back before «Вернуть всё» stays back");
 }
 
