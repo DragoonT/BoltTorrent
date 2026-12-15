@@ -39,6 +39,7 @@ async fn a_download_without_peers_stands_across_a_restart_until_bytes_come() {
     let r = row(&engine, &hash);
     assert_eq!(r.state, SeedState::Downloading);
     assert!(r.running_secs >= 2, "{}", r.running_secs);
+    assert!(r.lone_pieces.is_some_and(|n| n > 0), "nobody has them");
     let before = r.stalled_secs;
     engine.shutdown().await;
 

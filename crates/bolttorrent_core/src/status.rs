@@ -261,6 +261,8 @@ pub struct TorrentRow {
     /// Seconds since the torrent last started running in this session; 0 while it does not.
     /// What the swarm says is worth little in the first minutes.
     pub running_secs: u64,
+    /// Chosen pieces that neither we nor any connected peer have; None while it is not running.
+    pub lone_pieces: Option<u32>,
     /// What happens at the limits (in effect).
     pub share_action: crate::share::ShareAction,
     /// Automatic torrent management: the folder follows the category.

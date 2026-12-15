@@ -404,11 +404,17 @@ impl ClassicView {
             };
             groups.push(vec![
                 part("cl-sb-vpn")
+                    .debug_selector(|| "cl-sb-vpn".into())
                     .child(vpn)
                     .tooltip(tip(L(
-                        "Air's adapter and the connections that came in through it",
-                        "Адаптер Эфира и соединения, пришедшие через него",
+                        "Air's adapter and the connections that came in through it. Click for Air's health",
+                        "Адаптер Эфира и соединения, пришедшие через него. Нажмите, чтобы открыть «Здоровье Эфира»",
                     )))
+                    .cursor_pointer()
+                    .key_stop()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.open_health(true, cx));
+                    }))
                     .into_any_element(),
             ]);
         }

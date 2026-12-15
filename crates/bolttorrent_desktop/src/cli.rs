@@ -87,7 +87,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | mini | stats | look |
                              stats-window | details-window | links | edit | events |
-                             achievements | sessionstats | plugins
+                             achievements | sessionstats | plugins | health
   --pick <text>              the torrent whose name contains this text
   --tab <1-7>                the details tab: overview, files, peers, trackers, options, journal,
                              http sources
@@ -103,7 +103,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --stats-period 7d|30d|12m|all      the period Statistics opens on
   --stats-hover <col>[,<wd>,<h>]     Statistics as if the pointer were on a column of the chart
                                      (and on a weekday 1-7 and hour of the week's map)
-  --scenario normal|lost|empty|starting|firstday|noadapter   the demo engine's situation
+  --scenario normal|lost|empty|starting|firstday|noadapter|unwell   the demo engine's
+                             situation (unwell: nobody gets into Air, downloads in trouble)
   --reach none               nobody has reached Air yet
   --help                     show this help
 ";
@@ -196,7 +197,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             }
             "--scenario" => {
                 out.scenario = Scenario::parse(&value("a scenario")?)
-                    .ok_or_else(|| bad(&key, "normal, lost, empty, starting, firstday, or noadapter"))?
+                    .ok_or_else(|| bad(&key, "normal, lost, empty, starting, firstday, noadapter, or unwell"))?
             }
             "--reach" => {
                 let v = value("none")?;
@@ -213,7 +214,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 25] = [
+                const OPEN: [&str; 26] = [
                     // The lock, the question before quitting, the log's Peers page.
                     "lock",
                     "confirm",
@@ -240,6 +241,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "achievements",
                     "sessionstats",
                     "plugins",
+                    "health",
                 ];
                 let v = value("what to open")?;
                 if !OPEN.contains(&v.as_str()) {

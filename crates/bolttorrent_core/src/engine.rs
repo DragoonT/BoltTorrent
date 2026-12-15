@@ -4874,9 +4874,11 @@ impl Shared {
                     if !seed.paused {
                         row.peers = snapshot_peers(&handle, previous, samples);
                     }
-                    row.availability = handle.live().and_then(|l| {
-                        crate::peer_facts::distributed_copies(&l.piece_availability())
-                    });
+                    if let Some(l) = handle.live() {
+                        let copies = l.piece_availability();
+                        row.availability = crate::peer_facts::distributed_copies(&copies);
+                        row.lone_pieces = handle.pieces_without_a_source(&copies).ok();
+                    }
                 }
                 for t in handle.tracker_statuses() {
                     row.trackers.push(TrackerRow {

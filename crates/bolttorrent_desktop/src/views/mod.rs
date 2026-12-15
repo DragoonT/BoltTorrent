@@ -33,6 +33,7 @@ pub mod details;
 pub mod dialogs;
 pub mod drag;
 pub mod explain;
+pub mod health_mark;
 pub mod heatmap;
 pub mod hero;
 pub mod hints;

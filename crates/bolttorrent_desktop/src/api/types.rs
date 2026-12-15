@@ -157,6 +157,12 @@ pub struct Torrent {
     pub inactive_limit_mins: Option<u32>,
     /// Seconds seeding without uploading.
     pub idle_secs: u64,
+    /// Seconds an unfinished, running download has received nothing; kept across restarts.
+    pub stalled_secs: u64,
+    /// Seconds since it last started running in this session; 0 while it does not.
+    pub running_secs: u64,
+    /// Chosen pieces that neither we nor any connected peer have; None while not running.
+    pub lone_pieces: Option<u32>,
     /// What happens at the limits (in effect).
     pub share_action: ShareAction,
     /// Automatic torrent management (Intake): the folder follows the category.
@@ -355,7 +361,13 @@ pub struct AirReach {
     /// The adapter's IPv4 is a private one (10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16).
     pub private_address: bool,
     pub up_since_unix: Option<u64>,
+    /// The last 24 clock hours, oldest first; the last is the current one so far. None: before
+    /// BoltTorrent counted them.
+    pub hours: [Option<AirHour>; 24],
 }
+
+/// Who connected in during a clock hour, and how long Air's session ran in it.
+pub use bolttorrent_core::AirHour;
 
 /// A network adapter Intake can be bound to.
 #[derive(Clone, Debug, PartialEq)]
