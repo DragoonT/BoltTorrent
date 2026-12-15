@@ -1211,7 +1211,7 @@ impl Render for HeroView {
             "hero-led",
             &num,
             BIG,
-            if value > 0 { p.text } else { p.text_3 },
+            if value > 0 { p.text } else { p.faint },
             window,
             cx,
         );
@@ -1445,7 +1445,7 @@ impl Render for HeroView {
                     "hero-up",
                     &up_num,
                     SMALL,
-                    if up_bps > 0 { p.text } else { p.text_3 },
+                    if up_bps > 0 { p.text } else { p.faint },
                     window,
                     cx,
                 );
@@ -1473,7 +1473,7 @@ impl Render for HeroView {
                     "hero-eta",
                     &eta_num,
                     SMALL,
-                    if eta.is_some() { p.text } else { p.text_3 },
+                    if eta.is_some() { p.text } else { p.faint },
                     window,
                     cx,
                 );
@@ -1561,7 +1561,7 @@ impl Render for HeroView {
                     "hero-copies",
                     &copies_num,
                     SMALL,
-                    if copies.is_some() { p.text } else { p.text_3 },
+                    if copies.is_some() { p.text } else { p.faint },
                     window,
                     cx,
                 );
@@ -1970,7 +1970,7 @@ fn render_compact_hero(
                             div()
                                 .text_size(theme::fs(22.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(if value > 0 { p.text } else { p.text_3 })
+                                .text_color(if value > 0 { p.text } else { p.faint })
                                 .child(num),
                         )
                         .child(

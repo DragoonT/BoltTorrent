@@ -25,13 +25,7 @@ use super::StatsView;
 /// The ring of a control reached with Tab: grey around its box, never a colour of its own, and
 /// outside it, so nothing inside moves.
 pub fn focus_ring(p: &Palette) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color: p.text_3,
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(2.),
-        inset: false,
-    }]
+    crate::theme::focus_ring(p)
 }
 
 /// Where a switch's segments stood in the last frame, and where its highlight set off from

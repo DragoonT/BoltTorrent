@@ -305,7 +305,9 @@ impl ListView {
                     .truncate()
                     .text_size(crate::theme::fs(12.))
                     .line_height(crate::theme::fs(16.))
-                    .text_color(if tn == Tone::Red { p.red } else { p.text_3 })
+                    // The second line says what the torrent does: words to read, in the second
+                    // grey (the third is for captions).
+                    .text_color(if tn == Tone::Red { p.red } else { p.text_2 })
                     .child(story_shown)
                     .when(tips, |d| d.tooltip(tip(story))),
             );
@@ -408,7 +410,13 @@ impl ListView {
             .whitespace_nowrap()
             .text_size(crate::theme::fs(12.5))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(if sp > 0 { p.text } else { p.text_3 })
+            .text_color(if sp > 0 {
+                p.text
+            } else if paused {
+                p.text_3
+            } else {
+                p.faint
+            })
             .opacity(1. - tools)
             .child(speed_text);
 

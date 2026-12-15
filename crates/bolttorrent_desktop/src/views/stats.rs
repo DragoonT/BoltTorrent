@@ -150,7 +150,7 @@ fn figure_tile(f: Figure, skin: &Skin, window: &mut Window, cx: &mut Context<Sta
         f.id,
         &f.value.0,
         skin.fig,
-        if blank { p.text_3 } else { p.text },
+        if blank { p.faint } else { p.text },
         window,
         cx,
     );

@@ -466,7 +466,7 @@ fn readout(
                 id,
                 &number,
                 FIG,
-                if bps > 0 { p.text } else { p.text_3 },
+                if bps > 0 { p.text } else { p.faint },
                 window,
                 cx,
             ),
