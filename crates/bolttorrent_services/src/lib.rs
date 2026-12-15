@@ -34,7 +34,9 @@ pub mod sys;
 mod testserver;
 mod watch;
 mod webui;
-mod winint;
+/// Start with Windows, the .torrent / magnet handlers and the notification sender: shared with
+/// the installer (`bolttorrent-setup`), so they live in a crate of their own.
+use bolttorrent_winint as winint;
 pub mod wire;
 
 use std::{path::Path, sync::Arc, time::Duration};

@@ -12,7 +12,7 @@ use bolttorrent_core::{Event, EventKind, Kind};
 use crate::state::AppState;
 
 /// The id Windows files our notifications under.
-pub const APP_ID: &str = "dev.bolttorrent.app";
+pub const APP_ID: &str = bolttorrent_winint::APP_ID;
 
 type Translate = fn(&'static str, &'static str) -> &'static str;
 static TRANSLATE: std::sync::OnceLock<Translate> = std::sync::OnceLock::new();
