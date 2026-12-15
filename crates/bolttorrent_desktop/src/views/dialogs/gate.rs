@@ -152,7 +152,16 @@ pub struct GateView {
     excluded: BTreeSet<u32>,
     body_scroll: ScrollHandle,
     files_scroll: ScrollHandle,
+    /// «Ещё параметры» opened or closed by hand; `None` follows the window (open only when it
+    /// is tall, `OPTS_OPEN_H`).
+    opts_open: Option<bool>,
 }
+
+/// From this window height the options under «Ещё параметры» start open.
+const OPTS_OPEN_H: f32 = 900.;
+/// Up to this many rows the file list grows with the body, which alone scrolls; a longer one
+/// keeps a box of its own (drawing thousands of rows every frame would be slow).
+const ROWS_GROW: usize = 200;
 
 const RATIOS: [Option<f32>; 5] = [Some(1.0), Some(1.5), Some(2.0), Some(3.0), None];
 
@@ -189,6 +198,7 @@ impl GateView {
             excluded: BTreeSet::new(),
             body_scroll: ScrollHandle::new(),
             files_scroll: ScrollHandle::new(),
+            opts_open: None,
         }
     }
 
@@ -271,6 +281,7 @@ impl GateView {
         self.gate_gen += 1;
         self.toggled.clear();
         self.menus = Menus::default();
+        self.opts_open = None;
         if let Some(i) = &self.inputs {
             i.link.update(cx, |s, cx| s.set_value("", window, cx));
             i.mask.update(cx, |s, cx| s.set_value("", window, cx));
@@ -1377,9 +1388,8 @@ impl Render for GateView {
         };
 
         // The body scrolls by itself (`Frame::body_scrolls`): a column the height of the room
-        // the window leaves, the file list in it shrinking first (to three rows), so nothing is
-        // cut by the footer and the list is the only thing that scrolls; only a window too short
-        // even for that scrolls the whole body.
+        // the window leaves, the file list in it as tall as its rows, and the body the one thing
+        // that scrolls (a list of more than `ROWS_GROW` rows keeps a box of its own).
         let scroll_body = || {
             div()
                 .id("g-body")
@@ -1744,20 +1754,24 @@ impl Render for GateView {
                 let top = build_tree(files);
                 let mut rows = Vec::new();
                 self.tree_rows(&top, 0, !air, &statuses, &p, cx, &mut rows);
+                // One scroll: the list is as tall as its rows and the body scrolls (the wheel
+                // used to move the list one moment and the dialog the next). A very long list
+                // keeps a box of its own.
+                let grows = rows.len() <= ROWS_GROW;
                 files_list = Some(
                     div()
                         .relative()
-                        .flex_shrink(1.)
-                        // Three rows of 30 px, its padding and border.
-                        .min_h(px(100.))
-                        .max_h(px(160.))
+                        .flex_shrink_0()
+                        .when(!grows, |d| d.h(px(360.)))
                         .rounded(theme::r(8.))
                         .border_1()
                         .border_color(p.line)
                         .overflow_hidden()
                         .flex()
                         .flex_col()
-                        .child(
+                        .child(if grows {
+                            div().id("g-files").py(px(4.)).children(rows)
+                        } else {
                             div()
                                 .id("g-files")
                                 .track_scroll(&self.files_scroll)
@@ -1765,9 +1779,11 @@ impl Render for GateView {
                                 .min_h_0()
                                 .overflow_y_scroll()
                                 .py(px(4.))
-                                .children(rows),
-                        )
-                        .children(scroll_thumb(&self.files_scroll, p.line_2))
+                                .children(rows)
+                        })
+                        .when(!grows, |d| {
+                            d.children(scroll_thumb(&self.files_scroll, p.line_2))
+                        })
                         .child(super::round_corners(
                             theme::r(8.),
                             1.,
@@ -1776,12 +1792,19 @@ impl Render for GateView {
                         )),
                 );
                 if !air {
-                    opts = Some(div().flex_shrink_0().child(self.render_opts(
-                        &categories,
-                        &p,
-                        window,
-                        cx,
-                    )));
+                    // «Ещё параметры»: open by default only in a tall window, so a short one
+                    // gives its room to the files.
+                    let open = self.opts_open.unwrap_or(
+                        window.viewport_size().height.as_f32() >= OPTS_OPEN_H,
+                    );
+                    opts = Some(
+                        div()
+                            .flex_shrink_0()
+                            .child(self.opts_header(open, &categories, &p, cx))
+                            .when(open, |d| {
+                                d.child(self.render_opts(&categories, &p, window, cx))
+                            }),
+                    );
                 }
             }
             scroll_body().child(b).children(files_list).children(opts)
@@ -1884,6 +1907,78 @@ impl Render for GateView {
 }
 
 impl GateView {
+    /// The line that opens and closes the options: «Ещё параметры», and while they are closed
+    /// what they are set to, so nothing is hidden unseen.
+    fn opts_header(
+        &self,
+        open: bool,
+        categories: &[crate::api::Category],
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut said: Vec<String> = vec![
+            if self.start_now {
+                L("start now", "начать сразу")
+            } else {
+                L("add paused", "на паузе")
+            }
+            .to_owned(),
+        ];
+        if !categories.is_empty() {
+            said.push(if self.category.is_empty() {
+                L("no category", "без категории").to_owned()
+            } else {
+                self.category.clone()
+            });
+        }
+        said.push(match (self.ratio, lang()) {
+            (Some(r), Lang::En) => format!("seed to {r:.1}×"),
+            (Some(r), Lang::Ru) => format!("раздавать до {}×", format!("{r:.1}").replace('.', ",")),
+            (None, Lang::En) => "seed with no limit".to_owned(),
+            (None, Lang::Ru) => "раздавать без предела".to_owned(),
+        });
+        let hover = p.text;
+        div()
+            .id("g-more")
+            .debug_selector(|| "g-more".into())
+            .mt(px(14.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .cursor_pointer()
+            .text_size(theme::fs(12.))
+            .text_color(p.text_2)
+            .hover(move |s| s.text_color(hover))
+            .child(theme::icon_inherit(
+                if open {
+                    glyph::CHEVRON_DOWN
+                } else {
+                    glyph::CHEVRON_RIGHT
+                },
+                10.,
+            ))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(L("More options", "Ещё параметры")),
+            )
+            .when(!open, |d| {
+                d.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(p.text_3)
+                        .child(said.join(" · ")),
+                )
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.opts_open = Some(!open);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
     /// `.g-opts`: start now, the category and the ratio limit (Intake).
     fn render_opts(
         &self,
