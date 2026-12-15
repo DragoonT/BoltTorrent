@@ -425,7 +425,7 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
             .to_owned(),
         ),
         // A first start: no adapter was ever chosen, so none is missing.
-        Some(Link::Waiting { .. }) if !m.adapter_chosen() => tinted(
+        Some(Link::Waiting { .. }) if m.needs_adapter() => tinted(
             p.red,
             0.14,
             0.40,
@@ -1015,18 +1015,7 @@ impl Render for TitleBarView {
             .children(net_label.map(|l| div().min_w_0().truncate().child(l)))
             .when(!net_tip.is_empty(), |this| this.tooltip(tip(net_tip)))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.model.update(cx, |m, cx| {
-                    // Air without its adapter: straight to the adapter's row.
-                    let waiting = m.mode == Kind::Air
-                        && m.snap
-                            .as_deref()
-                            .is_some_and(|s| matches!(s.link, Link::Waiting { .. }));
-                    if waiting {
-                        m.pick_adapter(cx)
-                    } else {
-                        m.open_settings(true, Some(SettingsSection::Network), cx)
-                    }
-                });
+                this.model.update(cx, |m, cx| m.open_connection(cx));
             }));
 
         let (tool_hover_bg, tool_hover_fg) = (p.raise_2, p.text);

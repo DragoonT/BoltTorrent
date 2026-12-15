@@ -288,10 +288,10 @@ impl SettingsView {
         let mut adapter = ui::Row::new(crate::model::ADAPTER_ROW, L("VPN adapter", "Адаптер VPN"))
             .keywords("vpn adapter interface kill switch config.toml dns timeout адаптер впн")
             .help(Term::Adapter);
-        let chosen = self.model.read(cx).adapter_chosen();
+        let unset = self.model.read(cx).needs_adapter();
         adapter = match &snap.link {
             // A first start: say what to do rather than that something went missing.
-            Link::Waiting { .. } if !chosen => adapter.hint(config_note).error(Some(
+            Link::Waiting { .. } if unset => adapter.hint(config_note).error(Some(
                 L(
                     "No adapter chosen: Air won't seed. Write the adapter's name from Network Connections into config.toml (the button on the right) and restart BoltTorrent.",
                     "Адаптер не выбран: Эфир не раздаёт. Впишите имя адаптера из\u{a0}«Сетевых подключений» в\u{a0}config.toml (кнопка справа) и\u{a0}перезапустите BoltTorrent.",

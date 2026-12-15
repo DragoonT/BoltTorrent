@@ -196,7 +196,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             }
             "--scenario" => {
                 out.scenario = Scenario::parse(&value("a scenario")?)
-                    .ok_or_else(|| bad(&key, "normal, lost, empty, starting, or firstday"))?
+                    .ok_or_else(|| bad(&key, "normal, lost, empty, starting, firstday, or noadapter"))?
             }
             "--reach" => {
                 let v = value("none")?;

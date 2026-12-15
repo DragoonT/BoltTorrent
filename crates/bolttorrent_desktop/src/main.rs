@@ -65,7 +65,8 @@ fn main() {
     bolttorrent_services::set_notification_localizer(i18n::L);
     let code = if args.demo {
         let (scenario, reach_none) = (args.scenario, args.reach_none);
-        let options = run_options(args, None);
+        let mut options = run_options(args, None);
+        options.prefs.forget_use();
         let backend = DemoBackend::start(DemoOptions {
             scenario,
             reach_none,

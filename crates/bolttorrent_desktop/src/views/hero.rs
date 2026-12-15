@@ -1165,7 +1165,7 @@ impl Render for HeroView {
                         }
                     }
                     // A first start without an adapter: nothing went, so nothing comes back.
-                    Some((Link::Waiting { .. }, reach)) if !m.adapter_chosen() => AdapterInfo {
+                    Some((Link::Waiting { .. }, reach)) if m.needs_adapter() => AdapterInfo {
                         sub: L("VPN · NOT CHOSEN", "VPN · НЕ ВЫБРАН").to_owned(),
                         up: Some(false),
                         status: L("No adapter chosen", "Адаптер не выбран").to_owned(),

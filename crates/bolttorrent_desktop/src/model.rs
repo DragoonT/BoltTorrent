@@ -16,14 +16,14 @@ use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use crate::{
     api::{
         AfterDone, AppSettings, Award, AwardState, Backend, BackendEvent, Call, DailyHistory,
-        DayTotal, EngineEvent, EngineOptions, EngineSettings, History, Kind, Link, LogLine, Snapshot,
+        DayTotal, EngineEvent, EngineOptions, EngineSettings, EventKind, History, Kind, Link, LogLine, Snapshot,
         Source, SpeedMode, StateName, ThemePref, Torrent, WindowShare,
     },
     appearance::Appearance,
     format::{duration, speed},
     i18n::{L, Lang, lang},
     layout::{Layout, Panel},
-    prefs::{Look, Prefs},
+    prefs::{LastOpen, Look, Prefs},
     tabs::{TabId, Tabs},
 };
 
@@ -517,6 +517,12 @@ pub struct AppModel {
     pub shown: bool,
     /// The lock, the open question and the refresh interval (`views::session_ctl`).
     pub win: crate::views::session_ctl::WindowState,
+    /// The engine's journal came at least once: it knows whether Air's adapter was ever up.
+    journal_read: bool,
+    /// The open tab's and torrent's save, waiting for the clicks to rest (`note_open`).
+    last_save: Option<Task<()>>,
+    /// The torrent selected because it was at the last exit, until another one is.
+    remembered: Option<String>,
     /// The free space of the download folder's disk, for the line over the empty Intake
     /// (`free_space_of`): the folder asked about, the answer once it came, when it was asked.
     free: Option<(String, Option<u64>, std::time::Instant)>,
@@ -564,7 +570,7 @@ impl AppModel {
             stats_start: None,
             stats_hover: None,
             settings_start: None,
-            mode: start.mode.unwrap_or_default(),
+            mode: start.mode.or(prefs.last.tab).unwrap_or_default(),
             stats_open: false,
             selected: PerKind::default(),
             details: None,
@@ -615,16 +621,24 @@ impl AppModel {
             layout_save: None,
             shown: true,
             win: Default::default(),
+            journal_read: false,
+            last_save: None,
+            remembered: None,
             free: None,
         };
-        // A layout change still waiting for its save is written before the app goes.
+        // A change still waiting for its save is written before the app goes.
         cx.on_app_quit(|m: &mut AppModel, _| {
             if m.layout_save.take().is_some() {
                 m.save_prefs();
             }
+            if m.last_save.take().is_some() {
+                m.save_last_open();
+            }
             std::future::ready(())
         })
         .detach();
+        // Whatever changes the tab or the selection tells the model's watchers.
+        cx.observe_self(Self::note_open).detach();
         m.connect(cx);
         m
     }
@@ -856,7 +870,9 @@ impl AppModel {
         cx: &mut Context<Self>,
     ) {
         let rev = snap.events_rev;
-        self.note_air_up(&snap);
+        if snap.link.is_up() {
+            self.note_air_worked();
+        }
         self.snap = Some(Arc::new(snap));
         self.snap_gen += 1;
         self.history = Some(history);
@@ -879,15 +895,22 @@ impl AppModel {
         .detach();
         self.load_achievements(cx);
         if let Some(start) = self.start.take() {
+            // What the command line asks to show comes before what was open last time.
+            let plain = start == StartOptions::default();
             self.apply_start(start, cx);
+            if plain {
+                self.restore_selected();
+            }
         }
         cx.notify();
     }
 
-    fn on_event(&mut self, ev: BackendEvent, cx: &mut Context<Self>) {
+    pub(crate) fn on_event(&mut self, ev: BackendEvent, cx: &mut Context<Self>) {
         match ev {
             BackendEvent::Snapshot(s) => {
-                self.note_air_up(&s);
+                if s.link.is_up() {
+                    self.note_air_worked();
+                }
                 // A refresh interval longer than the engine's (Advanced): the graph keeps
                 // every second, the rest of the window waits.
                 let every = self.app.as_ref().map_or(
@@ -910,6 +933,7 @@ impl AppModel {
                 self.note_received(&s);
                 if let Some(tray) = cx.try_global::<crate::tray::Tray>() {
                     tray.set_speeds(s.down_bps, s.up_bps);
+                    tray.set_snapshot(&s);
                 }
                 if self.events_rev != Some(s.events_rev) {
                     self.refresh_events(s.events_rev, cx);
@@ -982,12 +1006,24 @@ impl AppModel {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Ok(events) = call.await {
                 let _ = this.update(cx, |m, cx| {
-                    m.events = events;
+                    m.take_journal(events);
                     cx.notify();
                 });
             }
         })
         .detach();
+    }
+
+    pub(crate) fn take_journal(&mut self, events: Vec<EngineEvent>) {
+        self.events = events;
+        self.journal_read = true;
+        // Only an adapter that was up can go or come back.
+        let was_up = |e: &EngineEvent| {
+            matches!(e.kind, EventKind::AdapterLost | EventKind::AdapterBack)
+        };
+        if self.events.iter().any(was_up) {
+            self.note_air_worked();
+        }
     }
 
     fn countdown(&mut self, action: AfterDone, seconds: u64, cx: &mut Context<Self>) {
@@ -1725,6 +1761,93 @@ impl AppModel {
         }
     }
 
+    /// Keeps the open tab and the selected torrent for the next start, once the clicks (or a
+    /// held arrow key) rest for a moment. Runs at every change of the model: cheap when
+    /// neither moved.
+    fn note_open(&mut self, cx: &mut Context<Self>) {
+        // Before the first snapshot the selection is not restored yet.
+        if self.start.is_some() {
+            return;
+        }
+        let torrent = self.selected.get(self.mode);
+        if self.remembered.is_some() && self.remembered != *torrent {
+            self.remembered = None;
+        }
+        if self.prefs.last.tab == Some(self.mode) && self.prefs.last.torrent == *torrent {
+            return;
+        }
+        self.prefs.last = LastOpen {
+            tab: Some(self.mode),
+            torrent: torrent.clone(),
+        };
+        if self.prefs_path.is_none() {
+            return;
+        }
+        self.last_save = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(400))
+                    .await;
+                let _ = this.update(cx, |m, _| {
+                    m.last_save = None;
+                    m.save_last_open();
+                });
+            }),
+        );
+    }
+
+    /// A window.json of a test's own, for what the window saves by itself.
+    #[cfg(test)]
+    pub fn keep_prefs_in(&mut self, path: PathBuf) {
+        self.prefs_path = Some(path);
+    }
+
+    fn save_last_open(&self) {
+        if let Some(path) = &self.prefs_path
+            && let Err(e) = self.prefs.last.save_to(path)
+        {
+            eprintln!("Could not save the open tab: {e:#}");
+        }
+    }
+
+    /// Selects the torrent that was selected at the last exit, if the open list still has it;
+    /// else the choice of a first start stays.
+    fn restore_selected(&mut self) {
+        let Some(hash) = self.prefs.last.torrent.clone() else {
+            return;
+        };
+        let here = self
+            .kind_of(&hash)
+            .is_some_and(|k| self.merged() || k == self.mode);
+        if here {
+            self.set_selected(Some(hash.clone()));
+            self.remembered = Some(hash);
+        }
+    }
+
+    /// A torrent handed to BoltTorrent was added without the dialog (`dialogs::quick`): it takes
+    /// the selection from the one only remembered from the last run, not from the user's own.
+    pub fn show_added(&mut self, hash: String, cx: &mut Context<Self>) {
+        if self.remembered.take().is_some() && self.mode == Kind::Intake {
+            self.select(Some(hash), cx);
+        }
+    }
+
+    /// The tray's finished download: its folder in Explorer, as the notification's «Открыть
+    /// папку» does.
+    pub fn open_folder_of(&mut self, hash: &str, cx: &mut Context<Self>) {
+        let Some(folder) = self.torrent(hash).map(|t| t.folder.clone()) else {
+            return;
+        };
+        let call = self.backend.reveal(&folder);
+        self.act(
+            L("Couldn't open the folder", "Не удалось открыть папку"),
+            call,
+            cx,
+        )
+        .detach();
+    }
+
     pub fn save_mini_prefs(&self) {
         if let Some(path) = &self.prefs_path
             && let Err(e) = self.prefs.mini.save_to(path)
@@ -1793,17 +1916,17 @@ impl AppModel {
         self.toast(text, ToastTone::Error, Some(12), Some(pick), cx);
     }
 
-    /// Air has an adapter the user set up: it is up now, or was up once here (window.json), or
-    /// config.toml names another one than the default, or Air's torrents have given something
-    /// away. False only before any of that, on a first start with the default name and no such
+    /// Air has an adapter the user set up: it is up now, or was up once (window.json, the
+    /// engine's journal), or config.toml names another one than the default, or Air's torrents
+    /// have given something away. False only before any of that, on a first start with the default name and no such
     /// adapter: the window then says «Адаптер не выбран» instead of «Нет адаптера» and shows
     /// how to choose one (`needs_adapter`).
     pub fn adapter_chosen(&self) -> bool {
         let Some(s) = self.snap.as_deref() else {
             return true;
         };
-        // The demo never reads what the owner's own window noted.
-        if s.link.is_up() || (self.prefs.air_worked && !self.is_demo()) {
+        // Until the journal is here nothing is known of earlier runs: no hint flashes by.
+        if s.link.is_up() || self.prefs.air_worked || !self.journal_read {
             return true;
         }
         let named = self
@@ -1834,10 +1957,25 @@ impl AppModel {
         self.open_settings(true, Some(SettingsSection::Network), cx);
     }
 
-    /// Air's adapter is up: noted once in window.json, so that a missing one reads «Нет
-    /// адаптера» from then on (`adapter_chosen`). Not in the demo.
-    fn note_air_up(&mut self, s: &Snapshot) {
-        if !s.link.is_up() || self.prefs.air_worked || self.is_demo() {
+    /// Settings → Network, from the connection in the title and the status bar; Air without its
+    /// adapter goes straight to the adapter's row.
+    pub fn open_connection(&mut self, cx: &mut Context<Self>) {
+        let waiting = self.mode == Kind::Air
+            && self
+                .snap
+                .as_deref()
+                .is_some_and(|s| matches!(s.link, Link::Waiting { .. }));
+        if waiting {
+            self.pick_adapter(cx);
+        } else {
+            self.open_settings(true, Some(SettingsSection::Network), cx);
+        }
+    }
+
+    /// Air's adapter is or was up: noted once in window.json, so that a missing one reads «Нет
+    /// адаптера» from then on (`adapter_chosen`).
+    fn note_air_worked(&mut self) {
+        if self.prefs.air_worked {
             return;
         }
         self.prefs.air_worked = true;
