@@ -213,7 +213,8 @@ impl DetailsView {
         let Some(t) = t else {
             // Nothing in the list: the ways to add a torrent (round 13).
             if empty {
-                let kind = self.model.read(cx).mode;
+                // The merged list is both networks': adding to it starts with a download.
+                let kind = self.model.read(cx).scope().unwrap_or(Kind::Intake);
                 let w = self.pane_width(window, cx);
                 return crate::views::classic::empty_pane::render(&self.model, kind, w, &p);
             }

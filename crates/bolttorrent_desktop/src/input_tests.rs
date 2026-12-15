@@ -23,6 +23,9 @@ use crate::{
     prefs::{Look, Prefs},
 };
 
+/// Round 13: the chart's marks, Classic's empty pane and toasts, Settings' two groups.
+mod marks_and_hints;
+
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
 struct Boxes {
@@ -67,6 +70,18 @@ impl TextBox {
 }
 
 fn open(cx: &mut TestAppContext, look: Look) -> Win {
+    open_with(cx, look, Scenario::Normal, Prefs::default(), StartOptions::default())
+}
+
+/// `open` in a scenario of the demo engine, with prefs and start options of the test's own
+/// (the look is set over `prefs`).
+fn open_with(
+    cx: &mut TestAppContext,
+    look: Look,
+    scenario: Scenario,
+    prefs: Prefs,
+    start: StartOptions,
+) -> Win {
     // The demo engine answers some calls after a delay on a timer thread of its own.
     cx.executor().allow_parking();
     let boxes = Boxes::default();
@@ -88,18 +103,17 @@ fn open(cx: &mut TestAppContext, look: Look) -> Win {
         .detach();
     });
     let backend: Arc<dyn Backend> = Arc::new(DemoBackend::without_clock(DemoOptions {
-        scenario: Scenario::Normal,
+        scenario,
         reach_none: false,
         theme: ThemePref::Dark,
     }));
     let mut prefs = Prefs {
         look: Some(look),
-        ..Prefs::default()
+        ..prefs
     };
     // Dialogs come and go at once: the test clock does not run their fades.
     prefs.appearance.motion = crate::appearance::MotionPref::Reduced;
-    let model =
-        cx.new(|cx| AppModel::new_with_prefs(backend, prefs, None, StartOptions::default(), cx));
+    let model = cx.new(|cx| AppModel::new_with_prefs(backend, prefs, None, start, cx));
     let m = model.clone();
     let (w, h) = crate::theme::size::WINDOW_DEFAULT;
     let window = cx.open_window(

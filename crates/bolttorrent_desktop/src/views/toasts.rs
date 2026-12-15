@@ -30,6 +30,8 @@ use crate::{
 const GAP: f32 = 8.;
 /// A toast's width (Classic's may be narrower, as its sidebar).
 pub(crate) const TOAST_W: f32 = 380.;
+/// A toast narrower than this puts its button (and an unlock's badges) on a line of its own.
+const NARROW: f32 = 300.;
 
 /// Where the stack stands: the side of the window it keeps to, its offset from that side and
 /// from the bottom, and the toasts' width.
@@ -184,9 +186,29 @@ fn card(
                     }))
             })
     });
-    let mut line = div().flex().items_center().gap(px(10.));
+    let narrow = w < NARROW;
+    let mut line = div().flex().gap(px(10.));
+    line = if narrow {
+        line.items_start()
+    } else {
+        line.items_center()
+    };
+    // Beside several lines of a narrow toast the dot stands at the first.
+    let dot = div()
+        .flex_shrink_0()
+        .size(px(7.))
+        .rounded_full()
+        .bg(color)
+        .when(narrow, |d| d.mt(theme::fs(7.)));
+    let mut under = None;
     line = if t.awards.is_empty() {
-        line.child(div().flex_shrink_0().size(px(7.)).rounded_full().bg(color))
+        let action = if narrow {
+            under = action.map(|a| div().pl(px(17.)).flex().child(a));
+            None
+        } else {
+            action
+        };
+        line.child(dot)
             .child(
                 div()
                     .flex_1()
@@ -202,7 +224,7 @@ fn card(
     } else {
         // An unlock: its badges, what it is, and its button under the words.
         let action = action.map(IntoElement::into_any_element);
-        line.child(crate::views::achievements::toast_line(t, p, action))
+        line.child(crate::views::achievements::toast_line(t, narrow, p, action))
     };
     // 26 px to the eye; the target takes the toast's right padding and the room above and
     // below it (32 px).
@@ -240,6 +262,7 @@ fn card(
         .shadow(p.shadow())
         .text_size(theme::fs(12.5))
         .child(line)
+        .children(under)
         .when_some(left, |d, l| {
             d.child(
                 div()

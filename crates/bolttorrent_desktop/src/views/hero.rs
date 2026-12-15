@@ -968,16 +968,21 @@ impl Render for HeroView {
             .collect();
         // A label shows on hover only: the tiles beside the chart have no room for one that
         // stays (the adapter tile tells about the latest loss in words).
-        let mark_els: Vec<AnyElement> = marks
+        let sign = mark_side(window.scale_factor());
+        let places: Vec<(f32, EventTone)> = marks
+            .iter()
+            .map(|e| (axis.x_of(e.at_unix), event_tone(e)))
+            .collect();
+        let mark_els: Vec<AnyElement> = signs(&places, MARK_DISC)
             .iter()
             .enumerate()
-            .map(|(i, e)| {
-                let x = axis.x_of(e.at_unix);
-                let key = (e.at_unix, i);
-                let show = self.hover_mark == Some(key);
-                // Where a click leads: the torrent's journal while it is in the list.
-                let to_torrent = e.info_hash.as_deref().is_some_and(|h| m.torrent(h).is_some());
-                event_mark(e, i, x, x > wc * 0.6, show, to_torrent, &p, cx)
+            .map(|(i, group)| {
+                let told: Vec<&EngineEvent> = group.iter().map(|&k| &marks[k]).collect();
+                let (head, x) = (told[0], places[group[0]].0);
+                let show = self.hover_mark == Some((head.at_unix, i));
+                // Where a click leads: a torrent's journal, or the window's.
+                let to_torrent = m.journal_of(head).is_some();
+                event_mark(&told, i, x, x > wc * 0.6, show, to_torrent, sign, &p, cx)
             })
             .collect();
 
@@ -1867,35 +1872,83 @@ fn mark_sign(k: EventKind) -> (&'static str, bool) {
     }
 }
 
-/// The side of a mark's target: 24 px, as a finger or a loose pointer needs; the sign in it is
-/// the set's small size (12 px: the 13 px of the picture is not a whole pixel at 125 %).
+/// The side of a mark's target and of the disc its sign sits on.
 const MARK_HIT: f32 = 24.;
-const MARK_SIGN: f32 = 12.;
+const MARK_DISC: f32 = 16.;
 
-/// An event over the chart: its sign riding over the tops of the columns on a small disc of the
-/// tile's colour (so it reads over a column too); under the pointer a 24 px target lights and
-/// the label says when, what, and that a click opens the journal at it.
+/// The side of a mark's sign at this display scale: 13 px, in whole device pixels so it stays
+/// as crisp as the icon set's own sizes (`icons::SIZES` has no 13).
+fn mark_side(scale: f32) -> f32 {
+    (13. * scale).round() / scale
+}
+
+/// Which events share a sign: two nearer than `gap` would cover each other. Each group is its
+/// sign's events, the gravest first (the newest of equals); the sign stands at that one's time.
+/// `marks`: where each event is and its tone, newest first.
+fn signs(marks: &[(f32, EventTone)], gap: f32) -> Vec<Vec<usize>> {
+    let mut order: Vec<usize> = (0..marks.len()).collect();
+    order.sort_by_key(|&i| match marks[i].1 {
+        EventTone::Red => 0,
+        EventTone::Amber => 1,
+        EventTone::Green => 2,
+        EventTone::Blue | EventTone::Gray => 3,
+    });
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for i in order {
+        let far = |g: &Vec<usize>| (marks[g[0]].0 - marks[i].0).abs();
+        match out
+            .iter_mut()
+            .filter(|g| far(g) < gap)
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
+        {
+            Some(g) => g.push(i),
+            None => out.push(vec![i]),
+        }
+    }
+    out
+}
+
+/// How many events a sign's label tells; the rest are a number.
+const MARK_LINES: usize = 3;
+
+/// The sign of an event over the chart, riding over the tops of the columns on a small disc of
+/// the tile's colour (so it reads over a column too). Under the pointer its 24 px target lights
+/// and the label says when, what, and that a click opens the journal at it. `told`: the event
+/// and those that share its sign (`signs`).
 #[allow(clippy::too_many_arguments)]
 fn event_mark(
-    e: &EngineEvent,
+    told: &[&EngineEvent],
     i: usize,
     x: f32,
     right: bool,
     show: bool,
     to_torrent: bool,
+    sign: f32,
     p: &Palette,
     cx: &Context<HeroView>,
 ) -> AnyElement {
+    let e = told[0];
     let tone = event_tone(e);
-    let label = format!(
-        "{} · {}{}",
-        clock(e.at_unix, false),
-        e.name
-            .as_ref()
-            .map(|n| format!("{n}: "))
-            .unwrap_or_default(),
-        event_text(e)
-    );
+    let line = |e: &EngineEvent| {
+        let text = format!(
+            "{} · {}{}",
+            clock(e.at_unix, false),
+            e.name
+                .as_ref()
+                .map(|n| format!("{n}: "))
+                .unwrap_or_default(),
+            event_text(e)
+        );
+        div()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(if event_tone(e) == EventTone::Red {
+                p.red
+            } else {
+                p.text
+            })
+            .child(text)
+    };
+    let more = told.len().saturating_sub(MARK_LINES);
     let key = (e.at_unix, i);
     let label_el = div()
         .absolute()
@@ -1912,25 +1965,22 @@ fn event_mark(
         .gap(px(2.))
         .text_size(theme::fs(11.5))
         .whitespace_nowrap()
-        .child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if tone == EventTone::Red {
-                    p.red
-                } else {
-                    p.text
-                })
-                .child(label),
-        )
+        .children(told.iter().take(MARK_LINES).map(|e| line(e)))
+        .when(more > 0, |d| {
+            d.child(div().text_color(p.text_2).child(match crate::i18n::lang() {
+                crate::i18n::Lang::En => format!("and {more} more"),
+                crate::i18n::Lang::Ru => format!("и\u{a0}ещё {more}"),
+            }))
+        })
         .child(div().text_color(p.text_2).child(if to_torrent {
             L(
-                "Click to open its journal at this event",
+                "Click to open the journal at this event",
                 "Щёлкните\u{a0}— откроется журнал на\u{a0}этом событии",
             )
         } else {
             L(
-                "Click to open the event journal at it",
-                "Щёлкните\u{a0}— откроется журнал событий на\u{a0}нём",
+                "Click to open the event journal at this event",
+                "Щёлкните\u{a0}— откроется общий журнал на\u{a0}этом событии",
             )
         }));
     let label_el = if right {
@@ -1969,7 +2019,7 @@ fn event_mark(
         }))
         .child(
             div()
-                .size(px(if show { MARK_HIT } else { MARK_SIGN + 4. }))
+                .size(px(if show { MARK_HIT } else { MARK_DISC }))
                 .rounded_full()
                 .flex()
                 .items_center()
@@ -1981,7 +2031,13 @@ fn event_mark(
                         d.bg(p.bg_2)
                     }
                 })
-                .child(theme::svg_icon_as(icon, 12., color, solid)),
+                .child(
+                    gpui_kit::svg()
+                        .path(theme::icon_path(icon, solid))
+                        .size(px(sign))
+                        .flex_shrink_0()
+                        .text_color(color),
+                ),
         )
         .when(show, |el| el.child(deferred(label_el).with_priority(1)))
         .into_any_element()
@@ -2410,6 +2466,11 @@ mod tests {
         assert_eq!(mark_sign(CheckDone).0, "check");
         assert_eq!(mark_sign(TrackerError).0, "circle-alert");
         assert_eq!(mark_sign(TorrentError).0, "x");
+        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+            let side = mark_side(scale);
+            assert_eq!(side * scale, (side * scale).round(), "whole pixels at {scale}");
+            assert!((12.5..=13.5).contains(&side), "{side} at {scale}");
+        }
         let four: std::collections::HashSet<_> =
             [AdapterLost, FirstCopy, TrackerError, TorrentError]
                 .into_iter()
@@ -2425,6 +2486,28 @@ mod tests {
                 let (icon, solid) = mark_sign(k);
                 assert!(crate::icons::find(&format!("icons/{icon}.svg")).is_some(), "{k:?}");
                 assert!(!solid || crate::icons::has_fill(icon), "{k:?}");
+            }
+        }
+    }
+
+    /// Signs never cover each other: events too near for two share the gravest one's, at its
+    /// time, and none is lost.
+    #[test]
+    fn near_events_share_the_gravest_ones_sign() {
+        use EventTone::*;
+        // Newest first: the port and the return just after the loss, a copy far from them.
+        let marks = [(212., Gray), (211., Amber), (200., Red), (40., Green)];
+        assert_eq!(signs(&marks, 16.), vec![vec![2, 1, 0], vec![3]]);
+        // Equals: the newest. Just far enough: two signs.
+        assert_eq!(signs(&[(50., Red), (45., Red)], 16.), vec![vec![0, 1]]);
+        assert_eq!(signs(&[(50., Red), (34., Red)], 16.), vec![vec![0], vec![1]]);
+        // A long row of them: the signs keep their distance.
+        let row: Vec<(f32, EventTone)> = (0..40).map(|i| (i as f32 * 5., Amber)).collect();
+        let got = signs(&row, 16.);
+        assert_eq!(got.iter().map(Vec::len).sum::<usize>(), row.len());
+        for (a, g) in got.iter().enumerate() {
+            for h in &got[a + 1..] {
+                assert!((row[g[0]].0 - row[h[0]].0).abs() >= 16.);
             }
         }
     }

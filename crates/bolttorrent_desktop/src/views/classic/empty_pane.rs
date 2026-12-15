@@ -1,22 +1,22 @@
 //! Classic's details pane while the open network has no torrent (round 13, «Пустая Классика:
 //! подсказки в панели»): instead of a line that promises details, the ways to add one, each with
-//! the button that starts it. Intake (and both networks): drag a .torrent, paste a link, Search,
-//! RSS. Air seeds files that are already on the disk: drag a .torrent, paste a link, make a
-//! torrent of your own files.
+//! the button that starts it (dragging needs none: «Добавить торрент» is in the list above).
+//! Intake (and both networks): drag a .torrent, paste a link, Search, RSS. Air seeds files that
+//! are already on the disk: drag a .torrent, paste a link, make a torrent of your own files.
 //!
 //! A wide pane shows them as cards in a row (the picked picture); a narrow one (the pane docked
-//! on the right, a small window, a big text size) as calm rows, one under the other, so the four
-//! still fit the pane's height. Nothing moves: they are simply there.
+//! on the right, a small window, a big text size) as a plain list, one under the other, so the
+//! four still fit the pane's height. Nothing moves: they are simply there.
 
 use gpui_kit::{
     AnyElement, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     api::Kind,
     i18n::L,
-    model::{AppModel, Gate},
+    model::AppModel,
     theme::{self, Palette},
 };
 
@@ -25,8 +25,6 @@ use super::ui::{self, Btn};
 /// What a way's button opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Open {
-    /// The add dialog, which asks for the .torrent.
-    Add,
     /// «Add links».
     Links,
     Search,
@@ -35,15 +33,14 @@ pub enum Open {
     Create,
 }
 
-/// One way to add a torrent: its sign, what to do, how, and its button.
+/// One way to add a torrent: its sign, what to do, how, and its button if it has one.
 #[derive(Clone, Copy, Debug)]
 pub struct Way {
     pub id: &'static str,
     pub icon: &'static str,
     pub title: &'static str,
     pub text: &'static str,
-    pub button: &'static str,
-    pub open: Open,
+    pub go: Option<(&'static str, Open)>,
 }
 
 /// The ways to add a torrent to `kind`, in the order the pane shows them.
@@ -53,8 +50,7 @@ pub fn ways(kind: Kind) -> Vec<Way> {
         icon: "download",
         title: L("Drop a .torrent", "Перетащите .torrent"),
         text,
-        button: L("Add torrent…", "Добавить торрент…"),
-        open: Open::Add,
+        go: None,
     };
     let link = Way {
         id: "cl-way-link",
@@ -64,8 +60,7 @@ pub fn ways(kind: Kind) -> Vec<Way> {
             "A magnet or a .torrent address: Ctrl+V right in the window",
             "Magnet или адрес .torrent\u{a0}— Ctrl+V прямо в\u{a0}окне",
         ),
-        button: L("Add by link…", "Добавить по ссылке…"),
-        open: Open::Links,
+        go: Some((L("Add by link…", "Добавить по ссылке…"), Open::Links)),
     };
     match kind {
         Kind::Intake => vec![
@@ -82,8 +77,7 @@ pub fn ways(kind: Kind) -> Vec<Way> {
                     "Through qBittorrent search plugins and Jackett or Prowlarr",
                     "Через плагины qBittorrent и\u{a0}Jackett или Prowlarr",
                 ),
-                button: L("Open Search", "Открыть Поиск"),
-                open: Open::Search,
+                go: Some((L("Open Search", "Открыть Поиск"), Open::Search)),
             },
             Way {
                 id: "cl-way-rss",
@@ -93,8 +87,7 @@ pub fn ways(kind: Kind) -> Vec<Way> {
                     "New episodes and releases download by themselves, by your rules",
                     "Новые серии и\u{a0}релизы скачаются сами по\u{a0}правилам",
                 ),
-                button: L("Open RSS", "Открыть RSS"),
-                open: Open::Rss,
+                go: Some((L("Open RSS", "Открыть RSS"), Open::Rss)),
             },
         ],
         Kind::Air => vec![
@@ -111,17 +104,15 @@ pub fn ways(kind: Kind) -> Vec<Way> {
                     "Make a .torrent of a folder or a file and seed it on Air",
                     "Сделайте .torrent из\u{a0}папки или файла и\u{a0}раздайте его в\u{a0}Эфире",
                 ),
-                button: L("Create torrent…", "Создать торрент…"),
-                open: Open::Create,
+                go: Some((L("Create torrent…", "Создать торрент…"), Open::Create)),
             },
         ],
     }
 }
 
-/// Opens what a way's button says, for the network `kind`.
-pub fn open(m: &mut AppModel, kind: Kind, what: Open, cx: &mut gpui_kit::Context<AppModel>) {
+/// Opens what a way's button says.
+fn open(m: &mut AppModel, what: Open, cx: &mut gpui_kit::Context<AppModel>) {
     match what {
-        Open::Add => m.open_gate(Some(Gate { kind, source: None }), cx),
         Open::Links => m.open_links(Some(String::new()), cx),
         Open::Search => m.open_search(true, cx),
         Open::Rss => m.open_rss(true, cx),
@@ -146,33 +137,36 @@ pub fn render(model: &Entity<AppModel>, kind: Kind, width: f32, p: &Palette) -> 
     let cards = as_cards(list.len(), width);
     let mut body = div()
         .flex()
-        .gap(px(if cards { GAP } else { 8. }))
+        .gap(px(if cards { GAP } else { 0. }))
         .px(px(18.))
-        .py(px(14.));
+        .py(px(if cards { 14. } else { 6. }));
     body = if cards {
         body.items_stretch()
     } else {
         body.flex_col()
     };
-    for w in list {
+    for (i, w) in list.into_iter().enumerate() {
         let m = model.clone();
-        let button = ui::tool_button(
-            SharedString::from(format!("{}-go", w.id)),
-            Btn::Outline,
-            button_icon(w.open),
-            Some(w.button),
-            true,
-            p,
-        )
-        .debug_selector(move || format!("{}-go", w.id))
-        .on_click(move |_, _, cx| {
-            m.update(cx, |m, cx| open(m, kind, w.open, cx));
+        let button = w.go.map(|(label, what)| {
+            ui::tool_button(
+                SharedString::from(format!("{}-go", w.id)),
+                Btn::Outline,
+                button_icon(what),
+                Some(label),
+                true,
+                p,
+            )
+            .debug_selector(move || format!("{}-go", w.id))
+            .on_click(move |_, _, cx| {
+                m.update(cx, |m, cx| open(m, what, cx));
+            })
         });
-        body = body.child(if cards {
-            card(&w, p).child(div().mt_auto().pt(px(6.)).flex().child(button))
+        let way = if cards {
+            card(&w, p).children(button.map(|b| div().mt_auto().pt(px(6.)).flex().child(b)))
         } else {
-            row(&w, p).child(button)
-        });
+            row(&w, i > 0, p).children(button)
+        };
+        body = body.child(way.debug_selector(move || w.id.to_owned()));
     }
     div()
         .id("cl-ways")
@@ -186,7 +180,6 @@ pub fn render(model: &Entity<AppModel>, kind: Kind, width: f32, p: &Palette) -> 
 /// The small sign on a way's button.
 fn button_icon(o: Open) -> &'static str {
     match o {
-        Open::Add => "plus",
         Open::Links => "link",
         Open::Search => "search",
         Open::Rss => "rss",
@@ -228,18 +221,16 @@ fn card(w: &Way, p: &Palette) -> gpui_kit::Stateful<Div> {
         .child(words(w, p))
 }
 
-/// A row: the sign, what to do and how beside it; its button at the right.
-fn row(w: &Way, p: &Palette) -> gpui_kit::Stateful<Div> {
+/// A row: the sign, what to do and how beside it; its button at the right. `ruled`: a hairline
+/// over it parts it from the one above.
+fn row(w: &Way, ruled: bool, p: &Palette) -> gpui_kit::Stateful<Div> {
     div()
         .id(w.id)
         .flex()
         .items_center()
         .gap(px(12.))
-        .px(px(12.))
-        .py(px(8.))
-        .rounded(theme::r(10.))
-        .border_1()
-        .border_color(p.line)
+        .py(px(5.))
+        .when(ruled, |d| d.border_t_1().border_color(p.line))
         .child(theme::svg_icon(w.icon, 20., p.blue))
         .child(
             div()
@@ -247,7 +238,6 @@ fn row(w: &Way, p: &Palette) -> gpui_kit::Stateful<Div> {
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(1.))
                 .child(title(w, 12.5, p))
                 .child(words(w, p)),
         )
@@ -260,11 +250,15 @@ mod tests {
     #[test]
     fn intake_has_four_ways_and_air_three() {
         let _g = crate::i18n::TEST_LOCK.lock();
-        let intake: Vec<Open> = ways(Kind::Intake).iter().map(|w| w.open).collect();
-        assert_eq!(intake, [Open::Add, Open::Links, Open::Search, Open::Rss]);
+        let go = |k| -> Vec<Option<Open>> {
+            ways(k).iter().map(|w| w.go.map(|(_, o)| o)).collect()
+        };
+        assert_eq!(
+            go(Kind::Intake),
+            [None, Some(Open::Links), Some(Open::Search), Some(Open::Rss)]
+        );
         // Search and RSS download into Intake: Air offers making a torrent instead.
-        let air: Vec<Open> = ways(Kind::Air).iter().map(|w| w.open).collect();
-        assert_eq!(air, [Open::Add, Open::Links, Open::Create]);
+        assert_eq!(go(Kind::Air), [None, Some(Open::Links), Some(Open::Create)]);
         let ids: std::collections::HashSet<_> = ways(Kind::Intake)
             .iter()
             .chain(ways(Kind::Air).iter())

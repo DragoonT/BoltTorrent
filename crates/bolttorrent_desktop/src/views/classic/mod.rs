@@ -134,14 +134,14 @@ pub(crate) fn pane_width(l: &ClassicLayout, vw: f32) -> f32 {
     }
 }
 
-/// The narrowest a Classic toast gets over the sidebar: its words still fit a line or two.
-pub(crate) const TOAST_MIN_W: f32 = 280.;
+/// The narrowest a Classic toast gets: a sidebar made narrower than this lets it reach out.
+pub(crate) const TOAST_MIN_W: f32 = 190.;
 
 /// Where Classic's toasts stand (round 13, «слева внизу»): at the bottom left, over the filter
-/// sidebar, just above the status bar, as wide as the sidebar (no narrower than `TOAST_MIN_W`,
-/// no wider than Tablo's). The sidebar's lower part is the window's quietest place; at the right
-/// they covered the table's seeds, peers and speeds. With the sidebar hidden they keep the
-/// corner, clear of the details pane (above it when it is under the table), at full width.
+/// sidebar and inside it, just above the status bar (no wider than Tablo's). The sidebar's lower
+/// part is the window's quietest place; at the right they covered the table's seeds, peers and
+/// speeds. With the sidebar hidden they keep the corner, clear of the details pane (above it
+/// when it is under the table), at full width.
 pub(crate) fn toast_room(
     l: &ClassicLayout,
     folded: bool,
@@ -1328,8 +1328,8 @@ mod tests {
         let s = toast_room(&l, false, false, false, 820.);
         assert!(s.left);
         assert_eq!(s.bottom, STATUS_H + 12.);
-        assert!(s.w >= TOAST_MIN_W && s.w <= crate::views::toasts::TOAST_W);
-        assert!(s.x + s.w <= (ClassicView::side_w(&l) - 8.).max(TOAST_MIN_W + 8.));
+        assert!(s.w >= TOAST_MIN_W);
+        assert!(s.x + s.w <= ClassicView::side_w(&l), "inside the sidebar: {s:?}");
         // A wide sidebar: no wider than a toast.
         l.side_w = layout::SIDE_MAX;
         assert!(toast_room(&l, false, false, false, 820.).w <= crate::views::toasts::TOAST_W);

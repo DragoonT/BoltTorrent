@@ -42,13 +42,15 @@ pub struct Entry {
     pub icon: &'static str,
     pub text: String,
     pub mark: Mark,
+    /// The kind of event it tells about.
+    pub kind: EventKind,
 }
 
-/// The entry picked over the chart (`AppModel::journal_focus`, taken once): which torrent and
-/// when, and whether it still has to be scrolled into sight.
+/// The event picked over the chart (`AppModel::journal_focus`, taken once): whose journal shows
+/// it, and whether its entry still has to be scrolled into sight.
 #[derive(Default)]
 pub struct Lit {
-    at: Option<(String, u64)>,
+    at: Option<(String, EngineEvent)>,
     scroll: Rc<Cell<bool>>,
 }
 
@@ -56,13 +58,18 @@ pub struct Lit {
 /// torrent and may be a moment off the engine's event).
 const NEAR: u64 = 120;
 
-/// The entry of `list` nearest to `at`, if one is near enough.
-pub fn nearest(list: &[Entry], at: u64) -> Option<usize> {
+/// The entry of `list` that tells about the event `e`: the nearest in time of its kind, if one is
+/// near enough.
+fn entry_of(list: &[Entry], e: &EngineEvent) -> Option<usize> {
+    // The first copy is a milestone like the others.
+    let kind = |k| match k {
+        EventKind::FirstCopy => EventKind::Copies,
+        k => k,
+    };
     list.iter()
         .enumerate()
-        .map(|(i, e)| (i, e.at.abs_diff(at)))
-        .filter(|(_, d)| *d <= NEAR)
-        .min_by_key(|(_, d)| *d)
+        .filter(|(_, x)| kind(x.kind) == kind(e.kind) && x.at.abs_diff(e.at_unix) <= NEAR)
+        .min_by_key(|(_, x)| x.at.abs_diff(e.at_unix))
         .map(|(i, _)| i)
 }
 
@@ -77,6 +84,7 @@ pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
                 icon: "flag",
                 text: copies_given(m.copies),
                 mark: Mark::Mile,
+                kind: EventKind::Copies,
             });
         }
     }
@@ -89,6 +97,7 @@ pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
         }
         .to_owned(),
         mark: Mark::Plain,
+        kind: EventKind::Added,
     });
     let mut done_seen = false;
     for e in events {
@@ -135,6 +144,7 @@ pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
             icon,
             text,
             mark,
+            kind: e.kind,
         });
     }
     if !done_seen && let Some(at) = t.finished_unix.filter(|_| t.kind == Kind::Intake) {
@@ -143,6 +153,7 @@ pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
             icon: "download",
             text: L("Downloaded", "Скачана").to_owned(),
             mark: Mark::Plain,
+            kind: EventKind::DownloadDone,
         });
     }
     out.sort_by_key(|e| std::cmp::Reverse(e.at));
@@ -216,7 +227,7 @@ impl DetailsView {
             .journal
             .at
             .as_ref()
-            .and_then(|(_, at)| nearest(&list, *at));
+            .and_then(|(_, e)| entry_of(&list, e));
         let me = cx.entity().downgrade();
         let today = local(unix_now()).date_naive();
         let mut body = div().flex().flex_col().px(px(16.)).pt(px(12.)).pb(px(16.));
@@ -421,5 +432,33 @@ mod tests {
                 (1_000, "circle-plus"),
             ]
         );
+    }
+
+    /// A mark over the chart finds the entry of its own kind, not the nearest of any kind; one
+    /// the journal does not have lights nothing.
+    #[test]
+    fn a_mark_finds_the_entry_of_its_own_kind() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        let mut t = crate::views::list::sort::tests::torrent("aa", Kind::Air, StateName::Seeding);
+        t.added_unix = 1_000;
+        // The torrent's milestone is a moment off the engine's event.
+        t.copy_marks = vec![CopyMark {
+            copies: 1,
+            at_unix: Some(2_003),
+        }];
+        let events = vec![
+            ev(3_000, EventKind::CheckDone, Some("aa"), ""),
+            ev(3_000, EventKind::TrackerError, Some("aa"), "t timed out"),
+            ev(2_000, EventKind::FirstCopy, Some("aa"), ""),
+            ev(2_000, EventKind::AdapterBack, None, ""),
+        ];
+        let list = entries(&t, &events);
+        let hit = |e: &EngineEvent| entry_of(&list, e).map(|i| (list[i].at, list[i].icon));
+        assert_eq!(hit(&events[0]), Some((3_000, "circle-check")));
+        assert_eq!(hit(&events[1]), Some((3_000, "triangle-alert")));
+        assert_eq!(hit(&events[2]), Some((2_003, "flag")));
+        assert_eq!(hit(&events[3]), Some((2_000, "plug-zap")));
+        assert_eq!(hit(&ev(3_000, EventKind::TorrentError, Some("aa"), "")), None);
+        assert_eq!(hit(&ev(9_000, EventKind::CheckDone, Some("aa"), "")), None);
     }
 }

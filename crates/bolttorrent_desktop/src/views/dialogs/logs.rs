@@ -174,7 +174,7 @@ pub struct LogsView {
     events_scroll: ScrollHandle,
     /// The event picked over the chart (`AppModel::events_focus`): its row is lit, and scrolled
     /// to once (`events_to`).
-    events_mark: Option<u64>,
+    events_mark: Option<EngineEvent>,
     events_to: bool,
     /// The refused banned addresses are on screen (`logs_peers`).
     peers: bool,
@@ -585,11 +585,10 @@ impl Render for LogsView {
             self.peers = false;
         }
         // A mark over the chart: the journal at its event, lit, with nothing filtered out.
-        if let Some(at) = self.model.read(cx).events_focus {
-            self.model.update(cx, |m, _| m.events_focus = None);
+        if self.model.read(cx).events_focus.is_some() {
+            self.events_mark = self.model.update(cx, |m, _| m.events_focus.take());
             self.events = true;
             self.peers = false;
-            self.events_mark = Some(at);
             self.events_to = true;
             if !self.q.is_empty() {
                 self.q.clear();
@@ -975,7 +974,8 @@ impl Render for LogsView {
             });
             let lit = self
                 .events_mark
-                .and_then(|at| events_shown.iter().position(|e| e.at_unix == at));
+                .as_ref()
+                .and_then(|mark| events_shown.iter().position(|e| e == mark));
             if let Some(i) = lit
                 && std::mem::take(&mut self.events_to)
             {
