@@ -346,8 +346,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Вкладки, панели и где они стоят, колонки таблицы и плитки",
         ),
         SettingsSection::Notifications => L(
-            "Windows notifications, programs to run and e-mail when done",
-            "Уведомления Windows, запуск программ и письмо о готовой загрузке",
+            "Notifications, a program to run and an e-mail when done",
+            "Уведомления, запуск программы и письмо о готовой загрузке",
         ),
         SettingsSection::Downloads => L(
             "Save paths, categories, watch folders, disk guard and naming rules",
