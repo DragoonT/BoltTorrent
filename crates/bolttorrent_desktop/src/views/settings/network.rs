@@ -465,7 +465,8 @@ impl SettingsView {
             lsd: false,
             upnp: false,
         };
-        // Their defaults come from config.toml: no changed mark.
+        // Their defaults come from config.toml: no changed mark; the hints say where they come
+        // from instead.
         let air_dht = ui::switch_row(
             "set-air-dht",
             s.dht,
@@ -475,8 +476,8 @@ impl SettingsView {
             cx,
         )
         .hint(L(
-            "Finds peers without a tracker. Private trackers don't use it. Air's session restarts.",
-            "Находит пиров без трекера. Закрытые трекеры его не используют. Сессия Эфира перезапустится.",
+            "Finds peers without a tracker. Private trackers don't use it. Air's session restarts. Until switched here, config.toml's value (dht) holds.",
+            "Находит пиров без трекера. Закрытые трекеры его не используют. Сессия Эфира перезапустится. Пока DHT не переключали здесь, действует значение из config.toml (dht).",
         ))
         .on_click(cx.listener(move |this, _, _, cx| {
             let next = NetworkSettings {
@@ -494,8 +495,8 @@ impl SettingsView {
             cx,
         )
         .hint(L(
-            "Peer connections over UDP in addition to TCP. Air's session restarts.",
-            "Соединения с пирами по UDP в дополнение к TCP. Сессия Эфира перезапустится.",
+            "Peer connections over UDP in addition to TCP. Air's session restarts. Until switched here, config.toml's value (utp) holds.",
+            "Соединения с пирами по UDP в дополнение к TCP. Сессия Эфира перезапустится. Пока uTP не переключали здесь, действует значение из config.toml (utp).",
         ))
         .on_click(cx.listener(move |this, _, _, cx| {
             let next = NetworkSettings {
