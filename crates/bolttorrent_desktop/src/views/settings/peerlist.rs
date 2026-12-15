@@ -1,9 +1,9 @@
 //! The peer list's settings under Connections (qBittorrent's "Resolve peer countries" and
 //! "Resolve peer host names").
 
-use gpui_kit::{Context, Window};
+use gpui_kit::{Context, Window, prelude::FluentBuilder as _};
 
-use super::{SettingsView, defaults, ui};
+use super::{SettingsView, defaults, help::Term, ui};
 use crate::{api::AppSettings, i18n::L, theme::Palette};
 
 type Flag = fn(&mut AppSettings) -> &mut bool;
@@ -45,6 +45,10 @@ impl SettingsView {
             .map(|(id, on, default, title, hint, flag)| {
                 ui::switch_row(id, on, title, p, window, cx)
                     .hint(hint)
+                    .when(id == "set-peer-countries", |r| {
+                        r.help(Term::GeoIp).keywords("geoip country flag страна флаг")
+                    })
+                    .when(id == "set-peer-hosts", |r| r.keywords("dns host resolve хост имя"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_app(cx, |a| {
                             let f = flag(a);

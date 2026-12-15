@@ -13,7 +13,7 @@ use gpui_kit::{
     Subscription, Window, div, px,
 };
 
-use super::{Key, Num, SettingsView, carry, defaults, ui};
+use super::{Key, Num, SettingsView, carry, defaults, help::Term, ui};
 use crate::{
     api::{
         AddingSettings, AppSettings, ContentLayout, EngineSettings, RemoveMode, StopCondition,
@@ -287,6 +287,11 @@ impl SettingsView {
             cx,
         );
         let storage = ui::Group::new(L("Folders and disk space", "Папки и место на диске"))
+            .icon("hard-drive")
+            .about(L(
+                "Where downloads are kept and what happens when the disk fills up",
+                "Где лежат загрузки и что делать, когда кончается место",
+            ))
             .row(dl_dir)
             .row(move_to)
             .row(guard)
@@ -295,6 +300,11 @@ impl SettingsView {
         // ---- while downloading (Intake) -------------------------------------------------
         let unfinished = ui::Group::new(L("While downloading", "Пока качается"))
             .intake()
+            .icon("hourglass")
+            .about(L(
+                "What happens to files while they download",
+                "Что происходит с файлами, пока они качаются",
+            ))
             .rows(self.disk_rows(s, p, window, cx));
 
         // ---- when adding ---------------------------------------------------------------
@@ -357,7 +367,8 @@ impl SettingsView {
             |a, v| a.stop_condition = v,
             p,
             cx,
-        );
+        )
+        .help(Term::Metadata);
         let merge = self.adding_switch(
             "set-dl-merge",
             L(
@@ -375,6 +386,11 @@ impl SettingsView {
             cx,
         );
         let adding = ui::Group::new(L("When adding", "При добавлении"))
+            .icon("circle-plus")
+            .about(L(
+                "What happens when you open a .torrent file or a magnet link",
+                "Что происходит, когда вы открываете .torrent или magnet-ссылку",
+            ))
             .row(dialog)
             .row(paused)
             .row(top)
@@ -387,7 +403,7 @@ impl SettingsView {
             L("Torrent content layout", "Раскладка файлов"),
             L(
                 "Original: a folder named after the torrent when it has several files. Create subfolder: for a single file too. Don't create: the files go straight into the download folder.",
-                "Как в торренте: папка с именем раздачи, если в ней несколько файлов. Создать подпапку: и для одного файла. Без подпапки: файлы ложатся прямо в папку загрузок",
+                "Как в\u{a0}торренте: папка с\u{a0}именем раздачи, если в\u{a0}ней несколько файлов. Создать подпапку: и\u{a0}для одного файла. Без подпапки: файлы ложатся прямо в\u{a0}папку загрузок",
             ),
             &[
                 (ContentLayout::Original, L("Original", "Как в\u{a0}торренте")),
@@ -399,7 +415,8 @@ impl SettingsView {
             |a, v| a.content_layout = v,
             p,
             cx,
-        );
+        )
+        .help(Term::Layout);
         let masks = self.masks_box(&a.excluded_names.join("\n"), window, cx);
         let focused = masks.focus_handle(cx).contains_focused(window, cx);
         let masks_row = ui::Row::new(
@@ -411,6 +428,7 @@ impl SettingsView {
             "По маске в\u{a0}строке: *\u{a0}— любой текст, ?\u{a0}— один символ, [a-z]\u{a0}— диапазон. Такие файлы не скачиваются, в\u{a0}окне добавления они без галочки. Сохраняется, когда уходите из поля.",
         ))
         .keywords("mask masks маска маски")
+        .help(Term::Masks)
         .wide()
         .control(
             ui::text_area(focused, false, p).child(
@@ -438,6 +456,11 @@ impl SettingsView {
             cx,
         );
         let files = ui::Group::new(L("Where the files go", "Куда ложатся файлы"))
+            .icon("folder-tree")
+            .about(L(
+                "Which folders to make and which files to skip",
+                "Какие папки создавать и какие файлы пропускать",
+            ))
             .row(layout)
             .row(masks_row)
             .row(no_ext);
@@ -452,7 +475,7 @@ impl SettingsView {
             L("Default management mode", "Режим по умолчанию"),
             L(
                 "Automatic: in its category's folder (else the download folder), and it moves with it. Manual: the files stay where you put them. Air's files never move.",
-                "Автоматический: в папке своей категории (или в папке загрузок), и переезжает вместе с ней. Ручной: файлы остаются, где вы их положили. Файлы Эфира не переносятся",
+                "Автоматический: в\u{a0}папке своей категории (или в\u{a0}папке загрузок), и\u{a0}переезжает вместе с\u{a0}ней. Ручной: файлы остаются, где вы их положили. Файлы Эфира не переносятся",
             ),
             &[
                 (false, L("Manual", "Ручной")),
@@ -463,11 +486,12 @@ impl SettingsView {
             |a, v| a.auto_tmm = v,
             p,
             cx,
-        );
+        )
+        .help(Term::Tmm);
         let cat_change = self.adding_choice(
             "set-dl-catchg",
             L("When a download's category changes", "Когда у\u{a0}загрузки сменилась категория"),
-            L("For downloads in automatic mode. “Switch to manual” leaves the files where they are.", "Для загрузок в автоматическом режиме. «Переводить в ручной» оставляет файлы на месте"),
+            L("For downloads in automatic mode. “Switch to manual” leaves the files where they are.", "Для загрузок в\u{a0}автоматическом режиме. «Переводить в\u{a0}ручной» оставляет файлы на месте"),
             &relocate,
             a.on_category_change,
             da.on_category_change,
@@ -480,7 +504,7 @@ impl SettingsView {
             L("When a category's folder changes", "Когда сменилась папка категории"),
             L(
                 "For its downloads in automatic mode.",
-                "Для её загрузок в автоматическом режиме",
+                "Для её загрузок в\u{a0}автоматическом режиме",
             ),
             &relocate,
             a.on_category_folder_change,
@@ -494,7 +518,7 @@ impl SettingsView {
             L("When the download folder changes", "Когда сменилась папка загрузок"),
             L(
                 "For downloads in automatic mode whose category has no folder.",
-                "Для загрузок в автоматическом режиме, если у категории нет своей папки",
+                "Для загрузок в\u{a0}автоматическом режиме, если у\u{a0}категории нет своей папки",
             ),
             &relocate,
             a.on_save_path_change,
@@ -504,14 +528,25 @@ impl SettingsView {
             cx,
         );
         let management = ui::Group::new(L("Torrent management", "Управление раздачами"))
+            .icon("folder-sync")
+            .about(L(
+                "Whether BoltTorrent moves a download into its category's folder by itself",
+                "Может ли BoltTorrent сам переносить загрузку в папку её категории",
+            ))
             .row(tmm)
             .row(cat_change)
             .row(cat_dir)
             .row(save_dir);
 
         // ---- categories and watched folders (Intake) -------------------------------------
-        let categories = self.categories(&s.categories, p, window, cx);
-        let watched = self.watch_folders(app, s, p, window, cx);
+        let categories = self.categories(&s.categories, p, window, cx).icon("tag").about(L(
+            "Categories sort downloads into folders",
+            "Категории раскладывают загрузки по папкам",
+        ));
+        let watched = self.watch_folders(app, s, p, window, cx).icon("folder-search").about(L(
+            "BoltTorrent adds the .torrent files that turn up in these folders",
+            "BoltTorrent сам добавляет .torrent, которые появляются в этих папках",
+        ));
 
         // ---- copies and checks --------------------------------------------------------------
         let recheck = self.adding_switch(
@@ -529,7 +564,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Recheck);
         let copy_added = self.adding_folder(
             "set-dl-copy",
             L(
@@ -566,6 +602,11 @@ impl SettingsView {
             cx,
         );
         let copies = ui::Group::new(L("Copies and checks", "Копии и проверки"))
+            .icon("copy")
+            .about(L(
+                "A check after downloading and copies of .torrent files",
+                "Проверка после загрузки и копии файлов .torrent",
+            ))
             .row(recheck)
             .row(copy_added)
             .row(copy_done);
@@ -588,19 +629,27 @@ impl SettingsView {
             p,
             cx,
         );
-        let removing = ui::Group::new(L("Removing", "Удаление")).row(remove);
+        let removing = ui::Group::new(L("Removing", "Удаление"))
+            .icon("trash-2")
+            .about(L(
+                "What “Remove with files” does with them",
+                "Что значит «Удалить с файлами»",
+            ))
+            .row(remove);
 
+        // By how often people need them: folders, adding and categories first; the
+        // automatic management last.
         div()
             .flex()
             .flex_col()
             .child(storage.build(p))
-            .child(unfinished.build(p))
             .child(adding.build(p))
-            .child(files.build(p))
-            .child(management.build(p))
             .child(categories.build(p))
             .child(watched.build(p))
+            .child(files.build(p))
+            .child(unfinished.build(p))
             .child(copies.build(p))
             .child(removing.build(p))
+            .child(management.build(p))
     }
 }

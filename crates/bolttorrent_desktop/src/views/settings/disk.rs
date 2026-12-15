@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::{Context, Window};
 
-use super::{SettingsView, defaults, ui};
+use super::{SettingsView, defaults, help::Term, ui};
 use crate::{api::EngineSettings, i18n::L, theme::Palette};
 
 /// What the three options are now, to save one changed with the others kept.
@@ -106,6 +106,7 @@ impl SettingsView {
             "Until it's complete a file is named “name.!qB”, so nothing opens it by mistake. As in qBittorrent.",
             "Пока файл не докачан, он называется «имя.!qB», и его не откроют по ошибке. Как в\u{a0}qBittorrent",
         ))
+        .help(Term::QbExt)
         .on_click(cx.listener(|this, _, _, cx| this.save_disk(cx, |d| d.ext = !d.ext)))
         .changed(
             s.incomplete_ext != ext_default,
@@ -124,6 +125,7 @@ impl SettingsView {
             "Each file you download takes its full size on the disk at once, so the disk can't run out halfway. Skipped files take nothing.",
             "Каждый файл сразу занимает на диске весь свой размер, и место не кончится на середине. Пропущенные файлы места не занимают",
         ))
+        .help(Term::Prealloc)
         .on_click(cx.listener(|this, _, _, cx| {
             this.save_disk(cx, |d| d.preallocate = !d.preallocate)
         }))

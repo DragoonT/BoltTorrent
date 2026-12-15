@@ -50,7 +50,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .keywords("limit speed bandwidth cap лимит скорость ограничение");
         let down = self.num_row(
             Num::new(Key::Down, L("Download limit", "Предел загрузки"), s.download_limit_kib)
                 .hint(L(
@@ -62,14 +63,36 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .keywords("limit speed bandwidth cap лимит скорость ограничение");
         let global = ui::Group::new(L("Full speed", "Полная скорость"))
+            .icon("gauge")
+            .about(L(
+                "Caps for all torrents together while Quiet mode is off",
+                "Общие пределы для всех раздач, пока тихий режим выключен",
+            ))
             .row(up)
             .row(down);
-        let quiet = ui::Group::new(L("Quiet mode", "Тихий режим")).rows(self.quiet_rows(s, p, window, cx));
-        let schedule =
-            ui::Group::new(L("Schedule", "Расписание")).rows(self.schedule_rows(app, p, window, cx));
+        let quiet = ui::Group::new(L("Quiet mode", "Тихий режим"))
+            .icon("feather")
+            .about(L(
+                "Spare limits for when torrents must keep out of the way: calls, games, a slow connection",
+                "Запасные пределы на время, когда торренты не должны мешать: звонки, игры, медленный интернет",
+            ))
+            .rows(self.quiet_rows(s, p, window, cx));
+        let schedule = ui::Group::new(L("Schedule", "Расписание"))
+            .icon("calendar-clock")
+            .about(L(
+                "Other limits at the hours and on the days you pick",
+                "Другие пределы в выбранные часы и дни",
+            ))
+            .rows(self.schedule_rows(app, p, window, cx));
         let rules = ui::Group::new(L("What the limits count", "Что считать в\u{a0}пределах"))
+            .icon("sliders-horizontal")
+            .about(L(
+                "Which traffic the limits count. Usually left alone",
+                "Какой трафик учитывают пределы. Обычно не трогают",
+            ))
             .rows(self.rate_rules(s, p, window, cx));
 
         div()

@@ -6,7 +6,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 
-use super::{Key, SettingsView, defaults, fmt_num, same_path, tr, ui};
+use super::{Key, SettingsView, defaults, fmt_num, help::Term, same_path, tr, ui};
 use crate::{
     api::{AppSettings, Category, EngineSettings},
     i18n::{L, plural},
@@ -45,7 +45,7 @@ impl SettingsView {
                     fmt_num(n)
                 ),
                 format!(
-                    "Загружено: {} {word}. BoltTorrent не соединяется с пирами из них.",
+                    "Загружено: {} {word}. BoltTorrent не соединяется с\u{a0}пирами из них",
                     fmt_num(n)
                 ),
             )
@@ -56,7 +56,7 @@ impl SettingsView {
             ));
             L(
                 "An address or a file of IP ranges.",
-                "Адрес или файл с диапазонами IP.",
+                "Адрес или файл с\u{a0}диапазонами IP",
             )
             .to_owned()
         };
@@ -92,6 +92,7 @@ impl SettingsView {
             .warn(list_warn)
             .error(list_error.clone())
             .keywords("blocklist ip filter p2p dat чёрный список фильтр")
+            .help(Term::Blocklist)
             .focus_on_label(list_focus.clone())
             .wide()
             .control(
@@ -123,11 +124,22 @@ impl SettingsView {
                     )
                 }),
             );
-        let lists = ui::Group::new(L("IP blocklist", "Чёрный список IP")).row(blocklist);
+        let lists = ui::Group::new(L("IP blocklist", "Чёрный список IP"))
+            .icon("shield-ban")
+            .about(L(
+                "BoltTorrent never connects to the addresses on this list, in Air or in Intake",
+                "BoltTorrent не соединяется с адресами из этого списка ни в Эфире, ни в Приёмной",
+            ))
+            .row(blocklist);
 
         // ---- banned peers ---------------------------------------------------------------------
         let words = "ban banned unban блокировка заблокированные разблокировать";
-        let mut banned = ui::Group::new(L("Banned peers", "Заблокированные пиры"));
+        let mut banned = ui::Group::new(L("Banned peers", "Заблокированные пиры"))
+            .icon("user-x")
+            .about(L(
+                "Addresses you banned yourself, here or in a torrent's peers",
+                "Адреса, которые вы заблокировали сами: здесь или в пирах раздачи",
+            ));
         if s.banned.is_empty() {
             banned = banned.row(
                 ui::Row::new("set-banned-none", L("No one is banned", "Заблокированных нет"))
@@ -176,6 +188,7 @@ impl SettingsView {
             ))
             .error(proxy_error.clone())
             .keywords("proxy socks socks5 socks5h прокси")
+            .help(Term::Proxy)
             .focus_on_label(proxy_focus.clone())
             .wide()
             .control(div().w_full().flex().child(ui::text_box(
@@ -199,15 +212,21 @@ impl SettingsView {
         let anon = self.anon_row(p, window, cx);
         let intake = ui::Group::new(L("Proxy and anonymity", "Прокси и анонимность"))
             .intake()
+            .icon("eye-off")
+            .about(L(
+                "How to hide where Intake's downloads come from",
+                "Как скрыть, откуда идут загрузки Приёмной",
+            ))
             .row(proxy)
             .row(anon);
 
+        // By how often people need them: the proxy first.
         div()
             .flex()
             .flex_col()
+            .child(intake.build(p))
             .child(lists.build(p))
             .child(banned.build(p))
-            .child(intake.build(p))
     }
 
     /// «Папки слежения» (↓ Intake) of Downloads. The app keeps the folders in `watch_dirs` with
@@ -241,6 +260,7 @@ impl SettingsView {
             "Новый .torrent, появившийся в\u{a0}такой папке, сам добавится в\u{a0}Приёмную и начнёт качаться в\u{a0}папку загрузок или туда, куда задано у\u{a0}папки",
         ))
         .keywords(words)
+        .help(Term::Watch)
         .on_click(cx.listener(|this, _, _, cx| {
             this.edit_app(cx, |a| a.watch_enabled = !a.watch_enabled)
         }))
@@ -253,7 +273,7 @@ impl SettingsView {
         let count = dirs.len() as u64;
         let list = ui::Row::new("set-watch-list", L("Folders", "Папки"))
             .hint(if dirs.is_empty() {
-                L("No folders yet.", "Папок пока нет.").to_owned()
+                L("No folders yet.", "Папок пока нет").to_owned()
             } else {
                 tr(
                     format!(

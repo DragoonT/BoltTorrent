@@ -16,7 +16,7 @@ use gpui_kit::{
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Key, SettingsView, defaults, tr, ui};
+use super::{Key, SettingsView, defaults, help::Term, tr, ui};
 use crate::{
     api::{AppSettings, Encryption, IntakeLink, Kind, Link, NetworkSettings, Snapshot},
     i18n::L,
@@ -248,6 +248,7 @@ impl SettingsView {
         );
         ui::Row::new(row_id, L("Connection encryption", "Шифрование соединений"))
             .hint(hint)
+            .help(Term::Encryption)
             .keywords("mse pe encryption encrypted шифрование")
             .control(list)
             .changed(
@@ -273,7 +274,8 @@ impl SettingsView {
             "Имя адаптера, DNS и тайм-ауты соединений задаются в\u{a0}config.toml и действуют после перезапуска BoltTorrent",
         );
         let mut adapter = ui::Row::new("set-air-adapter", L("VPN adapter", "Адаптер VPN"))
-            .keywords("vpn adapter interface kill switch config.toml dns timeout адаптер впн");
+            .keywords("vpn adapter interface kill switch config.toml dns timeout адаптер впн")
+            .help(Term::Adapter);
         adapter = match &snap.link {
             Link::Up {
                 adapter: name,
@@ -350,6 +352,7 @@ impl SettingsView {
             .hint(port_hint)
             .error(port_error.clone())
             .keywords("port forward forwarding incoming порт проброс входящие")
+            .help(Term::Port)
             .focus_on_label(port_focus.clone())
             .control(
                 div()
@@ -377,7 +380,7 @@ impl SettingsView {
             (
                 L(
                     "Air isn't running: the adapter is not there.",
-                    "Эфир не работает: адаптера нет.",
+                    "Эфир не работает: адаптера нет",
                 )
                 .to_owned(),
                 false,
@@ -386,7 +389,7 @@ impl SettingsView {
             (
                 L(
                     "Checking: Air started less than 10 minutes ago.",
-                    "Проверяем: Эфир запущен меньше 10 минут назад.",
+                    "Проверяем: Эфир запущен меньше 10\u{a0}минут назад",
                 )
                 .to_owned(),
                 false,
@@ -399,7 +402,7 @@ impl SettingsView {
                         reach.incoming
                     ),
                     format!(
-                        "Да: {} входящих подключений с запуска Эфира.",
+                        "Да: {} входящих подключений с\u{a0}запуска Эфира",
                         reach.incoming
                     ),
                 ),
@@ -418,7 +421,7 @@ impl SettingsView {
             (
                 L(
                     "No one has connected in yet. Check that the port is open on the VPN's side.",
-                    "Входящих подключений пока не было. Проверьте, открыт ли порт на стороне VPN.",
+                    "Входящих подключений пока не было. Проверьте, открыт ли порт на стороне VPN",
                 )
                 .to_owned(),
                 true,
@@ -429,11 +432,12 @@ impl SettingsView {
             L("Can peers reach Air?", "Достучатся ли пиры до Эфира?"),
         )
         .keywords("incoming reachable connectable входящие доступен")
+        .help(Term::Reach)
         .map(|r| {
             if reach_bad {
                 r.hint(L(
                     "Incoming connections since Air started.",
-                    "Входящие подключения с запуска Эфира.",
+                    "Входящие подключения с\u{a0}запуска Эфира",
                 ))
                 .warn(Some(reach_text))
             } else {
@@ -442,6 +446,11 @@ impl SettingsView {
         });
         let air_link = ui::Group::new(L("Connection", "Подключение"))
             .air()
+            .icon("plug-zap")
+            .about(L(
+                "Air seeds only through the VPN's adapter: no adapter, no seeding",
+                "Эфир раздаёт только через адаптер VPN: нет адаптера — нет раздачи",
+            ))
             .row(adapter)
             .row(port)
             .row(reach_row);
@@ -466,6 +475,7 @@ impl SettingsView {
             "Peers find each other without a tracker. Private torrents don't use it. Air restarts.",
             "Пиры находят друг друга сами, без трекера. Раздачи закрытых трекеров его не используют. Эфир перезапустится",
         ))
+        .help(Term::Dht)
         .on_click(cx.listener(move |this, _, _, cx| {
             let next = NetworkSettings {
                 dht: !air_net.dht,
@@ -485,6 +495,7 @@ impl SettingsView {
             "In addition to ordinary TCP connections: more peers can connect. Air restarts.",
             "Вдобавок к\u{a0}обычным TCP-соединениям: так подключается больше пиров. Эфир перезапустится",
         ))
+        .help(Term::Utp)
         .on_click(cx.listener(move |this, _, _, cx| {
             let next = NetworkSettings {
                 utp: !air_net.utp,
@@ -502,9 +513,16 @@ impl SettingsView {
             "Эфир не ищет пиров в\u{a0}домашней сети и не просит роутер открыть порт: ни то, ни другое не пошло бы через адаптер",
         ))
         .keywords("lsd upnp nat-pmp natpmp router роутер проброс")
+        .help(Term::Lsd)
+        .help(Term::Upnp)
         .control(state_word(L("Never", "Никогда"), p));
         let air_peers = ui::Group::new(L("Finding peers", "Поиск пиров"))
             .air()
+            .icon("share-2")
+            .about(L(
+                "How Air finds the others in a torrent. Any change here restarts Air",
+                "Как Эфир находит других участников раздачи. Любое изменение здесь перезапускает Эфир",
+            ))
             .row(air_dht)
             .row(air_utp)
             .row(air_enc)
@@ -517,6 +535,7 @@ impl SettingsView {
         );
         let session = ui::Row::new("set-in-session", L("Status", "Состояние"))
             .keywords("session port restart сессия порт перезапуск")
+            .help(Term::Networks)
             .map(|r| match &snap.intake_link {
                 IntakeLink::Up { listen_port } => {
                     let state = match listen_port {
@@ -653,6 +672,11 @@ impl SettingsView {
                 );
         let intake_link = ui::Group::new(L("Connection", "Подключение"))
             .intake()
+            .icon("plug-zap")
+            .about(L(
+                "Intake goes around the VPN and downloads even when Air's adapter is not there",
+                "Приёмная ходит мимо VPN и качает, даже когда адаптера Эфира нет",
+            ))
             .row(session)
             .row(intake_adapter);
 
@@ -712,7 +736,9 @@ impl SettingsView {
             window,
             cx,
         )
-        .keywords("pex dht");
+        .keywords("pex dht")
+        .help(Term::Dht)
+        .help(Term::Pex);
         let in_upnp = switch(
             "set-in-upnp",
             L(
@@ -730,7 +756,8 @@ impl SettingsView {
             window,
             cx,
         )
-        .keywords("router роутер natpmp");
+        .keywords("router роутер natpmp")
+        .help(Term::Upnp);
         let router = self.net_router_row(s.intake_upnp, !proxied);
         let in_lsd = switch(
             "set-in-lsd",
@@ -749,7 +776,8 @@ impl SettingsView {
             window,
             cx,
         )
-        .keywords("local lan локальная");
+        .keywords("local lan локальная")
+        .help(Term::Lsd);
         let in_utp = switch(
             "set-in-utp",
             L("UDP connections (uTP)", "Соединения по UDP (uTP)"),
@@ -763,10 +791,16 @@ impl SettingsView {
             |n, d| NetworkSettings { utp: d.utp, ..n },
             window,
             cx,
-        );
+        )
+        .help(Term::Utp);
         let in_enc = self.enc_row(Kind::Intake, s.intake_encryption, p, window, cx);
         let intake_peers = ui::Group::new(L("Finding peers", "Поиск пиров"))
             .intake()
+            .icon("share-2")
+            .about(L(
+                "How Intake finds peers. Changes here restart Intake; downloads go on",
+                "Как Приёмная находит пиров. Изменения здесь перезапускают Приёмную, загрузки продолжаются",
+            ))
             .row(in_dht)
             .row(in_upnp)
             .rows(router)

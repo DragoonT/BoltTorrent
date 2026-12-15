@@ -5,7 +5,7 @@
 
 use gpui_kit::{Context, Window};
 
-use super::{Key, Num, SettingsView, carry, defaults, fmt_num, tr, ui};
+use super::{Key, Num, SettingsView, carry, defaults, fmt_num, help::Term, tr, ui};
 use crate::{
     api::{EngineSettings, PeerRules, ShareAction, ShareSettings},
     format::speed,
@@ -235,7 +235,9 @@ impl SettingsView {
                 p,
                 window,
                 cx,
-            ),
+            )
+            .help(Term::Quiet)
+            .keywords("limit speed alternative лимит скорость ограничение запасная"),
             self.num_row(
                 Num::new(
                     Key::AltDown,
@@ -252,7 +254,8 @@ impl SettingsView {
                 p,
                 window,
                 cx,
-            ),
+            )
+            .keywords("limit speed alternative лимит скорость ограничение запасная"),
         ]
     }
 
@@ -299,8 +302,15 @@ impl SettingsView {
             .map(|(id, title, hint, flag)| {
                 let on = *flag(&mut s.rules.clone());
                 let default = *flag(&mut defaults::engine().rules.clone());
+                let term = match id {
+                    "set-rule-utp" => Term::Utp,
+                    "set-rule-lan" => Term::LanPeers,
+                    _ => Term::Overhead,
+                };
                 ui::switch_row(id, on, title, p, window, cx)
                     .hint(hint)
+                    .help(term)
+                    .keywords("limit speed лимит скорость ограничение")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.save_rules(cx, |r| {
                             let f = flag(r);
@@ -343,7 +353,8 @@ impl SettingsView {
                 p,
                 window,
                 cx,
-            ),
+            )
+            .help(Term::Slot),
             self.num_row(
                 Num::new(
                     Key::SlotsTorrent,
@@ -369,7 +380,8 @@ impl SettingsView {
                 p,
                 window,
                 cx,
-            ),
+            )
+            .help(Term::Requests),
         ]
     }
 
@@ -413,6 +425,7 @@ impl SettingsView {
                 "A torrent slower than both rates below for longer than the time below makes room for the next one.",
                 "Раздача медленнее обоих порогов ниже дольше заданного времени уступает место следующей",
             ))
+            .help(Term::Slow)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.save_share(cx, |x| x.skip_slow = !x.skip_slow)
             }))
@@ -511,6 +524,7 @@ impl SettingsView {
                 cx,
             ),
             ui::Row::new("set-share-action-row", L("When a limit is reached", "Когда предел достигнут"))
+                .help(Term::SuperSeed)
                 .hint(L(
                     "“Delete with files” erases what was downloaded. Super seed hands out one piece per peer so a new torrent spreads faster. A torrent can choose otherwise; Air is never removed.",
                     "«Удалить с\u{a0}файлами» стирает скачанное. Суперсид отдаёт по кусочку разным пирам, чтобы новая раздача быстрее разошлась. У\u{a0}раздачи может быть своё действие; Эфир не удаляется никогда.",

@@ -4,7 +4,7 @@
 
 use gpui_kit::{Context, Div, ParentElement as _, Styled as _, Window, div};
 
-use super::{Key, Num, SettingsView, defaults, ui};
+use super::{Key, Num, SettingsView, defaults, help::Term, ui};
 use crate::{
     api::{AppSettings, EngineSettings},
     i18n::L,
@@ -35,6 +35,11 @@ impl SettingsView {
         let d = defaults::engine();
 
         let peers = ui::Group::new(L("Peers", "Пиры"))
+            .icon("users")
+            .about(L(
+                "A peer is another computer with the same torrent. More peers is faster, but the router holds more connections",
+                "Пир — другой компьютер с той же раздачей. Больше пиров — быстрее, но роутеру держать больше соединений",
+            ))
             .row(self.num_row(
                 Num::new(
                     Key::PeersGlobal,
@@ -42,14 +47,14 @@ impl SettingsView {
                     s.peer_limit_global,
                 )
                 .hint(L(
-                    "Connections to peers across all torrents. A peer is another computer with the same torrent.",
-                    "Соединения с\u{a0}пирами всех раздач вместе. Пир\u{a0}— другой компьютер, который качает или раздаёт ту же раздачу",
+                    "Connections to peers across all torrents.",
+                    "Соединения с\u{a0}пирами всех раздач вместе",
                 ))
                 .default(d.peer_limit_global),
                 p,
                 window,
                 cx,
-            ))
+            ).help(Term::Peer))
             .row(self.num_row(
                 Num::new(
                     Key::PeersDefault,
@@ -69,6 +74,11 @@ impl SettingsView {
 
         let queue = ui::Group::new(L("Download queue", "Очередь загрузок"))
             .intake()
+            .icon("list-ordered")
+            .about(L(
+                "How many Intake downloads run at once; the rest wait their turn",
+                "Сколько загрузок Приёмной идёт сразу; остальные ждут своей очереди",
+            ))
             .row(self.num_row(
                 Num::new(
                     Key::Downloads,
@@ -119,23 +129,35 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::SeedTime);
         let seeding = ui::Group::new(L("Seeding after download", "Раздача после загрузки"))
             .intake()
+            .icon("upload")
+            .about(L(
+                "When a finished download stops seeding. Air is not bound by these: it always seeds",
+                "Когда готовая загрузка перестаёт раздавать. Эфира эти правила не касаются: он раздаёт всегда",
+            ))
             .row(seeds)
             .row(ratio)
             .row(seed_time)
             .rows(self.share_rows(s, p, window, cx));
 
-        let peer_list =
-            ui::Group::new(L("Peer list", "Список пиров")).rows(self.peer_list(app, p, window, cx));
+        let peer_list = ui::Group::new(L("Peer list", "Список пиров"))
+            .icon("list")
+            .about(L(
+                "What the peer table shows about each peer",
+                "Что видно о каждом пире в таблице пиров",
+            ))
+            .rows(self.peer_list(app, p, window, cx));
 
+        // By how often people need them: the queue and seeding first.
         div()
             .flex()
             .flex_col()
-            .child(peers.build(p))
             .child(queue.build(p))
             .child(seeding.build(p))
+            .child(peers.build(p))
             .child(peer_list.build(p))
     }
 
@@ -160,6 +182,8 @@ impl SettingsView {
                 "Рейтинг показывает, сколько отдано относительно размера: при 1,5× раздача отдаст в\u{a0}полтора раза больше. ∞\u{a0}— не останавливать. Свой предел задаётся в\u{a0}подробностях раздачи.",
             ))
             .control(control)
+            .help(Term::Ratio)
+            .keywords("ratio share limit рейтинг предел")
             .changed(
                 ratio_index(limit) != ratio_index(d),
                 cx.listener(move |this, _, _, cx| this.set_ratio(d, cx)),
