@@ -16,10 +16,13 @@ use crate::{
     i18n::{L, Lang, lang},
     present::{Tone, copies, line, tone},
     theme::{Palette, glyph},
-    views::tablo::{
-        anim,
-        meters::{self, BarStyle},
-        state_icon,
+    views::{
+        health_mark::{SIDE, sign},
+        tablo::{
+            anim,
+            meters::{self, BarStyle},
+            state_icon,
+        },
     },
 };
 
@@ -188,6 +191,13 @@ impl ListView {
         let story = line(t, queue_no);
         let h = t.info_hash.clone();
         let key = |what: &str| SharedString::from(format!("row-{what}-{h}"));
+        // The health mark stands before the strip and takes its room from it, so the names and
+        // the right edge stay where they are in every row.
+        let health = crate::mark::mark(t);
+        let strip_w = match health {
+            Some(_) => strip_w.map(|w| w - SIDE - ROW_GAP),
+            None => strip_w,
+        };
         // A menu opens under the pointer, right on the row: a row's hint would cover it.
         let tips = self.popup.is_none();
 
@@ -276,7 +286,8 @@ impl ListView {
         }
         let room = self.scroll.bounds().size.width.as_f32()
             - ROW_BASE
-            - strip_w.map_or(0., |w| w + ROW_GAP);
+            - strip_w.map_or(0., |w| w + ROW_GAP)
+            - health.map_or(0., |_| SIDE + ROW_GAP);
         let cut = if room > 0. {
             let taken: f32 = pill_texts
                 .iter()
@@ -525,6 +536,15 @@ impl ListView {
                         }),
                     ),
             );
+        let hk = h.clone();
+        let health = health.map(|m| {
+            sign(key("health"), m, tips, stop, p).on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.select(Some(hk.clone()), cx);
+                this.model
+                    .update(cx, |x, cx| x.open_details(Some(hk.clone()), Some(m.tab()), cx));
+            }))
+        });
         let slot = div()
             .relative()
             .w(px(104.))
@@ -586,6 +606,7 @@ impl ListView {
             })
             .child(state_mark)
             .child(text)
+            .children(health)
             .children(meter)
             .child(pct_el)
             .child(slot);

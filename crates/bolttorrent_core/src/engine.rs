@@ -59,7 +59,7 @@ use crate::{
         Category, DailyArchive, DayPeak, DayTotals, EncryptionMode, EngineSettings, FilePriority,
         Kind, PauseReason, Seed, SpeedMode, Store, TrackerEntry,
     },
-    telemetry::{Telemetry, unix_now},
+    telemetry::{Fetching, Observation, Telemetry, unix_now},
 };
 
 mod extras;
@@ -2456,6 +2456,9 @@ impl Shared {
         for hash in &hashes {
             telemetry.observed.remove(*hash);
         }
+        if kind == Kind::Air {
+            telemetry.air_stopped();
+        }
         drop(telemetry);
         self.seed_errors
             .lock()
@@ -3349,6 +3352,9 @@ impl Shared {
         }
         self.seed_errors.lock().remove(hash);
         self.telemetry.lock().observed.remove(hash);
+        if let Some(seed) = self.store.lock().find_mut(hash) {
+            seed.stalled_secs = 0;
+        }
         // Keep a ratio stop until the recheck can verify the selected files again.
         self.attach(&session, &seed, Vec::new(), true).await;
         self.finish_action(seed.kind, Some(&session)).await
@@ -4405,6 +4411,7 @@ impl Shared {
                 .as_ref()
                 .map_or(0, |live| live.snapshot.peer_stats.live);
             let (up_before, seeding_before) = (seed.uploaded_total, seed.seeding_secs);
+            let down_before = seed.downloaded_total;
             telemetry.add_traffic(seed, handle.traffic_totals(), peers, at_unix);
 
             let obs = telemetry
@@ -4438,6 +4445,16 @@ impl Shared {
                 seed.seeding_secs.saturating_sub(seeding_before),
                 seed.uploaded_total > up_before,
             );
+            let live = matches!(stats.state, TorrentStatsState::Live) && !handle.is_paused();
+            obs.note_running(live, now);
+            let fetching = if seed.paused || errored || (has_pieces && stats.finished) {
+                Fetching::Over
+            } else if live {
+                Fetching::Going
+            } else {
+                Fetching::Held
+            };
+            obs.count_stall(seed, fetching, seed.downloaded_total > down_before, now);
             if check_done {
                 telemetry.record_event(EventKind::CheckDone, Some(seed), "File check complete");
             }
@@ -4509,6 +4526,10 @@ impl Shared {
             }
             let selected_bytes = selected_seed_bytes(seed, &metadata);
             changed |= telemetry.update_copy_marks(seed, selected_bytes, at_unix);
+        }
+        if kind == Kind::Air {
+            let incoming = session.stats_snapshot().counters.incoming;
+            telemetry.count_air(&mut store.air_hours, incoming, at_unix);
         }
         changed
     }
@@ -4705,6 +4726,19 @@ impl Shared {
                 v.air_up_since_unix,
             )
         };
+        let now = SystemTime::now();
+        let at_unix = now
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let (seeds, settings, air_hours) = {
+            let store = self.store.lock();
+            (
+                store.seeds.clone(),
+                store.settings.clone(),
+                store.air_hours.aligned(at_unix),
+            )
+        };
         let air_reach = AirReach {
             incoming: sessions
                 .air
@@ -4713,10 +4747,13 @@ impl Shared {
             private_address: matches!(&link, Link::Up { adapter, .. }
                 if adapter.ipv4.is_some_and(private_address)),
             up_since_unix,
+            hours: air_hours,
         };
-        let (seeds, settings) = {
-            let store = self.store.lock();
-            (store.seeds.clone(), store.settings.clone())
+        let running: HashMap<String, u64> = {
+            let now = Instant::now();
+            let telemetry = self.telemetry.lock();
+            let secs = |(hash, obs): (&String, &Observation)| (hash.clone(), obs.running_secs(now));
+            telemetry.observed.iter().map(secs).collect()
         };
         let metadata = self.metadata.lock().clone();
         let errors = self.seed_errors.lock().clone();
@@ -4724,11 +4761,6 @@ impl Shared {
         let mut total_up_speed_bps = 0u64;
         let mut total_down_speed_bps = 0u64;
         let mut tab_speeds = [(0u64, 0u64); 2];
-        let now = SystemTime::now();
-        let at_unix = now
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
         for seed in &seeds {
             let session = sessions.get(seed.kind);
             let pause_state = match seed.pause_reason {
@@ -4792,6 +4824,7 @@ impl Shared {
                 share: seed.share_limits(),
                 inactive_limit_mins: limits.inactive_mins,
                 idle_secs: seed.share.idle_secs,
+                stalled_secs: seed.stalled_secs,
                 share_action: limits.action,
                 auto_tmm: seed.auto_tmm,
                 info_hash_v2: metadata
@@ -4801,6 +4834,7 @@ impl Shared {
             };
             if let Some(handle) = torrent_handle(session, &seed.info_hash) {
                 let stats = handle.stats();
+                row.running_secs = running.get(&seed.info_hash).copied().unwrap_or(0);
                 row.state = match stats.state {
                     TorrentStatsState::Error => SeedState::Error,
                     state => pause_state.unwrap_or_else(|| match state {
@@ -4840,9 +4874,11 @@ impl Shared {
                     if !seed.paused {
                         row.peers = snapshot_peers(&handle, previous, samples);
                     }
-                    row.availability = handle.live().and_then(|l| {
-                        crate::peer_facts::distributed_copies(&l.piece_availability())
-                    });
+                    if let Some(l) = handle.live() {
+                        let copies = l.piece_availability();
+                        row.availability = crate::peer_facts::distributed_copies(&copies);
+                        row.lone_pieces = handle.pieces_without_a_source(&copies).ok();
+                    }
                 }
                 for t in handle.tracker_statuses() {
                     row.trackers.push(TrackerRow {

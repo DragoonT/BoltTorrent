@@ -458,9 +458,10 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
             format!(
                 "{}. {}",
                 engine_text(reason).trim_end_matches('.'),
+                // «Здоровье Эфира» has the way to choose another one too.
                 L(
-                    "Click to choose the adapter: Settings → Network",
-                    "Щёлкните, чтобы выбрать адаптер: Настройки → Сеть",
+                    "Click to see what is wrong and choose another",
+                    "Щёлкните, чтобы посмотреть, что не так, и выбрать другой",
                 )
             ),
         ),
@@ -474,13 +475,13 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                 Lang::En => (
                     format!("Only {adapter} · kill switch"),
                     format!(
-                        "Air goes only through {adapter} ({where_}). If the adapter disappears, Air stops at once; downloads in Intake keep going."
+                        "Air goes only through {adapter} ({where_}). If the adapter disappears, Air stops at once; downloads in Intake keep going. Click for Air's health."
                     ),
                 ),
                 Lang::Ru => (
                     format!("Только через {adapter}"),
                     format!(
-                        "Эфир идёт только через {adapter} ({where_}). Если адаптер пропадёт, Эфир сразу остановится, а загрузки в Приёмной продолжатся."
+                        "Эфир идёт только через {adapter} ({where_}). Если адаптер пропадёт, Эфир сразу остановится, а загрузки в Приёмной продолжатся. Щёлкните, чтобы открыть «Здоровье Эфира»."
                     ),
                 ),
             };
@@ -1004,6 +1005,7 @@ impl Render for TitleBarView {
         };
         let net = div()
             .id("tb-pill")
+            .debug_selector(|| "tb-pill".into())
             .occlude()
             .h(px(28.))
             .px(px(8.))
@@ -1030,7 +1032,7 @@ impl Render for TitleBarView {
             .children(net_label.map(|l| div().min_w_0().truncate().child(l)))
             .when(!net_tip.is_empty(), |this| this.tooltip(tip(net_tip)))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.model.update(cx, |m, cx| m.open_connection(cx));
+                this.model.update(cx, |m, cx| m.open_net_state(cx));
             }));
 
         // «Что починить»: how many troubles there are, in both networks, on every tab; gone

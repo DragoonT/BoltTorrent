@@ -88,7 +88,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | mini | stats | look |
                              stats-window | details-window | links | edit | events |
-                             achievements | sessionstats | plugins | fixes
+                             achievements | sessionstats | plugins | fixes | health
   --pick <text>              the torrent whose name contains this text
   --tab <1-7>                the details tab: overview, files, peers, trackers, options, journal,
                              http sources
@@ -106,6 +106,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
                                      (and on a weekday 1-7 and hour of the week's map)
   --scenario normal|lost|empty|starting|firstday|noadapter   the demo engine's situation
              troubles        something to mend of every kind (the list «Что починить»)
+             unwell          nobody gets into Air, downloads in trouble («Здоровье Эфира»)
   --reach none               nobody has reached Air yet
   --help                     show this help
 ";
@@ -200,7 +201,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.scenario = Scenario::parse(&value("a scenario")?).ok_or_else(|| {
                     bad(
                         &key,
-                        "normal, lost, empty, starting, firstday, noadapter, or troubles",
+                        "normal, lost, empty, starting, firstday, noadapter, troubles, or unwell",
                     )
                 })?
             }
@@ -219,7 +220,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 26] = [
+                const OPEN: [&str; 27] = [
                     // The list «Что починить» (round 14).
                     "fixes",
                     // The lock, the question before quitting, the log's Peers page.
@@ -248,6 +249,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "achievements",
                     "sessionstats",
                     "plugins",
+                    "health",
                 ];
                 let v = value("what to open")?;
                 if !OPEN.contains(&v.as_str()) {

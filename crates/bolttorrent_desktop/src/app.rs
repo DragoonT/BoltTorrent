@@ -169,6 +169,7 @@ pub struct AppView {
     remove: Entity<RemoveView>,
     add_peers: Entity<AddPeersView>,
     session_stats: Entity<crate::views::dialogs::session_stats::SessionStatsView>,
+    health: Entity<crate::views::dialogs::health::HealthView>,
     links: Entity<LinksView>,
     edit: Entity<EditView>,
     logs: Entity<LogsView>,
@@ -259,6 +260,7 @@ impl AppView {
             session_stats: cx.new(|cx| {
                 crate::views::dialogs::session_stats::SessionStatsView::new(m.clone(), cx)
             }),
+            health: cx.new(|cx| crate::views::dialogs::health::HealthView::new(m.clone(), cx)),
             links: cx.new(|cx| LinksView::new(m.clone(), cx)),
             edit: cx.new(|cx| EditView::new(m.clone(), cx)),
             logs: cx.new(|cx| LogsView::new(m.clone(), cx)),
@@ -855,6 +857,8 @@ impl Render for AppView {
             .child(self.remove.clone())
             .child(self.add_peers.clone())
             .child(self.session_stats.clone())
+            // Under the journal and the settings it opens: closing them comes back to it.
+            .child(self.health.clone())
             .child(self.links.clone())
             .child(self.edit.clone())
             .child(self.settings.clone())

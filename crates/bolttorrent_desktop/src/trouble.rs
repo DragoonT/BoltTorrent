@@ -33,7 +33,7 @@ fn asks(t: &Torrent) -> bool {
 }
 
 /// `retracker.local` answers only inside some providers' networks: its silence is normal.
-fn counts(host: &str) -> bool {
+pub fn counts(host: &str) -> bool {
     !host.eq_ignore_ascii_case("retracker.local")
 }
 

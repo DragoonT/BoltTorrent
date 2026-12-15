@@ -3,7 +3,7 @@
 //! adapter can drop. The torrents and live graphs use the seeded generator from mock.ts, and
 //! the Statistics page has its own year of daily traffic.
 //!
-//! Scenario (`--scenario`): normal | lost | empty | starting | firstday | noadapter | troubles.
+//! Scenario (`--scenario`): normal | lost | empty | starting | firstday | noadapter | troubles | unwell.
 //! `--reach none`: nobody reached Air.
 
 use std::{
@@ -27,6 +27,8 @@ mod troubles;
 mod limits;
 #[path = "demo_window.rs"]
 mod window;
+#[path = "demo_health.rs"]
+mod health;
 #[path = "demo_search.rs"]
 mod search_plugins;
 
@@ -65,6 +67,9 @@ pub enum Scenario {
     /// The torrents of Normal with troubles of every kind (round 14, «Что починить»): Air's
     /// port moved and nobody connects, a dead tracker and a silent one, files gone, a full disk.
     Troubles,
+    /// Nobody gets into Air since its port moved, and three downloads are in trouble
+    /// (`demo_health.rs`).
+    Unwell,
 }
 
 impl Scenario {
@@ -77,6 +82,7 @@ impl Scenario {
             "firstday" => Some(Scenario::FirstDay),
             "noadapter" => Some(Scenario::NoAdapter),
             "troubles" => Some(Scenario::Troubles),
+            "unwell" => Some(Scenario::Unwell),
             _ => None,
         }
     }
@@ -684,6 +690,9 @@ fn make_torrent(r: &mut Rng, hash_n: &mut u32, s: &Seed, now: u64) -> MockTorren
         share: limits::demo_share(intake, s.ratio),
         inactive_limit_mins: None,
         idle_secs: 0,
+        stalled_secs: 0,
+        running_secs: 0,
+        lone_pieces: None,
         share_action: ShareAction::Stop,
         auto_tmm: false,
         info_hash_v2,
@@ -1555,6 +1564,9 @@ impl State {
                 text: text.into(),
             });
         }
+        if scenario == Scenario::Unwell {
+            st.make_unwell();
+        }
         st
     }
 
@@ -1777,15 +1789,7 @@ impl State {
         Snapshot {
             link: self.link.clone(),
             intake_link: self.intake_link.clone(),
-            air_reach: if self.opts.scenario == Scenario::Troubles {
-                troubles::reach(self)
-            } else {
-                AirReach {
-                    incoming: if self.opts.reach_none { 0 } else { 37 },
-                    private_address: true,
-                    up_since_unix: self.up().then(|| self.started.saturating_sub(7700)),
-                }
-            },
+            air_reach: self.air_reach(),
             torrents: self
                 .torrents
                 .iter()

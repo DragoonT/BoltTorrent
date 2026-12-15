@@ -79,6 +79,7 @@ enum PaletteAction {
     Row(RowAct),
     AddLinks,
     Events,
+    Health,
     AfterDone(AfterDone),
     /// Pauses (true) or resumes the open tab's session (`views::session_ctl`).
     Session(bool),
@@ -114,6 +115,13 @@ fn more_actions(after: AfterDone) -> Vec<Command<PaletteAction>> {
             "events journal history adapter tracker события журнал история",
             Some("Ctrl+Shift+E"),
             PaletteAction::Events,
+        ),
+        (
+            "activity",
+            L("Air health", "Здоровье Эфира").to_owned(),
+            "health why not seeding adapter port incoming trackers vpn здоровье почему не раздаёт адаптер порт входящие трекеры",
+            None,
+            PaletteAction::Health,
         ),
         (
             "circle-pause",
@@ -466,6 +474,7 @@ impl PaletteView {
             PaletteAction::Row(_) | PaletteAction::AfterDone(_) => {}
             PaletteAction::AddLinks => m.open_links(Some(String::new()), cx),
             PaletteAction::Events => m.open_events(cx),
+            PaletteAction::Health => m.open_health(true, cx),
             PaletteAction::Mode(k) => m.set_mode(k, cx),
             PaletteAction::ToggleMerge => m.edit_tabs(|t| t.merged = !t.merged, cx),
             PaletteAction::Stats => m.open_stats(cx),

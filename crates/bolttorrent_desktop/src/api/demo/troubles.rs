@@ -2,12 +2,10 @@
 //! another and nobody connects; one tracker of four torrents is gone and another of two keeps
 //! silent; a torrent's files do not match (as in Normal); a download stands on a full disk.
 
-use crate::api::types::{AirReach, EngineEvent, EventKind, Link, StateName};
+use crate::api::types::{EngineEvent, EventKind, Link, StateName};
 
 use super::State;
 
-/// Air's session is this old.
-const UP_SECS: u64 = 47 * 60;
 /// The tracker that is gone, and since when.
 const DEAD: &str = "bt3.example.org";
 const DEAD_SECS: u64 = 4 * 3600 + 18 * 60;
@@ -56,14 +54,5 @@ pub(super) fn set(st: &mut State) {
                 scope: Some(t.t.kind),
             });
         }
-    }
-}
-
-/// Nobody has reached Air since its session came up.
-pub(super) fn reach(st: &State) -> AirReach {
-    AirReach {
-        incoming: 0,
-        private_address: true,
-        up_since_unix: st.up().then(|| st.started.saturating_sub(UP_SECS)),
     }
 }

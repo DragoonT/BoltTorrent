@@ -1046,7 +1046,8 @@ impl ClassicView {
                 .items_center()
                 .when(c.right(), |d| d.justify_end())
                 .whitespace_nowrap()
-                .overflow_hidden()
+                // The status cuts its own word; its mark lights up past the cell's edge.
+                .when(c != Col::Status, |d| d.overflow_hidden())
                 .map(|d| match c {
                     Col::Name => d.flex_1().min_w_0(),
                     _ => d.w(px(w)).flex_shrink_0(),
@@ -1109,7 +1110,25 @@ impl ClassicView {
                     .gap(px(6.))
                     .min_w_0()
                     .text_color(if err { p.red } else { p.text })
-                    .child(theme::svg_icon(lk.icon, 16., lk.color))
+                    .child(match crate::mark::mark(t) {
+                        // What troubles it, in amber, in the state's place; the words stay.
+                        Some(m) => {
+                            let hk = h.clone();
+                            crate::views::health_mark::sign(id("health"), m, true, cursor, p)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if !this.model.read(cx).picked.contains(&hk) {
+                                        this.set_picked(Vec::new(), cx);
+                                    }
+                                    this.select(Some(hk.clone()), cx);
+                                    this.model.update(cx, |x, cx| {
+                                        x.open_details(Some(hk.clone()), Some(m.tab()), cx)
+                                    });
+                                }))
+                                .into_any_element()
+                        }
+                        None => theme::svg_icon(lk.icon, 16., lk.color).into_any_element(),
+                    })
                     .child(div().min_w_0().truncate().child(lk.word))
                     .into_any_element(),
                 Col::Seeds | Col::Peers => {

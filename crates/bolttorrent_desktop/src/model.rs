@@ -491,6 +491,8 @@ pub struct AppModel {
     pub add_peers_for: Option<String>,
     /// qBittorrent's Statistics: the session's numbers (`dialogs::session_stats`).
     pub session_stats_open: bool,
+    /// «Здоровье Эфира» (`dialogs::health`).
+    pub health_open: bool,
     /// "Add links": several magnet or http(s) links at once; the text it opens with.
     pub links: Option<String>,
     /// "Category, tags, limits" of these torrents.
@@ -625,6 +627,7 @@ impl AppModel {
             plugins_open: false,
             add_peers_for: None,
             session_stats_open: false,
+            health_open: false,
             links: None,
             editing: None,
             logs_events: false,
@@ -1547,6 +1550,24 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Opens or closes «Здоровье Эфира»; before any adapter was chosen it leads to the setting
+    /// instead, where everything starts.
+    pub fn open_health(&mut self, open: bool, cx: &mut Context<Self>) {
+        if open && self.needs_adapter() {
+            return self.pick_adapter(cx);
+        }
+        self.health_open = open;
+        cx.notify();
+    }
+
+    /// The network's state in Tablo's title: Air's opens its health, Intake's its settings.
+    pub fn open_net_state(&mut self, cx: &mut Context<Self>) {
+        match self.mode {
+            Kind::Air => self.open_health(true, cx),
+            Kind::Intake => self.open_connection(cx),
+        }
+    }
+
     /// Opens "Add links" with this text in it, or closes it (None).
     pub fn open_links(&mut self, text: Option<String>, cx: &mut Context<Self>) {
         self.links = text;
@@ -1625,6 +1646,7 @@ impl AppModel {
             || self.create_open
             || self.add_peers_for.is_some()
             || self.session_stats_open
+            || self.health_open
             || self.links.is_some()
             || self.editing.is_some()
             || self.achievements_open
@@ -1646,6 +1668,7 @@ impl AppModel {
         self.create_open = false;
         self.add_peers_for = None;
         self.session_stats_open = false;
+        self.health_open = false;
         self.links = None;
         self.editing = None;
         self.achievements_open = false;
@@ -1672,6 +1695,7 @@ impl AppModel {
             || std::mem::take(&mut self.create_open)
             || std::mem::take(&mut self.settings_open)
             || std::mem::take(&mut self.achievements_open)
+            || std::mem::take(&mut self.health_open)
         {
             cx.notify();
             return true;
@@ -2460,6 +2484,7 @@ impl AppModel {
             Some("fixes") => self.open_fixes(true, cx),
             Some("addpeers") => self.add_peers_for = pick.clone(),
             Some("sessionstats") => self.session_stats_open = true,
+            Some("health") => self.health_open = true,
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
             Some("links") => self.links = Some(
                 "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=Big+Buck+Bunny\n\
