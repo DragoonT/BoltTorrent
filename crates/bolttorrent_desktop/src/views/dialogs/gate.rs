@@ -731,7 +731,9 @@ impl GateView {
             .into_any_element()
     }
 
-    /// `.g-n`: a numbered circular badge + uppercase step label, and an optional note after it.
+    /// `.g-n`: a numbered circular badge and the step's label, and an optional note after it.
+    /// The label is words, in the text face (12, semibold, as written): mono is for hashes,
+    /// addresses and paths, and Cyrillic in bold mono capitals read foreign.
     fn step(label: &str, aside: Option<String>, p: &Palette) -> Div {
         let (badge, title) = label
             .split_once(" · ")
@@ -754,20 +756,20 @@ impl GateView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .font_family(theme::font_mono())
                         .text_size(theme::fs(10.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_features(theme::tnum())
                         .text_color(p.text_2)
                         .child(n.to_owned()),
                 )
             })
             .child(
                 div()
-                    .font_family(theme::font_mono())
-                    .text_size(theme::fs(11.))
-                    .line_height(theme::fs(11.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(p.text_2)
-                    .child(title.to_uppercase()),
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(title.to_owned()),
             )
             .when_some(aside, |this, a| {
                 this.child(
@@ -1419,53 +1421,40 @@ impl Render for GateView {
                 }
                 s
             });
-            b = b.child(Self::step(L("3 · Files", "3 · Файлы"), aside, &p));
-            // BEP 52: a v2 or hybrid torrent shows its hashes on one scannable line (full hashes
-            // sit in the tooltip).
-            if let Some(pv) = preview.as_ref()
-                && let Some(v2) = &pv.info_hash_v2
-            {
-                let short = |s: &str| {
-                    let end = s.char_indices().nth(8).map_or(s.len(), |(i, _)| i);
-                    format!("{}…", &s[..end])
-                };
-                let (label, full) = if v2.starts_with(&pv.info_hash) {
-                    (
-                        match lang() {
-                            Lang::En => format!("BitTorrent v2 · hash {}", short(v2)),
-                            Lang::Ru => format!("BitTorrent v2 · хеш {}", short(v2)),
-                        },
-                        format!("v2 {v2}"),
-                    )
+            // BEP 52: a v2 or hybrid torrent says so in a small chip after the step's line; its
+            // hashes are in the chip's tooltip, not in the way of the folder (a newcomer's first
+            // look at the files block).
+            let format_chip = preview.as_ref().and_then(|pv| {
+                let v2 = pv.info_hash_v2.as_ref()?;
+                let (chip, full) = if v2.starts_with(&pv.info_hash) {
+                    ("v2", format!("BitTorrent v2\nv2 {v2}"))
                 } else {
                     (
-                        match lang() {
-                            Lang::En => format!(
-                                "Hybrid v1 + v2 · v1 {} · v2 {}",
-                                short(&pv.info_hash),
-                                short(v2)
-                            ),
-                            Lang::Ru => format!(
-                                "Гибрид v1 и v2 · v1 {} · v2 {}",
-                                short(&pv.info_hash),
-                                short(v2)
-                            ),
-                        },
-                        format!("v1 {}\nv2 {v2}", pv.info_hash),
+                        "v1 + v2",
+                        format!(
+                            "{}\nv1 {}\nv2 {v2}",
+                            L("Hybrid v1 + v2 (BEP 52)", "Гибрид v1 и v2 (BEP 52)"),
+                            pv.info_hash
+                        ),
                     )
                 };
-                b = b.child(
+                Some(
                     div()
                         .id("g-bep52")
-                        .mt(px(6.))
-                        .font_family(theme::font_mono())
-                        .text_size(theme::fs(11.5))
-                        .text_color(p.text_3)
-                        .truncate()
-                        .child(label)
+                        .px(px(6.))
+                        .py(px(1.))
+                        .rounded(theme::r(5.))
+                        .border_1()
+                        .border_color(p.line_2)
+                        .text_size(theme::fs(10.5))
+                        .text_color(p.text_2)
+                        .child(chip)
                         .tooltip(tip(full)),
-                );
-            }
+                )
+            });
+            b = b.child(
+                Self::step(L("3 · Files", "3 · Файлы"), aside, &p).children(format_chip),
+            );
             if self.loading {
                 let text = match (&source, air) {
                     (Some(Source::Magnet(_)), true) => L(
