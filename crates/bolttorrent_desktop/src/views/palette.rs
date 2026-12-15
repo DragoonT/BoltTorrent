@@ -52,6 +52,8 @@ enum PaletteAction {
     ToggleMerge,
     Stats,
     Achievements,
+    /// The list «Что починить» (`views::fixes`).
+    Fixes,
     AddTorrent,
     CreateTorrent,
     ToggleQuiet,
@@ -468,6 +470,7 @@ impl PaletteView {
             PaletteAction::ToggleMerge => m.edit_tabs(|t| t.merged = !t.merged, cx),
             PaletteAction::Stats => m.open_stats(cx),
             PaletteAction::Achievements => m.open_achievements(true, None, cx),
+            PaletteAction::Fixes => m.open_fixes(true, cx),
             PaletteAction::AddTorrent => m.open_gate(
                 Some(Gate {
                     kind: m.mode,
@@ -582,7 +585,12 @@ impl PaletteView {
         );
 
         // 1. Actions
-        let action_defs: Vec<(&str, &str, &str, Option<&'static str>, PaletteAction)> = vec![
+        let (fixes_n, _) = super::fixes::tally(m);
+        let fixes_label = match lang() {
+            Lang::En => format!("What to fix: {}", super::fixes::count_text(fixes_n)),
+            Lang::Ru => format!("Что починить: {}", super::fixes::count_text(fixes_n)),
+        };
+        let mut action_defs: Vec<(&str, &str, &str, Option<&'static str>, PaletteAction)> = vec![
             (
                 "radio",
                 &go_air,
@@ -871,6 +879,19 @@ impl PaletteView {
             ),
         ];
 
+        // Only while there is something to mend, and then first.
+        if fixes_n > 0 {
+            action_defs.insert(
+                0,
+                (
+                    "triangle-alert",
+                    &fixes_label,
+                    "errors problems fix trouble ошибки проблемы починить неполадки",
+                    None,
+                    PaletteAction::Fixes,
+                ),
+            );
+        }
         for (svg, title, kw, sc, action) in action_defs {
             if matches(title) || matches(kw) {
                 items.push(PaletteItem {

@@ -54,6 +54,27 @@ use crate::{
 use peers::PeerSort;
 use ui::{Variant, button};
 
+/// What mends a torrent whose files went missing or changed: Air seeds from the folder the
+/// files are in now (`relocate`, checked again from there); a download's files are moved
+/// (the engine takes a new place for a download only with its files).
+pub fn mend_label(t: &Torrent) -> &'static str {
+    if t.kind == Kind::Air {
+        L("Choose folder…", "Указать папку…")
+    } else {
+        L("Move files…", "Перенести файлы…")
+    }
+}
+
+/// Asks for the folder and does what `mend_label` says.
+pub fn mend<V: 'static>(model: &Entity<AppModel>, t: &Torrent, cx: &mut Context<V>) {
+    let (model, h) = (model.clone(), t.info_hash.clone());
+    if t.kind == Kind::Air {
+        crate::views::dialogs::to_folder_dialog(model, vec![h], true, cx);
+    } else {
+        crate::views::dialogs::move_storage_dialog(model, h, |_: &mut V, _, _| {}, cx);
+    }
+}
+
 /// What picking the n-th choice of a select does.
 type OnPick = Rc<dyn Fn(&mut DetailsView, usize, &mut Context<DetailsView>)>;
 
@@ -378,25 +399,12 @@ impl DetailsView {
 
     // ---- a torrent in error ------------------------------------------------------------------
 
-    /// What mends a torrent whose files went missing or changed: Air seeds from the folder the
-    /// files are in now (`relocate`, checked again from there); a download's files are moved
-    /// (the engine takes a new place for a download only with its files).
     fn mend_label(t: &Torrent) -> &'static str {
-        if t.kind == Kind::Air {
-            L("Choose folder…", "Указать папку…")
-        } else {
-            L("Move files…", "Перенести файлы…")
-        }
+        mend_label(t)
     }
 
     fn mend(&self, t: &Torrent, cx: &mut Context<Self>) {
-        let model = self.model.clone();
-        let h = t.info_hash.clone();
-        if t.kind == Kind::Air {
-            crate::views::dialogs::to_folder_dialog(model, vec![h], true, cx);
-        } else {
-            crate::views::dialogs::move_storage_dialog(model, h, |_, _, _| {}, cx);
-        }
+        mend(&self.model, t, cx);
     }
 
     /// The two ways out of an error, under its words: the folder, and checking the files

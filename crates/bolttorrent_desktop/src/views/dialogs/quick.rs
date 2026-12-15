@@ -11,9 +11,9 @@ use crate::{
     model::{AppModel, ToastTone},
 };
 
-/// Whether `receive` should add without the dialog.
-pub fn skips_dialog(m: &AppModel) -> bool {
-    m.mode == Kind::Intake
+/// Whether `receive_as` should add to `kind` without the dialog.
+pub fn skips_dialog(m: &AppModel, kind: Kind) -> bool {
+    kind == Kind::Intake
         && m.snap
             .as_deref()
             .is_some_and(|s| !s.settings.adding.show_dialog)

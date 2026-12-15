@@ -27,7 +27,7 @@ use crate::{
     tabs::TabId,
     theme::{self, Palette, glyph, size},
     views::{
-        drag,
+        drag, fixes,
         tablo::{
             anim::{self, hit_area, pressed},
             text_width,
@@ -529,6 +529,8 @@ struct Widths {
     net_dot: f32,
     /// Quiet, the theme and Settings (the gaps between them are among the bar's seven).
     tools: f32,
+    /// The badge of what needs mending with its gap; 0 while there is nothing.
+    fixes: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -553,7 +555,8 @@ struct Fit {
 /// A narrow window or big text: the bar gives way in a planned order. The network status
 /// shortens (and is cut with "…" at the last), then keeps only its dot; the command box drops
 /// its shortcut, then its word; the name beside the mark goes; the tabs drop their counts, and
-/// at last their names are cut short. The tabs and the window buttons always stay.
+/// at last their names are cut short. The tabs, the badge «Что починить» and the window buttons
+/// always stay.
 fn fit(w: &Widths) -> Fit {
     let mut f = Fit {
         net: Net::Full,
@@ -578,6 +581,7 @@ fn fit(w: &Widths) -> Fit {
             + if f.word { w.word } else { 0. }
             + if f.kbd { w.kbd } else { 0. }
             + w.tools
+            + w.fixes
             + SPACER
             + GAP * 7.
     };
@@ -628,6 +632,8 @@ impl Render for TitleBarView {
         let theme_pref = m.prefs.theme;
         let settings_open = m.settings_open;
         let pill = pill(&p, m);
+        let (fixes_n, fixes_red) = fixes::tally(m);
+        let fixes_probe = fixes::badge_probe(m);
         let maximized = window.is_maximized();
         let tabs = m.tabs().clone();
         let shown = tabs.shown();
@@ -689,6 +695,12 @@ impl Render for TitleBarView {
                 net_short: 16. + dot + 8. + tw(window, &pill.short, 11.5, FontWeight::MEDIUM),
                 net_dot: 16. + dot,
                 tools: quiet + 2. * 34.,
+                fixes: if fixes_n > 0 {
+                    let n = tw(window, &fixes_n.to_string(), 12., FontWeight::SEMIBOLD);
+                    GAP + 2. + 20. + 12. + 6. + n
+                } else {
+                    0.
+                },
             })
         };
 
@@ -1021,6 +1033,43 @@ impl Render for TitleBarView {
                 this.model.update(cx, |m, cx| m.open_connection(cx));
             }));
 
+        // «Что починить»: how many troubles there are, in both networks, on every tab; gone
+        // when there are none.
+        let fixes_badge = (fixes_n > 0).then(|| {
+            let (c, ground, edge) = fixes::badge_colors(fixes_red, &p);
+            let (hover, press) = (c.opacity(0.22), c.opacity(0.30));
+            div()
+                .id("fix-badge")
+                .debug_selector(|| "fix-badge".into())
+                .occlude()
+                .relative()
+                .flex_shrink_0()
+                .h(px(28.))
+                .px(px(10.))
+                .rounded(theme::r(8.))
+                .border_1()
+                .border_color(edge)
+                .bg(ground)
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(theme::fs(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .font_features(theme::tnum())
+                .text_color(c)
+                .cursor_pointer()
+                .key_stop()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(press))
+                .child(fixes_probe)
+                .child(theme::svg_icon_inherit("triangle-alert", 12.))
+                .child(fixes_n.to_string())
+                .tooltip(tip(fixes::badge_tip(fixes_n)))
+                .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
+                    this.model.update(cx, |m, cx| fixes::press_badge(m, e, cx));
+                }))
+        });
+
         let (tool_hover_bg, tool_hover_fg) = (p.raise_2, p.text);
         // Short of room it drops its shortcut, then its word: a square with the magnifier.
         let palette_face = div()
@@ -1307,6 +1356,7 @@ impl Render for TitleBarView {
                     .child(switch)
                     .child(palette_btn)
                     .child(div().flex_1().min_w(px(SPACER)))
+                    .children(fixes_badge)
                     .child(net)
                     .child(quiet_btn)
                     .child(theme_btn)
@@ -1335,11 +1385,26 @@ mod tests {
             net_short: 110.,
             net_dot: 22.,
             tools: 126.,
+            fixes: 0.,
         }
     }
 
     /// Everything but the network pill: 60 + 70 + 150 + 190 + 32 + 34 + 60 + 50 + 126 + 92.
     const REST: f32 = 864.;
+
+    /// The badge takes its room from the others and never goes itself.
+    #[test]
+    fn the_badge_takes_its_room_from_the_others() {
+        let with = |room: f32| {
+            fit(&Widths {
+                fixes: 60.,
+                ..widths(room)
+            })
+        };
+        assert_eq!(with(REST + 60. + 220.), fit(&widths(REST + 220.)));
+        assert_eq!(with(REST + 220.).net, Net::Short);
+        assert_eq!(with(REST + 22.), fit(&widths(REST + 22. - 60.)));
+    }
 
     #[test]
     fn the_bar_gives_way_in_its_order() {
