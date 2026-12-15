@@ -2743,8 +2743,11 @@ fn same_path(a: &str, b: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// The words of the sections, for the links `search_all` gives when no row of a page says
+    /// the word. The rows themselves are searched live in
+    /// `input_tests::settings_search_finds_limits_ratio_and_peer_countries`.
     #[test]
-    fn the_peer_and_eta_settings_are_found_by_search() {
+    fn the_sections_answer_their_words() {
         for q in ["geoip", "country", "страна", "dns", "host"] {
             assert!(section_matches(SettingsSection::Connections, q), "{q}");
         }

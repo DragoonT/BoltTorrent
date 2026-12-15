@@ -944,6 +944,34 @@ fn settings_search_finds_rows_and_enter_opens_their_page(cx: &mut TestAppContext
     assert!(w.cx.debug_bounds("set-dl-dir").is_some(), "the whole page is back");
 }
 
+/// Settings F5/F6: the search the window runs (every page's rows, its groups' headings), with
+/// the words people type: «лимит», «скорость», «рейтинг», «страна». The old test asked only
+/// the sections' keywords, which the row search no longer read, and stayed green.
+#[gpui_kit::test]
+fn settings_search_finds_limits_ratio_and_peer_countries(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.open_settings(true, None, cx));
+    let find = w.find(&["Find a setting", "Найти настройку"]);
+    let ru = crate::i18n::lang() == crate::i18n::Lang::Ru;
+    let cases: [(&str, &str, &[&'static str]); 6] = [
+        ("limit", "лимит", &["set-num-Up", "set-num-Down", "set-num-AltUp"]),
+        ("speed", "скорость", &["set-num-Up", "set-num-Down"]),
+        ("ratio", "рейтинг", &["set-ratio-row"]),
+        ("geoip", "geoip", &["set-peer-countries"]),
+        ("country", "страна", &["set-peer-countries"]),
+        ("dns", "хост", &["set-peer-hosts"]),
+    ];
+    for (en, ru_word, ids) in cases {
+        let word = if ru { ru_word } else { en };
+        w.click(&find);
+        w.keys("ctrl-a backspace");
+        w.type_text(word);
+        for id in ids {
+            assert!(w.cx.debug_bounds(id).is_some(), "«{word}» finds {id}");
+        }
+    }
+}
+
 #[gpui_kit::test]
 fn a_switch_row_saves_dims_its_dependents_and_undo_takes_it_back(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);
