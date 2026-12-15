@@ -16,6 +16,7 @@ use crate::{
     i18n::{L, Lang, lang},
     model::ToastTone,
     theme::{self, Palette, glyph},
+    views::explain::{Explain, Term},
 };
 
 use super::{
@@ -375,9 +376,15 @@ impl DetailsView {
                 .child(
                     div()
                         .flex()
+                        .items_center()
                         .text_size(theme::fs(11.5))
                         .text_color(p.text_3)
                         .child(L("Availability among peers", "Доступность у пиров"))
+                        .child(
+                            div()
+                                .ml(px(4.))
+                                .child(Explain::new("dt-avail", &[Term::Availability], p)),
+                        )
                         .child(div().flex_1())
                         .child(copies_text(copies)),
                 )

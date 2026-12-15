@@ -15,6 +15,7 @@ use crate::{
     i18n::L,
     present::{copies, line, state_word, tone},
     theme::{Palette, glyph},
+    views::explain::{Explain, Term},
 };
 
 use super::{
@@ -137,8 +138,13 @@ impl DetailsView {
                     .text_color(p.text_2)
                     .child(line(t, None)),
             )
-            .child(ui::h4(L("Pieces", "Куски"), 14., p))
-            .child(piece_map(self.haves.as_ref(), self.haves_failed, p.k, p))
+            .child(
+                ui::h4(L("Pieces", "Куски"), 14., p)
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(Explain::new("ov-pieces", &[Term::Piece], p)),
+            )            .child(piece_map(self.haves.as_ref(), self.haves_failed, p.k, p))
             .children(self.availability_block(t, p));
 
         let size_val = if t.selected_bytes != t.total_bytes {
@@ -168,7 +174,10 @@ impl DetailsView {
             Some(s) => format!("{} ({s}↑)", t.peers_connected),
             None => t.peers_connected.to_string(),
         };
-        let kpi_card = |label: &str, val: String, accent: Option<gpui_kit::Hsla>| {
+        let kpi_card = |label: &str,
+                        val: String,
+                        accent: Option<gpui_kit::Hsla>,
+                        help: Option<Explain>| {
             div()
                 .flex_1()
                 .min_w_0()
@@ -183,9 +192,13 @@ impl DetailsView {
                 .gap(px(3.))
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
                         .text_size(crate::theme::fs(11.))
                         .text_color(p.text_3)
-                        .child(label.to_owned()),
+                        .child(label.to_owned())
+                        .children(help),
                 )
                 .child(
                     div()
@@ -217,8 +230,8 @@ impl DetailsView {
                     div()
                         .flex()
                         .gap(px(8.))
-                        .child(kpi_card(L("Size", "Размер"), size_val, None))
-                        .child(kpi_card(io_label, io_val, None)),
+                        .child(kpi_card(L("Size", "Размер"), size_val, None, None))
+                        .child(kpi_card(io_label, io_val, None, None)),
                 )
                 .child(
                     div()
@@ -232,8 +245,19 @@ impl DetailsView {
                             } else {
                                 None
                             },
+                            None,
                         ))
-                        .child(kpi_card(L("Peers", "Пиры"), peers_val, None)),
+                        .child(kpi_card(
+                            L("Peers", "Пиры"),
+                            peers_val,
+                            None,
+                            Some(
+                                Explain::new("ov-peers", &[Term::Peer, Term::Seed], p).note(L(
+                                    "Connected now; in brackets, the seeds the tracker counts.",
+                                    "Подключено сейчас; в скобках — сколько сидов насчитал трекер.",
+                                )),
+                            ),
+                        )),
                 ),
         );
 

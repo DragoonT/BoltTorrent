@@ -694,6 +694,21 @@ fn copies_title(t: &Torrent) -> String {
     }
 }
 
+fn progress_title(t: &Torrent) -> String {
+    let (share, seed) = share_of(t);
+    let limit = t.ratio_limit.unwrap_or(0.0) as f64;
+    match seed {
+        Some(_) => match lang() {
+            Lang::En => format!("Shared {} of {}", ratio(copies(t)), ratio(limit)),
+            Lang::Ru => format!("Роздано {} из {}", ratio(copies(t)), ratio(limit)),
+        },
+        None => match lang() {
+            Lang::En => format!("{} of the pieces are here", percent(share)),
+            Lang::Ru => format!("Есть {} кусков", percent(share)),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -710,20 +725,5 @@ mod tests {
         // ~240 px keep a short strip.
         assert!(strip_for(560. - ROW_BASE, 240.).is_some());
         assert_eq!(strip_for(0., 0.), None);
-    }
-}
-
-fn progress_title(t: &Torrent) -> String {
-    let (share, seed) = share_of(t);
-    let limit = t.ratio_limit.unwrap_or(0.0) as f64;
-    match seed {
-        Some(_) => match lang() {
-            Lang::En => format!("Shared {} of {}", ratio(copies(t)), ratio(limit)),
-            Lang::Ru => format!("Роздано {} из {}", ratio(copies(t)), ratio(limit)),
-        },
-        None => match lang() {
-            Lang::En => format!("{} of the pieces are here", percent(share)),
-            Lang::Ru => format!("Есть {} кусков", percent(share)),
-        },
     }
 }

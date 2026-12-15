@@ -1416,6 +1416,7 @@ fn a_torrent_in_error_offers_its_folder_and_a_new_check(cx: &mut TestAppContext)
 fn the_panels_wide_button_opens_a_finished_downloads_folder(cx: &mut TestAppContext) {
     use crate::api::StateName;
     let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
     let find = |w: &mut Win, want: fn(&crate::api::Torrent) -> bool| {
         w.read(|m| {
             m.snap
@@ -1446,6 +1447,98 @@ fn the_panels_wide_button_opens_a_finished_downloads_folder(cx: &mut TestAppCont
     assert!(!w.drawn("panel-open"));
     w.click_at("panel-pause");
     w.wait(|m| state_of(m, &running) == Some(StateName::Paused));
+    // The window skips a snapshot that comes sooner than its refresh interval, and the demo
+    // engine sends no other in a test.
+    std::thread::sleep(Duration::from_millis(
+        u64::from(bolttorrent_services::behaviour::DEFAULT_REFRESH_MS) + 50,
+    ));
     w.click_at("panel-pause");
     w.wait(|m| state_of(m, &running) != Some(StateName::Paused));
+}
+
+/// Round 13, idea 3: the «?» beside «Куски», «Доступность», «В рое» … in the panel and in the
+/// Classic pane opens its card; Esc closes the card and leaves the torrent selected.
+#[gpui_kit::test]
+fn the_words_of_the_details_explain_themselves(cx: &mut TestAppContext) {
+    use crate::api::StateName;
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    let hash = w.read(|m| {
+        m.snap
+            .as_ref()
+            .and_then(|s| {
+                s.torrents
+                    .iter()
+                    .find(|t| t.kind == Kind::Intake && t.state == StateName::Downloading)
+            })
+            .map(|t| t.info_hash.clone())
+            .expect("the demo downloads something")
+    });
+    let h = hash.clone();
+    w.update_model(|m, cx| {
+        m.open_details(Some(h), Some(crate::model::DetailsTab::Overview), cx)
+    });
+    assert!(!w.drawn("set-help-card"), "no card before a press");
+    w.click_at("pn-pieces-help");
+    assert!(w.drawn("set-help-card"), "a click on «?» opens the card");
+    w.click_at("pn-pieces-help");
+    assert!(!w.drawn("set-help-card"), "a second one closes it");
+    w.click_at("pn-pieces-help");
+    w.keys("escape");
+    assert!(!w.drawn("set-help-card"), "Esc closes the card");
+    assert_eq!(
+        w.read(|m| m.selected_torrent().map(|t| t.info_hash.clone())),
+        Some(hash.clone()),
+        "… and only the card"
+    );
+    w.press("enter");
+    assert!(w.drawn("set-help-card"), "Enter on the focused «?» opens it");
+    w.click_at("panel-tab-Journal");
+    assert!(!w.drawn("set-help-card"), "another tab takes the card away");
+
+    w.update_model(|m, cx| m.set_look(Look::Classic, cx));
+    w.update_model(|m, cx| {
+        m.select(Some(hash.clone()), cx);
+        m.pane_tab = crate::model::PaneTab::General;
+        cx.notify();
+    });
+    for q in [
+        "pane-avail-help",
+        "pane-ratio-help",
+        "pane-seeds-help",
+        "pane-peers-help",
+        "pane-pieces-help",
+    ] {
+        w.click_at(q);
+        assert!(w.drawn("set-help-card"), "{q} opens its card");
+        w.keys("escape");
+        assert!(!w.drawn("set-help-card"), "{q} closes it");
+    }
+}
+
+/// Round 13, «Файлы» in one line: a file's priority and Play come under the pointer, and go
+/// with it.
+#[gpui_kit::test]
+fn a_files_controls_come_under_the_pointer(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    let hash = w.read(|m| {
+        m.snap
+            .as_ref()
+            .and_then(|s| s.torrents.iter().find(|t| t.name.contains("Kdenlive")))
+            .map(|t| t.info_hash.clone())
+            .expect("the demo has the Kdenlive lessons")
+    });
+    w.update_model(|m, cx| m.open_details(Some(hash), Some(crate::model::DetailsTab::Files), cx));
+    w.settle();
+    let line = w.cx.debug_bounds("ft-line-0").expect("the first file's line");
+    assert!(!w.drawn("ft-act-0"), "quiet until pointed at");
+    w.cx.simulate_mouse_move(line.center(), None, Modifiers::none());
+    w.settle();
+    assert!(w.drawn("ft-act-0"), "the priority and Play under the pointer");
+    let after = w.cx.debug_bounds("ft-line-0").expect("still there");
+    assert_eq!(line, after, "the line does not move or grow");
+    w.cx.simulate_mouse_move(gpui_kit::point(gpui_kit::px(5.), gpui_kit::px(5.)), None, Modifiers::none());
+    w.settle();
+    assert!(!w.drawn("ft-act-0"), "gone with the pointer");
 }

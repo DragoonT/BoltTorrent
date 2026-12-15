@@ -22,6 +22,7 @@ use crate::{
     model::{DetailsTab, PaneTab},
     present::copies,
     theme::{self, Palette, glyph},
+    views::explain::{Explain, Term},
     views::tablo::meters,
 };
 
@@ -362,7 +363,7 @@ impl DetailsView {
         let green = p.green.opacity(0.75);
 
         let s = text_scale();
-        let bar_row = |label: &str, bar: AnyElement, value: String| {
+        let bar_row = |label: &str, help: Option<Explain>, bar: AnyElement, value: String| {
             div()
                 .flex()
                 .items_center()
@@ -371,9 +372,13 @@ impl DetailsView {
                     div()
                         .w(px(96. * s))
                         .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.))
                         .whitespace_nowrap()
                         .text_color(p.text_3)
-                        .child(label.to_owned()),
+                        .child(label.to_owned())
+                        .children(help),
                 )
                 .child(
                     div()
@@ -520,8 +525,24 @@ impl DetailsView {
             let mut c = div().flex_1().min_w_0().flex().flex_col();
             for (i, (k, v)) in facts.iter().enumerate().skip(col).step_by(ncols) {
                 let (row, col) = (i / 3, i % 3);
-                let is_hash = row == 4 && col == 0;
-                let is_folder = row == 3 && col == 1;
+                // The words people may not know: what they mean, and how to read the figures.
+                let help = match i {
+                    5 => Some(Explain::new("pane-ratio", &[Term::Ratio], p)),
+                    6 => Some(Explain::new("pane-seeds", &[Term::Seed], p).note(L(
+                        "“3 of 12”: you are connected to 3, the tracker counts 12 in all.",
+                        "«3 из 12» — вы соединены с тремя, всего трекер насчитал двенадцать.",
+                    ))),
+                    7 => Some(Explain::new("pane-peers", &[Term::Peer], p).note(L(
+                        "Only those still downloading are counted here; the seeds have a line of their own.",
+                        "Здесь только те, кто ещё качает: сиды посчитаны отдельно, в строке «Сиды».",
+                    ))),
+                    9 => Some(Explain::new("pane-pieces", &[Term::Piece], p).note(L(
+                        "“333 × 4 MB (219)”: how many pieces, the size of one, and how many you have.",
+                        "«333 × 4 МБ (219)» — сколько всего кусков, размер одного и сколько уже есть у вас.",
+                    ))),
+                    _ => None,
+                };
+                let is_hash = row == 4 && col == 0;                let is_folder = row == 3 && col == 1;
                 let full = if is_hash {
                     t.info_hash.clone()
                 } else {
@@ -538,9 +559,13 @@ impl DetailsView {
                     .child(
                         div()
                             .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(2.))
                             .whitespace_nowrap()
                             .text_color(p.text_3)
-                            .child(k.to_string()),
+                            .child(k.to_string())
+                            .children(help),
                     )
                     .child(
                         div()
@@ -646,9 +671,10 @@ impl DetailsView {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(bar_row(L("Done", "Готово"), pieces_bar, pct(share)))
+                .child(bar_row(L("Done", "Готово"), None, pieces_bar, pct(share)))
                 .child(bar_row(
                     L("Availability", "Доступность"),
+                    Some(Explain::new("pane-avail", &[Term::Availability], p)),
                     avail_bar,
                     two(avail),
                 )),

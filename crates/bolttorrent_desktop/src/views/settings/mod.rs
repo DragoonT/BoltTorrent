@@ -28,7 +28,7 @@ mod defaults;
 mod disk;
 mod downloads;
 mod general;
-mod help;
+pub(in crate::views) mod help;
 mod layout;
 mod limits;
 mod network;
@@ -40,7 +40,7 @@ mod privacy;
 mod search;
 mod search_plugins;
 mod speed;
-mod ui;
+pub(in crate::views) mod ui;
 mod watch_opts;
 mod webui;
 

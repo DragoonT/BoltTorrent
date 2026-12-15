@@ -12,6 +12,9 @@ use crate::i18n::L;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Term {
     Peer,
+    Seed,
+    Piece,
+    Availability,
     Slot,
     Requests,
     Slow,
@@ -141,6 +144,17 @@ pub fn split_first(hint: &str) -> (String, Option<String>) {
     (hint.to_owned(), None)
 }
 
+/// What `t` means beside a word of the window (`views::explain`): nothing is changed there, so
+/// without «when to change it», and without the examples that speak of a setting.
+pub fn in_window(t: Term) -> Help {
+    let full = help(t);
+    Help {
+        example: full.example.filter(|_| !matches!(t, Term::Peer | Term::Ratio)),
+        when: None,
+        ..full
+    }
+}
+
 /// What `t` means.
 pub fn help(t: Term) -> Help {
     use Term::*;
@@ -190,6 +204,36 @@ pub fn help(t: Term) -> Help {
             Some(L(
                 "Downloads at once: 3. One of them is stuck at 1 KB/s, so a fourth one starts.",
                 "Качать одновременно — 3. Одна из трёх застряла на 1 КБ/с, и начинает качаться четвёртая.",
+            )),
+            None,
+        ),
+        Seed => h(
+            L("What a seed is", "Что такое сид"),
+            L(
+                "A seed is a peer that has the whole torrent and only uploads it. The more seeds, the faster and the surer the download.",
+                "Сид — пир, у которого раздача есть целиком: он только отдаёт. Чем больше сидов, тем быстрее и надёжнее загрузка.",
+            ),
+            None,
+            None,
+        ),
+        Piece => h(
+            L("What pieces are", "Что такое куски"),
+            L(
+                "A torrent is cut into pieces of one size. Each is checked on its own, so they come from different peers and in any order.",
+                "Раздача поделена на куски одного размера. Каждый проверяется отдельно, поэтому они приходят от разных пиров и в любом порядке.",
+            ),
+            None,
+            None,
+        ),
+        Availability => h(
+            L("What availability is", "Что такое доступность"),
+            L(
+                "How many full copies of the torrent the peers you are connected to hold between them.",
+                "Сколько полных копий раздачи набирается у всех пиров, с которыми вы сейчас соединены.",
+            ),
+            Some(L(
+                "3.40 is three full copies and 40% of a fourth. Below 1.00 nobody connected has some of the pieces, and the download may stop short.",
+                "3,40 — три полные копии и ещё 40 % четвёртой. Меньше 1,00 — каких-то кусков ни у кого из них нет, и загрузка может остановиться.",
             )),
             None,
         ),
@@ -861,7 +905,7 @@ mod tests {
         let _g = crate::i18n::TEST_LOCK.lock();
         use Term::*;
         let all = [
-            Peer, Slot, Requests, Slow, Ratio, SeedTime, SuperSeed, Tracker, Tiers, Announce,
+            Peer, Seed, Piece, Availability, Slot, Requests, Slow, Ratio, SeedTime, SuperSeed, Tracker, Tiers, Announce,
             AnnounceAddr, Dht, Pex, DhtNodes, Lsd, Utp, LanPeers, Overhead, Port, Upnp,
             Encryption, Adapter, Networks, Reach, Anonymous, Proxy, Blocklist, Cidr, Prealloc,
             QbExt, Watch, Torznab, Jackett, ApiKey, Plugins, RssRules, Repack, EpisodeFilter,

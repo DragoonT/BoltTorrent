@@ -63,6 +63,8 @@ struct TreeCtx<'a> {
     /// left); the priority, Play, rename and copy come on hover (round 13). Classic keeps the
     /// table-like line with every control in view.
     compact: bool,
+    /// A column too narrow for a name beside all the controls of its line.
+    narrow: bool,
     /// The width of the actions' place at the end of a row, the same in every row so the
     /// progress bars stand in one column: the priority and Play (Intake), Play alone (a
     /// torrent with media), or none.
@@ -143,8 +145,8 @@ impl DetailsView {
                     .child(if editable && compact {
                         // The controls of a line come on hover: the hint says where they are.
                         L(
-                            "Untick what you don't need — those files won't download. Point at a file to change its priority, play it (▶) or rename it (the pencil).",
-                            "Снимите галочки с ненужного — эти файлы не будут скачиваться. Наведите на файл, чтобы сменить приоритет, посмотреть его (▶) или переименовать (карандаш).",
+                            "Untick what you don't need. Point at a file for its priority, ▶ and renaming.",
+                            "Снимите галочки с ненужного. Приоритет, ▶ и переименование — при наведении на файл.",
                         )
                     } else if editable {
                         L(
@@ -206,6 +208,7 @@ impl DetailsView {
             folder: t.folder.clone(),
             p,
             compact,
+            narrow,
             act_w: match (editable, any_media) {
                 (true, _) => 128.,
                 (false, true) => 26.,
@@ -606,6 +609,7 @@ impl DetailsView {
                 if tc.compact {
                     d.min_h(px(32.))
                         .py(px(2.))
+                        .pr(px(16.))
                         .pl(px(16. + depth as f32 * 18.))
                         .border_b_1()
                         .border_color(p.line)
@@ -810,6 +814,11 @@ impl DetailsView {
             .editable
             .then(|| self.rename_field(&real, window, p, cx))
             .flatten();
+        // The pencil and copy follow the name; in a narrow download's line, where the priority
+        // stands too, they take the size's place, so the name is not cut under the pointer (the
+        // size is in its tooltip).
+        let at_end = tc.narrow && tc.editable;
+        let mut tools: Vec<AnyElement> = Vec::new();
         let label: AnyElement = if let Some(field) = renaming {
             div()
                 .flex_1()
@@ -821,7 +830,7 @@ impl DetailsView {
                 .child(field)
                 .into_any_element()
         } else {
-            let tools: Vec<AnyElement> = if hot {
+            tools = if hot {
                 let mut v = Vec::new();
                 if tc.editable {
                     v.push(self.rename_button(format!("ft-ren-f{idx}"), real.clone(), false, p, cx));
@@ -843,12 +852,14 @@ impl DetailsView {
                 .gap(px(4.))
                 .child(
                     div()
+                        .id(SharedString::from(format!("ft-n-{idx}")))
                         .min_w_0()
                         .truncate()
                         .text_color(if on || !tc.editable { p.text } else { p.text_3 })
-                        .child(name.clone()),
+                        .child(name.clone())
+                        .tooltip(ui::tip(format!("{name} · {}", bytes(f.length)))),
                 )
-                .children(tools);
+                .when(!at_end, |d| d.children(std::mem::take(&mut tools)));
             if tc.editable {
                 div()
                     .id(SharedString::from(format!("ft-chk-f{idx}")))
@@ -882,16 +893,29 @@ impl DetailsView {
             .gap(px(8.))
             .min_h(px(32.))
             .py(px(2.))
-            .pr(px(12.))
+            .pr(px(16.))
             .pl(px(16. + depth as f32 * 18.))
             .border_b_1()
             .border_color(p.line)
+            .debug_selector(move || format!("ft-line-{idx}"))
             .hover(move |s| s.bg(hover))
             .on_hover(self.hover_listener(key, cx))
             .child(label);
         let row = if hot {
             let act = self.file_actions(f, &name, on, tc, window, cx);
-            row.children(act).child(size)
+            row.children(act.map(|a| {
+                div()
+                    .debug_selector(move || format!("ft-act-{idx}"))
+                    .flex_shrink_0()
+                    .child(a)
+            }))
+            .map(|d| {
+                if tools.is_empty() {
+                    d.child(size)
+                } else {
+                    d.children(tools)
+                }
+            })
         } else {
             row.when(high, |d| {
                 d.child(

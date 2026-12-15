@@ -26,6 +26,7 @@ use crate::{
     model::{DetailsTab, UiEvent},
     present::copies,
     theme::{self, Palette, glyph},
+    views::explain::{Explain, Term},
     views::tablo::{
         anim,
         figure::{figure, split_sign, with_unit},
@@ -167,6 +168,17 @@ fn status(t: &Torrent, place: Option<u32>, p: &Palette) -> (Hsla, bool, String, 
 
 /// A section: its heading (and what goes at its right), then its body.
 fn sec(title: &str, right: Option<AnyElement>, top: f32, p: &Palette) -> Div {
+    sec_with(title, None, right, top, p)
+}
+
+/// [`sec`] with a «?» after its title.
+fn sec_with(
+    title: &str,
+    help: Option<Explain>,
+    right: Option<AnyElement>,
+    top: f32,
+    p: &Palette,
+) -> Div {
     div().mt(px(top)).flex().flex_col().gap(px(8.)).child(
         div()
             .flex()
@@ -175,10 +187,17 @@ fn sec(title: &str, right: Option<AnyElement>, top: f32, p: &Palette) -> Div {
             .gap(px(10.))
             .child(
                 div()
-                    .text_size(theme::fs(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
-                    .child(title.to_owned()),
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .text_size(theme::fs(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(title.to_owned()),
+                    )
+                    .children(help),
             )
             .children(right),
     )
@@ -195,6 +214,16 @@ fn rows(items: Vec<AnyElement>, p: &Palette) -> Div {
 }
 
 fn row(label: &str, value: impl IntoElement, p: &Palette) -> Div {
+    row_with(label, None, value, p)
+}
+
+/// [`row`] with a «?» after its label.
+fn row_with(
+    label: &str,
+    help: Option<Explain>,
+    value: impl IntoElement,
+    p: &Palette,
+) -> Div {
     div()
         .flex()
         .items_start()
@@ -209,8 +238,12 @@ fn row(label: &str, value: impl IntoElement, p: &Palette) -> Div {
             div()
                 .w(px(LABEL_W))
                 .flex_shrink_0()
+                .flex()
+                .items_start()
+                .gap(px(2.))
                 .text_color(p.text_2)
-                .child(label.to_owned()),
+                .child(label.to_owned())
+                .children(help.map(|h| div().my(px(1.)).child(h))),
         )
         .child(
             div()
@@ -896,6 +929,7 @@ impl DetailsView {
             strip = strip.child(
                 div()
                     .id(SharedString::from(format!("panel-tab-{k:?}")))
+                    .debug_selector(move || format!("panel-tab-{k:?}"))
                     .flex_shrink_0()
                     .pb(px(8.))
                     .mb(px(-1.))
@@ -1425,6 +1459,11 @@ impl DetailsView {
 
     // ---- Overview ----------------------------------------------------------------------------
 
+    /// The map of the pieces is worth its place only while they come or are checked.
+    fn shows_pieces(&self, t: &Torrent) -> bool {
+        (t.kind == Kind::Intake && !t.finished) || t.state == StateName::Checking
+    }
+
     fn panel_overview(&mut self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let air = t.kind == Kind::Air;
         let downloading = !air && !t.finished;
@@ -1458,9 +1497,15 @@ impl DetailsView {
             first = false;
             v
         };
-        if downloading || t.state == StateName::Checking {
+        if self.shows_pieces(t) {
             body = body.child(
-                sec(L("Pieces", "Куски"), None, top(), p)
+                sec_with(
+                    L("Pieces", "Куски"),
+                    Some(Explain::new("pn-pieces", &[Term::Piece], p)),
+                    None,
+                    top(),
+                    p,
+                )
                     .child(piece_map(self.haves.as_ref(), self.haves_failed, p.k, p))
                     .children(self.availability_block(t, p)),
             );
@@ -1569,7 +1614,9 @@ impl DetailsView {
                     ),
             );
         }
-        sec(L("Copies", "Копии"), None, top, p)
+        // The copies given away are the ratio of other clients.
+        let help = Explain::new("pn-ratio", &[Term::Ratio], p);
+        sec_with(L("Copies", "Копии"), Some(help), None, top, p)
             .child(
                 div()
                     .flex()
@@ -1890,8 +1937,11 @@ impl DetailsView {
         // qBittorrent's Availability: the copies the connected peers hold between them.
         if let Some(a) = t.availability {
             items.push(
-                row(
+                row_with(
                     L("Availability", "Доступность"),
+                    // A download explains it at the bar under its pieces already.
+                    (!self.shows_pieces(t) || self.extra.avail.as_ref().is_none_or(|c| c.is_empty()))
+                        .then(|| Explain::new("pn-avail-fact", &[Term::Availability], p)),
                     super::peer_extra::copies_text(a),
                     p,
                 )
@@ -1934,7 +1984,11 @@ impl DetailsView {
                 .child(L("the tracker doesn't say", "трекер не сообщает"))
                 .into_any_element(),
         };
-        items.push(row(L("Swarm", "В рое"), swarm, p).into_any_element());
+        let help = Explain::new("pn-swarm", &[Term::Seed, Term::Peer], p).note(L(
+            "Here is everyone the tracker counts, not only those you are connected to.",
+            "Здесь все, кого насчитал трекер, а не только те, с кем вы соединены.",
+        ));
+        items.push(row_with(L("Swarm", "В рое"), Some(help), swarm, p).into_any_element());
         if let Some(tr) = t
             .trackers
             .iter()

@@ -17,6 +17,7 @@ use crate::{
     api::{Kind, LimitChoice, SeedLimits, ShareAction, Torrent},
     i18n::{L, Lang, lang},
     theme::Palette,
+    views::explain::{Explain, Term},
 };
 
 use super::{
@@ -407,9 +408,15 @@ impl DetailsView {
             .mb(px(10.))
             .child(
                 div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
                     .text_size(crate::theme::fs(12.))
                     .text_color(p.text_2)
-                    .child(label.to_owned()),
+                    .child(label.to_owned())
+                    .when(which == Which::Ratio, |d| {
+                        d.child(Explain::new("to-ratio", &[Term::Ratio], p))
+                    }),
             )
             .child(line)
             .when(bad, |d| {

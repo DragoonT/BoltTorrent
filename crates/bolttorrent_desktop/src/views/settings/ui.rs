@@ -1780,7 +1780,8 @@ fn help_button(
             );
         });
     if let Some(v) = shown {
-        b = b.child(help_card(id, &terms, rest, v, leaving, outside, p));
+        let helps: Vec<_> = terms.iter().map(|t| super::help::help(*t)).collect();
+        b = b.child(help_card(id, &helps, rest, v, leaving, outside, p));
     }
     b.into_any_element()
 }
@@ -1789,9 +1790,9 @@ fn help_button(
 /// and when to change it; then what the row's hint said beyond its first sentence. It fades in
 /// dropping a few px (`POP_IN`), takes no presses on its way out, and a press beside it closes
 /// it.
-fn help_card(
+pub(in crate::views) fn help_card(
     id: &SharedString,
-    terms: &[Term],
+    helps: &[super::help::Help],
     rest: Option<String>,
     v: f32,
     leaving: bool,
@@ -1826,6 +1827,9 @@ fn help_card(
     let mut card = div()
         .id(SharedString::from(format!("{id}-help-card")))
         .debug_selector(|| "set-help-card".to_owned())
+        // Not what the line it hangs from says of its own text (a fact's label never wraps).
+        .whitespace_normal()
+        .font_weight(FontWeight::NORMAL)
         .w(px(300. * text_scale()))
         .flex()
         .flex_col()
@@ -1857,8 +1861,7 @@ fn help_card(
             );
         });
     }
-    for (i, t) in terms.iter().enumerate() {
-        let h = super::help::help(*t);
+    for (i, h) in helps.iter().enumerate() {
         card = card
             .child(
                 div()
