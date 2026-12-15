@@ -227,8 +227,8 @@ impl SettingsView {
         self.titles.insert(Key::LockPw, title.into());
         let hint = if has {
             L(
-                "Set. Ctrl+Alt+L or Tools → Lock covers the window until the password is typed. Enter saves a new one.",
-                "Задан. Ctrl+Alt+L или «Сервис → Заблокировать» закрывает окно, пока не введён пароль. Enter сохраняет новый.",
+                "Set. Ctrl+Alt+L or «Lock BoltTorrent» (Tools menu, command palette) covers the window until the password is typed. Enter saves a new one.",
+                "Задан. Ctrl+Alt+L или «Заблокировать BoltTorrent» (меню «Инструменты», палитра команд) закрывает окно, пока не введён пароль. Enter сохраняет новый.",
             )
         } else {
             L(
