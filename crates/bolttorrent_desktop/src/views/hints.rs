@@ -16,6 +16,10 @@ use crate::{
     theme::{self, Palette},
 };
 
+/// Under this height of the window the empty lists leave out their picture: with a hint over
+/// them the words and the buttons would not fit.
+pub const SHORT_WINDOW: f32 = 720.;
+
 /// The bar's words.
 pub fn adapter_text() -> &'static str {
     L(
@@ -29,7 +33,7 @@ pub fn adapter_button() -> &'static str {
     L("Choose adapter", "Выбрать адаптер")
 }
 
-/// «Качаем в D:\Downloads · свободно 412 ГБ»: the folder, and its disk's free space once known.
+/// «Качаем в D:\Downloads · свободно 412 ГБ»: the words before it, the folder, and its disk's free space once known.
 pub fn folder_text(folder: &str, free: Option<u64>) -> (String, String, Option<String>) {
     let (before, room) = match lang() {
         Lang::En => ("Downloading to", "free"),

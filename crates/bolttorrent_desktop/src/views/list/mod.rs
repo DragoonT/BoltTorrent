@@ -1797,7 +1797,14 @@ impl ListView {
     }
 
     /// The tab has nothing yet (`Empty` of List.tsx).
-    fn render_empty(&self, mode: Kind, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_empty(
+        &self,
+        mode: Kind,
+        p: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let picture = window.viewport_size().height.as_f32() >= hints::SHORT_WINDOW;
         let gate = move |this: &mut Self, cx: &mut Context<Self>| {
             this.model.update(cx, |m, cx| {
                 m.open_gate(
@@ -1897,9 +1904,10 @@ impl ListView {
             .border_dashed()
             .border_color(p.line_2)
             .rounded(theme::r(12.))
-            .child(
+            .children(picture.then(|| {
                 div()
                     .size(px(60.))
+                    .flex_shrink_0()
                     .rounded(theme::r(16.))
                     .bg(p.k.opacity(0.08))
                     .border_1()
@@ -1924,8 +1932,8 @@ impl ListView {
                                 },
                                 20.,
                             )),
-                    ),
-            )
+                    )
+            }))
             .child(
                 div()
                     .font_family(theme::font_display())
@@ -2354,49 +2362,29 @@ impl Render for ListView {
                 hints::adapter_bar(pick.into_any_element(), false, &p)
             });
 
+        // Over the empty Intake: where downloads will go.
+        let empty_kind = f.scope.unwrap_or(Kind::Intake);
+        let folder_line = (f.all.is_empty() && empty_kind == Kind::Intake)
+            .then(|| hints::download_folder(self.model.read(cx)))
+            .flatten()
+            .map(|folder| {
+                let free = self.model.update(cx, |m, cx| m.free_space_of(&folder, cx));
+                let model = self.model.clone();
+                let change = button(
+                    "intake-folder-change",
+                    Variant::Ghost,
+                    true,
+                    None,
+                    hints::folder_button(),
+                    &p,
+                )
+                .debug_selector(|| "intake-folder-change".into())
+                .on_click(move |_, _, cx| hints::pick_download_dir(model.clone(), cx));
+                hints::folder_line(&folder, free, change.into_any_element(), false, &p)
+            });
+
         let body: AnyElement = if f.all.is_empty() {
-            let kind = if f.scope.is_none() {
-                Kind::Intake
-            } else {
-                f.mode
-            };
-            let empty = self.render_empty(kind, &p, cx);
-            // Where downloads will go, over the empty Intake.
-            let folder = (kind == Kind::Intake)
-                .then(|| hints::download_folder(self.model.read(cx)))
-                .flatten();
-            match folder {
-                Some(folder) => {
-                    let free = self.model.update(cx, |m, cx| m.free_space_of(&folder, cx));
-                    let model = self.model.clone();
-                    let change = button(
-                        "intake-folder-change",
-                        Variant::Ghost,
-                        true,
-                        None,
-                        hints::folder_button(),
-                        &p,
-                    )
-                    .debug_selector(|| "intake-folder-change".into())
-                    .on_click(move |_, _, cx| hints::pick_download_dir(model.clone(), cx));
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.))
-                        .child(hints::folder_line(
-                            &folder,
-                            free,
-                            change.into_any_element(),
-                            false,
-                            &p,
-                        ))
-                        .child(empty)
-                        .into_any_element()
-                }
-                None => empty,
-            }
+            self.render_empty(empty_kind, &p, window, cx)
         } else {
             let ring = self.kbd && self.focus.is_focused(window);
             let picked: HashSet<&str> = f.picked.iter().map(String::as_str).collect();
@@ -2528,6 +2516,7 @@ impl Render for ListView {
             .flex_col()
             .gap(px(8.))
             .children(adapter_bar)
+            .children(folder_line)
             .child(header)
             .children(controls)
             .child(body)

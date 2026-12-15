@@ -16,8 +16,8 @@ use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use crate::{
     api::{
         AfterDone, AppSettings, Award, AwardState, Backend, BackendEvent, Call, DailyHistory,
-        DayTotal, EngineEvent, EngineOptions, EngineSettings, EventKind, History, Kind, Link, LogLine, Snapshot,
-        Source, SpeedMode, StateName, ThemePref, Torrent, WindowShare,
+        DayTotal, EngineEvent, EngineOptions, EngineSettings, EventKind, History, Kind, Link,
+        LogLine, Snapshot, Source, SpeedMode, StateName, ThemePref, Torrent, WindowShare,
     },
     appearance::Appearance,
     format::{duration, speed},
@@ -1014,6 +1014,7 @@ impl AppModel {
         .detach();
     }
 
+    /// The engine's journal, newest first.
     pub(crate) fn take_journal(&mut self, events: Vec<EngineEvent>) {
         self.events = events;
         self.journal_read = true;
@@ -1918,10 +1919,10 @@ impl AppModel {
 
     /// Air has an adapter the user set up: it is up now, or was up once (window.json, the
     /// engine's journal), or config.toml names another one than the default, or Air's torrents
-    /// have given something away. False only before any of that, on a first start with the default name and no such
-    /// adapter: the window then says «Адаптер не выбран» instead of «Нет адаптера» and shows
-    /// how to choose one (`needs_adapter`).
-    pub fn adapter_chosen(&self) -> bool {
+    /// have given something away. False only before any of that, on a first start with the
+    /// default name and no such adapter: the window then says «Адаптер не выбран» instead of
+    /// «Нет адаптера» and shows how to choose one (`needs_adapter`).
+    fn adapter_chosen(&self) -> bool {
         let Some(s) = self.snap.as_deref() else {
             return true;
         };

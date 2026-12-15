@@ -1595,6 +1595,13 @@ fn the_empty_intake_shows_the_download_folder_and_changes_it(cx: &mut TestAppCon
         let undo = undo.expect("the change is said with «Отменить»");
         w.update_model(|m, cx| m.run_toast_action(undo, cx));
         assert_eq!(dir(&mut w), before, "{look:?}: «Отменить» puts it back");
+        // A long path gives way; the button stays where it was.
+        let at = w.cx.debug_bounds(change).unwrap();
+        w.update_model(|m, _| {
+            m.app.as_mut().unwrap().download_dir = format!("D:\\{}", "Long folder\\".repeat(30));
+        });
+        w.update_model(|_, cx| cx.notify());
+        assert_eq!(w.cx.debug_bounds(change).unwrap(), at, "{look:?}");
     }
 }
 
