@@ -587,7 +587,7 @@ impl Render for AppView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(theme::svg_icon("radio", 22., p.k)),
+                        .child(theme::svg_icon("radio", 24., p.k)),
                 )
                 .child(
                     div()
@@ -597,7 +597,7 @@ impl Render for AppView {
                         .text_color(p.text_2)
                         .child(motion::spinner_in(
                             "app-boot-spin",
-                            14.,
+                            16.,
                             p.k,
                             cx.reduce_motion(),
                         ))
@@ -847,7 +847,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
     let mica = !o.offscreen && sys::windows_build() >= MICA_BUILD;
 
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::AllAssets)
+        .with_assets(crate::icons::Assets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             theme::load_fonts(cx);

@@ -355,5 +355,6 @@ Development notes, what was checked and what was not: [docs/STATUS.md](docs/STAT
 
 BoltTorrent is built on [rqbit](https://github.com/ikatson/rqbit) by Igor Katson (the BitTorrent engine).
 Its desktop window is built in Rust with [GPUI Kit](https://gpui-kit.com) and GPUI. Changes to rqbit are listed in [NOTICE](NOTICE).
+Icons: [Phosphor Icons](https://phosphoricons.com) (Bold and Fill, MIT).
 
 Apache-2.0, like rqbit. See [LICENSE](LICENSE).

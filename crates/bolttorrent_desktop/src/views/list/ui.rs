@@ -82,7 +82,7 @@ pub fn button(
         })
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(pressed(hover_bg, hover_fg)).text_color(hover_fg))
-        .when_some(g, |this, g| this.child(icon(g, 13.)))
+        .when_some(g, |this, g| this.child(icon(g, 16.)))
         .child(label.into())
 }
 
@@ -111,7 +111,7 @@ pub fn icon_button(id: impl Into<SharedString>, g: char, p: &Palette) -> Statefu
         .text_color(p.text_2)
         .group_hover(group.clone(), move |s| s.bg(hover_bg).text_color(hover_fg))
         .group_active(group.clone(), move |s| s.bg(press).text_color(hover_fg))
-        .child(icon(g, 13.));
+        .child(icon(g, 16.));
     hit_area(id, group, 2., 5.).child(face)
 }
 
@@ -156,7 +156,7 @@ pub fn more_chip(
         .when(alert, |d| {
             d.child(div().size(px(6.)).rounded_full().bg(p.red))
         })
-        .child(icon(glyph::CHEVRON_DOWN, 9.))
+        .child(icon(glyph::CHEVRON_DOWN, 12.))
 }
 
 /// The look of a chip, on or off, without its words. A Tab stop: Enter or Space picks it, and
@@ -218,7 +218,7 @@ pub fn quiet_icon(id: impl Into<SharedString>, g: char, p: &Palette) -> Stateful
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(pressed(hover_bg, hover_fg)).text_color(hover_fg))
-        .child(icon(g, 13.))
+        .child(icon(g, 16.))
 }
 
 /// One button of `.seg.seg-sm`; an empty `label` leaves the glyph alone.
@@ -266,7 +266,8 @@ pub fn seg_button(
                     .active(move |s| s.bg(press).text_color(hover_fg))
             }
         })
-        .child(icon(g, 12.))
+        // The chosen view's glyph is filled.
+        .child(theme::icon_inherit_as(g, 16., on))
         .when(!label.is_empty(), |d| d.child(label.to_owned()))
 }
 
@@ -314,7 +315,7 @@ pub fn select_box(
         .text_color(p.text)
         .cursor_pointer()
         .child(div().min_w_0().truncate().child(label.to_owned()))
-        .child(icon(glyph::CHEVRON_DOWN, 9.).text_color(p.text_2))
+        .child(icon(glyph::CHEVRON_DOWN, 12.).text_color(p.text_2))
 }
 
 /// The text colour of a tone (`.st-*`).

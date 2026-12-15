@@ -277,7 +277,7 @@ impl Render for RemoveView {
                     )
                     .when(with_files, |d| {
                         d.child(
-                            crate::theme::svg_icon("triangle-alert", 15., p.red).flex_shrink_0(),
+                            crate::theme::svg_icon("triangle-alert", 16., p.red).flex_shrink_0(),
                         )
                     }),
             );

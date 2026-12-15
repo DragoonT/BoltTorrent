@@ -1120,7 +1120,7 @@ impl gpui_kit::Render for PaletteView {
                 let icon_el = if let Some(svg) = item.svg {
                     theme::svg_icon(
                         svg,
-                        15.,
+                        16.,
                         if active {
                             item.accent.unwrap_or(p.k)
                         } else {
@@ -1130,7 +1130,7 @@ impl gpui_kit::Render for PaletteView {
                 } else {
                     theme::icon(
                         item.glyph.unwrap_or(glyph::DOCUMENT),
-                        15.,
+                        16.,
                         item.accent.unwrap_or(p.text_2),
                     )
                 };
@@ -1223,7 +1223,7 @@ impl gpui_kit::Render for PaletteView {
                             )
                         })
                         .when(active && item.shortcut.is_none(), |this| {
-                            this.child(theme::svg_icon("arrow-right", 13., p.k))
+                            this.child(theme::svg_icon("arrow-right", 16., p.k))
                         })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.execute(action.clone(), window, cx);

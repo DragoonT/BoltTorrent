@@ -782,10 +782,19 @@ impl ClassicView {
         let seps = items.iter().filter(|i| matches!(i, Pop::Sep)).count();
         let lines = (items.len() - seps, seps);
         let view = cx.weak_entity();
+        // A menu with icons gives every line a 16 px slot (its icon, the check or a blank), so
+        // the labels line up.
+        let slots = items.iter().any(|i| {
+            matches!(
+                i,
+                Pop::Item { icon: Some(_), .. } | Pop::Item { checked: true, .. }
+            )
+        });
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
             for it in items {
                 menu = match it {
                     Pop::Sep => menu.separator(),
+                    Pop::Title(t) if slots => menu.item(theme::menu_title(t)),
                     Pop::Title(t) => menu.label(t),
                     Pop::Item {
                         label,
@@ -801,10 +810,8 @@ impl ClassicView {
                             .on_click(move |_, window, cx| {
                                 let _ = view.update(cx, |this, cx| run(this, window, cx));
                             });
-                        if let Some(i) = icon {
-                            item = item.icon(
-                                gpui_kit::component::Icon::empty().path(format!("icons/{i}.svg")),
-                            );
+                        if slots {
+                            item = item.icon(theme::menu_icon(icon, checked));
                         }
                         menu.item(item)
                     }

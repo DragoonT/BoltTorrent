@@ -497,7 +497,7 @@ impl CreateView {
             .items_start()
             .gap(px(14.))
             .py(px(12.))
-            .child(theme::icon(glyph::CHECK, 22., p.green))
+            .child(theme::icon(glyph::CHECK, 24., p.green))
             .child(
                 div()
                     .flex_1()

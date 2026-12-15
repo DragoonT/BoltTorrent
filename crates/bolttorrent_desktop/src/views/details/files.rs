@@ -511,7 +511,7 @@ impl DetailsView {
             .gap(px(4.))
             .min_w_0()
             .child(
-                crate::theme::svg_icon(if open { "folder-open" } else { "folder" }, 13., p.text_3)
+                crate::theme::svg_icon(if open { "folder-open" } else { "folder" }, 16., p.text_3)
                     .mr(px(2.)),
             )
             .child(div().min_w_0().truncate().child(node.name.clone()))
@@ -580,7 +580,7 @@ impl DetailsView {
                         } else {
                             glyph::CHEVRON_RIGHT
                         },
-                        9.,
+                        12.,
                     ))
                     .tooltip(ui::tip(if open {
                         L("Collapse", "Свернуть")
