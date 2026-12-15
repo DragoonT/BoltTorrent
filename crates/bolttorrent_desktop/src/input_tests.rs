@@ -988,6 +988,34 @@ fn a_ratio_set_elsewhere_shows_as_its_own_segment(cx: &mut TestAppContext) {
     assert!(w.cx.debug_bounds("set-ratio-own").is_some(), "1.2× shows as chosen");
 }
 
+/// Settings F11: Intake's port is set from the window, as Air's is (it was config.toml only).
+#[gpui_kit::test]
+fn intakes_port_is_set_with_its_own_box(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Network), cx)
+    });
+    let before = w.read(|m| m.snap.as_ref().and_then(|s| s.settings.intake_port));
+    let shown = before.map_or_else(|| "6881".to_owned(), |n| n.to_string());
+    let b = w.find(&[shown.as_str()]);
+    // Low on a long page (below the fold of the test window): focused as a Tab would.
+    if let TextBox::Line(s) = &b {
+        w.cx.update(|window, cx| s.update(cx, |s, cx| s.focus(window, cx)));
+    }
+    w.settle();
+    w.type_text("51001");
+    assert_eq!(b.value(&mut w.cx), "51001", "typed into the box");
+    w.keys("enter");
+    w.settle();
+    let after = w.read(|m| m.snap.as_ref().and_then(|s| s.settings.intake_port));
+    assert_eq!(after, Some(51001), "Enter in the box is its «Set»");
+    assert_ne!(
+        w.read(|m| m.snap.as_ref().and_then(|s| s.settings.air_port)),
+        Some(51001),
+        "Air's port stays"
+    );
+}
+
 #[gpui_kit::test]
 fn a_switch_row_saves_dims_its_dependents_and_undo_takes_it_back(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);

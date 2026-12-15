@@ -89,6 +89,8 @@ pub(super) enum Key {
     /// Intake's downloads at once (1–10).
     Downloads,
     AirPort,
+    /// Intake's port (Network → Intake), set with its «Задать» like Air's.
+    IntakePort,
     Blocklist,
     Proxy,
     RunOnDone,
@@ -826,7 +828,7 @@ impl SettingsView {
             Key::Proxy => !t.is_empty() && proxy_check(t).is_some(),
             Key::SchFrom | Key::SchTo => parse_hhmm(t).is_none(),
             Key::ApiPort => api_port(t).is_none(),
-            Key::AirPort => air_port(t).is_none(),
+            Key::AirPort | Key::IntakePort => air_port(t).is_none(),
             Key::LockPw => raw.chars().count() < 4,
             Key::DhtNodes => dht_nodes(t).is_err(),
             Key::RunOnDone => bolttorrent_services::check_program(t).is_err(),
@@ -864,6 +866,11 @@ impl SettingsView {
             Key::AirPort => {
                 if enter {
                     self.set_air_port(window, cx);
+                }
+            }
+            Key::IntakePort => {
+                if enter {
+                    self.set_intake_port(window, cx);
                 }
             }
             Key::SchFrom | Key::SchTo => self.commit_time(key, window, cx),
