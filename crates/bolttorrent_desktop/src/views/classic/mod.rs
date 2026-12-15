@@ -133,6 +133,27 @@ pub(crate) fn pane_width(l: &ClassicLayout, vw: f32) -> f32 {
     }
 }
 
+/// Where Classic's toasts stand, as (right, bottom) offsets in the window: clear of the details
+/// pane, left of it when it is docked on the right, above it when it is under the table.
+pub(crate) fn toast_room(
+    l: &ClassicLayout,
+    folded: bool,
+    detached: bool,
+    (vw, vh): (f32, f32),
+) -> (f32, f32) {
+    let low = STATUS_H + 12.;
+    match l.pane {
+        _ if detached => (16., low),
+        PaneDock::Right if !folded => (pane_width(l, vw) + 16., low),
+        PaneDock::Bottom if folded => (16., low + STRIP_H),
+        PaneDock::Bottom => {
+            let main_h = vh - TITLE_H - TOOL_H - STATUS_H;
+            (16., low + l.pane_h.min(ClassicView::pane_max(main_h)))
+        }
+        _ => (16., low),
+    }
+}
+
 /// The status groups of the sidebar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Status {
