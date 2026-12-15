@@ -973,7 +973,12 @@ impl Render for HeroView {
             .iter()
             .map(|e| (axis.x_of(e.at_unix), event_tone(e)))
             .collect();
-        let mark_els: Vec<AnyElement> = signs(&places, MARK_DISC)
+        let groups = signs(&places, MARK_DISC);
+        // Over a sign its own label speaks: the column's tip would lie across it.
+        let on_mark = self.hover_mark.is_some_and(|(at, i)| {
+            groups.get(i).is_some_and(|g| marks[g[0]].at_unix == at)
+        });
+        let mark_els: Vec<AnyElement> = groups
             .iter()
             .enumerate()
             .map(|(i, group)| {
@@ -1009,7 +1014,10 @@ impl Render for HeroView {
         };
 
         let cursor_x = self.cursor.map(|c| axis.x_of(end.saturating_sub(c)));
-        let pointer = self.hover.or(cursor_x).filter(|x| *x >= 0. && *x < wc);
+        let pointer = self
+            .hover
+            .or(cursor_x)
+            .filter(|x| !on_mark && *x >= 0. && *x < wc);
         let hover_col = pointer.map(|x| ((x / pitch).floor() as usize).min(n - 1));
         let tip_el = match (pointer, self.drag, history) {
             (Some(x), None, Some(_)) => {
@@ -1327,6 +1335,7 @@ impl Render for HeroView {
             })
             .when_some(tip_el, |el, (x, text)| {
                 let chip = div()
+                    .debug_selector(|| "hero-tip".to_owned())
                     .absolute()
                     .bottom(px(CHART_H + 4.))
                     .px(px(7.))
@@ -1951,8 +1960,10 @@ fn event_mark(
     let more = told.len().saturating_sub(MARK_LINES);
     let key = (e.at_unix, i);
     let label_el = div()
+        .debug_selector(|| "hero-ev-label".to_owned())
         .absolute()
-        .bottom(px(MARK_HIT + 2.))
+        // Under the sign, over the columns: the figure above stays in sight.
+        .top(px(MARK_HIT + 2.))
         .px(px(9.))
         .py(px(6.))
         .rounded(theme::r(8.))

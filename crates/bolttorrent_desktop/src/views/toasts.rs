@@ -266,7 +266,8 @@ fn card(
         .when_some(left, |d, l| {
             d.child(
                 div()
-                    .pl(px(17.))
+                    // In line with the words: past the dot, or under the badges.
+                    .pl(px(if narrow && !t.awards.is_empty() { 0. } else { 17. }))
                     .pr(px(34.))
                     .child(meters::meter(l, 3., p.text_3, p.piece_miss).w_full()),
             )

@@ -91,6 +91,22 @@ fn a_torrents_mark_opens_its_journal_at_the_event(cx: &mut TestAppContext) {
     assert!(!w.drawn("journal-lit"), "a pick is shown once");
 }
 
+/// Over a sign only its own label shows, under it and clear of the column's tip.
+#[gpui_kit::test]
+fn a_marks_label_stands_alone_under_its_sign(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Air, cx));
+    let mark = w.bounds("hero-ev-0");
+    // Just below the signs: the column's tip.
+    let below = gpui_kit::point(mark.center().x, mark.bottom() + px(6.));
+    w.cx.simulate_mouse_move(below, None, Modifiers::none());
+    assert!(w.drawn("hero-tip") && !w.drawn("hero-ev-label"));
+    w.cx.simulate_mouse_move(mark.center(), None, Modifiers::none());
+    w.frames(2);
+    assert!(!w.drawn("hero-tip"));
+    assert!(w.bounds("hero-ev-label").top() >= mark.bottom());
+}
+
 /// ▲ is about the adapter: with a torrent of Air selected its journal tells of the loss; with
 /// none selected the window's event journal opens at it, whatever was typed in its search.
 #[gpui_kit::test]
