@@ -421,6 +421,9 @@ pub struct AppModel {
     next_toast: u64,
     /// The toast of the after-done countdown, to replace when it is cancelled.
     countdown: Option<u64>,
+    /// The toast that says sleep or shut down was chosen, with its «Отменить»: a newer choice
+    /// replaces it.
+    after_toast: Option<u64>,
     /// The full-window choice between the two looks is on screen.
     pub picking_look: bool,
     /// Classic's bottom pane: its open tab and whether it is folded to its tab strip.
@@ -521,6 +524,7 @@ impl AppModel {
             toasts: Vec::new(),
             next_toast: 0,
             countdown: None,
+            after_toast: None,
             picking_look: false,
             pane_tab: prefs.layout.classic.pane_tab,
             panel_tab: DetailsTab::Overview,
@@ -1637,6 +1641,59 @@ impl AppModel {
         self.flush_app_settings(cx);
     }
 
+    /// What the computer does once every download is done, from any of the places that choose
+    /// it (the queue tile's menu, the side panel, Classic's menu, the palette). Sleep and shut
+    /// down are said in a toast with «Отменить», which puts back the choice before: a stray
+    /// click must not leave the computer to switch itself off unnoticed.
+    pub fn set_after_done(&mut self, v: AfterDone, cx: &mut Context<Self>) {
+        let before = self.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done);
+        if before == v {
+            return;
+        }
+        self.store_after_done(v, cx);
+        if let Some(id) = self.after_toast.take() {
+            self.dismiss(id, cx);
+        }
+        let text = match v {
+            AfterDone::Nothing => return,
+            AfterDone::Sleep => L(
+                "When everything is downloaded, the computer will go to sleep",
+                "Когда всё скачается, компьютер уснёт",
+            ),
+            AfterDone::Shutdown => L(
+                "When everything is downloaded, the computer will shut down",
+                "Когда всё скачается, компьютер выключится",
+            ),
+        };
+        let undo = ToastAction {
+            label: L("Undo", "Отменить").to_owned(),
+            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                m.after_toast = None;
+                m.store_after_done(before, cx);
+            }),
+        };
+        let id = self.toast(text, ToastTone::Info, Some(8), Some(undo), cx);
+        self.after_toast = Some(id);
+    }
+
+    fn store_after_done(&mut self, v: AfterDone, cx: &mut Context<Self>) {
+        self.save_app_settings(
+            L(
+                "Couldn't save the setting",
+                "Не удалось сохранить настройку",
+            ),
+            move |app| app.after_done = v,
+            cx,
+        );
+    }
+
+    /// The after-done toast on screen, if any (tests).
+    #[cfg(test)]
+    pub fn after_toast(&self) -> Option<&Toast> {
+        self.after_toast
+            .and_then(|id| self.toasts.iter().find(|t| t.id == id))
+    }
+
     fn flush_app_settings(&mut self, cx: &mut Context<Self>) {
         if self.app_in_flight || !self.app_dirty {
             return;
@@ -1796,6 +1853,9 @@ impl AppModel {
         self.toasts.retain(|t| t.id != id);
         if self.countdown == Some(id) {
             self.countdown = None;
+        }
+        if self.after_toast == Some(id) {
+            self.after_toast = None;
         }
         cx.notify();
     }

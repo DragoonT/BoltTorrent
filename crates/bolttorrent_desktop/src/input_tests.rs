@@ -990,3 +990,55 @@ fn the_folder_button_asks_for_a_folder_and_reset_clears_it(cx: &mut TestAppConte
     w.click_at("set-saved-undo");
     assert_eq!(dir(&mut w), before);
 }
+
+// ---- round 12: the audit's quick fixes -------------------------------------------------------
+
+fn after_done(m: &AppModel) -> crate::api::AfterDone {
+    m.app
+        .as_ref()
+        .map_or(crate::api::AfterDone::Nothing, |a| a.after_done)
+}
+
+/// Audit 1: «когда всё ▾» opens a menu; a click on it changes nothing by itself. Sleep is said
+/// in a toast whose «Отменить» puts back what was there.
+#[gpui_kit::test]
+fn when_done_is_a_menu_and_sleep_comes_with_undo(cx: &mut TestAppContext) {
+    use crate::api::AfterDone;
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    assert_eq!(w.read(after_done), AfterDone::Nothing);
+    w.click_at("hero-after");
+    assert_eq!(
+        w.read(after_done),
+        AfterDone::Nothing,
+        "a click opens the menu, it does not pick"
+    );
+    assert!(
+        w.cx.debug_bounds("hero-menu").is_some(),
+        "the menu of the three choices is open"
+    );
+    // The first item, then the second: «Сон».
+    w.keys("down down enter");
+    assert_eq!(w.read(after_done), AfterDone::Sleep);
+    let toast = w.read(|m| m.after_toast().map(|t| (t.id, t.action.is_some())));
+    let (id, undo) = toast.expect("sleep is said in a toast");
+    assert!(undo, "the toast has «Отменить»");
+    // Choosing again replaces the toast; «Ничего» takes it away.
+    w.update_model(|m, cx| m.set_after_done(AfterDone::Shutdown, cx));
+    let id2 = w.read(|m| m.after_toast().map(|t| t.id)).unwrap();
+    assert_ne!(id, id2);
+    assert_eq!(
+        w.read(|m| m.toasts.iter().filter(|t| t.action.is_some()).count()),
+        1,
+        "one toast at a time"
+    );
+    // «Отменить» goes back to the choice before shut down: sleep.
+    w.update_model(|m, cx| m.run_toast_action(id2, cx));
+    assert_eq!(w.read(after_done), AfterDone::Sleep);
+    assert!(w.read(|m| m.after_toast().is_none()));
+    w.update_model(|m, cx| m.set_after_done(AfterDone::Nothing, cx));
+    assert!(
+        w.read(|m| m.after_toast().is_none()),
+        "nothing to warn about"
+    );
+}

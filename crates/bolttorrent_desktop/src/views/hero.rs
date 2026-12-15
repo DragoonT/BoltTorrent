@@ -20,7 +20,7 @@ use std::{
 
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{
-    AnyElement, Bounds, Context, DismissEvent, DispatchPhase, Div, DragMoveEvent, Entity,
+    AnyElement, Bounds, ClickEvent, Context, DismissEvent, DispatchPhase, Div, DragMoveEvent, Entity,
     FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
     Pixels, Point, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -76,6 +76,15 @@ const TILE_W: f32 = 174.;
 /// The speed tile at its narrowest, and the gap between tiles.
 const SPEED_MIN: f32 = 250.;
 const TILE_GAP: f32 = 10.;
+
+/// What the computer does once the queue is done, as the queue tile and its menu say it.
+pub fn after_label(v: AfterDone) -> &'static str {
+    match v {
+        AfterDone::Nothing => L("Nothing", "Ничего"),
+        AfterDone::Sleep => L("Sleep", "Сон"),
+        AfterDone::Shutdown => L("Shut down", "Выключить"),
+    }
+}
 
 /// The tiles of `order` that fit in a row `room` px wide (0: not measured yet, all of them).
 /// The last small tiles give way first; the speed tile stays and takes the room they leave.
@@ -453,6 +462,44 @@ impl HeroView {
                 )
                 .min_w(px(220.))
         });
+        self.show_menu(menu, at, window, cx);
+    }
+
+    /// «когда всё ▾» of the queue tile: what the computer does once the queue is done, as a
+    /// menu of the three choices with the current one ticked (a click used to step through
+    /// them, and two stray clicks left the computer to shut itself down). Sleep and shut down
+    /// say so in a toast with «Отменить» (`AppModel::set_after_done`).
+    fn after_menu(
+        &mut self,
+        at: Point<Pixels>,
+        now: AfterDone,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let model = self.model.clone();
+        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.label(L("When the queue is done", "Когда очередь скачается"));
+            for v in [AfterDone::Nothing, AfterDone::Sleep, AfterDone::Shutdown] {
+                let m = model.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(after_label(v))
+                        .checked(v == now)
+                        .on_click(move |_, _, cx| m.update(cx, |m, cx| m.set_after_done(v, cx))),
+                );
+            }
+            menu.min_w(px(200.))
+        });
+        self.show_menu(menu, at, window, cx);
+    }
+
+    /// Opens a menu built for a tile at `at`; Esc or a pick closes it.
+    fn show_menu(
+        &mut self,
+        menu: Entity<PopupMenu>,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let sub = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
             // It leaves as it was drawn; the subscription goes with it.
             this.menu_gone = this.menu.take().map(|(menu, at, _)| (menu, at));
@@ -1430,16 +1477,6 @@ impl Render for HeroView {
                     window,
                     cx,
                 );
-                let next = match after {
-                    AfterDone::Nothing => AfterDone::Sleep,
-                    AfterDone::Sleep => AfterDone::Shutdown,
-                    AfterDone::Shutdown => AfterDone::Nothing,
-                };
-                let after_label = match after {
-                    AfterDone::Nothing => L("Nothing", "Ничего"),
-                    AfterDone::Sleep => L("Sleep", "Сон"),
-                    AfterDone::Shutdown => L("Shut down", "Выключить"),
-                };
                 let up_tile = tile(&p)
                     .map(sized)
                     .flex_shrink_0()
@@ -1486,29 +1523,24 @@ impl Render for HeroView {
                     .child(
                         tile_foot(
                             L("when done", "когда всё"),
-                            format!("{after_label} ▾"),
+                            format!("{} ▾", after_label(after)),
                             false,
                             &p,
                         )
                         .id("hero-after")
+                        .debug_selector(|| "hero-after".into())
                         .cursor_pointer()
                         .hover(|s| s.text_color(p.text))
                         .active(|s| s.text_color(p.text).opacity(0.7))
-                        .tooltip(tip(L(
-                            "What the computer does when the queue is done. Click to change.",
-                            "Что сделать с компьютером, когда очередь скачается. Нажмите, чтобы сменить.",
-                        )))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.model.update(cx, |m, cx| {
-                                m.save_app_settings(
-                                    L(
-                                        "Couldn't save the setting",
-                                        "Не удалось сохранить настройку",
-                                    ),
-                                    move |app| app.after_done = next,
-                                    cx,
-                                );
-                            });
+                        // The hint would cover the menu it opens.
+                        .when(self.menu.is_none(), |d| {
+                            d.tooltip(tip(L(
+                                "What the computer does when the queue is done",
+                                "Что сделать с компьютером, когда очередь скачается",
+                            )))
+                        })
+                        .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                            this.after_menu(ev.position(), after, window, cx);
                         })),
                     );
                 vec![
@@ -1695,6 +1727,7 @@ impl Render for HeroView {
         let menu = menu_v.zip(live.or(gone)).map(|(v, (menu, at, live))| {
             let card = div()
                 .relative()
+                .debug_selector(|| "hero-menu".into())
                 .child(menu)
                 // On its way out it is only a picture: a clear sheet over it takes the clicks.
                 .when(!live, |d| {
