@@ -39,7 +39,7 @@ impl SettingsView {
         )
         .hint(L(
             "The list and stats, adding, pausing, stream links and a playlist for VLC, metrics for Prometheus. Only on 127.0.0.1: other computers can't reach it.",
-            "Список и статистика, добавление, пауза, потоковые ссылки и плейлист для VLC, метрики для Prometheus. Только на 127.0.0.1: с других компьютеров недоступен.",
+            "Список и статистика, добавление, пауза, потоковые ссылки и плейлист для VLC, метрики для Prometheus. Только на 127.0.0.1: с\u{a0}других компьютеров недоступен",
         ))
         .keywords("api http localhost loopback rest vlc prometheus metrics метрики")
         .on_click(cx.listener(|this, _, _, cx| {
@@ -66,7 +66,7 @@ impl SettingsView {
             } else {
                 L(
                     "From 1024 to 65535. The address opens once the API is on.",
-                    "От 1024 до 65535. Адрес откроется, когда API включён.",
+                    "От 1024 до 65535. Адрес откроется, когда API включён",
                 )
                 .to_owned()
             })
@@ -139,7 +139,7 @@ impl SettingsView {
         let detail = ui::Row::new("set-log-level-row", L("Log detail", "Подробность журнала"))
             .hint(L(
                 "A detailed log helps sort out a problem with a tracker or a peer, but grows fast.",
-                "Подробный журнал помогает разобраться с трекером или пиром, но быстро растёт.",
+                "Подробный журнал помогает разобраться с\u{a0}трекером или пиром, но быстро растёт",
             ))
             .keywords("level debug trace уровень отладка")
             .control(level)
@@ -153,7 +153,7 @@ impl SettingsView {
         let open = ui::Row::new("set-open-log-row", L("App log", "Журнал программы"))
             .hint(L(
                 "Engine messages as they come: what it is doing right now with trackers, peers and files.",
-                "Сообщения движка по ходу работы: что он прямо сейчас делает с трекерами, пирами и файлами.",
+                "Сообщения движка по ходу работы: что он прямо сейчас делает с\u{a0}трекерами, пирами и файлами",
             ))
             .control(
                 ui::button(

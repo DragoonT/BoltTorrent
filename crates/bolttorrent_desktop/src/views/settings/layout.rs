@@ -506,13 +506,13 @@ impl SettingsView {
             tabs.order != d.order || tabs.names != d.names || tabs.stats_hidden != d.stats_hidden;
         let bar = ui::Row::new(
             "lay-tabs-row",
-            L("Tabs of the title bar", "Вкладки в заголовке окна"),
+            L("Tabs of the title bar", "Вкладки в\u{a0}заголовке окна"),
         )
         .hint(format!(
             "{} {}",
             L(
                 "Their order and names; an empty box keeps the tab's own name. In the window: drag a tab, double click it to rename it, right click it for the rest.",
-                "Порядок и названия; пустое поле оставляет вкладке её имя. В окне: перетащите вкладку, двойной щелчок переименовывает, правый щелчок — остальное.",
+                "Порядок и названия; пустое поле оставляет вкладке её имя. В\u{a0}окне: перетащите вкладку, двойной щелчок переименовывает, правый щелчок\u{a0}— остальное",
             ),
             tab_keys(n_shown)
         ))
@@ -535,7 +535,7 @@ impl SettingsView {
             tabs.merged,
             L(
                 "Air and Intake in one tab",
-                "Эфир и Приёмная в одной вкладке",
+                "Эфир и Приёмная в\u{a0}одной вкладке",
             ),
             p,
             window,
@@ -543,7 +543,7 @@ impl SettingsView {
         )
         .hint(L(
             "One list: trouble first, then downloads, then what you seed. In Tablo the speed tile's switch picks which side the tiles show.",
-            "Один список: сначала ошибки, потом загрузки, потом раздачи. В Табло переключатель в плитке скорости выбирает, о какой стороне говорят плитки.",
+            "Один список: сначала ошибки, потом загрузки, потом раздачи. В\u{a0}Табло переключатель в\u{a0}плитке скорости выбирает, о\u{a0}какой стороне говорят плитки",
         ))
         .keywords("merge all together объединить все вместе")
         .on_click(cx.listener(|this, _, _, cx| this.edit_tab_bar(cx, |t| t.merged = !t.merged)))
@@ -567,7 +567,7 @@ impl SettingsView {
         let docks = [
             (InspectorDock::Left, L("Left", "Слева")),
             (InspectorDock::Right, L("Right", "Справа")),
-            (InspectorDock::Hidden, L("Hidden", "Скрыт")),
+            (InspectorDock::Hidden, L("Hidden", "Скрыта")),
         ];
         let dock = ui::choice("lay-insp", &docks, t.inspector, p, |v| {
             Box::new(cx.listener(move |this, _, _, cx| {
@@ -577,7 +577,7 @@ impl SettingsView {
         let width_line = match t.inspector_w {
             Some(w) => match lang() {
                 Lang::En => format!("{w:.0} px, set by dragging its edge."),
-                Lang::Ru => format!("{w:.0} пкс — задана перетаскиванием края."),
+                Lang::Ru => format!("{w:.0} пкс\u{a0}— задана перетаскиванием края"),
             },
             // The widths of `layout::Tablo::inspector_width`.
             None => {
@@ -587,7 +587,7 @@ impl SettingsView {
                         "Follows the window: {wide:.0} px, {narrow:.0} in a narrow one. Drag its inner edge to change it."
                     ),
                     Lang::Ru => format!(
-                        "Следует за окном: {wide:.0} пкс, в узком — {narrow:.0}. Перетащите внутренний край, чтобы изменить."
+                        "Следует за окном: {wide:.0} пкс, в\u{a0}узком\u{a0}— {narrow:.0}. Перетащите внутренний край, чтобы изменить"
                     ),
                 }
             }
@@ -617,7 +617,7 @@ impl SettingsView {
         let hero = ui::switch_row("lay-hero", t.hero, L("Row of tiles", "Ряд плиток"), p, window, cx)
             .hint(L(
                 "The speed, the chart and the small tiles over the list. Ctrl+H makes it compact for a while.",
-                "Скорость, график и малые плитки над списком. Ctrl+H ненадолго делает его компактным.",
+                "Скорость, график и малые плитки над списком. Ctrl+H ненадолго делает его компактным",
             ))
             .keywords("hero")
             .on_click(cx.listener(|this, _, _, cx| {
@@ -632,7 +632,7 @@ impl SettingsView {
         let tiles_row = ui::Row::new("lay-tiles-row", L("Tiles", "Плитки"))
             .hint(L(
                 "Their order in the row. In the window: drag a tile by its title, right click it to hide it.",
-                "Порядок в ряду. В окне: перетащите плитку за заголовок, правый щелчок скрывает её.",
+                "Порядок в\u{a0}ряду. В\u{a0}окне: перетащите плитку за заголовок, правый щелчок скрывает её",
             ))
             .wide()
             .control(tiles)
@@ -646,7 +646,7 @@ impl SettingsView {
                     })
                 }),
             );
-        let inspector = ui::Row::new("lay-insp-row", L("Inspector", "Инспектор"))
+        let inspector = ui::Row::new("lay-insp-row", L("Details column", "Колонка подробностей"))
             .hint(width_line)
             .keywords("details panel column подробности панель колонка")
             .control(dock)
@@ -700,7 +700,7 @@ impl SettingsView {
         let pane = ui::Row::new("lay-pane-row", L("Details pane", "Панель подробностей"))
             .hint(L(
                 "Under the table or beside it; its edge resizes it, Ctrl+J folds it.",
-                "Под таблицей или справа от неё; край меняет размер, Ctrl+J сворачивает.",
+                "Под таблицей или справа от неё; край меняет размер, Ctrl+J сворачивает",
             ))
             .control(dock)
             .changed(
@@ -797,7 +797,7 @@ impl SettingsView {
         )
         .hint(L(
             "In the window: click a section's name to fold it, drag it to move it.",
-            "В окне: щелчок по названию раздела сворачивает его, перетаскивание переставляет.",
+            "В\u{a0}окне: щелчок по названию раздела сворачивает его, перетаскивание переставляет",
         ))
         .wide()
         .control(sections)
@@ -853,7 +853,7 @@ impl SettingsView {
         let columns_row = ui::Row::new("lay-columns-row", L("Table columns", "Колонки таблицы"))
             .hint(L(
                 "In the window: drag a header to move its column, drag its edge to resize it (a double click fits it), right click the header for this list. A narrow window still lets the minor ones go.",
-                "В окне: перетащите заголовок, чтобы переставить колонку, его край — чтобы изменить ширину (двойной щелчок — по содержимому); правый щелчок по заголовкам — этот же список. Узкое окно по-прежнему убирает второстепенные.",
+                "В\u{a0}окне: перетащите заголовок, чтобы переставить колонку, его край\u{a0}— чтобы изменить ширину (двойной щелчок\u{a0}— по содержимому); правый щелчок по заголовкам\u{a0}— этот же список. Узкое окно по-прежнему убирает второстепенные",
             ))
             .keywords("width ширина")
             .wide()
@@ -879,7 +879,7 @@ impl SettingsView {
         )
         .hint(L(
             "Off: the buttons keep only their icons; the hints still say what they do.",
-            "Выкл.: у кнопок остаются только значки, подсказки по-прежнему объясняют.",
+            "Выкл.: у\u{a0}кнопок остаются только значки, подсказки по-прежнему объясняют",
         ))
         .on_click(cx.listener(|this, _, _, cx| {
             this.edit_arrangement(cx, |l| l.classic.labels = !l.classic.labels);
@@ -900,7 +900,7 @@ impl SettingsView {
         )
         .hint(L(
             "Off: Alt shows it for a while, as in other Windows programs.",
-            "Выкл.: Alt ненадолго показывает её, как в других программах Windows.",
+            "Выкл.: Alt ненадолго показывает её, как в\u{a0}других программах Windows",
         ))
         .on_click(cx.listener(|this, _, _, cx| {
             this.edit_arrangement(cx, |l| l.classic.menu_bar = !l.classic.menu_bar);
@@ -927,7 +927,7 @@ impl SettingsView {
         let status = ui::Row::new("lay-status-row", L("Status bar", "Строка состояния"))
             .hint(L(
                 "The parts it shows; a right click on the bar offers the same.",
-                "Что в ней видно; правый щелчок по строке предлагает то же.",
+                "Что в\u{a0}ней видно; правый щелчок по строке предлагает то же",
             ))
             .wide()
             .control(chips)
@@ -973,11 +973,11 @@ impl SettingsView {
                 "lay-win-stats",
                 L(
                     "Statistics in a window of their own",
-                    "Статистика в отдельном окне",
+                    "Статистика в\u{a0}отдельном окне",
                 ),
                 L(
                     "Its place and size are remembered; it opens again with BoltTorrent.",
-                    "Место и размер запоминаются; окно откроется снова вместе с BoltTorrent.",
+                    "Место и размер запоминаются; окно откроется снова вместе с\u{a0}BoltTorrent",
                 ),
             ),
             (
@@ -985,11 +985,11 @@ impl SettingsView {
                 "lay-win-details",
                 L(
                     "Details in a window of their own",
-                    "Подробности в отдельном окне",
+                    "Подробности в\u{a0}отдельном окне",
                 ),
                 L(
                     "The selected torrent's tabs, in either look. Its place and size are remembered.",
-                    "Вкладки выбранной раздачи, в любом виде окна. Место и размер запоминаются.",
+                    "Вкладки выбранной раздачи, в\u{a0}любом виде окна. Место и размер запоминаются",
                 ),
             ),
         ] {
@@ -1003,7 +1003,7 @@ impl SettingsView {
         let reset = ui::Row::new("lay-reset-row", L("Reset the layout", "Сбросить раскладку"))
             .hint(L(
                 "Tabs, panels, docks, columns, sections and tiles as they were out of the box.",
-                "Вкладки, панели, их места, колонки, разделы и плитки — как было сразу после установки.",
+                "Вкладки, панели, их места, колонки, разделы и плитки\u{a0}— как было сразу после установки",
             ))
             .control(
                 ui::button("lay-reset", Some("rotate-ccw"), L("Reset", "Сбросить"), p).map(|b| {

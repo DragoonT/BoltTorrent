@@ -330,8 +330,8 @@ pub use alerts::{ALERTS_KEYWORDS, RSS_KEYWORDS};
 fn section_desc(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => L(
-            "Language, startup, tray, confirmations and associations",
-            "Язык, автозапуск, трей, подтверждения и ссылки",
+            "Language, startup, tray, sleep, confirmations, .torrent files",
+            "Язык, запуск, трей, сон компьютера, подтверждения, .torrent",
         ),
         // One line in the header even at 960 px and 125 % text (about 60 letters): longer ones
         // are cut with an ellipsis.
@@ -344,28 +344,28 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Вкладки, панели и где они стоят, колонки таблицы и плитки",
         ),
         SettingsSection::Notifications => L(
-            "Windows notifications, programs to run and e-mail when done",
-            "Уведомления Windows, запуск программ и письмо о готовой загрузке",
+            "Notifications, a program to run and an e-mail when done",
+            "Уведомления, запуск программы и письмо о\u{a0}готовой загрузке",
         ),
         SettingsSection::Downloads => L(
-            "Save paths, categories, watch folders, disk guard and naming rules",
-            "Папки загрузки, категории, автодобавление, контроль диска и правила",
+            "Save folders, disk space, adding, categories, watch folders",
+            "Куда сохранять, место на диске, добавление, категории",
         ),
         SettingsSection::Speed => L(
-            "Global bandwidth caps, Quiet mode, schedule and uTP rate rules",
-            "Пределы скорости, тихий режим, расписание и правила для uTP",
+            "Speed limits, Quiet mode and schedule",
+            "Пределы скорости, тихий режим и расписание",
         ),
         SettingsSection::Connections => L(
-            "Concurrent downloads, peer slots, and default seeding limits",
-            "Очередь загрузок, пределы пиров и правила раздачи",
+            "How many peers and downloads at once, when to stop seeding",
+            "Сколько пиров и загрузок сразу, когда прекращать раздачу",
         ),
         SettingsSection::Network => L(
-            "Air's VPN binding, Intake's network, ports, trackers and I2P",
-            "Привязка Эфира к VPN, сеть Приёмной, порты, трекеры и I2P",
+            "How Air and Intake reach the network and find peers",
+            "Как Эфир и Приёмная выходят в\u{a0}сеть и находят пиров",
         ),
         SettingsSection::Privacy => L(
-            "IP blocklists, anonymous peer mode, and SOCKS5 proxy settings",
-            "Чёрные списки IP, анонимность и прокси SOCKS5",
+            "Who not to connect to, proxy and anonymous mode",
+            "С\u{a0}кем не соединяться, прокси и анонимный режим",
         ),
         SettingsSection::Search => L(
             "Search plugins, Python, search tabs and Torznab indexers",
@@ -376,12 +376,12 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Проверка лент, число записей, автозагрузка и фильтр эпизодов",
         ),
         SettingsSection::Access => L(
-            "The local HTTP API, and the qBittorrent-compatible Web UI",
-            "Локальный HTTP API и веб-интерфейс, совместимый с qBittorrent",
+            "Control BoltTorrent from other programs and a browser",
+            "Управление BoltTorrent из других программ и из браузера",
         ),
         SettingsSection::Advanced => L(
-            "Log, peer timeouts, DHT nodes, window refresh and quitting",
-            "Журнал, тайм-ауты пиров, узлы DHT, обновление окна и выход",
+            "Log and fine tuning: timeouts, DHT nodes, quitting",
+            "Журнал и тонкая настройка: тайм-ауты, узлы DHT, выход",
         ),
         SettingsSection::Keys => L(
             "Keyboard shortcuts across navigation, queue, and speed chart",
@@ -2186,8 +2186,8 @@ impl SettingsView {
                         .text_size(theme::fs(12.5))
                         .line_height(theme::fs(18.))
                         .child(L(
-                            "Try another word: “folder”, “peers”, “theme”, “port”.",
-                            "Попробуйте другое слово: «папка», «пиры», «тема», «порт».",
+                            "Try another word: “folder”, “peers”, “limit”, “port”.",
+                            "Попробуйте другое слово: «папка», «пиры», «лимит», «порт»",
                         )),
                 )
                 .child(
@@ -2549,7 +2549,7 @@ fn number_spec(key: Key) -> (u32, u32, String) {
             fmt_num(max as u64)
         ),
         Lang::Ru => format!(
-            "Целое число от 1 до {}, или пусто — без предела.",
+            "Целое число от 1 до {}, или пусто\u{a0}— без предела",
             fmt_num(max as u64)
         ),
     };
@@ -2595,7 +2595,7 @@ fn number_spec(key: Key) -> (u32, u32, String) {
             10_000_000,
             L(
                 "Enter a whole number of KB/s from 16 up, or leave it empty for no limit.",
-                "Целое число КБ/с от 16, или пусто — без предела.",
+                "Целое число КБ/с от 16, или пусто\u{a0}— без предела",
             )
             .to_owned(),
         ),
@@ -2683,7 +2683,7 @@ fn dht_nodes(text: &str) -> Result<Vec<String>, String> {
     {
         Some(bad) => Err(tr(
             format!("“{bad}” is not host:port, such as router.bittorrent.com:6881."),
-            format!("«{bad}» — не хост:порт, например router.bittorrent.com:6881."),
+            format!("«{bad}»\u{a0}— не хост:порт, например router.bittorrent.com:6881"),
         )),
         None => Ok(nodes),
     }
@@ -2725,7 +2725,7 @@ fn proxy_check(t: &str) -> Option<String> {
     (!is_socks5(t)).then(|| {
         L(
             "Write it as socks5://host:port or socks5h://host:port, with user:password@ before the host if the proxy asks for a login.",
-            "Формат: socks5://хост:порт или socks5h://хост:порт; если прокси просит вход — логин:пароль@ перед хостом.",
+            "Формат: socks5://хост:порт или socks5h://хост:порт; если прокси просит вход\u{a0}— логин:пароль@ перед хостом",
         )
         .to_owned()
     })

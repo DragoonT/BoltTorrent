@@ -308,7 +308,7 @@ impl SettingsView {
         )
         .hint(L(
             "Search asks Torznab indexers, such as Jackett or Prowlarr running on this computer. In Jackett, copy an indexer's Torznab feed address and the API key from the top of its page. Search and what you download from it use the regular internet and go to Intake, never to Air.",
-            "Поиск опрашивает индексаторы Torznab — например, Jackett или Prowlarr на этом компьютере. В Jackett скопируйте адрес Torznab-ленты индексатора и API-ключ сверху его страницы. Поиск и скачанное из него идут через обычный интернет и попадают в Приёмную, не в Эфир.",
+            "Поиск опрашивает индексаторы Torznab\u{a0}— например, Jackett или Prowlarr на этом компьютере. В\u{a0}Jackett скопируйте адрес Torznab-ленты индексатора и API-ключ сверху его страницы. Поиск и скачанное из него идут через обычный интернет и попадают в\u{a0}Приёмную, не в\u{a0}Эфир.",
         ))
         .keywords("jackett prowlarr torznab api");
         let rows_len = match &self.idx {
@@ -354,7 +354,7 @@ impl SettingsView {
                 ui::Row::new("set-idx-none", L("No indexers yet", "Индексаторов пока нет")).hint(
                     L(
                         "Add one to search from BoltTorrent.",
-                        "Добавьте, чтобы искать из BoltTorrent.",
+                        "Добавьте, чтобы искать из BoltTorrent",
                     ),
                 ),
             );
@@ -386,7 +386,7 @@ impl SettingsView {
             ui::Row::new("set-idx-save-row", L("Indexer list", "Список индексаторов"))
                 .hint(L(
                     "Unlike the other settings, the indexers are saved only with «Save indexers» (or Enter in one of their boxes). Unsaved changes are lost when you leave the page.",
-                    "В отличие от остальных настроек, индексаторы сохраняются только кнопкой «Сохранить индексаторы» (или Enter в их поле). Несохранённое пропадёт, если уйти со страницы.",
+                    "В\u{a0}отличие от остальных настроек, индексаторы сохраняются только кнопкой «Сохранить индексаторы» (или Enter в\u{a0}их поле). Несохранённое пропадёт, если уйти со страницы",
                 ))
                 .warn(dirty.then_some(L(
                     "Not saved yet: the indexers are saved only with «Save indexers» (or Enter in one of their boxes), and unsaved changes are lost when you leave the page.",
@@ -517,10 +517,10 @@ impl SettingsView {
             .hint(if x.enabled {
                 L(
                     "Search asks it; untick to skip it.",
-                    "Поиск опрашивает его; снимите галочку, чтобы пропускать.",
+                    "Поиск опрашивает его; снимите галочку, чтобы пропускать",
                 )
             } else {
-                L("Search skips it.", "Поиск его пропускает.")
+                L("Search skips it.", "Поиск его пропускает")
             })
             .error(error)
             .wide()

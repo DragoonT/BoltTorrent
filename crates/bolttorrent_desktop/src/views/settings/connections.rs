@@ -34,16 +34,16 @@ impl SettingsView {
     ) -> Div {
         let d = defaults::engine();
 
-        let peers = ui::Group::new(L("Peers and slots", "Пиры и слоты"))
+        let peers = ui::Group::new(L("Peers", "Пиры"))
             .row(self.num_row(
                 Num::new(
                     Key::PeersGlobal,
-                    L("Peers at once, all torrents", "Пиров одновременно на все раздачи"),
+                    L("Peers in total", "Пиров всего"),
                     s.peer_limit_global,
                 )
                 .hint(L(
-                    "Connections to peers across every torrent. Empty means no limit.",
-                    "Соединений с пирами на все раздачи вместе. Пусто — без предела.",
+                    "Connections to peers across all torrents. A peer is another computer with the same torrent.",
+                    "Соединения с\u{a0}пирами всех раздач вместе. Пир\u{a0}— другой компьютер, который качает или раздаёт ту же раздачу",
                 ))
                 .default(d.peer_limit_global),
                 p,
@@ -57,8 +57,8 @@ impl SettingsView {
                     s.peer_limit_default,
                 )
                 .hint(L(
-                    "For torrents without a limit of their own; set one in a torrent's details. Empty means no limit.",
-                    "Для раздач без своего предела — его задают в подробностях раздачи. Пусто — без предела.",
+                    "For torrents without a limit of their own; set one in a torrent's details.",
+                    "Для раздач без своего предела; свой задаётся в\u{a0}подробностях раздачи",
                 ))
                 .default(d.peer_limit_default),
                 p,
@@ -77,7 +77,7 @@ impl SettingsView {
                 )
                 .hint(L(
                     "The rest wait in the queue. A forced torrent does not count.",
-                    "Остальные ждут в очереди. Запущенные вне очереди не считаются.",
+                    "Остальные ждут в\u{a0}очереди. Запущенные вне очереди не считаются",
                 ))
                 .empty("3")
                 .default(Some(d.max_active_downloads)),
@@ -90,12 +90,12 @@ impl SettingsView {
         let seeds = self.num_row(
             Num::new(
                 Key::Seeds,
-                L("Seeding at once", "Раздаются одновременно"),
+                L("Seed at once", "Раздавать одновременно"),
                 s.max_active_seeds,
             )
             .hint(L(
-                "Finished downloads that seed at the same time; the rest wait their turn. Air always seeds everything. Empty means no limit.",
-                "Сколько готовых загрузок раздаются одновременно, остальные ждут. Эфир раздаёт всё. Пусто — без предела.",
+                "Finished downloads over this number wait their turn. Air always seeds everything.",
+                "Готовые загрузки сверх этого числа ждут своей очереди. Эфир раздаёт всё всегда",
             ))
             .default(d.max_active_seeds),
             p,
@@ -110,8 +110,8 @@ impl SettingsView {
                 s.default_seed_time_mins,
             )
             .hint(L(
-                "Minutes of seeding, or the ratio limit, whichever comes first. A torrent's own limit wins. Empty means off.",
-                "Минут раздачи или предел рейтинга — что наступит раньше. Свой предел раздачи важнее. Пусто — выключено.",
+                "Whichever comes first: the time or the ratio. A torrent's own limit wins.",
+                "Сработает то, что раньше: время или рейтинг. Свой предел у\u{a0}раздачи важнее",
             ))
             .unit(L("min", "мин"))
             .empty(L("off", "выключено"))
@@ -154,10 +154,10 @@ impl SettingsView {
             Box::new(cx.listener(move |this, _, _, cx| this.set_ratio(RATIOS[i], cx)))
         });
         let d = defaults::engine().default_ratio_limit;
-        ui::Row::new("set-ratio-row", L("Seed up to", "Раздавать до"))
+        ui::Row::new("set-ratio-row", L("Seed up to ratio", "Раздавать до рейтинга"))
             .hint(L(
-                "How much a new download sends before it stops; ∞ never stops. A torrent's own limit is in its details.",
-                "Сколько новая загрузка отдаст, прежде чем остановиться; ∞ — без остановки. Свой предел — в подробностях раздачи.",
+                "Ratio is uploaded ÷ size: 1.5× sends one and a half times the size. ∞ never stops. A torrent's own limit is in its details.",
+                "Рейтинг показывает, сколько отдано относительно размера: при 1,5× раздача отдаст в\u{a0}полтора раза больше. ∞\u{a0}— не останавливать. Свой предел задаётся в\u{a0}подробностях раздачи.",
             ))
             .control(control)
             .changed(

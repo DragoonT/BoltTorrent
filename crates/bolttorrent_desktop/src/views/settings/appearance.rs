@@ -298,7 +298,7 @@ impl SettingsView {
                     .text_color(p.text_3)
                     .child(L(
                         "Rest the pointer on a theme to see it here. A click puts it on the whole window, and you can undo it right away.",
-                        "Наведите на тему — превью покажет её. Щелчок применит тему ко всему окну, отменить можно тут же.",
+                        "Наведите на тему\u{a0}— превью покажет её. Щелчок применит тему ко всему окну, отменить можно тут же",
                     )),
             );
         div()
@@ -489,7 +489,7 @@ impl SettingsView {
                 Look::Classic,
                 L(
                     "Menu, tool bar and table, as in qBittorrent",
-                    "Меню, панель кнопок и таблица, как в qBittorrent",
+                    "Меню, панель кнопок и таблица, как в\u{a0}qBittorrent",
                 ),
             ),
         ] {
@@ -574,7 +574,7 @@ impl SettingsView {
         )
         .hint(L(
             "«Match Windows» follows the app mode of Windows.",
-            "«Как в Windows» следует за режимом приложений Windows.",
+            "«Как в\u{a0}Windows» следует за режимом приложений Windows",
         ))
         .keywords("theme dark light тема тёмная светлая")
         .control(ui::choice("set-look-mode", &items, now, p, |t| {
@@ -593,7 +593,7 @@ impl SettingsView {
                     ui::Row::new("set-presets-row", L("Themes", "Темы"))
                         .hint(L(
                             "The dark and the light themes of the window's look.",
-                            "Тёмные и светлые темы вида окна.",
+                            "Тёмные и светлые темы вида окна",
                         ))
                         .keywords(THEME_WORDS)
                         .wide()
@@ -803,7 +803,7 @@ impl SettingsView {
                     ui::Row::new("set-accent-row", title)
                         .hint(L(
                             "The colour of buttons, selection and bars, or your own #RRGGBB.",
-                            "Цвет кнопок, выделения и полос или свой #RRGGBB.",
+                            "Цвет кнопок, выделения и полос или свой #RRGGBB",
                         ))
                         .keywords("accent colour color hex swatch цвет свой")
                         .wide()
@@ -985,12 +985,12 @@ impl SettingsView {
         } else {
             div().text_color(p.text_3).child(match look {
                 Look::Tablo => L(
-                    "The colour of the switch, selection, buttons and bars. Too pale for paper, it turns into the ink of a dark pill, like the lime.",
-                    "Цвет переключателя, выделения, кнопок и полос. Слишком светлый для «бумаги» становится надписью на тёмной плашке, как лайм.",
+                    "The colour of switches, selection, buttons and bars. Too pale for a light theme, it becomes the text on a dark pill, like the lime.",
+                    "Цвет переключателей, выделения, кнопок и полос. Слишком светлый для светлой темы цвет становится надписью на тёмной плашке, как лайм",
                 ),
                 Look::Classic => L(
                     "The theme's own: blue Intake, green Air. A colour of your own paints both tabs; the colours of states stay.",
-                    "Свой у темы: синяя Приёмная, зелёный Эфир. Выбранный цвет красит обе вкладки; цвета состояний раздач остаются.",
+                    "Свой у\u{a0}темы: синяя Приёмная, зелёный Эфир. Выбранный цвет красит обе вкладки; цвета состояний раздач остаются",
                 ),
             })
         };
@@ -1188,7 +1188,7 @@ impl SettingsView {
                         .text_color(p.amber)
                         .child(match lang() {
                             Lang::En => format!("“{f}” is not installed; {now} stands in."),
-                            Lang::Ru => format!("Шрифта «{f}» нет в системе — вместо него {now}."),
+                            Lang::Ru => format!("Шрифта «{f}» нет в\u{a0}системе\u{a0}— вместо него {now}"),
                         }),
                 )
             });
@@ -1422,7 +1422,7 @@ impl SettingsView {
             ui::Row::new("set-text-row", L("Text size", "Размер текста"))
                 .hint(L(
                     "Big figures grow less, so the tiles keep their room.",
-                    "Крупные цифры растут меньше — плиткам хватает места.",
+                    "Крупные цифры растут меньше\u{a0}— плиткам хватает места",
                 ))
                 .keywords("scale zoom масштаб")
                 .control(ui::choice("set-text", &sizes, near, p, |n| {
@@ -1449,7 +1449,7 @@ impl SettingsView {
         let density = ui::Row::new("set-density-row", L("Density", "Плотность"))
             .hint(L(
                 "The height of the rows in the list and the table.",
-                "Высота строк в списке и таблице.",
+                "Высота строк в\u{a0}списке и таблице",
             ))
             .control(ui::choice("set-density", &densities, a.density, p, |v| {
                 Box::new(
@@ -1475,7 +1475,7 @@ impl SettingsView {
         let corners = ui::Row::new("set-corners-row", L("Corners", "Углы"))
             .hint(L(
                 "Of cards, buttons, fields and menus.",
-                "У карточек, кнопок, полей и меню.",
+                "У\u{a0}карточек, кнопок, полей и меню",
             ))
             .keywords("radius rounded скругление")
             .control(ui::choice(
@@ -1524,7 +1524,7 @@ impl SettingsView {
         let motion = ui::Row::new("set-motion-row", L("Motion", "Анимация"))
             .hint(L(
                 "«As Windows» follows «Show animations». «Less» keeps the fades and drops the movement.",
-                "«Как в Windows» — по настройке «Показывать анимацию». «Меньше» — без движения, только плавная смена.",
+                "«Как в\u{a0}Windows»\u{a0}— по настройке «Показывать анимацию». «Меньше»\u{a0}— без движения, только плавная смена",
             ))
             .keywords("animation animations анимации движение")
             .control(ui::choice("set-motion", &motions, a.motion, p, |v| {
@@ -1549,12 +1549,12 @@ impl SettingsView {
         .hint(if cx.reduce_motion() {
             L(
                 "Not now: with less motion (above, or Windows' «Show animations» off) the wheel moves a step at once.",
-                "Сейчас не действует: при сокращённой анимации (выше или «Показывать анимацию» в Windows) колесо прокручивает сразу на шаг.",
+                "Сейчас не действует: при сокращённой анимации (выше или «Показывать анимацию» в\u{a0}Windows) колесо прокручивает сразу на шаг",
             )
         } else {
             L(
                 "The mouse wheel glides to its place instead of jumping a notch at a time.",
-                "Колесо мыши плавно доводит список до места, а не прыгает на щелчок.",
+                "Колесо мыши плавно доводит список до места, а не прыгает на щелчок",
             )
         })
         .keywords("wheel scroll колесо")
@@ -1579,7 +1579,7 @@ impl SettingsView {
             )
             .hint(L(
                 "Windows 11's backdrop shows a hint of the wallpaper's colour through the window.",
-                "Фон Windows 11: сквозь окно чуть проступает цвет обоев.",
+                "Фон Windows 11: сквозь окно чуть проступает цвет обоев",
             ))
             .on_click(cx.listener(|this, _, _, cx| this.edit_appearance(cx, |a| a.mica = !a.mica)))
             .changed(
@@ -1591,7 +1591,7 @@ impl SettingsView {
             ui::Row::new("set-mica", L("Mica backdrop", "Фон Mica"))
                 .hint(L(
                     "This version of Windows has no Mica; the window stays opaque.",
-                    "В этой версии Windows нет Mica — окно остаётся непрозрачным.",
+                    "В\u{a0}этой версии Windows нет Mica\u{a0}— окно остаётся непрозрачным",
                 ))
                 .control(
                     div()
