@@ -3,8 +3,8 @@
 //! adapter can drop. The torrents and live graphs use the seeded generator from mock.ts, and
 //! the Statistics page has its own year of daily traffic.
 //!
-//! Scenario (`--scenario`): normal | lost | empty | starting | firstday | noadapter. `--reach none`: nobody
-//! reached Air.
+//! Scenario (`--scenario`): normal | lost | empty | starting | firstday | noadapter | troubles.
+//! `--reach none`: nobody reached Air.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -22,6 +22,7 @@ use super::{Backend, BackendEvent, Call, ready, types::*};
 mod qb;
 use qb::{demo_peer_extra, demo_piece_availability};
 mod i2p;
+mod troubles;
 #[path = "demo_limits.rs"]
 mod limits;
 #[path = "demo_window.rs"]
@@ -61,6 +62,9 @@ pub enum Scenario {
     /// A first start without an adapter: Empty, and config.toml's default adapter is not
     /// there («Адаптер не выбран», the hints of round 13).
     NoAdapter,
+    /// The torrents of Normal with troubles of every kind (round 14, «Что починить»): Air's
+    /// port moved and nobody connects, a dead tracker and a silent one, files gone, a full disk.
+    Troubles,
 }
 
 impl Scenario {
@@ -72,6 +76,7 @@ impl Scenario {
             "starting" => Some(Scenario::Starting),
             "firstday" => Some(Scenario::FirstDay),
             "noadapter" => Some(Scenario::NoAdapter),
+            "troubles" => Some(Scenario::Troubles),
             _ => None,
         }
     }
@@ -996,6 +1001,8 @@ impl State {
                 intake_encryption: Encryption::Prefer,
                 air_port: Some(51413),
                 intake_port: Some(6881),
+                air_port_lost: None,
+                intake_port_lost: None,
                 intake_adapter: None,
                 preallocate: true,
                 incomplete_folder: Some("D:\\Downloads\\Incomplete".into()),
@@ -1206,6 +1213,10 @@ impl State {
                 };
             }
             _ => {}
+        }
+
+        if scenario == Scenario::Troubles {
+            troubles::set(&mut st);
         }
 
         // 30 minutes of history, with the adapter gone for 40 seconds 14 minutes ago. The
@@ -1766,10 +1777,14 @@ impl State {
         Snapshot {
             link: self.link.clone(),
             intake_link: self.intake_link.clone(),
-            air_reach: AirReach {
-                incoming: if self.opts.reach_none { 0 } else { 37 },
-                private_address: true,
-                up_since_unix: self.up().then(|| self.started.saturating_sub(7700)),
+            air_reach: if self.opts.scenario == Scenario::Troubles {
+                troubles::reach(self)
+            } else {
+                AirReach {
+                    incoming: if self.opts.reach_none { 0 } else { 37 },
+                    private_address: true,
+                    up_since_unix: self.up().then(|| self.started.saturating_sub(7700)),
+                }
             },
             torrents: self
                 .torrents
@@ -3264,7 +3279,13 @@ impl Backend for DemoBackend {
 
     fn free_space(&self, path: &str) -> Call<Option<u64>> {
         let c = path.len() >= 2 && path[..2].eq_ignore_ascii_case("c:");
-        ready(Ok(Some(if c {
+        let full = self
+            .now(|s| Ok(s.opts.scenario == Scenario::Troubles))
+            .now_or_never_result()
+            .unwrap_or(false);
+        ready(Ok(Some(if full && !c {
+            (0.3 * GB) as u64
+        } else if c {
             (38.0 * GB) as u64
         } else {
             (412.0 * GB) as u64
@@ -3377,6 +3398,11 @@ impl Backend for DemoBackend {
         self.later(900, move |s| {
             let t = s.find(&hash)?;
             t.t.folder = format!("{folder}\\{}", t.t.original_name);
+            // It stood on a full disk: from the new place it goes on.
+            if t.t.state == StateName::Error {
+                t.t.state = StateName::Downloading;
+                t.t.error = None;
+            }
             let name = t.t.name.clone();
             s.add_log(
                 LogLevel::Info,
@@ -3587,6 +3613,12 @@ impl Backend for DemoBackend {
             let mut pick = || 49152 + s.r.below(16000.0) as u16;
             let air = air.unwrap_or_else(&mut pick);
             let intake = intake.unwrap_or_else(&mut pick);
+            if s.settings.air_port != Some(air) {
+                s.settings.air_port_lost = None;
+            }
+            if s.settings.intake_port != Some(intake) {
+                s.settings.intake_port_lost = None;
+            }
             s.settings.air_port = Some(air);
             s.settings.intake_port = Some(intake);
             if let Link::Up { listen_port, .. } = &mut s.link {

@@ -865,6 +865,8 @@ fn convert_snapshot(
             default_seed_time_mins: settings.default_seed_time_mins,
             air_port: settings.air_port,
             intake_port: settings.intake_port,
+            air_port_lost: settings.air_port_lost,
+            intake_port_lost: settings.intake_port_lost,
             speed_mode: settings.speed_mode.into(),
             move_completed_to: settings
                 .move_completed_to

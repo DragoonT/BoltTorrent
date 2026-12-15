@@ -21,6 +21,7 @@ mod sys;
 mod tabs;
 mod theme;
 mod tray;
+mod trouble;
 mod views;
 
 #[cfg(test)]

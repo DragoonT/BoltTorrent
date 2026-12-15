@@ -27,6 +27,8 @@ use crate::{
 mod marks_and_hints;
 /// Round 13, idea 10: the whole window by keyboard.
 mod keyboard;
+/// Round 14: «Что починить» and the two halves for dropped files.
+mod troubles;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]

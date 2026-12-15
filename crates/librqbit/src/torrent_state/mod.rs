@@ -891,7 +891,9 @@ impl ManagedTorrent {
                 }
                 ManagedTorrentState::Error(e) => {
                     resp.state = S::Error;
-                    resp.error = Some(format!("{e:?}"))
+                    // BoltTorrent: the whole chain in one line. `{e:?}` puts the cause ("(os error
+                    // 112)") on later lines, and the engine keeps only the first.
+                    resp.error = Some(format!("{e:#}"))
                 }
                 ManagedTorrentState::None => {
                     resp.state = S::Error;

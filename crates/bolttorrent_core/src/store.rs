@@ -83,6 +83,10 @@ pub struct EngineSettings {
     pub utp: Option<bool>,
     pub air_port: Option<u16>,
     pub intake_port: Option<u16>,
+    /// The port a network was told to use and found busy; it took another (`air_port` is that
+    /// one now), and a VPN or a router may still forward this one. None once a port is set.
+    pub air_port_lost: Option<u16>,
+    pub intake_port_lost: Option<u16>,
     pub intake_adapter: Option<String>,
     pub intake_dht: bool,
     pub intake_utp: bool,
@@ -144,6 +148,8 @@ impl Default for EngineSettings {
             utp: None,
             air_port: None,
             intake_port: None,
+            air_port_lost: None,
+            intake_port_lost: None,
             intake_adapter: None,
             intake_dht: true,
             intake_utp: false,
