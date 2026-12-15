@@ -1,8 +1,9 @@
 //! The row of tiles at the top of a tab (Tablo; it took the hero's place), 158 px high.
 //!
 //! The first tile is the tab's speed in big figures over half an hour of traffic in solid
-//! columns, with the engine's events riding over them and the brush that picks a stretch (drag,
-//! or ← → with Shift). Then three small tiles: Intake shows upload, the queue and today; Air the
+//! columns, with the engine's events riding over them as signs (▲ ✓ ! ✕, round 13 «Знаки»: a
+//! click opens the journal at the event) and the brush that picks a stretch (drag, or ← → with
+//! Shift). Then three small tiles: Intake shows upload, the queue and today; Air the
 //! adapter, the copies given away and today.
 //!
 //! The columns are painted on a canvas; the marks, the band, the tip and the bubble are absolute
@@ -967,14 +968,26 @@ impl Render for HeroView {
             .collect();
         // A label shows on hover only: the tiles beside the chart have no room for one that
         // stays (the adapter tile tells about the latest loss in words).
-        let mark_els: Vec<AnyElement> = marks
+        let sign = mark_side(window.scale_factor());
+        let places: Vec<(f32, EventTone)> = marks
+            .iter()
+            .map(|e| (axis.x_of(e.at_unix), event_tone(e)))
+            .collect();
+        let groups = signs(&places, MARK_DISC);
+        // Over a sign its own label speaks: the column's tip would lie across it.
+        let on_mark = self.hover_mark.is_some_and(|(at, i)| {
+            groups.get(i).is_some_and(|g| marks[g[0]].at_unix == at)
+        });
+        let mark_els: Vec<AnyElement> = groups
             .iter()
             .enumerate()
-            .map(|(i, e)| {
-                let x = axis.x_of(e.at_unix);
-                let key = (e.at_unix, i);
-                let show = self.hover_mark == Some(key);
-                event_mark(e, i, x, x > wc * 0.6, show, &p, cx)
+            .map(|(i, group)| {
+                let told: Vec<&EngineEvent> = group.iter().map(|&k| &marks[k]).collect();
+                let (head, x) = (told[0], places[group[0]].0);
+                let show = self.hover_mark == Some((head.at_unix, i));
+                // Where a click leads: a torrent's journal, or the window's.
+                let to_torrent = m.journal_of(head).is_some();
+                event_mark(&told, i, x, show, to_torrent, sign, &p, cx)
             })
             .collect();
 
@@ -1001,7 +1014,10 @@ impl Render for HeroView {
         };
 
         let cursor_x = self.cursor.map(|c| axis.x_of(end.saturating_sub(c)));
-        let pointer = self.hover.or(cursor_x).filter(|x| *x >= 0. && *x < wc);
+        let pointer = self
+            .hover
+            .or(cursor_x)
+            .filter(|x| !on_mark && *x >= 0. && *x < wc);
         let hover_col = pointer.map(|x| ((x / pitch).floor() as usize).min(n - 1));
         let tip_el = match (pointer, self.drag, history) {
             (Some(x), None, Some(_)) => {
@@ -1319,6 +1335,7 @@ impl Render for HeroView {
             })
             .when_some(tip_el, |el, (x, text)| {
                 let chip = div()
+                    .debug_selector(|| "hero-tip".to_owned())
                     .absolute()
                     .bottom(px(CHART_H + 4.))
                     .px(px(7.))
@@ -1849,61 +1866,165 @@ impl Render for HeroView {
     }
 }
 
-/// An event over the chart: a round mark in the band above the columns; its label shows on
-/// hover.
+/// The sign of an event over the chart (round 13, «Знаки»), so its shape speaks without its
+/// colour: ▲ the adapter went away, ✓ a copy, a check or a download done, ! a tracker or the
+/// port, ✕ an error. The icon's key and whether its solid twin is drawn.
+fn mark_sign(k: EventKind) -> (&'static str, bool) {
+    use EventKind::*;
+    match k {
+        AdapterLost => ("triangle", true),
+        FirstCopy | Copies | CheckDone | DownloadDone | RatioReached | AdapterBack => {
+            ("check", false)
+        }
+        TorrentError | SessionError => ("x", false),
+        TrackerError | PortFallback | Added | Removed | Upload => ("circle-alert", false),
+    }
+}
+
+/// The side of a mark's target and of the disc its sign sits on.
+const MARK_HIT: f32 = 24.;
+const MARK_DISC: f32 = 16.;
+
+/// The side of a mark's sign at this display scale: 13 px, in whole device pixels so it stays
+/// as crisp as the icon set's own sizes (`icons::SIZES` has no 13).
+fn mark_side(scale: f32) -> f32 {
+    (13. * scale).round() / scale
+}
+
+/// Which events share a sign: two nearer than `gap` would cover each other. Each group is its
+/// sign's events, the gravest first (the newest of equals); the sign stands at that one's time.
+/// `marks`: where each event is and its tone, newest first.
+fn signs(marks: &[(f32, EventTone)], gap: f32) -> Vec<Vec<usize>> {
+    let mut order: Vec<usize> = (0..marks.len()).collect();
+    order.sort_by_key(|&i| match marks[i].1 {
+        EventTone::Red => 0,
+        EventTone::Amber => 1,
+        EventTone::Green => 2,
+        EventTone::Blue | EventTone::Gray => 3,
+    });
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for i in order {
+        let far = |g: &Vec<usize>| (marks[g[0]].0 - marks[i].0).abs();
+        match out
+            .iter_mut()
+            .filter(|g| far(g) < gap)
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
+        {
+            Some(g) => g.push(i),
+            None => out.push(vec![i]),
+        }
+    }
+    out
+}
+
+/// How many events a sign's label tells; the rest are a number.
+const MARK_LINES: usize = 3;
+
+/// The sign of an event over the chart, riding over the tops of the columns on a small disc of
+/// the tile's colour (so it reads over a column too). Under the pointer its 24 px target lights
+/// and the label says when, what, and that a click opens the journal at it. `told`: the event
+/// and those that share its sign (`signs`).
+#[allow(clippy::too_many_arguments)]
 fn event_mark(
-    e: &EngineEvent,
+    told: &[&EngineEvent],
     i: usize,
     x: f32,
-    right: bool,
     show: bool,
+    to_torrent: bool,
+    sign: f32,
     p: &Palette,
     cx: &Context<HeroView>,
 ) -> AnyElement {
+    let e = told[0];
     let tone = event_tone(e);
-    let label = format!(
-        "{} · {}{}",
-        clock(e.at_unix, false),
-        e.name
-            .as_ref()
-            .map(|n| format!("{n}: "))
-            .unwrap_or_default(),
-        event_text(e)
-    );
+    let line = |e: &EngineEvent| {
+        let text = format!(
+            "{} · {}{}",
+            clock(e.at_unix, false),
+            e.name
+                .as_ref()
+                .map(|n| format!("{n}: "))
+                .unwrap_or_default(),
+            event_text(e)
+        );
+        div()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(if event_tone(e) == EventTone::Red {
+                p.red
+            } else {
+                p.text
+            })
+            .child(text)
+    };
+    let more = told.len().saturating_sub(MARK_LINES);
     let key = (e.at_unix, i);
     let label_el = div()
-        .absolute()
-        .bottom(px(16.))
-        .px(px(7.))
-        .py(px(2.))
-        .rounded(theme::r(6.))
+        .debug_selector(|| "hero-ev-label".to_owned())
+        .max_w(theme::fs(540.))
+        .px(px(9.))
+        .py(px(6.))
+        .rounded(theme::r(8.))
         .bg(p.menu)
         .border_1()
         .border_color(p.line_2)
-        .text_size(theme::fs(11.))
-        .whitespace_nowrap()
-        .text_color(if tone == EventTone::Red {
-            p.red
-        } else {
-            p.text_2
+        .shadow(p.shadow())
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .text_size(theme::fs(11.5))
+        .children(told.iter().take(MARK_LINES).map(|e| line(e)))
+        .when(more > 0, |d| {
+            d.child(div().text_color(p.text_2).child(match crate::i18n::lang() {
+                crate::i18n::Lang::En => format!("and {more} more"),
+                crate::i18n::Lang::Ru => format!("и\u{a0}ещё {more}"),
+            }))
         })
-        .child(label);
-    let label_el = if right {
-        label_el.right(px(-2.))
-    } else {
-        label_el.left(px(-2.))
-    };
+        .child(div().text_color(p.text_2).child(if to_torrent {
+            L(
+                "Click to open the journal at this event",
+                "Щёлкните\u{a0}— откроется журнал на\u{a0}этом событии",
+            )
+        } else {
+            L(
+                "Click to open the event journal at this event",
+                "Щёлкните\u{a0}— откроется общий журнал на\u{a0}этом событии",
+            )
+        }));
+    // Under the sign, over the columns (the figure above stays in sight), and never past the
+    // window's edge.
+    let label_el = div()
+        .absolute()
+        .top(px(MARK_HIT + 2.))
+        .left_0()
+        .child(
+            deferred(
+                anchored()
+                    .snap_to_window_with_margin(px(8.))
+                    .child(label_el),
+            )
+            .with_priority(1),
+        );
+    let (icon, solid) = mark_sign(e.kind);
+    let color = tone_color(tone, p);
+    let ev = e.clone();
+    let (hot, ring) = (p.raise_2, p.line_2);
     div()
         .id(SharedString::from(format!("hero-ev-{i}")))
+        .debug_selector(move || format!("hero-ev-{i}"))
         .absolute()
-        .top(px(MARKS_H * 0.4 - 7.))
-        .left(px(x - 7.))
-        .size(px(14.))
+        // The sign's middle a little above the columns' tops: it rides over them.
+        .top(px(MARKS_H * 0.6 - MARK_HIT / 2.))
+        .left(px(x - MARK_HIT / 2.))
+        .size(px(MARK_HIT))
         .flex()
         .items_center()
         .justify_center()
-        .cursor_default()
+        .cursor_pointer()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.hover_mark = None;
+            this.model.update(cx, |m, cx| m.show_event(&ev, cx));
+        }))
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             if *hovered {
                 this.hover_mark = Some(key);
@@ -1912,8 +2033,29 @@ fn event_mark(
             }
             cx.notify();
         }))
-        .child(div().size(px(6.)).rounded_full().bg(tone_color(tone, p)))
-        .when(show, |el| el.child(deferred(label_el).with_priority(1)))
+        .child(
+            div()
+                .size(px(if show { MARK_HIT } else { MARK_DISC }))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .map(|d| {
+                    if show {
+                        d.bg(hot).border_1().border_color(ring)
+                    } else {
+                        d.bg(p.bg_2)
+                    }
+                })
+                .child(
+                    gpui_kit::svg()
+                        .path(theme::icon_path(icon, solid))
+                        .size(px(sign))
+                        .flex_shrink_0()
+                        .text_color(color),
+                ),
+        )
+        .when(show, |el| el.child(label_el))
         .into_any_element()
 }
 
@@ -2327,6 +2469,63 @@ mod tests {
         assert!(!marked(Kind::Intake, EventKind::AdapterLost));
         assert!(marked(Kind::Intake, EventKind::DownloadDone));
         assert!(!marked(Kind::Air, EventKind::Added));
+    }
+
+    /// «Знаки»: the four kinds of Air's marks have four shapes, and every marked event of
+    /// either tab has one of them, drawn from the set.
+    #[test]
+    fn every_mark_has_a_sign_and_the_four_kinds_differ() {
+        use EventKind::*;
+        let lost = mark_sign(AdapterLost);
+        assert_eq!(lost, ("triangle", true), "▲ solid");
+        assert_eq!(mark_sign(FirstCopy).0, "check");
+        assert_eq!(mark_sign(CheckDone).0, "check");
+        assert_eq!(mark_sign(TrackerError).0, "circle-alert");
+        assert_eq!(mark_sign(TorrentError).0, "x");
+        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+            let side = mark_side(scale);
+            assert_eq!(side * scale, (side * scale).round(), "whole pixels at {scale}");
+            assert!((12.5..=13.5).contains(&side), "{side} at {scale}");
+        }
+        let four: std::collections::HashSet<_> =
+            [AdapterLost, FirstCopy, TrackerError, TorrentError]
+                .into_iter()
+                .map(|k| mark_sign(k).0)
+                .collect();
+        assert_eq!(four.len(), 4);
+        let all = [
+            AdapterLost, AdapterBack, PortFallback, TrackerError, CheckDone, DownloadDone,
+            FirstCopy, RatioReached, Added, Removed, TorrentError, SessionError, Copies, Upload,
+        ];
+        for k in all {
+            if marked(Kind::Air, k) || marked(Kind::Intake, k) {
+                let (icon, solid) = mark_sign(k);
+                assert!(crate::icons::find(&format!("icons/{icon}.svg")).is_some(), "{k:?}");
+                assert!(!solid || crate::icons::has_fill(icon), "{k:?}");
+            }
+        }
+    }
+
+    /// Signs never cover each other: events too near for two share the gravest one's, at its
+    /// time, and none is lost.
+    #[test]
+    fn near_events_share_the_gravest_ones_sign() {
+        use EventTone::*;
+        // Newest first: the port and the return just after the loss, a copy far from them.
+        let marks = [(212., Gray), (211., Amber), (200., Red), (40., Green)];
+        assert_eq!(signs(&marks, 16.), vec![vec![2, 1, 0], vec![3]]);
+        // Equals: the newest. Just far enough: two signs.
+        assert_eq!(signs(&[(50., Red), (45., Red)], 16.), vec![vec![0, 1]]);
+        assert_eq!(signs(&[(50., Red), (34., Red)], 16.), vec![vec![0], vec![1]]);
+        // A long row of them: the signs keep their distance.
+        let row: Vec<(f32, EventTone)> = (0..40).map(|i| (i as f32 * 5., Amber)).collect();
+        let got = signs(&row, 16.);
+        assert_eq!(got.iter().map(Vec::len).sum::<usize>(), row.len());
+        for (a, g) in got.iter().enumerate() {
+            for h in &got[a + 1..] {
+                assert!((row[g[0]].0 - row[h[0]].0).abs() >= 16.);
+            }
+        }
     }
 
     #[test]

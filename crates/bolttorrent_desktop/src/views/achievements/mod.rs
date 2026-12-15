@@ -200,19 +200,9 @@ pub fn flat(top: Hsla, under: Hsla) -> Hsla {
     theme::mix(Hsla { a: 1., ..top }, under, top.a)
 }
 
-/// The colour of a tier: its rim's light, for dots and words.
+/// The colour of a tier, as its badges' outline has it, for dots and words.
 pub fn tier_color(t: Tier, p: &Palette) -> Hsla {
-    let hex = match (t, p.dark) {
-        (Tier::Bronze, true) => 0xd99a66,
-        (Tier::Bronze, false) => 0xa0602f,
-        (Tier::Silver, true) => 0xc9ced6,
-        (Tier::Silver, false) => 0x7c838d,
-        (Tier::Gold, true) => 0xf2c44f,
-        (Tier::Gold, false) => 0xa87708,
-        (Tier::Platinum, true) => 0xb9d3f2,
-        (Tier::Platinum, false) => 0x5c7ea8,
-    };
-    gpui_kit::rgb(hex).into()
+    gpui_kit::rgb(art::tier_hex(Some(t), p.dark)).into()
 }
 
 /// What a badge says under its name: the date, or a bar and the numbers.
@@ -260,8 +250,8 @@ pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
 // ---- the toast ----------------------------------------------------------------------------------
 
 /// The inside of an achievement toast: its badges, what happened and what it was, and the
-/// toast's button under the words.
-pub fn toast_line(t: &Toast, p: &Palette, action: Option<AnyElement>) -> Div {
+/// toast's button under the words. In a narrow toast the badges stand over the words.
+pub fn toast_line(t: &Toast, narrow: bool, p: &Palette, action: Option<AnyElement>) -> Div {
     let panel = p.menu;
     let single = t.awards.len() == 1;
     let mut stack = div().relative().flex_shrink_0();
@@ -354,14 +344,13 @@ pub fn toast_line(t: &Toast, p: &Palette, action: Option<AnyElement>) -> Div {
             )
             .children(action.map(|a| div().mt(px(6.)).flex().child(a)))
     };
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .items_start()
-        .gap(px(12.))
-        .child(stack)
-        .child(text)
+    let line = div().flex_1().min_w_0().flex();
+    if narrow {
+        let text = text.flex_none().w_full();
+        line.flex_col().gap(px(6.)).child(stack).child(text)
+    } else {
+        line.items_start().gap(px(12.)).child(stack).child(text)
+    }
 }
 
 // ---- the gallery --------------------------------------------------------------------------------

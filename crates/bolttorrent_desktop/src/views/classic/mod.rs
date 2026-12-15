@@ -11,6 +11,7 @@
 //! overlays of the root view.
 
 mod anim;
+pub mod empty_pane;
 mod filter_acts;
 pub mod picker;
 mod pop;
@@ -133,25 +134,37 @@ pub(crate) fn pane_width(l: &ClassicLayout, vw: f32) -> f32 {
     }
 }
 
-/// Where Classic's toasts stand, as (right, bottom) offsets in the window: clear of the details
-/// pane, left of it when it is docked on the right, above it when it is under the table.
+/// The narrowest a Classic toast gets: a sidebar made narrower than this lets it reach out.
+pub(crate) const TOAST_MIN_W: f32 = 190.;
+
+/// Where Classic's toasts stand (round 13, «слева внизу»): at the bottom left, over the filter
+/// sidebar and inside it, just above the status bar (no wider than Tablo's). The sidebar's lower
+/// part is the window's quietest place; at the right they covered the table's seeds, peers and
+/// speeds. With the sidebar hidden they keep the corner, clear of the details pane (above it
+/// when it is under the table), at full width.
 pub(crate) fn toast_room(
     l: &ClassicLayout,
     folded: bool,
     detached: bool,
-    (vw, vh): (f32, f32),
-) -> (f32, f32) {
+    stats: bool,
+    vh: f32,
+) -> crate::views::toasts::Spot {
+    use crate::views::toasts::{Spot, TOAST_W};
     let low = STATUS_H + 12.;
-    match l.pane {
-        _ if detached => (16., low),
-        PaneDock::Right if !folded => (pane_width(l, vw) + 16., low),
-        PaneDock::Bottom if folded => (16., low + STRIP_H),
+    if l.side {
+        let w = (ClassicView::side_w(l) - 16.).clamp(TOAST_MIN_W, TOAST_W);
+        return Spot::left(8., low, w);
+    }
+    let bottom = match l.pane {
+        _ if detached || stats => low,
+        PaneDock::Bottom if folded => low + STRIP_H,
         PaneDock::Bottom => {
             let main_h = vh - TITLE_H - TOOL_H - STATUS_H;
-            (16., low + l.pane_h.min(ClassicView::pane_max(main_h)))
+            low + l.pane_h.min(ClassicView::pane_max(main_h))
         }
-        _ => (16., low),
-    }
+        _ => low,
+    };
+    Spot::left(12., bottom, TOAST_W)
 }
 
 /// The status groups of the sidebar.
@@ -1305,6 +1318,34 @@ mod tests {
         assert_eq!(pane_width(&l, 1200.), 1200. - ClassicView::side_room(&l));
         l.side = false;
         assert_eq!(pane_width(&l, 1200.), 1200.);
+    }
+
+    #[test]
+    fn toasts_stand_over_the_sidebar_and_keep_the_corner_without_it() {
+        let _g = crate::i18n::TEST_LOCK.lock();
+        let mut l = ClassicLayout::default();
+        // Over the sidebar: at the left, just above the status bar, about as wide as it.
+        let s = toast_room(&l, false, false, false, 820.);
+        assert!(s.left);
+        assert_eq!(s.bottom, STATUS_H + 12.);
+        assert!(s.w >= TOAST_MIN_W);
+        assert!(s.x + s.w <= ClassicView::side_w(&l), "inside the sidebar: {s:?}");
+        // A wide sidebar: no wider than a toast.
+        l.side_w = layout::SIDE_MAX;
+        assert!(toast_room(&l, false, false, false, 820.).w <= crate::views::toasts::TOAST_W);
+        // The pane under the table does not move them: they are beside it, not over it.
+        l.pane = PaneDock::Bottom;
+        assert_eq!(toast_room(&l, false, false, false, 820.).bottom, STATUS_H + 12.);
+        // The sidebar hidden: the same corner, above the pane under the table.
+        l.side = false;
+        let s = toast_room(&l, false, false, false, 820.);
+        assert!(s.left);
+        assert!(s.bottom > STATUS_H + 12. + 100., "clear of the pane: {s:?}");
+        assert_eq!(s.w, crate::views::toasts::TOAST_W);
+        assert_eq!(toast_room(&l, true, false, false, 820.).bottom, STATUS_H + 12. + STRIP_H);
+        // With Statistics open (no pane) or the details in a window of their own: down low.
+        assert_eq!(toast_room(&l, false, false, true, 820.).bottom, STATUS_H + 12.);
+        assert_eq!(toast_room(&l, false, true, false, 820.).bottom, STATUS_H + 12.);
     }
 
     #[test]

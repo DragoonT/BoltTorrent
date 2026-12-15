@@ -15,6 +15,10 @@
 //! 125, 150, 175 and 200 % (GPUI rounds an icon's box to device pixels edge by edge, so a 13 px
 //! icon is 16 px at one place and 17 at the next).
 //!
+//! Added by hand since (`import_icons.py` keeps such files): the Settings keys of round 12 and,
+//! in round 13, `triangle` (Phosphor's triangle, Bold and Fill: the outer edge of its warning
+//! sign without the «!»), the Air chart's mark of a lost adapter.
+//!
 //! The window caption buttons (minimise, maximise, close) are not part of the set: they stay
 //! Segoe Fluent glyphs like every Windows 11 window (`theme::caption_icon`).
 
@@ -118,7 +122,8 @@ mod tests {
         "puzzle", "radio", "radio-tower", "refresh-cw", "rename", "rotate-ccw", "rss", "save",
         "scroll-text", "search", "send", "settings", "settings-2", "shield-check",
         "sliders-horizontal", "square-arrow-out-up-right", "sun", "sun-moon", "table-2", "terminal",
-        "trash", "triangle-alert", "trophy", "undo-2", "unplug", "upload", "user-plus", "users",
+        "trash", "triangle", "triangle-alert", "trophy", "undo-2", "unplug", "upload", "user-plus",
+        "users",
         "wrench", "x", "zap",
     ];
 
@@ -173,6 +178,8 @@ mod tests {
             "circle-check", "globe", "folder", "info", "users", "sliders-horizontal", "scroll-text",
             "feather", "settings", "gauge", "lock", "shield-check", "bell", "palette", "keyboard",
             "terminal", "wrench", "rss", "funnel", "star",
+            // the chart's mark of a lost adapter is the solid one (round 13, «Знаки»)
+            "triangle",
         ] {
             assert!(has_fill(key), "{key} has no Fill twin");
         }

@@ -198,7 +198,7 @@ impl SettingsView {
         });
     }
 
-    /// Lock password row (General → Confirmations and window): a password box (Enter saves its
+    /// Lock password row (General → Window): a password box (Enter saves its
     /// hash) and, while one is set, «Убрать».
     pub(super) fn lock_row(
         &mut self,

@@ -105,6 +105,8 @@ pub struct DetailsView {
     /// itself once they have left (hence the cell: it draws from `&self`).
     popup_gone: Cell<Option<Popup>>,
     scroll: ScrollHandle,
+    /// The Journal's entry picked over the chart (`journal::Lit`).
+    journal: journal::Lit,
     /// The loads of the open tab; dropping the task stops them.
     poll: Option<Task<()>>,
     info_task: Option<Task<()>>,
@@ -285,6 +287,7 @@ impl DetailsView {
             last: None,
             popup_gone: Cell::new(None),
             scroll: ScrollHandle::new(),
+            journal: journal::Lit::default(),
             poll: None,
             info_task: None,
             haves: None,

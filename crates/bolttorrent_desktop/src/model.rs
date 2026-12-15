@@ -483,6 +483,10 @@ pub struct AppModel {
     pub editing: Option<Vec<String>>,
     /// The log window opens on the engine's event journal (taken by it once).
     pub logs_events: bool,
+    /// An event picked over the Air or Intake chart (`show_event`): this torrent's journal
+    /// lights and scrolls to it, or the window's event journal does (each takes it once).
+    pub journal_focus: Option<(String, EngineEvent)>,
+    pub events_focus: Option<EngineEvent>,
     pub toasts: Vec<Toast>,
     next_toast: u64,
     /// The toast of the after-done countdown, to replace when it is cancelled.
@@ -589,6 +593,8 @@ impl AppModel {
             links: None,
             editing: None,
             logs_events: false,
+            journal_focus: None,
+            events_focus: None,
             toasts: Vec::new(),
             next_toast: 0,
             countdown: None,
@@ -1444,6 +1450,35 @@ impl AppModel {
         self.logs_events = true;
         self.logs_open = true;
         cx.notify();
+    }
+
+    /// The torrent whose «Журнал» tells about `e`: the event's own while it is in the list; for
+    /// the adapter's drops and returns, the selected one of Air that was there at the time.
+    pub fn journal_of(&self, e: &EngineEvent) -> Option<&Torrent> {
+        match e.info_hash.as_deref() {
+            Some(h) => self.torrent(h),
+            None if e.kind.is_adapter() => self
+                .selected_torrent()
+                .filter(|t| t.kind == Kind::Air && t.added_unix <= e.at_unix),
+            None => None,
+        }
+    }
+
+    /// Where a mark over the chart leads (round 13, «Знаки»): to the details on «Журнал», lit
+    /// and scrolled to the event (`journal_of`); an event no torrent's journal has (the port, a
+    /// session, a torrent removed since, the adapter with nothing selected) opens the window's
+    /// event journal at it.
+    pub fn show_event(&mut self, e: &EngineEvent, cx: &mut Context<Self>) {
+        match self.journal_of(e).map(|t| t.info_hash.clone()) {
+            Some(h) => {
+                self.journal_focus = Some((h.clone(), e.clone()));
+                self.open_details(Some(h), Some(DetailsTab::Journal), cx);
+            }
+            None => {
+                self.events_focus = Some(e.clone());
+                self.open_events(cx);
+            }
+        }
     }
 
     pub fn open_palette(&mut self, open: bool, cx: &mut Context<Self>) {
