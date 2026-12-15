@@ -972,6 +972,22 @@ fn settings_search_finds_limits_ratio_and_peer_countries(cx: &mut TestAppContext
     }
 }
 
+/// Settings F8: a ratio set elsewhere (the Web UI: 1.2×) is shown as chosen, not as nothing.
+#[gpui_kit::test]
+fn a_ratio_set_elsewhere_shows_as_its_own_segment(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Connections), cx)
+    });
+    assert!(w.cx.debug_bounds("set-ratio-own").is_none(), "2.0× is one of the five");
+    let call = w.read(|m| m.backend().set_default_ratio(Some(1.2)));
+    w.update_model(|m, cx| {
+        let _ = m.act("ratio", call, cx);
+    });
+    w.settle();
+    assert!(w.cx.debug_bounds("set-ratio-own").is_some(), "1.2× shows as chosen");
+}
+
 #[gpui_kit::test]
 fn a_switch_row_saves_dims_its_dependents_and_undo_takes_it_back(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);
