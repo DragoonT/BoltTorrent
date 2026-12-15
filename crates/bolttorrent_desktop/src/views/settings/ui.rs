@@ -119,14 +119,15 @@ use std::{
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Div, Entity, FocusHandle, FontWeight, HighlightStyle,
-    Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Window,
-    canvas, div,
+    Anchor, AnyElement, App, Bounds, ClickEvent, Div, Entity, FocusHandle, FontWeight,
+    HighlightStyle, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    Pixels, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText,
+    Window, anchored, canvas, deferred, div,
     prelude::FluentBuilder,
     px,
 };
 
+use super::help::Term;
 use crate::{
     i18n::L,
     motion,
@@ -169,38 +170,73 @@ pub fn row(p: &Palette) -> Div {
     )
 }
 
+/// What a pass over a page is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// The page is shown.
+    Page,
+    /// The page is searched, not shown.
+    Search,
+    /// The page's changed rows are collected for «Изменено вами», not shown; while such rows
+    /// are drawn, «Вернуть» is a button of its own on each of them.
+    Changed,
+}
+
 /// How a page of Settings is being built (`mod.rs` sets it around each page it builds).
 ///
 /// * A page pass: the page is shown. `q` is the search that led to it (empty: none); the rows
 ///   (and the older titles) that hold it are marked, and the first tells `at` where it is so
-///   the page can scroll it into view.
-/// * A search pass: the page is not shown. Groups keep only the rows that answer `q` and hand
-///   them to `found`, which the frame draws under the section's crumb.
+///   the page can scroll it into view. `jump` is the row a «Часто нужно» link asked for: it
+///   tells its own cell where it was laid out.
+/// * A search pass: the page is not shown. Groups keep only the rows that answer `q` (all
+///   of a group whose heading or «что здесь» line answers) and hand them to `found`, which the
+///   frame draws under the section's crumb.
+/// * A changed pass: groups hand the rows whose value differs from the default to `found`.
 struct Pass {
     q: String,
-    search: bool,
+    mode: Mode,
     hit: bool,
     at: Rc<Cell<Option<Bounds<Pixels>>>>,
     found: Vec<Row>,
+    jump: Option<(SharedString, Rc<Cell<Option<Bounds<Pixels>>>>)>,
+}
+
+impl Pass {
+    fn new(q: &str, mode: Mode, at: Rc<Cell<Option<Bounds<Pixels>>>>) -> Self {
+        Pass {
+            q: q.to_owned(),
+            mode,
+            hit: false,
+            at,
+            found: Vec::new(),
+            jump: None,
+        }
+    }
 }
 
 thread_local! {
     static PASS: RefCell<Option<Pass>> = const { RefCell::new(None) };
     /// The title of the row last pressed, and when: the toast «Сохранено: …» names it.
     static TOUCHED: RefCell<Option<(SharedString, Instant)>> = const { RefCell::new(None) };
+    /// What the «?» of the rows need from the frame (`help_begin`).
+    static HELP: RefCell<Option<HelpCtx>> = const { RefCell::new(None) };
+    /// The row a «Часто нужно» link brought into view, and how strongly it is lit (1 → 0).
+    static FLASH: RefCell<Option<(SharedString, f32)>> = const { RefCell::new(None) };
 }
 
 /// The page about to be built is shown: the rows and titles that hold `q` (lowercase; empty:
 /// none) are marked and `at` hears where the first of them was laid out.
 pub fn page_begin(q: &str, at: Rc<Cell<Option<Bounds<Pixels>>>>) {
+    PASS.with(|f| *f.borrow_mut() = Some(Pass::new(q, Mode::Page, at)));
+}
+
+/// On the page being built, the row `id` tells `at` where it was laid out (a «Часто нужно»
+/// link scrolls to it).
+pub fn page_jump(id: SharedString, at: Rc<Cell<Option<Bounds<Pixels>>>>) {
     PASS.with(|f| {
-        *f.borrow_mut() = Some(Pass {
-            q: q.to_owned(),
-            search: false,
-            hit: false,
-            at,
-            found: Vec::new(),
-        })
+        if let Some(f) = f.borrow_mut().as_mut() {
+            f.jump = Some((id, at));
+        }
     });
 }
 
@@ -211,15 +247,99 @@ pub fn page_end() -> bool {
 
 /// The page about to be built is searched for `q` (lowercase, not empty), not shown.
 pub fn search_begin(q: &str) {
-    PASS.with(|f| {
-        *f.borrow_mut() = Some(Pass {
-            q: q.to_owned(),
-            search: true,
-            hit: false,
-            at: Rc::default(),
-            found: Vec::new(),
+    PASS.with(|f| *f.borrow_mut() = Some(Pass::new(q, Mode::Search, Rc::default())));
+}
+
+/// The page about to be built gives up its changed rows (not shown).
+pub fn changed_begin() {
+    PASS.with(|f| *f.borrow_mut() = Some(Pass::new("", Mode::Changed, Rc::default())));
+}
+
+/// The page's rows whose value differs from the default, in order (not drawn yet: see
+/// [`draw_changed`]).
+pub fn changed_end() -> Vec<Row> {
+    PASS.with(|f| f.borrow_mut().take().map(|f| f.found).unwrap_or_default())
+}
+
+/// Changed rows drawn as one card for «Изменено вами»: each with «Вернуть» on view, a
+/// dependent one as a row of its own (it can be put back even while its switch is off).
+pub fn draw_changed(rows: Vec<Row>, p: &Palette) -> Vec<AnyElement> {
+    PASS.with(|f| *f.borrow_mut() = Some(Pass::new("", Mode::Changed, Rc::default())));
+    let rows: Vec<Row> = rows
+        .into_iter()
+        .map(|mut r| {
+            r.sub = None;
+            r
         })
-    });
+        .collect();
+    let drawn = in_card(rows, p);
+    PASS.with(|f| f.borrow_mut().take());
+    drawn
+}
+
+// ---- «Справка рядом»: the «?» of a row and its card --------------------------------------------
+
+/// A press on a row's «?» (`at`: where the mouse went down; None from the keyboard), or a
+/// press beside its open card.
+pub struct HelpPress {
+    pub id: SharedString,
+    pub at: Option<gpui_kit::Point<Pixels>>,
+}
+
+/// What a page's «?» do, from the frame.
+pub type OnHelp = Rc<dyn Fn(&HelpPress, &mut Window, &mut App)>;
+
+/// The focus handles of the «?» of the rows, one per row (Tab reaches them): made ahead by the
+/// frame, which has the context to make them, and handed out as rows are drawn.
+#[derive(Default)]
+pub struct FocusPool {
+    by_id: std::collections::HashMap<SharedString, FocusHandle>,
+    spare: Vec<FocusHandle>,
+}
+
+impl FocusPool {
+    /// At least `n` handles ready for rows not seen yet.
+    pub fn top_up(&mut self, n: usize, mut make: impl FnMut() -> FocusHandle) {
+        while self.spare.len() < n {
+            self.spare.push(make());
+        }
+    }
+
+    fn get(&mut self, id: &SharedString) -> Option<FocusHandle> {
+        if let Some(h) = self.by_id.get(id) {
+            return Some(h.clone());
+        }
+        let h = self.spare.pop()?;
+        self.by_id.insert(id.clone(), h.clone());
+        Some(h)
+    }
+
+    /// The handle of the «?» of row `id`, if it was drawn.
+    pub fn of(&self, id: &str) -> Option<FocusHandle> {
+        self.by_id.get(id).cloned()
+    }
+}
+
+/// What the «?» of the rows need while a frame is built: which card is out (`shown`: the row
+/// and how far it is in, 0 → 1; `leaving`: on its way out, it takes no presses), what a press
+/// on a «?» and a press beside the card do, and the focus handles.
+pub struct HelpCtx {
+    pub shown: Option<(SharedString, f32)>,
+    pub leaving: bool,
+    pub toggle: OnHelp,
+    pub outside: OnHelp,
+    pub focus: Rc<RefCell<FocusPool>>,
+}
+
+/// The frame about to be built: how the «?» of its rows work (None: they are drawn but do
+/// nothing, as in a unit test).
+pub fn help_begin(ctx: Option<HelpCtx>) {
+    HELP.with(|h| *h.borrow_mut() = ctx);
+}
+
+/// The row a «Часто нужно» link brought into view is lit at `v` (1 → 0), or none is.
+pub fn flash(row: Option<(SharedString, f32)>) {
+    FLASH.with(|f| *f.borrow_mut() = row);
 }
 
 /// The page is searched: its rows that answered, in order, drawn as one card's rows.
@@ -245,20 +365,19 @@ fn in_card(rows: Vec<Row>, p: &Palette) -> Vec<AnyElement> {
         .collect()
 }
 
-/// Whether the page being built is only searched (nothing of it will be shown but the rows
-/// that answer). A page can skip work that matters only on screen.
+/// Whether the page being built is only searched or combed for changed rows (nothing of it
+/// will be shown but the rows picked). A page can skip work that matters only on screen.
 #[allow(dead_code)] // for the pages still to move
 pub fn searching() -> bool {
-    PASS.with(|f| f.borrow().as_ref().is_some_and(|f| f.search))
+    PASS.with(|f| f.borrow().as_ref().is_some_and(|f| f.mode != Mode::Page))
 }
 
-/// The search of the pass under way (lowercase; empty: none).
-fn pass_query() -> (String, bool) {
+/// The search of the pass under way (lowercase; empty: none) and what the pass is for.
+fn pass_query() -> (String, Mode) {
     PASS.with(|f| {
         f.borrow()
             .as_ref()
-            .map(|f| (f.q.clone(), f.search))
-            .unwrap_or_default()
+            .map_or((String::new(), Mode::Page), |f| (f.q.clone(), f.mode))
     })
 }
 
@@ -328,7 +447,7 @@ pub fn title(text: impl Into<SharedString>, p: &Palette) -> Div {
     let mark = PASS.with(|f| {
         let mut f = f.borrow_mut();
         let f = f.as_mut()?;
-        if f.search || f.q.is_empty() || !text.to_lowercase().contains(&f.q) {
+        if f.mode != Mode::Page || f.q.is_empty() || !text.to_lowercase().contains(&f.q) {
             return None;
         }
         let first = !f.hit;
@@ -767,6 +886,8 @@ pub fn field_bg(p: &Palette) -> Hsla {
 pub struct Group {
     title: SharedString,
     scope: Option<(&'static str, SharedString)>,
+    icon: Option<&'static str>,
+    about: Option<SharedString>,
     rows: Vec<Row>,
 }
 
@@ -777,8 +898,23 @@ impl Group {
         Group {
             title: title.into(),
             scope: None,
+            icon: None,
+            about: None,
             rows: Vec::new(),
         }
+    }
+
+    /// The icon before the heading (16 px, quiet): what the group is about at a glance.
+    pub fn icon(mut self, icon: &'static str) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// «Что здесь»: one quiet line under the heading that says what the group holds, in plain
+    /// words. The search finds it too (then the whole group answers).
+    pub fn about(mut self, about: impl Into<SharedString>) -> Self {
+        self.about = Some(about.into());
+        self
     }
 
     /// A tag after the heading: a Lucide icon and a word (`.c-scope`).
@@ -815,30 +951,88 @@ impl Group {
     }
 
     /// The heading and the card; in a search pass, nothing: the rows that answer the search go
-    /// to the frame (a dependent row brings its parent along, a parent all its dependents).
+    /// to the frame (a dependent row brings its parent along, a parent all its dependents; a
+    /// heading or «что здесь» line that answers brings the whole group). In a changed pass the
+    /// rows whose value is not the default go to the frame.
     pub fn build(self, p: &Palette) -> AnyElement {
-        let (q, search) = pass_query();
-        if search {
-            let rows = keep(self.rows, &q);
-            PASS.with(|f| {
-                if let Some(f) = f.borrow_mut().as_mut() {
-                    f.found.extend(rows);
-                }
-            });
-            return div().into_any_element();
+        let (q, mode) = pass_query();
+        match mode {
+            Mode::Search => {
+                let whole = word_at(&self.title, &q).is_some()
+                    || self.about.as_ref().is_some_and(|a| word_at(a, &q).is_some());
+                let rows = if whole { self.rows } else { keep(self.rows, &q) };
+                PASS.with(|f| {
+                    if let Some(f) = f.borrow_mut().as_mut() {
+                        f.found.extend(rows);
+                    }
+                });
+                return div().into_any_element();
+            }
+            Mode::Changed => {
+                let rows = self.rows.into_iter().filter(|r| r.reset.is_some());
+                PASS.with(|f| {
+                    if let Some(f) = f.borrow_mut().as_mut() {
+                        f.found.extend(rows);
+                    }
+                });
+                return div().into_any_element();
+            }
+            Mode::Page => {}
         }
         if self.rows.is_empty() {
             return div().into_any_element();
         }
         let rows = in_card(self.rows, p);
+        let iconed = self.icon.is_some();
         div()
             .mt(px(20.))
             .flex()
             .flex_col()
-            .child(heading(self.title, self.scope, p))
+            .child(heading_with(self.icon, self.title, self.scope, p))
+            .when_some(self.about, |d, a| d.child(about_line(a, iconed, p)))
             .child(card(rows, p))
             .into_any_element()
     }
+}
+
+/// The room a group's icon takes before its heading: the «что здесь» line starts under the
+/// heading's words.
+const ICON_ROOM: f32 = 26.;
+
+/// `.g-about`: the quiet line under a group's heading (under its words when it has an icon).
+fn about_line(text: SharedString, iconed: bool, p: &Palette) -> Div {
+    div()
+        .mt(px(-4.))
+        .mb(px(9.))
+        .ml(px(2. + if iconed { ICON_ROOM } else { 0. }))
+        .mr(px(2.))
+        .max_w(px(42. * f32::from(theme::fs(12.))))
+        .text_size(theme::fs(12.))
+        .line_height(theme::fs(16.8))
+        .text_color(p.text_3)
+        .child(super::help::nb(&text))
+}
+
+/// [`heading`] with an icon before the words (16 px, in the second text colour).
+pub fn heading_with(
+    icon: Option<&'static str>,
+    title: impl IntoElement,
+    scope: Option<(&'static str, SharedString)>,
+    p: &Palette,
+) -> Div {
+    let text_2 = p.text_2;
+    let lead = icon.map(|i| {
+        div()
+            .flex_shrink_0()
+            .w(px(ICON_ROOM - 8.))
+            .mr(px(8.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(text_2)
+            .child(theme::svg_icon_inherit(i, 16.))
+    });
+    heading(div().flex().items_center().children(lead).child(title), scope, p)
 }
 
 /// The rows of a group that answer `q`: each row with its dependents is one family; a family is
@@ -893,21 +1087,22 @@ pub fn heading(
 
 /// The heading of a section's search results: «Передача ›» quiet, then the section.
 pub fn crumb(group: &str, section: &str, p: &Palette) -> Div {
-    heading(
-        div()
-            .flex()
-            .items_center()
-            .child(
-                div()
-                    .mr(px(5.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.text_3)
-                    .child(format!("{group} ›")),
-            )
-            .child(section.to_owned()),
-        None,
-        p,
-    )
+    heading(crumb_words(group, section, p), None, p)
+}
+
+/// The words of [`crumb`]: «Передача ›» quiet, then the section.
+pub fn crumb_words(group: &str, section: &str, p: &Palette) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .mr(px(5.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(p.text_3)
+                .child(format!("{group} ›")),
+        )
+        .child(section.to_owned())
 }
 
 /// `.g-card`: one rounded card (radius 12, `raise`, a hairline; light themes add a faint
@@ -973,12 +1168,17 @@ pub struct Row {
     mono: bool,
     link: bool,
     on_click: Option<OnClick>,
-    reset: Option<OnClick>,
+    reset: Option<Reset>,
     keywords: &'static str,
     label_focus: Option<FocusHandle>,
     /// First and last in its card: its shade on hover takes the card's round corners.
     ends: (bool, bool),
+    /// The terms its «?» explains (none: no «?»).
+    help: Vec<Term>,
 }
+
+/// What «Вернуть как было» of a row runs (kept so «Изменено вами» can run it too).
+pub type Reset = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 impl FluentBuilder for Row {}
 
@@ -1003,7 +1203,30 @@ impl Row {
             keywords: "",
             label_focus: None,
             ends: (false, false),
+            help: Vec::new(),
         }
+    }
+
+    /// The row's id (`set-…`).
+    pub fn id(&self) -> &SharedString {
+        &self.id
+    }
+
+    /// The row's title.
+    pub fn title(&self) -> &SharedString {
+        &self.title
+    }
+
+    /// What «Вернуть как было» runs, while the value is not the default.
+    pub fn reset(&self) -> Option<Reset> {
+        self.reset.clone()
+    }
+
+    /// A «?» after the title that explains `term` in plain words (call again for a second
+    /// term). The row then shows the first sentence of its hint; the rest closes the card.
+    pub fn help(mut self, term: Term) -> Self {
+        self.help.push(term);
+        self
     }
 
     /// The row is the first (`top`) or the last (`bottom`) of its card. [`Group`] says it; a
@@ -1090,7 +1313,7 @@ impl Row {
         changed: bool,
         reset: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.reset = changed.then(|| Box::new(reset) as OnClick);
+        self.reset = changed.then(|| Rc::new(reset) as Reset);
         self
     }
 
@@ -1118,10 +1341,10 @@ impl Row {
 
     /// The row as the card shows it (`.g-row`).
     pub fn draw(self, p: &Palette) -> AnyElement {
-        let (q, search) = pass_query();
+        let (q, mode) = pass_query();
         let hit = self.matches(&q);
         // On a page the search led to, the first row that answers it says where it is.
-        let report = if hit && !search {
+        let report = if hit && mode == Mode::Page {
             PASS.with(|f| {
                 let mut f = f.borrow_mut();
                 let f = f.as_mut()?;
@@ -1132,6 +1355,21 @@ impl Row {
         } else {
             None
         };
+        // The row a «Часто нужно» link asked for says where it is too.
+        let jumped = PASS.with(|f| {
+            f.borrow()
+                .as_ref()
+                .filter(|f| f.mode == Mode::Page)
+                .and_then(|f| f.jump.as_ref())
+                .filter(|(id, _)| *id == self.id)
+                .map(|(_, at)| at.clone())
+        });
+        let lit = FLASH.with(|f| {
+            f.borrow()
+                .as_ref()
+                .filter(|(id, _)| *id == self.id)
+                .map(|(_, v)| *v)
+        });
         let Row {
             id,
             title,
@@ -1150,10 +1388,20 @@ impl Row {
             keywords: _,
             label_focus,
             ends,
+            help,
         } = self;
         let indent = sub.is_some();
         let inert = sub == Some(false);
         let changed = reset.is_some();
+        // A row with a «?» shows the first sentence of its hint; the card says the rest.
+        let (hint, rest) = match hint {
+            Some(h) if !help.is_empty() => {
+                let (first, rest) = super::help::split_first(&h);
+                (Some(SharedString::from(first)), rest)
+            }
+            h => (h, None),
+        };
+        let help_btn = (!help.is_empty()).then(|| help_button(&id, help, rest, inert, p));
         let group = SharedString::from(format!("{id}-g"));
         let mark = p.k.opacity(if p.dark { 0.30 } else { 0.24 });
         let marked = |t: SharedString| -> AnyElement {
@@ -1198,7 +1446,8 @@ impl Row {
                         .rounded_full()
                         .bg(p.k),
                 )
-            });
+            })
+            .children(help_btn);
         let line = match (error, warn, hint) {
             (Some(e), _, _) => Some(div().text_color(p.red).child(e)),
             (None, Some(w), _) => Some(div().text_color(warn_color(p)).child(w)),
@@ -1250,18 +1499,24 @@ impl Row {
         };
 
         let reset_btn = reset.filter(|_| !inert).map(|f| {
-            x_btn(
-                SharedString::from(format!("{id}-reset")),
-                "undo-2",
-                L("Reset to default", "Вернуть как было"),
-                p,
-            )
-            .opacity(0.)
-            .group_hover(group.clone(), |s| s.opacity(1.))
-            .on_click(move |e, window, cx| {
-                cx.stop_propagation();
-                f(e, window, cx)
-            })
+            let reset_id = SharedString::from(format!("{id}-reset"));
+            if mode == Mode::Changed {
+                // «Изменено вами»: «Вернуть» is in view on every row.
+                return button(reset_id, Some("undo-2"), L("Reset", "Вернуть"), p)
+                    .on_click(move |e, window, cx| {
+                        cx.stop_propagation();
+                        f(e, window, cx)
+                    })
+                    .into_any_element();
+            }
+            x_btn(reset_id, "undo-2", L("Reset to default", "Вернуть как было"), p)
+                .opacity(0.)
+                .group_hover(group.clone(), |s| s.opacity(1.))
+                .on_click(move |e, window, cx| {
+                    cx.stop_propagation();
+                    f(e, window, cx)
+                })
+                .into_any_element()
         });
         let cover = |d: Div| -> Div { if inert { d.opacity(0.5) } else { d } };
 
@@ -1280,6 +1535,19 @@ impl Row {
             .pl(px(if indent { 40. } else { 16. }))
             .when(ends.0, |d| d.rounded_t(theme::r_in(12., 1.)))
             .when(ends.1, |d| d.rounded_b(theme::r_in(12., 1.)))
+            // Brought into view by «Часто нужно»: a soft wash of the tab colour that fades.
+            .when_some(lit.filter(|v| *v > 0.001), |d, v| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .when(ends.0, |d| d.rounded_t(theme::r_in(12., 1.)))
+                        .when(ends.1, |d| d.rounded_b(theme::r_in(12., 1.)))
+                        .bg(theme::mix(p.k, p.raise, if p.dark { 0.16 } else { 0.14 }).opacity(v)),
+                )
+            })
             .when(indent, |d| {
                 d.child(
                     div()
@@ -1351,7 +1619,7 @@ impl Row {
                     .block_mouse_except_scroll(),
             );
         }
-        if let Some(at) = report {
+        for at in report.into_iter().chain(jumped) {
             row = row.child(
                 canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {})
                     .absolute()
@@ -1362,6 +1630,195 @@ impl Row {
         }
         row.into_any_element()
     }
+}
+
+/// `.g-q`: the «?» after a row's title. A press, or Enter / Space while it has the focus
+/// (Tab reaches it), opens the card of its terms under it; a second press, Esc or a press
+/// beside the card closes it.
+fn help_button(
+    id: &SharedString,
+    terms: Vec<Term>,
+    rest: Option<String>,
+    inert: bool,
+    p: &Palette,
+) -> AnyElement {
+    let ctx = HELP.with(|h| {
+        h.borrow().as_ref().map(|c| {
+            let shown = c
+                .shown
+                .as_ref()
+                .filter(|(row, _)| row == id)
+                .map(|(_, v)| *v);
+            let focus = c.focus.borrow_mut().get(id);
+            (shown, c.leaving, c.toggle.clone(), c.outside.clone(), focus)
+        })
+    });
+    let open = ctx
+        .as_ref()
+        .is_some_and(|(shown, leaving, ..)| shown.is_some() && !leaving);
+    let (raise_2, text) = (p.raise_2, p.text);
+    let btn_id = SharedString::from(format!("{id}-help"));
+    let mut b = div()
+        .id(btn_id.clone())
+        .debug_selector(|| btn_id.to_string())
+        .relative()
+        .flex_shrink_0()
+        .ml(px(6.))
+        .size(px(20.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(if open { p.text } else { p.text_3 })
+        .when(open, |d| d.bg(p.raise_2))
+        .child(theme::svg_icon_inherit("circle-question-mark", 14.));
+    let Some((shown, leaving, toggle, outside, focus)) = ctx.filter(|_| !inert) else {
+        return b.into_any_element();
+    };
+    if let Some(f) = &focus {
+        b = b.track_focus(f);
+    }
+    let press = id.clone();
+    b = b
+        .cursor_pointer()
+        .hover(move |s| s.bg(raise_2).text_color(text))
+        .focus_visible({
+            let k = p.k;
+            move |s| s.border_1().border_color(k)
+        })
+        .on_click(move |e, window, cx| {
+            cx.stop_propagation();
+            let at = match e {
+                ClickEvent::Mouse(m) => Some(m.down.position),
+                _ => None,
+            };
+            toggle(
+                &HelpPress {
+                    id: press.clone(),
+                    at,
+                },
+                window,
+                cx,
+            );
+        });
+    if let Some(v) = shown {
+        b = b.child(help_card(id, &terms, rest, v, leaving, outside, p));
+    }
+    b.into_any_element()
+}
+
+/// `.g-help`: the card of a row's terms under its «?»: for each term what it is, an example
+/// and when to change it; then what the row's hint said beyond its first sentence. It fades in
+/// dropping a few px (`POP_IN`), takes no presses on its way out, and a press beside it closes
+/// it.
+fn help_card(
+    id: &SharedString,
+    terms: &[Term],
+    rest: Option<String>,
+    v: f32,
+    leaving: bool,
+    outside: OnHelp,
+    p: &Palette,
+) -> AnyElement {
+    let fs = |x: f32| theme::fs(x);
+    let para = |label: Option<&str>, text: &str, color: Hsla| -> AnyElement {
+        let text = super::help::nb(text);
+        let el = div()
+            .mt(px(5.))
+            .text_size(fs(12.))
+            .line_height(fs(17.))
+            .text_color(color);
+        match label {
+            Some(l) => {
+                let l = super::help::nb(l);
+                let full = format!("{l} {text}");
+                el.child(StyledText::new(full).with_highlights([(
+                    0..l.len(),
+                    HighlightStyle {
+                        color: Some(p.text),
+                        font_weight: Some(FontWeight::MEDIUM),
+                        ..Default::default()
+                    },
+                )]))
+                .into_any_element()
+            }
+            None => el.child(text).into_any_element(),
+        }
+    };
+    let mut card = div()
+        .id(SharedString::from(format!("{id}-help-card")))
+        .debug_selector(|| "set-help-card".to_owned())
+        .w(px(300. * text_scale()))
+        .flex()
+        .flex_col()
+        .px(px(14.))
+        .pt(px(10.))
+        .pb(px(12.))
+        .bg(p.menu)
+        .border_1()
+        .border_color(p.line_2)
+        .rounded(theme::r(10.))
+        .shadow(p.shadow_sm())
+        .cursor_default()
+        .block_mouse_except_scroll()
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            // A press inside keeps the card (and the focus on its «?»).
+            window.prevent_default();
+            cx.stop_propagation();
+        });
+    if !leaving {
+        let row = id.clone();
+        card = card.on_mouse_down_out(move |e, window, cx| {
+            outside(
+                &HelpPress {
+                    id: row.clone(),
+                    at: Some(e.position),
+                },
+                window,
+                cx,
+            );
+        });
+    }
+    for (i, t) in terms.iter().enumerate() {
+        let h = super::help::help(*t);
+        card = card
+            .child(
+                div()
+                    .when(i > 0, |d| d.mt(px(10.)))
+                    .text_size(fs(12.5))
+                    .line_height(fs(17.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(super::help::nb(h.title)),
+            )
+            .child(para(None, h.what, p.text_2))
+            .when_some(h.example, |d, x| {
+                d.child(para(Some(L("For example:", "Например:")), x, p.text_2))
+            })
+            .when_some(h.when, |d, x| {
+                d.child(para(Some(L("When to change:", "Когда менять:")), x, p.text_2))
+            });
+    }
+    if let Some(r) = rest {
+        card = card.child(
+            div()
+                .mt(px(10.))
+                .pt(px(8.))
+                .border_t_1()
+                .border_color(p.line)
+                .child(para(None, &r, p.text_3)),
+        );
+    }
+    let list = anchored()
+        .anchor(Anchor::TopLeft)
+        .snap_to_window_with_margin(px(8.))
+        .child(div().child(motion::drop(card, v, false)));
+    div()
+        .absolute()
+        .left(px(-8.))
+        .top(px(24.))
+        .child(deferred(list).with_priority(3))
+        .into_any_element()
 }
 
 /// An on/off setting: the switch on the right, the whole row is the button (attach
