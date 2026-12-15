@@ -25,6 +25,8 @@ use crate::{
 
 /// Round 13: the chart's marks, Classic's empty pane and toasts, Settings' two groups.
 mod marks_and_hints;
+/// Round 13, idea 10: the whole window by keyboard.
+mod keyboard;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]

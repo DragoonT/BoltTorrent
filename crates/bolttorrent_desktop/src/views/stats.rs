@@ -13,6 +13,7 @@ mod data;
 mod tiles;
 mod ui;
 
+use crate::theme::KeyStop as _;
 use std::{cell::Cell, rc::Rc};
 
 use chrono::{Datelike as _, Days, Local, Months, NaiveDate};
@@ -788,6 +789,7 @@ impl Render for StatsView {
             .id("stats")
             .track_focus(&self.focus)
             .track_scroll(&self.scroll)
+            .key_scroll(&self.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()

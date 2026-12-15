@@ -10,6 +10,7 @@
 //! The small controls of ui.tsx (`Card`, `Segmented`, the stepper, the select) are drawn here
 //! for now; other regions have their own until they move into a shared module.
 
+use crate::theme::KeyStop as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::tooltip::Tooltip;
@@ -196,6 +197,7 @@ fn segmented<T: Copy + PartialEq + 'static>(
             .whitespace_nowrap()
             .text_color(if on { p.text } else { p.text_2 })
             .cursor_pointer()
+            .key_stop()
             .when(on, |this| {
                 if p.dark {
                     this.bg(p.menu).shadow(shadow(0x00000040, 1., 3.))
@@ -326,6 +328,7 @@ impl SideView {
             let mut list = div()
                 .id("journal")
                 .track_scroll(&self.journal_scroll)
+                .key_scroll(&self.journal_scroll)
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
@@ -420,6 +423,7 @@ impl SideView {
             .map(|this| match r.hash {
                 Some(hash) => this
                     .cursor_pointer()
+                    .key_stop()
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(anim::pressed(hover, gpui_kit::white())))
                     .tooltip(tip(L("Show in the list", "Показать в списке")))
@@ -653,6 +657,7 @@ impl SideView {
                 div()
                     .id("side")
                     .track_scroll(&self.side_scroll)
+                    .key_scroll(&self.side_scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -731,6 +736,7 @@ impl SideView {
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text)
             .cursor_pointer()
+            .key_stop()
             .hover(move |s| s.bg(hover_bg).border_color(line_2))
             .active(move |s| s.bg(press).border_color(line_2))
             .child(ratio_label(limit))
@@ -880,6 +886,7 @@ impl SideView {
                     .p(px(8.))
                     .text_color(p.text)
                     .cursor_pointer()
+                    .key_stop()
                     .border_1()
                     .border_color(p.line)
                     .bg(p.menu)

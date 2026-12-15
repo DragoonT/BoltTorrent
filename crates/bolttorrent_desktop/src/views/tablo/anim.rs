@@ -6,6 +6,7 @@
 //! Like Classic's `anim.rs`, everything eases between frames, starts a new target from where it
 //! is, and jumps with reduced motion.
 
+use crate::theme::KeyStop as _;
 use std::time::Duration;
 
 use gpui_kit::{
@@ -78,6 +79,8 @@ pub fn hit_area(id: SharedString, group: SharedString, x: f32, y: f32) -> Statef
         .mx(px(-x))
         .my(px(-y))
         .cursor_pointer()
+        .rounded_full()
+        .key_stop()
 }
 
 #[cfg(test)]

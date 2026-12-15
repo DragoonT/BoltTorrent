@@ -4,6 +4,7 @@
 //! to pieces (v1), where to save it, and whether to seed it in Air right away. While it hashes,
 //! the progress is asked for every 400 ms; the creation can be cancelled.
 
+use crate::theme::KeyStop as _;
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
@@ -977,6 +978,7 @@ impl Render for CreateView {
                 div()
                     .id("cr-body")
                     .track_scroll(&self.scroll)
+                    .key_scroll(&self.scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()

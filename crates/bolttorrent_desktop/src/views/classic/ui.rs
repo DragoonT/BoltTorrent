@@ -2,6 +2,7 @@
 //! (variant A): its extra tokens, the toolbar buttons, the state of a torrent as colour, icon
 //! and word, the progress bar with its figure on it.
 
+use crate::theme::KeyStop as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyView, App, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -201,7 +202,7 @@ pub fn tool_button(
         .my(px(-4.))
         .px(px(3.))
         .mx(px(-3.))
-        .when(enabled, |d| d.cursor_pointer())
+        .when(enabled, |d| d.cursor_pointer().key_stop())
         .child(face)
 }
 

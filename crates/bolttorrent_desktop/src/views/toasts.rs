@@ -10,6 +10,7 @@
 //! place (`MOVE`, in and out). The stack is laid out by hand from each toast's measured height,
 //! so the moves are offsets and nothing jumps.
 
+use crate::theme::KeyStop as _;
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
 use gpui_kit::{
@@ -178,7 +179,7 @@ fn card(
             .font_weight(FontWeight::SEMIBOLD)
             .child(a.label.clone())
             .when(live, |d| {
-                d.cursor_pointer()
+                d.cursor_pointer().key_stop()
                     .hover(move |s| s.bg(raise_3))
                     .active(move |s| s.bg(press))
                     .on_click(cx.listener(move |this, _, _, cx| {

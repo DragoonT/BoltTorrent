@@ -5,6 +5,7 @@
 //! confirm that once. Opened from Search, Settings → Search and the palette
 //! (`AppModel::plugins_open`).
 
+use crate::theme::KeyStop as _;
 use std::rc::Rc;
 
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
@@ -805,6 +806,7 @@ impl PluginsDialog {
         let mut body = div()
             .id("pl-rows")
             .track_scroll(&self.scroll)
+            .key_scroll(&self.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -845,6 +847,7 @@ impl PluginsDialog {
                             div()
                                 .id(("pl-on", i))
                                 .cursor_pointer()
+                                .key_stop()
                                 .child(theme::check_box(on, false, p))
                                 .tooltip(tip(if on {
                                     L(
@@ -911,6 +914,7 @@ impl PluginsDialog {
                 .items_center()
                 .whitespace_nowrap()
                 .cursor_pointer()
+                .key_stop()
                 .hover(move |s| s.bg(hover))
                 .child(label.to_owned())
                 .on_click(cx.listener(move |this, _, _, cx| {

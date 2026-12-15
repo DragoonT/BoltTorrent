@@ -299,7 +299,7 @@ impl ListView {
         });
         Self {
             model,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true).tab_index(0),
             menu_focus: cx.focus_handle(),
             search: None,
             search_lang: None,
@@ -2347,7 +2347,8 @@ impl Render for ListView {
                 cx,
             )
         } else {
-            let ring = self.kbd && self.focus.is_focused(window);
+            let ring = (self.kbd || window.last_input_was_keyboard())
+                && self.focus.is_focused(window);
             let picked: HashSet<&str> = f.picked.iter().map(String::as_str).collect();
             let none = f.rows.is_empty().then(|| self.render_none(&f, &p, cx));
             let content = match f.view {
@@ -2387,14 +2388,24 @@ impl Render for ListView {
                         this.select(Some(h), cx);
                     }
                 }))
-                .on_action(cx.listener(|this, _: &OpenRow, _, cx| {
+                .on_action(cx.listener(|this, _: &OpenRow, window, cx| {
+                    // A button in a row has the focus: the key presses that.
+                    if !this.focus.is_focused(window) {
+                        cx.propagate();
+                        return;
+                    }
                     if let Some(i) = this.cur_index(cx) {
                         let h = this.rows[i].clone();
                         this.model
                             .update(cx, |m, cx| m.open_details(Some(h), None, cx));
                     }
                 }))
-                .on_action(cx.listener(|this, _: &ToggleRow, _, cx| {
+                .on_action(cx.listener(|this, _: &ToggleRow, window, cx| {
+                    // A button in a row has the focus: the key presses that.
+                    if !this.focus.is_focused(window) {
+                        cx.propagate();
+                        return;
+                    }
                     let t = this
                         .cur_index(cx)
                         .and_then(|i| this.model.read(cx).torrent(&this.rows[i]).cloned());
@@ -2445,7 +2456,9 @@ impl Render for ListView {
                         this.set_picked(Vec::new(), cx);
                     }
                 }))
+                .relative()
                 .child(content)
+                .children(theme::list_ring(ring && self.cur_index(cx).is_none()))
                 .into_any_element()
         };
 

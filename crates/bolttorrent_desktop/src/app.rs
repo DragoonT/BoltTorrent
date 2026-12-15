@@ -7,6 +7,7 @@
 //! details pane and status bar. Dialogs and toasts lie over either; the first-start choice of
 //! the look lies over everything.
 
+use crate::theme::KeyStop as _;
 use std::{
     sync::{
         Arc,
@@ -651,6 +652,7 @@ impl Render for AppView {
         div()
             .id("app")
             .key_context(WINDOW)
+            .key_root()
             .track_focus(&self.focus)
             .relative()
             .size_full()

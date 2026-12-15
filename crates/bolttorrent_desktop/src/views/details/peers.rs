@@ -2,6 +2,7 @@
 //! TCP/uTP, state, what it has, traffic both ways), sortable, live peers or all of them, a ban
 //! per row and "Add peers…".
 
+use crate::theme::KeyStop as _;
 use std::cmp::Ordering;
 
 use gpui_kit::{
@@ -180,6 +181,7 @@ impl DetailsView {
                     .text_color(p.k)
                     .underline()
                     .cursor_pointer()
+                    .key_stop()
                     .child(if all {
                         L("Show connected only", "Только на связи")
                     } else {

@@ -11,6 +11,7 @@
 //! ([`MainAct`]); only a finished download's «Открыть папку» and an error's way out are lit
 //! with the accent (round 13, «Ярко только по делу»).
 
+use crate::theme::KeyStop as _;
 use chrono::Timelike as _;
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, Div, FontWeight, Hsla, InteractiveElement as _,
@@ -279,6 +280,7 @@ fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div> {
         .justify_center()
         .text_color(p.text_2)
         .cursor_pointer()
+        .key_stop()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(press).text_color(hover_fg))
         .child(theme::svg_icon_inherit(icon, 16.))
@@ -303,6 +305,7 @@ fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
         .when(g == glyph::PLAY, |d| d.pl(px(1.)))
         .text_color(p.text_2)
         .cursor_pointer()
+        .key_stop()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(press).text_color(hover_fg))
         .child(theme::icon_inherit(g, 16.))
@@ -486,6 +489,7 @@ impl DetailsView {
         self.room = Some(column - 2. - 32.);
         if self.tab == DetailsTab::Options {
             self.fill_inputs(&t, window, cx);
+            self.take_rename(&t, window, cx);
         } else if self.tab == DetailsTab::Trackers || self.tab == DetailsTab::Files {
             self.ensure_inputs(window, cx);
         }
@@ -595,6 +599,7 @@ impl DetailsView {
                             .min_h_0()
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll)
+                            .key_scroll(&self.scroll)
                             .pb(px(22.))
                             .child(body),
                     )
@@ -1183,6 +1188,7 @@ impl DetailsView {
                         .flex_shrink_0()
                         .text_color(k)
                         .cursor_pointer()
+                        .key_stop()
                         .hover(|s| s.underline())
                         .child(if all {
                             L("Connected only", "Только на связи")
@@ -1691,6 +1697,7 @@ impl DetailsView {
                     .text_size(theme::fs(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
+                    .key_stop()
                     .map(|d| {
                         if on {
                             d.bg(raise)
@@ -2018,6 +2025,7 @@ impl DetailsView {
                         .id("panel-bad-trackers")
                         .text_color(amber)
                         .cursor_pointer()
+                        .key_stop()
                         .underline()
                         .child(l2(
                             format!("{bad} not answering — look"),

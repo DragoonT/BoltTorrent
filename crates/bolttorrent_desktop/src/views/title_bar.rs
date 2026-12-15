@@ -3,6 +3,7 @@
 //! buttons. Empty parts of the bar drag the window; the window buttons are Windows' own caption
 //! buttons (snap layouts included) through GPUI's window control areas.
 
+use crate::theme::KeyStop as _;
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -857,6 +858,7 @@ impl Render for TitleBarView {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(color)
                     .cursor_pointer()
+                    .key_stop()
                     .child(measure(
                         tabs_at.clone(),
                         Some(slot),
@@ -986,6 +988,7 @@ impl Render for TitleBarView {
             .font_weight(FontWeight::MEDIUM)
             .text_color(net_fg)
             .cursor_pointer()
+            .key_stop()
             .hover(move |s| s.text_color(p.text))
             .active(move |s| s.text_color(p.text).bg(p.raise_2))
             .child(div().flex_shrink_0().child(if pill.spin {

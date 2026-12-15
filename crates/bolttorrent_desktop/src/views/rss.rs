@@ -4,6 +4,7 @@
 //!
 //! The parts it shares with Search (`.fx-*`, `.empty`, `.btn-tint`) are here too.
 
+use crate::theme::KeyStop as _;
 use std::{
     collections::HashMap,
     rc::Rc,
@@ -134,7 +135,7 @@ pub(crate) fn tint_btn(
                 b.opacity(0.45)
             } else {
                 let press = press_shade(bg, hover, p);
-                b.cursor_pointer()
+                b.cursor_pointer().key_stop()
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(press))
             }
@@ -169,7 +170,7 @@ pub(crate) fn ibtn(
             if disabled {
                 this.opacity(0.35)
             } else {
-                this.cursor_pointer()
+                this.cursor_pointer().key_stop()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     .active(move |s| s.bg(press_bg).text_color(hover_fg))
             }
@@ -335,6 +336,7 @@ fn fx_tab(id: &'static str, label: &str, n: usize, on: bool, p: &Palette) -> Sta
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(if on { p.text } else { p.text_3 })
         .cursor_pointer()
+        .key_stop()
         .when(!on, |d| d.hover(move |s| s.text_color(hover)))
         .child(label.to_owned())
         .child(
@@ -2032,6 +2034,7 @@ impl RssView {
         let mut list = div()
             .id("rss-feeds")
             .track_scroll(&self.feeds_scroll)
+            .key_scroll(&self.feeds_scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -3004,6 +3007,7 @@ impl RssView {
         let mut rows = div()
             .id("rss-rows")
             .track_scroll(&self.items_scroll)
+            .key_scroll(&self.items_scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -3399,6 +3403,7 @@ impl RssView {
                 div()
                     .id("rr-list")
                     .track_scroll(&self.rules_scroll)
+                    .key_scroll(&self.rules_scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -3542,6 +3547,7 @@ impl RssView {
         let mut ed = div()
             .id("rr-ed")
             .track_scroll(&self.ed_scroll)
+            .key_scroll(&self.ed_scroll)
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -4365,6 +4371,7 @@ fn feed_button(id: impl Into<gpui_kit::ElementId>, _p: &Palette) -> Stateful<Div
         .pl(px(8.))
         .rounded(theme::r(8.))
         .cursor_pointer()
+        .key_stop()
 }
 
 fn feed_name(text: &str, off: bool, p: &Palette) -> Div {
@@ -4436,6 +4443,7 @@ fn seg_btn(id: &'static str, label: &str, on: bool, p: &Palette) -> Stateful<Div
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
+        .key_stop()
         .map(|d| {
             if on {
                 let d = d.text_color(p.text);

@@ -127,6 +127,7 @@
 //! page is on the blocks above now; the few still used here and there go when their last use
 //! does. Do not use them in new code.
 
+use crate::theme::KeyStop as _;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -614,6 +615,7 @@ fn seg_item_inner(
         .line_height(theme::fs(18.))
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
+        .key_stop()
         .map(|this| {
             if on {
                 this.bg(on_bg)
@@ -659,6 +661,7 @@ pub fn input_box(
         input = input.font_family(theme::font_mono());
     }
     div()
+        .key_spot()
         .map(|this| match width {
             Some(w) => this.flex_shrink_0().w(px(w)),
             None => this.flex_1().min_w_0(),
@@ -703,6 +706,7 @@ pub fn icon_btn(
         .justify_center()
         .text_color(p.text_2)
         .cursor_pointer()
+        .key_stop()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .child(glyph_el(g, 16.))
         .tooltip(tip(label.into()))
@@ -731,6 +735,7 @@ pub fn chip(
         .line_height(theme::fs(12.))
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
+        .key_stop()
         .map(|this| {
             if on {
                 this.bg(p.raise_3)
@@ -1598,7 +1603,7 @@ impl Row {
             let t = title.clone();
             row = row.on_mouse_down(MouseButton::Left, move |_, _, _| touch(t.clone()));
             if let Some(f) = on_click {
-                row = row.cursor_pointer().on_click(f);
+                row = row.cursor_pointer().key_stop().on_click(f);
             }
             if link {
                 row = row.hover(move |s| s.bg(raise_2));
@@ -2027,6 +2032,7 @@ pub fn segment(
             } else {
                 d.text_color(p.text_2)
                     .cursor_pointer()
+                    .key_stop()
                     .hover(move |s| s.text_color(hover))
             }
         })
@@ -2075,7 +2081,7 @@ pub fn button_if(
         .text_color(p.text)
         .map(|d| {
             if enabled {
-                d.cursor_pointer()
+                d.cursor_pointer().key_stop()
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(press))
             } else {
@@ -2107,6 +2113,7 @@ pub fn x_btn(
         .justify_center()
         .text_color(p.text_3)
         .cursor_pointer()
+        .key_stop()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .child(theme::svg_icon_inherit(icon, 16.))
         .tooltip(tip(label.into()))

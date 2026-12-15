@@ -7,6 +7,7 @@
 //!
 //! ClassicView draws the tab strip; the open tab is `AppModel::pane_tab`.
 
+use crate::theme::KeyStop as _;
 use chrono::Datelike as _;
 use gpui_kit::{
     AnyElement, Bounds, ClipboardItem, Context, Div, FontWeight,
@@ -235,6 +236,7 @@ impl DetailsView {
         (p.k, p.k_ink) = p.accent(t.kind);
         if tab == PaneTab::Options {
             self.fill_inputs(&t, window, cx);
+            self.take_rename(&t, window, cx);
         } else if tab == PaneTab::Trackers {
             self.ensure_inputs(window, cx);
         }
@@ -290,6 +292,7 @@ impl DetailsView {
                             .min_h_0()
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll)
+                            .key_scroll(&self.scroll)
                             .pb(px(16.))
                             .child(body),
                     )
@@ -581,6 +584,7 @@ impl DetailsView {
                     let h = t.info_hash.clone();
                     cell = cell
                         .cursor_pointer()
+                        .key_stop()
                         .rounded(theme::r(4.))
                         .hover(move |s| s.bg(hover))
                         .active(move |s| s.bg(press))
@@ -596,6 +600,7 @@ impl DetailsView {
                     let f = t.folder.clone();
                     cell = cell
                         .cursor_pointer()
+                        .key_stop()
                         .rounded(theme::r(4.))
                         .hover(move |s| s.bg(hover))
                         .active(move |s| s.bg(press))
@@ -866,6 +871,7 @@ impl DetailsView {
                     .id("pane-peers-all")
                     .text_color(k)
                     .cursor_pointer()
+                    .key_stop()
                     .hover(|s| s.underline())
                     .child(if all {
                         L("Connected only", "Только на связи")
@@ -882,6 +888,7 @@ impl DetailsView {
                     .id("pane-add-peers")
                     .text_color(k)
                     .cursor_pointer()
+                    .key_stop()
                     .hover(|s| s.underline())
                     .child(L("Add peers…", "Добавить пиров…"))
                     .on_click(cx.listener(move |this, _, _, cx| {

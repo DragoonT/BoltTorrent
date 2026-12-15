@@ -15,6 +15,7 @@
 //! tiles, cells without a title in a card); in a search pass the page hands the search the same
 //! choices as titled rows, so «тема» or «акцент» finds them.
 
+use crate::theme::KeyStop as _;
 use std::{ops::Range, path::PathBuf};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -523,6 +524,7 @@ impl SettingsView {
                     .border_1()
                     .border_color(if on { p.k } else { p.line })
                     .cursor_pointer()
+                    .key_stop()
                     .when(!on, |d| d.hover(move |s| s.border_color(hover)))
                     .when(on, |d| d.child(ring(theme::r(11.), p.k)))
                     .child(look_pic(l, p))
@@ -764,6 +766,7 @@ impl SettingsView {
             .border_1()
             .border_color(if on { p.k } else { p.line_2 })
             .cursor_pointer()
+            .key_stop()
             .when(!on, |d| d.hover(move |s| s.border_color(hover)))
             .child(sample)
             .child(
@@ -867,6 +870,7 @@ impl SettingsView {
                 .items_center()
                 .gap(px(7.))
                 .cursor_pointer()
+                .key_stop()
                 .when(!own_on, |d| d.hover(move |s| s.border_color(hover)))
                 .when(own_on, |d| d.child(ring(px(15.), p.text)))
                 .child(
@@ -914,6 +918,7 @@ impl SettingsView {
                     .border_2()
                     .border_color(if on { c } else { gpui_kit::transparent_black() })
                     .cursor_pointer()
+                    .key_stop()
                     .when(!on, |d| d.hover(move |s| s.border_color(hover)))
                     .child(
                         div()
@@ -1160,6 +1165,7 @@ impl SettingsView {
             .items_center()
             .gap(px(8.))
             .cursor_pointer()
+            .key_stop()
             .when(!open, |d| d.hover(move |s| s.border_color(hover)))
             .child(
                 div()
@@ -1289,6 +1295,7 @@ impl SettingsView {
                             .gap(px(8.))
                             .rounded(theme::r(6.))
                             .cursor_pointer()
+                            .key_stop()
                             .when(on, |d| d.bg(pal.raise_2))
                             .hover(move |s| s.bg(pal.raise_2))
                             .child(
@@ -1683,6 +1690,7 @@ impl SettingsView {
                             d.text_color(p.text_2)
                                 .underline()
                                 .cursor_pointer()
+                                .key_stop()
                                 .hover(move |s| s.text_color(text))
                                 .on_click(cx.listener(|this, _, _, cx| this.reset_appearance(cx)))
                         } else {

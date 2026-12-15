@@ -45,6 +45,9 @@ actions!(
         SaveTorrentFile,
         /// Alt+Enter: category, tags and limits of the targets
         EditTorrents,
+        /// F2: the torrent's name, in its box on the Options tab (a file or folder of a
+        /// download with the focus renames itself instead: `details::rename`)
+        RenameTorrent,
         /// Move files (Intake) or set the location (Air)
         SetLocation,
         /// The torrent as a playlist in the owner's player
@@ -94,7 +97,7 @@ const WINDOW: &str = crate::app::WINDOW;
 const LIST: &str = "TorrentList";
 
 /// The keystrokes, and how the menus write them.
-pub const KEYS: [(&str, &str); 15] = [
+pub const KEYS: [(&str, &str); 16] = [
     ("ctrl-shift-f", "Ctrl+Shift+F"),
     ("ctrl-shift-r", "Ctrl+Shift+R"),
     ("ctrl-shift-u", "Ctrl+Shift+U"),
@@ -110,6 +113,7 @@ pub const KEYS: [(&str, &str); 15] = [
     ("alt-home", "Alt+Home"),
     ("alt-end", "Alt+End"),
     ("ctrl-alt-l", "Ctrl+Alt+L"),
+    ("f2", "F2"),
 ];
 
 pub fn bind_keys(cx: &mut App) {
@@ -130,6 +134,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(k(12), QueueTop, Some(LIST)),
         KeyBinding::new(k(13), QueueBottom, Some(LIST)),
         KeyBinding::new(k(14), LockWindow, Some(WINDOW)),
+        KeyBinding::new(k(15), RenameTorrent, Some(WINDOW)),
     ]);
 }
 
@@ -165,6 +170,7 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         OpenFolder => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::OpenFolder, None, cx),
         SaveTorrentFile => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::SaveTorrent, None, cx),
         EditTorrents => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::Edit, None, cx),
+        RenameTorrent => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::Rename, None, cx),
         SetLocation => |m: &Entity<AppModel>, cx: &mut Context<V>| {
             let air = m
                 .read(cx)
@@ -567,6 +573,7 @@ pub(crate) fn run<V: 'static>(
         RowAct::Options => model.update(cx, |m, cx| {
             m.open_details(Some(h), Some(DetailsTab::Options), cx)
         }),
+        RowAct::Rename => model.update(cx, |m, cx| m.rename_torrent(h, cx)),
         RowAct::OpenFolder => reveal(model, &t, cx),
         RowAct::Check => {
             let list = hashes(&|_| true);

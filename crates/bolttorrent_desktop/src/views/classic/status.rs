@@ -3,6 +3,7 @@
 //! came in through it, the free space where downloads go. The session numbers come from
 //! `session_stats()` every 2 s, as Tablo's status bar gets them; the free space every 30 s.
 
+use crate::theme::KeyStop as _;
 use std::time::Duration;
 
 use gpui_kit::{
@@ -228,6 +229,7 @@ impl ClassicView {
             .rounded(theme::r(5.))
             .gap(px(6.))
             .cursor_pointer()
+            .key_stop()
             .hover(move |s| s.bg(hover_bg))
             .active(move |s| s.bg(press_bg))
             .when(!ok && !wait, |d| d.text_color(p.red))
@@ -321,6 +323,7 @@ impl ClassicView {
                         "Приём сейчас / предел (за сессию). Нажмите, чтобы открыть статистику",
                     )))
                     .cursor_pointer()
+                    .key_stop()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model
                             .update(cx, |m, cx| m.open_session_stats(true, cx));
@@ -342,6 +345,7 @@ impl ClassicView {
                         "Отдача сейчас / предел (за сессию). Нажмите, чтобы открыть статистику",
                     )))
                     .cursor_pointer()
+                    .key_stop()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model
                             .update(cx, |m, cx| m.open_session_stats(true, cx));

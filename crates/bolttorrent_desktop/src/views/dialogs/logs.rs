@@ -6,6 +6,7 @@
 //! downloads, tracker errors, copies sent), the one Tablo shows in its side panel, so Classic
 //! has it too.
 
+use crate::theme::KeyStop as _;
 use std::rc::Rc;
 
 use chrono::Datelike as _;
@@ -298,6 +299,7 @@ impl LogsView {
         let mut rows = div()
             .id("events-box")
             .track_scroll(&self.events_scroll)
+            .key_scroll(&self.events_scroll)
             .overflow_y_scroll()
             .py(px(6.))
             .text_size(theme::fs(12.5))
@@ -411,6 +413,7 @@ impl LogsView {
         let mut rows = div()
             .id("peers-box")
             .track_scroll(&self.events_scroll)
+            .key_scroll(&self.events_scroll)
             .overflow_y_scroll()
             .py(px(6.))
             .font_family(theme::font_mono())
@@ -531,6 +534,7 @@ fn seg(
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
+        .key_stop()
         .map(|this| {
             if on {
                 let this = this.text_color(p.text);
@@ -626,6 +630,7 @@ impl Render for LogsView {
         let mut rows = div()
             .id("logs-box")
             .track_scroll(&self.scroll)
+            .key_scroll(&self.scroll)
             .overflow_y_scroll()
             .py(px(6.))
             .font_family(theme::font_mono())

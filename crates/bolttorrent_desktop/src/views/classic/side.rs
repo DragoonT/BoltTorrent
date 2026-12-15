@@ -6,6 +6,7 @@
 //! it among the others, a right click offers the same and hiding it (Settings → «Раскладка»
 //! brings hidden ones back).
 
+use crate::theme::KeyStop as _;
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -101,6 +102,7 @@ impl ClassicView {
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text_3)
             .cursor_pointer()
+            .key_stop()
             .hover(move |st| st.text_color(hover))
             .active(move |st| st.text_color(press))
             .child(theme::svg_icon_inherit(
@@ -223,14 +225,52 @@ impl ClassicView {
     }
 
     /// One section: its items over the highlight, which stands on the chosen one.
-    fn section(&self, id: &str, items: Vec<Item>, p: &Palette, cx: &mut Context<Self>) -> Div {
+    /// One Tab stop: ↑ and ↓ choose the next item.
+    fn section(
+        &self,
+        id: &str,
+        items: Vec<Item>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<Div> {
         let tk = tok(p);
         let on = items.iter().position(|i| i.on);
         // The highlight stands on the chosen item at once: the filters are clicked all day long,
         // and a highlight sliding after every click only got in the way.
         let shown: f32 = if on.is_some() { 1. } else { 0. };
         let y = on.map_or(0., |i| i as f32 * PITCH);
-        let mut list = div().relative().flex().flex_col().gap(px(1.)).child(
+        let clicks: Vec<_> = items.iter().map(|i| i.click.clone()).collect();
+        let keys = cx.listener(move |this, e: &gpui_kit::KeyDownEvent, _, cx| {
+            let down = match e.keystroke.key.as_str() {
+                "down" => true,
+                "up" => false,
+                _ => return,
+            };
+            if e.keystroke.modifiers.modified() {
+                return;
+            }
+            cx.stop_propagation();
+            let next = match on {
+                None if down => 0,
+                None => clicks.len().saturating_sub(1),
+                Some(i) if down => i + 1,
+                Some(i) => i.wrapping_sub(1),
+            };
+            if let Some(click) = clicks.get(next) {
+                click(this, cx);
+            }
+        });
+        let mut list = div()
+            .id(SharedString::from(format!("cl-sec-{id}")))
+            .debug_selector(|| format!("cl-sec-{id}"))
+            .rounded(theme::r(7.))
+            .key_stop()
+            .on_key_down(keys)
+            .relative()
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .child(
             div()
                 .absolute()
                 .left_0()
@@ -496,6 +536,7 @@ impl ClassicView {
             .items_center()
             .justify_center()
             .cursor_pointer()
+            .key_stop()
             .hover(move |s| s.text_color(hover).bg(hover_bg))
             .active(move |s| s.text_color(hover).bg(press_bg))
             .child(theme::svg_icon_inherit("plus", 12.))
@@ -524,6 +565,7 @@ impl ClassicView {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.side_scroll)
+            .key_scroll(&self.side_scroll)
             .bg(p.bg_2)
             .border_r_1()
             .border_color(p.line)

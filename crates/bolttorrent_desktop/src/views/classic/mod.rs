@@ -409,7 +409,7 @@ impl ClassicView {
             details,
             stats,
             focus: cx.focus_handle(),
-            table_focus: cx.focus_handle(),
+            table_focus: cx.focus_handle().tab_stop(true).tab_index(0),
             search: None,
             search_lang: None,
             subs: Vec::new(),

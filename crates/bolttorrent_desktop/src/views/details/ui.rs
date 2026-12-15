@@ -2,6 +2,7 @@
 //! variants, `.ibtn`, `.chk`, `.seg`, `.select`, `.input`, the `h4` headings and the `.dt-kv`
 //! list. (The list column has its own copies of a few of these; they are private to it.)
 
+use crate::theme::KeyStop as _;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
@@ -73,7 +74,7 @@ pub fn button(
                 this.opacity(0.45)
             } else {
                 let press = pressed(hover_bg, hover_fg);
-                this.cursor_pointer()
+                this.cursor_pointer().key_stop()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     .active(move |s| s.bg(press).text_color(hover_fg))
             }
@@ -208,6 +209,7 @@ pub fn seg_button(
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
+        .key_stop()
         .map(|this| {
             if on {
                 // Hover and press change nothing on the chosen one; they keep GPUI tracking the
@@ -301,6 +303,7 @@ pub fn select_box(
         })
         .text_color(fg)
         .cursor_pointer()
+        .key_stop()
         .child(div().min_w_0().truncate().child(label.to_owned()))
         .child(icon(glyph::CHEVRON_DOWN, 12.).text_color(fg))
 }
@@ -350,6 +353,7 @@ pub fn popup_item(
         .text_color(p.text)
         .when(live, |d| {
             d.cursor_pointer()
+                .key_stop()
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(press))
         })
@@ -365,6 +369,7 @@ pub fn popup_item(
 /// `.input`: a text box, the tab colour around it while it has the focus.
 pub fn input(state: &Entity<InputState>, focused: bool, p: &Palette) -> Div {
     div()
+        .key_spot()
         .w_full()
         .h(px(32.))
         .rounded(theme::r(7.))
@@ -390,6 +395,7 @@ pub fn input(state: &Entity<InputState>, focused: bool, p: &Palette) -> Div {
 /// and scrolls: app.css's `.input` comes after `.to-ta` and wins its height and font.
 pub fn textarea(state: &Entity<TextareaState>, focused: bool, p: &Palette) -> Div {
     div()
+        .key_spot()
         .w_full()
         .h(px(32.))
         .rounded(theme::r(7.))

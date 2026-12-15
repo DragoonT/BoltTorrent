@@ -502,6 +502,8 @@ pub struct AppModel {
     /// as the selection moves.
     pub panel_tab: DetailsTab,
     pub pane_folded: bool,
+    /// The torrent whose name F2 wants changed: the details focus its box when they draw it.
+    pub rename_wanted: Option<String>,
     /// Every achievement and its progress (`views::achievements`).
     pub achievements: Vec<AwardState>,
     /// The gallery of achievements is open; `achievements_focus` is the badge it opens at.
@@ -603,6 +605,7 @@ impl AppModel {
             pane_tab: prefs.layout.classic.pane_tab,
             panel_tab: DetailsTab::Overview,
             pane_folded: false,
+            rename_wanted: None,
             achievements: Vec::new(),
             achievements_open: false,
             achievements_focus: None,
@@ -1293,6 +1296,20 @@ impl AppModel {
         self.details = hash;
         self.details_tab = tab;
         cx.notify();
+    }
+
+    /// F2: the torrent's Options with the cursor in the box of its name, all of it selected
+    /// (`DetailsView` takes `rename_wanted` when it draws the tab).
+    pub fn rename_torrent(&mut self, hash: String, cx: &mut Context<Self>) {
+        let detached = self.prefs.layout.windows.details.open;
+        if self.look() == Look::Classic
+            && !detached
+            && self.prefs.layout.classic.pane == crate::layout::PaneDock::Hidden
+        {
+            self.edit_layout(|l| l.classic.pane = crate::layout::PaneDock::Bottom, cx);
+        }
+        self.rename_wanted = Some(hash.clone());
+        self.open_details(Some(hash), Some(DetailsTab::Options), cx);
     }
 
     pub fn set_search(&mut self, s: String, cx: &mut Context<Self>) {

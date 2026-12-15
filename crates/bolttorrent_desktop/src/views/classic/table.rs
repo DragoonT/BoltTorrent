@@ -1493,13 +1493,23 @@ impl ClassicView {
             )
             .on_action(cx.listener(|this, _: &tablo::SelectFirst, _, cx| this.select_at(false, cx)))
             .on_action(cx.listener(|this, _: &tablo::SelectLast, _, cx| this.select_at(true, cx)))
-            .on_action(cx.listener(|this, _: &tablo::OpenRow, _, cx| {
+            .on_action(cx.listener(|this, _: &tablo::OpenRow, window, cx| {
+                // A button in a row has the focus: the key presses that.
+                if !this.table_focus.is_focused(window) {
+                    cx.propagate();
+                    return;
+                }
                 if let Some(i) = this.cur_index(cx) {
                     let h = this.rows[i].clone();
                     this.open_row(h, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &tablo::ToggleRow, _, cx| {
+            .on_action(cx.listener(|this, _: &tablo::ToggleRow, window, cx| {
+                // A button in a row has the focus: the key presses that.
+                if !this.table_focus.is_focused(window) {
+                    cx.propagate();
+                    return;
+                }
                 let t = this
                     .cur_index(cx)
                     .and_then(|i| this.model.read(cx).torrent(&this.rows[i]).cloned());
@@ -1529,8 +1539,14 @@ impl ClassicView {
                     this.set_picked(Vec::new(), cx);
                 }
             }))
+            .relative()
             .child(self.render_head(&cols, &p, window, cx))
             .child(body)
+            .children(theme::list_ring(
+                window.last_input_was_keyboard()
+                    && self.table_focus.is_focused(window)
+                    && self.cur_index(cx).is_none(),
+            ))
             .into_any_element()
     }
 }

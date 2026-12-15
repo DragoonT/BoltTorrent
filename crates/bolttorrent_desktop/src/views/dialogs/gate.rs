@@ -3,6 +3,7 @@
 //! Ctrl+O, Ctrl+V with a link and a second launch open it (`AppModel::receive`); closing it
 //! opens the next waiting file (`AppModel::open_gate(None)`).
 
+use crate::theme::KeyStop as _;
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     rc::Rc,
@@ -1078,6 +1079,7 @@ impl GateView {
                         .justify_center()
                         .text_color(p.text_3)
                         .cursor_pointer()
+                        .key_stop()
                         .hover(move |s| s.bg(twisty_hover))
                         .child(glyph_el(
                             if open {
@@ -1395,6 +1397,7 @@ impl Render for GateView {
             div()
                 .id("g-body")
                 .track_scroll(&self.body_scroll)
+                .key_scroll(&self.body_scroll)
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
@@ -1776,6 +1779,7 @@ impl Render for GateView {
                             div()
                                 .id("g-files")
                                 .track_scroll(&self.files_scroll)
+                                .key_scroll(&self.files_scroll)
                                 .flex_1()
                                 .min_h_0()
                                 .overflow_y_scroll()

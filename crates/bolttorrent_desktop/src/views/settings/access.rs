@@ -234,6 +234,7 @@ pub(super) fn keys(p: &Palette) -> Div {
                 (L("Space", "Пробел"), L("Pause or resume", "Пауза или продолжить")),
                 ("Del", L("Remove", "Убрать")),
                 ("Alt+Enter", L("Category, tags, limits", "Категория, метки, пределы")),
+                ("F2", L("Rename the torrent, or the file in focus", "Переименовать раздачу или файл в фокусе")),
                 ("Ctrl+Shift+F", L("Force start, out of the queue", "Запустить вне очереди")),
                 ("Ctrl+Shift+R", L("Check the files", "Проверить файлы")),
                 ("Ctrl+Shift+U", L("Announce to the trackers now", "Обновить трекеры сейчас")),

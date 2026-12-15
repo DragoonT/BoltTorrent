@@ -19,6 +19,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, size,
 };
 
+use crate::theme::KeyStop as _;
 use crate::{
     i18n::L,
     layout::Panel,
@@ -543,6 +544,7 @@ impl Render for PopView {
         };
         div()
             .id("popout")
+            .key_root()
             .track_focus(&self.focus)
             .size_full()
             .flex()

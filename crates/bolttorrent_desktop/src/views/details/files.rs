@@ -5,6 +5,8 @@
 //! The window has no player of its own: Play opens the file in the owner's player through the
 //! local stream server, like "Open playlist in player" does for the whole torrent.
 
+use crate::theme::KeyStop as _;
+use crate::views::list::actions::RenameTorrent;
 use std::{collections::BTreeSet, rc::Rc};
 
 use gpui_kit::{
@@ -508,7 +510,8 @@ impl DetailsView {
             .and_then(|path| self.rename_field(path, window, p, cx));
         // Tablo: the folder's pencil and copy come on hover.
         let key = format!("d{}", node.id);
-        let hot = !tc.compact || self.file_hover.as_deref() == Some(key.as_str());
+        let hot = !tc.compact || self.line_hot(&key, window, cx);
+        let own_path = folder_path.clone();
         let folder_path = folder_path.filter(|_| hot);
         let copy = folder_path.as_ref().filter(|_| renaming.is_none()).map(|path| {
             self.copy_path_button(
@@ -532,6 +535,7 @@ impl DetailsView {
             .justify_center()
             .text_color(p.text_3)
             .cursor_pointer()
+            .key_stop()
             .hover(move |s| s.bg(tw_hover))
             .child(icon(
                 if open {
@@ -581,12 +585,14 @@ impl DetailsView {
         } else if tc.editable {
             div()
                 .id(SharedString::from(format!("ft-chk-{}", node.id)))
+                .when_some(own_path, |d, path| d.on_action(Self::rename_listener(path, cx)))
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .items_center()
                 .gap(px(tick_gap))
                 .cursor_pointer()
+                .key_stop()
                 .child(check_box(all_on, some_on, p))
                 .child(name)
                 .on_click(
@@ -614,6 +620,7 @@ impl DetailsView {
                         .border_b_1()
                         .border_color(p.line)
                         .on_hover(self.hover_listener(key.clone(), cx))
+                        .on_key_up(self.tab_listener(key.clone(), cx))
                 } else {
                     d.min_h(px(30.)).py(px(3.)).pl(px(depth as f32 * 18.))
                 }
@@ -695,12 +702,14 @@ impl DetailsView {
             );
             div()
                 .id(SharedString::from(format!("ft-chk-f{idx}")))
+                .on_action(Self::rename_listener(real.clone(), cx))
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .items_center()
                 .gap(px(10.))
                 .cursor_pointer()
+                .key_stop()
                 .child(check_box(on, false, p))
                 .child(
                     div()
@@ -799,7 +808,7 @@ impl DetailsView {
         let idx = f.index;
         let key = format!("f{idx}");
         let hot = file_line_hot(
-            self.file_hover.as_deref() == Some(key.as_str()),
+            self.line_hot(&key, window, cx),
             self.popup,
             self.popup_gone.get(),
             idx,
@@ -863,12 +872,14 @@ impl DetailsView {
             if tc.editable {
                 div()
                     .id(SharedString::from(format!("ft-chk-f{idx}")))
+                    .on_action(Self::rename_listener(real.clone(), cx))
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .items_center()
                     .gap(px(8.))
                     .cursor_pointer()
+                    .key_stop()
                     .child(check_box(on, false, p))
                     .child(words)
                     .on_click(
@@ -899,7 +910,8 @@ impl DetailsView {
             .border_color(p.line)
             .debug_selector(move || format!("ft-line-{idx}"))
             .hover(move |s| s.bg(hover))
-            .on_hover(self.hover_listener(key, cx))
+            .on_hover(self.hover_listener(key.clone(), cx))
+            .on_key_up(self.tab_listener(key, cx))
             .child(label);
         let row = if hot {
             let act = self.file_actions(f, &name, on, tc, window, cx);
@@ -950,6 +962,39 @@ impl DetailsView {
                 this.file_hover = None;
                 cx.notify();
             }
+        })
+    }
+
+    /// Whether a compact line shows its controls: the pointer is over it, or the keyboard's
+    /// focus is in it.
+    fn line_hot(&self, key: &str, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.file_hover.as_deref() == Some(key)
+            || (self.file_key.as_deref() == Some(key)
+                && window.last_input_was_keyboard()
+                && self.focus.contains_focused(window, cx))
+    }
+
+    /// Tab brought the focus into a line: its controls come, and the next Tab goes on to them.
+    fn tab_listener(
+        &self,
+        key: String,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&gpui_kit::KeyUpEvent, &mut Window, &mut gpui_kit::App) + 'static {
+        cx.listener(move |this, e: &gpui_kit::KeyUpEvent, _, cx| {
+            if e.keystroke.key == "tab" && this.file_key.as_deref() != Some(key.as_str()) {
+                this.file_key = Some(key.clone());
+                cx.notify();
+            }
+        })
+    }
+
+    /// F2 with the focus on a file's or a folder's line renames it, not the torrent.
+    fn rename_listener(
+        path: Vec<String>,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&RenameTorrent, &mut Window, &mut gpui_kit::App) + 'static {
+        cx.listener(move |this, _: &RenameTorrent, window, cx| {
+            this.start_rename(path.clone(), window, cx)
         })
     }
 
