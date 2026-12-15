@@ -24,7 +24,7 @@ use crate::{
     app::CloseTop,
     format::{ago, bytes, duration, local},
     i18n::{L, Lang, count, lang},
-    model::{AppModel, Gate, ToastTone},
+    model::{AppModel, Gate, ToastAction, ToastTone},
     theme::{self, Palette, glyph},
     views::dialogs::{
         Btn, DIALOG_EDGE, DIALOG_TOP, DialogFocus, Frame, Menus, Shown, Size, btn, check, dialog,
@@ -139,7 +139,7 @@ pub(crate) fn tint_btn(
                     .active(move |s| s.bg(press))
             }
         })
-        .when_some(g, |b, g| b.child(glyph_el(g, 13.)))
+        .when_some(g, |b, g| b.child(glyph_el(g, 16.)))
         .child(label.into())
 }
 
@@ -163,7 +163,7 @@ pub(crate) fn ibtn(
         .items_center()
         .justify_center()
         .text_color(p.text_2)
-        .child(glyph_el(g, if size < 30. { 12. } else { 13. }))
+        .child(glyph_el(g, if size < 30. { 12. } else { 16. }))
         .tooltip(tip(label))
         .map(|this| {
             if disabled {
@@ -695,6 +695,51 @@ pub struct RssView {
     /// A box in the feed list went away (renamed, made, cancelled): the dialog takes the focus
     /// back on the next frame, so Esc and the keys keep reaching it.
     focus_dialog: bool,
+    /// A folder «Убрать папку» was pressed on: drawn as gone (its feeds a level up), removed
+    /// when its toast's «Вернуть» has had its time, and the number of that press.
+    folder_going: Option<(String, u64)>,
+    goings: u64,
+    /// The feed row under the pointer: only it (and the chosen one) shows its trash.
+    hovered_feed: Option<String>,
+}
+
+/// How long «Вернуть» is offered after a folder is removed.
+const UNDO_FOR: u32 = 6;
+
+/// The feed list as it is once `path` is removed: its folders and feeds a level up (as
+/// `bolttorrent_services::rss` does it), for the moments «Вернуть» is offered.
+fn without_folder(folders: &[String], feeds: &[RssFeed], path: &str) -> (Vec<String>, Vec<RssFeed>) {
+    let sep = bolttorrent_services::FOLDER_SEP;
+    let parent = path.rsplit_once(sep).map_or("", |(a, _)| a).to_owned();
+    let up = |p: &str| -> String {
+        let rest = p[path.len()..].trim_start_matches(sep);
+        match (parent.is_empty(), rest.is_empty()) {
+            (true, _) => rest.to_owned(),
+            (false, true) => parent.clone(),
+            (false, false) => format!("{parent}{sep}{rest}"),
+        }
+    };
+    let mut out: Vec<String> = Vec::new();
+    for p in folders {
+        if p == path {
+            continue;
+        }
+        let n = if in_folder(p, path) { up(p) } else { p.clone() };
+        if !n.is_empty() && !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    let feeds = feeds
+        .iter()
+        .cloned()
+        .map(|mut f| {
+            if in_folder(&f.folder, path) {
+                f.folder = up(&f.folder);
+            }
+            f
+        })
+        .collect();
+    (out, feeds)
 }
 
 impl RssView {
@@ -739,7 +784,59 @@ impl RssView {
             pending_rename: None,
             clear_folder_box: false,
             focus_dialog: false,
+            folder_going: None,
+            goings: 0,
+            hovered_feed: None,
         }
+    }
+
+    /// «Убрать папку»: the folder goes from the list at once and «Вернуть» is offered in a
+    /// toast; it is removed for good when the toast has had its time. One at a time: a second
+    /// folder removes the first now.
+    fn remove_folder(&mut self, path: String, cx: &mut Context<Self>) {
+        if let Some((before, _)) = self.folder_going.take() {
+            self.feed_op(FeedOp::RemoveFolder(before), cx);
+        }
+        self.goings += 1;
+        let n = self.goings;
+        let name = folder_name(&path).to_owned();
+        self.folder_going = Some((path, n));
+        let weak = cx.entity().downgrade();
+        let back = ToastAction {
+            label: L("Undo", "Вернуть").to_owned(),
+            run: Rc::new(move |_: &mut AppModel, cx: &mut Context<AppModel>| {
+                let _ = weak.update(cx, |this, cx| {
+                    if this.folder_going.as_ref().is_some_and(|(_, k)| *k == n) {
+                        this.folder_going = None;
+                        cx.notify();
+                    }
+                });
+            }),
+        };
+        self.model.update(cx, |m, cx| {
+            m.toast(
+                l2(
+                    format!("Folder \u{201c}{name}\u{201d} removed; its feeds moved up"),
+                    format!("Папка «{name}» убрана, её ленты поднялись выше"),
+                ),
+                ToastTone::Info,
+                Some(UNDO_FOR),
+                Some(back),
+                cx,
+            );
+        });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(u64::from(UNDO_FOR)))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some((path, _)) = this.folder_going.take_if(|(_, k)| *k == n) {
+                    this.feed_op(FeedOp::RemoveFolder(path), cx);
+                }
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1835,6 +1932,11 @@ impl RssView {
         cx: &mut Context<Self>,
     ) -> Div {
         let feeds = self.feeds.clone().unwrap_or_default();
+        // A folder being removed is drawn as gone while «Вернуть» is offered.
+        let (folders, feeds) = match &self.folder_going {
+            Some((path, _)) => without_folder(&self.folders, &feeds, path),
+            None => (self.folders.clone(), feeds),
+        };
         let now = unix_now();
         let busy = self.refreshing.is_some();
 
@@ -1880,7 +1982,7 @@ impl RssView {
             .child(if self.refreshing == Some(None) {
                 div()
                     .mx(px(8.))
-                    .child(spinner("rss-spin-all", 14., p))
+                    .child(spinner("rss-spin-all", 16., p))
                     .into_any_element()
             } else {
                 let off = feeds.is_empty() || busy;
@@ -1956,7 +2058,7 @@ impl RssView {
             );
         }
 
-        for entry in tree(&self.folders, &feeds) {
+        for entry in tree(&folders, &feeds) {
             match entry {
                 Entry::Folder { path, depth } => {
                     let on = self.folder.as_deref() == Some(path.as_str()) && self.feed.is_none();
@@ -2108,7 +2210,7 @@ impl RssView {
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
                                         this.folder = None;
-                                        this.feed_op(FeedOp::RemoveFolder(e.clone()), cx)
+                                        this.remove_folder(e.clone(), cx)
                                     },
                                 )),
                             );
@@ -2360,7 +2462,7 @@ impl RssView {
             .child(if self.refreshing == Some(Some(f.id.clone())) {
                 div()
                     .mx(px(7.))
-                    .child(spinner("rss-spin-f", 14., p))
+                    .child(spinner("rss-spin-f", 16., p))
                     .into_any_element()
             } else {
                 ibtn(
@@ -2381,25 +2483,40 @@ impl RssView {
                 })
                 .into_any_element()
             })
+            // The trash shows on the row under the pointer and on the chosen one, not beside
+            // «обновить» on every row; its place is kept, so nothing moves.
             .child(
-                ibtn(
-                    ("rss-del", i),
-                    glyph::DELETE,
-                    28.,
-                    l2(
-                        format!("Remove \u{201c}{name}\u{201d}"),
-                        format!("Удалить «{name}»"),
-                    ),
-                    false,
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.confirm = Some(id_d.clone());
-                    cx.notify();
-                })),
+                if on || self.hovered_feed.as_deref() == Some(f.id.as_str()) {
+                    ibtn(
+                        ("rss-del", i),
+                        glyph::DELETE,
+                        28.,
+                        l2(
+                            format!("Remove \u{201c}{name}\u{201d}"),
+                            format!("Удалить «{name}»"),
+                        ),
+                        false,
+                        p,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.confirm = Some(id_d.clone());
+                        cx.notify();
+                    }))
+                    .into_any_element()
+                } else {
+                    div().flex_shrink_0().size(px(28.)).into_any_element()
+                },
             );
 
+        let hover_id = f.id.clone();
         let mut shell = feed_shell(("rss-f", i), on, p)
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                let now = hovered.then(|| hover_id.clone());
+                if *hovered || this.hovered_feed.as_ref() == Some(&hover_id) {
+                    this.hovered_feed = now;
+                    cx.notify();
+                }
+            }))
             .child(div().flex().items_start().child(button).child(actions));
 
         // the chosen feed's tools: rename, order, folder, address, read marks
@@ -3106,7 +3223,7 @@ impl RssView {
                                             .whitespace_nowrap()
                                             .text_size(theme::fs(12.))
                                             .text_color(p.green)
-                                            .child(glyph_el(glyph::CHECK, 11.))
+                                            .child(glyph_el(glyph::CHECK, 12.))
                                             .child(L("Downloaded", "Скачано")),
                                     )
                                 })
@@ -3997,7 +4114,7 @@ impl RssView {
                                 }))
                             }),
                         )
-                        .when(self.testing, |d| d.child(spinner("rr-testing", 14., p))),
+                        .when(self.testing, |d| d.child(spinner("rr-testing", 16., p))),
                 )
                 .child(
                     div()
@@ -4404,6 +4521,21 @@ mod tests {
             unread: 0,
             fails: 0,
         }
+    }
+
+    /// Audit 15: while «Вернуть» is offered the list is drawn as the engine will make it.
+    #[test]
+    fn a_folder_being_removed_gives_its_feeds_to_its_parent() {
+        let folders = vec!["TV".to_owned(), "TV\\Shows".to_owned(), "TV\\Shows\\Old".to_owned()];
+        let feeds = vec![feed("a", "TV\\Shows"), feed("b", "TV\\Shows\\Old"), feed("c", "TV")];
+        let (f, d) = without_folder(&folders, &feeds, "TV\\Shows");
+        assert_eq!(f, ["TV", "TV\\Old"]);
+        let at: Vec<&str> = d.iter().map(|x| x.folder.as_str()).collect();
+        assert_eq!(at, ["TV", "TV\\Old", "TV"]);
+        let (f, d) = without_folder(&folders, &feeds, "TV");
+        assert_eq!(f, ["Shows", "Shows\\Old"]);
+        let at: Vec<&str> = d.iter().map(|x| x.folder.as_str()).collect();
+        assert_eq!(at, ["Shows", "Shows\\Old", ""]);
     }
 
     #[test]

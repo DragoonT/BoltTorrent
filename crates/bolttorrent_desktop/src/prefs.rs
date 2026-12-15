@@ -23,6 +23,37 @@ pub struct Prefs {
     /// Panels, docks, columns, tiles (layout.rs).
     pub layout: Layout,
     pub mini: MiniPrefs,
+    /// Where the main window was, as big as it was, and whether it was maximised.
+    pub main: Option<MainPlacement>,
+}
+
+/// The main window's place as GPUI gives it (`Window::window_bounds`: the size it has when not
+/// maximised, in logical pixels) and takes it at open, with the display it was on.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MainPlacement {
+    /// x, y, width, height.
+    pub bounds: [f32; 4],
+    pub maximized: bool,
+    /// The display's id from Windows (`PlatformDisplay::uuid`); a display that is gone puts
+    /// the window back in the middle of the main one.
+    #[serde(default)]
+    pub display: Option<String>,
+}
+
+impl MainPlacement {
+    /// A size the window could have: not less than nothing, and not absurd.
+    pub fn sane(&self) -> bool {
+        let [x, y, w, h] = self.bounds;
+        [x, y, w, h].iter().all(|v| v.is_finite())
+            && (200. ..=20_000.).contains(&w)
+            && (150. ..=20_000.).contains(&h)
+    }
+
+    pub fn save_to(&self, path: &std::path::Path) -> anyhow::Result<()> {
+        bolttorrent_services::update_window_json(path, |m| {
+            m.insert("main_window".into(), serde_json::json!(self));
+        })
+    }
 }
 
 /// The two looks of the main window, picked on the first start and in Settings.
@@ -106,6 +137,10 @@ impl Prefs {
                     .get("mini_position")
                     .and_then(|v| serde_json::from_value(v.clone()).ok()),
             },
+            main: m
+                .get("main_window")
+                .and_then(|v| serde_json::from_value::<MainPlacement>(v.clone()).ok())
+                .filter(MainPlacement::sane),
         }
     }
 
@@ -216,6 +251,26 @@ mod tests {
         );
         let unset: Value = serde_json::from_str(&Prefs::default().merged_into(None)).unwrap();
         assert!(unset.get("look").is_none());
+    }
+
+    #[test]
+    fn reads_the_main_window_place_and_drops_a_bad_one() {
+        let p = Prefs::from_json(
+            r#"{"main_window":{"bounds":[-1800,40,1240,860],"maximized":true,"display":"a-b"}}"#,
+        );
+        assert_eq!(
+            p.main,
+            Some(MainPlacement {
+                bounds: [-1800., 40., 1240., 860.],
+                maximized: true,
+                display: Some("a-b".into()),
+            })
+        );
+        assert_eq!(
+            Prefs::from_json(r#"{"main_window":{"bounds":[0,0,10,10],"maximized":false}}"#).main,
+            None
+        );
+        assert_eq!(Prefs::from_json(r#"{"main_window":[1,2]}"#).main, None);
     }
 
     #[test]

@@ -2,9 +2,12 @@
 //! Intake downloads seed, and what the peer list shows. Its rows are in `limits.rs`
 //! (`slot_rows`, `queue_extras`, `share_rows`) and `peerlist.rs`; the page is built here.
 
-use gpui_kit::{Context, Div, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::{
+    Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
+};
 
-use super::{Key, Num, SettingsView, defaults, ui};
+use super::{Key, Num, SettingsView, defaults, help::Term, ui};
 use crate::{
     api::{AppSettings, EngineSettings},
     i18n::L,
@@ -34,22 +37,27 @@ impl SettingsView {
     ) -> Div {
         let d = defaults::engine();
 
-        let peers = ui::Group::new(L("Peers and slots", "Пиры и слоты"))
+        let peers = ui::Group::new(L("Peers", "Пиры"))
+            .icon("share-2")
+            .about(L(
+                "A peer is another computer with the same torrent. More peers is faster, but the router holds more connections",
+                "Пир — другой компьютер с той же раздачей. Больше пиров — быстрее, но роутеру держать больше соединений",
+            ))
             .row(self.num_row(
                 Num::new(
                     Key::PeersGlobal,
-                    L("Peers at once, all torrents", "Пиров одновременно на все раздачи"),
+                    L("Peers in total", "Пиров всего"),
                     s.peer_limit_global,
                 )
                 .hint(L(
-                    "Connections to peers across every torrent. Empty means no limit.",
-                    "Соединений с пирами на все раздачи вместе. Пусто — без предела.",
+                    "Connections to peers across all torrents.",
+                    "Соединения с\u{a0}пирами всех раздач вместе",
                 ))
                 .default(d.peer_limit_global),
                 p,
                 window,
                 cx,
-            ))
+            ).help(Term::Peer))
             .row(self.num_row(
                 Num::new(
                     Key::PeersDefault,
@@ -57,8 +65,8 @@ impl SettingsView {
                     s.peer_limit_default,
                 )
                 .hint(L(
-                    "For torrents without a limit of their own; set one in a torrent's details. Empty means no limit.",
-                    "Для раздач без своего предела — его задают в подробностях раздачи. Пусто — без предела.",
+                    "For torrents without a limit of their own; set one in a torrent's details.",
+                    "Для раздач без своего предела; свой задаётся в\u{a0}подробностях раздачи",
                 ))
                 .default(d.peer_limit_default),
                 p,
@@ -69,6 +77,11 @@ impl SettingsView {
 
         let queue = ui::Group::new(L("Download queue", "Очередь загрузок"))
             .intake()
+            .icon("list-ordered")
+            .about(L(
+                "How many Intake downloads run at once; the rest wait their turn",
+                "Сколько загрузок Приёмной идёт сразу; остальные ждут своей очереди",
+            ))
             .row(self.num_row(
                 Num::new(
                     Key::Downloads,
@@ -77,7 +90,7 @@ impl SettingsView {
                 )
                 .hint(L(
                     "The rest wait in the queue. A forced torrent does not count.",
-                    "Остальные ждут в очереди. Запущенные вне очереди не считаются.",
+                    "Остальные ждут в\u{a0}очереди. Запущенные вне очереди не считаются",
                 ))
                 .empty("3")
                 .default(Some(d.max_active_downloads)),
@@ -90,12 +103,12 @@ impl SettingsView {
         let seeds = self.num_row(
             Num::new(
                 Key::Seeds,
-                L("Seeding at once", "Раздаются одновременно"),
+                L("Seed at once", "Раздавать одновременно"),
                 s.max_active_seeds,
             )
             .hint(L(
-                "Finished downloads that seed at the same time; the rest wait their turn. Air always seeds everything. Empty means no limit.",
-                "Сколько готовых загрузок раздаются одновременно, остальные ждут. Эфир раздаёт всё. Пусто — без предела.",
+                "Finished downloads over this number wait their turn. Air always seeds everything.",
+                "Готовые загрузки сверх этого числа ждут своей очереди. Эфир раздаёт всё всегда",
             ))
             .default(d.max_active_seeds),
             p,
@@ -110,8 +123,8 @@ impl SettingsView {
                 s.default_seed_time_mins,
             )
             .hint(L(
-                "Minutes of seeding, or the ratio limit, whichever comes first. A torrent's own limit wins. Empty means off.",
-                "Минут раздачи или предел рейтинга — что наступит раньше. Свой предел раздачи важнее. Пусто — выключено.",
+                "Whichever comes first: the time or the ratio. A torrent's own limit wins.",
+                "Сработает то, что раньше: время или рейтинг. Свой предел у\u{a0}раздачи важнее",
             ))
             .unit(L("min", "мин"))
             .empty(L("off", "выключено"))
@@ -119,23 +132,35 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::SeedTime);
         let seeding = ui::Group::new(L("Seeding after download", "Раздача после загрузки"))
             .intake()
+            .icon("upload")
+            .about(L(
+                "When a finished download stops seeding. Air is not bound by these: it always seeds",
+                "Когда готовая загрузка перестаёт раздавать. Эфира эти правила не касаются: он раздаёт всегда",
+            ))
             .row(seeds)
             .row(ratio)
             .row(seed_time)
             .rows(self.share_rows(s, p, window, cx));
 
-        let peer_list =
-            ui::Group::new(L("Peer list", "Список пиров")).rows(self.peer_list(app, p, window, cx));
+        let peer_list = ui::Group::new(L("Peer list", "Список пиров"))
+            .icon("list")
+            .about(L(
+                "What the peer table shows about each peer",
+                "Что видно о каждом пире в таблице пиров",
+            ))
+            .rows(self.peer_list(app, p, window, cx));
 
+        // By how often people need them: the queue and seeding first.
         div()
             .flex()
             .flex_col()
-            .child(peers.build(p))
             .child(queue.build(p))
             .child(seeding.build(p))
+            .child(peers.build(p))
             .child(peer_list.build(p))
     }
 
@@ -148,18 +173,38 @@ impl SettingsView {
             L("3.0×", "3,0×"),
             "∞",
         ];
-        let items: Vec<(usize, &str)> = labels.into_iter().enumerate().collect();
-        let now = ratio_index(limit).unwrap_or(usize::MAX);
-        let control = ui::choice("set-ratio", &items, now, p, |i| {
-            Box::new(cx.listener(move |this, _, _, cx| this.set_ratio(RATIOS[i], cx)))
-        });
+        let now = ratio_index(limit);
+        // A limit set elsewhere (the Web UI, the API: 1.2×) is none of the five: it shows as a
+        // chosen segment of its own, in its place by size, so the row says what is set.
+        let mut own = limit.filter(|_| now.is_none());
+        let mut control = ui::segmented(p);
+        for (i, label) in labels.into_iter().enumerate() {
+            if let Some(r) = own
+                && RATIOS[i].is_none_or(|v| r < v)
+            {
+                control = control.child(
+                    ui::segment("set-ratio-own", crate::format::ratio(f64::from(r)), true, p)
+                        .debug_selector(|| "set-ratio-own".into()),
+                );
+                own = None;
+            }
+            let on = now == Some(i);
+            let item = ui::segment(SharedString::from(format!("set-ratio-{i}")), label, on, p);
+            control = control.child(if on {
+                item
+            } else {
+                item.on_click(cx.listener(move |this, _, _, cx| this.set_ratio(RATIOS[i], cx)))
+            });
+        }
         let d = defaults::engine().default_ratio_limit;
-        ui::Row::new("set-ratio-row", L("Seed up to", "Раздавать до"))
+        ui::Row::new("set-ratio-row", L("Seed up to ratio", "Раздавать до рейтинга"))
+            .keywords("ratio share limit seeding рейтинг ратио предел раздача")
             .hint(L(
-                "How much a new download sends before it stops; ∞ never stops. A torrent's own limit is in its details.",
-                "Сколько новая загрузка отдаст, прежде чем остановиться; ∞ — без остановки. Свой предел — в подробностях раздачи.",
+                "Ratio is uploaded ÷ size: 1.5× sends one and a half times the size. ∞ never stops. A torrent's own limit is in its details.",
+                "Рейтинг показывает, сколько отдано относительно размера: при 1,5× раздача отдаст в\u{a0}полтора раза больше. ∞\u{a0}— не останавливать. Свой предел задаётся в\u{a0}подробностях раздачи.",
             ))
             .control(control)
+            .help(Term::Ratio)
             .changed(
                 ratio_index(limit) != ratio_index(d),
                 cx.listener(move |this, _, _, cx| this.set_ratio(d, cx)),

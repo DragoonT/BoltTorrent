@@ -214,7 +214,7 @@ impl ListView {
             .flex()
             .justify_center()
             .flex_shrink_0()
-            .child(state_icon(t.state, 15., icon_c));
+            .child(state_icon(t.state, 16., icon_c));
 
         // The pills beside the name, and the room they leave it: a name cut short shows in
         // full on hover.
@@ -305,7 +305,9 @@ impl ListView {
                     .truncate()
                     .text_size(crate::theme::fs(12.))
                     .line_height(crate::theme::fs(16.))
-                    .text_color(if tn == Tone::Red { p.red } else { p.text_3 })
+                    // The second line says what the torrent does: words to read, in the second
+                    // grey (the third is for captions).
+                    .text_color(if tn == Tone::Red { p.red } else { p.text_2 })
                     .child(story_shown)
                     .when(tips, |d| d.tooltip(tip(story))),
             );
@@ -382,9 +384,12 @@ impl ListView {
             .text_color(p.text_2)
             .child(pct);
 
+        // «пауза» only for a pause: a torrent that is done says so on its second line («готово
+        // · раздача остановлена»), and a second state on the right contradicted it.
+        let on_pause = t.state == StateName::Paused;
         let speed_text = if sp > 0 {
             format!("{} {}", if downloading { "↓" } else { "↑" }, speed(sp))
-        } else if paused {
+        } else if on_pause {
             L("paused", "пауза").to_owned()
         } else {
             "—".to_owned()
@@ -408,7 +413,13 @@ impl ListView {
             .whitespace_nowrap()
             .text_size(crate::theme::fs(12.5))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(if sp > 0 { p.text } else { p.text_3 })
+            .text_color(if sp > 0 {
+                p.text
+            } else if on_pause {
+                p.text_3
+            } else {
+                p.faint
+            })
             .opacity(1. - tools)
             .child(speed_text);
 

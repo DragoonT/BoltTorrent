@@ -13,7 +13,7 @@ use gpui_kit::{
     Subscription, Window, div, px,
 };
 
-use super::{Key, Num, SettingsView, carry, defaults, ui};
+use super::{Key, Num, SettingsView, carry, defaults, help::Term, ui};
 use crate::{
     api::{
         AddingSettings, AppSettings, ContentLayout, EngineSettings, RemoveMode, StopCondition,
@@ -154,7 +154,7 @@ impl SettingsView {
                     if matches!(ev, InputEvent::Blur) {
                         let text = t.read(cx).value().to_string();
                         let masks = bolttorrent_core::adding::parse_masks(&text);
-                        ui::touch(L("Excluded file names", "Исключённые имена файлов").into());
+                        ui::touch(L("Files to skip", "Какие файлы пропускать").into());
                         this.save_adding(cx, move |a| a.excluded_names = masks);
                         ui::untouch();
                     }
@@ -215,8 +215,8 @@ impl SettingsView {
             L("Download folder", "Папка загрузок"),
             (!app.download_dir.is_empty()).then(|| app.download_dir.clone()),
             L(
-                "New Intake downloads go here unless their category has a folder of its own.",
-                "Сюда ложатся новые загрузки Приёмной, если у категории нет своей папки.",
+                "New Intake downloads are saved here unless their category has a folder of its own.",
+                "Сюда сохраняются новые загрузки Приёмной, если у\u{a0}категории нет своей папки",
             ),
             None,
             Rc::new(|this, f, cx| {
@@ -236,12 +236,12 @@ impl SettingsView {
             L("Move finished downloads to", "Переносить готовые загрузки в"),
             s.move_completed_to.clone(),
             L(
-                "A finished download moves here. Air's files are never moved.",
-                "Готовая загрузка переезжает сюда. Файлы Эфира не переносятся никогда.",
+                "A finished download moves here. Air's files stay where they are.",
+                "Готовая загрузка переезжает сюда. Файлы Эфира остаются на месте",
             ),
             Some(L(
-                "Off: files stay where they were downloaded. Air's files are never moved.",
-                "Выключено: файлы остаются там, куда скачались. Файлы Эфира не переносятся никогда.",
+                "Off: files stay where they were downloaded.",
+                "Выключено: файлы остаются там, куда скачались",
             )),
             Rc::new(move |this, f, cx| {
                 this.save_engine(move_what, cx, move |o| o.move_completed_to = f)
@@ -258,8 +258,8 @@ impl SettingsView {
             cx,
         )
         .hint(L(
-            "Pauses downloads on a drive when its free space falls below the minimum.",
-            "Приостанавливает загрузки на диске, когда свободного места меньше минимума.",
+            "Pauses downloads when their drive has less free space than the minimum.",
+            "Ставит загрузки на паузу, когда на их диске остаётся меньше минимума",
         ))
         .on_click(cx.listener(|this, _, _, cx| {
             this.edit_app(cx, |a| a.disk_guard = !a.disk_guard)
@@ -275,8 +275,8 @@ impl SettingsView {
                 Some(app.disk_guard_min_gb),
             )
             .hint(L(
-                "Downloads resume once free space exceeds this minimum by 1 GB.",
-                "Загрузки продолжатся, когда свободного места станет больше минимума на 1 ГБ.",
+                "Downloads resume by themselves once 1 GB more than the minimum is free.",
+                "Загрузки продолжатся сами, когда освободится на 1 ГБ больше минимума",
             ))
             .unit(L("GB", "ГБ"))
             .empty("2")
@@ -286,7 +286,12 @@ impl SettingsView {
             window,
             cx,
         );
-        let storage = ui::Group::new(L("Folders and storage", "Папки и хранение"))
+        let storage = ui::Group::new(L("Folders and disk space", "Папки и место на диске"))
+            .icon("hard-drive")
+            .about(L(
+                "Where downloads are kept and what happens when the disk fills up",
+                "Где лежат загрузки и что делать, когда кончается место",
+            ))
             .row(dl_dir)
             .row(move_to)
             .row(guard)
@@ -295,6 +300,11 @@ impl SettingsView {
         // ---- while downloading (Intake) -------------------------------------------------
         let unfinished = ui::Group::new(L("While downloading", "Пока качается"))
             .intake()
+            .icon("hourglass")
+            .about(L(
+                "What happens to files while they download",
+                "Что происходит с файлами, пока они качаются",
+            ))
             .rows(self.disk_rows(s, p, window, cx));
 
         // ---- when adding ---------------------------------------------------------------
@@ -303,7 +313,7 @@ impl SettingsView {
             L("Show the add dialog", "Показывать окно добавления"),
             L(
                 "Off: a .torrent you open or drop goes straight to Intake with the settings on this page. Air always asks where your files are.",
-                "Выключено: открытый или перетащенный .torrent сразу уходит в Приёмную с настройками этой страницы. Эфир всегда спрашивает, где лежат файлы.",
+                "Выключено: открытый или перетащенный .torrent сразу уходит в\u{a0}Приёмную с\u{a0}настройками этой страницы. Эфир всегда спрашивает, где лежат файлы",
             ),
             |a| &mut a.show_dialog,
             &a,
@@ -313,10 +323,10 @@ impl SettingsView {
         );
         let paused = self.adding_switch(
             "set-dl-paused",
-            L("Don't start downloads automatically", "Не начинать загрузку сразу"),
+            L("Add paused", "Добавлять на паузе"),
             L(
-                "New downloads are added paused. Also for watch folders, links and the local API.",
-                "Новые загрузки добавляются на паузе. Также для папок слежения, ссылок и локального API.",
+                "A new download waits until you start it. Also for watch folders, links and the local API.",
+                "Новая загрузка ждёт, пока вы её запустите. Касается и папок слежения, ссылок, локального API",
             ),
             |a| &mut a.start_paused,
             &a,
@@ -326,10 +336,10 @@ impl SettingsView {
         );
         let top = self.adding_switch(
             "set-dl-top",
-            L("Add to the top of the queue", "Ставить первыми в очереди"),
+            L("Put new ones at the top of the queue", "Ставить новые в\u{a0}начало очереди"),
             L(
                 "A new download goes ahead of the ones waiting, not after them.",
-                "Новая загрузка встаёт перед ожидающими, а не после них.",
+                "Новая загрузка встаёт перед ожидающими, а не после них",
             ),
             |a| &mut a.add_to_top,
             &a,
@@ -339,16 +349,16 @@ impl SettingsView {
         );
         let stop = self.adding_choice(
             "set-dl-stop",
-            L("Stop condition", "Когда остановить"),
+            L("Pause after adding", "Пауза после добавления"),
             L(
-                "A download that starts stops by itself: once a magnet link's file list has come, or once the files on disk were checked.",
-                "Начавшая работать загрузка сама встанет на паузу: когда пришёл список файлов magnet-ссылки или когда проверены файлы на диске.",
+                "The download pauses by itself once a magnet link's file list arrives, or once files already on disk are checked. So you can pick files before it downloads.",
+                "Загрузка сама встанет на паузу: когда придёт список файлов magnet-ссылки или когда проверены файлы, что уже лежат на диске. Так можно выбрать файлы до скачивания",
             ),
             &[
-                (StopCondition::None, L("Never", "Никогда")),
+                (StopCondition::None, L("Never", "Нет")),
                 (
                     StopCondition::MetadataReceived,
-                    L("Metadata received", "Получены метаданные"),
+                    L("File list received", "Пришёл список файлов"),
                 ),
                 (StopCondition::FilesChecked, L("Files checked", "Файлы проверены")),
             ],
@@ -357,16 +367,17 @@ impl SettingsView {
             |a, v| a.stop_condition = v,
             p,
             cx,
-        );
+        )
+        .help(Term::Metadata);
         let merge = self.adding_switch(
             "set-dl-merge",
             L(
-                "Adding a torrent that is already here merges its trackers",
-                "Повторное добавление объединяет трекеры",
+                "Add the trackers of a torrent that's already listed",
+                "Добавлять трекеры, если раздача уже есть",
             ),
             L(
-                "Its new trackers join the ones the torrent has. Off: it is refused as already in the list. Never for private torrents.",
-                "Новые трекеры добавятся к тем, что у раздачи есть. Выключено — откажем: уже в списке. Для закрытых раздач никогда.",
+                "Its new trackers join the ones it has. Off: it's refused as already listed. Never for private torrents.",
+                "Новые трекеры допишутся к\u{a0}старым. Выключено: появится «Уже в\u{a0}списке». Закрытых раздач не касается",
             ),
             |a| &mut a.merge_trackers,
             &a,
@@ -375,6 +386,11 @@ impl SettingsView {
             cx,
         );
         let adding = ui::Group::new(L("When adding", "При добавлении"))
+            .icon("circle-plus")
+            .about(L(
+                "What happens when you open a .torrent file or a magnet link",
+                "Что происходит, когда вы открываете .torrent или magnet-ссылку",
+            ))
             .row(dialog)
             .row(paused)
             .row(top)
@@ -386,11 +402,11 @@ impl SettingsView {
             "set-dl-layout",
             L("Torrent content layout", "Раскладка файлов"),
             L(
-                "Original: a torrent of several files gets a folder of its name. Create subfolder: a single file too. Don't create: the files go straight into the download folder.",
-                "Как в торренте: раздача из нескольких файлов ляжет в папку со своим именем. Создать подпапку: и одиночный файл тоже. Без подпапки: файлы лягут прямо в папку загрузок.",
+                "Original: a folder named after the torrent when it has several files. Create subfolder: for a single file too. Don't create: the files go straight into the download folder.",
+                "Как в\u{a0}торренте: папка с\u{a0}именем раздачи, если в\u{a0}ней несколько файлов. Создать подпапку: и\u{a0}для одного файла. Без подпапки: файлы ложатся прямо в\u{a0}папку загрузок",
             ),
             &[
-                (ContentLayout::Original, L("Original", "Как в торренте")),
+                (ContentLayout::Original, L("Original", "Как в\u{a0}торренте")),
                 (ContentLayout::Subfolder, L("Create subfolder", "Создать подпапку")),
                 (ContentLayout::NoSubfolder, L("Don't create", "Без подпапки")),
             ],
@@ -399,18 +415,20 @@ impl SettingsView {
             |a, v| a.content_layout = v,
             p,
             cx,
-        );
+        )
+        .help(Term::Layout);
         let masks = self.masks_box(&a.excluded_names.join("\n"), window, cx);
         let focused = masks.focus_handle(cx).contains_focused(window, cx);
         let masks_row = ui::Row::new(
             "set-dl-masks",
-            L("Excluded file names", "Исключённые имена файлов"),
+            L("Files to skip", "Какие файлы пропускать"),
         )
         .hint(L(
             "One mask a line: * any text, ? one character, [a-z] a range. Such a file is not downloaded; the add dialog shows it unticked. Saved when you leave the box.",
-            "По маске в строке: * — любой текст, ? — один символ, [a-z] — диапазон. Такой файл не скачивается; в окне добавления он без галочки. Сохраняется, когда уходите из поля.",
+            "По маске в\u{a0}строке: *\u{a0}— любой текст, ?\u{a0}— один символ, [a-z]\u{a0}— диапазон. Такие файлы не скачиваются, в\u{a0}окне добавления они без галочки. Сохраняется, когда уходите из поля.",
         ))
         .keywords("mask masks маска маски")
+        .help(Term::Masks)
         .wide()
         .control(
             ui::text_area(focused, false, p).child(
@@ -429,8 +447,8 @@ impl SettingsView {
         );
         let no_ext = self.adding_switch(
             "set-dl-noext",
-            L("Exclude files without an extension", "Исключать файлы без расширения"),
-            L("Such as README or LICENSE.", "Например, README или LICENSE."),
+            L("Skip files without an extension", "Пропускать файлы без расширения"),
+            L("Such as README or LICENSE.", "Например, README или LICENSE"),
             |a| &mut a.exclude_no_extension,
             &a,
             p,
@@ -438,6 +456,11 @@ impl SettingsView {
             cx,
         );
         let files = ui::Group::new(L("Where the files go", "Куда ложатся файлы"))
+            .icon("folder-tree")
+            .about(L(
+                "Which folders to make and which files to skip",
+                "Какие папки создавать и какие файлы пропускать",
+            ))
             .row(layout)
             .row(masks_row)
             .row(no_ext);
@@ -451,8 +474,8 @@ impl SettingsView {
             "set-dl-tmm",
             L("Default management mode", "Режим по умолчанию"),
             L(
-                "Automatic: a download's folder follows its category (the category's folder, else the download folder) and moves with it. Manual: the files stay where they were put. Air's files never move.",
-                "Автоматический: папка загрузки следует за категорией (папка категории, иначе папка загрузок) и переезжает вместе с ней. Ручной: файлы остаются, где лежат. Файлы Эфира не переносятся никогда.",
+                "Automatic: in its category's folder (else the download folder), and it moves with it. Manual: the files stay where you put them. Air's files never move.",
+                "Автоматический: в\u{a0}папке своей категории (или в\u{a0}папке загрузок), и\u{a0}переезжает вместе с\u{a0}ней. Ручной: файлы остаются, где вы их положили. Файлы Эфира не переносятся",
             ),
             &[
                 (false, L("Manual", "Ручной")),
@@ -463,11 +486,12 @@ impl SettingsView {
             |a, v| a.auto_tmm = v,
             p,
             cx,
-        );
+        )
+        .help(Term::Tmm);
         let cat_change = self.adding_choice(
             "set-dl-catchg",
-            L("When a download's category changes", "Когда у загрузки сменилась категория"),
-            L("For downloads in automatic mode.", "Для загрузок в автоматическом режиме."),
+            L("When a download's category changes", "Когда у\u{a0}загрузки сменилась категория"),
+            L("For downloads in automatic mode. “Switch to manual” leaves the files where they are.", "Для загрузок в\u{a0}автоматическом режиме. «Переводить в\u{a0}ручной» оставляет файлы на месте"),
             &relocate,
             a.on_category_change,
             da.on_category_change,
@@ -479,8 +503,8 @@ impl SettingsView {
             "set-dl-catdir",
             L("When a category's folder changes", "Когда сменилась папка категории"),
             L(
-                "For the downloads of that category in automatic mode.",
-                "Для загрузок этой категории в автоматическом режиме.",
+                "For its downloads in automatic mode.",
+                "Для её загрузок в\u{a0}автоматическом режиме",
             ),
             &relocate,
             a.on_category_folder_change,
@@ -493,8 +517,8 @@ impl SettingsView {
             "set-dl-savedir",
             L("When the download folder changes", "Когда сменилась папка загрузок"),
             L(
-                "For downloads in automatic mode without a category folder.",
-                "Для загрузок в автоматическом режиме без папки категории.",
+                "For downloads in automatic mode whose category has no folder.",
+                "Для загрузок в\u{a0}автоматическом режиме, если у\u{a0}категории нет своей папки",
             ),
             &relocate,
             a.on_save_path_change,
@@ -504,14 +528,25 @@ impl SettingsView {
             cx,
         );
         let management = ui::Group::new(L("Torrent management", "Управление раздачами"))
+            .icon("folder-sync")
+            .about(L(
+                "Whether BoltTorrent moves a download into its category's folder by itself",
+                "Может ли BoltTorrent сам переносить загрузку в папку её категории",
+            ))
             .row(tmm)
             .row(cat_change)
             .row(cat_dir)
             .row(save_dir);
 
         // ---- categories and watched folders (Intake) -------------------------------------
-        let categories = self.categories(&s.categories, p, window, cx);
-        let watched = self.watch_folders(app, s, p, window, cx);
+        let categories = self.categories(&s.categories, p, window, cx).icon("tag").about(L(
+            "Categories sort downloads into folders",
+            "Категории раскладывают загрузки по папкам",
+        ));
+        let watched = self.watch_folders(app, s, p, window, cx).icon("folder-search").about(L(
+            "BoltTorrent adds the .torrent files that turn up in these folders",
+            "BoltTorrent сам добавляет .torrent, которые появляются в этих папках",
+        ));
 
         // ---- copies and checks --------------------------------------------------------------
         let recheck = self.adding_switch(
@@ -521,15 +556,16 @@ impl SettingsView {
                 "Перепроверять загрузку после завершения",
             ),
             L(
-                "Reads the files once more and compares every piece.",
-                "Ещё раз читает файлы и сверяет каждый кусок.",
+                "Reads the finished files again and compares every piece. Slow for big torrents.",
+                "Ещё раз читает готовые файлы и сверяет каждый кусок. У\u{a0}больших раздач это долго",
             ),
             |a| &mut a.recheck_on_completion,
             &a,
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Recheck);
         let copy_added = self.adding_folder(
             "set-dl-copy",
             L(
@@ -538,11 +574,11 @@ impl SettingsView {
             ),
             L(
                 "Copies are named after the torrent and never replace a file.",
-                "Копии называются по раздаче и не заменяют файлы.",
+                "Копии называются по раздаче и не заменяют файлы",
             ),
             L(
                 "Off. Copies are named after the torrent and never replace a file.",
-                "Выключено. Копии называются по раздаче и не заменяют файлы.",
+                "Выключено. Копии называются по раздаче и не заменяют файлы",
             ),
             a.copy_torrents_to.as_deref(),
             |a, v| a.copy_torrents_to = v,
@@ -557,15 +593,20 @@ impl SettingsView {
             ),
             L(
                 "A copy is made once a download is finished.",
-                "Копия ложится, когда загрузка готова.",
+                "Копия ложится, когда загрузка готова",
             ),
-            L("Off.", "Выключено."),
+            L("Off.", "Выключено"),
             a.copy_finished_to.as_deref(),
             |a, v| a.copy_finished_to = v,
             p,
             cx,
         );
         let copies = ui::Group::new(L("Copies and checks", "Копии и проверки"))
+            .icon("copy")
+            .about(L(
+                "A check after downloading and copies of .torrent files",
+                "Проверка после загрузки и копии файлов .torrent",
+            ))
             .row(recheck)
             .row(copy_added)
             .row(copy_done);
@@ -573,14 +614,14 @@ impl SettingsView {
         // ---- removing ------------------------------------------------------------------------
         let remove = self.adding_choice(
             "set-dl-remove",
-            L("“Remove with files” deletes them", "«Удалить с файлами» удаляет их"),
+            L("Where deleted files go", "Куда уходят удалённые файлы"),
             L(
-                "To the Recycle Bin: Explorer can put them back. Permanently: they are gone at once. Only a download's own files go; Air's files are never deleted.",
-                "В корзину: Проводник сможет вернуть их. Насовсем: файлы удаляются сразу. Уходят только файлы самой загрузки; файлы Эфира не удаляются никогда.",
+                "For “Remove with files”. Files in the Recycle Bin can be restored. Only a download's own files go; Air's files never do.",
+                "Для команды «Удалить с\u{a0}файлами». Из корзины файлы можно вернуть. Удаляются только файлы самой загрузки, файлы Эфира\u{a0}— никогда.",
             ),
             &[
-                (RemoveMode::RecycleBin, L("To the Recycle Bin", "В корзину")),
-                (RemoveMode::Delete, L("Permanently", "Насовсем")),
+                (RemoveMode::RecycleBin, L("To the Recycle Bin", "В\u{a0}корзину")),
+                (RemoveMode::Delete, L("Permanently, at once", "Сразу насовсем")),
             ],
             a.remove_mode,
             da.remove_mode,
@@ -588,19 +629,27 @@ impl SettingsView {
             p,
             cx,
         );
-        let removing = ui::Group::new(L("Removing", "Удаление")).row(remove);
+        let removing = ui::Group::new(L("Removing", "Удаление"))
+            .icon("trash")
+            .about(L(
+                "What “Remove with files” does with them",
+                "Что значит «Удалить с файлами»",
+            ))
+            .row(remove);
 
+        // By how often people need them: folders, adding and categories first; the
+        // automatic management last.
         div()
             .flex()
             .flex_col()
             .child(storage.build(p))
-            .child(unfinished.build(p))
             .child(adding.build(p))
-            .child(files.build(p))
-            .child(management.build(p))
             .child(categories.build(p))
             .child(watched.build(p))
+            .child(files.build(p))
+            .child(unfinished.build(p))
             .child(copies.build(p))
             .child(removing.build(p))
+            .child(management.build(p))
     }
 }

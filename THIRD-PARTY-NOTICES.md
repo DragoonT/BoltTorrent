@@ -6,8 +6,9 @@ BoltTorrent is licensed under the Apache License 2.0 (see `LICENSE` and `NOTICE`
 
 | What | Where | Licence |
 | --- | --- | --- |
-| Inter and Inter Display 4.001 (static cuts of InterVariable), © 2016 The Inter Project Authors | `crates/bolttorrent_desktop/assets/fonts/` | SIL Open Font License 1.1 (text in `crates/bolttorrent_desktop/assets/fonts/OFL.txt`) |
-| Lucide icons, © Lucide Icons and Contributors; the icons derived from Feather, © 2013-present Cole Bemis | embedded through the `gpui-kit-assets` crate | ISC; the Feather-derived icons MIT (texts below, under `gpui-kit-assets`) |
+| Inter and Inter Display 4.001 (static cuts of InterVariable), © 2016 The Inter Project Authors | `crates/bolttorrent_desktop/assets/fonts/` (the window and the installer's window) | SIL Open Font License 1.1 (text in `crates/bolttorrent_desktop/assets/fonts/OFL.txt`) |
+| Phosphor Icons (Bold and Fill), © 2023 Phosphor Icons | `crates/bolttorrent_desktop/assets/icons/` (the window), `crates/bolttorrent_setup/assets/icons/` (the installer's window) | MIT (text in `crates/bolttorrent_desktop/assets/icons/LICENSE.txt`; the installer and the zip put it next to `bolttorrent.exe` as `LICENSE-phosphor-icons.txt`) |
+| Lucide icons, © Lucide Icons and Contributors; the icons derived from Feather, © 2013-present Cole Bemis | GPUI Kit's own default icons, compiled in through the `gpui-kit-assets` crate | ISC; the Feather-derived icons MIT (texts below, under `gpui-kit-assets`) |
 | BoltTorrent's application icon and the Web UI's icon | `crates/bolttorrent_desktop/icons/`, `crates/bolttorrent_services/icons/`, `crates/bolttorrent_services/src/webui/assets/icon.svg` | BoltTorrent's own work, Apache-2.0 |
 | Search plugin helpers (`helpers.py`, `novaprinter.py`, `sbnova.py`) | `crates/bolttorrent_services/src/plugins/py/` | BoltTorrent's own work, Apache-2.0 (written for BoltTorrent; not qBittorrent's files) |
 
@@ -39,21 +40,23 @@ Downloaded at run time, not part of the repository or the installer:
 | bolttorrent-core 0.1.0 | Apache-2.0 | BoltTorrent |
 | bolttorrent-desktop 2.0.0 | Apache-2.0 | BoltTorrent |
 | bolttorrent-services 2.0.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent-setup 2.0.0 | Apache-2.0 | BoltTorrent |
+| bolttorrent-winint 2.0.0 | Apache-2.0 | BoltTorrent |
 
-## Crates from crates.io (649)
+## Crates from crates.io (653)
 
 By licence expression (as each crate declares it):
 
 | Licence | Crates |
 | --- | --- |
-| MIT OR Apache-2.0 | 298 |
+| MIT OR Apache-2.0 | 299 |
 | MIT | 134 |
 | Apache-2.0 OR MIT | 51 |
 | Apache-2.0 | 35 |
 | MIT/Apache-2.0 | 28 |
 | Unicode-3.0 | 22 |
 | Unlicense OR MIT | 16 |
-| BSD-3-Clause | 9 |
+| BSD-3-Clause | 11 |
 | Zlib | 6 |
 | MIT OR Apache-2.0 OR Zlib | 5 |
 | BSD-2-Clause | 4 |
@@ -82,6 +85,7 @@ By licence expression (as each crate declares it):
 | Apache-2.0 OR BSL-1.0 | 1 |
 | (MIT OR Apache-2.0) AND Unicode-3.0 | 1 |
 | BSL-1.0 | 1 |
+| BSD-3-Clause AND BSD-2-Clause | 1 |
 
 <details>
 <summary>Every crate, its version and licence</summary>
@@ -446,6 +450,7 @@ By licence expression (as each crate declares it):
 | pin-project-internal | 1.2.0 | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project |
 | pin-project-lite | 0.2.17 | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
 | piper | 0.2.5 | MIT OR Apache-2.0 | https://github.com/smol-rs/piper |
+| pkg-config | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/pkg-config-rs |
 | plotters | 0.3.7 | MIT | https://github.com/plotters-rs/plotters |
 | plotters-backend | 0.3.7 | MIT | https://github.com/plotters-rs/plotters |
 | plotters-svg | 0.3.7 | MIT | https://github.com/plotters-rs/plotters.git |
@@ -734,6 +739,9 @@ By licence expression (as each crate declares it):
 | zerovec-derive | 0.11.7 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zlib-rs | 0.6.8 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
+| zstd | 0.13.6 | BSD-3-Clause | https://github.com/gyscos/zstd-rs |
+| zstd-safe | 7.4.2 | BSD-3-Clause | https://github.com/gyscos/zstd-rs |
+| zstd-sys | 2.2.0+zstd.1.6.0 | BSD-3-Clause AND BSD-2-Clause | https://github.com/gyscos/zstd-rs |
 | zune-core | 0.5.4 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
 | zune-inflate | 0.2.54 | MIT OR Apache-2.0 OR Zlib |  |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
@@ -975,7 +983,7 @@ limitations under the License.
 
 ### 3. Permission is hereby granted, free of charge, to any
 
-Used by 337 crate(s), with their copyright lines:
+Used by 338 crate(s), with their copyright lines:
 
 - adler2 2.0.1
 - aligned 0.4.3: Copyright (c) 2017 Jorge Aparicio
@@ -1163,6 +1171,7 @@ Used by 337 crate(s), with their copyright lines:
 - pin-project-internal 1.2.0
 - pin-project-lite 0.2.17
 - piper 0.2.5
+- pkg-config 0.3.34: Copyright (c) 2014 Alex Crichton
 - png 0.18.1: Copyright (c) 2015 nwin
 - polling 3.12.0
 - pollster 0.2.5: Copyright (c) 2020-2021 Joshua Barretto
@@ -1517,7 +1526,7 @@ For more information, please refer to <http://unlicense.org/>
 
 ### 7. Apache License
 
-Used by 284 crate(s), with their copyright lines:
+Used by 285 crate(s), with their copyright lines:
 
 - aligned 0.4.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - arc-swap 1.9.3: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -1679,6 +1688,7 @@ Used by 284 crate(s), with their copyright lines:
 - pbkdf2 0.12.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - percent-encoding 2.3.2: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - piper 0.2.5: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
+- pkg-config 0.3.34: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - png 0.18.1: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - polling 3.12.0: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
 - pollster 0.2.5: copyright notice that is included in or attached to the work; copyright license to reproduce, prepare Derivative Works of,; (c) You must retain, in the Source form of any Derivative Works; Copyright [yyyy] [name of copyright owner]
@@ -8718,7 +8728,121 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 86. zlib License
+### 86. BSD 3-Clause License
+
+Used by 3 crate(s), with their copyright lines:
+
+- zstd 0.13.6: Copyright (c) 2026, Alexandre Bury
+- zstd-safe 7.4.2: Copyright (c) 2026, Alexandre Bury
+- zstd-sys 2.2.0+zstd.1.6.0: Copyright (c) 2026, Alexandre Bury
+
+```text
+BSD 3-Clause License
+
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### 87. The decoders for legacy formats, in zstd/lib/legacy/, include code und
+
+Used by 1 crate(s), with their copyright lines:
+
+- zstd-sys 2.2.0+zstd.1.6.0: Copyright (C) 2013-2016, Yann Collet.; copyright notice, this list of conditions and the following disclaimer
+
+```text
+The decoders for legacy formats, in zstd/lib/legacy/, include code under the
+2-clause BSD license:
+
+BSD 2-Clause License
+
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+in the documentation and/or other materials provided with the
+distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### 88. The auto-generated bindings are under the 3-clause BSD license:
+
+Used by 1 crate(s), with their copyright lines:
+
+- zstd-sys 2.2.0+zstd.1.6.0: Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+```text
+The auto-generated bindings are under the 3-clause BSD license:
+
+BSD License
+
+For Zstandard software
+
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### 89. zlib License
 
 Used by 2 crate(s), with their copyright lines:
 

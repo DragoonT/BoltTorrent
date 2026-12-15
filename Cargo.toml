@@ -17,6 +17,8 @@ members = [
     "crates/bolttorrent",
     "crates/bolttorrent_services",
     "crates/bolttorrent_desktop",
+    "crates/bolttorrent_winint",
+    "crates/bolttorrent_setup",
     "crates/i2p_sam",
 ]
 

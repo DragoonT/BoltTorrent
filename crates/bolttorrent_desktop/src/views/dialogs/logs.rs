@@ -334,7 +334,7 @@ impl LogsView {
                         div()
                             .flex_shrink_0()
                             .pt(px(2.))
-                            .child(theme::svg_icon(svg, 13., c)),
+                            .child(theme::svg_icon(svg, 16., c)),
                     )
                     .child(
                         div()

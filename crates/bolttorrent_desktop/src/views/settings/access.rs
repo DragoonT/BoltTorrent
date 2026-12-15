@@ -8,7 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
-use super::{Key, SettingsView, defaults, tr, ui};
+use super::{Key, SettingsView, defaults, help::Term, tr, ui};
 use crate::{
     api::AppSettings,
     i18n::L,
@@ -39,9 +39,10 @@ impl SettingsView {
         )
         .hint(L(
             "The list and stats, adding, pausing, stream links and a playlist for VLC, metrics for Prometheus. Only on 127.0.0.1: other computers can't reach it.",
-            "Список и статистика, добавление, пауза, потоковые ссылки и плейлист для VLC, метрики для Prometheus. Только на 127.0.0.1: с других компьютеров недоступен.",
+            "Список и статистика, добавление, пауза, потоковые ссылки и плейлист для VLC, метрики для Prometheus. Только на 127.0.0.1: с\u{a0}других компьютеров недоступен",
         ))
         .keywords("api http localhost loopback rest vlc prometheus metrics метрики")
+        .help(Term::HttpApi)
         .on_click(cx.listener(|this, _, _, cx| {
             this.edit_app(cx, |a| a.api_enabled = !a.api_enabled)
         }))
@@ -66,7 +67,7 @@ impl SettingsView {
             } else {
                 L(
                     "From 1024 to 65535. The address opens once the API is on.",
-                    "От 1024 до 65535. Адрес откроется, когда API включён.",
+                    "От 1024 до 65535. Адрес откроется, когда API включён",
                 )
                 .to_owned()
             })
@@ -90,11 +91,23 @@ impl SettingsView {
                 }),
             );
         let local = ui::Group::new(L("Programs on this computer", "Программы на этом компьютере"))
+            .icon("code")
+            .about(L(
+                "Control BoltTorrent from your own scripts on this computer",
+                "Управление BoltTorrent из своих скриптов на этом компьютере",
+            ))
             .row(api)
             .row(port);
 
-        let mut page = div().flex().flex_col().child(local.build(p));
-        for g in self.webui_groups(p, window, cx) {
+        // The web UI and its sign-in first (what people come here for), then the local API,
+        // then the web UI's security and dynamic DNS.
+        let mut web = self.webui_groups(p, window, cx).into_iter();
+        let mut page = div().flex().flex_col();
+        for g in web.by_ref().take(2) {
+            page = page.child(g.build(p));
+        }
+        page = page.child(local.build(p));
+        for g in web {
             page = page.child(g.build(p));
         }
         page
@@ -139,7 +152,7 @@ impl SettingsView {
         let detail = ui::Row::new("set-log-level-row", L("Log detail", "Подробность журнала"))
             .hint(L(
                 "A detailed log helps sort out a problem with a tracker or a peer, but grows fast.",
-                "Подробный журнал помогает разобраться с трекером или пиром, но быстро растёт.",
+                "Подробный журнал помогает разобраться с\u{a0}трекером или пиром, но быстро растёт",
             ))
             .keywords("level debug trace уровень отладка")
             .control(level)
@@ -153,7 +166,7 @@ impl SettingsView {
         let open = ui::Row::new("set-open-log-row", L("App log", "Журнал программы"))
             .hint(L(
                 "Engine messages as they come: what it is doing right now with trackers, peers and files.",
-                "Сообщения движка по ходу работы: что он прямо сейчас делает с трекерами, пирами и файлами.",
+                "Сообщения движка по ходу работы: что он прямо сейчас делает с\u{a0}трекерами, пирами и файлами",
             ))
             .control(
                 ui::button(
@@ -252,9 +265,11 @@ pub(super) fn keys(p: &Palette) -> Div {
             ],
         ),
     ];
+    // The keys' groups need no «что здесь» line: each row says what its keys do.
+    let icons = ["app-window", "circle-plus", "list", "play", "list-ordered", "chart-line"];
     let mut out = div().flex().flex_col();
     for (gi, (title, lines)) in groups.into_iter().enumerate() {
-        let mut g = ui::Group::new(title);
+        let mut g = ui::Group::new(title).icon(icons[gi]);
         for (i, &(k, what)) in lines.iter().enumerate() {
             g = g.row(
                 ui::Row::new(SharedString::from(format!("set-key-{gi}-{i}")), what)

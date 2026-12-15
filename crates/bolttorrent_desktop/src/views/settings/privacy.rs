@@ -6,7 +6,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 
-use super::{Key, SettingsView, defaults, fmt_num, same_path, tr, ui};
+use super::{Key, SettingsView, defaults, fmt_num, help::Term, same_path, tr, ui};
 use crate::{
     api::{AppSettings, Category, EngineSettings},
     i18n::{L, plural},
@@ -29,8 +29,8 @@ impl SettingsView {
         let mut list_warn = None;
         let list_hint = if s.blocklist.is_none() {
             L(
-                "An address or a file of IP ranges (.p2p, .dat, .txt). BoltTorrent doesn't connect to peers in them, in Air and in Intake. Empty means off.",
-                "Адрес или файл с диапазонами IP (.p2p, .dat, .txt). BoltTorrent не соединяется с пирами из них — ни в Эфире, ни в Приёмной. Пусто — выключено.",
+                "A link or a file of IP ranges (.p2p, .dat, .txt). BoltTorrent doesn't connect to addresses in it, in Air or Intake. Empty: off.",
+                "Ссылка или файл с\u{a0}диапазонами IP (.p2p, .dat, .txt). С\u{a0}адресами из него BoltTorrent не соединяется ни в\u{a0}Эфире, ни в\u{a0}Приёмной. Пусто\u{a0}— выключено.",
             )
             .to_owned()
         } else if n > 0 {
@@ -45,22 +45,22 @@ impl SettingsView {
                     fmt_num(n)
                 ),
                 format!(
-                    "Загружено: {} {word}. BoltTorrent не соединяется с пирами из них.",
+                    "Загружено: {} {word}. BoltTorrent не соединяется с\u{a0}пирами из них",
                     fmt_num(n)
                 ),
             )
         } else {
             list_warn = Some(L(
                 "No ranges loaded from it yet. If this stays, check that the address opens or the file exists.",
-                "Из него пока ничего не загружено. Если так и останется, проверьте, что адрес открывается или файл на месте.",
+                "Из него пока ничего не загружено. Если так и останется, проверьте, что адрес открывается или файл на месте",
             ));
             L(
                 "An address or a file of IP ranges.",
-                "Адрес или файл с диапазонами IP.",
+                "Адрес или файл с\u{a0}диапазонами IP",
             )
             .to_owned()
         };
-        let list_title = L("List of IP ranges", "Список диапазонов IP");
+        let list_title = L("Blocked address list", "Список заблокированных адресов");
         let list_state = self.field(
             Key::Blocklist,
             Some(s.blocklist.clone().unwrap_or_default()),
@@ -92,6 +92,7 @@ impl SettingsView {
             .warn(list_warn)
             .error(list_error.clone())
             .keywords("blocklist ip filter p2p dat чёрный список фильтр")
+            .help(Term::Blocklist)
             .focus_on_label(list_focus.clone())
             .wide()
             .control(
@@ -123,17 +124,28 @@ impl SettingsView {
                     )
                 }),
             );
-        let lists = ui::Group::new(L("IP blocklist", "Чёрный список IP")).row(blocklist);
+        let lists = ui::Group::new(L("IP blocklist", "Чёрный список IP"))
+            .icon("shield-ban")
+            .about(L(
+                "BoltTorrent never connects to the addresses on this list, in Air or in Intake",
+                "BoltTorrent не соединяется с адресами из этого списка ни в Эфире, ни в Приёмной",
+            ))
+            .row(blocklist);
 
         // ---- banned peers ---------------------------------------------------------------------
         let words = "ban banned unban блокировка заблокированные разблокировать";
-        let mut banned = ui::Group::new(L("Banned peers", "Заблокированные пиры"));
+        let mut banned = ui::Group::new(L("Banned peers", "Заблокированные пиры"))
+            .icon("ban")
+            .about(L(
+                "Addresses you banned yourself, here or in a torrent's peers",
+                "Адреса, которые вы заблокировали сами: здесь или в пирах раздачи",
+            ));
         if s.banned.is_empty() {
             banned = banned.row(
                 ui::Row::new("set-banned-none", L("No one is banned", "Заблокированных нет"))
                     .hint(L(
                         "Ban a peer below, or in a torrent's details on the Peers tab.",
-                        "Заблокировать можно ниже или в подробностях раздачи, на вкладке «Пиры».",
+                        "Заблокировать можно ниже или в\u{a0}подробностях раздачи, на вкладке «Пиры»",
                     ))
                     .keywords(words),
             );
@@ -171,11 +183,12 @@ impl SettingsView {
         let proxy_error = self.fields.get(&Key::Proxy).and_then(|f| f.error.clone());
         let proxy = ui::Row::new("set-proxy", proxy_title)
             .hint(L(
-                "Intake's peers and http trackers go through it; socks5h:// also resolves names on the proxy. While it is set, DHT, LSD, UPnP, uTP and UDP trackers are off for Intake. Air never uses it: Air goes only through its adapter. Empty means off.",
-                "Пиры и http-трекеры Приёмной идут через него; socks5h:// ещё и разрешает имена на прокси. Пока он задан, DHT, LSD, UPnP, uTP и UDP-трекеры у Приёмной выключены. Эфир его не использует: он ходит только через свой адаптер. Пусто — выключено.",
+                "Intake's peers and HTTP trackers go through it; with socks5h:// name lookups do too. While it is set, DHT, LSD, UPnP, uTP and UDP trackers are off for Intake. Air never uses it. Empty: off.",
+                "Пиры и HTTP-трекеры Приёмной идут через прокси; с\u{a0}socks5h:// через него идут и запросы имён. Пока прокси задан, у\u{a0}Приёмной выключены DHT, LSD, UPnP, uTP и UDP-трекеры. Эфир прокси не использует. Пусто\u{a0}— выключено.",
             ))
             .error(proxy_error.clone())
             .keywords("proxy socks socks5 socks5h прокси")
+            .help(Term::Proxy)
             .focus_on_label(proxy_focus.clone())
             .wide()
             .control(div().w_full().flex().child(ui::text_box(
@@ -199,15 +212,21 @@ impl SettingsView {
         let anon = self.anon_row(p, window, cx);
         let intake = ui::Group::new(L("Proxy and anonymity", "Прокси и анонимность"))
             .intake()
+            .icon("eye-off")
+            .about(L(
+                "How to hide where Intake's downloads come from",
+                "Как скрыть, откуда идут загрузки Приёмной",
+            ))
             .row(proxy)
             .row(anon);
 
+        // By how often people need them: the proxy first.
         div()
             .flex()
             .flex_col()
+            .child(intake.build(p))
             .child(lists.build(p))
             .child(banned.build(p))
-            .child(intake.build(p))
     }
 
     /// «Папки слежения» (↓ Intake) of Downloads. The app keeps the folders in `watch_dirs` with
@@ -229,18 +248,19 @@ impl SettingsView {
             "set-watch-on",
             on,
             L(
-                "Add .torrent files from watched folders",
-                "Добавлять .torrent из папок слежения",
+                "Watch folders",
+                "Следить за папками",
             ),
             p,
             window,
             cx,
         )
         .hint(L(
-            "Each new .torrent in these folders is added to Intake and starts downloading to the download folder, or as a folder's own options say.",
-            "Каждый новый .torrent в этих папках сам добавится в Приёмную и начнёт качаться в папку загрузок — или как скажут настройки папки.",
+            "A new .torrent in one of these folders is added to Intake and starts downloading, to the download folder or as that folder says.",
+            "Новый .torrent, появившийся в\u{a0}такой папке, сам добавится в\u{a0}Приёмную и начнёт качаться в\u{a0}папку загрузок или туда, куда задано у\u{a0}папки",
         ))
         .keywords(words)
+        .help(Term::Watch)
         .on_click(cx.listener(|this, _, _, cx| {
             this.edit_app(cx, |a| a.watch_enabled = !a.watch_enabled)
         }))
@@ -253,7 +273,7 @@ impl SettingsView {
         let count = dirs.len() as u64;
         let list = ui::Row::new("set-watch-list", L("Folders", "Папки"))
             .hint(if dirs.is_empty() {
-                L("No folders yet.", "Папок пока нет.").to_owned()
+                L("No folders yet.", "Папок пока нет").to_owned()
             } else {
                 tr(
                     format!(
@@ -261,7 +281,7 @@ impl SettingsView {
                         plural(count, ["folder", "folders"], ["", "", ""])
                     ),
                     format!(
-                        "{count} {}. У каждой могут быть свои настройки: куда качать, категория, раскладка, пауза.",
+                        "{count} {}. У\u{a0}каждой могут быть свои настройки: куда качать, категория, раскладка, пауза",
                         plural(count, ["", ""], ["папка", "папки", "папок"])
                     ),
                 )
@@ -341,7 +361,7 @@ impl SettingsView {
             let folder_line: SharedString = c
                 .folder
                 .clone()
-                .unwrap_or_else(|| L("Saved to the download folder", "В папку загрузок").to_owned())
+                .unwrap_or_else(|| L("Saved to the download folder", "В\u{a0}папку загрузок").to_owned())
                 .into();
             let mut acts = div().flex().items_center().gap(px(2.)).child(
                 ui::x_btn(
@@ -469,8 +489,8 @@ impl SettingsView {
         g.row(
             ui::Row::new("set-cat-new", L("New category", "Новая категория"))
                 .hint(L(
-                    "Sort Intake downloads by kind. A category with a folder saves new downloads there.",
-                    "Помогают разложить загрузки Приёмной. Категория с папкой сохраняет новые загрузки туда.",
+                    "Categories sort Intake downloads into folders: a category with a folder saves its new downloads there.",
+                    "Категории раскладывают загрузки Приёмной по папкам: у\u{a0}категории с\u{a0}папкой новые загрузки сохраняются туда",
                 ))
                 .error(self.cat_error.clone())
                 .keywords(words)

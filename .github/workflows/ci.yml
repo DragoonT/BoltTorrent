@@ -43,7 +43,7 @@ jobs:
       #   run: cargo fmt --all -- --check
 
       - name: Tests
-        run: cargo test --locked -p bolttorrent-core -p bolttorrent -p bolttorrent-services -p bolttorrent-desktop
+        run: cargo test --locked -p bolttorrent-core -p bolttorrent -p bolttorrent-services -p bolttorrent-desktop -p bolttorrent-winint -p bolttorrent-setup
 
       - name: Clippy
         run: cargo clippy --locked --release --all-targets -- -D warnings

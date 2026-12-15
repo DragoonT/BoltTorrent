@@ -4,7 +4,7 @@
 
 use gpui_kit::{Context, Div, Focusable as _, ParentElement as _, Styled as _, Window, div};
 
-use super::{Key, Num, SettingsView, behaviour, defaults, ui};
+use super::{Key, Num, SettingsView, behaviour, defaults, help::Term, ui};
 use crate::{
     api::{AppSettings, EngineSettings},
     i18n::L,
@@ -28,19 +28,30 @@ impl SettingsView {
         let secs = L("s", "с");
         let timeout = |v: Option<u64>| v.map(|v| v.min(u64::from(u32::MAX)) as u32);
 
-        let log = ui::Group::new(L("Log", "Журнал")).rows(self.logs(app, p, window, cx));
-        let file =
-            ui::Group::new(L("Log file", "Файл журнала")).rows(self.log_file(app, p, window, cx));
+        let log = ui::Group::new(L("Log", "Журнал"))
+            .icon("scroll-text")
+            .about(L(
+                "What goes into the log and where to read it",
+                "Что записывать в журнал и где его открыть",
+            ))
+            .rows(self.logs(app, p, window, cx));
+        let file = ui::Group::new(L("Log file", "Файл журнала"))
+            .icon("file-text")
+            .about(L(
+                "The log as a file on disk, to keep it or to send it with a bug report",
+                "Журнал в файле на диске: чтобы сохранить его или приложить к сообщению об ошибке",
+            ))
+            .rows(self.log_file(app, p, window, cx));
 
         let connect = self.num_row(
             Num::new(
                 Key::ConnTimeout,
-                L("Peer connect timeout", "Время на соединение с пиром"),
+                L("Wait for a peer to connect", "Ждать соединения с\u{a0}пиром"),
                 behaviour::value(Key::ConnTimeout, s, app),
             )
             .hint(L(
-                "How long a new connection may take before the peer is dropped. Empty: Air takes config.toml, Intake the engine's 10 s. Takes effect after a restart.",
-                "Сколько ждать нового соединения, прежде чем бросить пира. Пусто: Эфир берёт из config.toml, Приёмная — 10 с движка. Действует после перезапуска.",
+                "How long to wait for a new peer before giving up. Empty: Air takes config.toml, Intake 10 s. Applies after BoltTorrent restarts.",
+                "Сколько ждать нового пира, прежде чем бросить попытку. Пусто: Эфир\u{a0}— из config.toml, Приёмная\u{a0}— 10 с. Действует после перезапуска BoltTorrent.",
             ))
             .unit(secs)
             .empty(L("default", "по умолчанию"))
@@ -52,12 +63,12 @@ impl SettingsView {
         let exchange = self.num_row(
             Num::new(
                 Key::RwTimeout,
-                L("Peer read and write timeout", "Время на обмен с пиром"),
+                L("Drop a silent peer after", "Отключать молчащего пира через"),
                 behaviour::value(Key::RwTimeout, s, app),
             )
             .hint(L(
-                "A connected peer that sends or takes nothing this long is dropped. Empty: the engine's 10 s (Air: config.toml). Takes effect after a restart.",
-                "Подключённый пир, который столько ничего не шлёт и не берёт, отключается. Пусто: 10 с движка (Эфир — из config.toml). Действует после перезапуска.",
+                "A peer that sends and takes nothing this long is dropped. Empty: 10 s (Air: config.toml). Applies after BoltTorrent restarts.",
+                "Пир, который столько ничего не шлёт и не берёт, отключается. Пусто: 10 с\u{a0}(Эфир\u{a0}— из config.toml). Действует после перезапуска BoltTorrent.",
             ))
             .unit(secs)
             .empty(L("default", "по умолчанию"))
@@ -66,19 +77,32 @@ impl SettingsView {
             window,
             cx,
         );
-        let peers = ui::Group::new(L("Peers", "Пиры")).row(connect).row(exchange);
+        let peers = ui::Group::new(L("Peer timeouts", "Тайм-ауты пиров"))
+            .icon("timer")
+            .about(L(
+                "How long to wait for slow peers. Usually left alone",
+                "Сколько ждать медленных пиров. Обычно не трогают",
+            ))
+            .row(connect)
+            .row(exchange);
 
-        let dht = ui::Group::new("DHT").row(self.dht_row(s, p, window, cx));
+        let dht = ui::Group::new("DHT")
+            .icon("share-2")
+            .about(L(
+                "Where the search for peers without a tracker starts",
+                "Откуда начинать поиск пиров без трекера",
+            ))
+            .row(self.dht_row(s, p, window, cx).help(Term::DhtNodes));
 
         let refresh = self.num_row(
             Num::new(
                 Key::RefreshMs,
-                L("Window refresh interval", "Интервал обновления окна"),
+                L("Refresh the window every", "Обновлять окно каждые"),
                 Some(app.behaviour.refresh_ms),
             )
             .hint(L(
                 "How often the list and figures are redrawn. The speed graph still gets every half second.",
-                "Как часто перерисовываются список и цифры. График скорости всё равно получает каждые полсекунды.",
+                "Как часто перерисовываются список и цифры. График скорости всё равно получает каждые полсекунды",
             ))
             .unit(L("ms", "мс"))
             .empty("500")
@@ -90,31 +114,38 @@ impl SettingsView {
         let shutdown = self.num_row(
             Num::new(
                 Key::ShutdownSecs,
-                L("Wait when quitting", "Ждать при выходе"),
+                L("Wait for trackers when quitting", "Ждать трекеры при выходе"),
                 app.behaviour.shutdown_timeout_secs,
             )
             .hint(L(
-                "At most this long for trackers to hear the goodbye; the list is saved first. Empty: as long as it takes.",
-                "Не дольше этого трекеры получают прощание; список сохраняется заранее. Пусто — сколько нужно.",
+                "Trackers get the goodbye for at most this long; the list is saved first. Empty: as long as it takes.",
+                "Не дольше этого трекеры получают прощание; список раздач сохраняется заранее. Пусто\u{a0}— сколько нужно",
             ))
             .unit(secs)
+            .empty(L("as long as it takes", "сколько нужно"))
             .default(dw.shutdown_timeout_secs),
             p,
             window,
             cx,
         );
         let quitting = ui::Group::new(L("Window and quitting", "Окно и выход"))
+            .icon("log-out")
+            .about(L(
+                "How often the window is redrawn and how long quitting may wait",
+                "Как часто обновляется окно и сколько ждать при выходе",
+            ))
             .row(refresh)
             .row(shutdown);
 
+        // By how often people need them: the log first, the timeouts and DHT last.
         div()
             .flex()
             .flex_col()
             .child(log.build(p))
+            .child(quitting.build(p))
             .child(file.build(p))
             .child(peers.build(p))
             .child(dht.build(p))
-            .child(quitting.build(p))
     }
 
     /// «Первые узлы DHT»: `host:port`, separated by commas, the whole width; saved when the box
@@ -126,7 +157,7 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> ui::Row {
-        let title = L("First DHT nodes", "Первые узлы DHT");
+        let title = L("DHT start nodes", "Начальные узлы DHT");
         let state = self.field(
             Key::DhtNodes,
             Some(s.behaviour.dht_bootstrap.join(", ")),
@@ -141,8 +172,8 @@ impl SettingsView {
         let boxed = ui::text_box(&state, focus.clone(), focused, error.is_some(), None, p);
         ui::Row::new("set-dht-nodes", title)
             .hint(L(
-                "host:port, separated by commas. Used when the DHT starts with nothing known; empty: the built-in list. Takes effect after a restart.",
-                "Хост:порт через запятую. Нужны, когда DHT начинает с нуля; пусто — встроенный список. Действует после перезапуска.",
+                "host:port addresses, separated by commas: where the DHT starts when it knows no one yet. Empty: the built-in list. Applies after BoltTorrent restarts.",
+                "Адреса «хост:порт» через запятую: с\u{a0}них DHT начинает, когда ещё никого не знает. Пусто\u{a0}— встроенный список. Действует после перезапуска BoltTorrent.",
             ))
             .error(error)
             .keywords("bootstrap router")

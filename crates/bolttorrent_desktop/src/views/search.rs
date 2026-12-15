@@ -962,8 +962,8 @@ impl Render for SearchView {
                     },
                     if nothing {
                         L(
-                            "Add a Torznab indexer (Jackett or Prowlarr) in Settings \u{2192} Search, or install a search plugin. Then search here and download what you pick to Intake.",
-                            "Добавьте индексатор Torznab (Jackett или Prowlarr) в настройках, раздел «Поиск», или установите поисковый плагин. Потом ищите здесь и скачивайте выбранное в Приёмную.",
+                            "Search works through qBittorrent's search plugins or an indexer such as Jackett or Prowlarr. Install plugins or add an indexer, then search here and download what you pick to Intake.",
+                            "Поиск работает через плагины поиска qBittorrent или индексаторы Jackett и Prowlarr. Поставьте плагины или добавьте индексатор, потом ищите здесь и скачивайте выбранное в Приёмную.",
                         )
                     } else {
                         L(
@@ -982,7 +982,7 @@ impl Render for SearchView {
                                     Size::Md,
                                     Some(glyph::SETTINGS),
                                     if nothing {
-                                        L("Add an indexer", "Добавить индексатор")
+                                        L("Add an indexer…", "Добавить индексатор…")
                                     } else {
                                         L("Open search settings", "Открыть настройки поиска")
                                     },
@@ -999,7 +999,11 @@ impl Render for SearchView {
                                     Btn::Ghost,
                                     Size::Md,
                                     Some(glyph::CODE),
-                                    L("Search plugins\u{2026}", "Поисковые плагины\u{2026}"),
+                                    if nothing {
+                                        L("Install plugins…", "Поставить плагины…")
+                                    } else {
+                                        L("Search plugins\u{2026}", "Поисковые плагины\u{2026}")
+                                    },
                                     false,
                                     &p,
                                 )
@@ -1100,8 +1104,8 @@ impl Render for SearchView {
                 title: L("Search", "Поиск").into(),
                 sub: Some(
                     L(
-                        "In your Torznab indexers and search plugins. What you pick downloads to Intake; Air never searches.",
-                        "По вашим индексаторам Torznab и поисковым плагинам. Выбранное качается в Приёмную; Эфир в поиске не участвует.",
+                        "Through your search plugins and indexers. What you pick downloads to Intake; Air never searches.",
+                        "Через ваши плагины поиска и индексаторы. Выбранное качается в Приёмную; Эфир в поиске не участвует.",
                     )
                     .into(),
                 ),
@@ -1142,6 +1146,11 @@ impl SearchView {
             out = out.child(n);
         }
         out = out.child(self.query_bar(query, window, p, cx));
+        // Searches from last time are shown, but nothing would answer a new one: say why
+        // «Найти» is grey, and how to get something to search with.
+        if indexers.is_empty() && plugins.is_empty() {
+            out = out.child(self.no_sources_note(p, cx));
+        }
         if !self.tabs.is_empty() {
             out = out.child(self.tab_strip(p, cx));
         }
@@ -1272,6 +1281,53 @@ impl SearchView {
     }
 
     /// Plugins are on but Python can't run them.
+    /// Nothing to search with: the plugins or the indexers, and a button for each.
+    fn no_sources_note(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .debug_selector(|| "sx-none".into())
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(8.))
+            .mb(px(10.))
+            .rounded(theme::r(8.))
+            .bg(p.raise_2)
+            .text_size(theme::fs(12.))
+            .line_height(theme::fs(17.))
+            .text_color(p.text_2)
+            .child(glyph_el(glyph::INFO, 16.))
+            .child(div().flex_1().min_w_0().text_color(p.text).child(L(
+                "Search works through qBittorrent's search plugins or an indexer such as Jackett or Prowlarr. Neither is on yet.",
+                "Поиск работает через плагины поиска qBittorrent или индексаторы Jackett и Prowlarr. Пока не включено ни то, ни другое.",
+            )))
+            .child(
+                btn(
+                    "sx-none-plugins",
+                    Btn::Ghost,
+                    Size::Sm,
+                    Some(glyph::CODE),
+                    L("Install plugins…", "Поставить плагины…"),
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.open_plugins(cx))),
+            )
+            .child(
+                btn(
+                    "sx-none-indexer",
+                    Btn::Ghost,
+                    Size::Sm,
+                    Some(glyph::SETTINGS),
+                    L("Add an indexer…", "Добавить индексатор…"),
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.open_search_settings(cx))),
+            )
+    }
+
     fn python_note(&self, plugins: &[String], p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
         let v = self.plugins.as_ref()?;
         if plugins.is_empty() || v.python.state == PythonState::Ok {
@@ -1320,7 +1376,7 @@ impl SearchView {
                 .text_size(theme::fs(12.))
                 .line_height(theme::fs(17.))
                 .text_color(p.amber)
-                .child(glyph_el(glyph::WARNING, 14.))
+                .child(glyph_el(glyph::WARNING, 16.))
                 .child(div().flex_1().min_w_0().text_color(p.text).child(text))
                 .child(
                     btn(
@@ -1393,7 +1449,7 @@ impl SearchView {
             )
             .h(px(36.))
             .gap(px(6.))
-            .child(spinner("sx-busy", 14., p))
+            .child(spinner("sx-busy", 16., p))
             .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         });
         let cats = sf::category_labels();
@@ -1588,7 +1644,7 @@ impl SearchView {
                         .justify_center()
                         .text_color(p.text_3)
                         .hover(move |s| s.bg(close_hover))
-                        .child(glyph_el(glyph::CLOSE, 8.))
+                        .child(glyph_el(glyph::CLOSE, 12.))
                         .tooltip(tip(L("Close this search", "Закрыть этот поиск")))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -1873,7 +1929,7 @@ impl SearchView {
             .text_size(theme::fs(12.))
             .line_height(theme::fs(17.))
             .text_color(p.red)
-            .child(glyph_el(glyph::WARNING, 14.))
+            .child(glyph_el(glyph::WARNING, 16.))
             .child(div().flex_1().min_w_0().child(
                 InteractiveText::new(SharedString::from(format!("sx-err-{i}")), styled).on_click(
                     std::iter::once(start..start + link.len()).collect(),
@@ -1934,7 +1990,7 @@ impl SearchView {
                         } else {
                             glyph::CHEVRON_UP
                         },
-                        9.,
+                        12.,
                     ))
                 })
                 // A click sorts by the column, biggest first; another turns the order round.
@@ -2229,6 +2285,31 @@ mod tests {
             ui.wait_engine(cx, 1100);
             let found = view.read_with(cx, |v, _| v.tabs[v.current].results.len());
             assert!(found > 0, "the indexers' results came into the tab");
+        }
+
+        /// Audit 7: searches from last time are on screen, but nothing would answer a new one:
+        /// the window says why and offers plugins or an indexer.
+        #[gpui_kit::test]
+        fn with_nothing_to_search_with_the_window_says_why(cx: &mut TestAppContext) {
+            let (ui, view) = open_search(cx);
+            let mut vcx = gpui_kit::VisualTestContext::from_window(ui.window, cx);
+            assert!(
+                vcx.debug_bounds("sx-none").is_none(),
+                "the demo has indexers and plugins"
+            );
+            ui.act(cx, |_, cx| {
+                view.update(cx, |v, cx| {
+                    v.indexers = Some(Vec::new());
+                    if let Some(pl) = v.plugins.as_mut() {
+                        pl.plugins.clear();
+                    }
+                    v.tabs.push(Tab::new(9, "q".into(), "all".into()));
+                    v.current = v.tabs.len() - 1;
+                    cx.notify();
+                })
+            });
+            let mut vcx = gpui_kit::VisualTestContext::from_window(ui.window, cx);
+            assert!(vcx.debug_bounds("sx-none").is_some(), "the note says why");
         }
 
         #[gpui_kit::test]

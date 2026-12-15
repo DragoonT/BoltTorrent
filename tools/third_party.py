@@ -1,5 +1,5 @@
-"""THIRD-PARTY-NOTICES.md: every crate compiled into the shipped bolttorrent.exe and
-bolttorrent-classic.exe (no dev-only crates), its licence, and the licence texts the crates ship
+"""THIRD-PARTY-NOTICES.md: every crate compiled into the shipped bolttorrent.exe,
+bolttorrent-classic.exe and bolttorrent-setup.exe (no dev-only crates), its licence, and the licence texts the crates ship
 with, plus the assets bundled outside Cargo. Licence texts are read from the crates' own
 sources in the local Cargo registry, so run it after a build (or `cargo fetch`).
 
@@ -13,6 +13,8 @@ import re
 import sys
 from pathlib import Path
 
+# The packages whose programs are shipped: bolttorrent.exe, bolttorrent-classic.exe, bolttorrent-setup.exe.
+SHIPPED = ("bolttorrent-desktop", "bolttorrent", "bolttorrent-setup")
 COPYRIGHT = re.compile(r"^\s*(copyright\b|\(c\)|©)", re.I)
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|notice|unlicense|copyright)([-_.].*)?$", re.I)
 
@@ -21,8 +23,9 @@ BUNDLED = """\
 
 | What | Where | Licence |
 | --- | --- | --- |
-| Inter and Inter Display 4.001 (static cuts of InterVariable), © 2016 The Inter Project Authors | `crates/bolttorrent_desktop/assets/fonts/` | SIL Open Font License 1.1 (text in `crates/bolttorrent_desktop/assets/fonts/OFL.txt`) |
-| Lucide icons, © Lucide Icons and Contributors; the icons derived from Feather, © 2013-present Cole Bemis | embedded through the `gpui-kit-assets` crate | ISC; the Feather-derived icons MIT (texts below, under `gpui-kit-assets`) |
+| Inter and Inter Display 4.001 (static cuts of InterVariable), © 2016 The Inter Project Authors | `crates/bolttorrent_desktop/assets/fonts/` (the window and the installer's window) | SIL Open Font License 1.1 (text in `crates/bolttorrent_desktop/assets/fonts/OFL.txt`) |
+| Phosphor Icons (Bold and Fill), © 2023 Phosphor Icons | `crates/bolttorrent_desktop/assets/icons/` (the window), `crates/bolttorrent_setup/assets/icons/` (the installer's window) | MIT (text in `crates/bolttorrent_desktop/assets/icons/LICENSE.txt`; the installer and the zip put it next to `bolttorrent.exe` as `LICENSE-phosphor-icons.txt`) |
+| Lucide icons, © Lucide Icons and Contributors; the icons derived from Feather, © 2013-present Cole Bemis | GPUI Kit's own default icons, compiled in through the `gpui-kit-assets` crate | ISC; the Feather-derived icons MIT (texts below, under `gpui-kit-assets`) |
 | BoltTorrent's application icon and the Web UI's icon | `crates/bolttorrent_desktop/icons/`, `crates/bolttorrent_services/icons/`, `crates/bolttorrent_services/src/webui/assets/icon.svg` | BoltTorrent's own work, Apache-2.0 |
 | Search plugin helpers (`helpers.py`, `novaprinter.py`, `sbnova.py`) | `crates/bolttorrent_services/src/plugins/py/` | BoltTorrent's own work, Apache-2.0 (written for BoltTorrent; not qBittorrent's files) |
 
@@ -41,7 +44,7 @@ def main():
     pk = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
     ws = set(meta["workspace_members"])
-    roots = [i for i in ws if pk[i]["name"] in ("bolttorrent-desktop", "bolttorrent")]
+    roots = [i for i in ws if pk[i]["name"] in SHIPPED]
     seen, stack = set(), list(roots)
     while stack:
         i = stack.pop()

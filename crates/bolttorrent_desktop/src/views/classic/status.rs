@@ -191,10 +191,15 @@ impl ClassicView {
                     L("Connected", "Подключено").to_owned(),
                     *listen_port,
                 ),
-                Link::Starting { .. } => (
+                Link::Starting { adapter, .. } => (
                     false,
                     true,
-                    L("Looking for TorrentVPN…", "Ищем TorrentVPN…").to_owned(),
+                    match (lang(), adapter.is_empty()) {
+                        (Lang::En, false) => format!("Looking for {adapter}…"),
+                        (Lang::Ru, false) => format!("Ищем {adapter}…"),
+                        (Lang::En, true) => "Looking for the adapter…".to_owned(),
+                        (Lang::Ru, true) => "Ищем адаптер…".to_owned(),
+                    },
                     None,
                 ),
                 Link::Waiting { .. } => (
@@ -206,7 +211,7 @@ impl ClassicView {
             },
         };
         let dot: AnyElement = if wait {
-            motion::spinner_in("cl-sb-spin", 10., p.text_3, cx.reduce_motion())
+            motion::spinner_in("cl-sb-spin", 12., p.text_3, cx.reduce_motion())
         } else {
             div()
                 .flex_shrink_0()
@@ -305,7 +310,7 @@ impl ClassicView {
         if shows(StatusItem::Down) {
             speeds.push(
                 part("cl-sb-down")
-                    .child("↓")
+                    .child(theme::svg_icon_inherit("arrow-down", 12.))
                     .child(strong(sp(down), p.text))
                     .when_some(down_limit, |d, l| d.child(format!("/ {l}")))
                     .when_some(st.filter(|_| totals), |d, st| {
@@ -326,7 +331,7 @@ impl ClassicView {
         if shows(StatusItem::Up) {
             speeds.push(
                 part("cl-sb-up")
-                    .child("↑")
+                    .child(theme::svg_icon_inherit("arrow-up", 12.))
                     .child(strong(sp(up), p.text))
                     .when_some(up_limit, |d, l| d.child(format!("/ {l}")))
                     .when_some(st.filter(|_| totals), |d, st| {
@@ -374,9 +379,12 @@ impl ClassicView {
                         .child(came)
                         .into_any_element()
                 }
-                _ => div()
+                other => div()
                     .text_color(p.red)
-                    .child(L("TorrentVPN: no adapter", "TorrentVPN: нет адаптера"))
+                    .child(match other.adapter() {
+                        "" => L("No adapter", "Нет адаптера").to_owned(),
+                        name => format!("{name}: {}", L("no adapter", "нет адаптера")),
+                    })
                     .into_any_element(),
             };
             groups.push(vec![

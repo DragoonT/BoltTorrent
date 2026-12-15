@@ -19,6 +19,7 @@ use gpui_kit::{
 
 use crate::{
     model::{AppModel, Toast, ToastTone},
+    prefs::Look,
     motion::{self, Presence},
     theme::{self, Palette, glyph, size},
     views::{dialogs::icon_button, tablo::meters},
@@ -216,6 +217,44 @@ fn card(
         })
 }
 
+/// Where the stack stands, as (right, bottom) offsets in the window. Tablo: left of the details
+/// column when it is docked on the right (its foot holds Pause, the folder and «⋯»), as wide
+/// as the layout makes it. Classic: clear of the details pane (`classic::toast_room`). The
+/// statistics show no details: the corner then.
+fn corner(m: &AppModel, window: &Window, cx: &gpui_kit::App) -> (f32, f32) {
+    use crate::layout::{InspectorDock, LIST_MIN};
+    let vp = window.viewport_size();
+    let (vw, vh) = (vp.width.as_f32(), vp.height.as_f32());
+    let plain = (16., size::STATUS_BAR + 12.);
+    if m.stats_open {
+        return plain;
+    }
+    match m.look() {
+        Look::Classic => crate::views::classic::toast_room(
+            &m.prefs.layout.classic,
+            m.pane_folded,
+            crate::views::popout::is_open(cx, crate::layout::Panel::Details),
+            (vw, vh),
+        ),
+        Look::Tablo => {
+            let tl = &m.prefs.layout.tablo;
+            // As `AppView::tablo_main` shows it.
+            let side = match m.view {
+                crate::model::ViewMode::Rows => tl.inspector == InspectorDock::Right,
+                crate::model::ViewMode::Table => {
+                    m.side_open && tl.inspector != InspectorDock::Left
+                }
+            };
+            if side {
+                // The main area's padding, the column, the gap to the list, and a little air.
+                (12. + tl.inspector_width(vw, LIST_MIN) + 12. + 4., plain.1)
+            } else {
+                plain
+            }
+        }
+    }
+}
+
 impl Render for ToastsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _prof = crate::prof::probe("toasts");
@@ -287,12 +326,11 @@ impl Render for ToastsView {
         self.shown = keep;
         self.sync_bar_tick(ticking && !still, cx);
 
-        // Bottom right, just over the status bar, above everything. The leaving ones are drawn
-        // first, so the others slide over them.
-        let mut stack = div()
-            .absolute()
-            .right(px(16.))
-            .bottom(px(size::STATUS_BAR + 12.));
+        // Bottom right of the list, just over the status bar, above everything but clear of
+        // the details (their buttons sit at the bottom). The leaving ones are drawn first, so
+        // the others slide over them.
+        let (right, bottom) = corner(self.model.read(cx), window, cx);
+        let mut stack = div().absolute().right(px(right)).bottom(px(bottom));
         // Under two or more toasts, a plate of the window's colour from the lowest to the top
         // of the highest: the gaps between them show it, not the panel's text cut in strips.
         // It comes in with the newest toast, as that one fades in.

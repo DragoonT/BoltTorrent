@@ -34,7 +34,9 @@ pub mod sys;
 mod testserver;
 mod watch;
 mod webui;
-mod winint;
+/// Start with Windows, the .torrent / magnet handlers and the notification sender: shared with
+/// the installer (`bolttorrent-setup`), so they live in a crate of their own.
+use bolttorrent_winint as winint;
 pub mod wire;
 
 use std::{path::Path, sync::Arc, time::Duration};
@@ -152,6 +154,11 @@ impl Services {
 
     pub fn network(&self) -> (bool, bool) {
         self.state.engine.network()
+    }
+
+    /// The name of Air's adapter as config.toml sets it (`interface`).
+    pub fn adapter_name(&self) -> String {
+        self.state.engine.config().interface.clone()
     }
 
     pub fn content_hint(&self, torrent: &TorrentRow) -> &'static str {

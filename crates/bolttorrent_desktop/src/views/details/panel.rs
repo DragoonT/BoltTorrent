@@ -230,7 +230,7 @@ fn val(main: String, tail: Option<String>, p: &Palette) -> Div {
         .when_some(tail, |d, t| d.child(div().text_color(p.text_3).child(t)))
 }
 
-/// A 28 px icon button with a Lucide icon.
+/// A 28 px icon button with an icon of the set.
 fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
     let press = p.raise_3;
@@ -246,7 +246,7 @@ fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div> {
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(press).text_color(hover_fg))
-        .child(theme::svg_icon_inherit(icon, 14.))
+        .child(theme::svg_icon_inherit(icon, 16.))
         .tooltip(ui::tip(tip.to_owned()))
 }
 
@@ -270,7 +270,7 @@ fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(press).text_color(hover_fg))
-        .child(theme::icon_inherit(g, 14.))
+        .child(theme::icon_inherit(g, 16.))
 }
 
 /// The user's text size against the design's (1.0 at 100 %, 1.25 at 125 %).
@@ -715,7 +715,7 @@ impl DetailsView {
         // tooltip), then the open one too. Six tabs at 125 % in a 300 px column still fit.
         let (name_size, compact_size, mark_size) =
             (theme::fs(12.5), theme::fs(11.5), theme::fs(11.));
-        let icon = theme::fs(14.).as_f32();
+        let icon = theme::icon_size(16.);
         let names: Vec<f32> = tabs
             .iter()
             .map(|k| text_width(window, super::panel_tab_name(*k), name_size, FontWeight::MEDIUM))
@@ -831,8 +831,9 @@ impl DetailsView {
                         }
                     })
                     .when(on && focused && !icon_only, |this| this.underline())
+                    // The open tab's icon is filled.
                     .when(with_icon, |d| {
-                        d.child(theme::svg_icon_inherit(super::tab_icon(k), 14.))
+                        d.child(theme::svg_icon_inherit_as(super::tab_icon(k), 16., on))
                     })
                     .when(!icon_only, |d| d.child(name))
                     .when_some(n, |d, n| {
@@ -857,6 +858,7 @@ impl DetailsView {
     fn panel_foot(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let air = t.kind == Kind::Air;
         let paused = matches!(t.state, StateName::Paused | StateName::Done);
+        let broken = t.state == StateName::Error;
         let h = t.info_hash.clone();
         let folder = t.folder.clone();
         let pause_hover = theme::mix(p.k, gpui_kit::white(), 0.88);
@@ -928,27 +930,39 @@ impl DetailsView {
                     .cursor_pointer()
                     .hover(move |s| s.bg(pause_hover))
                     .active(move |s| s.bg(pause_press))
-                    .child(theme::icon_inherit(
-                        if paused { glyph::PLAY } else { glyph::PAUSE },
-                        13.,
-                    ))
-                    .child(if paused {
-                        L("Resume", "Продолжить")
-                    } else {
-                        L("Pause", "Пауза")
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let h = hp.clone();
-                        this.fire(
-                            if paused {
-                                L("Couldn't resume", "Не удалось продолжить")
+                    .map(|d| {
+                        if broken {
+                            // A torrent in error does nothing to pause: the wide button is the
+                            // way out the error names.
+                            let t2 = t.clone();
+                            d.debug_selector(|| "panel-mend".into())
+                                .child(theme::icon_inherit(glyph::FOLDER, 16.))
+                                .child(Self::mend_label(t))
+                                .on_click(cx.listener(move |this, _, _, cx| this.mend(&t2, cx)))
+                        } else {
+                            d.child(theme::icon_inherit(
+                                if paused { glyph::PLAY } else { glyph::PAUSE },
+                                16.,
+                            ))
+                            .child(if paused {
+                                L("Resume", "Продолжить")
                             } else {
-                                L("Couldn't pause", "Не удалось поставить на паузу")
-                            },
-                            move |b| b.set_paused(&h, !paused),
-                            cx,
-                        );
-                    })),
+                                L("Pause", "Пауза")
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let h = hp.clone();
+                                this.fire(
+                                    if paused {
+                                        L("Couldn't resume", "Не удалось продолжить")
+                                    } else {
+                                        L("Couldn't pause", "Не удалось поставить на паузу")
+                                    },
+                                    move |b| b.set_paused(&h, !paused),
+                                    cx,
+                                );
+                            }))
+                        }
+                    }),
             )
             .child(
                 round(format!("panel-more-{h}"), glyph::MORE, p)
@@ -1120,7 +1134,7 @@ impl DetailsView {
             // The lock's place is kept on every line, so the addresses start in one column; the
             // transport stays whole after an address cut short.
             second = second.child(if x.encrypted {
-                theme::svg_icon("lock", 10., p.green).into_any_element()
+                theme::svg_icon("lock", 12., p.green).into_any_element()
             } else {
                 div().w(px(10.)).flex_shrink_0().into_any_element()
             });
@@ -1268,7 +1282,7 @@ impl DetailsView {
                             })
                             .hover(move |s| s.bg(ban_hover).text_color(ban_fg))
                             .cursor_pointer()
-                            .child(theme::icon_inherit(glyph::CANCEL, 11.))
+                            .child(theme::icon_inherit(glyph::CANCEL, 12.))
                             .tooltip(ui::tip(l2(
                                 format!("Ban {addr}"),
                                 format!("Заблокировать {addr}"),
@@ -1304,6 +1318,8 @@ impl DetailsView {
         let downloading = !air && !t.finished;
         let mut body = div().px(px(16.)).pt(px(14.)).pb(px(18.)).flex().flex_col();
         if let Some(e) = &t.error {
+            // What went wrong, and under it the two ways out: the folder, a new check.
+            let mend = self.mend_buttons(t, p, cx);
             body = body.child(
                 div()
                     .mb(px(14.))
@@ -1311,10 +1327,17 @@ impl DetailsView {
                     .px(px(12.))
                     .rounded(theme::r(10.))
                     .bg(p.red.opacity(0.1))
-                    .text_color(p.red)
-                    .text_size(theme::fs(12.5))
-                    .line_height(theme::fs(17.))
-                    .child(crate::present::engine_text(e)),
+                    .flex()
+                    .flex_col()
+                    .gap(px(9.))
+                    .child(
+                        div()
+                            .text_color(p.red)
+                            .text_size(theme::fs(12.5))
+                            .line_height(theme::fs(17.))
+                            .child(crate::present::engine_text(e)),
+                    )
+                    .child(mend),
             );
         }
         let mut first = true;
@@ -1465,14 +1488,27 @@ impl DetailsView {
         top: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let day = self.chart_day;
+        // A download still fetching shows what came in (the window's own count, minute by
+        // minute: the engine counts the hours of uploads only); after 100 %, what went out.
+        let receiving = t.kind == Kind::Intake && !t.finished;
+        let day = self.chart_day && !receiving;
         let now = unix_now();
-        let mut vals: Vec<u64> = if day {
+        let mut counted = 30;
+        let mut vals: Vec<u64> = if receiving {
+            let (v, c) = self
+                .model
+                .read(cx)
+                .received
+                .get(&t.info_hash)
+                .map_or((vec![0; 30], 0), |r| r.minutes(now));
+            counted = c;
+            v
+        } else if day {
             t.up_hours.clone()
         } else {
             self.minutes.clone().unwrap_or_default()
         };
-        if !day {
+        if !day && !receiving {
             // A torrent added within the half hour: the minutes before it belong to an earlier
             // life of the same torrent (removed and added again), not to this one.
             let n = vals.len();
@@ -1511,16 +1547,24 @@ impl DetailsView {
                         cx.notify();
                     }))
             };
-        let switch = div()
-            .flex()
-            .p(px(2.))
-            .gap(px(1.))
-            .rounded(theme::r(8.))
-            .bg(p.raise_2)
-            .child(seg("panel-span-30", L("30 min", "30 мин"), !day, false, cx))
-            .child(seg("panel-span-day", L("Day", "Сутки"), day, true, cx))
-            .into_any_element();
-        let sec = sec(L("Upload", "Отдача"), Some(switch), top, p);
+        // Hours are counted for uploads only: a download has the half hour.
+        let switch = (!receiving).then(|| {
+            div()
+                .flex()
+                .p(px(2.))
+                .gap(px(1.))
+                .rounded(theme::r(8.))
+                .bg(p.raise_2)
+                .child(seg("panel-span-30", L("30 min", "30 мин"), !day, false, cx))
+                .child(seg("panel-span-day", L("Day", "Сутки"), day, true, cx))
+                .into_any_element()
+        });
+        let title = if receiving {
+            L("Download", "Приём")
+        } else {
+            L("Upload", "Отдача")
+        };
+        let sec = sec(title, switch, top, p);
         if vals.is_empty() {
             let text = if day {
                 L(
@@ -1620,7 +1664,24 @@ impl DetailsView {
             ]
         };
         let total: u64 = vals.iter().sum();
-        let cap = if total == 0 {
+        let cap = if receiving && (total == 0 || counted < 30) {
+            // The window counts only while it is open.
+            match (total, lang()) {
+                (0, Lang::En) if counted <= 1 => {
+                    "Counting from this minute, while the window is open".to_owned()
+                }
+                (0, Lang::Ru) if counted <= 1 => {
+                    "Считаем с этой минуты, пока окно открыто".to_owned()
+                }
+                (0, Lang::En) => "Nothing has come in yet".to_owned(),
+                (0, Lang::Ru) => "Пока ничего не пришло".to_owned(),
+                (_, Lang::En) => format!(
+                    "{} in {counted} min, since the window opened",
+                    bytes(total)
+                ),
+                (_, Lang::Ru) => format!("{} за {counted} мин, с открытия окна", bytes(total)),
+            }
+        } else if total == 0 {
             if day {
                 L(
                     "Nothing went out in the last day",

@@ -12,7 +12,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 
-use super::{SettingsView, Turns, carry, defaults, newest, tr, ui};
+use super::{SettingsView, Turns, carry, defaults, help::Term, newest, tr, ui};
 use crate::{
     api::{BanRule, NetExtras, NetExtrasView},
     i18n::{L, plural},
@@ -511,14 +511,14 @@ impl SettingsView {
         let st = &view.status;
         let row = ui::Row::new(
             "set-net-router",
-            L("Port forwarding on the router", "Проброс порта на роутере"),
+            L("Router's answer", "Ответ роутера"),
         )
         .keywords("nat-pmp natpmp upnp router external address роутер внешний адрес")
         .sub(upnp);
         Some(if !upnp {
             row.hint(L(
                 "Shows what the router answered while UPnP / NAT-PMP is on.",
-                "Покажет ответ роутера, пока UPnP / NAT-PMP включён.",
+                "Покажет ответ роутера, пока UPnP / NAT-PMP включён",
             ))
         } else if !direct {
             row.hint(L(
@@ -585,16 +585,17 @@ impl SettingsView {
             s,
             L(
                 "Add these trackers to new downloads",
-                "Добавлять эти трекеры к новым загрузкам",
+                "Добавлять эти трекеры к\u{a0}новым загрузкам",
             ),
             L(
                 "Private torrents keep only their own trackers.",
-                "Закрытые раздачи остаются только со своими трекерами.",
+                "Закрытые раздачи остаются только со своими трекерами",
             ),
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Tracker);
         let list_on = s.add_trackers_enabled;
         let list_state = self.net_list(&s.add_trackers, window, cx);
         let list_focused = list_state
@@ -603,8 +604,8 @@ impl SettingsView {
             .contains_focused(window, cx);
         let list_row = ui::Row::new("set-net-list", L("Trackers to add", "Какие трекеры добавлять"))
             .hint(L(
-                "One address a line; an empty line starts the next tier. WebTorrent trackers (wss://) are skipped: BoltTorrent doesn't speak WebRTC. Saved when you leave the box.",
-                "По адресу в строке, пустая строка начинает следующий уровень. Трекеры WebTorrent (wss://) пропускаются: BoltTorrent не работает с WebRTC. Сохраняется, когда уходите из поля.",
+                "One address a line. An empty line starts a backup group, asked when the one before doesn't answer. wss:// addresses are skipped. Saved when you leave the box.",
+                "По адресу в\u{a0}строке. Пустая строка отделяет запасную группу: к\u{a0}ней обращаются, если не ответила предыдущая. Адреса wss:// пропускаются. Сохраняется, когда уходите из поля.",
             ))
             .error(self.net.list_error.clone())
             .keywords("tier webtorrent udp announce уровень")
@@ -636,7 +637,7 @@ impl SettingsView {
             ),
             L(
                 "The list is downloaded over Intake's network and refreshed every 6 hours.",
-                "Список скачивается через сеть Приёмной и обновляется раз в 6 часов.",
+                "Список скачивается через сеть Приёмной и обновляется раз в\u{a0}6 часов",
             ),
             p,
             window,
@@ -694,6 +695,11 @@ impl SettingsView {
             .warn(url_warn);
         let trackers = ui::Group::new(title)
             .intake()
+            .icon("radio")
+            .about(L(
+                "Your own list of trackers, added to every new download",
+                "Свой список трекеров, который добавляется к каждой новой загрузке",
+            ))
             .row(list_t)
             .row(list_row)
             .row(url_t)
@@ -704,24 +710,25 @@ impl SettingsView {
             "set-net-tracker",
             |s| &mut s.tracker_enabled,
             s,
-            L("Embedded tracker", "Встроенный трекер"),
+            L("A tracker on this computer", "Свой трекер на этом компьютере"),
             L(
                 "A tracker on this computer for your own torrents: put http://your-address:port/announce in them. It never answers on Air's adapter.",
-                "Трекер на этом компьютере для ваших раздач: укажите в них http://ваш-адрес:порт/announce. На адаптере Эфира он не отвечает.",
+                "Трекер на этом компьютере для ваших раздач: укажите в\u{a0}них http://ваш-адрес:порт/announce. На адаптере Эфира он не отвечает",
             ),
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::EmbeddedTracker);
         let tracker_on = s.tracker_enabled;
         let mut tracker_warn = None;
         let tracker_hint = match (&st.tracker_error, st.tracker_listening) {
             (Some(e), _) if tracker_on => {
                 tracker_warn = Some(tr(
                     format!("Not listening: {e}."),
-                    format!("Не слушает: {e}."),
+                    format!("Не слушает: {e}"),
                 ));
-                L("The port it listens on.", "Порт, который он слушает.").to_owned()
+                L("The port it listens on.", "Порт, который он слушает").to_owned()
             }
             (_, Some(port)) => {
                 let (t, n) = (st.tracker_torrents as u64, st.tracker_peers as u64);
@@ -729,12 +736,12 @@ impl SettingsView {
                 let pw = plural(n, ["peer", "peers"], ["пир", "пира", "пиров"]);
                 tr(
                     format!("Listening on port {port}: {t} {tw}, {n} {pw}."),
-                    format!("Слушает порт {port}: {t} {tw}, {n} {pw}."),
+                    format!("Слушает порт {port}: {t} {tw}, {n} {pw}"),
                 )
             }
             _ => L(
                 "Not listening while the tracker is off.",
-                "Пока трекер выключен, порт не слушается.",
+                "Пока трекер выключен, порт не слушается",
             )
             .to_owned(),
         };
@@ -763,7 +770,7 @@ impl SettingsView {
                 ),
                 L(
                     "Through UPnP / NAT-PMP, while it is on for Intake.",
-                    "Через UPnP / NAT-PMP, пока он включён у Приёмной.",
+                    "Через UPnP / NAT-PMP, пока он включён у\u{a0}Приёмной",
                 ),
                 p,
                 window,
@@ -772,6 +779,11 @@ impl SettingsView {
             .sub(tracker_on);
         let tracker = ui::Group::new(L("Embedded tracker", "Встроенный трекер"))
             .intake()
+            .icon("server")
+            .about(L(
+                "A tracker inside BoltTorrent, for your own torrents at home or among friends",
+                "Трекер внутри BoltTorrent: для своих раздач дома или среди друзей",
+            ))
             .row(tracker_t)
             .row(port_row)
             .row(forward_t);
@@ -782,36 +794,38 @@ impl SettingsView {
             |s| &mut s.announce_all_in_tier,
             s,
             L(
-                "Announce to every tracker of a tier",
-                "Анонсировать всем трекерам уровня",
+                "Ask every tracker of a group at once",
+                "Обращаться ко всем трекерам группы сразу",
             ),
             L(
-                "Off: only to the first one that answers, the next when it stops answering.",
-                "Если выключить — только первому ответившему, следующему — когда тот перестанет отвечать.",
+                "Off: only the first that answers, the next when it goes quiet.",
+                "Выключено: только к\u{a0}первому ответившему, к\u{a0}следующему\u{a0}— когда тот замолчит",
             ),
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Tiers);
         let tiers_t = self.net_switch(
             "set-net-alltiers",
             |s| &mut s.announce_all_tiers,
             s,
-            L("Announce to every tier", "Анонсировать всем уровням"),
+            L("Ask every group at once", "Обращаться ко всем группам сразу"),
             L(
-                "Off: only to the first tier that has a working tracker.",
-                "Если выключить — только первому уровню, где есть рабочий трекер.",
+                "Off: only the first group with a working tracker.",
+                "Выключено: только к\u{a0}первой группе, где есть рабочий трекер",
             ),
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Tiers);
         let ip_row = self.net_field(
             NetBox::AnnounceIp,
-            L("IP address reported to trackers", "IP-адрес для трекеров"),
+            L("IP address trackers see", "IP-адрес, который видят трекеры"),
             L(
                 "Empty: trackers see the address you connect from. Not sent in anonymous mode.",
-                "Пусто — трекер видит адрес, с которого вы подключились. В анонимном режиме не отправляется.",
+                "Пусто\u{a0}— трекер видит адрес, с\u{a0}которого вы подключились. В\u{a0}анонимном режиме не отправляется",
             )
             .to_owned(),
             L("automatic", "автоматически"),
@@ -821,13 +835,14 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::AnnounceAddr);
         let aport_row = self.net_field(
             NetBox::AnnouncePort,
-            L("Port reported to trackers", "Порт для трекеров"),
+            L("Port trackers see", "Порт, который видят трекеры"),
             L(
                 "0: the port Intake listens on. Set another when the router forwards a different outside port.",
-                "0 — порт, который слушает Приёмная. Другой — если роутер пробрасывает иной внешний порт.",
+                "0\u{a0}— порт, который слушает Приёмная. Другой\u{a0}— если роутер пробрасывает иной внешний порт",
             )
             .to_owned(),
             "0",
@@ -840,10 +855,10 @@ impl SettingsView {
         );
         let http_row = self.net_field(
             NetBox::MaxHttp,
-            L("HTTP announces at once", "HTTP-анонсов одновременно"),
+            L("Tracker requests at once", "Запросов к\u{a0}трекерам одновременно"),
             L(
                 "From 1 to 1000; the others wait their turn.",
-                "От 1 до 1000, остальные ждут своей очереди.",
+                "От 1 до 1000, остальные ждут своей очереди",
             )
             .to_owned(),
             "50",
@@ -856,10 +871,10 @@ impl SettingsView {
         );
         let stop_row = self.net_field(
             NetBox::StopTimeout,
-            L("Time to say “stopped”", "Время на анонс «остановлено»"),
+            L("Wait for trackers on stop", "Ждать трекеры при остановке"),
             L(
                 "How long a stopped download may take to tell its trackers it left, up to 60 s. 0: it doesn't tell them.",
-                "Сколько остановленная загрузка может сообщать трекерам, что ушла, — до 60 с. 0 — не сообщать.",
+                "До 60 с\u{a0}на то, чтобы остановленная загрузка сообщила трекерам, что ушла. 0\u{a0}— не сообщать",
             )
             .to_owned(),
             "5",
@@ -875,17 +890,18 @@ impl SettingsView {
             |s| &mut s.reannounce_on_address_change,
             s,
             L(
-                "Announce again when the IP or port changes",
-                "Повторять анонс при смене IP или порта",
+                "Tell trackers a new IP or port",
+                "Сообщать трекерам новый IP или порт",
             ),
             L(
                 "Every running download tells its trackers the new address at once.",
-                "Каждая запущенная загрузка сразу сообщит трекерам новый адрес.",
+                "Каждая запущенная загрузка сразу сообщит трекерам новый адрес",
             ),
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Announce);
         let tls_t = self.net_switch(
             "set-net-tls",
             |s| &mut s.validate_https_trackers,
@@ -896,14 +912,19 @@ impl SettingsView {
             ),
             L(
                 "Off accepts a tracker with a self-signed or expired certificate.",
-                "Если выключить, подойдёт трекер с самоподписанным или просроченным сертификатом.",
+                "Если выключить, подойдёт трекер с\u{a0}самоподписанным или просроченным сертификатом",
             ),
             p,
             window,
             cx,
         );
-        let announce = ui::Group::new(L("Announcing to trackers", "Анонсы трекерам"))
+        let announce = ui::Group::new(L("Talking to trackers", "Связь с\u{a0}трекерами"))
             .intake()
+            .icon("megaphone")
+            .about(L(
+                "How often and to whom downloads report themselves. Usually left alone",
+                "Как часто и кому загрузки сообщают о себе. Обычно не трогают",
+            ))
             .row(tier_t)
             .row(tiers_t)
             .row(ip_row)
@@ -944,14 +965,15 @@ impl SettingsView {
             &view.settings,
             L("Anonymous mode", "Анонимный режим"),
             L(
-                "Trackers and peers aren't told the client's name or version, the peer id has no client prefix, LSD is off and no IP address is reported. Some private trackers refuse unknown clients. The download session restarts.",
-                "Трекеры и пиры не узнают название и версию клиента, в идентификаторе пира нет его префикса, LSD выключен, IP-адрес трекерам не сообщается. Некоторые закрытые трекеры не пускают неизвестные клиенты. Сессия загрузок перезапустится.",
+                "Trackers and peers aren't told the client's name, Intake doesn't look for peers at home and doesn't report its IP. Some private trackers refuse unknown clients. Intake restarts.",
+                "Трекеры и пиры не узнают название клиента, Приёмная не ищет пиров в\u{a0}домашней сети и не сообщает трекерам свой IP. Некоторые закрытые трекеры не пускают неизвестные клиенты. Приёмная перезапустится.",
             ),
             p,
             window,
             cx,
         )
         .keywords("anonymous peer id client анонимность")
+        .help(Term::Anonymous)
     }
 
     /// Privacy, under the banned peers: a box to ban an address, a CIDR block or a range.
@@ -986,11 +1008,12 @@ impl SettingsView {
         );
         ui::Row::new("set-net-ban-row", title)
             .hint(L(
-                "An address, a CIDR block or a range from–to, IPv4 or IPv6; /32 and /128 are one address. Each refused peer goes to the log.",
-                "Адрес, блок CIDR или диапазон «от–до», IPv4 или IPv6; /32 и /128 — один адрес. Каждый отклонённый пир попадает в журнал.",
+                "One address, a subnet like 10.0.0.0/8 or a range from–to. Each refused peer goes to the log.",
+                "Один адрес, подсеть вроде 10.0.0.0/8 или диапазон «от–до». Каждый отклонённый пир попадает в\u{a0}журнал",
             ))
             .error(error.clone())
             .keywords("ban block cidr range ip блокировка диапазон")
+            .help(Term::Cidr)
             .focus_on_label(focus.clone())
             .wide()
             .control(

@@ -156,6 +156,34 @@ $views = [ordered]@{
     # The toasts (the demo engine sends none by itself): a note, an error, the countdown.
     "toast"          = "mode=intake&toast=all"
     "air-unreachable"= "reach=none"
+    # Round 12 fixes: a lost adapter and a torrent in error, both looks, light and dark, and
+    # at 125 % text (the *-large ones are meant for -Width 960 -Height 640).
+    "r12-lost-dark"         = "scenario=lost&theme=dark"
+    "r12-lost-light"        = "scenario=lost&theme=light"
+    "r12-lost-classic"      = "look=classic&mode=air&scenario=lost&theme=light"
+    "r12-lost-classic-dark" = "look=classic&mode=air&scenario=lost&theme=dark"
+    "r12-lost-large"        = "scenario=lost&theme=dark&appearance={'text_size':125}"
+    "r12-error-light"       = "open=details&pick=dos&theme=light"
+    "r12-error-dark"        = "open=details&pick=dos&theme=dark"
+    "r12-error-classic"     = "mode=air&look=classic&theme=light&pick=dos"
+    "r12-error-large"       = "open=details&pick=dos&theme=dark&appearance={'text_size':125}"
+    # Round 12 fixes: the empty Intake keeps Search and RSS; a download's chart; toasts beside
+    # the details; the add dialog's steps, format chip and folded options.
+    "r12-empty-dark"        = "mode=intake&scenario=empty&theme=dark"
+    "r12-empty-light"       = "mode=intake&scenario=empty&theme=light"
+    "r12-empty-air"         = "mode=air&scenario=empty&theme=dark"
+    "r12-empty-classic"     = "look=classic&mode=intake&scenario=empty&theme=light"
+    "r12-search-none"       = "mode=intake&open=search&indexers=none&theme=dark"
+    "r12-chart-down"        = "mode=intake&open=details&pick=arch&theme=dark"
+    "r12-chart-down-light"  = "mode=intake&open=details&pick=arch&theme=light"
+    "r12-toasts"            = "mode=intake&pick=arch&toast=all&theme=dark"
+    "r12-toasts-classic"    = "look=classic&mode=intake&pick=arch&toast=all&theme=light"
+    "r12-toasts-right"      = "look=classic&mode=intake&pick=arch&toast=all&theme=dark&layout=classic-right"
+    "r12-gate"              = "mode=intake&open=gate&pick=fedora&theme=dark"
+    "r12-gate-light"        = "mode=intake&open=gate&theme=light"
+    "r12-gate-classic"      = "look=classic&mode=intake&open=gate&theme=light"
+    "r12-gate-large"        = "mode=intake&open=gate&theme=dark&appearance={'text_size':125}"
+    "r12-tabs-merged"       = "theme=dark&pick=arch&layout=tabs-merged"
     "search"         = "mode=intake&open=search&q=amd64"
     "rss-rules"      = "mode=intake&open=rss&rss=rules"
     "rss-test"       = "mode=intake&open=rss&rss=test"
@@ -338,6 +366,23 @@ $views = [ordered]@{
     "search-large"         = "mode=intake&open=search&q=amd64&appearance={'text_size':125}"
     "search-plugins-large" = "look=classic&mode=intake&open=plugins&theme=light&appearance={'text_size':125}"
 }
+# Round 12, Settings («Подписи» + «Справка рядом»): every section in both looks, light and dark,
+# at 125 % text (meant for -Width 960 -Height 640), and the new pieces open: a «?» card,
+# «Изменено вами», a «Часто нужно» jump.
+$big = "appearance={'text_size':125}"
+foreach ($s in "general", "appearance", "layout", "notifications", "downloads", "speed",
+    "connections", "network", "privacy", "search", "rss", "access", "advanced", "keys") {
+    $views["s12-$s-dark"] = "open=settings&section=$s&theme=dark&$big"
+    $views["s12-$s-light"] = "open=settings&section=$s&theme=light&$big"
+    $views["s12-$s-classic"] = "look=classic&open=settings&section=$s&theme=light&$big"
+    $views["s12-$s-classic-dark"] = "look=classic&open=settings&section=$s&theme=dark&$big"
+}
+$views["s12-help-dark"] = "open=settings&section=connections&theme=dark&settings-show=help:set-num-PeersGlobal&$big"
+$views["s12-help-classic"] = "look=classic&open=settings&section=network&theme=light&settings-show=help:set-air-adapter&$big"
+$views["s12-help-light"] = "open=settings&section=access&theme=light&settings-show=help:set-web-on&$big"
+$views["s12-changed-dark"] = "open=settings&section=general&theme=dark&settings-show=changed&$big"
+$views["s12-changed-classic"] = "look=classic&open=settings&section=general&theme=light&settings-show=changed&$big"
+$views["s12-jump-dark"] = "open=settings&section=downloads&theme=dark&settings-show=jump:set-watch-on&$big"
 if ($Extra) { foreach ($k in $Extra.Keys) { $views[$k] = $Extra[$k] } }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }

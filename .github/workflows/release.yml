@@ -54,21 +54,19 @@ jobs:
           $stage = New-Item -ItemType Directory -Force "stage\BoltTorrent"
           Copy-Item "$rel\bolttorrent.exe", "$rel\bolttorrent-classic.exe" $stage
           Copy-Item LICENSE, NOTICE, THIRD-PARTY-NOTICES.md, README.md $stage
+          # the window's icons are Phosphor (MIT): its licence goes next to the exe, as the installer does
+          Copy-Item "crates\bolttorrent_setup\assets\LICENSE-phosphor-icons.txt" $stage
           Compress-Archive -Path "$stage\*" -DestinationPath "$out\bolttorrent-$ver-windows-x64.zip"
 
-          # The installer, when the repository has its maker. tools\make-setup.ps1 must run
-          # without questions on a build machine after `cargo build --release` and leave
-          # bolttorrent-setup*.exe in dist\ or target\ (it gets BOLTTORRENT_RELEASE_DIR and
-          # BOLTTORRENT_VERSION).
+          # The installer: tools\make-setup.ps1 builds bolttorrent-setup.exe (the exes above are
+          # taken from BOLTTORRENT_RELEASE_DIR, not built again), packs the payload, opens the
+          # result once with --verify and exits 1 on any failure.
           if (Test-Path "tools\make-setup.ps1") {
             $env:BOLTTORRENT_RELEASE_DIR = $rel
             $env:BOLTTORRENT_VERSION = $ver
-            & ".\tools\make-setup.ps1"
+            & ".\tools\make-setup.ps1" -Out (Join-Path $out "bolttorrent-setup.exe")
             if ($LASTEXITCODE) { throw "make-setup.ps1 failed ($LASTEXITCODE)" }
-            $setup = Get-ChildItem -Recurse -File -Include "bolttorrent-setup*.exe" -Path dist, target -ErrorAction SilentlyContinue |
-              Sort-Object LastWriteTime -Descending | Select-Object -First 1
-            if (-not $setup) { throw "make-setup.ps1 ran but no bolttorrent-setup*.exe was found" }
-            Copy-Item $setup.FullName "$out\bolttorrent-setup.exe"
+            if (-not (Test-Path "$out\bolttorrent-setup.exe")) { throw "make-setup.ps1 made no bolttorrent-setup.exe" }
           } else {
             Write-Host "No tools\make-setup.ps1: the release gets the zip only."
           }

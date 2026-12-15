@@ -259,7 +259,7 @@ impl ListView {
             // heading ends in "…" rather than losing its first letters.
             .child(div().min_w_0().truncate().child(label))
             .when(on, |s| {
-                s.child(icon(glyph::CHEVRON_DOWN, 9.).flex_shrink_0())
+                s.child(icon(glyph::CHEVRON_DOWN, 12.).flex_shrink_0())
             });
         let cell = div().w(width).flex_shrink_0().overflow_hidden();
         match key {
@@ -304,7 +304,7 @@ impl ListView {
             .iter()
             .map(|c| {
                 let head = text_width(window, c.label, theme::fs(12.), FontWeight::SEMIBOLD)
-                    + if c.sort.is_some() { 4. + 11. } else { 0. };
+                    + if c.sort.is_some() { 4. + 12. } else { 0. };
                 let value = if c.key == Key::State {
                     states
                         .iter()
@@ -454,10 +454,10 @@ impl ListView {
                                 .bg(tone_bar(p, tn)),
                         )
                         .when(pk, |s| {
-                            s.child(icon(glyph::CHECK, 11.).text_color(p.k).mr(px(6.)))
+                            s.child(icon(glyph::CHECK, 12.).text_color(p.k).mr(px(6.)))
                         })
                         .child(
-                            theme::icon(content_glyph(t.content), 13., tone_bar(p, tn)).mr(px(8.)),
+                            theme::icon(content_glyph(t.content), 16., tone_bar(p, tn)).mr(px(8.)),
                         )
                         .child(
                             div()

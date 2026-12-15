@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::{Context, Window};
 
-use super::{SettingsView, defaults, ui};
+use super::{SettingsView, defaults, help::Term, ui};
 use crate::{api::EngineSettings, i18n::L, theme::Palette};
 
 /// What the three options are now, to save one changed with the others kept.
@@ -79,15 +79,15 @@ impl SettingsView {
         let d = defaults::engine();
         let folder = self.folder_row(
             "set-incomplete",
-            L("Keep unfinished downloads in", "Держать недокачанное в"),
+            L("Folder for unfinished downloads", "Папка для недокачанного"),
             s.incomplete_folder.clone(),
             L(
-                "Unfinished files stay here; a finished download moves to its folder.",
-                "Недокачанное лежит здесь, готовое переезжает в папку загрузок.",
+                "Files stay here while they download; a finished one moves to its folder.",
+                "Пока файл качается, он лежит здесь; готовый переезжает в\u{a0}папку загрузок",
             ),
             Some(L(
                 "Off: a download is written straight into its folder.",
-                "Выключено: загрузка пишется сразу в свою папку.",
+                "Выключено: загрузка пишется сразу в\u{a0}свою папку",
             )),
             Rc::new(|this, f, cx| this.save_disk(cx, move |d| d.folder = f)),
             p,
@@ -97,15 +97,16 @@ impl SettingsView {
         let ext = ui::switch_row(
             "set-incomplete-ext",
             s.incomplete_ext,
-            L("Add .!qB to unfinished files", "Добавлять .!qB к недокачанным файлам"),
+            L("“.!qB” on unfinished files", "Окончание .!qB у\u{a0}недокачанных файлов"),
             p,
             window,
             cx,
         )
         .hint(L(
-            "A file is named “name.!qB” until all of it is here, then gets its own name, as in qBittorrent.",
-            "Файл называется «имя.!qB», пока не скачается целиком, потом получает своё имя — как в qBittorrent.",
+            "Until it's complete a file is named “name.!qB”, so nothing opens it by mistake. As in qBittorrent.",
+            "Пока файл не докачан, он называется «имя.!qB», и его не откроют по ошибке. Как в\u{a0}qBittorrent",
         ))
+        .help(Term::QbExt)
         .on_click(cx.listener(|this, _, _, cx| this.save_disk(cx, |d| d.ext = !d.ext)))
         .changed(
             s.incomplete_ext != ext_default,
@@ -122,8 +123,9 @@ impl SettingsView {
         )
         .hint(L(
             "Each file you download takes its full size on the disk at once, so the disk can't run out halfway. Skipped files take nothing.",
-            "Каждый файл сразу занимает на диске весь свой размер, и место не кончится на середине. Пропущенные файлы места не занимают.",
+            "Каждый файл сразу занимает на диске весь свой размер, и место не кончится на середине. Пропущенные файлы места не занимают",
         ))
+        .help(Term::Prealloc)
         .on_click(cx.listener(|this, _, _, cx| {
             this.save_disk(cx, |d| d.preallocate = !d.preallocate)
         }))

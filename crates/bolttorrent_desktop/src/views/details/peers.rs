@@ -345,7 +345,7 @@ impl DetailsView {
                     .flex_shrink_0()
                     .mr(px(4.))
                     .text_color(p.green)
-                    .child(icon(glyph::LOCK, 11.))
+                    .child(icon(glyph::LOCK, 12.))
                     .tooltip(ui::tip(L(
                         "Encrypted connection",
                         "Зашифрованное соединение",

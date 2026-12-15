@@ -12,7 +12,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Subscription, WeakEntity, Window,
 };
 
-use super::{SettingsView, Turns, carry, defaults, newest, tr, ui};
+use super::{SettingsView, Turns, carry, defaults, newest, tr, ui, help::Term};
 use crate::{
     api::{I2pSettings, I2pView},
     i18n::L,
@@ -412,23 +412,24 @@ impl SettingsView {
                 "set-i2p-on",
                 |s| &mut s.enabled,
                 s,
-                L("Enable I2P (experimental)", "Включить I2P (экспериментально)"),
+                L("Peers on I2P (experimental)", "Пиры в\u{a0}сети I2P (экспериментально)"),
                 L(
-                    "Downloads find peers in the I2P network through an I2P router (i2pd, or Java I2P with SAM turned on). Air never uses I2P. While I2P is on, a change here restarts the download session.",
-                    "Загрузки находят пиров в сети I2P через маршрутизатор I2P (i2pd или Java I2P с включённым SAM). Эфир I2P не использует. Пока I2P включён, изменение здесь перезапускает сессию загрузок.",
+                    "Downloads also look for peers on the anonymous I2P network. Needs an I2P router: i2pd, or Java I2P with SAM on. Air never uses I2P.",
+                    "Загрузки ищут пиров ещё и в\u{a0}анонимной сети I2P. Нужен маршрутизатор I2P: i2pd или Java I2P с\u{a0}включённым SAM. Эфир I2P не использует.",
                 ),
                 p,
                 window,
                 cx,
             )
-            .keywords("i2p sam anonymous network анонимная сеть");
+            .keywords("i2p sam anonymous network анонимная сеть")
+            .help(Term::I2p);
 
         let mut status = ui::Row::new("set-i2p-state", L("I2P router", "Маршрутизатор I2P"))
             .keywords("b32 address sam адрес")
             .sub(on);
         let keep = L(
             "Your I2P address stays the same: its key is kept in the data folder.",
-            "Ваш адрес I2P не меняется: его ключ хранится в папке данных.",
+            "Ваш адрес I2P не меняется: его ключ хранится в\u{a0}папке данных",
         );
         status = if !on {
             status.hint(format!("{} {keep}", L("Off.", "Выключено.")))
@@ -474,25 +475,27 @@ impl SettingsView {
             );
         }
 
-        let host = self.i2p_field(
-            I2pBox::Host,
-            L("SAM host", "Адрес SAM"),
-            L(
-                "The computer with the I2P router; usually this one, 127.0.0.1.",
-                "Компьютер с маршрутизатором I2P; обычно этот же, 127.0.0.1.",
-            ),
-            "127.0.0.1",
-            true,
-            Some(on),
-            s,
-            p,
-            window,
-            cx,
-        );
+        let host = self
+            .i2p_field(
+                I2pBox::Host,
+                L("Router address (SAM)", "Адрес маршрутизатора (SAM)"),
+                L(
+                    "The computer with the I2P router; usually this one, 127.0.0.1.",
+                    "Компьютер с\u{a0}маршрутизатором I2P; обычно этот же, 127.0.0.1",
+                ),
+                "127.0.0.1",
+                true,
+                Some(on),
+                s,
+                p,
+                window,
+                cx,
+            )
+            .help(Term::Sam);
         let port = self.i2p_field(
             I2pBox::Port,
-            L("SAM port", "Порт SAM"),
-            L("7656 in i2pd and Java I2P.", "В i2pd и Java I2P — 7656."),
+            L("Router port (SAM)", "Порт маршрутизатора (SAM)"),
+            L("7656 in i2pd and Java I2P.", "В\u{a0}i2pd и Java I2P\u{a0}— 7656"),
             "7656",
             false,
             Some(on),
@@ -506,34 +509,41 @@ impl SettingsView {
                 "set-i2p-mixed",
                 |s| &mut s.mixed_mode,
                 s,
-                L("Mixed mode", "Смешанный режим"),
+                L("I2P and ordinary peers together", "I2P и обычные пиры вместе"),
                 L(
                     "I2P and ordinary peers for every download. Off: a download whose trackers are all .i2p uses only I2P, the others never use it.",
-                    "I2P и обычные пиры для всех загрузок. Если выключить, загрузка только с трекерами .i2p идёт лишь через I2P, остальные его не используют.",
+                    "I2P и обычные пиры для всех загрузок. Если выключить, загрузка только с\u{a0}трекерами .i2p идёт лишь через I2P, остальные его не используют",
                 ),
                 p,
                 window,
                 cx,
             )
+            .help(Term::I2pMixed)
             .sub(on);
         let pex = self
             .i2p_switch(
                 "set-i2p-pex",
                 |s| &mut s.pex,
                 s,
-                L("I2P peer exchange", "Обмен пирами в I2P"),
+                L("I2P peer exchange", "Обмен пирами в\u{a0}I2P"),
                 L(
                     "Learn of I2P peers from the I2P peers you are connected to.",
-                    "Узнавать о пирах I2P от подключённых пиров I2P.",
+                    "Узнавать о\u{a0}пирах I2P от подключённых пиров I2P",
                 ),
                 p,
                 window,
                 cx,
             )
             .sub(on)
-            .keywords("pex");
+            .keywords("pex")
+            .help(Term::Pex);
         let main = ui::Group::new("I2P")
             .intake()
+            .icon("venetian-mask")
+            .about(L(
+                "A hidden network for more privacy. Needs an I2P router of its own",
+                "Скрытая сеть для большей приватности. Нужен отдельный маршрутизатор I2P",
+            ))
             .row(enable)
             .row(status)
             .row(host)
@@ -543,15 +553,15 @@ impl SettingsView {
 
         let quantity_hint = L(
             "From 1 to 16. More tunnels are steadier and take more traffic.",
-            "От 1 до 16. Больше туннелей — стабильнее, но больше трафика.",
+            "От 1 до 16. Больше туннелей\u{a0}— стабильнее, но больше трафика",
         );
         let length_hint = L(
             "Hops, from 0 to 7. Longer is more anonymous and slower.",
-            "Узлов, от 0 до 7. Длиннее — анонимнее, но медленнее.",
+            "Узлов, от 0 до 7. Длиннее\u{a0}— анонимнее, но медленнее",
         );
         let variance_hint = L(
             "From −7 to 7: up to that many hops are added to the length at random (taken away when negative).",
-            "От −7 до 7: к длине случайно добавляется до стольких узлов (при минусе — убирается).",
+            "От −7 до 7: к\u{a0}длине случайно добавляется до стольких узлов (при минусе\u{a0}— убирается)",
         );
         let rows = [
             (
@@ -591,10 +601,16 @@ impl SettingsView {
                 "0",
             ),
         ];
-        let mut tunnels = ui::Group::new(L("I2P tunnels", "Туннели I2P")).intake();
+        let mut tunnels = ui::Group::new(L("I2P tunnels", "Туннели I2P"))
+            .intake()
+            .icon("route")
+            .about(L(
+                "Privacy against speed inside I2P. Usually left alone",
+                "Приватность против скорости внутри I2P. Обычно не трогают",
+            ));
         for (b, title, hint, placeholder) in rows {
             let row = self.i2p_field(b, title, hint, placeholder, false, None, s, p, window, cx);
-            tunnels = tunnels.row(row.keywords("i2p tunnel hops туннель узлы"));
+            tunnels = tunnels.row(row.keywords("i2p tunnel hops туннель узлы").help(Term::Tunnels));
         }
 
         vec![main, tunnels]

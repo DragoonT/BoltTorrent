@@ -13,7 +13,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
-use super::{SettingsView, Turns, carry, tr, ui};
+use super::{SettingsView, Turns, carry, help::Term, tr, ui};
 use crate::{
     api::{DynDnsService, WebUiSettings, WebUiView},
     i18n::L,
@@ -679,13 +679,14 @@ impl SettingsView {
                 ),
                 L(
                     "Control BoltTorrent from a browser or another program, as qBittorrent's Web UI. Downloads it adds go to Intake; your Air releases are listed, and Air's rules still apply.",
-                    "Управление BoltTorrent из браузера или другой программы, как через веб-интерфейс qBittorrent. Добавленное через него идёт в Приёмную; раздачи Эфира видны, и правила Эфира действуют.",
+                    "Управление BoltTorrent из браузера или другой программы, как через веб-интерфейс qBittorrent. Добавленное через него идёт в\u{a0}Приёмную; раздачи Эфира видны, и правила Эфира действуют",
                 ),
                 p,
                 window,
                 cx,
             )
-            .keywords("webui web ui webapi qbittorrent vuetorrent sonarr radarr remote удалённый");
+            .keywords("webui web ui webapi qbittorrent vuetorrent sonarr radarr remote удалённый")
+            .help(Term::WebUi);
 
         let (state_text, state_error) = if !s.enabled {
             (
@@ -753,7 +754,7 @@ impl SettingsView {
         if s.enabled && (s.bypass_local_auth || s.bypass_whitelist_enabled) {
             warnings.push(L(
                 "Sign-in is skipped for some clients: every program there gets full control without a password. The skip works only when the address is an IP, localhost or a server domain written out in full (not a * pattern), so a web page cannot use it by pointing its own name at this computer.",
-                "Для части клиентов вход не нужен: любая программа оттуда получает полный доступ без пароля. Обход действует, только если адрес — IP, localhost или домен сервера, записанный полностью (не шаблон с *), поэтому чужая веб-страница не сможет им воспользоваться, направив своё имя на этот компьютер.",
+                "Для части клиентов вход не нужен: любая программа оттуда получает полный доступ без пароля. Обход действует, только если адрес\u{a0}— IP, localhost или домен сервера, записанный полностью (не шаблон с *), поэтому чужая веб-страница не сможет им воспользоваться, направив своё имя на этот компьютер.",
             ));
         }
         if s.enabled && !view.has_password && !s.bypass_local_auth && !s.bypass_whitelist_enabled {
@@ -772,7 +773,7 @@ impl SettingsView {
                     .gap(px(7.))
                     .child(div().pt(px(2.)).child(theme::svg_icon(
                         "triangle-alert",
-                        13.,
+                        16.,
                         warn_color,
                     )))
                     .child(
@@ -841,7 +842,7 @@ impl SettingsView {
         let address = ui::Row::new("set-web-addr-row", L("Listen on", "Слушать адрес"))
             .hint(L(
                 "Air's adapter is left out of “all addresses”. 127.0.0.1: this computer only.",
-                "Адаптер Эфира в «все адреса» не входит. 127.0.0.1 — только этот компьютер.",
+                "Адаптер Эфира в\u{a0}«все адреса» не входит. 127.0.0.1\u{a0}— только этот компьютер",
             ))
             .keywords("address interface адрес интерфейс")
             .control(address_list)
@@ -857,7 +858,7 @@ impl SettingsView {
             L("Web UI port", "Порт веб-интерфейса"),
             L(
                 "From 1024 to 65535; 8080 in qBittorrent.",
-                "От 1024 до 65535; в qBittorrent — 8080.",
+                "От 1024 до 65535; в\u{a0}qBittorrent\u{a0}— 8080",
             )
             .to_owned(),
             "8080",
@@ -878,12 +879,13 @@ impl SettingsView {
             ),
             L(
                 "UPnP / NAT-PMP, while port forwarding is on for Intake (Network). Never through Air's adapter.",
-                "UPnP / NAT-PMP, пока проброс портов включён у Приёмной (раздел «Сеть»). Никогда через адаптер Эфира.",
+                "UPnP / NAT-PMP, пока проброс портов включён у\u{a0}Приёмной (раздел «Сеть»). Никогда через адаптер Эфира",
             ),
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Upnp);
         let https = self
             .web_switch(
                 "set-web-https",
@@ -892,20 +894,21 @@ impl SettingsView {
                 L("Use HTTPS", "Использовать HTTPS"),
                 L(
                     "A certificate and its key in PEM files (for example from Let's Encrypt).",
-                    "Сертификат и ключ в файлах PEM (например, от Let's Encrypt).",
+                    "Сертификат и ключ в\u{a0}файлах PEM (например, от Let's Encrypt)",
                 ),
                 p,
                 window,
                 cx,
             )
-            .keywords("https tls ssl certificate сертификат");
+            .keywords("https tls ssl certificate сертификат")
+            .help(Term::Https);
         let https_open = s.https || self.web.opened == Some("set-web-https");
         let cert = self.web_field(
             WebBox::Cert,
             L("Certificate", "Сертификат"),
             L(
                 "Path to the .pem or .crt file.",
-                "Путь к файлу .pem или .crt.",
+                "Путь к\u{a0}файлу .pem или .crt",
             )
             .to_owned(),
             "C:\\certs\\fullchain.pem",
@@ -921,7 +924,7 @@ impl SettingsView {
             L("Key", "Ключ"),
             L(
                 "Path to the private key file.",
-                "Путь к файлу закрытого ключа.",
+                "Путь к\u{a0}файлу закрытого ключа",
             )
             .to_owned(),
             "C:\\certs\\privkey.pem",
@@ -933,6 +936,11 @@ impl SettingsView {
             cx,
         );
         let server = ui::Group::new(head)
+            .icon("globe")
+            .about(L(
+                "Control BoltTorrent from a browser or from programs made for qBittorrent",
+                "Управление BoltTorrent из браузера или программ для qBittorrent",
+            ))
             .row(enable)
             .row(status)
             .row(address)
@@ -946,7 +954,7 @@ impl SettingsView {
         let user = self.web_field(
             WebBox::User,
             L("User name", "Имя пользователя"),
-            L("At least 3 characters.", "Не короче 3 символов.").to_owned(),
+            L("At least 3 characters.", "Не короче 3 символов").to_owned(),
             "admin",
             Look::Text(180.),
             None,
@@ -961,13 +969,13 @@ impl SettingsView {
             if view.has_password {
                 L(
                     "Set. Type a new one to change it; only its hash is kept.",
-                    "Задан. Введите новый, чтобы сменить; хранится только его хеш.",
+                    "Задан. Введите новый, чтобы сменить; хранится только его хеш",
                 )
                 .to_owned()
             } else {
                 L(
                     "At least 6 characters; only its hash is kept.",
-                    "Не короче 6 символов; хранится только его хеш.",
+                    "Не короче 6 символов; хранится только его хеш",
                 )
                 .to_owned()
             },
@@ -989,11 +997,11 @@ impl SettingsView {
             s,
             L(
                 "No sign-in for this computer",
-                "Без входа с этого компьютера",
+                "Без входа с\u{a0}этого компьютера",
             ),
             L(
                 "Requests from 127.0.0.1 skip the password. Any program on this computer gets full control.",
-                "Запросы с 127.0.0.1 обходятся без пароля. Полный доступ получит любая программа на этом компьютере.",
+                "Запросы с\u{a0}127.0.0.1 обходятся без пароля. Полный доступ получит любая программа на этом компьютере",
             ),
             p,
             window,
@@ -1009,7 +1017,7 @@ impl SettingsView {
             ),
             L(
                 "For example your home network. Behind a reverse proxy, only its trusted list decides who the client is.",
-                "Например, домашняя сеть. За обратным прокси клиента определяет только список доверенных прокси.",
+                "Например, домашняя сеть. За обратным прокси клиента определяет только список доверенных прокси",
             ),
             p,
             window,
@@ -1018,7 +1026,7 @@ impl SettingsView {
         let wl_row = self.web_field(
             WebBox::Whitelist,
             L("Subnets", "Подсети"),
-            L("Separated by commas.", "Через запятую.").to_owned(),
+            L("Separated by commas.", "Через запятую").to_owned(),
             "192.168.1.0/24",
             Look::Text(240.),
             Some(s.bypass_whitelist_enabled),
@@ -1035,7 +1043,7 @@ impl SettingsView {
             ),
             L(
                 "How many wrong passwords in a row ban the address. 0: never.",
-                "Сколько неверных паролей подряд блокируют адрес. 0 — никогда.",
+                "Сколько неверных паролей подряд блокируют адрес. 0\u{a0}— никогда",
             )
             .to_owned(),
             "5",
@@ -1049,7 +1057,7 @@ impl SettingsView {
         let ban = self.web_field(
             WebBox::BanSecs,
             L("Ban for", "Блокировать на"),
-            L("3600 s is an hour.", "3600 с — это час.").to_owned(),
+            L("3600 s is an hour.", "3600 с\u{a0}— это час").to_owned(),
             "3600",
             Look::Num(L("s", "с")),
             Some(s.max_auth_fail > 0),
@@ -1063,7 +1071,7 @@ impl SettingsView {
             L("Session timeout", "Время сеанса"),
             L(
                 "An idle session ends after this. 0: never.",
-                "Неактивный сеанс завершится через это время. 0 — никогда.",
+                "Неактивный сеанс завершится через это время. 0\u{a0}— никогда",
             )
             .to_owned(),
             "3600",
@@ -1079,7 +1087,7 @@ impl SettingsView {
             L("Sessions at most", "Сеансов не больше"),
             L(
                 "The least recently used one ends first. 0: no limit.",
-                "Первым завершается давно не использованный. 0 — без предела.",
+                "Первым завершается давно не использованный. 0\u{a0}— без предела",
             )
             .to_owned(),
             "15",
@@ -1091,6 +1099,11 @@ impl SettingsView {
             cx,
         );
         let sign_in = ui::Group::new(L("Sign-in", "Вход"))
+            .icon("key-round")
+            .about(L(
+                "Who signs in to the web UI and how",
+                "Кто и как входит в веб-интерфейс",
+            ))
             .row(user)
             .row(pass)
             .row(local)
@@ -1106,15 +1119,16 @@ impl SettingsView {
             "set-web-click",
             |s| &mut s.clickjacking,
             s,
-            L("Clickjacking protection", "Защита от кликджекинга"),
+            L("Block framing by other sites", "Защита от встраивания в\u{a0}чужие сайты"),
             L(
                 "Other sites can't show the Web UI in a frame.",
-                "Другие сайты не смогут показать веб-интерфейс во фрейме.",
+                "Другие сайты не смогут показать веб-интерфейс во фрейме",
             ),
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Clickjacking);
         let csrf = self.web_switch(
             "set-web-csrf",
             |s| &mut s.csrf,
@@ -1125,12 +1139,13 @@ impl SettingsView {
             ),
             L(
                 "A page on another site can't send commands through your browser.",
-                "Страница другого сайта не сможет отправлять команды через ваш браузер.",
+                "Страница другого сайта не сможет отправлять команды через ваш браузер",
             ),
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Csrf);
         let secure = self.web_switch(
             "set-web-secure",
             |s| &mut s.secure_cookie,
@@ -1138,7 +1153,7 @@ impl SettingsView {
             L("Secure cookie over HTTPS", "Защищённый cookie при HTTPS"),
             L(
                 "The session cookie is never sent over plain HTTP.",
-                "Cookie сеанса никогда не уходит по обычному HTTP.",
+                "Cookie сеанса никогда не уходит по обычному HTTP",
             ),
             p,
             window,
@@ -1151,18 +1166,19 @@ impl SettingsView {
             L("Check the Host header", "Проверять заголовок Host"),
             L(
                 "Only this computer's address and the server domains below are answered.",
-                "Ответ идёт только на адрес этого компьютера и на домены ниже.",
+                "Ответ идёт только на адрес этого компьютера и на домены ниже",
             ),
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::HostHeader);
         let domains = self.web_field(
             WebBox::Domains,
             L("Server domains", "Домены сервера"),
             L(
                 "Separated by “;”, with * as a wildcard; the whole name must match.",
-                "Через «;», * — любые символы; имя должно совпасть целиком.",
+                "Через «;», *\u{a0}— любые символы; имя должно совпасть целиком",
             )
             .to_owned(),
             "*",
@@ -1178,7 +1194,7 @@ impl SettingsView {
             |s| &mut s.custom_headers_enabled,
             s,
             L("Add HTTP headers", "Добавлять заголовки HTTP"),
-            L("Sent with every answer.", "Отправляются с каждым ответом."),
+            L("Sent with every answer.", "Отправляются с\u{a0}каждым ответом"),
             p,
             window,
             cx,
@@ -1192,7 +1208,7 @@ impl SettingsView {
         let headers = ui::Row::new("set-web-headers-list", L("Headers", "Заголовки"))
             .hint(L(
                 "One Name: value a line. Saved when you leave the box.",
-                "По «Имя: значение» в строке. Сохраняется, когда уходите из поля.",
+                "По «Имя: значение» в\u{a0}строке. Сохраняется, когда уходите из поля",
             ))
             .error(self.web.headers_error.clone())
             .keywords("http headers заголовки")
@@ -1221,19 +1237,20 @@ impl SettingsView {
             L("Behind a reverse proxy", "За обратным прокси"),
             L(
                 "The client's address is taken from X-Forwarded-For, but only from the proxies listed below.",
-                "Адрес клиента берётся из X-Forwarded-For, но только от прокси из списка ниже.",
+                "Адрес клиента берётся из X-Forwarded-For, но только от прокси из списка ниже",
             ),
             p,
             window,
             cx,
         )
-        .keywords("reverse proxy nginx x-forwarded-for прокси");
+        .keywords("reverse proxy nginx x-forwarded-for прокси")
+        .help(Term::ReverseProxy);
         let proxies = self.web_field(
             WebBox::Proxies,
             L("Trusted proxies", "Доверенные прокси"),
             L(
                 "Addresses or subnets, separated by commas.",
-                "Адреса или подсети через запятую.",
+                "Адреса или подсети через запятую",
             )
             .to_owned(),
             "10.0.0.5",
@@ -1252,7 +1269,7 @@ impl SettingsView {
                 L("Alternative Web UI", "Другой веб-интерфейс"),
                 L(
                     "A folder with a qBittorrent web UI such as VueTorrent; it is served instead of BoltTorrent's own page.",
-                    "Папка с веб-интерфейсом для qBittorrent, например VueTorrent; он открывается вместо страницы BoltTorrent.",
+                    "Папка с\u{a0}веб-интерфейсом для qBittorrent, например VueTorrent; он открывается вместо страницы BoltTorrent",
                 ),
                 p,
                 window,
@@ -1267,7 +1284,7 @@ impl SettingsView {
                 (!s.alt_webui_path.trim().is_empty()).then(|| s.alt_webui_path.clone()),
                 L(
                     "The folder that holds public\\ (and private\\).",
-                    "Папка, в которой лежит public\\ (и private\\).",
+                    "Папка, в\u{a0}которой лежит public\\ (и private\\)",
                 ),
                 None,
                 Rc::new(|this, f, cx| {
@@ -1280,6 +1297,11 @@ impl SettingsView {
             )
             .sub(alt_open);
         let security = ui::Group::new(L("Security", "Безопасность"))
+            .icon("shield-check")
+            .about(L(
+                "Guards the web UI against other pages and requests. Usually left alone",
+                "Защита веб-интерфейса от чужих страниц и запросов. Обычно не трогают",
+            ))
             .row(click)
             .row(csrf)
             .row(secure)
@@ -1302,13 +1324,14 @@ impl SettingsView {
                 L("Update a dynamic DNS name", "Обновлять динамическое DNS-имя"),
                 L(
                     "Every 30 minutes the public address is checked and sent when it changed. Over the regular network, never through Air.",
-                    "Раз в 30 минут проверяется внешний адрес и отправляется, если сменился. Через обычную сеть, никогда через Эфир.",
+                    "Раз в\u{a0}30 минут проверяется внешний адрес и отправляется, если сменился. Через обычную сеть, никогда через Эфир",
                 ),
                 p,
                 window,
                 cx,
             )
-            .keywords("dyndns no-ip ddns");
+            .keywords("dyndns no-ip ddns")
+            .help(Term::DynDns);
         let services = vec!["DynDNS".to_owned(), "No-IP".to_owned()];
         let chosen_service = usize::from(s.dyndns_service == DynDnsService::NoIp);
         let pick_service: OnPick<Self> = Rc::new(|this: &mut Self, i, _, cx| {
@@ -1346,7 +1369,7 @@ impl SettingsView {
             );
         service = if let Some(e) = &st.dyndns_error {
             service
-                .hint(L("Where the name is kept.", "Где хранится имя."))
+                .hint(L("Where the name is kept.", "Где хранится имя"))
                 .error(Some(tr(
                     format!("Last update failed: {e}"),
                     format!("Последнее обновление не удалось: {e}"),
@@ -1376,7 +1399,7 @@ impl SettingsView {
         );
         let dyn_user = self.web_field(
             WebBox::DynUser,
-            L("User name at the service", "Имя у сервиса"),
+            L("User name at the service", "Имя у\u{a0}сервиса"),
             String::new(),
             "",
             Look::Text(180.),
@@ -1388,17 +1411,17 @@ impl SettingsView {
         );
         let dyn_pass = self.web_field(
             WebBox::DynPass,
-            L("Password at the service", "Пароль у сервиса"),
+            L("Password at the service", "Пароль у\u{a0}сервиса"),
             if view.has_dyndns_password {
                 L(
                     "Set. Kept encrypted for your Windows user; type a new one to change it.",
-                    "Задан. Хранится зашифрованным для вашей учётной записи Windows; введите новый, чтобы сменить.",
+                    "Задан. Хранится зашифрованным для вашей учётной записи Windows; введите новый, чтобы сменить",
                 )
                 .to_owned()
             } else {
                 L(
                     "The service needs it as it is, so it is kept, encrypted for your Windows user.",
-                    "Сервису он нужен как есть, поэтому он хранится — зашифрованным для вашей учётной записи Windows.",
+                    "Сервису он нужен как есть, поэтому он хранится\u{a0}— зашифрованным для вашей учётной записи Windows",
                 )
                 .to_owned()
             },
@@ -1411,6 +1434,11 @@ impl SettingsView {
             cx,
         );
         let dyndns = ui::Group::new(L("Dynamic DNS", "Динамический DNS"))
+            .icon("radio-tower")
+            .about(L(
+                "A name that stays when your home IP changes",
+                "Постоянное имя для меняющегося домашнего IP",
+            ))
             .row(dyn_t)
             .row(service)
             .row(dyn_domain)

@@ -29,7 +29,7 @@ pub fn text_width(window: &mut Window, text: &str, size: Pixels, weight: FontWei
     f32::from(line.width)
 }
 
-/// The Lucide icon of a torrent's state (the rows, the drawer's header).
+/// The icon of a torrent's state (the rows, the drawer's header).
 pub fn state_svg(state: StateName) -> &'static str {
     match state {
         StateName::Error => "triangle-alert",
@@ -66,10 +66,7 @@ mod tests {
             Done,
         ] {
             let path = format!("icons/{}.svg", state_svg(s));
-            let bytes = gpui_kit::AssetSource::load(&gpui_kit::assets::AllAssets, &path)
-                .expect("AllAssets load error")
-                .unwrap_or_else(|| panic!("missing AllAssets entry for {path}"));
-            assert!(!bytes.is_empty(), "empty svg asset for {path}");
+            assert!(crate::icons::find(&path).is_some(), "the icon set has no {path}");
         }
     }
 }

@@ -41,7 +41,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Kind, SessionStats, Source, StateName, Torrent},
-    i18n::{L, Lang},
+    i18n::{L, Lang, lang},
     layout::{self, ClassicLayout, Column, PaneDock, Panel, Section},
     model::{AppModel, Gate, ToastTone},
     motion,
@@ -130,6 +130,27 @@ pub(crate) fn pane_width(l: &ClassicLayout, vw: f32) -> f32 {
     match l.pane {
         PaneDock::Right => l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN)),
         _ => main_w,
+    }
+}
+
+/// Where Classic's toasts stand, as (right, bottom) offsets in the window: clear of the details
+/// pane, left of it when it is docked on the right, above it when it is under the table.
+pub(crate) fn toast_room(
+    l: &ClassicLayout,
+    folded: bool,
+    detached: bool,
+    (vw, vh): (f32, f32),
+) -> (f32, f32) {
+    let low = STATUS_H + 12.;
+    match l.pane {
+        _ if detached => (16., low),
+        PaneDock::Right if !folded => (pane_width(l, vw) + 16., low),
+        PaneDock::Bottom if folded => (16., low + STRIP_H),
+        PaneDock::Bottom => {
+            let main_h = vh - TITLE_H - TOOL_H - STATUS_H;
+            (16., low + l.pane_h.min(ClassicView::pane_max(main_h)))
+        }
+        _ => (16., low),
     }
 }
 
@@ -670,13 +691,18 @@ impl ClassicView {
     }
 
     fn about(&mut self, cx: &mut Context<Self>) {
+        let name = self
+            .model
+            .read(cx)
+            .adapter_name()
+            .unwrap_or_else(|| "VPN".to_owned());
         let text = format!(
             "BoltTorrent {} · {}",
             env!("CARGO_PKG_VERSION"),
-            L(
-                "Air seeds only through TorrentVPN",
-                "Эфир раздаёт только через TorrentVPN",
-            )
+            match lang() {
+                Lang::En => format!("Air seeds only through {name}"),
+                Lang::Ru => format!("Эфир раздаёт только через {name}"),
+            }
         );
         self.model
             .update(cx, |m, cx| m.toast(text, ToastTone::Info, None, None, cx));
@@ -756,10 +782,19 @@ impl ClassicView {
         let seps = items.iter().filter(|i| matches!(i, Pop::Sep)).count();
         let lines = (items.len() - seps, seps);
         let view = cx.weak_entity();
+        // A menu with icons gives every line a 16 px slot (its icon, the check or a blank), so
+        // the labels line up.
+        let slots = items.iter().any(|i| {
+            matches!(
+                i,
+                Pop::Item { icon: Some(_), .. } | Pop::Item { checked: true, .. }
+            )
+        });
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
             for it in items {
                 menu = match it {
                     Pop::Sep => menu.separator(),
+                    Pop::Title(t) if slots => menu.item(theme::menu_title(t)),
                     Pop::Title(t) => menu.label(t),
                     Pop::Item {
                         label,
@@ -775,10 +810,8 @@ impl ClassicView {
                             .on_click(move |_, window, cx| {
                                 let _ = view.update(cx, |this, cx| run(this, window, cx));
                             });
-                        if let Some(i) = icon {
-                            item = item.icon(
-                                gpui_kit::component::Icon::empty().path(format!("icons/{i}.svg")),
-                            );
+                        if slots {
+                            item = item.icon(theme::menu_icon(icon, checked));
                         }
                         menu.item(item)
                     }
