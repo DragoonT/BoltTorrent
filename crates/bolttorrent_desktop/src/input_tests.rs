@@ -944,6 +944,76 @@ fn settings_search_finds_rows_and_enter_opens_their_page(cx: &mut TestAppContext
     assert!(w.cx.debug_bounds("set-dl-dir").is_some(), "the whole page is back");
 }
 
+/// Settings F5/F6: the search the window runs (every page's rows, its groups' headings), with
+/// the words people type: «лимит», «скорость», «рейтинг», «страна». The old test asked only
+/// the sections' keywords, which the row search no longer read, and stayed green.
+#[gpui_kit::test]
+fn settings_search_finds_limits_ratio_and_peer_countries(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.open_settings(true, None, cx));
+    let find = w.find(&["Find a setting", "Найти настройку"]);
+    let ru = crate::i18n::lang() == crate::i18n::Lang::Ru;
+    let cases: [(&str, &str, &[&'static str]); 6] = [
+        ("limit", "лимит", &["set-num-Up", "set-num-Down", "set-num-AltUp"]),
+        ("speed", "скорость", &["set-num-Up", "set-num-Down"]),
+        ("ratio", "рейтинг", &["set-ratio-row"]),
+        ("geoip", "geoip", &["set-peer-countries"]),
+        ("country", "страна", &["set-peer-countries"]),
+        ("dns", "хост", &["set-peer-hosts"]),
+    ];
+    for (en, ru_word, ids) in cases {
+        let word = if ru { ru_word } else { en };
+        w.click(&find);
+        w.keys("ctrl-a backspace");
+        w.type_text(word);
+        for id in ids {
+            assert!(w.cx.debug_bounds(id).is_some(), "«{word}» finds {id}");
+        }
+    }
+}
+
+/// Settings F8: a ratio set elsewhere (the Web UI: 1.2×) is shown as chosen, not as nothing.
+#[gpui_kit::test]
+fn a_ratio_set_elsewhere_shows_as_its_own_segment(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Connections), cx)
+    });
+    assert!(w.cx.debug_bounds("set-ratio-own").is_none(), "2.0× is one of the five");
+    let call = w.read(|m| m.backend().set_default_ratio(Some(1.2)));
+    w.update_model(|m, cx| m.act("ratio", call, cx).detach());
+    w.settle();
+    assert!(w.cx.debug_bounds("set-ratio-own").is_some(), "1.2× shows as chosen");
+}
+
+/// Settings F11: Intake's port is set from the window, as Air's is (it was config.toml only).
+#[gpui_kit::test]
+fn intakes_port_is_set_with_its_own_box(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Network), cx)
+    });
+    let before = w.read(|m| m.snap.as_ref().and_then(|s| s.settings.intake_port));
+    let shown = before.map_or_else(|| "6881".to_owned(), |n| n.to_string());
+    let b = w.find(&[shown.as_str()]);
+    // Low on a long page (below the fold of the test window): focused as a Tab would.
+    if let TextBox::Line(s) = &b {
+        w.cx.update(|window, cx| s.update(cx, |s, cx| s.focus(window, cx)));
+    }
+    w.settle();
+    w.type_text("51001");
+    assert_eq!(b.value(&mut w.cx), "51001", "typed into the box");
+    w.keys("enter");
+    w.settle();
+    let after = w.read(|m| m.snap.as_ref().and_then(|s| s.settings.intake_port));
+    assert_eq!(after, Some(51001), "Enter in the box is its «Set»");
+    assert_ne!(
+        w.read(|m| m.snap.as_ref().and_then(|s| s.settings.air_port)),
+        Some(51001),
+        "Air's port stays"
+    );
+}
+
 #[gpui_kit::test]
 fn a_switch_row_saves_dims_its_dependents_and_undo_takes_it_back(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);
@@ -989,4 +1059,139 @@ fn the_folder_button_asks_for_a_folder_and_reset_clears_it(cx: &mut TestAppConte
     // «Отменить» puts the old folder back.
     w.click_at("set-saved-undo");
     assert_eq!(dir(&mut w), before);
+}
+
+// ---- round 12: the audit's quick fixes -------------------------------------------------------
+
+fn after_done(m: &AppModel) -> crate::api::AfterDone {
+    m.app
+        .as_ref()
+        .map_or(crate::api::AfterDone::Nothing, |a| a.after_done)
+}
+
+/// Audit 1: «когда всё ▾» opens a menu; a click on it changes nothing by itself. Sleep is said
+/// in a toast whose «Отменить» puts back what was there.
+#[gpui_kit::test]
+fn when_done_is_a_menu_and_sleep_comes_with_undo(cx: &mut TestAppContext) {
+    use crate::api::AfterDone;
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    assert_eq!(w.read(after_done), AfterDone::Nothing);
+    w.click_at("hero-after");
+    assert_eq!(
+        w.read(after_done),
+        AfterDone::Nothing,
+        "a click opens the menu, it does not pick"
+    );
+    assert!(
+        w.cx.debug_bounds("hero-menu").is_some(),
+        "the menu of the three choices is open"
+    );
+    // The first item, then the second: «Сон».
+    w.keys("down down enter");
+    assert_eq!(w.read(after_done), AfterDone::Sleep);
+    let toast = w.read(|m| m.after_toast().map(|t| (t.id, t.action.is_some())));
+    let (id, undo) = toast.expect("sleep is said in a toast");
+    assert!(undo, "the toast has «Отменить»");
+    // Choosing again replaces the toast; «Ничего» takes it away.
+    w.update_model(|m, cx| m.set_after_done(AfterDone::Shutdown, cx));
+    let id2 = w.read(|m| m.after_toast().map(|t| t.id)).unwrap();
+    assert_ne!(id, id2);
+    assert_eq!(
+        w.read(|m| m.toasts.iter().filter(|t| t.action.is_some()).count()),
+        1,
+        "one toast at a time"
+    );
+    // «Отменить» goes back to the choice before shut down: sleep.
+    w.update_model(|m, cx| m.run_toast_action(id2, cx));
+    assert_eq!(w.read(after_done), AfterDone::Sleep);
+    assert!(w.read(|m| m.after_toast().is_none()));
+    w.update_model(|m, cx| m.set_after_done(AfterDone::Nothing, cx));
+    assert!(
+        w.read(|m| m.after_toast().is_none()),
+        "nothing to warn about"
+    );
+}
+
+impl Win {
+    /// A key down and up: a focused control is pressed when the key comes up.
+    fn press(&mut self, key: &'static str) {
+        self.cx.simulate_keystrokes(key);
+        let keystroke = gpui_kit::Keystroke::parse(key).expect("a key");
+        self.cx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+        self.settle();
+    }
+}
+
+fn has(m: &AppModel, hash: &str) -> bool {
+    m.snap
+        .as_ref()
+        .is_some_and(|s| s.torrents.iter().any(|t| t.info_hash == hash))
+}
+
+/// Audit 3: Enter answers a question with its main button while the dialog itself has the
+/// focus; Tab moves through its box and buttons in order, and a button Tab reached presses
+/// itself with Enter.
+#[gpui_kit::test]
+fn enter_answers_a_question_and_tab_goes_through_its_buttons(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    let hash = w.read(|m| {
+        m.snap
+            .as_ref()
+            .and_then(|s| s.torrents.iter().find(|t| t.kind == Kind::Intake))
+            .map(|t| t.info_hash.clone())
+            .expect("the demo has downloads")
+    });
+    let h = hash.clone();
+    w.update_model(|m, cx| m.ask_remove(Some(vec![h]), cx));
+    assert!(w.read(|m| m.removing.is_some()), "the question is open");
+    // Tab: the box «also delete the files»; Tab: «Cancel». Enter there cancels (a focused
+    // control is pressed when the key comes up, as on Windows).
+    w.keys("tab tab");
+    w.press("enter");
+    assert!(w.read(|m| m.removing.is_none()), "Cancel took Enter");
+    assert!(w.read(|m| has(m, &hash)), "nothing was removed");
+    // Opened again, the dialog has the focus: Enter is «Remove».
+    let h = hash.clone();
+    w.update_model(|m, cx| m.ask_remove(Some(vec![h]), cx));
+    w.keys("enter");
+    assert!(w.read(|m| m.removing.is_none()), "Enter answered");
+    w.wait(|m| !has(m, &hash));
+}
+fn state_of(m: &AppModel, hash: &str) -> Option<crate::api::StateName> {
+    m.snap
+        .as_ref()
+        .and_then(|s| s.torrents.iter().find(|t| t.info_hash == hash))
+        .map(|t| t.state)
+}
+
+/// Audit 4: a torrent in error has its way out in the panel: the wide button and the plate's
+/// «Указать папку…» ask for the folder, «Проверить снова» checks the files again.
+#[gpui_kit::test]
+fn a_torrent_in_error_offers_its_folder_and_a_new_check(cx: &mut TestAppContext) {
+    use crate::api::StateName;
+    let mut w = open(cx, Look::Tablo);
+    let hash = w.read(|m| {
+        m.snap
+            .as_ref()
+            .and_then(|s| s.torrents.iter().find(|t| t.state == StateName::Error))
+            .map(|t| t.info_hash.clone())
+            .expect("the demo has a torrent in error")
+    });
+    let h = hash.clone();
+    w.update_model(|m, cx| m.open_details(Some(h), None, cx));
+    w.click_at("panel-mend");
+    assert!(
+        w.cx.did_prompt_for_paths(),
+        "the wide button asks for the folder"
+    );
+    w.cx.simulate_path_prompt_response(|_| None);
+    w.settle();
+    w.click_at("mend-folder");
+    assert!(w.cx.did_prompt_for_paths(), "so does the plate's button");
+    w.cx.simulate_path_prompt_response(|_| None);
+    w.settle();
+    w.click_at("mend-check");
+    w.wait(|m| state_of(m, &hash) == Some(StateName::Checking));
 }

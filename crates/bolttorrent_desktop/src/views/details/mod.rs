@@ -365,6 +365,73 @@ impl DetailsView {
         .detach();
     }
 
+    // ---- a torrent in error ------------------------------------------------------------------
+
+    /// What mends a torrent whose files went missing or changed: Air seeds from the folder the
+    /// files are in now (`relocate`, checked again from there); a download's files are moved
+    /// (the engine takes a new place for a download only with its files).
+    fn mend_label(t: &Torrent) -> &'static str {
+        if t.kind == Kind::Air {
+            L("Choose folder…", "Указать папку…")
+        } else {
+            L("Move files…", "Перенести файлы…")
+        }
+    }
+
+    fn mend(&self, t: &Torrent, cx: &mut Context<Self>) {
+        let model = self.model.clone();
+        let h = t.info_hash.clone();
+        if t.kind == Kind::Air {
+            crate::views::dialogs::to_folder_dialog(model, vec![h], true, cx);
+        } else {
+            crate::views::dialogs::move_storage_dialog(model, h, |_, _, _| {}, cx);
+        }
+    }
+
+    /// The two ways out of an error, under its words: the folder, and checking the files
+    /// again (after they were put back by hand).
+    fn mend_buttons(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (t1, h) = (t.clone(), t.info_hash.clone());
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(px(8.))
+            .child(
+                button(
+                    SharedString::from(format!("mend-folder-{h}")),
+                    Variant::Ghost,
+                    true,
+                    Some(glyph::FOLDER),
+                    Self::mend_label(t),
+                    false,
+                    p,
+                )
+                .debug_selector(|| "mend-folder".into())
+                .on_click(cx.listener(move |this, _, _, cx| this.mend(&t1, cx))),
+            )
+            .child(
+                button(
+                    SharedString::from(format!("mend-check-{h}")),
+                    Variant::Ghost,
+                    true,
+                    Some(glyph::REFRESH),
+                    L("Check again", "Проверить снова"),
+                    false,
+                    p,
+                )
+                .debug_selector(|| "mend-check".into())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.fire(
+                        L("Couldn't start the check", "Не удалось начать проверку"),
+                        move |b| b.recheck(&h),
+                        cx,
+                    );
+                })),
+            )
+            .into_any_element()
+    }
+
     // ---- loading ---------------------------------------------------------------------------
 
     /// Another torrent (or none): everything loaded for the last one goes.

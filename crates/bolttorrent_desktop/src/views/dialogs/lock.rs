@@ -202,6 +202,15 @@ impl Render for LockView {
             // Esc in the password box changes nothing under the lock (it used to close the
             // drawer or drop the selection of the hidden window).
             .on_action(cx.listener(|_, _: &crate::app::CloseTop, _, _| {}))
+            // Enter on the page itself (a click beside the box took the focus there) tries the
+            // password too, as Enter in the box does.
+            .on_key_down(cx.listener(|this, e: &gpui_kit::KeyDownEvent, window, cx| {
+                let k = &e.keystroke;
+                if k.key == "enter" && !k.modifiers.modified() && this.page.is_focused(window) {
+                    cx.stop_propagation();
+                    this.unlock(cx);
+                }
+            }))
             .bg(p.window_bg())
             .flex()
             .items_center()

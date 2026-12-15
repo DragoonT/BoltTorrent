@@ -41,7 +41,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Kind, SessionStats, Source, StateName, Torrent},
-    i18n::{L, Lang},
+    i18n::{L, Lang, lang},
     layout::{self, ClassicLayout, Column, PaneDock, Panel, Section},
     model::{AppModel, Gate, ToastTone},
     motion,
@@ -130,6 +130,27 @@ pub(crate) fn pane_width(l: &ClassicLayout, vw: f32) -> f32 {
     match l.pane {
         PaneDock::Right => l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN)),
         _ => main_w,
+    }
+}
+
+/// Where Classic's toasts stand, as (right, bottom) offsets in the window: clear of the details
+/// pane, left of it when it is docked on the right, above it when it is under the table.
+pub(crate) fn toast_room(
+    l: &ClassicLayout,
+    folded: bool,
+    detached: bool,
+    (vw, vh): (f32, f32),
+) -> (f32, f32) {
+    let low = STATUS_H + 12.;
+    match l.pane {
+        _ if detached => (16., low),
+        PaneDock::Right if !folded => (pane_width(l, vw) + 16., low),
+        PaneDock::Bottom if folded => (16., low + STRIP_H),
+        PaneDock::Bottom => {
+            let main_h = vh - TITLE_H - TOOL_H - STATUS_H;
+            (16., low + l.pane_h.min(ClassicView::pane_max(main_h)))
+        }
+        _ => (16., low),
     }
 }
 
@@ -670,13 +691,18 @@ impl ClassicView {
     }
 
     fn about(&mut self, cx: &mut Context<Self>) {
+        let name = self
+            .model
+            .read(cx)
+            .adapter_name()
+            .unwrap_or_else(|| "VPN".to_owned());
         let text = format!(
             "BoltTorrent {} · {}",
             env!("CARGO_PKG_VERSION"),
-            L(
-                "Air seeds only through TorrentVPN",
-                "Эфир раздаёт только через TorrentVPN",
-            )
+            match lang() {
+                Lang::En => format!("Air seeds only through {name}"),
+                Lang::Ru => format!("Эфир раздаёт только через {name}"),
+            }
         );
         self.model
             .update(cx, |m, cx| m.toast(text, ToastTone::Info, None, None, cx));

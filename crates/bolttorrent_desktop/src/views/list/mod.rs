@@ -1168,8 +1168,13 @@ impl ListView {
                         fk == Filter::Attention,
                         p,
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.model.update(cx, |m, cx| m.set_filter(fk, cx))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        this.model.update(cx, |m, cx| m.set_filter(fk, cx));
+                        // A chip is a Tab stop; a click on it leaves the keys with the rows it
+                        // filters, as a toolbar's buttons do.
+                        if !ev.is_keyboard() {
+                            window.focus(&this.focus, cx);
+                        }
                     })),
                 );
             }
@@ -1309,6 +1314,11 @@ impl ListView {
                         "Найти по названию (Ctrl+F)",
                     ))),
             );
+        }
+        // An empty list has the same ways in, larger, in its middle: the header does not
+        // repeat them.
+        if f.all.is_empty() {
+            return head.into_any_element();
         }
         // Air only: the merged tab has its own way to seed (the round button beside Add), and
         // Ctrl+Shift+N, the palette and the menus still create a .torrent there. Short of room
@@ -1478,25 +1488,28 @@ impl ListView {
             })
         };
 
-        let mut bar = bar.child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .flex_shrink_0()
-                .text_color(p.text_3)
-                .child(icon(glyph::SORT, 12.))
-                .child(self.select_with_popup(
-                    "list-sort",
-                    sort_label(f.sort),
-                    fit.sort_w,
-                    sort_open,
-                    PopupKind::Sort,
-                    p,
-                    cx,
-                )),
-        );
-        if cat_w.is_some() {
+        // An empty list has nothing to sort; the bar stays for Search, RSS and the view.
+        let mut bar = bar.when(!f.all.is_empty(), |bar| {
+            bar.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .flex_shrink_0()
+                    .text_color(p.text_3)
+                    .child(icon(glyph::SORT, 12.))
+                    .child(self.select_with_popup(
+                        "list-sort",
+                        sort_label(f.sort),
+                        fit.sort_w,
+                        sort_open,
+                        PopupKind::Sort,
+                        p,
+                        cx,
+                    )),
+            )
+        });
+        if cat_w.is_some() && !f.all.is_empty() {
             bar = bar.child(self.select_with_popup(
                 "list-cat",
                 &self.cat.label(),
@@ -1526,8 +1539,8 @@ impl ListView {
                         fit.words,
                     )
                     .tooltip(tip(L(
-                        "Search your Torznab indexers",
-                        "Поиск по вашим индексаторам Torznab",
+                        "Find torrents through search plugins and indexers",
+                        "Найти торренты через плагины поиска и индексаторы",
                     )))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model.update(cx, |m, cx| m.open_search(true, cx))
@@ -1837,17 +1850,34 @@ impl ListView {
                         this.model.update(cx, |m, cx| m.open_create(true, cx))
                     })),
                 ),
-            Kind::Intake => div().flex().child(
-                button(
-                    "empty-add",
-                    Variant::Primary,
-                    false,
-                    Some(glyph::ADD),
-                    L("Add download", "Добавить загрузку"),
-                    p,
+            // Nothing to download yet is when a newcomer needs the search most.
+            Kind::Intake => div()
+                .flex()
+                .gap(px(10.))
+                .child(
+                    button(
+                        "empty-add",
+                        Variant::Primary,
+                        false,
+                        Some(glyph::ADD),
+                        L("Add download", "Добавить загрузку"),
+                        p,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| gate(this, cx))),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| gate(this, cx))),
-            ),
+                .child(
+                    button(
+                        "empty-find",
+                        Variant::Ghost,
+                        false,
+                        Some(glyph::SEARCH),
+                        L("Find a torrent", "Найти торрент"),
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.open_search(true, cx))
+                    })),
+                ),
         };
         let empty = div()
             .id("list-empty")
@@ -2300,8 +2330,8 @@ impl Render for ListView {
         }
 
         let header = self.render_header(&f, &p, window, cx);
-        let show_controls = !f.all.is_empty() || f.view == ViewMode::Table;
-        let controls = show_controls.then(|| self.render_controls(&f, &p, window, cx));
+        // Always: Search and RSS are wanted most when there is nothing to download yet.
+        let controls = Some(self.render_controls(&f, &p, window, cx));
 
         let body: AnyElement = if f.all.is_empty() {
             self.render_empty(

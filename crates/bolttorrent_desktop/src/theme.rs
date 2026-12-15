@@ -36,7 +36,12 @@ pub struct Tokens {
     pub line_2: u32,
     pub text: u32,
     pub text_2: u32,
+    /// The third grey: captions, second lines, hints. Kept at 4.5:1 or more on every ground
+    /// (`text_reads_on_every_ground`), as text must be.
     pub text_3: u32,
+    /// Dimmer than `text_3`, for what is off or zero (an idle "0", a disabled control), which
+    /// WCAG does not hold to the text contrast. Never for words a person has to read.
+    pub faint: u32,
     pub green: u32,
     pub green_ink: u32,
     pub blue: u32,
@@ -74,7 +79,8 @@ pub const DARK: Tokens = Tokens {
     line_2: 0xffffff1f,
     text: 0xf2f2f3ff,
     text_2: 0x9a9aa1ff,
-    text_3: 0x6c6c74ff,
+    text_3: 0x828289ff,
+    faint: 0x6c6c74ff,
     green: 0xe4f21aff,
     green_ink: 0x151600ff,
     blue: 0xdcdde2ff,
@@ -104,13 +110,14 @@ pub const LIGHT: Tokens = Tokens {
     line: 0x1a170f17,
     line_2: 0x1a170f2b,
     text: 0x141414ff,
-    text_2: 0x5e5d58ff,
-    text_3: 0x86847cff,
+    text_2: 0x5a5955ff,
+    text_3: 0x6c6a64ff,
+    faint: 0x86847cff,
     green: 0x141414ff,
     green_ink: 0xe8f53aff,
     blue: 0x3a3a3dff,
     blue_ink: 0xffffffff,
-    red: 0xc8372dff,
+    red: 0xc3362cff,
     amber: 0x9a5300ff,
     gray: 0x75736cff,
     surface: 0xf7f6f2ff,
@@ -137,7 +144,8 @@ pub const CLASSIC_DARK: Tokens = Tokens {
     line_2: 0xffffff1c,
     text: 0xf2f2f3ff,
     text_2: 0xa1a1aaff,
-    text_3: 0x6b6b74ff,
+    text_3: 0x85858cff,
+    faint: 0x6b6b74ff,
     green: 0x3ecf8eff,
     green_ink: 0x04140cff,
     blue: 0x4d8dffff,
@@ -168,13 +176,14 @@ pub const CLASSIC_LIGHT: Tokens = Tokens {
     line_2: 0x18181b24,
     text: 0x18181bff,
     text_2: 0x52525bff,
-    text_3: 0x8e8e97ff,
-    green: 0x16a34aff,
+    text_3: 0x6e6e75ff,
+    faint: 0x8e8e97ff,
+    green: 0x117f3aff,
     green_ink: 0xffffffff,
     blue: 0x2563ebff,
     blue_ink: 0xffffffff,
-    red: 0xdc2626ff,
-    amber: 0xd97706ff,
+    red: 0xd62323ff,
+    amber: 0xa65b05ff,
     gray: 0xa1a1aaff,
     surface: 0xffffffff,
     menu: 0xffffffff,
@@ -201,7 +210,8 @@ const GRAPHITE: Tokens = Tokens {
     line_2: 0xffffff24,
     text: 0xececeeff,
     text_2: 0xa6a7aeff,
-    text_3: 0x7a7b83ff,
+    text_3: 0x909198ff,
+    faint: 0x7a7b83ff,
     green: 0x6ee7b7ff,
     green_ink: 0x05201aff,
     blue: 0xd9dbe2ff,
@@ -232,7 +242,8 @@ const MIDNIGHT: Tokens = Tokens {
     line_2: 0xc8d7ff24,
     text: 0xe8edf7ff,
     text_2: 0x97a2baff,
-    text_3: 0x69748cff,
+    text_3: 0x7b859bff,
+    faint: 0x69748cff,
     green: 0x7dd3fcff,
     green_ink: 0x041420ff,
     blue: 0xd6def0ff,
@@ -264,6 +275,7 @@ const TABLO_CONTRAST: Tokens = Tokens {
     text: 0xffffffff,
     text_2: 0xd9d9deff,
     text_3: 0xb0b0b8ff,
+    faint: 0x8c8c94ff,
     green: 0xfff200ff,
     green_ink: 0x000000ff,
     blue: 0xffffffff,
@@ -293,8 +305,9 @@ const SAND: Tokens = Tokens {
     line: 0x3a281419,
     line_2: 0x3a28142e,
     text: 0x2a2118ff,
-    text_2: 0x66584aff,
-    text_3: 0x85776aff,
+    text_2: 0x5f5244ff,
+    text_3: 0x6f6256ff,
+    faint: 0x85776aff,
     green: 0x0e7065ff,
     green_ink: 0xf2fffcff,
     blue: 0x4a3f33ff,
@@ -325,7 +338,8 @@ const CHALK: Tokens = Tokens {
     line_2: 0x1a22332b,
     text: 0x161a22ff,
     text_2: 0x535b6aff,
-    text_3: 0x7b8392ff,
+    text_3: 0x656c7aff,
+    faint: 0x7b8392ff,
     green: 0x3f47d4ff,
     green_ink: 0xffffffff,
     blue: 0x343a46ff,
@@ -356,12 +370,13 @@ const FJORD: Tokens = Tokens {
     line_2: 0xeceff424,
     text: 0xeceff4ff,
     text_2: 0xc0c8d6ff,
-    text_3: 0x929cafff,
+    text_3: 0xa7b0bfff,
+    faint: 0x929cafff,
     green: 0xa3be8cff,
     green_ink: 0x1b2613ff,
     blue: 0x88c0d0ff,
     blue_ink: 0x12232aff,
-    red: 0xe08088ff,
+    red: 0xe79ba1ff,
     amber: 0xebcb8bff,
     gray: 0x939db0ff,
     surface: 0x353c4aff,
@@ -387,8 +402,9 @@ const FROST: Tokens = Tokens {
     line_2: 0x2e344026,
     text: 0x2e3440ff,
     text_2: 0x4c566aff,
-    text_3: 0x737d90ff,
-    green: 0x4a7537ff,
+    text_3: 0x616a7cff,
+    faint: 0x737d90ff,
+    green: 0x4a7437ff,
     green_ink: 0xffffffff,
     blue: 0x3b6ea5ff,
     blue_ink: 0xffffffff,
@@ -417,14 +433,15 @@ const PARCHMENT: Tokens = Tokens {
     line: 0x586e751a,
     line_2: 0x586e752e,
     text: 0x2f3d43ff,
-    text_2: 0x52666dff,
-    text_3: 0x7d8c8eff,
-    green: 0x5c7600ff,
+    text_2: 0x4a5c63ff,
+    text_3: 0x5e6c70ff,
+    faint: 0x7d8c8eff,
+    green: 0x597200ff,
     green_ink: 0xffffffff,
     blue: 0x1f6fb0ff,
     blue_ink: 0xffffffff,
     red: 0xc0302cff,
-    amber: 0x8c6500ff,
+    amber: 0x896300ff,
     gray: 0x93a1a1ff,
     surface: 0xfffaedff,
     menu: 0xfffcf3ff,
@@ -449,7 +466,8 @@ const OLED: Tokens = Tokens {
     line_2: 0xffffff22,
     text: 0xf2f2f3ff,
     text_2: 0xa1a1aaff,
-    text_3: 0x6e6e78ff,
+    text_3: 0x7e7e87ff,
+    faint: 0x6e6e78ff,
     green: 0x3ecf8eff,
     green_ink: 0x04140cff,
     blue: 0x4d8dffff,
@@ -481,6 +499,7 @@ const CLASSIC_CONTRAST: Tokens = Tokens {
     text: 0xffffffff,
     text_2: 0xe0e0e0ff,
     text_3: 0xb3b3b3ff,
+    faint: 0x8f8f8fff,
     green: 0x3ff58aff,
     green_ink: 0x000000ff,
     blue: 0x4fc3ffff,
@@ -707,6 +726,8 @@ pub struct Palette {
     pub text: Hsla,
     pub text_2: Hsla,
     pub text_3: Hsla,
+    /// `Tokens::faint`: zeros and what is off, never words to read.
+    pub faint: Hsla,
     pub green: Hsla,
     pub green_ink: Hsla,
     pub blue: Hsla,
@@ -771,6 +792,7 @@ impl Palette {
             text: hsla(t.text),
             text_2: hsla(t.text_2),
             text_3: hsla(t.text_3),
+            faint: hsla(t.faint),
             green: hsla(t.green),
             green_ink: hsla(t.green_ink),
             blue: hsla(t.blue),
@@ -851,6 +873,30 @@ fn shadow_of((color, y, blur): (u32, f32, f32)) -> BoxShadow {
         offset: point(px(0.), px(y)),
         blur_radius: px(blur),
         spread_radius: px(0.),
+        inset: false,
+    }
+}
+
+/// The ring of a control the keyboard is on (`focus_visible`): 2 px of the third grey, which
+/// stands 4.5:1 on every ground, hugging the control's own corners. For a control with an
+/// opaque face; one that is see-through takes `focus_ring_on`.
+pub fn focus_ring(p: &Palette) -> Vec<BoxShadow> {
+    vec![ring_shadow(p.text_3, 2.)]
+}
+
+/// `focus_ring` for a see-through control (a ghost button, a check, a chip) on `ground`: GPUI
+/// paints a shadow as a filled box under the control, which would show through it, so a box of
+/// the ground's colour covers the inside again, leaving a 1 px gap and the 2 px ring outside.
+pub fn focus_ring_on(p: &Palette, ground: Hsla) -> Vec<BoxShadow> {
+    vec![ring_shadow(p.text_3, 3.), ring_shadow(ground, 1.)]
+}
+
+fn ring_shadow(color: Hsla, spread: f32) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(spread),
         inset: false,
     }
 }
@@ -1703,6 +1749,52 @@ mod tests {
             }
             let hair = contrast(over(hsla(t.line_2), bg), bg);
             assert!(hair >= 1.15, "{k}: line_2 {hair}");
+        }
+    }
+
+    /// Words read at 4.5:1 (WCAG 1.4.3) in every preset, on every ground they are written on:
+    /// the window, a tile or panel, a dialog, a menu or tooltip, a Classic card. The three greys
+    /// and the colours used as text (errors, warnings, states) are held to it; the faint grey
+    /// is for zeros and what is off, and stays below the third grey. Ink on a filled green (a
+    /// pill, a chip, Classic's Air button) is text too.
+    #[test]
+    fn text_reads_on_every_ground() {
+        for p in &PRESETS {
+            let t = &p.tokens;
+            let k = p.key;
+            let grounds = [
+                ("bg", t.bg),
+                ("bg_2", t.bg_2),
+                ("surface", t.surface),
+                ("menu", t.menu),
+                ("card", t.card),
+            ];
+            for (name, c) in [
+                ("text", t.text),
+                ("text_2", t.text_2),
+                ("text_3", t.text_3),
+                ("red", t.red),
+                ("amber", t.amber),
+                ("green", t.green),
+            ] {
+                for (g, under) in grounds {
+                    let r = contrast(hsla(c), hsla(under));
+                    assert!(r >= 4.5, "{k}: {name} on {g}: {r:.2}");
+                }
+            }
+            let bg = hsla(t.bg);
+            let (t2, t3, faint) = (hsla(t.text_2), hsla(t.text_3), hsla(t.faint));
+            assert!(
+                contrast(t2, t3) >= 1.25,
+                "{k}: text_2 and text_3 look the same"
+            );
+            assert!(
+                contrast(faint, bg) < contrast(t3, bg),
+                "{k}: faint is dimmer than text_3"
+            );
+            assert!(contrast(faint, bg) >= 2.5, "{k}: a faint zero still shows");
+            let ink = contrast(hsla(t.green), hsla(t.green_ink));
+            assert!(ink >= 4.5, "{k}: ink on green {ink:.2}");
         }
     }
 
