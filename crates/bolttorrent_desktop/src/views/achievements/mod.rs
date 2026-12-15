@@ -1024,10 +1024,7 @@ mod tests {
     fn the_icons_are_in_the_assets() {
         for name in ["award", "trophy", "circle-check"] {
             let path = format!("icons/{name}.svg");
-            let bytes = gpui_kit::AssetSource::load(&gpui_kit::assets::AllAssets, &path)
-                .expect("AllAssets load error")
-                .unwrap_or_else(|| panic!("missing {path}"));
-            assert!(!bytes.is_empty());
+            assert!(crate::icons::find(&path).is_some(), "the icon set has no {path}");
         }
     }
 }

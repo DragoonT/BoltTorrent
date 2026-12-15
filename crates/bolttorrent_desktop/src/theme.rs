@@ -1,5 +1,6 @@
 //! The look of ui/src/app/app.css: its dark (`:root`) and light (`:root.light`) tokens, the tab
-//! colour (`--k`: green for Air, blue for Intake), fonts and Segoe Fluent icons.
+//! colour (`--k`: green for Air, blue for Intake), fonts and the icon helpers (Phosphor Bold and
+//! Fill, `crate::icons`; Segoe Fluent only for the window caption buttons).
 //!
 //! The tokens go two ways: into gpui-component's `Theme` (so its buttons, inputs, menus,
 //! dialogs and scrollbars match), and into `Palette`, a GPUI global the views read for their
@@ -12,7 +13,9 @@ use std::{
 };
 
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, BoxShadow, FontFeatures, Global, Hsla, Pixels, Rgba, point, px, rgba};
+use gpui_kit::{
+    App, BoxShadow, FontFeatures, Global, Hsla, Pixels, Rgba, SharedString, point, px, rgba,
+};
 
 #[cfg(test)]
 use crate::appearance::Corners;
@@ -1251,141 +1254,155 @@ pub mod glyph {
     pub const RENAME: char = '\u{E70F}';
 }
 
-/// Maps BoltTorrent glyph constants to crisp bundled Lucide SVG paths in `gpui-kit-assets`.
-/// Window caption glyphs (`MINIMIZE`, `MAXIMIZE`, `RESTORE`) stay native Segoe Fluent symbols.
-pub fn svg_for_glyph(g: char) -> Option<&'static str> {
+/// The icon key (`crate::icons`) a glyph constant draws. `None` only for the window caption
+/// glyphs (`MINIMIZE`, `MAXIMIZE`, `RESTORE`), which stay Segoe Fluent ([`caption_icon`]).
+pub fn glyph_key(g: char) -> Option<&'static str> {
     Some(match g {
-        glyph::ADD => "icons/plus.svg",
-        glyph::CANCEL | glyph::CLOSE => "icons/x.svg",
-        glyph::MORE => "icons/ellipsis.svg",
-        glyph::SETTINGS => "icons/settings.svg",
-        glyph::VIDEO => "icons/film.svg",
-        glyph::PEOPLE => "icons/users.svg",
-        glyph::LINK => "icons/link.svg",
-        glyph::SEARCH => "icons/search.svg",
-        glyph::REFRESH => "icons/refresh-cw.svg",
-        glyph::LOCK => "icons/shield-check.svg",
-        glyph::CHECK => "icons/check.svg",
-        glyph::UP => "icons/arrow-up.svg",
-        glyph::DOWN => "icons/arrow-down.svg",
-        glyph::DELETE => "icons/trash.svg",
-        glyph::PLAY => "icons/play.svg",
-        glyph::PAUSE => "icons/pause.svg",
-        glyph::CHEVRON_DOWN => "icons/chevron-down.svg",
-        glyph::CHEVRON_UP => "icons/chevron-up.svg",
-        glyph::CHEVRON_RIGHT => "icons/chevron-right.svg",
-        glyph::MOON => "icons/moon.svg",
-        glyph::GLOBE => "icons/globe.svg",
-        glyph::WARNING => "icons/triangle-alert.svg",
-        glyph::PAGE => "icons/file-text.svg",
-        glyph::POWER => "icons/power.svg",
-        glyph::CLOCK => "icons/clock.svg",
-        glyph::FOLDER => "icons/folder.svg",
-        glyph::DOWNLOAD => "icons/download.svg",
-        glyph::UPLOAD => "icons/upload.svg",
-        glyph::DOCUMENT => "icons/file.svg",
-        glyph::COPY => "icons/copy.svg",
-        glyph::CODE => "icons/code.svg",
-        glyph::INFO => "icons/info.svg",
-        glyph::ERROR => "icons/circle-x.svg",
-        glyph::PHOTO => "icons/image.svg",
-        glyph::MUSIC => "icons/music.svg",
-        glyph::DRIVE => "icons/hard-drive.svg",
-        glyph::ZIP => "icons/archive.svg",
-        glyph::SPEED_HIGH => "icons/zap.svg",
-        glyph::SPEED_LOW => "icons/feather.svg",
-        glyph::LIST => "icons/list.svg",
-        glyph::TABLE => "icons/table-2.svg",
-        glyph::FILTER => "icons/funnel.svg",
-        glyph::SORT => "icons/arrow-up-down.svg",
-        glyph::SAVE => "icons/save.svg",
-        glyph::LOGS => "icons/scroll-text.svg",
-        glyph::STATS => "icons/chart-column.svg",
-        glyph::OPEN => "icons/external-link.svg",
-        glyph::CREATE => "icons/file-plus.svg",
+        glyph::ADD => "plus",
+        glyph::CANCEL | glyph::CLOSE => "x",
+        glyph::MORE => "ellipsis",
+        glyph::SETTINGS => "settings",
+        glyph::VIDEO => "film",
+        glyph::PEOPLE => "users",
+        glyph::LINK => "link",
+        glyph::SEARCH => "search",
+        glyph::REFRESH => "refresh-cw",
+        glyph::LOCK => "lock",
+        glyph::CHECK => "check",
+        glyph::UP => "arrow-up",
+        glyph::DOWN => "arrow-down",
+        glyph::DELETE => "trash",
+        glyph::PLAY => "play",
+        glyph::PAUSE => "pause",
+        glyph::CHEVRON_DOWN => "chevron-down",
+        glyph::CHEVRON_UP => "chevron-up",
+        glyph::CHEVRON_RIGHT => "chevron-right",
+        glyph::MOON => "moon",
+        glyph::GLOBE => "globe",
+        glyph::WARNING => "triangle-alert",
+        glyph::PAGE => "file-text",
+        glyph::POWER => "power",
+        glyph::CLOCK => "clock",
+        glyph::FOLDER => "folder",
+        glyph::DOWNLOAD => "download",
+        glyph::UPLOAD => "upload",
+        glyph::DOCUMENT => "file",
+        glyph::COPY => "copy",
+        glyph::CODE => "code",
+        glyph::INFO => "info",
+        glyph::ERROR => "circle-x",
+        glyph::PHOTO => "image",
+        glyph::MUSIC => "music",
+        glyph::DRIVE => "hard-drive",
+        glyph::ZIP => "archive",
+        glyph::SPEED_HIGH => "zap",
+        glyph::SPEED_LOW => "feather",
+        glyph::LIST => "list",
+        glyph::TABLE => "table-2",
+        glyph::FILTER => "funnel",
+        glyph::SORT => "arrow-up-down",
+        glyph::SAVE => "save",
+        glyph::LOGS => "scroll-text",
+        glyph::STATS => "chart-column",
+        glyph::OPEN => "external-link",
+        glyph::CREATE => "file-plus",
+        glyph::RENAME => "rename",
         _ => return None,
     })
 }
 
-/// Renders a Lucide vector SVG icon by its asset name (e.g. `"shield-check"`) in a fixed color.
+/// The asset path of a glyph constant's icon (its Bold), for gpui-kit's `Icon::path`.
+pub fn svg_for_glyph(g: char) -> Option<SharedString> {
+    glyph_key(g).map(|k| crate::icons::path(k, false))
+}
+
+/// An icon size snapped to 12 / 16 / 20 / 24 px (`crate::icons::snap`): whole pixels at every
+/// display scale. Every helper below snaps; use this for a box sized around an icon.
+pub fn icon_size(size: f32) -> f32 {
+    crate::icons::snap(size)
+}
+
+/// The asset path of icon `name`: its Fill when `filled` (and the set has one), else its Bold.
+/// For gpui-kit's `Icon::path` (menu items, buttons) and raw `svg()` elements.
+pub fn icon_path(name: &str, filled: bool) -> SharedString {
+    crate::icons::path(name, filled)
+}
+
+/// An icon of the set (`crate::icons`) by its key (e.g. `"folder"`), in Bold, in a fixed colour,
+/// at `size` snapped to 12 / 16 / 20 / 24.
 pub fn svg_icon(name: &str, size: f32, color: Hsla) -> gpui_kit::Div {
+    svg_icon_as(name, size, color, false)
+}
+
+/// [`svg_icon`] in Fill when `filled` (what is selected or on: the open tab, a filter or a
+/// toggle that is on), else in Bold.
+pub fn svg_icon_as(name: &str, size: f32, color: Hsla, filled: bool) -> gpui_kit::Div {
     use gpui_kit::{ParentElement as _, Styled as _};
-    let s = size.max(11.);
+    let s = px(icon_size(size));
     gpui_kit::div()
         .flex_shrink_0()
-        .size(px(s))
+        .size(s)
         .flex()
         .items_center()
         .justify_center()
         .child(
             gpui_kit::svg()
-                .path(format!("icons/{name}.svg"))
-                .size(px(s))
+                .path(icon_path(name, filled))
+                .size(s)
                 .flex_shrink_0()
                 .text_color(color),
         )
 }
 
-/// Renders a Lucide vector SVG icon by its asset name, inheriting the parent's `text_color`
-/// (including hover and active state overrides).
+/// An icon of the set by its key in Bold, in the parent's `text_color` (hover and active
+/// colours included).
 pub fn svg_icon_inherit(name: &str, size: f32) -> gpui_kit::Div {
+    svg_icon_inherit_as(name, size, false)
+}
+
+/// [`svg_icon_inherit`] in Fill when `filled` (selected or on), else in Bold.
+pub fn svg_icon_inherit_as(name: &str, size: f32, filled: bool) -> gpui_kit::Div {
     use gpui_kit::{ParentElement as _, Styled as _};
-    let s = size.max(11.);
+    let s = px(icon_size(size));
     gpui_kit::div()
         .flex_shrink_0()
-        .size(px(s))
+        .size(s)
         .flex()
         .items_center()
         .justify_center()
         .child(
             gpui_kit::component::Icon::empty()
-                .path(format!("icons/{name}.svg"))
-                .size(px(s)),
+                .path(icon_path(name, filled))
+                .size(s),
         )
 }
 
-/// A crisp vector icon (Lucide SVG for mapped BoltTorrent glyphs, Segoe Fluent fallback otherwise).
+/// The icon of a glyph constant (`glyph::*`, [`glyph_key`]) in Bold in a fixed colour; the
+/// caption glyphs draw as Segoe Fluent.
 pub fn icon(g: char, size: f32, color: Hsla) -> gpui_kit::Div {
-    use gpui_kit::{ParentElement as _, Styled as _};
-    if let Some(path) = svg_for_glyph(g) {
-        let s = size.max(11.);
-        return gpui_kit::div()
-            .flex_shrink_0()
-            .size(px(s))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                gpui_kit::svg()
-                    .path(path)
-                    .size(px(s))
-                    .flex_shrink_0()
-                    .text_color(color),
-            );
-    }
-    gpui_kit::div()
-        .flex_shrink_0()
-        .font_family(icon_font())
-        .text_size(px(size))
-        .line_height(px(size))
-        .text_color(color)
-        .child(g.to_string())
+    icon_as(g, size, color, false)
 }
 
-/// A vector icon that inherits the surrounding element's `text_color` (hover/active included).
-pub fn icon_inherit(g: char, size: f32) -> gpui_kit::Div {
-    use gpui_kit::{ParentElement as _, Styled as _};
-    if let Some(path) = svg_for_glyph(g) {
-        let s = size.max(11.);
-        return gpui_kit::div()
-            .flex_shrink_0()
-            .size(px(s))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(gpui_kit::component::Icon::empty().path(path).size(px(s)));
+/// [`icon`] in Fill when `filled`, else in Bold.
+pub fn icon_as(g: char, size: f32, color: Hsla, filled: bool) -> gpui_kit::Div {
+    use gpui_kit::Styled as _;
+    match glyph_key(g) {
+        Some(key) => svg_icon_as(key, size, color, filled),
+        None => caption_icon(g, size).text_color(color),
     }
-    caption_icon(g, size)
+}
+
+/// The icon of a glyph constant in the parent's `text_color` (hover and active included).
+pub fn icon_inherit(g: char, size: f32) -> gpui_kit::Div {
+    icon_inherit_as(g, size, false)
+}
+
+/// [`icon_inherit`] in Fill when `filled`, else in Bold.
+pub fn icon_inherit_as(g: char, size: f32, filled: bool) -> gpui_kit::Div {
+    match glyph_key(g) {
+        Some(key) => svg_icon_inherit_as(key, size, filled),
+        None => caption_icon(g, size),
+    }
 }
 
 /// Native Windows 11 Segoe Fluent caption glyph (`MINIMIZE`, `MAXIMIZE`, `RESTORE`, `CLOSE`).
@@ -1792,7 +1809,7 @@ mod tests {
     }
 
     #[test]
-    fn every_non_caption_glyph_has_an_svg() {
+    fn every_non_caption_glyph_draws_from_the_set() {
         for g in [
             glyph::ADD,
             glyph::CANCEL,
@@ -1824,6 +1841,7 @@ mod tests {
             glyph::UPLOAD,
             glyph::DOCUMENT,
             glyph::COPY,
+            glyph::CLOSE,
             glyph::CODE,
             glyph::INFO,
             glyph::ERROR,
@@ -1842,74 +1860,29 @@ mod tests {
             glyph::STATS,
             glyph::OPEN,
             glyph::CREATE,
+            glyph::RENAME,
         ] {
-            let path = svg_for_glyph(g).unwrap_or_else(|| panic!("missing svg mapping for {g:?}"));
-            let bytes = gpui_kit::AssetSource::load(&gpui_kit::assets::AllAssets, path)
-                .expect("AllAssets load error")
-                .unwrap_or_else(|| panic!("missing AllAssets entry for {path}"));
-            assert!(!bytes.is_empty(), "empty svg asset for {path}");
+            let key = glyph_key(g).unwrap_or_else(|| panic!("no icon for glyph {g:?}"));
+            let path = svg_for_glyph(g).expect("a path");
+            assert!(
+                crate::icons::find(&path).is_some(),
+                "glyph {g:?} draws {key}, which the set does not have"
+            );
+        }
+        // the lock is a padlock (it was a shield with a tick)
+        assert_eq!(glyph_key(glyph::LOCK), Some("lock"));
+        // only the window caption buttons stay Segoe Fluent
+        for g in [glyph::MINIMIZE, glyph::MAXIMIZE, glyph::RESTORE] {
+            assert_eq!(glyph_key(g), None, "{g:?}");
         }
     }
 
     #[test]
-    fn all_direct_svg_icons_exist_in_all_assets() {
-        for name in [
-            "loader-circle",
-            "panel-right",
-            "info",
-            "folder",
-            "folder-open",
-            "users",
-            "radio",
-            "sliders-horizontal",
-            "film",
-            "music",
-            "file",
-            "monitor",
-            "moon",
-            "sun",
-            "gauge",
-            "clock",
-            "shield-check",
-            "lock",
-            "search",
-            "terminal",
-            "scroll-text",
-            "keyboard",
-            "activity",
-            "power",
-            "layers",
-            "circle-check",
-            "minus",
-            "plus",
-            "triangle-alert",
-            "gamepad-2",
-            "flame",
-            "archive",
-            "camera",
-            "leaf",
-            "feather",
-            "zap",
-            "rss",
-            "command",
-            "chevrons-up",
-            "chevrons-down",
-            "arrow-right",
-            "sparkles",
-            "layout-grid",
-            "tag",
-            "hard-drive",
-            "wifi",
-            "shield",
-            "languages",
-            "eye",
-            "palette",
-        ] {
-            let path = format!("icons/{name}.svg");
-            let bytes = gpui_kit::AssetSource::load(&gpui_kit::assets::AllAssets, &path)
-                .expect("AllAssets load error")
-                .unwrap_or_else(|| panic!("missing AllAssets entry for {path}"));
-            assert!(!bytes.is_empty(), "empty svg asset for {path}");
-        }
+    fn icon_paths_pick_the_fill_only_where_the_set_has_one() {
+        assert_eq!(icon_path("folder", false).as_ref(), "icons/folder.svg");
+        assert_eq!(icon_path("folder", true).as_ref(), "icons/fill/folder.svg");
+        assert_eq!(icon_path("check", true).as_ref(), "icons/check.svg");
+        assert_eq!(icon_size(13.), 16.);
+        assert_eq!(icon_size(10.), 12.);
     }
 }

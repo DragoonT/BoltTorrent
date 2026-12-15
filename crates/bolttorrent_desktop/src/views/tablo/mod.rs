@@ -66,10 +66,7 @@ mod tests {
             Done,
         ] {
             let path = format!("icons/{}.svg", state_svg(s));
-            let bytes = gpui_kit::AssetSource::load(&gpui_kit::assets::AllAssets, &path)
-                .expect("AllAssets load error")
-                .unwrap_or_else(|| panic!("missing AllAssets entry for {path}"));
-            assert!(!bytes.is_empty(), "empty svg asset for {path}");
+            assert!(crate::icons::find(&path).is_some(), "the icon set has no {path}");
         }
     }
 }

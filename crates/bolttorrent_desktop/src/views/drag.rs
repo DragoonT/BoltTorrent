@@ -115,8 +115,8 @@ pub fn grip(id: impl Into<SharedString>, vertical: bool, color: Hsla) -> gpui_ki
 
 #[cfg(test)]
 mod tests {
-    /// Every Lucide icon the arrangement's controls draw (drags, docks, windows, menus) is
-    /// bundled: a missing one would draw nothing.
+    /// Every icon the arrangement's controls draw (drags, docks, windows, menus) is in the set
+    /// (`crate::icons`): a missing one would fall back to another style.
     #[test]
     fn the_layout_icons_are_bundled() {
         for name in [
@@ -138,10 +138,7 @@ mod tests {
             "arrow-down",
         ] {
             let path = format!("icons/{name}.svg");
-            let bytes = gpui_kit::AssetSource::load(&gpui_kit::assets::AllAssets, &path)
-                .expect("AllAssets load error")
-                .unwrap_or_else(|| panic!("missing AllAssets entry for {path}"));
-            assert!(!bytes.is_empty(), "empty svg asset for {path}");
+            assert!(crate::icons::find(&path).is_some(), "the icon set has no {path}");
         }
     }
 }
