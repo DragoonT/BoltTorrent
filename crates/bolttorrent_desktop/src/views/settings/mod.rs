@@ -2189,8 +2189,8 @@ impl SettingsView {
                         .text_size(theme::fs(12.5))
                         .line_height(theme::fs(18.))
                         .child(L(
-                            "Try another word: “folder”, “peers”, “theme”, “port”.",
-                            "Попробуйте другое слово: «папка», «пиры», «тема», «порт».",
+                            "Try another word: “folder”, “peers”, “limit”, “port”.",
+                            "Попробуйте другое слово: «папка», «пиры», «лимит», «порт».",
                         )),
                 )
                 .child(
