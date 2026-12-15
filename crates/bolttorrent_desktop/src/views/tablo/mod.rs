@@ -29,7 +29,7 @@ pub fn text_width(window: &mut Window, text: &str, size: Pixels, weight: FontWei
     f32::from(line.width)
 }
 
-/// The Lucide icon of a torrent's state (the rows, the drawer's header).
+/// The icon of a torrent's state (the rows, the drawer's header).
 pub fn state_svg(state: StateName) -> &'static str {
     match state {
         StateName::Error => "triangle-alert",

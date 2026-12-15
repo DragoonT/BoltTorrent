@@ -9,9 +9,9 @@
 //! Empty parts of the bar move the window, as in Tablo's title bar.
 
 use gpui_kit::component::{
-    Icon, Selectable as _, Sizable as _,
+    Selectable as _, Sizable as _,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
-    menu::PopupMenu,
+    menu::{PopupMenu, PopupMenuItem},
 };
 use gpui_kit::{
     Action, Anchor, AnyElement, Context, Div, Focusable as _, FontWeight, Hsla,
@@ -113,9 +113,6 @@ pub fn caption_buttons(p: &Palette, maximized: bool) -> Div {
         ))
 }
 
-fn icon(name: &str) -> Icon {
-    Icon::empty().path(format!("icons/{name}.svg"))
-}
 
 /// What the menus need to know when they open.
 #[derive(Clone)]
@@ -551,6 +548,13 @@ fn build(
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
+    // A menu with icons gives every line a 16 px slot (its icon, the check or a blank), so the
+    // labels line up: gpui-kit's own check and blank are 12 px.
+    let slots = lines.iter().any(|l| match l {
+        Line::Item { icon, check, .. } => icon.is_some() || *check == Some(true),
+        Line::Sub { .. } => true,
+        Line::Sep => false,
+    });
     for l in lines {
         menu = match l {
             Line::Sep => menu.separator(),
@@ -560,14 +564,20 @@ fn build(
                 disabled,
                 check: Some(on),
                 ..
-            } => menu.menu_with_check_and_disabled(label, on, action, disabled),
+            } if !slots => menu.menu_with_check_and_disabled(label, on, action, disabled),
             Line::Item {
                 label,
-                icon: Some(i),
+                icon,
                 action,
                 disabled,
-                check: None,
-            } => menu.menu_with_icon_and_disabled(label, icon(i), action, disabled),
+                check,
+            } if slots => menu.item(
+                PopupMenuItem::new(label)
+                    .icon(theme::menu_icon(icon, check == Some(true)))
+                    .checked(check == Some(true))
+                    .disabled(disabled)
+                    .action(action),
+            ),
             Line::Item {
                 label,
                 action,
@@ -578,9 +588,13 @@ fn build(
                 label,
                 icon: i,
                 lines,
-            } => menu.submenu_with_icon(Some(icon(i)), label, window, cx, move |m, w, cx| {
-                build(m.min_w(px(220.)), lines.clone(), w, cx)
-            }),
+            } => menu.submenu_with_icon(
+                Some(theme::menu_icon(Some(i), false)),
+                label,
+                window,
+                cx,
+                move |m, w, cx| build(m.min_w(px(220.)), lines.clone(), w, cx),
+            ),
         };
     }
     menu

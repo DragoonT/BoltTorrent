@@ -618,7 +618,7 @@ impl DetailsView {
                     .border_1()
                     .border_color(p.red.opacity(0.3))
                     .text_color(p.red)
-                    .child(theme::svg_icon("triangle-alert", 14., p.red))
+                    .child(theme::svg_icon("triangle-alert", 16., p.red))
                     .child(div().min_w_0().child(said)),
             );
         }

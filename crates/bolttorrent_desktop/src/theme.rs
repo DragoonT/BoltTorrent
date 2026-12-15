@@ -1311,11 +1311,6 @@ pub fn glyph_key(g: char) -> Option<&'static str> {
     })
 }
 
-/// The asset path of a glyph constant's icon (its Bold), for gpui-kit's `Icon::path`.
-pub fn svg_for_glyph(g: char) -> Option<SharedString> {
-    glyph_key(g).map(|k| crate::icons::path(k, false))
-}
-
 /// An icon size snapped to 12 / 16 / 20 / 24 px (`crate::icons::snap`): whole pixels at every
 /// display scale. Every helper below snaps; use this for a box sized around an icon.
 pub fn icon_size(size: f32) -> f32 {
@@ -1326,6 +1321,29 @@ pub fn icon_size(size: f32) -> f32 {
 /// For gpui-kit's `Icon::path` (menu items, buttons) and raw `svg()` elements.
 pub fn icon_path(name: &str, filled: bool) -> SharedString {
     crate::icons::path(name, filled)
+}
+
+/// A gpui-kit menu line's icon at 16 px: `name` in Bold, else the check when `checked`, else a
+/// blank 16 px slot. Give one to every line of a menu that has icons: gpui-kit's own check and
+/// blank are 12 px, and the labels would not line up.
+pub fn menu_icon(name: Option<&str>, checked: bool) -> gpui_kit::component::Icon {
+    use gpui_kit::component::Sizable as _;
+    let icon = gpui_kit::component::Icon::empty();
+    match (name, checked) {
+        (Some(n), _) => icon.path(icon_path(n, false)),
+        (None, true) => icon.path(icon_path("check", false)),
+        (None, false) => icon,
+    }
+    .with_size(px(16.))
+}
+
+/// A gpui-kit menu's section title in a menu with icons: its words after a blank 16 px slot,
+/// where the items' labels start (gpui-kit's own title keeps a 12 px slot).
+pub fn menu_title(text: &'static str) -> gpui_kit::component::menu::PopupMenuItem {
+    use gpui_kit::ParentElement as _;
+    gpui_kit::component::menu::PopupMenuItem::element(move |_, _| gpui_kit::div().child(text))
+        .icon(menu_icon(None, false))
+        .disabled(true)
 }
 
 /// An icon of the set (`crate::icons`) by its key (e.g. `"folder"`), in Bold, in a fixed colour,
@@ -1863,7 +1881,7 @@ mod tests {
             glyph::RENAME,
         ] {
             let key = glyph_key(g).unwrap_or_else(|| panic!("no icon for glyph {g:?}"));
-            let path = svg_for_glyph(g).expect("a path");
+            let path = icon_path(key, false);
             assert!(
                 crate::icons::find(&path).is_some(),
                 "glyph {g:?} draws {key}, which the set does not have"

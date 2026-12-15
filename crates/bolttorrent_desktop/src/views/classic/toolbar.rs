@@ -378,7 +378,7 @@ impl ClassicView {
         // cut mid-word), up to its full width; it keeps that width while typing.
         let find_w = if small {
             let need = 10.
-                + 14.
+                + 16.
                 + 8.
                 + 8.
                 + 8.
@@ -423,7 +423,7 @@ impl ClassicView {
             .pl(px(10.))
             .pr(px(8.))
             .text_color(p.text_3)
-            .child(theme::svg_icon_inherit("search", 14.))
+            .child(theme::svg_icon_inherit("search", 16.))
             .child(
                 div().flex_1().min_w_0().text_color(p.text).child(
                     Input::new(&state)
@@ -478,15 +478,17 @@ impl ClassicView {
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .gap(px(4.))
-                    .child("↓")
+                    .child(theme::svg_icon_inherit("arrow-down", 12.))
                     .child(value(down_l, p.text)),
             )
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .gap(px(4.))
-                    .child("↑")
+                    .child(theme::svg_icon_inherit("arrow-up", 12.))
                     .child(value(up_l, if quiet { p.amber } else { p.text })),
             )
             .when(!open, |d| {

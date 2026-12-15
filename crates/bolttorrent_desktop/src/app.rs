@@ -542,7 +542,7 @@ impl Render for AppView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(theme::svg_icon("radio", 22., p.k)),
+                        .child(theme::svg_icon("radio", 24., p.k)),
                 )
                 .child(
                     div()
@@ -552,7 +552,7 @@ impl Render for AppView {
                         .text_color(p.text_2)
                         .child(motion::spinner_in(
                             "app-boot-spin",
-                            14.,
+                            16.,
                             p.k,
                             cx.reduce_motion(),
                         ))

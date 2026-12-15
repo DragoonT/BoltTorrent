@@ -147,13 +147,13 @@ fn icon_dot(icon: &'static str, mark: Mark, p: &Palette) -> AnyElement {
     };
     div()
         .flex_shrink_0()
-        .size(px(26.))
+        .size(px(28.))
         .rounded_full()
         .bg(bg)
         .flex()
         .items_center()
         .justify_center()
-        .child(theme::svg_icon(icon, 13., fg))
+        .child(theme::svg_icon(icon, 16., fg))
         .into_any_element()
 }
 

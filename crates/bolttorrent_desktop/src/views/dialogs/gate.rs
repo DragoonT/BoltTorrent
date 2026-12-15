@@ -616,7 +616,7 @@ impl GateView {
             .border_1()
             .border_dashed()
             .border_color(p.line_2)
-            .child(theme::icon(glyph::DOCUMENT, 26., p.k))
+            .child(theme::icon(glyph::DOCUMENT, 24., p.k))
             .child(
                 div()
                     .flex_1()
@@ -671,7 +671,7 @@ impl GateView {
                 gpui_kit::transparent_black()
             })
             .text_color(p.text_3)
-            .child(glyph_el(glyph::LINK, 14.))
+            .child(glyph_el(glyph::LINK, 16.))
             .child(
                 div().flex_1().min_w_0().text_color(p.text).child(
                     Input::new(&link)
@@ -856,7 +856,8 @@ impl GateView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(glyph_el(g, 16.));
+                    // The chosen way's glyph is filled.
+                    .child(theme::icon_inherit_as(g, 16., on));
                 let name = div()
                     .font_weight(FontWeight::BOLD)
                     .text_color(p.text)
@@ -871,7 +872,7 @@ impl GateView {
                             .child(ring)
                             .child(name.flex_1().min_w_0())
                             .when(on, |this| {
-                                this.child(theme::svg_icon("circle-check", 16., c))
+                                this.child(theme::svg_icon_as("circle-check", 16., c, true))
                             }),
                     )
                     .tooltip(tip(text))
@@ -885,7 +886,7 @@ impl GateView {
                             .mb(px(4.))
                             .child(ring)
                             .when(on, |this| {
-                                this.child(theme::svg_icon("circle-check", 16., c))
+                                this.child(theme::svg_icon_as("circle-check", 16., c, true))
                             }),
                     )
                     .child(name)
@@ -978,7 +979,7 @@ impl GateView {
             .text_size(theme::fs(13.))
             .line_height(theme::fs(18.))
             .text_color(c)
-            .child(glyph_el(g, 13.))
+            .child(glyph_el(g, 16.))
             .child(
                 div()
                     .flex_1()
@@ -1032,7 +1033,7 @@ impl GateView {
                 .child(
                     crate::theme::svg_icon(
                         if open { "folder-open" } else { "folder" },
-                        13.,
+                        16.,
                         p.text_3,
                     )
                     .mr(px(2.)),
@@ -1071,7 +1072,7 @@ impl GateView {
                             } else {
                                 glyph::CHEVRON_RIGHT
                             },
-                            9.,
+                            12.,
                         ))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !this.toggled.remove(&id) {
@@ -1678,7 +1679,7 @@ impl Render for GateView {
                                         .items_center()
                                         .gap(px(8.))
                                         .text_color(p.text_3)
-                                        .child(glyph_el(glyph::FILTER, 13.))
+                                        .child(glyph_el(glyph::FILTER, 16.))
                                         .child(
                                             input_frame(focused, false, &p)
                                                 .flex_1()

@@ -522,7 +522,7 @@ impl StatsView {
             .font_weight(FontWeight::MEDIUM)
             .text_color(if moved { p.text } else { p.text_3 })
             .whitespace_nowrap()
-            .child(theme::svg_icon_inherit("download", 14.))
+            .child(theme::svg_icon_inherit("download", 16.))
             .child(L("Export CSV", "Экспорт в CSV"))
             .when(moved, |d| {
                 d.cursor_pointer()
@@ -932,7 +932,7 @@ fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
         .focus_visible(move |s| s.shadow(ring))
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(press))
-        .child(theme::svg_icon_inherit("plus", 14.))
+        .child(theme::svg_icon_inherit("plus", 16.))
         .child(L("Add a torrent", "Добавить торрент"))
         .child(div().ml(px(2.)).text_color(p.text_3).child("Ctrl+O"))
         .on_click(move |_, _, cx| {

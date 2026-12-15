@@ -221,7 +221,7 @@ pub fn button(id: &'static str, panel: Panel, p: &Palette) -> gpui_kit::Stateful
         .focus_visible(move |s| s.shadow(ring))
         .hover(move |s| s.bg(hover).text_color(lit))
         .active(move |s| s.bg(press))
-        .child(theme::svg_icon_inherit("external-link", 14.))
+        .child(theme::svg_icon_inherit("external-link", 16.))
         .tooltip(tip(match panel {
             Panel::Stats => L(
                 "Statistics in a window of their own",
@@ -415,7 +415,8 @@ impl PopView {
                             .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                             .active(move |s| s.bg(press_bg))
                     })
-                    .child(theme::svg_icon_inherit(icon, 14.))
+                    // The open tab's icon is filled.
+                    .child(theme::svg_icon_inherit_as(icon, 16., on))
                     .when(!icon_only, |d| d.child(name))
                     .when(icon_only, |d| d.tooltip(tip(name)))
                     .when_some(count.filter(|_| !icon_only), |d, n| {
@@ -469,7 +470,7 @@ impl Render for PopView {
             .focus_visible(move |s| s.shadow(ring))
             .hover(move |s| s.bg(back_hover).text_color(back_lit))
             .active(move |s| s.bg(back_press))
-            .child(theme::svg_icon_inherit("app-window", 14.))
+            .child(theme::svg_icon_inherit("app-window", 16.))
             .child(L("Back into the window", "Вернуть в окно"))
             .tooltip(tip(L(
                 "Close this window and show the panel in the main one",

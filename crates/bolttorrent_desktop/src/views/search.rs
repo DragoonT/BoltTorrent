@@ -1320,7 +1320,7 @@ impl SearchView {
                 .text_size(theme::fs(12.))
                 .line_height(theme::fs(17.))
                 .text_color(p.amber)
-                .child(glyph_el(glyph::WARNING, 14.))
+                .child(glyph_el(glyph::WARNING, 16.))
                 .child(div().flex_1().min_w_0().text_color(p.text).child(text))
                 .child(
                     btn(
@@ -1393,7 +1393,7 @@ impl SearchView {
             )
             .h(px(36.))
             .gap(px(6.))
-            .child(spinner("sx-busy", 14., p))
+            .child(spinner("sx-busy", 16., p))
             .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         });
         let cats = sf::category_labels();
@@ -1588,7 +1588,7 @@ impl SearchView {
                         .justify_center()
                         .text_color(p.text_3)
                         .hover(move |s| s.bg(close_hover))
-                        .child(glyph_el(glyph::CLOSE, 8.))
+                        .child(glyph_el(glyph::CLOSE, 12.))
                         .tooltip(tip(L("Close this search", "Закрыть этот поиск")))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -1873,7 +1873,7 @@ impl SearchView {
             .text_size(theme::fs(12.))
             .line_height(theme::fs(17.))
             .text_color(p.red)
-            .child(glyph_el(glyph::WARNING, 14.))
+            .child(glyph_el(glyph::WARNING, 16.))
             .child(div().flex_1().min_w_0().child(
                 InteractiveText::new(SharedString::from(format!("sx-err-{i}")), styled).on_click(
                     std::iter::once(start..start + link.len()).collect(),
@@ -1934,7 +1934,7 @@ impl SearchView {
                         } else {
                             glyph::CHEVRON_UP
                         },
-                        9.,
+                        12.,
                     ))
                 })
                 // A click sorts by the column, biggest first; another turns the order round.

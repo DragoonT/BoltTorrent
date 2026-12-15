@@ -709,7 +709,7 @@ fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Div {
                     .hover(move |s| s.text_color(hover))
                     .active(move |s| s.bg(press))
             })
-            .child(theme::svg_icon_inherit(glyph, 13.))
+            .child(theme::svg_icon_inherit_as(glyph, 16., on))
             .tooltip(tip(hint))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.model.update(cx, |m, cx| m.set_mode(k, cx));

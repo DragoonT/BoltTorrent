@@ -78,7 +78,7 @@ pub fn button(
                     .active(move |s| s.bg(press).text_color(hover_fg))
             }
         })
-        .when_some(g, |this, g| this.child(icon(g, 13.)))
+        .when_some(g, |this, g| this.child(icon(g, 16.)))
         .child(label.into())
 }
 
@@ -126,7 +126,7 @@ pub fn icon_button_roomy(
         .pl(px(nudge))
         .group_hover(group.clone(), move |s| s.bg(hover_bg).text_color(hover_fg))
         .group_active(group.clone(), move |s| s.bg(press).text_color(hover_fg))
-        .child(icon(g, if small { 11. } else { 13. }));
+        .child(icon(g, if small { 12. } else { 16. }));
     hit_area(id, group, 3., y)
         .text_color(p.text_2)
         .child(face)
@@ -302,7 +302,7 @@ pub fn select_box(
         .text_color(fg)
         .cursor_pointer()
         .child(div().min_w_0().truncate().child(label.to_owned()))
-        .child(icon(glyph::CHEVRON_DOWN, if small { 8. } else { 10. }).text_color(fg))
+        .child(icon(glyph::CHEVRON_DOWN, 12.).text_color(fg))
 }
 
 /// A popup list of choices under a select (`option`s), the current one ticked. One on its way
@@ -357,7 +357,7 @@ pub fn popup_item(
             div()
                 .w(px(14.))
                 .flex_shrink_0()
-                .when(on, |s| s.child(icon(glyph::CHECK, 11.).text_color(p.k))),
+                .when(on, |s| s.child(icon(glyph::CHECK, 12.).text_color(p.k))),
         )
         .child(div().flex_1().whitespace_nowrap().child(label.to_owned()))
 }

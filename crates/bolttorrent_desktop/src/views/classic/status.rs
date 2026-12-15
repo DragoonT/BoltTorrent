@@ -206,7 +206,7 @@ impl ClassicView {
             },
         };
         let dot: AnyElement = if wait {
-            motion::spinner_in("cl-sb-spin", 10., p.text_3, cx.reduce_motion())
+            motion::spinner_in("cl-sb-spin", 12., p.text_3, cx.reduce_motion())
         } else {
             div()
                 .flex_shrink_0()
@@ -305,7 +305,7 @@ impl ClassicView {
         if shows(StatusItem::Down) {
             speeds.push(
                 part("cl-sb-down")
-                    .child("↓")
+                    .child(theme::svg_icon_inherit("arrow-down", 12.))
                     .child(strong(sp(down), p.text))
                     .when_some(down_limit, |d, l| d.child(format!("/ {l}")))
                     .when_some(st.filter(|_| totals), |d, st| {
@@ -326,7 +326,7 @@ impl ClassicView {
         if shows(StatusItem::Up) {
             speeds.push(
                 part("cl-sb-up")
-                    .child("↑")
+                    .child(theme::svg_icon_inherit("arrow-up", 12.))
                     .child(strong(sp(up), p.text))
                     .when_some(up_limit, |d, l| d.child(format!("/ {l}")))
                     .when_some(st.filter(|_| totals), |d, st| {

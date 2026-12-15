@@ -807,7 +807,7 @@ fn detail(
             .gap(px(8.))
             .text_size(theme::fs(12.5))
             .text_color(p.text)
-            .child(theme::svg_icon("circle-check", 15., done_color(p)).flex_shrink_0())
+            .child(theme::svg_icon("circle-check", 16., done_color(p)).flex_shrink_0())
             .child(div().flex_1().min_w_0().child(text))
     } else if let Some(progress) = copy::progress(s) {
         div()

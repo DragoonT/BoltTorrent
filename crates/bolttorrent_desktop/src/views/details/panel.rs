@@ -230,7 +230,7 @@ fn val(main: String, tail: Option<String>, p: &Palette) -> Div {
         .when_some(tail, |d, t| d.child(div().text_color(p.text_3).child(t)))
 }
 
-/// A 28 px icon button with a Lucide icon.
+/// A 28 px icon button with an icon of the set.
 fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
     let press = p.raise_3;
@@ -246,7 +246,7 @@ fn ib(id: String, icon: &str, tip: &str, p: &Palette) -> Stateful<Div> {
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(press).text_color(hover_fg))
-        .child(theme::svg_icon_inherit(icon, 14.))
+        .child(theme::svg_icon_inherit(icon, 16.))
         .tooltip(ui::tip(tip.to_owned()))
 }
 
@@ -270,7 +270,7 @@ fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(press).text_color(hover_fg))
-        .child(theme::icon_inherit(g, 14.))
+        .child(theme::icon_inherit(g, 16.))
 }
 
 /// The user's text size against the design's (1.0 at 100 %, 1.25 at 125 %).
@@ -715,7 +715,7 @@ impl DetailsView {
         // tooltip), then the open one too. Six tabs at 125 % in a 300 px column still fit.
         let (name_size, compact_size, mark_size) =
             (theme::fs(12.5), theme::fs(11.5), theme::fs(11.));
-        let icon = theme::fs(14.).as_f32();
+        let icon = theme::icon_size(16.);
         let names: Vec<f32> = tabs
             .iter()
             .map(|k| text_width(window, super::panel_tab_name(*k), name_size, FontWeight::MEDIUM))
@@ -831,8 +831,9 @@ impl DetailsView {
                         }
                     })
                     .when(on && focused && !icon_only, |this| this.underline())
+                    // The open tab's icon is filled.
                     .when(with_icon, |d| {
-                        d.child(theme::svg_icon_inherit(super::tab_icon(k), 14.))
+                        d.child(theme::svg_icon_inherit_as(super::tab_icon(k), 16., on))
                     })
                     .when(!icon_only, |d| d.child(name))
                     .when_some(n, |d, n| {
@@ -930,7 +931,7 @@ impl DetailsView {
                     .active(move |s| s.bg(pause_press))
                     .child(theme::icon_inherit(
                         if paused { glyph::PLAY } else { glyph::PAUSE },
-                        13.,
+                        16.,
                     ))
                     .child(if paused {
                         L("Resume", "Продолжить")
@@ -1120,7 +1121,7 @@ impl DetailsView {
             // The lock's place is kept on every line, so the addresses start in one column; the
             // transport stays whole after an address cut short.
             second = second.child(if x.encrypted {
-                theme::svg_icon("lock", 10., p.green).into_any_element()
+                theme::svg_icon("lock", 12., p.green).into_any_element()
             } else {
                 div().w(px(10.)).flex_shrink_0().into_any_element()
             });
@@ -1268,7 +1269,7 @@ impl DetailsView {
                             })
                             .hover(move |s| s.bg(ban_hover).text_color(ban_fg))
                             .cursor_pointer()
-                            .child(theme::icon_inherit(glyph::CANCEL, 11.))
+                            .child(theme::icon_inherit(glyph::CANCEL, 12.))
                             .tooltip(ui::tip(l2(
                                 format!("Ban {addr}"),
                                 format!("Заблокировать {addr}"),

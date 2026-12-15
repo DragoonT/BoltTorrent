@@ -330,7 +330,7 @@ pub fn icon_button(
 pub fn close_button(id: SharedString, p: &Palette) -> Stateful<Div> {
     icon_button(
         id,
-        theme::icon_inherit(glyph::CLOSE, 13.),
+        theme::icon_inherit(glyph::CLOSE, 16.),
         30.,
         40.,
         6.,
@@ -698,7 +698,7 @@ pub fn btn(
                     .active(move |s| s.bg(press_bg).text_color(hover_fg))
             }
         })
-        .when_some(g, |this, g| this.child(glyph_el(g, 13.)))
+        .when_some(g, |this, g| this.child(glyph_el(g, 16.)))
         .child(label.into())
 }
 
@@ -793,7 +793,7 @@ pub fn note(info: bool, text: impl Into<SharedString>, p: &Palette) -> Div {
         .text_size(theme::fs(13.))
         .line_height(theme::fs(18.))
         .text_color(c)
-        .child(glyph_el(if info { glyph::INFO } else { glyph::ERROR }, 14.))
+        .child(glyph_el(if info { glyph::INFO } else { glyph::ERROR }, 16.))
         .child(
             div()
                 .flex_1()
@@ -827,7 +827,7 @@ pub fn folder_box(
         .rounded(theme::r(8.))
         .border_1()
         .border_color(border)
-        .child(theme::icon(glyph::FOLDER, 18., icon_c))
+        .child(theme::icon(glyph::FOLDER, 20., icon_c))
         .child(
             div()
                 .flex_1()
@@ -863,11 +863,11 @@ pub fn wait(id: &'static str, text: impl Into<SharedString>, p: &Palette) -> Div
         .py(px(18.))
         .px(px(4.))
         .text_color(p.text_2)
-        .child(spinner(id, 18., p))
+        .child(spinner(id, 20., p))
         .child(text.into())
 }
 
-/// `.spin`: crisp Lucide `loader-circle` rotating smoothly.
+/// `.spin`: the set's spinner (`loader-circle`) turning smoothly.
 pub fn spinner(id: &'static str, size: f32, p: &Palette) -> AnyElement {
     crate::motion::spinner(id, size, p.k).into_any_element()
 }
@@ -978,7 +978,7 @@ pub fn select<V: 'static>(
                 .size_full(),
         )
         .child(div().min_w_0().whitespace_nowrap().child(label))
-        .child(glyph_el(glyph::CHEVRON_DOWN, 9.).text_color(p.text_2))
+        .child(glyph_el(glyph::CHEVRON_DOWN, 12.).text_color(p.text_2))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -1039,7 +1039,7 @@ pub fn select<V: 'static>(
                     .child(
                         div()
                             .w(px(12.))
-                            .when(on, |this| this.child(glyph_el(glyph::CHECK, 10.))),
+                            .when(on, |this| this.child(glyph_el(glyph::CHECK, 12.))),
                     )
                     .child(c.clone())
                     .when(!leaving, |this| {

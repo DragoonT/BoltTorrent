@@ -510,7 +510,7 @@ impl PluginsDialog {
             .rounded(theme::r(8.))
             .border_1()
             .border_color(border)
-            .child(theme::icon(glyph::CODE, 18., icon))
+            .child(theme::icon(glyph::CODE, 20., icon))
             .child(
                 div()
                     .flex_1()
@@ -593,7 +593,7 @@ impl PluginsDialog {
                     .items_center()
                     .gap(px(8.))
                     .text_color(p.amber)
-                    .child(glyph_el(glyph::WARNING, 14.))
+                    .child(glyph_el(glyph::WARNING, 16.))
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)

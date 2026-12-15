@@ -329,7 +329,8 @@ impl Render for MiniView {
                     }))
                     .child(tab),
             )
-            .child(theme::svg_icon("map-pin", 12., p.text_2))
+            // Always on top: the pin is filled.
+            .child(theme::svg_icon_as("map-pin", 12., p.text_2, true))
             .child(
                 div()
                     .id("mini-close")
@@ -341,7 +342,7 @@ impl Render for MiniView {
                     .active(move |s| s.bg(press))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.defer(close))
-                    .child(theme::svg_icon_inherit("x", 14.)),
+                    .child(theme::svg_icon_inherit("x", 16.)),
             );
         let speeds = div()
             .flex()
@@ -456,7 +457,7 @@ fn readout(
                 .text_color(p.text_3)
                 .child(theme::svg_icon(
                     if down { "arrow-down" } else { "arrow-up" },
-                    11.,
+                    12.,
                     p.text_3,
                 ))
                 .child(label),

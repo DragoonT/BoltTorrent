@@ -56,7 +56,7 @@ impl Render for Ghost {
             .text_color(p.text)
             .whitespace_nowrap()
             .opacity(0.96)
-            .children(self.icon.map(|i| theme::svg_icon(i, 13., p.text_2)))
+            .children(self.icon.map(|i| theme::svg_icon(i, 16., p.text_2)))
             .child(self.label.clone());
         div()
             .pl(px((self.grab.x.as_f32() + 10.).max(0.)))

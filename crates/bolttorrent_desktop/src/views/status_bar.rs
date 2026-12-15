@@ -320,13 +320,13 @@ impl Render for StatusBarView {
             .child(
                 part("sb-down", L("Download now", "Приём сейчас").to_owned())
                     .when(down > 0, |this| this.text_color(p.text_2))
-                    .child(theme::icon_inherit(glyph::DOWN, 11.))
+                    .child(theme::icon_inherit(glyph::DOWN, 12.))
                     .child(speed(down)),
             )
             .child(
                 part("sb-up", L("Upload now", "Отдача сейчас").to_owned())
                     .when(up > 0, |this| this.text_color(p.text_2))
-                    .child(theme::icon_inherit(glyph::UP, 11.))
+                    .child(theme::icon_inherit(glyph::UP, 12.))
                     .child(speed(up)),
             )
             .child(sep(&p));
@@ -357,7 +357,7 @@ impl Render for StatusBarView {
                 }
                 bar = bar.child(
                     part("sb-peers", peers_tip)
-                        .child(theme::icon_inherit(glyph::PEOPLE, 11.))
+                        .child(theme::icon_inherit(glyph::PEOPLE, 12.))
                         .child(peers),
                 );
             }
@@ -414,7 +414,7 @@ impl Render for StatusBarView {
                             m.open_settings(true, Some(SettingsSection::Network), cx)
                         });
                     }))
-                    .child(theme::icon_inherit(glyph::GLOBE, 11.))
+                    .child(theme::icon_inherit(glyph::GLOBE, 12.))
                     .child(dht),
                 );
             }
@@ -447,7 +447,7 @@ impl Render for StatusBarView {
                         "sb-uptime",
                         L("Time since the sessions started", "Сколько идут сессии").to_owned(),
                     )
-                    .child(theme::icon_inherit(glyph::CLOCK, 11.))
+                    .child(theme::icon_inherit(glyph::CLOCK, 12.))
                     .child(uptime),
                 );
             }
@@ -479,7 +479,7 @@ impl Render for StatusBarView {
                         m.open_settings(true, Some(SettingsSection::Speed), cx)
                     });
                 }))
-                .child(theme::svg_icon("gauge", 11., p.amber))
+                .child(theme::svg_icon("gauge", 12., p.amber))
                 .child(limits),
             );
         }
@@ -500,7 +500,7 @@ impl Render for StatusBarView {
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                 .active(move |s| s.bg(press).text_color(hover_fg))
-                .child(theme::icon_inherit(glyph::LOGS, 11.))
+                .child(theme::icon_inherit(glyph::LOGS, 12.))
                 .child(L("Log", "Журнал"))
                 .tooltip(tip(L("App log (Ctrl+L)", "Журнал программы (Ctrl+L)")))
                 .on_click(cx.listener(|this, _, _, cx| {
