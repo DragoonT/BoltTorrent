@@ -15,7 +15,7 @@ use gpui_kit::{
     WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Key, SettingsView, Turns, carry, defaults, newest, tr, ui};
+use super::{Key, SettingsView, Turns, carry, defaults, help::Term, newest, tr, ui};
 use crate::{
     api::{Alerts, AppSettings, MailSecurity, RssOptions},
     i18n::L,
@@ -746,8 +746,8 @@ impl SettingsView {
                 "set-al-on-added-pick",
                 L("When a torrent is added", "При добавлении раздачи"),
                 L(
-                    "Empty: off. A program and its parameters (see «Parameters» below); «Browse…» picks the program and keeps the parameters.",
-                    "Пусто — выключено. Программа и её параметры (см. «Параметры» ниже); «Обзор…» выбирает программу, параметры остаются.",
+                    "A program and its parameters, such as C:\\Tools\\notify.exe \"%N\". Empty: off.",
+                    "Программа и её параметры, например C:\\Tools\\notify.exe \"%N\". Пусто\u{a0}— выключено",
                 ),
                 "\"C:\\Tools\\added.exe\" \"%N\" \"%L\"",
             ),
@@ -756,8 +756,8 @@ impl SettingsView {
                 "set-al-on-done-pick",
                 L("When a download finishes", "При завершении загрузки"),
                 L(
-                    "Empty: off. %F is the content path, as in qBittorrent; the save folder is %D.",
-                    "Пусто — выключено. %F — путь к содержимому, как в qBittorrent; папка сохранения — %D.",
+                    "Such as C:\\Tools\\unpack.cmd \"%F\": %F is the file or the torrent's folder, %D the save folder. Empty: off.",
+                    "Например, C:\\Tools\\unpack.cmd \"%F\": %F\u{a0}— файл или папка раздачи, %D\u{a0}— папка сохранения. Пусто\u{a0}— выключено",
                 ),
                 "\"C:\\Tools\\done.exe\" \"%N\" \"%F\"",
             ),
@@ -880,7 +880,7 @@ impl SettingsView {
             .text_color(p.text_3)
             .child(L(
                 "The values also come as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS. cmd.exe, PowerShell and other shells are refused as the program: point it at your own .exe, .cmd or .bat. Script hosts (python, wscript, bash, node…) get names and paths only in these variables, never in their arguments, because they can run an argument as code.",
-                "Значения приходят и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. cmd.exe, PowerShell и другие оболочки программой не принимаются: укажите свой .exe, .cmd или .bat. Интерпретаторы скриптов (python, wscript, bash, node…) получают названия и пути только в этих переменных, не в аргументах: аргумент они могут выполнить как код.",
+                "Значения приходят и в\u{a0}переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS. cmd.exe, PowerShell и другие оболочки программой не принимаются: укажите свой .exe, .cmd или .bat. Интерпретаторы скриптов (python, wscript, bash, node…) получают названия и пути только в\u{a0}этих переменных, не в\u{a0}аргументах: аргумент они могут выполнить как код",
             ));
         ui::Row::new(
             "set-al-params",
@@ -888,7 +888,7 @@ impl SettingsView {
         )
         .hint(L(
             "Case sensitive. Each value stays one argument, even with spaces; quotes around a parameter (\"%N\") work too.",
-            "С учётом регистра. Каждое значение остаётся одним аргументом, даже с пробелами; кавычки вокруг параметра, например \"%N\", тоже работают.",
+            "С\u{a0}учётом регистра. Каждое значение остаётся одним аргументом, даже с\u{a0}пробелами; кавычки вокруг параметра, например \"%N\", тоже работают",
         ))
         .keywords("%N %L %G %F %R %D %C %Z %T %I %J %K %H BOLTTORRENT_NAME BOLTTORRENT_FOLDER")
         .wide()
@@ -944,7 +944,7 @@ impl SettingsView {
             L("Show notifications", "Показывать уведомления"),
             L(
                 "Off: BoltTorrent shows no Windows notifications at all, whatever is ticked below.",
-                "Выключено: BoltTorrent не показывает уведомлений Windows совсем, что бы ни было отмечено ниже.",
+                "Выключено: BoltTorrent не показывает уведомлений Windows совсем, что бы ни было отмечено ниже",
             ),
             &a,
             |a| &mut a.show,
@@ -958,7 +958,7 @@ impl SettingsView {
             L("Torrent added", "Раздача добавлена"),
             L(
                 "For every torrent added to Intake or Air, also by RSS, watch folders and links.",
-                "О каждой раздаче, добавленной в Приёмную или Эфир, в том числе из RSS, папок слежения и по ссылкам.",
+                "О\u{a0}каждой раздаче, добавленной в\u{a0}Приёмную или Эфир, в\u{a0}том числе из RSS, папок слежения и по ссылкам",
             ),
             &a,
             |a| &mut a.added,
@@ -970,7 +970,7 @@ impl SettingsView {
             L("Download finished", "Загрузка завершена"),
             L(
                 "For each finished Intake download, with a button to open its folder.",
-                "О каждой готовой загрузке Приёмной, с кнопкой «Открыть папку».",
+                "О\u{a0}каждой готовой загрузке Приёмной, с\u{a0}кнопкой «Открыть папку»",
             ),
             app,
             a.show,
@@ -981,10 +981,10 @@ impl SettingsView {
         );
         let adapter = self.app_check(
             "set-notify-adapter",
-            L("Air stopped", "Эфир встал"),
+            L("Air stopped", "Эфир остановился"),
             L(
-                "When the adapter disappears and Air stops seeding.",
-                "Когда адаптер пропал и Эфир перестал раздавать.",
+                "When the VPN adapter disappears and Air stops seeding.",
+                "Когда пропал адаптер VPN и Эфир перестал раздавать",
             ),
             app,
             a.show,
@@ -998,7 +998,7 @@ impl SettingsView {
             L("Torrent errors", "Ошибки раздач"),
             L(
                 "When a torrent stops on a file or disk error (read, write, missing files).",
-                "Когда раздача встала из-за ошибки файлов или диска (чтение, запись, нет файлов).",
+                "Когда раздача встала из-за ошибки файлов или диска (чтение, запись, нет файлов)",
             ),
             &a,
             |a| &mut a.io_errors,
@@ -1010,7 +1010,7 @@ impl SettingsView {
             L("Tracker errors", "Ошибки трекеров"),
             L(
                 "When a tracker answers with an error; at most once an hour for a torrent.",
-                "Когда трекер ответил ошибкой; не чаще раза в час для одной раздачи.",
+                "Когда трекер ответил ошибкой; не чаще раза в\u{a0}час для одной раздачи",
             ),
             &a,
             |a| &mut a.tracker_errors,
@@ -1018,6 +1018,11 @@ impl SettingsView {
             cx,
         );
         let windows = ui::Group::new(L("Windows notifications", "Уведомления Windows"))
+            .icon("message-square")
+            .about(L(
+                "Windows pop-ups: what BoltTorrent tells you about",
+                "Всплывающие сообщения Windows: о чём BoltTorrent сообщает",
+            ))
             .row(show)
             .row(added)
             .row(done)
@@ -1033,7 +1038,7 @@ impl SettingsView {
             L("Show console window", "Показывать окно консоли"),
             L(
                 "For a .cmd, .bat or another console program. Off: it runs without a window.",
-                "Для .cmd, .bat и других консольных программ. Выключено: они работают без окна.",
+                "Для .cmd, .bat и других консольных программ. Выключено: они работают без окна",
             ),
             &a,
             |a| &mut a.console,
@@ -1043,6 +1048,11 @@ impl SettingsView {
             cx,
         );
         let programs = ui::Group::new(L("Run a program", "Запуск программы"))
+            .icon("square-terminal")
+            .about(L(
+                "A program or script of yours, run after a torrent is added or finished",
+                "Своя программа или скрипт после добавления или завершения загрузки",
+            ))
             .row(on_added)
             .row(on_done)
             .row(console)
@@ -1059,7 +1069,7 @@ impl SettingsView {
             ),
             L(
                 "Name, size, folder and how long it took. Sent over the regular network, never through Air's adapter.",
-                "Название, размер, папка и сколько качалось. Уходит через обычную сеть, никогда через адаптер Эфира.",
+                "Название, размер, папка и сколько качалось. Уходит через обычную сеть, никогда через адаптер Эфира",
             ),
             &a,
             |a| &mut a.mail.enabled,
@@ -1072,7 +1082,7 @@ impl SettingsView {
             ABox::From,
             "set-al-from",
             L("From", "От кого"),
-            L("The sender's address.", "Адрес отправителя.").to_owned(),
+            L("The sender's address.", "Адрес отправителя").to_owned(),
             "bolttorrent@example.org",
             Some(320.),
             None,
@@ -1087,7 +1097,7 @@ impl SettingsView {
             L("To", "Кому"),
             L(
                 "One or more addresses, separated by commas.",
-                "Один или несколько адресов через запятую.",
+                "Один или несколько адресов через запятую",
             )
             .to_owned(),
             "me@example.org, family@example.org",
@@ -1105,7 +1115,7 @@ impl SettingsView {
             L("SMTP server", "SMTP-сервер"),
             tr(
                 format!("Without a port: {port}, the port of this security."),
-                format!("Без порта — {port}, порт этой защиты."),
+                format!("Без порта\u{a0}— {port}, порт этой защиты"),
             ),
             "smtp.example.org:587",
             Some(320.),
@@ -1114,14 +1124,16 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Smtp);
         let security = ui::Row::new(
             "set-al-sec-row",
             L("Secure connection", "Защищённое соединение"),
         )
+        .help(Term::Tls)
         .hint(L(
             "STARTTLS: port 587 or 25. SSL/TLS: port 465. None only for a server on this computer or your own network.",
-            "STARTTLS — порт 587 или 25. SSL/TLS — порт 465. «Нет» — только для сервера на этом компьютере или в своей сети.",
+            "STARTTLS\u{a0}— порт 587 или 25. SSL/TLS\u{a0}— порт 465. «Нет»\u{a0}— только для сервера на этом компьютере или в\u{a0}своей сети.",
         ))
         .control(ui::choice(
             "set-al-sec",
@@ -1150,7 +1162,7 @@ impl SettingsView {
             L("Sign in to the server", "Вход на сервер"),
             L(
                 "With the name and password below. The password is kept encrypted for your Windows user (DPAPI), never as plain text.",
-                "С именем и паролем ниже. Пароль хранится зашифрованным для вашей учётной записи Windows (DPAPI), а не открытым текстом.",
+                "С\u{a0}именем и паролем ниже. Пароль хранится зашифрованным для вашей учётной записи Windows (DPAPI), а не открытым текстом",
             ),
             &a,
             |a| &mut a.mail.auth,
@@ -1163,7 +1175,7 @@ impl SettingsView {
             ABox::User,
             "set-al-user",
             L("Username", "Имя пользователя"),
-            L("Often the whole address.", "Часто это весь адрес.").to_owned(),
+            L("Often the whole address.", "Часто это весь адрес").to_owned(),
             "me@example.org",
             Some(320.),
             None,
@@ -1202,12 +1214,12 @@ impl SettingsView {
             .hint(if pw_saved {
                 L(
                     "Saved. A new one typed here replaces it, × forgets it.",
-                    "Сохранён. Новый, введённый здесь, заменит его, а × — забудет.",
+                    "Сохранён. Новый, введённый здесь, заменит его, а ×\u{a0}— забудет",
                 )
             } else {
                 L(
                     "Not saved yet. Saved when you leave the box.",
-                    "Пока не сохранён. Сохраняется, когда уходите из поля.",
+                    "Пока не сохранён. Сохраняется, когда уходите из поля",
                 )
             })
             .error(pw_error)
@@ -1222,7 +1234,12 @@ impl SettingsView {
             )
             .sub(auth_on);
         let test = self.test_row(mail_on, p, cx);
-        let email = ui::Group::new(L("E-mail when a download finishes", "Письмо о готовой загрузке"))
+        let email = ui::Group::new(L("E-mail when a download finishes", "Письмо о\u{a0}готовой загрузке"))
+            .icon("mail")
+            .about(L(
+                "A letter to your mailbox when a download is ready, sent through your mail service",
+                "Письмо на почту, когда загрузка готова; уходит через ваш почтовый сервис",
+            ))
             .row(mail)
             .row(from)
             .row(to)
@@ -1258,7 +1275,7 @@ impl SettingsView {
             None => (
                 L(
                     "Sends one now with the settings above, the password typed included.",
-                    "Отправляет письмо сейчас с настройками выше, включая только что введённый пароль.",
+                    "Отправляет письмо сейчас с\u{a0}настройками выше, включая только что введённый пароль",
                 )
                 .to_owned(),
                 None,
@@ -1278,8 +1295,8 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .when(testing, |d| d.child(spinner("set-al-testing", 14., p)))
-                    .when(sent, |d| d.child(theme::svg_icon("check", 14., p.green)))
+                    .when(testing, |d| d.child(spinner("set-al-testing", 16., p)))
+                    .when(sent, |d| d.child(theme::svg_icon("check", 16., p.green)))
                     .child(button),
             )
             .sub(mail_on)
@@ -1358,7 +1375,7 @@ impl SettingsView {
         let open = ui::Row::new("set-rss-open-row", L("RSS feeds and rules", "RSS-ленты и правила"))
             .hint(L(
                 "The feeds, their folders and the auto-download rules are in the RSS window (Ctrl+R).",
-                "Ленты, их папки и правила автозагрузки — в окне RSS (Ctrl+R).",
+                "Ленты, их папки и правила автозагрузки\u{a0}— в\u{a0}окне RSS (Ctrl+R)",
             ))
             .control(
                 ui::button("set-rss-open", Some("rss"), L("Open…", "Открыть…"), p).on_click(
@@ -1372,10 +1389,10 @@ impl SettingsView {
             );
         let fetch = self.rss_switch(
             "set-rss-fetch",
-            L("Check the feeds by themselves", "Проверять ленты самостоятельно"),
+            L("Check feeds automatically", "Проверять ленты автоматически"),
             L(
                 "Off: feeds are checked only when you press Refresh in the RSS window.",
-                "Выключено: ленты проверяются, только когда вы нажмёте «Обновить» в окне RSS.",
+                "Выключено: ленты проверяются, только когда вы нажмёте «Обновить» в\u{a0}окне RSS",
             ),
             &r,
             |r| &mut r.fetching,
@@ -1390,7 +1407,7 @@ impl SettingsView {
                 L("Check every", "Проверять каждые"),
                 L(
                     "A feed that keeps failing waits twice as long each time, at most a day.",
-                    "Лента, которая не открывается, ждёт каждый раз вдвое дольше, но не больше суток.",
+                    "Лента, которая не открывается, ждёт каждый раз вдвое дольше, но не больше суток",
                 )
                 .to_owned(),
                 "30",
@@ -1412,10 +1429,10 @@ impl SettingsView {
             .a_row(
                 ABox::MaxArticles,
                 "set-rss-max",
-                L("Articles kept per feed", "Записей хранить в ленте"),
+                L("Articles kept per feed", "Записей хранить в\u{a0}ленте"),
                 L(
                     "The newest are kept. 0 keeps none.",
-                    "Хранятся самые новые. 0 — не хранить.",
+                    "Хранятся самые новые. 0\u{a0}— не хранить",
                 )
                 .to_owned(),
                 "300",
@@ -1433,6 +1450,11 @@ impl SettingsView {
                 }),
             );
         let reading = ui::Group::new(L("Reading feeds", "Чтение лент"))
+            .icon("clock")
+            .about(L(
+                "How often feeds are checked and how many items they keep",
+                "Как часто проверять ленты и сколько записей хранить",
+            ))
             .row(open)
             .row(fetch)
             .row(mins)
@@ -1444,14 +1466,15 @@ impl SettingsView {
             L("Download by the RSS rules", "Скачивать по правилам RSS"),
             L(
                 "The rules add matching items to Intake by themselves; Air never uses RSS.",
-                "Правила сами добавляют подходящие записи в Приёмную; Эфир RSS не использует.",
+                "Правила сами добавляют подходящие записи в\u{a0}Приёмную; Эфир RSS не использует",
             ),
             &r,
             |r| &mut r.auto_download,
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::RssRules);
         let repacks = self.rss_switch(
             "set-rss-repack",
             L(
@@ -1460,14 +1483,15 @@ impl SettingsView {
             ),
             L(
                 "The smart filter takes a corrected release of an episode it already took.",
-                "Умный фильтр возьмёт исправленный выпуск уже скачанного эпизода.",
+                "Умный фильтр возьмёт исправленный выпуск уже скачанного эпизода",
             ),
             &r,
             |r| &mut r.download_repacks,
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Repack);
         let filters = self.filters_box(&r.smart_filters.join("\n"), window, cx);
         let focused = filters.focus_handle(cx).contains_focused(window, cx);
         let err = self.alerts.filters_error.clone();
@@ -1478,10 +1502,11 @@ impl SettingsView {
         )
         .hint(L(
             "Regular expressions, one a line, that find the episode in a title: S01E02, 1x02, a date like 2026.12.11. A rule with the smart filter takes each episode once. Saved when you leave the box.",
-            "Регулярные выражения по одному в строке: по ним в названии находится эпизод — S01E02, 1x02, дата вроде 2026.12.11. Правило с умным фильтром берёт каждый эпизод один раз. Сохраняется, когда уходите из поля.",
+            "Регулярные выражения по одному в\u{a0}строке: по ним в\u{a0}названии находится эпизод\u{a0}— S01E02, 1x02, дата вроде 2026.12.11. Правило с\u{a0}умным фильтром берёт каждый эпизод один раз. Сохраняется, когда уходите из поля.",
         ))
         .error(err.clone())
         .keywords("regex regular expressions регулярные выражения")
+        .help(Term::EpisodeFilter)
         .wide()
         .control(
             ui::text_area(focused, err.is_some(), p).child(
@@ -1504,6 +1529,11 @@ impl SettingsView {
         );
         let downloading = ui::Group::new(L("Auto-download", "Автозагрузка"))
             .intake()
+            .icon("download")
+            .about(L(
+                "Intake downloads new episodes by itself, by your rules",
+                "Приёмная сама качает новые серии по вашим правилам",
+            ))
             .row(auto)
             .row(repacks)
             .row(filters_row);

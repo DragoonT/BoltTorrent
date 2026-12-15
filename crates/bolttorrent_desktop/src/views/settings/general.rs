@@ -7,10 +7,10 @@ use std::sync::LazyLock;
 
 use gpui_kit::{
     AsyncApp, Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div,
+    WeakEntity, Window, div, prelude::FluentBuilder as _,
 };
 
-use super::{Load, SettingsView, defaults, ui};
+use super::{Load, SettingsView, defaults, help::Term, ui};
 use crate::{
     api::{AppSettings, Associations, EngineBehaviour, EngineSettings},
     i18n::{L, Lang, lang},
@@ -75,12 +75,12 @@ impl SettingsView {
             app.eta_seconds,
             d.eta_seconds,
             L(
-                "Show seconds in time left",
-                "Показывать секунды в оставшемся времени",
+                "Seconds in time left",
+                "Секунды в\u{a0}оставшемся времени",
             ),
             L(
                 "“1 min 20 s” instead of “1 min” in the lists and details.",
-                "«1 мин 20 с» вместо «1 мин» в списках и подробностях.",
+                "«1 мин 20 с» вместо «1 мин» в\u{a0}списках и подробностях",
             ),
             |a| &mut a.eta_seconds,
             p,
@@ -88,13 +88,13 @@ impl SettingsView {
             cx,
         );
         let data_dir = app.data_dir.clone();
-        let data = ui::Row::new("set-data-row", L("BoltTorrent data", "Данные BoltTorrent"))
+        let data = ui::Row::new("set-data-row", L("BoltTorrent's data folder", "Папка данных BoltTorrent"))
             .hint(format!(
                 "{}{}",
                 app.data_dir,
                 L(
-                    " — the list, event log, daily history, copies of .torrent files",
-                    " — список, журнал событий, история по дням, копии .torrent",
+                    " — the torrent list, event log, daily history and .torrent copies",
+                    "\u{a0}— здесь список раздач, журнал событий, история по дням и копии .torrent",
                 )
             ))
             .keywords("folder data папка")
@@ -111,6 +111,11 @@ impl SettingsView {
                 ),
             );
         let interface = ui::Group::new(L("Interface", "Интерфейс"))
+            .icon("monitor")
+            .about(L(
+                "The language, the window's look and where BoltTorrent keeps its data",
+                "Язык, вид окна и где BoltTorrent хранит свои данные",
+            ))
             .row(look)
             .row(language)
             .row(eta)
@@ -120,23 +125,28 @@ impl SettingsView {
         let tray_text = if app.tray {
             L(
                 "Only the tray icon shows; click it to open the window.",
-                "Виден только значок в трее; щелчок по нему открывает окно.",
+                "Виден только значок в\u{a0}трее; щелчок по нему открывает окно",
             )
         } else {
             L(
                 "The window starts minimized to the taskbar.",
-                "Окно открывается свёрнутым на панель задач.",
+                "Окно открывается свёрнутым на панель задач",
             )
         };
         let startup = ui::Group::new(L("Startup and tray", "Запуск и трей"))
+            .icon("power")
+            .about(L(
+                "What happens when you sign in to Windows and when you close the window",
+                "Что происходит при входе в Windows и когда вы закрываете окно",
+            ))
             .row(self.app_switch(
                 "set-tray",
                 app.tray,
                 d.tray,
-                L("Close to the tray", "Закрывать в трей"),
+                L("Close to the tray", "Закрывать в\u{a0}трей"),
                 L(
                     "The close button hides the window and BoltTorrent keeps seeding and downloading. Quit from the tray icon's menu.",
-                    "Кнопка закрытия прячет окно, а BoltTorrent продолжает раздавать и качать. Выйти — через меню значка в трее.",
+                    "Кнопка закрытия прячет окно, а BoltTorrent продолжает раздавать и качать. Выйти\u{a0}— через меню значка в\u{a0}трее",
                 ),
                 |a| &mut a.tray,
                 p,
@@ -147,10 +157,10 @@ impl SettingsView {
                 "set-autostart",
                 app.start_with_windows,
                 d.start_with_windows,
-                L("Start with Windows", "Запускать вместе с Windows"),
+                L("Start with Windows", "Запускать вместе с\u{a0}Windows"),
                 L(
-                    "Air goes back to seeding as soon as the adapter is up.",
-                    "Эфир вернётся к раздаче, как только появится адаптер.",
+                    "BoltTorrent starts when you sign in to Windows. Air starts seeding once the VPN adapter is up.",
+                    "BoltTorrent стартует при входе в\u{a0}Windows. Эфир начнёт раздавать, как только появится адаптер VPN",
                 ),
                 |a| &mut a.start_with_windows,
                 p,
@@ -170,18 +180,23 @@ impl SettingsView {
             ));
 
         // ---- Power
-        let power = ui::Group::new(L("Power", "Питание"))
+        let power = ui::Group::new(L("Sleep", "Сон компьютера"))
+            .icon("moon")
+            .about(L(
+                "Keeps Windows from putting the computer to sleep in the middle of a transfer",
+                "Не даёт Windows усыпить компьютер посреди загрузки или отдачи",
+            ))
             .row(self.app_switch(
                 "set-keep-awake",
                 app.keep_awake,
                 d.keep_awake,
                 L(
-                    "Keep awake while downloading",
-                    "Не усыплять компьютер во время загрузки",
+                    "Prevent sleep while downloading",
+                    "Запрещать сон, пока идут загрузки",
                 ),
                 L(
-                    "Prevents automatic sleep during Intake downloads. The display can still turn off.",
-                    "Не даёт компьютеру уснуть во время загрузок Приёмной. Экран может выключаться.",
+                    "While Intake downloads, Windows won't put the PC to sleep. The screen can still turn off.",
+                    "Пока качается Приёмная, Windows не уводит компьютер в\u{a0}сон. Экран может гаснуть",
                 ),
                 |a| &mut a.keep_awake,
                 p,
@@ -193,12 +208,12 @@ impl SettingsView {
                 wb.keep_awake_seeding,
                 wd.keep_awake_seeding,
                 L(
-                    "Keep awake while seeding",
-                    "Не усыплять компьютер во время раздачи",
+                    "Prevent sleep while seeding",
+                    "Запрещать сон, пока идёт отдача",
                 ),
                 L(
-                    "Prevents automatic sleep while a torrent uploads. The display can still turn off.",
-                    "Не даёт компьютеру уснуть, пока идёт отдача. Экран может выключаться.",
+                    "While a torrent uploads, Windows won't put the PC to sleep. The screen can still turn off.",
+                    "Пока раздача что-то отдаёт, Windows не уводит компьютер в\u{a0}сон. Экран может гаснуть",
                 ),
                 |a| &mut a.behaviour.keep_awake_seeding,
                 p,
@@ -208,6 +223,11 @@ impl SettingsView {
 
         // ---- Confirmations and the window
         let confirm = ui::Group::new(L("Confirmations and window", "Подтверждения и окно"))
+            .icon("message-square-warning")
+            .about(L(
+                "When BoltTorrent asks first, what the title bar shows and how to lock the window",
+                "Когда BoltTorrent переспрашивает, что видно в заголовке и как запереть окно паролем",
+            ))
             .row(self.app_switch(
                 "set-confirm-remove",
                 wb.confirm_remove,
@@ -215,7 +235,7 @@ impl SettingsView {
                 L("Ask before removing torrents", "Спрашивать перед удалением"),
                 L(
                     "Off: Del takes torrents off the list at once and keeps their files.",
-                    "Выключено: Del сразу убирает раздачи из списка, файлы остаются.",
+                    "Выключено: Del сразу убирает раздачи из списка, файлы остаются",
                 ),
                 |a| &mut a.behaviour.confirm_remove,
                 p,
@@ -227,12 +247,12 @@ impl SettingsView {
                 wb.confirm_exit,
                 wd.confirm_exit,
                 L(
-                    "Ask before quitting with active torrents",
-                    "Спрашивать перед выходом, если раздачи работают",
+                    "Ask before quitting",
+                    "Спрашивать перед выходом",
                 ),
                 L(
-                    "Quit asks first while something downloads or seeds.",
-                    "Перед выходом спросит, пока что-то качается или раздаётся.",
+                    "Only while something downloads or seeds.",
+                    "Только когда что-то качается или раздаётся",
                 ),
                 |a| &mut a.behaviour.confirm_exit,
                 p,
@@ -249,7 +269,7 @@ impl SettingsView {
                 ),
                 L(
                     "A recheck reads every piece and stops a download while it runs.",
-                    "Перепроверка читает каждый кусок и останавливает загрузку на это время.",
+                    "Перепроверка заново читает все файлы раздачи; загрузка на это время встаёт",
                 ),
                 |a| &mut a.behaviour.confirm_recheck,
                 p,
@@ -260,10 +280,10 @@ impl SettingsView {
                 "set-speed-title",
                 wb.speed_in_title,
                 wd.speed_in_title,
-                L("Speeds in the title bar", "Скорость в заголовке окна"),
+                L("Speeds in the title bar", "Скорость в\u{a0}заголовке окна"),
                 L(
                     "The window's title and taskbar button show the download and upload speed.",
-                    "Заголовок окна и кнопка на панели задач показывают скорость приёма и отдачи.",
+                    "Заголовок окна и кнопка на панели задач показывают скорость приёма и отдачи",
                 ),
                 |a| &mut a.behaviour.speed_in_title,
                 p,
@@ -276,14 +296,19 @@ impl SettingsView {
         let eb = &s.behaviour;
         let ed = &defaults::engine().behaviour;
         let torrents = ui::Group::new(L("Torrents", "Раздачи"))
+            .icon("play")
+            .about(L(
+                "How torrents start and what Windows knows about downloaded files",
+                "Как раздачи ведут себя при запуске и что Windows знает о скачанных файлах",
+            ))
             .row(self.engine_switch(
                 "set-start-paused",
                 eb.start_paused,
                 ed.start_paused,
-                L("Start the session paused", "Запускать сессию на паузе"),
+                L("Start with every torrent paused", "Открываться с\u{a0}раздачами на паузе"),
                 L(
-                    "BoltTorrent starts with every torrent stopped; «Resume the session» in the command palette (Ctrl+P) resumes them, as does unticking Edit → Pause the session in Classic.",
-                    "BoltTorrent запускается с остановленными раздачами; продолжить их можно командой «Продолжить сессию» (Ctrl+P) или в Классике снять отметку «Правка → Приостановить сессию».",
+                    "Every torrent starts stopped. To run them: “Resume the session” in the command palette (Ctrl+P), or untick Edit → Pause the session in Classic.",
+                    "Все раздачи стартуют остановленными. Запустить их: «Продолжить сессию» в\u{a0}палитре команд (Ctrl+P) или в\u{a0}Классике снять отметку «Правка → Приостановить сессию»",
                 ),
                 |b| &mut b.start_paused,
                 p,
@@ -295,27 +320,27 @@ impl SettingsView {
                 eb.mark_of_the_web,
                 ed.mark_of_the_web,
                 L(
-                    "Mark downloaded files as from the internet",
-                    "Помечать скачанные файлы как полученные из интернета",
+                    "Mark downloads as from the internet",
+                    "Помечать скачанное как полученное из интернета",
                 ),
                 L(
-                    "Windows' Mark-of-the-Web on finished Intake files, so SmartScreen and Office check them. Air never writes it.",
-                    "Отметка Windows «из интернета» на готовых файлах Приёмной, чтобы их проверяли SmartScreen и Office. Эфир её не пишет.",
+                    "Windows and Office then warn before opening such files (SmartScreen, Protected View). Intake only.",
+                    "Тогда Windows и Office предупредят перед открытием таких файлов (SmartScreen, защищённый просмотр). Только для Приёмной",
                 ),
                 |b| &mut b.mark_of_the_web,
                 p,
                 window,
                 cx,
-            ));
+            ).help(Term::Motw));
 
         // ---- File associations
         let default_apps = ui::Row::new(
             "set-default-apps-row",
-            L("Windows default apps", "Приложения по умолчанию в Windows"),
+            L("Windows default apps", "Приложения по умолчанию в\u{a0}Windows"),
         )
         .hint(L(
-            "Windows' own page, to make BoltTorrent the app for .torrent files and magnet links.",
-            "Страница Windows, где BoltTorrent назначается программой для .torrent и magnet-ссылок.",
+            "If the switches above don't stick, make BoltTorrent the default in Windows Settings.",
+            "Если переключатели выше не сработали: назначить BoltTorrent вручную в\u{a0}параметрах Windows",
         ))
         .control(
             ui::button(
@@ -326,7 +351,12 @@ impl SettingsView {
             )
             .on_click(cx.listener(|_, _, _, cx| cx.open_url("ms-settings:defaultapps"))),
         );
-        let files = ui::Group::new(L("File associations", "Связь с файлами"))
+        let files = ui::Group::new(L("File associations", "Связь с\u{a0}файлами"))
+            .icon("magnet")
+            .about(L(
+                "Whether .torrent files and magnet links open in BoltTorrent",
+                "Открываются ли .torrent и magnet-ссылки в BoltTorrent",
+            ))
             .rows(self.associations(p, window, cx))
             .row(default_apps);
 
@@ -335,10 +365,10 @@ impl SettingsView {
             .flex_col()
             .child(interface.build(p))
             .child(startup.build(p))
-            .child(power.build(p))
-            .child(confirm.build(p))
-            .child(torrents.build(p))
             .child(files.build(p))
+            .child(confirm.build(p))
+            .child(power.build(p))
+            .child(torrents.build(p))
     }
 
     /// An on/off setting of the window's settings: the whole row switches it; changed against
@@ -455,7 +485,7 @@ impl SettingsView {
     ) -> Vec<ui::Row> {
         let title = L(
             "Open .torrent files and magnet links in BoltTorrent",
-            "Открывать .torrent и magnet-ссылки в BoltTorrent",
+            "Открывать .torrent и magnet-ссылки в\u{a0}BoltTorrent",
         );
         let a = match &self.assoc {
             Some(Load::Ready(a)) => *a,
@@ -493,11 +523,11 @@ impl SettingsView {
                 a.torrent,
                 L(
                     "Open .torrent files in BoltTorrent",
-                    "Открывать .torrent в BoltTorrent",
+                    "Открывать .torrent в\u{a0}BoltTorrent",
                 ),
                 L(
                     "A double click on a .torrent file opens the add window.",
-                    "Двойной щелчок по .torrent-файлу открывает окно добавления.",
+                    "Двойной щелчок по .torrent-файлу открывает окно добавления",
                 ),
                 true,
             ),
@@ -506,11 +536,11 @@ impl SettingsView {
                 a.magnet,
                 L(
                     "Open magnet links in BoltTorrent",
-                    "Открывать magnet-ссылки в BoltTorrent",
+                    "Открывать magnet-ссылки в\u{a0}BoltTorrent",
                 ),
                 L(
                     "A magnet link clicked in the browser opens the add window.",
-                    "Magnet-ссылка, нажатая в браузере, открывает окно добавления.",
+                    "Magnet-ссылка, нажатая в\u{a0}браузере, открывает окно добавления",
                 ),
                 false,
             ),
@@ -520,6 +550,7 @@ impl SettingsView {
                 ui::switch_row(id, on, title, p, window, cx)
                     .hint(text)
                     .keywords("association default app ассоциация по умолчанию")
+                    .when(!torrent, |r| r.help(Term::Magnet))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let next = if torrent {
                             Associations {

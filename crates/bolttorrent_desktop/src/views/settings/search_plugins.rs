@@ -10,7 +10,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 
-use super::{SettingsView, carry, tr, ui};
+use super::{SettingsView, carry, help::Term, tr, ui};
 use crate::{
     api::{PluginSettings, PluginsView},
     i18n::L,
@@ -241,10 +241,11 @@ impl SettingsView {
         let n = v.plugins.len();
         let on = v.plugins.iter().filter(|x| x.enabled).count();
         let installed = ui::Row::new("set-plug-row", L("Installed plugins", "Установленные плагины"))
+            .help(Term::Plugins)
             .hint(if n == 0 {
                 L(
                     "None yet. qBittorrent's search plugins work here unchanged.",
-                    "Пока нет. Поисковые плагины qBittorrent работают здесь без изменений.",
+                    "Пока нет. Поисковые плагины qBittorrent работают здесь без изменений",
                 )
                 .to_owned()
             } else {
@@ -338,7 +339,7 @@ impl SettingsView {
         let history = ui::Row::new("set-plug-history", history_title())
             .hint(L(
                 "Recent queries under the search box; 0 keeps none.",
-                "Недавние запросы под строкой поиска; 0 — не запоминать.",
+                "Недавние запросы под строкой поиска; 0\u{a0}— не запоминать",
             ))
             .keywords("history история")
             .error(h_err.clone())
@@ -366,7 +367,7 @@ impl SettingsView {
             ),
             L(
                 "The queries and filters of the open tabs come back.",
-                "Запросы и фильтры открытых вкладок вернутся.",
+                "Запросы и фильтры открытых вкладок вернутся",
             ),
             &s,
             |s| &mut s.keep_tabs,
@@ -377,10 +378,10 @@ impl SettingsView {
         );
         let keep_results = self.plug_switch(
             "set-plug-results",
-            L("…with their results", "…вместе с результатами"),
+            L("…with their results", "…вместе с\u{a0}результатами"),
             L(
                 "Up to 500 results a tab are kept; otherwise a tab offers to search again.",
-                "Хранится до 500 результатов на вкладку; иначе вкладка предложит искать снова.",
+                "Хранится до 500 результатов на вкладку; иначе вкладка предложит искать снова",
             ),
             &s,
             |s| &mut s.keep_results,
@@ -395,7 +396,7 @@ impl SettingsView {
                 "Close a search tab with a middle click",
                 "Закрывать вкладку поиска средней кнопкой мыши",
             ),
-            L("As in a web browser.", "Как в браузере."),
+            L("As in a web browser.", "Как в\u{a0}браузере"),
             &s,
             |s| &mut s.middle_click_closes,
             None,

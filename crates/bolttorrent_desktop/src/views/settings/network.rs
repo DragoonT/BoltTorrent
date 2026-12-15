@@ -16,7 +16,7 @@ use gpui_kit::{
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Key, SettingsView, defaults, tr, ui};
+use super::{Key, SettingsView, defaults, help::Term, tr, ui};
 use crate::{
     api::{AppSettings, Encryption, IntakeLink, Kind, Link, NetworkSettings, Snapshot},
     i18n::L,
@@ -33,10 +33,10 @@ const ENC: [Encryption; 4] = [
 
 fn enc_label(e: Encryption) -> &'static str {
     match e {
-        Encryption::Prefer => L("Prefer encrypted", "Лучше с шифрованием"),
-        Encryption::Require => L("Encrypted only", "Только с шифрованием"),
-        Encryption::Allow => L("Plain first, encrypted if asked", "Сначала без шифрования"),
-        Encryption::Off => L("Off", "Выключено"),
+        Encryption::Prefer => L("Prefer encryption", "Предпочитать шифрование"),
+        Encryption::Require => L("Encrypted only", "Только с\u{a0}шифрованием"),
+        Encryption::Allow => L("Plain unless the peer asks", "Без шифрования, если пир не просит"),
+        Encryption::Off => L("Never encrypt", "Не шифровать"),
     }
 }
 
@@ -222,8 +222,8 @@ impl SettingsView {
                 "set-enc-air",
                 "set-enc-air-row",
                 L(
-                    "Peer protocol encryption (MSE), as in qBittorrent. “Encrypted only” refuses peers without it. Air's session restarts.",
-                    "Шифрование протокола пиров (MSE), как в qBittorrent. «Только с шифрованием» отказывает пирам без него. Сессия Эфира перезапустится.",
+                    "Makes torrent traffic harder for your provider to spot. “Encrypted only” means fewer peers. Air restarts.",
+                    "Мешает провайдеру распознать торрент-трафик. С\u{a0}«Только с\u{a0}шифрованием» пиров меньше. Эфир перезапустится",
                 ),
                 Encryption::from(defaults::engine().air_encryption),
             )
@@ -232,8 +232,8 @@ impl SettingsView {
                 "set-enc-intake",
                 "set-enc-intake-row",
                 L(
-                    "Peer protocol encryption (MSE), as in qBittorrent. “Encrypted only” refuses peers without it. The download session restarts.",
-                    "Шифрование протокола пиров (MSE), как в qBittorrent. «Только с шифрованием» отказывает пирам без него. Сессия загрузок перезапустится.",
+                    "Makes torrent traffic harder for your provider to spot. “Encrypted only” means fewer peers. Intake restarts.",
+                    "Мешает провайдеру распознать торрент-трафик. С\u{a0}«Только с\u{a0}шифрованием» пиров меньше. Приёмная перезапустится",
                 ),
                 Encryption::from(defaults::engine().intake_encryption),
             )
@@ -258,8 +258,9 @@ impl SettingsView {
             pick,
             open,
         );
-        ui::Row::new(row_id, L("Encryption", "Шифрование"))
+        ui::Row::new(row_id, L("Connection encryption", "Шифрование соединений"))
             .hint(hint)
+            .help(Term::Encryption)
             .keywords("mse pe encryption encrypted шифрование")
             .control(list)
             .changed(
@@ -281,11 +282,12 @@ impl SettingsView {
 
         // ---- Air · connection -----------------------------------------------------------
         let config_note = L(
-            "Adapter name, DNS and connection timeouts are set in config.toml and apply after a restart.",
-            "Имя адаптера, DNS и тайм-ауты соединений задаются в config.toml и действуют после перезапуска.",
+            "The adapter's name, DNS and connection timeouts are set in config.toml and apply after BoltTorrent restarts.",
+            "Имя адаптера, DNS и тайм-ауты соединений задаются в\u{a0}config.toml и действуют после перезапуска BoltTorrent",
         );
-        let mut adapter = ui::Row::new("set-air-adapter", L("Adapter", "Адаптер"))
-            .keywords("vpn adapter interface kill switch config.toml dns timeout адаптер впн");
+        let mut adapter = ui::Row::new("set-air-adapter", L("VPN adapter", "Адаптер VPN"))
+            .keywords("vpn adapter interface kill switch config.toml dns timeout адаптер впн")
+            .help(Term::Adapter);
         adapter = match &snap.link {
             Link::Up {
                 adapter: name,
@@ -301,7 +303,7 @@ impl SettingsView {
                 "{} {config_note}",
                 L(
                     "The adapter is not there: Air stopped.",
-                    "Адаптера нет: Эфир остановлен.",
+                    "Адаптера нет: Эфир остановлен",
                 )
             ))),
             Link::Starting { .. } => adapter.hint(format!(
@@ -332,12 +334,12 @@ impl SettingsView {
                     "Now {n}, kept across restarts. If your VPN forwards another port to you, enter that one and press Set."
                 ),
                 format!(
-                    "Сейчас {n}, не меняется при перезапуске. Если VPN пробрасывает вам другой порт, впишите его и нажмите «Задать»."
+                    "Сейчас {n}, не меняется при перезапуске. Если VPN пробрасывает вам другой порт, впишите его и\u{a0}нажмите «Задать»"
                 ),
             ),
             None => L(
                 "Chosen when Air starts, then kept. If your VPN forwards a port to you, enter it and press Set.",
-                "Выбирается при старте Эфира и дальше не меняется. Если VPN пробрасывает вам порт, впишите его и нажмите «Задать».",
+                "Выбирается при старте Эфира и дальше не меняется. Если VPN пробрасывает вам порт, впишите его и нажмите «Задать»",
             )
             .to_owned(),
         };
@@ -349,7 +351,7 @@ impl SettingsView {
         let port_focus = port_state.read(cx).focus_handle(cx);
         let port_error = self.fields.get(&Key::AirPort).and_then(|f| f.error.clone());
         let port_empty = self.text_of(Key::AirPort, cx).trim().is_empty();
-        let set_title = L("Port for incoming peers", "Порт для входящих");
+        let set_title = L("Port for incoming connections", "Порт для входящих подключений");
         // Nothing typed: nothing to set.
         let mut set_btn = ui::button_if("set-air-port", None, L("Set", "Задать"), !port_empty, p);
         if !port_empty {
@@ -362,6 +364,7 @@ impl SettingsView {
             .hint(port_hint)
             .error(port_error.clone())
             .keywords("port forward forwarding incoming порт проброс входящие")
+            .help(Term::Port)
             .focus_on_label(port_focus.clone())
             .control(
                 div()
@@ -389,7 +392,7 @@ impl SettingsView {
             (
                 L(
                     "Air isn't running: the adapter is not there.",
-                    "Эфир не работает: адаптера нет.",
+                    "Эфир не работает: адаптера нет",
                 )
                 .to_owned(),
                 false,
@@ -398,7 +401,7 @@ impl SettingsView {
             (
                 L(
                     "Checking: Air started less than 10 minutes ago.",
-                    "Проверяем: Эфир запущен меньше 10 минут назад.",
+                    "Проверяем: Эфир запущен меньше 10\u{a0}минут назад",
                 )
                 .to_owned(),
                 false,
@@ -411,7 +414,7 @@ impl SettingsView {
                         reach.incoming
                     ),
                     format!(
-                        "Да: {} входящих подключений с запуска Эфира.",
+                        "Да: {} входящих подключений с\u{a0}запуска Эфира",
                         reach.incoming
                     ),
                 ),
@@ -421,7 +424,7 @@ impl SettingsView {
             (
                 L(
                     "No one has connected in. The adapter has a private address and nothing forwards a port to it, so peers can't reach you; you can only reach peers whose port is open. Seeding to a tracker needs a VPN that forwards a port to this computer.",
-                    "Входящих подключений не было. У адаптера частный адрес, и порт на него никто не пробрасывает: пиры до вас не достучатся, а вы — только до тех, у кого порт открыт. Для раздачи на трекере нужен VPN с пробросом порта на этот компьютер.",
+                    "Входящих подключений не было. У адаптера частный адрес, и порт на него никто не пробрасывает: пиры до вас не достучатся, а вы\u{a0}— только до тех, у кого порт открыт. Для раздачи на трекере нужен VPN с пробросом порта на этот компьютер.",
                 )
                 .to_owned(),
                 true,
@@ -430,7 +433,7 @@ impl SettingsView {
             (
                 L(
                     "No one has connected in yet. Check that the port is open on the VPN's side.",
-                    "Входящих подключений пока не было. Проверьте, открыт ли порт на стороне VPN.",
+                    "Входящих подключений пока не было. Проверьте, открыт ли порт на стороне VPN",
                 )
                 .to_owned(),
                 true,
@@ -441,11 +444,12 @@ impl SettingsView {
             L("Can peers reach Air?", "Достучатся ли пиры до Эфира?"),
         )
         .keywords("incoming reachable connectable входящие доступен")
+        .help(Term::Reach)
         .map(|r| {
             if reach_bad {
                 r.hint(L(
                     "Incoming connections since Air started.",
-                    "Входящие подключения с запуска Эфира.",
+                    "Входящие подключения с\u{a0}запуска Эфира",
                 ))
                 .warn(Some(reach_text))
             } else {
@@ -454,6 +458,11 @@ impl SettingsView {
         });
         let air_link = ui::Group::new(L("Connection", "Подключение"))
             .air()
+            .icon("plug-zap")
+            .about(L(
+                "Air seeds only through the VPN's adapter: no adapter, no seeding",
+                "Эфир раздаёт только через адаптер VPN: нет адаптера — нет раздачи",
+            ))
             .row(adapter)
             .row(port)
             .row(reach_row);
@@ -470,15 +479,16 @@ impl SettingsView {
         let air_dht = ui::switch_row(
             "set-air-dht",
             s.dht,
-            L("DHT through the adapter", "DHT через адаптер"),
+            L("Find peers without a tracker (DHT)", "Поиск пиров без трекера (DHT)"),
             p,
             window,
             cx,
         )
         .hint(L(
-            "Finds peers without a tracker. Private trackers don't use it. Air's session restarts. Until switched here, config.toml's value (dht) holds.",
-            "Находит пиров без трекера. Закрытые трекеры его не используют. Сессия Эфира перезапустится. Пока DHT не переключали здесь, действует значение из config.toml (dht).",
+            "Peers find each other without a tracker. Private torrents don't use it. Air restarts. Until you switch it here, config.toml's value (dht) holds.",
+            "Пиры находят друг друга сами, без трекера. Раздачи закрытых трекеров его не используют. Эфир перезапустится. Пока DHT не переключали здесь, действует значение из\u{a0}config.toml (dht)",
         ))
+        .help(Term::Dht)
         .on_click(cx.listener(move |this, _, _, cx| {
             let next = NetworkSettings {
                 dht: !air_net.dht,
@@ -489,15 +499,16 @@ impl SettingsView {
         let air_utp = ui::switch_row(
             "set-air-utp",
             s.utp,
-            L("uTP through the adapter", "uTP через адаптер"),
+            L("UDP connections (uTP)", "Соединения по UDP (uTP)"),
             p,
             window,
             cx,
         )
         .hint(L(
-            "Peer connections over UDP in addition to TCP. Air's session restarts. Until switched here, config.toml's value (utp) holds.",
-            "Соединения с пирами по UDP в дополнение к TCP. Сессия Эфира перезапустится. Пока uTP не переключали здесь, действует значение из config.toml (utp).",
+            "In addition to ordinary TCP connections: more peers can connect. Air restarts. Until you switch it here, config.toml's value (utp) holds.",
+            "Вдобавок к\u{a0}обычным TCP-соединениям: так подключается больше пиров. Эфир перезапустится. Пока uTP не переключали здесь, действует значение из\u{a0}config.toml (utp)",
         ))
+        .help(Term::Utp)
         .on_click(cx.listener(move |this, _, _, cx| {
             let next = NetworkSettings {
                 utp: !air_net.utp,
@@ -508,16 +519,23 @@ impl SettingsView {
         let air_enc = self.enc_row(Kind::Air, s.air_encryption, p, window, cx);
         let air_local = ui::Row::new(
             "set-air-local",
-            L("Local network (LSD, UPnP)", "Локальная сеть (LSD, UPnP)"),
+            L("Home network and router (LSD, UPnP)", "Домашняя сеть и роутер (LSD, UPnP)"),
         )
         .hint(L(
             "Air never looks for peers on your home network and never asks the router to open a port: neither would go through the adapter.",
-            "Эфир не ищет пиров в домашней сети и не просит роутер открыть порт: ни то, ни другое не пошло бы через адаптер.",
+            "Эфир не ищет пиров в\u{a0}домашней сети и не просит роутер открыть порт: ни то, ни другое не пошло бы через адаптер",
         ))
         .keywords("lsd upnp nat-pmp natpmp router роутер проброс")
+        .help(Term::Lsd)
+        .help(Term::Upnp)
         .control(state_word(L("Never", "Никогда"), p));
         let air_peers = ui::Group::new(L("Finding peers", "Поиск пиров"))
             .air()
+            .icon("share-2")
+            .about(L(
+                "How Air finds the others in a torrent. Any change here restarts Air",
+                "Как Эфир находит других участников раздачи. Любое изменение здесь перезапускает Эфир",
+            ))
             .row(air_dht)
             .row(air_utp)
             .row(air_enc)
@@ -525,11 +543,12 @@ impl SettingsView {
 
         // ---- Intake · connection ---------------------------------------------------------
         let session_note = L(
-            "Not the VPN: downloads keep going when Air's adapter is gone. Each change below restarts the session; downloads go on where they were.",
-            "Мимо VPN: без адаптера Эфира загрузки не останавливаются. Каждое изменение ниже перезапускает сессию, загрузки продолжаются с того же места.",
+            "Intake goes around the VPN and works without Air's adapter. Changes below restart Intake; downloads go on where they were.",
+            "Приёмная ходит мимо VPN и работает без адаптера Эфира. Изменения ниже перезапускают Приёмную, загрузки продолжаются с\u{a0}того же места.",
         );
-        let session = ui::Row::new("set-in-session", L("Download session", "Сессия загрузок"))
+        let session = ui::Row::new("set-in-session", L("Status", "Состояние"))
             .keywords("session port restart сессия порт перезапуск")
+            .help(Term::Networks)
             .map(|r| match &snap.intake_link {
                 IntakeLink::Up { listen_port } => {
                     let state = match listen_port {
@@ -569,7 +588,7 @@ impl SettingsView {
                     w.name
                 ),
                 format!(
-                    "Windows отправляет трафик через {} — это VPN, значит, и Приёмная идёт через него. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.",
+                    "Windows отправляет трафик через {}\u{a0}— это VPN, значит, и Приёмная идёт через него. Выберите Wi-Fi или Ethernet, чтобы загрузки шли мимо VPN.",
                     w.name
                 ),
             ),
@@ -719,6 +738,11 @@ impl SettingsView {
             );
         let intake_link = ui::Group::new(L("Connection", "Подключение"))
             .intake()
+            .icon("plug-zap")
+            .about(L(
+                "Intake goes around the VPN and downloads even when Air's adapter is not there",
+                "Приёмная ходит мимо VPN и качает, даже когда адаптера Эфира нет",
+            ))
             .row(session)
             .row(intake_port)
             .row(intake_adapter);
@@ -740,7 +764,7 @@ impl SettingsView {
         let proxied = s.intake_proxy.is_some();
         let by_proxy = L(
             "Off for now: Intake goes through a proxy (Privacy).",
-            "Сейчас не действует: Приёмная идёт через прокси (Приватность).",
+            "Сейчас не действует: Приёмная идёт через прокси (Приватность)",
         );
         let switch =
             |id: &'static str,
@@ -767,10 +791,10 @@ impl SettingsView {
             };
         let in_dht = switch(
             "set-in-dht",
-            L("DHT and peer exchange", "DHT и обмен пирами"),
+            L("Find peers without a tracker (DHT, PEX)", "Поиск пиров без трекера (DHT, PEX)"),
             L(
-                "More peers, and magnet links work without a tracker.",
-                "Больше пиров, magnet-ссылки работают без трекера.",
+                "More peers, and magnet links work without a tracker. Peers also tell each other about more peers.",
+                "Больше пиров, magnet-ссылки работают без трекера. Пиры ещё и рассказывают друг другу о\u{a0}других пирах",
             ),
             net.dht,
             dn.dht,
@@ -779,16 +803,18 @@ impl SettingsView {
             window,
             cx,
         )
-        .keywords("pex dht");
+        .keywords("pex dht")
+        .help(Term::Dht)
+        .help(Term::Pex);
         let in_upnp = switch(
             "set-in-upnp",
             L(
-                "UPnP / NAT-PMP port forwarding",
-                "Проброс порта UPnP / NAT-PMP",
+                "Open the port on the router (UPnP)",
+                "Открывать порт на роутере (UPnP)",
             ),
             L(
                 "Asks your router to open the port, so more peers can connect to you.",
-                "Просит роутер открыть порт, чтобы к вам подключалось больше пиров.",
+                "Просит роутер открыть порт, чтобы к\u{a0}вам подключалось больше пиров",
             ),
             net.upnp,
             dn.upnp,
@@ -797,17 +823,18 @@ impl SettingsView {
             window,
             cx,
         )
-        .keywords("router роутер natpmp");
+        .keywords("router роутер natpmp")
+        .help(Term::Upnp);
         let router = self.net_router_row(s.intake_upnp, !proxied);
         let in_lsd = switch(
             "set-in-lsd",
             L(
                 "Peers on your home network (LSD)",
-                "Пиры в домашней сети (LSD)",
+                "Пиры в\u{a0}домашней сети (LSD)",
             ),
             L(
                 "Finds computers on your local network that have the same torrent.",
-                "Находит компьютеры в вашей сети с той же раздачей.",
+                "Находит компьютеры в\u{a0}вашей сети с\u{a0}той же раздачей",
             ),
             net.lsd,
             dn.lsd,
@@ -816,13 +843,14 @@ impl SettingsView {
             window,
             cx,
         )
-        .keywords("local lan локальная");
+        .keywords("local lan локальная")
+        .help(Term::Lsd);
         let in_utp = switch(
             "set-in-utp",
-            "uTP",
+            L("UDP connections (uTP)", "Соединения по UDP (uTP)"),
             L(
-                "Peer connections over UDP in addition to TCP.",
-                "Соединения с пирами по UDP в дополнение к TCP.",
+                "In addition to ordinary TCP connections: more peers can connect.",
+                "Вдобавок к\u{a0}обычным TCP-соединениям: так подключается больше пиров",
             ),
             net.utp,
             dn.utp,
@@ -830,10 +858,16 @@ impl SettingsView {
             |n, d| NetworkSettings { utp: d.utp, ..n },
             window,
             cx,
-        );
+        )
+        .help(Term::Utp);
         let in_enc = self.enc_row(Kind::Intake, s.intake_encryption, p, window, cx);
         let intake_peers = ui::Group::new(L("Finding peers", "Поиск пиров"))
             .intake()
+            .icon("share-2")
+            .about(L(
+                "How Intake finds peers. Changes here restart Intake; downloads go on",
+                "Как Приёмная находит пиров. Изменения здесь перезапускают Приёмную, загрузки продолжаются",
+            ))
             .row(in_dht)
             .row(in_upnp)
             .rows(router)

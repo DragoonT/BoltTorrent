@@ -1014,6 +1014,219 @@ fn intakes_port_is_set_with_its_own_box(cx: &mut TestAppContext) {
     );
 }
 
+// ---- Settings, round 12: «Подписи» and «Справка рядом» -------------------------------------
+
+impl Win {
+    /// Whether anything is drawn as `selector` now.
+    fn drawn(&mut self, selector: &'static str) -> bool {
+        self.settle();
+        self.cx.debug_bounds(selector).is_some()
+    }
+
+    /// Runs the test clock (timers: the bulk reset steps every 80 ms) and the demo engine's
+    /// thread until `done` holds.
+    fn tick_until(&mut self, what: &str, done: impl Fn(&mut Win) -> bool) {
+        for _ in 0..300 {
+            self.cx.executor().advance_clock(Duration::from_millis(100));
+            self.cx.run_until_parked();
+            if done(self) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("never: {what}");
+    }
+
+    fn settings_open(&mut self) -> bool {
+        self.read(|m| m.settings_open)
+    }
+
+    /// `n` frames drawn anew (what the window's animation frames do on screen).
+    fn frames(&mut self, n: usize) {
+        for _ in 0..n {
+            self.cx.update(|window, _| window.refresh());
+            self.settle();
+        }
+    }
+
+    /// Scrolls the page with the wheel until what is drawn as `selector` is in sight, below the
+    /// dialog's header.
+    fn scroll_to(&mut self, selector: &'static str) {
+        let vp = self.cx.update(|window, _| window.viewport_size());
+        let (top, bottom) = (px(160.), vp.height - px(110.));
+        for _ in 0..80 {
+            self.settle();
+            let b = self
+                .cx
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("nothing drawn as {selector}"));
+            if b.top() >= top && b.bottom() <= bottom {
+                return;
+            }
+            let dy = if b.bottom() > bottom { -80. } else { 60. };
+            let at = gpui_kit::point(b.center().x, vp.height / 2.);
+            self.cx.simulate_event(gpui_kit::ScrollEvent {
+                position: at,
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(dy))),
+                modifiers: Modifiers::none(),
+                touch_phase: gpui_kit::TouchPhase::Moved,
+                source: gpui_kit::ScrollSource::Pointer,
+            });
+        }
+        panic!("{selector} never came into sight");
+    }
+}
+
+/// The «?» after «Пиров всего»: a click opens its card, Esc closes it (not Settings), Enter and
+/// Space on the focused «?» open and close it, Tab reaches it, a press beside the card closes
+/// it, a second press on the «?» too.
+#[gpui_kit::test]
+fn the_help_card_opens_and_closes_by_mouse_and_keys(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Connections), cx)
+    });
+    let q = "set-num-PeersGlobal-help";
+    assert!(!w.drawn("set-help-card"), "no card before a press");
+    w.scroll_to(q);
+    w.click_at(q);
+    assert!(w.drawn("set-help-card"), "a click on «?» opens the card");
+    w.keys("escape");
+    assert!(!w.drawn("set-help-card"), "Esc closes the card");
+    assert!(w.settings_open(), "… and only the card");
+    // The click left the focus on the «?»: the keys work it.
+    w.press("enter");
+    assert!(w.drawn("set-help-card"), "Enter on the focused «?» opens it");
+    w.press("space");
+    assert!(!w.drawn("set-help-card"), "Space closes it again");
+    w.keys("shift-tab");
+    w.keys("tab");
+    w.press("enter");
+    assert!(w.drawn("set-help-card"), "Tab comes back to the «?»");
+    // A press beside the card (the page's header) closes it.
+    w.click_at("set-frame-head");
+    assert!(!w.drawn("set-help-card"), "a press beside the card closes it");
+    assert!(w.settings_open());
+    w.click_at(q);
+    assert!(w.drawn("set-help-card"));
+    w.click_at(q);
+    assert!(!w.drawn("set-help-card"), "a second press on «?» closes it");
+}
+
+/// «Изменено вами»: the rows changed on any page are listed with «Вернуть»; «Вернуть» puts one
+/// back; «Вернуть всё» puts back the rest, one after another, and its «Отменить» brings them
+/// back.
+#[gpui_kit::test]
+fn changed_by_you_lists_resets_one_and_resets_all_with_undo(cx: &mut TestAppContext) {
+    fn ask_remove(m: &AppModel) -> bool {
+        m.app.as_ref().is_some_and(|a| a.behaviour.confirm_remove)
+    }
+    fn guard(m: &AppModel) -> bool {
+        m.app.as_ref().is_some_and(|a| a.disk_guard)
+    }
+    let mut w = open(cx, Look::Classic);
+    let ask0 = w.read(ask_remove);
+    assert!(w.read(guard), "the demo starts with the guard on");
+    // Two changes, on two pages, through two kinds of saver.
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::General), cx)
+    });
+    w.scroll_to("set-confirm-remove");
+    w.click_at("set-confirm-remove");
+    assert_ne!(w.read(ask_remove), ask0);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Downloads), cx)
+    });
+    w.scroll_to("set-disk-guard");
+    w.click_at("set-disk-guard");
+    w.wait(|m| !guard(m));
+
+    w.click_at("set-nav-changed");
+    assert!(w.drawn("set-confirm-remove-reset"), "the General row is listed");
+    assert!(w.drawn("set-disk-guard-reset"), "the Downloads row is listed");
+    // «Вернуть» on one row: only that one goes back, and leaves the list.
+    w.scroll_to("set-confirm-remove-reset");
+    w.click_at("set-confirm-remove-reset");
+    assert_eq!(w.read(ask_remove), ask0, "«Вернуть» puts the row back");
+    assert!(!w.drawn("set-confirm-remove-reset"), "a row put back leaves the list");
+    assert!(w.drawn("set-disk-guard-reset"), "the other stays");
+    // «Вернуть всё»: the rest, one after another, then the toast with «Отменить».
+    w.click_at("set-reset-all");
+    w.tick_until("everything is back", |w| w.read(guard) && w.drawn("set-saved-undo"));
+    assert!(!w.drawn("set-disk-guard-reset"), "nothing left to list");
+    w.click_at("set-saved-undo");
+    w.tick_until("the guard is off again", |w| !w.read(guard));
+    assert_eq!(w.read(ask_remove), ask0, "a row put back before «Вернуть всё» stays back");
+}
+
+/// «Часто нужно»: a link scrolls its row into sight (the watched folders, low on Downloads).
+#[gpui_kit::test]
+fn often_needed_brings_its_row_into_sight(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Downloads), cx)
+    });
+    let vp = w.cx.update(|window, _| window.viewport_size());
+    let below = |w: &mut Win| {
+        w.settle();
+        w.cx.debug_bounds("set-watch-on")
+            .is_none_or(|b| b.bottom() > vp.height)
+    };
+    assert!(below(&mut w), "the watched folders start below the fold");
+    w.click_at("set-often-set-watch-on");
+    // The row says where it is in one frame, the page scrolls to it in the next.
+    w.frames(4);
+    let b = w.cx.debug_bounds("set-watch-on").expect("the row is drawn");
+    assert!(
+        b.top() >= px(0.) && b.bottom() <= vp.height,
+        "the row is in sight: {b:?} in {vp:?}"
+    );
+}
+
+/// Every «Часто нужно» link points at a row its page draws.
+#[gpui_kit::test]
+fn every_often_needed_link_has_its_row(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    for s in crate::model::SettingsSection::ALL {
+        let ids = crate::views::settings::often_ids(s);
+        if ids.is_empty() {
+            continue;
+        }
+        w.update_model(|m, cx| m.open_settings(true, Some(s), cx));
+        for id in ids {
+            let link: &'static str = Box::leak(format!("set-often-{id}").into_boxed_str());
+            assert!(w.drawn(link), "{s:?}: the link to {id}");
+            let mut seen = false;
+            // Some pages ask the engine first (adapters, the web UI, plugins).
+            for _ in 0..200 {
+                if w.drawn(id) {
+                    seen = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(seen, "{s:?}: «Часто нужно» points at {id}, which the page does not draw");
+        }
+    }
+}
+
+/// Search finds a group by its «что здесь» line: «обновляется» (only in the line of «Окно и
+/// выход») brings both of its rows.
+#[gpui_kit::test]
+fn settings_search_finds_a_group_by_its_about_line(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.open_settings(true, None, cx));
+    let find = w.find(&["Find a setting", "Найти настройку"]);
+    let ru = crate::i18n::lang() == crate::i18n::Lang::Ru;
+    w.click(&find);
+    w.type_text(if ru { "обновляется" } else { "redrawn" });
+    assert!(w.drawn("set-num-RefreshMs"));
+    assert!(
+        w.drawn("set-num-ShutdownSecs"),
+        "the row that does not say the word comes with its group"
+    );
+}
+
 #[gpui_kit::test]
 fn a_switch_row_saves_dims_its_dependents_and_undo_takes_it_back(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);

@@ -363,6 +363,23 @@ $views = [ordered]@{
     "search-large"         = "mode=intake&open=search&q=amd64&appearance={'text_size':125}"
     "search-plugins-large" = "look=classic&mode=intake&open=plugins&theme=light&appearance={'text_size':125}"
 }
+# Round 12, Settings («Подписи» + «Справка рядом»): every section in both looks, light and dark,
+# at 125 % text (meant for -Width 960 -Height 640), and the new pieces open: a «?» card,
+# «Изменено вами», a «Часто нужно» jump.
+$big = "appearance={'text_size':125}"
+foreach ($s in "general", "appearance", "layout", "notifications", "downloads", "speed",
+    "connections", "network", "privacy", "search", "rss", "access", "advanced", "keys") {
+    $views["s12-$s-dark"] = "open=settings&section=$s&theme=dark&$big"
+    $views["s12-$s-light"] = "open=settings&section=$s&theme=light&$big"
+    $views["s12-$s-classic"] = "look=classic&open=settings&section=$s&theme=light&$big"
+    $views["s12-$s-classic-dark"] = "look=classic&open=settings&section=$s&theme=dark&$big"
+}
+$views["s12-help-dark"] = "open=settings&section=connections&theme=dark&settings-show=help:set-num-PeersGlobal&$big"
+$views["s12-help-classic"] = "look=classic&open=settings&section=network&theme=light&settings-show=help:set-air-adapter&$big"
+$views["s12-help-light"] = "open=settings&section=access&theme=light&settings-show=help:set-web-on&$big"
+$views["s12-changed-dark"] = "open=settings&section=general&theme=dark&settings-show=changed&$big"
+$views["s12-changed-classic"] = "look=classic&open=settings&section=general&theme=light&settings-show=changed&$big"
+$views["s12-jump-dark"] = "open=settings&section=downloads&theme=dark&settings-show=jump:set-watch-on&$big"
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }
 New-Item -ItemType Directory -Force $Out | Out-Null

@@ -64,7 +64,7 @@ pub(super) fn spec(key: Key) -> (u32, u32, String) {
                     empty.0
                 ),
                 format!(
-                    "Целое число от {} до {}, или пусто — {}.",
+                    "Целое число от {} до {}, или пусто\u{a0}— {}",
                     fmt_num(min.into()),
                     fmt_num(max.into()),
                     empty.1
@@ -227,13 +227,13 @@ impl SettingsView {
         self.titles.insert(Key::LockPw, title.into());
         let hint = if has {
             L(
-                "Set. Ctrl+Alt+L or «Lock BoltTorrent» (Tools menu, command palette) covers the window until the password is typed. Enter saves a new one.",
-                "Задан. Ctrl+Alt+L или «Заблокировать BoltTorrent» (меню «Инструменты», палитра команд) закрывает окно, пока не введён пароль. Enter сохраняет новый.",
+                "Set. Ctrl+Alt+L or Tools → Lock BoltTorrent covers the window until the password is typed. Enter saves a new one.",
+                "Задан. Ctrl+Alt+L или «Инструменты → Заблокировать BoltTorrent» закрывает окно, пока не введён пароль. Enter сохраняет новый.",
             )
         } else {
             L(
-                "Type a password and press Enter. Only its hash is kept.",
-                "Введите пароль и нажмите Enter. Хранится только его хеш.",
+                "Ctrl+Alt+L covers the window until the password is typed. Type one and press Enter. Only its hash is kept.",
+                "Ctrl+Alt+L закрывает окно, пока не введён пароль. Задайте пароль и нажмите Enter. Хранится только его хеш.",
             )
         };
         let mut control = div().flex().items_center().gap(px(6.)).child(ui::text_box(
@@ -277,7 +277,7 @@ impl SettingsView {
         let enabled = ui::switch_row(
             "set-log-file",
             on,
-            L("Write the log to a file", "Записывать журнал в файл"),
+            L("Write the log to a file", "Записывать журнал в\u{a0}файл"),
             p,
             window,
             cx,
@@ -318,12 +318,12 @@ impl SettingsView {
             .hint(if custom {
                 L(
                     "A folder of your own. «Reset to default» puts the log back into the data folder.",
-                    "Своя папка. «Вернуть как было» вернёт журнал в папку данных.",
+                    "Своя папка. «Вернуть как было» вернёт журнал в\u{a0}папку данных",
                 )
             } else {
                 L(
                     "The «logs» folder in the data folder.",
-                    "Папка «logs» в папке данных.",
+                    "Папка «logs» в\u{a0}папке данных",
                 )
             })
             .control(ui::folder_control_open("set-log-dir", &dir_s, browse, reveal, p))
@@ -349,7 +349,7 @@ impl SettingsView {
         )
         .hint(L(
             "The full file is kept next to it as a backup.",
-            "Полный файл остаётся рядом как резервная копия.",
+            "Полный файл остаётся рядом как резервная копия",
         ))
         .sub(on)
         .on_click(cx.listener(|this, _, _, cx| {
@@ -366,13 +366,9 @@ impl SettingsView {
         let size = self.num_row(
             Num::new(
                 Key::LogBackupKib,
-                L("Back up after", "Копия после"),
+                L("New file after", "Новый файл после"),
                 Some(lf.backup_kib),
             )
-            .hint(L(
-                "Empty means 65 KB, as in qBittorrent.",
-                "Пусто — 65 КБ, как в qBittorrent.",
-            ))
             .unit(L("KB", "КБ"))
             .empty("65")
             .sub(on && lf.backup)
@@ -393,7 +389,7 @@ impl SettingsView {
         )
         .hint(L(
             "Backups older than the age below go when a new one starts.",
-            "Копии старше указанного срока удаляются, когда начинается новая.",
+            "Копии старше указанного срока удаляются, когда начинается новая",
         ))
         .sub(on)
         .on_click(cx.listener(|this, _, _, cx| {

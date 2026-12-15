@@ -5,7 +5,7 @@
 
 use gpui_kit::{Context, Window};
 
-use super::{Key, Num, SettingsView, carry, defaults, fmt_num, tr, ui};
+use super::{Key, Num, SettingsView, carry, defaults, fmt_num, help::Term, tr, ui};
 use crate::{
     api::{EngineSettings, PeerRules, ShareAction, ShareSettings},
     format::speed,
@@ -56,7 +56,7 @@ pub(super) fn spec(key: Key) -> (u32, u32, String) {
             empty.0
         ),
         Lang::Ru => format!(
-            "Целое число от 1 до {}, или пусто — {}.",
+            "Целое число от 1 до {}, или пусто\u{a0}— {}",
             fmt_num(max as u64),
             empty.1
         ),
@@ -215,17 +215,17 @@ impl SettingsView {
         );
         let up_hint = tr(
             format!(
-                "Quiet mode is the alternative speed: the lightning button in the title bar (Classic: on the tool bar) or Ctrl+Shift+Q switches it. Empty means the value from config.toml ({file_value})."
+                "Switch it with the lightning button in the title bar (Classic: the toolbar) or Ctrl+Shift+Q. Empty: {file_value} from config.toml."
             ),
             format!(
-                "«Тихо» — запасная скорость: её включает кнопка с молнией в заголовке окна (в Классике — на панели кнопок) или Ctrl+Shift+Q. Пусто — значение из config.toml ({file_value})."
+                "Включается кнопкой с\u{a0}молнией в\u{a0}заголовке окна (в\u{a0}Классике\u{a0}— на панели кнопок) или Ctrl+Shift+Q. Пусто\u{a0}— {file_value} из config.toml"
             ),
         );
         vec![
             self.num_row(
                 Num::new(
                     Key::AltUp,
-                    L("Upload in Quiet mode", "Отдача в режиме «Тихо»"),
+                    L("Upload in Quiet mode", "Отдача в\u{a0}тихом режиме"),
                     s.alt.up_kib,
                 )
                 .hint(up_hint)
@@ -236,16 +236,17 @@ impl SettingsView {
                 window,
                 cx,
             )
+            .help(Term::Quiet)
             .keywords(super::speed::LIMIT_WORDS),
             self.num_row(
                 Num::new(
                     Key::AltDown,
-                    L("Download in Quiet mode", "Загрузка в режиме «Тихо»"),
+                    L("Download in Quiet mode", "Загрузка в\u{a0}тихом режиме"),
                     s.alt.down_kib,
                 )
                 .hint(L(
-                    "Empty means the same as in Full mode.",
-                    "Пусто — как в режиме «Полная».",
+                    "Empty: the same as at full speed.",
+                    "Пусто\u{a0}— как на полной скорости",
                 ))
                 .unit(L("KB/s", "КБ/с"))
                 .empty(down_empty)
@@ -270,19 +271,19 @@ impl SettingsView {
         let rules: [(&'static str, &str, &str, Flag); 3] = [
             (
                 "set-rule-utp",
-                L("Connections over uTP", "Соединения по uTP"),
+                L("UDP connections (uTP)", "Соединения по UDP (uTP)"),
                 L(
-                    "Off: peers over uTP are not limited.",
-                    "Выключено — пиры по uTP не ограничиваются.",
+                    "Off: UDP connections are not limited.",
+                    "Выключено: соединения по UDP не ограничиваются",
                 ),
                 |r| &mut r.limit_utp,
             ),
             (
                 "set-rule-lan",
-                L("Peers on the local network", "Пиров в локальной сети"),
+                L("Peers on your home network", "Пиры в\u{a0}домашней сети"),
                 L(
                     "Off: peers with local addresses (192.168.x.x, 10.x.x.x and the like) are not limited. Air's limits always apply: its peers come through the VPN and can look local.",
-                    "Выключено — пиры с локальными адресами (192.168.x.x, 10.x.x.x и подобными) не ограничиваются. В Эфире пределы действуют всегда: его пиры приходят через VPN и могут выглядеть локальными.",
+                    "Выключено: пиры с\u{a0}адресами вроде 192.168.x.x и 10.x.x.x не ограничиваются. В\u{a0}Эфире пределы действуют всегда: его пиры приходят через VPN и могут выглядеть домашними",
                 ),
                 |r| &mut r.limit_lan,
             ),
@@ -290,8 +291,8 @@ impl SettingsView {
                 "set-rule-overhead",
                 L("Protocol overhead", "Служебные данные протокола"),
                 L(
-                    "On: the headers of data blocks and of requests count against the limits too.",
-                    "Включено — заголовки блоков и запросов тоже идут в счёт пределов.",
+                    "On: protocol headers count against the limits too.",
+                    "Включено: служебные заголовки тоже считаются в\u{a0}пределах скорости",
                 ),
                 |r| &mut r.limit_overhead,
             ),
@@ -301,8 +302,15 @@ impl SettingsView {
             .map(|(id, title, hint, flag)| {
                 let on = *flag(&mut s.rules.clone());
                 let default = *flag(&mut defaults::engine().rules.clone());
+                let term = match id {
+                    "set-rule-utp" => Term::Utp,
+                    "set-rule-lan" => Term::LanPeers,
+                    _ => Term::Overhead,
+                };
                 ui::switch_row(id, on, title, p, window, cx)
                     .hint(hint)
+                    .help(term)
+                    .keywords(super::speed::LIMIT_WORDS)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.save_rules(cx, |r| {
                             let f = flag(r);
@@ -334,28 +342,25 @@ impl SettingsView {
             self.num_row(
                 Num::new(
                     Key::Slots,
-                    L("Upload slots, all torrents", "Слотов отдачи на все раздачи"),
+                    L("Upload to at once: peers in total", "Отдавать одновременно: пиров всего"),
                     s.rules.upload_slots,
                 )
                 .hint(L(
-                    "Peers that get data from us at once; the others wait their turn. Empty means every peer that asks.",
-                    "Скольким пирам отдавать одновременно, остальные ждут своей очереди. Пусто — всем, кто просит.",
+                    "The other peers wait their turn. Empty: everyone who asks.",
+                    "Остальные пиры ждут своей очереди. Пусто\u{a0}— всем, кто просит",
                 ))
                 .default(d.upload_slots),
                 p,
                 window,
                 cx,
-            ),
+            )
+            .help(Term::Slot),
             self.num_row(
                 Num::new(
                     Key::SlotsTorrent,
-                    L("Upload slots per torrent", "Слотов отдачи на раздачу"),
+                    L("Upload to at once: peers per torrent", "Отдавать одновременно: пиров на раздачу"),
                     s.rules.upload_slots_per_torrent,
                 )
-                .hint(L(
-                    "The same for each torrent. Empty means no limit.",
-                    "То же для каждой раздачи. Пусто — без предела.",
-                ))
                 .default(d.upload_slots_per_torrent),
                 p,
                 window,
@@ -368,14 +373,15 @@ impl SettingsView {
                     s.rules.max_peer_requests,
                 )
                 .hint(L(
-                    "Blocks one peer may ask for at once; more are dropped. Empty means no limit.",
-                    "Сколько блоков один пир может запросить разом, лишние отбрасываются. Пусто — без предела.",
+                    "Blocks one peer may ask for at once; the rest are dropped. Usually left alone.",
+                    "Сколько кусочков один пир может запросить разом; лишние запросы отбрасываются. Обычно не меняют",
                 ))
                 .default(d.max_peer_requests),
                 p,
                 window,
                 cx,
-            ),
+            )
+            .help(Term::Requests),
         ]
     }
 
@@ -395,12 +401,12 @@ impl SettingsView {
             self.num_row(
                 Num::new(
                     Key::MaxActive,
-                    L("Torrents at once, in all", "Всего одновременно"),
+                    L("Torrents at once, in total", "Всего раздач одновременно"),
                     share.max_active_torrents,
                 )
                 .hint(L(
-                    "Downloads and seeding together, in addition to the limits for each. Empty means no limit.",
-                    "Загрузки и раздачи вместе — в дополнение к отдельным пределам. Пусто — без предела.",
+                    "Downloads and seeds together; the separate limits still apply.",
+                    "Загрузки и раздачи вместе; отдельные пределы тоже действуют",
                 ))
                 .default(d.max_active_torrents),
                 p,
@@ -410,15 +416,16 @@ impl SettingsView {
             ui::switch_row(
                 "set-slow",
                 slow,
-                L("Don't count slow torrents", "Не учитывать медленные"),
+                L("Slow torrents don't hold the queue", "Медленные не занимают очередь"),
                 p,
                 window,
                 cx,
             )
             .hint(L(
-                "A torrent slower than both rates below for longer than the time below takes no place in the queue, and the next one starts.",
-                "Раздача медленнее обоих порогов ниже дольше заданного времени не занимает место в очереди — запускается следующая.",
+                "A torrent slower than both rates below for longer than the time below makes room for the next one.",
+                "Раздача медленнее обоих порогов ниже дольше заданного времени уступает место следующей",
             ))
+            .help(Term::Slow)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.save_share(cx, |x| x.skip_slow = !x.skip_slow)
             }))
@@ -431,10 +438,9 @@ impl SettingsView {
             self.num_row(
                 Num::new(
                     Key::SlowDown,
-                    L("Download below", "Загрузка ниже"),
+                    L("Download slower than", "Загрузка медленнее"),
                     Some(share.slow_down_kib),
                 )
-                .hint(L("Empty means 2 KB/s.", "Пусто — 2 КБ/с."))
                 .unit(L("KB/s", "КБ/с"))
                 .empty("2")
                 .sub(slow)
@@ -446,10 +452,9 @@ impl SettingsView {
             self.num_row(
                 Num::new(
                     Key::SlowUp,
-                    L("Upload below", "Отдача ниже"),
+                    L("Upload slower than", "Отдача медленнее"),
                     Some(share.slow_up_kib),
                 )
-                .hint(L("Empty means 2 KB/s.", "Пусто — 2 КБ/с."))
                 .unit(L("KB/s", "КБ/с"))
                 .empty("2")
                 .sub(slow)
@@ -461,10 +466,9 @@ impl SettingsView {
             self.num_row(
                 Num::new(
                     Key::SlowSecs,
-                    L("For longer than", "Дольше чем"),
+                    L("For longer than", "Дольше, чем"),
                     Some(share.slow_secs),
                 )
-                .hint(L("Empty means a minute.", "Пусто — минута."))
                 .unit(L("s", "с"))
                 .empty("60")
                 .sub(slow)
@@ -492,8 +496,8 @@ impl SettingsView {
             "set-share-action",
             &[
                 (ShareAction::Stop, L("Stop", "Остановить")),
-                (ShareAction::Remove, L("Remove", "Убрать")),
-                (ShareAction::RemoveWithFiles, L("With files", "С файлами")),
+                (ShareAction::Remove, L("Remove from list", "Убрать из списка")),
+                (ShareAction::RemoveWithFiles, L("Delete with files", "Удалить с\u{a0}файлами")),
                 (ShareAction::SuperSeed, L("Super seed", "Суперсид")),
             ],
             share.action,
@@ -509,8 +513,8 @@ impl SettingsView {
                     share.inactive_mins,
                 )
                 .hint(L(
-                    "Minutes seeding without uploading anything, or the limits above, whichever comes first. Empty means off.",
-                    "Минут, за которые ничего не отдано, или пределы выше — что наступит раньше. Пусто — выключено.",
+                    "If nothing was uploaded for this many minutes. Whichever comes first: this or the limits above.",
+                    "Если столько минут ничего не отдано. Сработает то, что раньше: простой или пределы выше",
                 ))
                 .unit(L("min", "мин"))
                 .empty(L("off", "выключено"))
@@ -519,10 +523,11 @@ impl SettingsView {
                 window,
                 cx,
             ),
-            ui::Row::new("set-share-action-row", L("At the limits", "На пределе"))
+            ui::Row::new("set-share-action-row", L("When a limit is reached", "Когда предел достигнут"))
+                .help(Term::SuperSeed)
                 .hint(L(
-                    "What happens to a finished download at its limits. A torrent can choose otherwise in its Options. Air is never removed.",
-                    "Что делать с готовой загрузкой на её пределах. Своё действие можно выбрать в параметрах раздачи. Эфир никогда не удаляется.",
+                    "“Delete with files” erases what was downloaded. Super seed hands out one piece per peer so a new torrent spreads faster. A torrent can choose otherwise; Air is never removed.",
+                    "«Удалить с\u{a0}файлами» стирает скачанное. Суперсид отдаёт по кусочку разным пирам, чтобы новая раздача быстрее разошлась. У\u{a0}раздачи может быть своё действие; Эфир не удаляется никогда.",
                 ))
                 .control(action)
                 .changed(
@@ -541,7 +546,7 @@ impl SettingsView {
             )
             .hint(L(
                 "Off: the first limit reached is enough. On: the ratio, the seeding time and the idle time that are set must all be reached.",
-                "Выключено — хватает первого достигнутого предела. Включено — нужны все заданные: рейтинг, время раздачи и простой.",
+                "Выключено\u{a0}— хватает первого достигнутого предела. Включено\u{a0}— нужны все заданные: рейтинг, время раздачи и простой",
             ))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.save_share(cx, |x| x.match_all = !x.match_all)
@@ -555,14 +560,14 @@ impl SettingsView {
             ui::switch_row(
                 "set-seed-out",
                 outgoing,
-                L("Finished downloads connect to peers", "Готовые загрузки сами подключаются к пирам"),
+                L("Finished downloads connect to peers", "Готовые загрузки сами подключаются к\u{a0}пирам"),
                 p,
                 window,
                 cx,
             )
             .hint(L(
                 "Off: Intake's finished downloads only take incoming connections. Air always connects: behind its adapter it would find almost no peers otherwise.",
-                "Выключено — готовые загрузки Приёмной только принимают входящие соединения. Эфир подключается всегда: за своим адаптером он иначе почти не найдёт пиров.",
+                "Выключено\u{a0}— готовые загрузки Приёмной только принимают входящие соединения. Эфир подключается всегда: за своим адаптером он иначе почти не найдёт пиров",
             ))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.save_rules(cx, |r| r.seeding_outgoing = !r.seeding_outgoing)

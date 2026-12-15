@@ -57,7 +57,7 @@ const LAYOUTS: [Option<ContentLayout>; 4] = [
 fn layout_label(l: Option<ContentLayout>) -> &'static str {
     match l {
         None => L("Layout as set", "Раскладка как в настройках"),
-        Some(ContentLayout::Original) => L("Original", "Как в торренте"),
+        Some(ContentLayout::Original) => L("Original", "Как в\u{a0}торренте"),
         Some(ContentLayout::Subfolder) => L("Create subfolder", "Создать подпапку"),
         Some(ContentLayout::NoSubfolder) => L("No subfolder", "Без подпапки"),
     }
@@ -283,7 +283,7 @@ impl SettingsView {
         )
         .hint(L(
             "Renamed, it is taken only once. A file that could not be added becomes .error unless it is always deleted.",
-            "Переименованный берётся только раз. Файл, который не добавился, станет .error, если не выбрано «удалять всегда».",
+            "Переименованный берётся только раз. Файл, который не добавился, станет .error, если не выбрано «удалять всегда»",
         ))
         .control(control)
         .sub(parent_on)

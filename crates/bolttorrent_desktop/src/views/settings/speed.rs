@@ -43,12 +43,12 @@ impl SettingsView {
         let up = self.num_row(
             Num::new(
                 Key::Up,
-                L("Upload in Full mode", "Отдача в режиме «Полная»"),
+                L("Upload limit", "Предел отдачи"),
                 s.upload_limit_kib,
             )
             .hint(L(
-                "Air and Intake together. Empty means no limit. Quiet mode caps Air's upload at its own value below.",
-                "Эфир и Приёмная вместе. Пусто — без предела. Режим «Тихо» ограничивает отдачу Эфира своим значением ниже.",
+                "Air and Intake together. 1,000 KB/s ≈ 8 Mbit/s.",
+                "Эфир и Приёмная вместе. 1 000 КБ/с\u{a0}≈ 8 Мбит/с",
             ))
             .unit(kbs)
             .default(d.upload_limit_kib),
@@ -58,10 +58,10 @@ impl SettingsView {
         )
         .keywords(LIMIT_WORDS);
         let down = self.num_row(
-            Num::new(Key::Down, L("Download", "Загрузка"), s.download_limit_kib)
+            Num::new(Key::Down, L("Download limit", "Предел загрузки"), s.download_limit_kib)
                 .hint(L(
-                    "All Intake downloads together. Empty means no limit.",
-                    "Все загрузки Приёмной вместе. Пусто — без предела.",
+                    "All Intake downloads together.",
+                    "Все загрузки Приёмной вместе",
                 ))
                 .unit(kbs)
                 .default(d.download_limit_kib),
@@ -70,13 +70,34 @@ impl SettingsView {
             cx,
         )
         .keywords(LIMIT_WORDS);
-        let global = ui::Group::new(L("Global limits", "Общие пределы"))
+        let global = ui::Group::new(L("Full speed", "Полная скорость"))
+            .icon("arrow-up-down")
+            .about(L(
+                "Caps for all torrents together while Quiet mode is off",
+                "Общие пределы для всех раздач, пока тихий режим выключен",
+            ))
             .row(up)
             .row(down);
-        let quiet = ui::Group::new(L("Quiet mode", "Тихий режим")).rows(self.quiet_rows(s, p, window, cx));
-        let schedule =
-            ui::Group::new(L("Schedule", "Расписание")).rows(self.schedule_rows(app, p, window, cx));
-        let rules = ui::Group::new(L("The limits apply to", "Пределы действуют на"))
+        let quiet = ui::Group::new(L("Quiet mode", "Тихий режим"))
+            .icon("feather")
+            .about(L(
+                "Spare limits for when torrents must keep out of the way: calls, games, a slow connection",
+                "Запасные пределы на время, когда торренты не должны мешать: звонки, игры, медленный интернет",
+            ))
+            .rows(self.quiet_rows(s, p, window, cx));
+        let schedule = ui::Group::new(L("Schedule", "Расписание"))
+            .icon("calendar-clock")
+            .about(L(
+                "Other limits at the hours and on the days you pick",
+                "Другие пределы в выбранные часы и дни",
+            ))
+            .rows(self.schedule_rows(app, p, window, cx));
+        let rules = ui::Group::new(L("What the limits count", "Что считать в\u{a0}пределах"))
+            .icon("sliders-horizontal")
+            .about(L(
+                "Which traffic the limits count. Usually left alone",
+                "Какой трафик учитывают пределы. Обычно не трогают",
+            ))
             .rows(self.rate_rules(s, p, window, cx));
 
         div()
@@ -106,16 +127,16 @@ impl SettingsView {
             "set-sch-on",
             on,
             L(
-                "Other speed limits on a schedule",
-                "Другие пределы скорости по расписанию",
+                "Other limits on a schedule",
+                "Другие пределы по расписанию",
             ),
             p,
             window,
             cx,
         )
         .hint(L(
-            "At the time below, its limits replace the full-mode ones. Quiet mode in Air still caps upload at its own value.",
-            "В это время его пределы заменяют обычные. Режим «Тихо» в Эфире по-прежнему ограничивает отдачу своим значением.",
+            "At the hours below, these limits replace the full-speed ones. Quiet mode still caps Air's upload.",
+            "В\u{a0}выбранные часы пределы ниже заменяют полную скорость. Тихий режим по-прежнему ограничивает отдачу Эфира",
         ))
         .keywords("calendar hours календарь часы")
         .on_click(cx.listener(|this, _, _, cx| {
@@ -135,18 +156,18 @@ impl SettingsView {
         let time_hint = if s.from > s.to {
             tr(
                 format!("Overnight: from {} until {} the next day.", s.from, s.to),
-                format!("Через полночь: с {} до {} следующего дня.", s.from, s.to),
+                format!("Через полночь: с\u{a0}{} до {} следующего дня", s.from, s.to),
             )
         } else {
             L(
-                "From — to, such as 07:30. If it ends earlier than it starts, it runs overnight.",
-                "С — до, например 07:30. Если конец раньше начала, время идёт через полночь.",
+                "Such as 07:30 to 18:00. If it ends before it starts, it runs overnight.",
+                "Например, с\u{a0}07:30 до 18:00. Если конец раньше начала, время идёт через полночь",
             )
             .to_owned()
         };
         let dash = div().text_color(p.text_3).child("—");
         let time_changed = s.from != d.from || s.to != d.to;
-        let time = ui::Row::new("set-sch-time", L("Time", "Время"))
+        let time = ui::Row::new("set-sch-time", L("Hours", "Часы"))
             .hint(time_hint)
             .error(from_err.or(to_err))
             .focus_on_label(from_focus)
@@ -216,12 +237,12 @@ impl SettingsView {
         let no_days = s.days.is_empty();
         let days_row = ui::Row::new("set-sch-days", L("Days", "Дни"))
             .hint(L(
-                "The time starts on the days ticked: pick them one by one, or a set on the right.",
-                "Время начинается в отмеченные дни: выберите их по одному или набором справа.",
+                "Tick days one by one or pick a set on the right.",
+                "Отметьте дни по одному или выберите набор справа",
             ))
             .error(no_days.then_some(L(
                 "Choose at least one day, or the schedule never starts.",
-                "Выберите хотя бы один день, иначе расписание не включится.",
+                "Выберите хотя бы один день, иначе расписание не включится",
             )))
             .keywords("weekdays weekends every day будни выходные каждый день")
             .wide()
@@ -247,8 +268,7 @@ impl SettingsView {
 
         // ---- the limits of that time --------------------------------------------------------
         let up = self.num_row(
-            Num::new(Key::SchUp, L("Upload at that time", "Отдача в это время"), s.up_kib)
-                .hint(L("Empty means no limit.", "Пусто — без предела."))
+            Num::new(Key::SchUp, L("Upload on the schedule", "Отдача по расписанию"), s.up_kib)
                 .unit(kbs)
                 .sub(on)
                 .default(d.up_kib),
@@ -259,10 +279,9 @@ impl SettingsView {
         let down = self.num_row(
             Num::new(
                 Key::SchDown,
-                L("Download at that time", "Загрузка в это время"),
+                L("Download on the schedule", "Загрузка по расписанию"),
                 s.down_kib,
             )
-            .hint(L("Empty means no limit.", "Пусто — без предела."))
             .unit(kbs)
             .sub(on)
             .default(d.down_kib),

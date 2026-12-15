@@ -28,6 +28,7 @@ mod defaults;
 mod disk;
 mod downloads;
 mod general;
+mod help;
 mod layout;
 mod limits;
 mod network;
@@ -43,13 +44,19 @@ mod ui;
 mod watch_opts;
 mod webui;
 
-use std::{collections::HashMap, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AppContext as _, AsyncApp, Context, Div, Entity,
-    FocusHandle, Focusable as _, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, PathPromptOptions, Render, ScrollHandle, SharedString,
+    Animation, AnimationExt as _, AnyElement, AnyWindowHandle, AppContext as _, AsyncApp,
+    Bounds, ClickEvent, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
+    PathPromptOptions, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, point,
     prelude::FluentBuilder as _, px,
 };
@@ -301,12 +308,117 @@ pub(super) type SaveFolder = Rc<dyn Fn(&mut SettingsView, Option<String>, &mut C
 /// The change saved last: what the toast names, and how to take it back.
 struct Saved {
     name: Option<SharedString>,
+    /// The name is the whole text (no «Сохранено:» before it).
+    whole: bool,
     undo: Option<Undo>,
     gen_: u64,
 }
 
 /// How long the toast «Сохранено · Отменить» stays.
 const SAVED_FOR: Duration = Duration::from_secs(6);
+
+/// «Вернуть всё» of «Изменено вами», or taking it back, one row at a time: many savers build
+/// on the engine's last snapshot, so the next row is put back only once the one before reads
+/// as done (or after `BULK_PATIENCE` looks).
+struct Bulk {
+    /// Taking «Вернуть всё» back (else: putting rows back to their defaults).
+    undo: bool,
+    /// The rows still to put back, in order.
+    todo: Vec<SharedString>,
+    /// The row being put back (or brought back) and how many looks it has had.
+    current: Option<(SharedString, u32)>,
+    /// What «Отменить» runs for each row put back, in order.
+    undos: Vec<(SharedString, Undo)>,
+    /// How many rows went back to their defaults.
+    done: usize,
+}
+
+/// How often «Вернуть всё» looks whether the row it put back took, and how many looks it
+/// waits before it goes on.
+const BULK_STEP: Duration = Duration::from_millis(80);
+const BULK_PATIENCE: u32 = 20;
+
+/// «Часто нужно» of a section: the rows people come for most, as (row id, link text).
+/// The rows «Часто нужно» links to on page `s` (the headless test opens each page and looks
+/// for them).
+#[cfg(test)]
+pub(crate) fn often_ids(s: SettingsSection) -> Vec<&'static str> {
+    section_often(s).into_iter().map(|(id, _)| id).collect()
+}
+
+fn section_often(s: SettingsSection) -> Vec<(&'static str, &'static str)> {
+    use SettingsSection::*;
+    match s {
+        General => vec![
+            ("set-lang-row", L("Language", "Язык")),
+            ("set-tray", L("Close to the tray", "Закрывать в трей")),
+            ("set-autostart", L("Start with Windows", "Запуск с Windows")),
+            ("set-assoc-torrent", L(".torrent files", "Файлы .torrent")),
+        ],
+        Appearance => vec![
+            ("set-look-row", L("Window look", "Вид окна")),
+            ("set-look-mode-row", L("Light or dark", "Светлая или тёмная")),
+            ("set-text-row", L("Text size", "Размер текста")),
+        ],
+        Layout => vec![
+            ("lay-tabs-row", L("Tabs", "Вкладки")),
+            ("lay-pane-row", L("Details panel", "Панель подробностей")),
+            ("lay-columns-row", L("Table columns", "Колонки таблицы")),
+        ],
+        Notifications => vec![
+            ("set-al-show", L("Notifications", "Уведомления")),
+            ("set-al-on-done", L("Program when done", "Программа после загрузки")),
+            ("set-al-mail", L("E-mail", "Письмо")),
+        ],
+        Downloads => vec![
+            ("set-dl-dir", L("Download folder", "Папка загрузок")),
+            ("set-dl-dialog", L("Add dialog", "Окно добавления")),
+            ("set-cat-new", L("Categories", "Категории")),
+            ("set-watch-on", L("Watched folders", "Папки слежения")),
+        ],
+        Speed => vec![
+            ("set-num-Up", L("Upload limit", "Предел отдачи")),
+            ("set-num-Down", L("Download limit", "Предел загрузки")),
+            ("set-sch-on", L("Schedule", "Расписание")),
+        ],
+        Connections => vec![
+            ("set-num-Downloads", L("Downloads at once", "Качать одновременно")),
+            ("set-ratio-row", L("Seed up to a ratio", "Раздавать до рейтинга")),
+            ("set-num-PeersGlobal", L("Peers in all", "Пиров всего")),
+        ],
+        Network => vec![
+            ("set-air-adapter", L("VPN adapter", "Адаптер VPN")),
+            ("set-air-port-row", L("Port", "Порт")),
+            ("set-in-adapter", L("Intake's adapter", "Адаптер Приёмной")),
+        ],
+        Privacy => vec![
+            ("set-proxy", L("Proxy", "Прокси")),
+            ("set-blocklist", L("IP blocklist", "Чёрный список")),
+            ("set-net-anon", L("Anonymous mode", "Анонимный режим")),
+        ],
+        Search => vec![
+            ("set-plug-row", L("Search plugins", "Плагины")),
+            ("set-plug-py-row", L("Python", "Python")),
+            ("set-idx-how", L("Torznab indexers", "Индексаторы Torznab")),
+        ],
+        Rss => vec![
+            ("set-rss-open-row", L("Feeds and rules", "Ленты и правила")),
+            ("set-rss-fetch", L("Checking feeds", "Проверка лент")),
+            ("set-rss-auto", L("Auto-download", "Автозагрузка")),
+        ],
+        Access => vec![
+            ("set-web-on", L("Web UI", "Веб-интерфейс")),
+            ("set-web-addr-row", L("Address and port", "Адрес и порт")),
+            ("set-api", L("Local HTTP API", "HTTP API")),
+        ],
+        Advanced => vec![
+            ("set-log-level-row", L("Log detail", "Подробность журнала")),
+            ("set-open-log-row", L("Program log", "Журнал программы")),
+            ("set-num-RefreshMs", L("Window refresh", "Обновление окна")),
+        ],
+        Keys => Vec::new(),
+    }
+}
 
 fn section_svg(s: SettingsSection) -> &'static str {
     match s {
@@ -332,8 +444,8 @@ pub use alerts::{ALERTS_KEYWORDS, RSS_KEYWORDS};
 fn section_desc(s: SettingsSection) -> &'static str {
     match s {
         SettingsSection::General => L(
-            "Language, startup, tray, confirmations and associations",
-            "Язык, автозапуск, трей, подтверждения и ссылки",
+            "Language, startup, tray, sleep, confirmations, .torrent files",
+            "Язык, запуск, трей, сон компьютера, подтверждения, .torrent",
         ),
         // One line in the header even at 960 px and 125 % text (about 60 letters): longer ones
         // are cut with an ellipsis.
@@ -347,27 +459,27 @@ fn section_desc(s: SettingsSection) -> &'static str {
         ),
         SettingsSection::Notifications => L(
             "Notifications, a program to run and an e-mail when done",
-            "Уведомления, запуск программы и письмо о готовой загрузке",
+            "Уведомления, запуск программы и письмо о\u{a0}готовой загрузке",
         ),
         SettingsSection::Downloads => L(
-            "Save paths, categories, watch folders, disk guard and naming rules",
-            "Папки загрузки, категории, автодобавление, контроль диска и правила",
+            "Save folders, disk space, adding, categories, watch folders",
+            "Куда сохранять, место на диске, добавление, категории",
         ),
         SettingsSection::Speed => L(
-            "Global bandwidth caps, Quiet mode, schedule and uTP rate rules",
-            "Пределы скорости, тихий режим, расписание и правила для uTP",
+            "Speed limits, Quiet mode and schedule",
+            "Пределы скорости, тихий режим и расписание",
         ),
         SettingsSection::Connections => L(
-            "Concurrent downloads, peer slots, and default seeding limits",
-            "Очередь загрузок, пределы пиров и правила раздачи",
+            "How many peers and downloads at once, when to stop seeding",
+            "Сколько пиров и загрузок сразу, когда прекращать раздачу",
         ),
         SettingsSection::Network => L(
-            "Air's VPN binding, Intake's network, ports, trackers and I2P",
-            "Привязка Эфира к VPN, сеть Приёмной, порты, трекеры и I2P",
+            "How Air and Intake reach the network and find peers",
+            "Как Эфир и Приёмная выходят в\u{a0}сеть и находят пиров",
         ),
         SettingsSection::Privacy => L(
-            "IP blocklists, anonymous peer mode, and SOCKS5 proxy settings",
-            "Чёрные списки IP, анонимность и прокси SOCKS5",
+            "Who not to connect to, proxy and anonymous mode",
+            "С\u{a0}кем не соединяться, прокси и анонимный режим",
         ),
         SettingsSection::Search => L(
             "Search plugins, Python, search tabs and Torznab indexers",
@@ -378,12 +490,12 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Проверка лент, число записей, автозагрузка и фильтр эпизодов",
         ),
         SettingsSection::Access => L(
-            "The local HTTP API, and the qBittorrent-compatible Web UI",
-            "Локальный HTTP API и веб-интерфейс, совместимый с qBittorrent",
+            "Control BoltTorrent from other programs and a browser",
+            "Управление BoltTorrent из других программ и из браузера",
         ),
         SettingsSection::Advanced => L(
-            "Log, peer timeouts, DHT nodes, window refresh and quitting",
-            "Журнал, тайм-ауты пиров, узлы DHT, обновление окна и выход",
+            "Log and fine tuning: timeouts, DHT nodes, quitting",
+            "Журнал и тонкая настройка: тайм-ауты, узлы DHT, выход",
         ),
         SettingsSection::Keys => L(
             "Keyboard shortcuts across navigation, queue, and speed chart",
@@ -463,17 +575,20 @@ fn nav_groups() -> [(&'static str, &'static [SettingsSection]); 4] {
     ]
 }
 
-/// The height of an item of the menu: 32 px, taller with larger text.
+/// The height of an item of the menu: 30 px, taller with larger text.
 fn nav_item_h() -> f32 {
-    (f32::from(theme::fs(18.)) + 14.).max(32.)
+    (f32::from(theme::fs(18.)) + 12.).max(30.)
 }
+
+/// The room between the search and «Изменено вами» under it.
+const CHANGED_GAP: f32 = 6.;
 
 /// The height the menu of sections + pinned «Клавиши» needs: the card grows with larger text so
 /// every group fits without scrolling at the default text size (`<= 716`).
 fn nav_height() -> f32 {
     let fs = |v: f32| f32::from(theme::fs(v));
-    // «Настройки» and the search: 16 above, 10 between, 10 under.
-    let head = 16. + fs(24.) + 10. + 32. + 10.;
+    // «Настройки», the search and «Изменено вами»: 16 above, 10 and 6 between, 10 under.
+    let head = 16. + fs(24.) + 10. + 32. + CHANGED_GAP + nav_item_h() + 10.;
     let groups = nav_groups();
     let rows: usize = groups.iter().map(|(_, s)| s.len()).sum();
     let captions = groups.len();
@@ -554,6 +669,29 @@ pub struct SettingsView {
     /// The titles of the number boxes drawn by `num_row`: the toast names the box that was
     /// left.
     titles: HashMap<Key, SharedString>,
+    /// «Справка рядом»: the row whose «?» card is open, the one drawn last (it fades out from
+    /// there), the press beside the card that closed it (the same press on its «?» must not
+    /// open it again) and the focus handles of the «?».
+    help_open: Option<SharedString>,
+    help_last: Option<SharedString>,
+    help_closed_at: Option<(SharedString, gpui_kit::Point<Pixels>)>,
+    help_focus: Rc<RefCell<ui::FocusPool>>,
+    /// «Часто нужно»: the row to bring into view (and how many frames it was looked for),
+    /// where it was laid out last, and the row lit after the jump.
+    jump: Option<(SharedString, u8)>,
+    jump_at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    flash: Option<(SharedString, Instant)>,
+    /// «Изменено вами» is open instead of a section.
+    changed_view: bool,
+    /// How many rows differ from their defaults: (count, `saved_gen` then, when counted).
+    changed_count: Option<(usize, u64, Instant)>,
+    /// Those rows, by id in the order of the menu, with what puts each back: as the last
+    /// frame found them (pages are built only while a frame is drawn).
+    changed_resets: Vec<(SharedString, ui::Reset)>,
+    /// «Вернуть всё», or taking it back, under way.
+    bulk: Option<Bulk>,
+    /// The window the card is in (the steps of «Вернуть всё» need it).
+    window_handle: Option<AnyWindowHandle>,
 }
 
 impl SettingsView {
@@ -600,6 +738,18 @@ impl SettingsView {
             saved_gen: 0,
             undoing: false,
             titles: HashMap::new(),
+            help_open: None,
+            help_last: None,
+            help_closed_at: None,
+            help_focus: Rc::default(),
+            jump: None,
+            jump_at: Rc::default(),
+            flash: None,
+            changed_view: false,
+            changed_count: None,
+            changed_resets: Vec::new(),
+            bulk: None,
+            window_handle: None,
         }
     }
 
@@ -608,6 +758,7 @@ impl SettingsView {
             cx.notify();
             return;
         }
+        self.help_open = None;
         self.model
             .update(cx, |m, cx| m.open_settings(false, None, cx));
     }
@@ -615,8 +766,243 @@ impl SettingsView {
     /// Opens a section; the focus goes to the card, so ↑ ↓ keep moving through the list.
     fn go(&mut self, s: SettingsSection, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus.handle, cx);
+        self.leave_changed_view();
         self.model
             .update(cx, |m, cx| m.open_settings(true, Some(s), cx));
+        cx.notify();
+    }
+
+    /// «Изменено вами» gives way to a section (or the search).
+    fn leave_changed_view(&mut self) {
+        if self.changed_view {
+            self.changed_view = false;
+            self.help_open = None;
+            self.scroll.set_offset(point(px(0.), px(0.)));
+        }
+    }
+
+    /// Opens «Изменено вами»: every row whose value is not the default, from every section.
+    fn open_changed_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.search_query.is_empty() {
+            self.search_query.clear();
+            self.find_q.clear();
+            self.find_pending = false;
+            if let Some(st) = self.search.clone() {
+                st.update(cx, |st, cx| st.set_value("", window, cx));
+            }
+        }
+        window.focus(&self.focus.handle, cx);
+        self.changed_view = true;
+        self.help_open = None;
+        self.menus.close();
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        // The rows of the pages that load what they show must be there to be listed.
+        self.load_for_search(cx);
+        cx.notify();
+    }
+
+    // ---- «Справка рядом» -------------------------------------------------------------------
+
+    /// A press on a row's «?»: its card opens, or closes when it was open. The press that went
+    /// down beside the open card (and closed it) does not open it again.
+    fn toggle_help(&mut self, e: &ui::HelpPress, cx: &mut Context<Self>) {
+        let closed_now = e
+            .at
+            .is_some_and(|at| self.help_closed_at.as_ref() == Some(&(e.id.clone(), at)));
+        self.help_closed_at = None;
+        if closed_now {
+            return;
+        }
+        self.help_open = if self.help_open.as_ref() == Some(&e.id) {
+            None
+        } else {
+            Some(e.id.clone())
+        };
+        cx.notify();
+    }
+
+    /// A press beside the open card closes it.
+    fn help_outside(&mut self, e: &ui::HelpPress, cx: &mut Context<Self>) {
+        if self.help_open.as_ref() == Some(&e.id) {
+            self.help_open = None;
+            self.help_closed_at = e.at.map(|at| (e.id.clone(), at));
+            cx.notify();
+        }
+    }
+
+    // ---- «Изменено вами» -------------------------------------------------------------------
+
+    /// The rows of every section whose value is not the default (the pages are built in a
+    /// changed pass, as the search builds them), in the order of the menu.
+    fn changed_rows(
+        &mut self,
+        app: &AppSettings,
+        snap: &Snapshot,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<(SettingsSection, Vec<ui::Row>)> {
+        let mut out = Vec::new();
+        for s in menu_order() {
+            if !row_search(s) {
+                continue;
+            }
+            ui::changed_begin();
+            let _ = self.page(s, app, snap, p, window, cx);
+            let rows = ui::changed_end();
+            if !rows.is_empty() {
+                out.push((s, rows));
+            }
+        }
+        out
+    }
+
+    /// Keeps the rows a frame found changed (the steps of «Вернуть всё» read them).
+    fn keep_changed(&mut self, list: &[(SettingsSection, Vec<ui::Row>)]) {
+        self.changed_resets = list
+            .iter()
+            .flat_map(|(_, rows)| rows)
+            .filter_map(|r| r.reset().map(|f| (r.id().clone(), f)))
+            .collect();
+    }
+
+    /// The rows not at their defaults as the last frame found them, by id, with what puts
+    /// each back.
+    fn changed_now(&self) -> HashMap<SharedString, ui::Reset> {
+        self.changed_resets.iter().cloned().collect()
+    }
+
+    /// «Вернуть всё»: every changed row goes back to its default, one after another; then
+    /// the toast «Возвращено: N · Отменить».
+    fn start_reset_all(&mut self, cx: &mut Context<Self>) {
+        if self.bulk.is_some() {
+            return;
+        }
+        let todo: Vec<SharedString> = self.changed_resets.iter().map(|(id, _)| id.clone()).collect();
+        if todo.is_empty() {
+            return;
+        }
+        self.saved = None;
+        self.bulk = Some(Bulk {
+            undo: false,
+            todo,
+            current: None,
+            undos: Vec::new(),
+            done: 0,
+        });
+        self.run_bulk(cx);
+    }
+
+    /// «Отменить» after «Вернуть всё»: what each row had comes back, one after another.
+    fn start_undo_all(&mut self, undos: Vec<(SharedString, Undo)>, cx: &mut Context<Self>) {
+        if self.bulk.is_some() || undos.is_empty() {
+            return;
+        }
+        self.bulk = Some(Bulk {
+            undo: true,
+            todo: Vec::new(),
+            current: None,
+            undos,
+            done: 0,
+        });
+        self.run_bulk(cx);
+    }
+
+    /// Steps the bulk change every `BULK_STEP` until it is done.
+    fn run_bulk(&mut self, cx: &mut Context<Self>) {
+        let Some(handle) = self.window_handle else {
+            self.bulk = None;
+            return;
+        };
+        cx.notify();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                let step = cx.update_window(handle, |_, _, cx| {
+                    this.update(cx, |this, cx| {
+                        let reset = this.bulk_step(cx);
+                        (reset, this.bulk.is_some())
+                    })
+                });
+                let Ok(Ok((reset, going))) = step else { break };
+                if let Some(f) = reset {
+                    // Outside the view's update: a row's reset updates the view itself.
+                    let click = ClickEvent::Keyboard(Default::default());
+                    let _ = cx.update_window(handle, |_, window, cx| f(&click, window, cx));
+                }
+                if !going {
+                    break;
+                }
+                cx.background_executor().timer(BULK_STEP).await;
+            }
+        })
+        .detach();
+    }
+
+    /// One look at the bulk change: the next row's reset to run (outside this update), or
+    /// None while the last one has not taken yet. Taking it back runs the undos here.
+    fn bulk_step(&mut self, cx: &mut Context<Self>) -> Option<ui::Reset> {
+        self.bulk.as_ref()?;
+        // The next frame finds the rows again for the step after this one.
+        cx.notify();
+        let changed = self.changed_now();
+        let b = self.bulk.as_mut()?;
+        if !b.undo {
+            if let Some((id, looks)) = b.current.as_mut() {
+                if changed.contains_key(id) && *looks < BULK_PATIENCE {
+                    *looks += 1;
+                    return None;
+                }
+                if !changed.contains_key(id) {
+                    b.done += 1;
+                }
+                b.current = None;
+            }
+            while !b.todo.is_empty() {
+                let id = b.todo.remove(0);
+                if let Some(f) = changed.get(&id) {
+                    b.current = Some((id, 0));
+                    return Some(f.clone());
+                }
+            }
+            self.finish_reset_all(cx);
+            return None;
+        }
+        if let Some((id, looks)) = b.current.as_mut() {
+            if !changed.contains_key(id) && *looks < BULK_PATIENCE {
+                *looks += 1;
+                return None;
+            }
+            b.current = None;
+        }
+        if b.undos.is_empty() {
+            self.bulk = None;
+            cx.notify();
+            return None;
+        }
+        let (id, undo) = b.undos.remove(0);
+        b.current = Some((id, 0));
+        self.undoing = true;
+        undo(self, cx);
+        self.undoing = false;
+        cx.notify();
+        None
+    }
+
+    /// Every row is back: the toast names how many, and «Отменить» brings them all back.
+    fn finish_reset_all(&mut self, cx: &mut Context<Self>) {
+        let Some(b) = self.bulk.take() else { return };
+        let n = b.done;
+        let undos = b.undos;
+        let name = tr(
+            format!("Reset to default: {n}"),
+            format!("Возвращено как было: {n}"),
+        );
+        self.show_saved(
+            Some(name.into()),
+            true,
+            Box::new(move |this: &mut Self, cx: &mut Context<Self>| this.start_undo_all(undos, cx)),
+            cx,
+        );
     }
 
     /// What a section needs when it opens (React mounts the section's component again).
@@ -1182,12 +1568,32 @@ impl SettingsView {
         if self.undoing {
             return;
         }
+        // «Вернуть всё» keeps each row's undo for its own «Отменить».
+        if let Some(b) = self.bulk.as_mut().filter(|b| !b.undo) {
+            let id = b.current.as_ref().map(|(id, _)| id.clone()).unwrap_or_default();
+            b.undos.push((id, Box::new(undo)));
+            self.saved_gen += 1;
+            return;
+        }
         let name = ui::take_touched();
+        self.show_saved(name, false, Box::new(undo), cx);
+    }
+
+    /// The toast «Сохранено: <name> · Отменить» (`whole`: «<name> · Отменить») for 6 s;
+    /// «Отменить» runs `undo`.
+    fn show_saved(
+        &mut self,
+        name: Option<SharedString>,
+        whole: bool,
+        undo: Undo,
+        cx: &mut Context<Self>,
+    ) {
         self.saved_gen += 1;
         let gen_ = self.saved_gen;
         self.saved = Some(Saved {
             name,
-            undo: Some(Box::new(undo)),
+            whole,
+            undo: Some(undo),
             gen_,
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -1331,6 +1737,11 @@ impl SettingsView {
                     // The results start at the top; the page the search led to is forgotten.
                     this.find_q.clear();
                     this.find_pending = false;
+                    this.help_open = None;
+                    this.jump = None;
+                    if !this.search_query.trim().is_empty() {
+                        this.leave_changed_view();
+                    }
                     this.scroll.set_offset(point(px(0.), px(0.)));
                     if was_empty && !this.search_query.trim().is_empty() {
                         this.load_for_search(cx);
@@ -1426,12 +1837,14 @@ impl SettingsView {
         &mut self,
         section: SettingsSection,
         hits: Option<&[(SettingsSection, usize)]>,
+        changed: usize,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let search_state = self.ensure_search(window, cx);
         let searching = hits.is_some();
+        let changed_view = self.changed_view && !searching;
         // The list's edge and bar are read from its last layout: its first one is drawn twice.
         if self.nav_scroll.bounds().size.height <= px(0.) {
             window.request_animation_frame();
@@ -1440,7 +1853,7 @@ impl SettingsView {
         let k_soft = theme::mix(p.k, p.bg, if p.dark { 0.16 } else { 0.12 });
 
         let nav_row = |s: SettingsSection, cx: &mut Context<Self>| {
-            let on = s == section && !searching;
+            let on = s == section && !searching && !changed_view;
             // Found by name only: not dimmed, but no number.
             let found = hits.and_then(|h| h.iter().find(|(x, _)| *x == s).map(|(_, n)| *n));
             let count = found.filter(|n| *n > 0);
@@ -1476,8 +1889,8 @@ impl SettingsView {
                         div()
                             .absolute()
                             .left(px(3.))
-                            .top(px(9.))
-                            .bottom(px(9.))
+                            .top(px(8.))
+                            .bottom(px(8.))
                             .w(px(3.))
                             .rounded(px(2.))
                             .bg(p.k),
@@ -1486,7 +1899,8 @@ impl SettingsView {
                 .child(
                     div()
                         .text_color(if on { p.text } else { p.text_3 })
-                        .child(theme::svg_icon_inherit(section_svg(s), 15.)),
+                        // The open section's icon is its Fill twin.
+                        .child(theme::svg_icon_inherit_as(section_svg(s), 16., on)),
                 )
                 .child(div().flex_1().min_w_0().truncate().child(s.label()))
                 .when_some(count, |d, n| {
@@ -1508,6 +1922,7 @@ impl SettingsView {
                     )
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
+                    this.help_open = None;
                     if this.search_query.trim().is_empty() {
                         this.nav_kbd = false;
                         this.find_q.clear();
@@ -1556,7 +1971,7 @@ impl SettingsView {
             .items_center()
             .gap(px(7.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(theme::svg_icon("search", 14., p.text_3))
+            .child(theme::svg_icon("search", 16., p.text_3))
             .child(
                 div().flex_1().min_w_0().child(
                     Input::new(&search_state)
@@ -1592,7 +2007,7 @@ impl SettingsView {
                         // 22 px to the eye, the box's whole height to the pointer.
                         icon_button(
                             "set-search-clear",
-                            theme::svg_icon_inherit("x", 11.),
+                            theme::svg_icon_inherit("x", 12.),
                             22.,
                             28.,
                             6.,
@@ -1608,6 +2023,78 @@ impl SettingsView {
                 }
             });
 
+        // «Изменено вами»: every row not at its default, from every section.
+        let changed_item = {
+            let on = changed_view;
+            let (hover_bg, hover_fg) = (p.raise_2, p.text);
+            let press_bg = press_shade(gpui_kit::transparent_black(), hover_bg, p);
+            div()
+                .id("set-nav-changed")
+                .debug_selector(|| "set-nav-changed".to_owned())
+                .relative()
+                .flex_shrink_0()
+                .mt(px(CHANGED_GAP - 10.))
+                .mx(px(-2.))
+                .h(px(item_h))
+                .pl(px(12.))
+                .pr(px(10.))
+                .rounded(theme::r(8.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .text_size(theme::fs(13.))
+                .line_height(theme::fs(18.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .map(|this| {
+                    if on {
+                        this.bg(p.raise_2).text_color(p.text)
+                    } else {
+                        this.text_color(p.text_2)
+                            .hover(move |st| st.bg(hover_bg).text_color(hover_fg))
+                            .active(move |st| st.bg(press_bg).text_color(hover_fg))
+                    }
+                })
+                .when(on, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left(px(3.))
+                            .top(px(8.))
+                            .bottom(px(8.))
+                            .w(px(3.))
+                            .rounded(px(2.))
+                            .bg(p.k),
+                    )
+                })
+                .child(
+                    div()
+                        .text_color(if on { p.text } else { p.text_3 })
+                        .child(theme::svg_icon_inherit_as("undo-2", 16., on)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(L("Changed by you", "Изменено вами")),
+                )
+                // The count as a quiet figure, not a pill: «Изменено вами» keeps its whole
+                // width at 125 % text.
+                .when(changed > 0, |d| {
+                    d.child(
+                        div()
+                            .flex_shrink_0()
+                            .ml(px(-4.))
+                            .text_size(theme::fs(12.))
+                            .line_height(theme::fs(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(if on { p.text } else { p.text_3 })
+                            .child(changed.to_string()),
+                    )
+                })
+                .on_click(cx.listener(|this, _, window, cx| this.open_changed_view(window, cx)))
+        };
         let keys_item = nav_row(SettingsSection::Keys, cx);
         div()
             .flex_shrink_0()
@@ -1636,7 +2123,8 @@ impl SettingsView {
                             .text_color(p.text)
                             .child(L("Settings", "Настройки")),
                     )
-                    .child(search_box),
+                    .child(search_box)
+                    .child(changed_item),
             )
             .child(
                 div()
@@ -1665,6 +2153,7 @@ impl SettingsView {
     #[allow(clippy::too_many_arguments)]
     fn frame(
         &mut self,
+        icon: Option<&'static str>,
         title: SharedString,
         desc: SharedString,
         nav: Div,
@@ -1679,7 +2168,23 @@ impl SettingsView {
         let max_h = (window.viewport_size().height - px(DIALOG_TOP + DIALOG_EDGE)).max(px(360.));
         let leaving = at.leaving;
         let focus: FocusHandle = self.focus.handle.clone();
+        // `.g-hic`: the section's icon on a quiet tile before its name.
+        let tile = icon.map(|i| {
+            div()
+                .flex_shrink_0()
+                .size(px(36.))
+                .rounded(theme::r(10.))
+                .bg(p.raise_2)
+                .border_1()
+                .border_color(p.line)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(p.text)
+                .child(theme::svg_icon_inherit(i, 20.))
+        });
         let header = div()
+            .debug_selector(|| "set-frame-head".to_owned())
             .flex_shrink_0()
             .h(px((f32::from(theme::fs(22.)) + f32::from(theme::fs(16.)) + 26.).max(64.)))
             .pl(px(28.))
@@ -1689,6 +2194,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(px(12.))
+            .children(tile)
             .child(
                 div()
                     .flex_1()
@@ -1761,6 +2267,11 @@ impl SettingsView {
         } else {
             card.track_focus(&focus)
                 .on_action(cx.listener(|this, _: &crate::app::CloseTop, window, cx| {
+                    // An open «?» card closes first; the focus stays on its «?».
+                    if this.help_open.take().is_some() {
+                        cx.notify();
+                        return;
+                    }
                     if this.menus.close() {
                         cx.notify();
                         return;
@@ -1914,6 +2425,7 @@ impl SettingsView {
     fn toast(&mut self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let s = self.saved.as_ref()?;
         let text = match &s.name {
+            Some(n) if s.whole => n.to_string(),
             Some(n) => format!("{}: {n}", L("Saved", "Сохранено")),
             None => L("Saved", "Сохранено").to_owned(),
         };
@@ -1945,7 +2457,7 @@ impl SettingsView {
             .text_size(theme::fs(12.5))
             .line_height(theme::fs(16.))
             .text_color(p.text)
-            .child(theme::svg_icon("circle-check", 14., p.text_2))
+            .child(theme::svg_icon("circle-check", 16., p.text_2))
             .child(div().max_w(px(420.)).truncate().child(text))
             .child(
                 div()
@@ -2178,7 +2690,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(theme::svg_icon("search", 18., p.text_2)),
+                        .child(theme::svg_icon("search", 20., p.text_2)),
                 )
                 .child(
                     div()
@@ -2197,7 +2709,7 @@ impl SettingsView {
                         .line_height(theme::fs(18.))
                         .child(L(
                             "Try another word: “folder”, “peers”, “limit”, “port”.",
-                            "Попробуйте другое слово: «папка», «пиры», «лимит», «порт».",
+                            "Попробуйте другое слово: «папка», «пиры», «лимит», «порт»",
                         )),
                 )
                 .child(
@@ -2228,6 +2740,163 @@ impl SettingsView {
                     .flex_col()
                     .child(ui::crumb(group_of(s), s.label(), p))
                     .child(ui::card(rows, p)),
+            );
+        }
+        body
+    }
+
+    /// `.q-often`: «Часто нужно:» and links to the rows of the section people come for most;
+    /// a link scrolls its row into view and lights it for a moment.
+    fn often_line(
+        &mut self,
+        s: SettingsSection,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let links = section_often(s);
+        if links.is_empty() {
+            return None;
+        }
+        let mut line = div()
+            .mt(px(16.))
+            .mx(px(2.))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(14.))
+            .gap_y(px(6.))
+            .text_size(theme::fs(12.))
+            .line_height(theme::fs(17.))
+            .child(
+                div()
+                    .text_color(p.text_3)
+                    .child(L("Often needed:", "Часто нужно:")),
+            );
+        let (text_2, text, line_2) = (p.text_2, p.text, p.line_2);
+        for (id, label) in links {
+            let link_id = SharedString::from(format!("set-often-{id}"));
+            line = line.child(
+                div()
+                    .id(link_id.clone())
+                    .debug_selector(|| link_id.to_string())
+                    .whitespace_nowrap()
+                    .text_size(theme::fs(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(text_2)
+                    .border_b_1()
+                    .border_color(line_2)
+                    .cursor_pointer()
+                    .hover(move |st| st.text_color(text).border_color(text))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.help_open = None;
+                        this.jump = Some((SharedString::from(id), 0));
+                        this.jump_at.set(None);
+                        this.flash = None;
+                        cx.notify();
+                    })),
+            );
+        }
+        Some(line)
+    }
+
+    /// The body of «Изменено вами»: what it is and «Вернуть всё», then the changed rows of
+    /// each section under its crumb, each with «Вернуть»; or, when nothing is changed, a line
+    /// that says so.
+    fn changed_body(
+        &mut self,
+        found: Vec<(SettingsSection, Vec<ui::Row>)>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        if found.is_empty() {
+            return div()
+                .pt(px(70.))
+                .px(px(40.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(8.))
+                .text_color(p.text_2)
+                .child(
+                    div()
+                        .size(px(48.))
+                        .rounded_full()
+                        .bg(p.raise_2)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(theme::svg_icon("circle-check", 20., p.text_2)),
+                )
+                .child(
+                    div()
+                        .text_size(theme::fs(15.))
+                        .line_height(theme::fs(20.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(L("Everything is as installed", "Всё как после установки")),
+                )
+                .child(
+                    div()
+                        .text_size(theme::fs(12.5))
+                        .line_height(theme::fs(18.))
+                        .child(L(
+                            "Settings you change will be listed here.",
+                            "Здесь появятся настройки, которые вы поменяли",
+                        )),
+                );
+        }
+        let busy = self.bulk.is_some();
+        let top = div()
+            .mt(px(18.))
+            .mx(px(2.))
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(theme::fs(12.))
+                    .line_height(theme::fs(17.))
+                    .text_color(p.text_3)
+                    .child(help::nb(L(
+                        "Settings that differ from a new install. “Reset” on a row puts back only that one.",
+                        "Настройки, которые отличаются от значений после установки. «Вернуть» у строки возвращает только её",
+                    ))),
+            )
+            .child(
+                ui::button_if(
+                    "set-reset-all",
+                    Some("undo-2"),
+                    if busy {
+                        L("Resetting…", "Возвращаю…")
+                    } else {
+                        L("Reset all", "Вернуть всё")
+                    },
+                    !busy,
+                    p,
+                )
+                .when(!busy, |b| {
+                    b.on_click(
+                        cx.listener(|this, _, _, cx| this.start_reset_all(cx)),
+                    )
+                }),
+            );
+        let mut body = div().flex().flex_col().child(top);
+        for (s, rows) in found {
+            body = body.child(
+                div()
+                    .mt(px(20.))
+                    .flex()
+                    .flex_col()
+                    .child(ui::heading_with(
+                        Some(section_svg(s)),
+                        ui::crumb_words(group_of(s), s.label(), p),
+                        None,
+                        p,
+                    ))
+                    .child(ui::card(ui::draw_changed(rows, p), p)),
             );
         }
         body
@@ -2350,15 +3019,33 @@ impl Render for SettingsView {
                 self.nav_kbd = false;
                 self.saved = None;
                 self.look_page.forget();
+                self.help_open = None;
+                self.help_last = None;
+                self.jump = None;
+                self.flash = None;
+                self.changed_view = false;
+                self.changed_count = None;
+                self.bulk = None;
                 if let Some(s) = &self.search {
                     s.update(cx, |st, cx| st.set_value("", window, cx));
                 }
             }
             return div().into_any_element();
         };
+        self.window_handle = Some(window.window_handle());
         if !ready {
             self.menus.close();
         } else if self.shown != Some(section) {
+            if self.shown.is_none() {
+                // Settings just opened: the pages that load what they show load it now, so
+                // «Изменено вами» counts their rows too.
+                cx.defer_in(window, |this, _, cx| this.load_for_search(cx));
+            } else {
+                self.leave_changed_view();
+            }
+            self.help_open = None;
+            self.jump = None;
+            self.flash = None;
             // A new page appears at once: no fade between pages.
             self.shown = Some(section);
             self.nav_kbd = false;
@@ -2383,9 +3070,86 @@ impl Render for SettingsView {
                 this.enter(section, window, cx)
             });
         }
+        // `--settings-show` (for pictures): «Изменено вами», a row's «?» card (the row brought
+        // into sight first), or a «Часто нужно» jump. Taken once.
+        if ready && let Some(show) = self.model.update(cx, |m, _| m.settings_start.take()) {
+            if show == "changed" {
+                cx.defer_in(window, |this, window, cx| this.open_changed_view(window, cx));
+            } else if let Some(id) = show.strip_prefix("help:") {
+                let id = SharedString::from(id.to_owned());
+                self.jump = Some((id.clone(), 0));
+                self.help_open = Some(id);
+            } else if let Some(id) = show.strip_prefix("jump:") {
+                self.jump = Some((SharedString::from(id.to_owned()), 0));
+            }
+        }
         let (Some(app), Some(snap)) = (app, snap) else {
             return div().into_any_element();
         };
+
+        // «Справка рядом»: which card is out, and what the «?» of the rows do.
+        let help_open = self.help_open.clone();
+        if help_open.is_some() {
+            self.help_last = help_open.clone();
+        }
+        let help_v = motion::presence(
+            window,
+            cx,
+            "set-help-pop",
+            help_open.is_some(),
+            motion::POP_IN,
+            motion::POP_OUT,
+        );
+        self.help_focus
+            .borrow_mut()
+            .top_up(24, || cx.focus_handle().tab_stop(true));
+        ui::help_begin(Some(ui::HelpCtx {
+            shown: help_v.and_then(|v| self.help_last.clone().map(|id| (id, v))),
+            leaving: help_open.is_none(),
+            toggle: Rc::new(cx.listener(|this, e: &ui::HelpPress, _, cx| this.toggle_help(e, cx))),
+            outside: Rc::new(
+                cx.listener(|this, e: &ui::HelpPress, _, cx| this.help_outside(e, cx)),
+            ),
+            focus: self.help_focus.clone(),
+        }));
+        // The row a «Часто нужно» link brought into view: lit at once, fading after a beat.
+        let lit = self.flash.as_ref().and_then(|(id, t)| {
+            let (hold, fade) = (0.25, 0.65);
+            let el = t.elapsed().as_secs_f32();
+            if el >= hold + fade {
+                return None;
+            }
+            window.request_animation_frame();
+            let v = if el < hold || motion::reduced() {
+                1.
+            } else {
+                1. - motion::ease_out((el - hold) / fade)
+            };
+            Some((id.clone(), v))
+        });
+        if lit.is_none() {
+            self.flash = None;
+        }
+        ui::flash(lit);
+
+        // How many rows differ from their defaults (the menu shows it): counted again after a
+        // change, else every few seconds (the engine's settings may change from elsewhere).
+        let mut changed_list = None;
+        if self.changed_view || self.bulk.is_some() {
+            let list = self.changed_rows(&app, &snap, &p, window, cx);
+            let n = list.iter().map(|(_, r)| r.len()).sum();
+            self.changed_count = Some((n, self.saved_gen, Instant::now()));
+            self.keep_changed(&list);
+            changed_list = Some(list);
+        } else if self.changed_count.as_ref().is_none_or(|(_, g, t)| {
+            *g != self.saved_gen || t.elapsed() > Duration::from_secs(3)
+        }) {
+            let list = self.changed_rows(&app, &snap, &p, window, cx);
+            let n = list.iter().map(|(_, r)| r.len()).sum();
+            self.changed_count = Some((n, self.saved_gen, Instant::now()));
+            self.keep_changed(&list);
+        }
+        let changed_n = self.changed_count.as_ref().map_or(0, |(n, _, _)| *n);
 
         let q = self.search_query.trim().to_lowercase();
         if !q.is_empty() {
@@ -2410,8 +3174,9 @@ impl Render for SettingsView {
             };
             let body = self.results(&q, found, &p, cx);
             // A section found by its name (no rows) shows no number but is not dimmed.
-            let nav = self.nav(section, Some(&hits), &p, window, cx);
+            let nav = self.nav(section, Some(&hits), changed_n, &p, window, cx);
             return self.frame(
+                None,
                 L("Search", "Поиск").into(),
                 desc.into(),
                 nav,
@@ -2424,6 +3189,38 @@ impl Render for SettingsView {
         }
         self.first_found = None;
 
+        if self.changed_view {
+            let list = changed_list.unwrap_or_default();
+            let n: usize = list.iter().map(|(_, r)| r.len()).sum();
+            let desc = if n == 0 {
+                L("Everything is as installed", "Всё как после установки").to_owned()
+            } else {
+                tr(
+                    format!(
+                        "{n} {} not as installed",
+                        if n == 1 { "setting" } else { "settings" }
+                    ),
+                    format!(
+                        "{n} {} не как после установки",
+                        plural_ru(n, "настройка", "настройки", "настроек")
+                    ),
+                )
+            };
+            let body = self.changed_body(list, &p, cx);
+            let nav = self.nav(section, None, changed_n, &p, window, cx);
+            return self.frame(
+                Some("undo-2"),
+                L("Changed by you", "Изменено вами").into(),
+                desc.into(),
+                nav,
+                body,
+                at,
+                &p,
+                window,
+                cx,
+            );
+        }
+
         // The search's first hit on this page, laid out in the last frame, comes into view.
         if self.find_pending
             && let Some(hit) = self.find_at.get()
@@ -2432,14 +3229,39 @@ impl Render for SettingsView {
             self.bring_into_view(hit);
         }
         self.find_at.set(None);
+        // The row a «Часто нужно» link asked for, laid out in the last frame, comes into view
+        // and is lit; a row the page does not draw now is given up after a few frames.
+        let mut jumping = None;
+        if let Some((id, tries)) = self.jump.take() {
+            match self.jump_at.take() {
+                Some(hit) => {
+                    self.bring_into_view(hit);
+                    self.flash = Some((id, Instant::now()));
+                    window.request_animation_frame();
+                }
+                None if tries < 3 => jumping = Some((id, tries + 1)),
+                None => {}
+            }
+        }
         ui::page_begin(&self.find_q, self.find_at.clone());
-        let body = self.page(section, &app, &snap, &p, window, cx);
+        if let Some((id, _)) = &jumping {
+            ui::page_jump(id.clone(), self.jump_at.clone());
+            window.request_animation_frame();
+        }
+        self.jump = jumping;
+        let page = self.page(section, &app, &snap, &p, window, cx);
         // A hit to bring into view is laid out in this frame: the next one scrolls to it.
         if ui::page_end() && self.find_pending {
             window.request_animation_frame();
         }
-        let nav = self.nav(section, None, &p, window, cx);
+        // Appearance puts «Часто нужно» under the preview it pins over its top.
+        let often = (section != SettingsSection::Appearance)
+            .then(|| self.often_line(section, &p, cx))
+            .flatten();
+        let body = div().flex().flex_col().children(often).child(page);
+        let nav = self.nav(section, None, changed_n, &p, window, cx);
         self.frame(
+            Some(section_svg(section)),
             section.label().into(),
             section_desc(section).into(),
             nav,
@@ -2449,6 +3271,18 @@ impl Render for SettingsView {
             window,
             cx,
         )
+    }
+}
+
+/// The Russian form of a count: 1 настройка, 2 настройки, 5 настроек.
+fn plural_ru(n: usize, one: &'static str, few: &'static str, many: &'static str) -> &'static str {
+    let (a, b) = (n % 10, n % 100);
+    if a == 1 && b != 11 {
+        one
+    } else if (2..=4).contains(&a) && !(12..=14).contains(&b) {
+        few
+    } else {
+        many
     }
 }
 
@@ -2559,7 +3393,7 @@ fn number_spec(key: Key) -> (u32, u32, String) {
             fmt_num(max as u64)
         ),
         Lang::Ru => format!(
-            "Целое число от 1 до {}, или пусто — без предела.",
+            "Целое число от 1 до {}, или пусто\u{a0}— без предела",
             fmt_num(max as u64)
         ),
     };
@@ -2605,7 +3439,7 @@ fn number_spec(key: Key) -> (u32, u32, String) {
             10_000_000,
             L(
                 "Enter a whole number of KB/s from 16 up, or leave it empty for no limit.",
-                "Целое число КБ/с от 16, или пусто — без предела.",
+                "Целое число КБ/с от 16, или пусто\u{a0}— без предела",
             )
             .to_owned(),
         ),
@@ -2693,7 +3527,7 @@ fn dht_nodes(text: &str) -> Result<Vec<String>, String> {
     {
         Some(bad) => Err(tr(
             format!("“{bad}” is not host:port, such as router.bittorrent.com:6881."),
-            format!("«{bad}» — не хост:порт, например router.bittorrent.com:6881."),
+            format!("«{bad}»\u{a0}— не хост:порт, например router.bittorrent.com:6881"),
         )),
         None => Ok(nodes),
     }
@@ -2735,7 +3569,7 @@ fn proxy_check(t: &str) -> Option<String> {
     (!is_socks5(t)).then(|| {
         L(
             "Write it as socks5://host:port or socks5h://host:port, with user:password@ before the host if the proxy asks for a login.",
-            "Формат: socks5://хост:порт или socks5h://хост:порт; если прокси просит вход — логин:пароль@ перед хостом.",
+            "Формат: socks5://хост:порт или socks5h://хост:порт; если прокси просит вход\u{a0}— логин:пароль@ перед хостом",
         )
         .to_owned()
     })
