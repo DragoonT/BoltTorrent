@@ -203,6 +203,10 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
+fn is_zero_secs(n: &u64) -> bool {
+    *n == 0
+}
+
 impl DayTotals {
     /// Adds a second of traffic: `air` is Air's part of it, `hour` the local hour it came in
     /// and `peers` how many peers exchanged data in it.
@@ -296,7 +300,8 @@ pub struct CopyMark {
     pub at_unix: Option<u64>,
 }
 
-/// Upload by Unix clock hour, with the most recent recorded hour at the end.
+/// A count (bytes, connections, seconds) by Unix clock hour, with the most recent recorded
+/// hour at the end.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HourRing {
@@ -337,6 +342,57 @@ impl HourRing {
             }
         }
         bytes
+    }
+}
+
+/// One clock hour of Air: what happened while BoltTorrent counted it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct AirHour {
+    /// Peers that connected to us themselves.
+    pub incoming: u64,
+    /// How long Air's session was running in this hour; 0: it was not (no adapter, or BoltTorrent
+    /// was closed).
+    pub up_secs: u64,
+}
+
+/// Air's incoming connections and its running time, by the hour.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AirHours {
+    /// When the counting began: the hours before it are unknown, not zero.
+    since_unix: Option<u64>,
+    incoming: HourRing,
+    up_secs: HourRing,
+}
+
+impl AirHours {
+    fn is_empty(&self) -> bool {
+        self.since_unix.is_none()
+    }
+
+    pub(crate) fn add(&mut self, at_unix: u64, incoming: u64, up_secs: u64) {
+        self.since_unix.get_or_insert(at_unix);
+        if incoming > 0 {
+            self.incoming.add(at_unix, incoming);
+        }
+        if up_secs > 0 {
+            self.up_secs.add(at_unix, up_secs);
+        }
+    }
+
+    /// The last 24 clock hours, oldest first; the last is the current one so far. None: before
+    /// the counting began.
+    pub(crate) fn aligned(&self, at_unix: u64) -> [Option<AirHour>; 24] {
+        let hour = at_unix / 3600;
+        let incoming = self.incoming.aligned(at_unix);
+        let up_secs = self.up_secs.aligned(at_unix);
+        std::array::from_fn(|i| {
+            let this = hour.checked_sub(23 - i as u64)?;
+            (this >= self.since_unix? / 3600).then_some(AirHour {
+                incoming: incoming[i],
+                up_secs: up_secs[i],
+            })
+        })
     }
 }
 
@@ -521,6 +577,10 @@ pub struct Seed {
     /// Paused by the session's pause (`pause_reason` is then saved as `manual`, see there).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub session_paused: bool,
+    /// Seconds an unfinished, running download has received nothing (`Telemetry`), since its
+    /// last byte.
+    #[serde(default, skip_serializing_if = "is_zero_secs")]
+    pub stalled_secs: u64,
 }
 
 /// `PauseReason::Session` goes to the file as `manual` (with `Seed::session_paused`).
@@ -567,6 +627,9 @@ pub struct Store {
     /// torrent was running to be stopped.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paused_sessions: Vec<Kind>,
+    /// Air's incoming connections by the hour; absent until Air has run once.
+    #[serde(default, skip_serializing_if = "AirHours::is_empty")]
+    pub air_hours: AirHours,
 }
 
 impl Store {
@@ -871,6 +934,31 @@ mod tests {
         assert!(!seed.super_seeding);
         assert_eq!(s.settings.air_encryption, EncryptionMode::Prefer);
         assert_eq!(s.settings.intake_encryption, EncryptionMode::Prefer);
+        assert_eq!(seed.stalled_secs, 0);
+        assert_eq!(s.air_hours.aligned(1_000_000), [None; 24]);
+    }
+
+    /// The counters of «Здоровье Эфира» and of the health mark: kept, and not written while
+    /// there is nothing in them.
+    #[test]
+    fn air_hours_and_the_time_a_download_stands_survive_a_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("seeds.json");
+        let mut s = Store::load(path.clone()).unwrap();
+        s.seeds.push(Seed::default());
+        s.save().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("air_hours") && !text.contains("stalled_secs"), "{text}");
+
+        s.seeds[0].stalled_secs = 7200;
+        s.air_hours.add(50 * 3600, 4, 30);
+        s.save().unwrap();
+        let back = Store::load(path).unwrap();
+        assert_eq!(back.seeds[0].stalled_secs, 7200);
+        let hours = back.air_hours.aligned(51 * 3600);
+        assert_eq!(hours[21], None);
+        assert_eq!(hours[22], Some(AirHour { incoming: 4, up_secs: 30 }));
+        assert_eq!(hours[23], Some(AirHour::default()));
     }
 
     #[test]

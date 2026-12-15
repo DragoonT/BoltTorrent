@@ -45,6 +45,6 @@ pub use status::{
     TrackerRow, WindowShare, host_of,
 };
 pub use store::{
-    Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,
+    AirHour, Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,
     FilePriority, Kind, PauseReason, SpeedMode, TrackerEntry, UpDown,
 };

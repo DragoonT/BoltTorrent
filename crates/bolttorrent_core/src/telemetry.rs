@@ -9,7 +9,7 @@ use chrono::{DateTime, Local, NaiveDate};
 
 use crate::{
     status::{Event, EventKind, History, Sample, WindowShare, sanitize},
-    store::{CopyMark, Kind, Seed, UpDown, save_json},
+    store::{AirHours, CopyMark, Kind, Seed, UpDown, save_json},
 };
 
 const COPY_MILESTONES: [u32; 10] = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
@@ -28,7 +28,27 @@ pub(crate) struct Observation {
     pub seeding_mark: Option<Instant>,
     /// Milliseconds of seeding not yet counted as a whole second.
     pub seeding_carry_ms: u64,
+    /// When the download was last seen receiving nothing, and the milliseconds not counted yet.
+    stall_mark: Option<Instant>,
+    stall_carry_ms: u64,
+    /// Since when it runs (not checking, not paused).
+    running_since: Option<Instant>,
 }
+
+/// What a download is doing, for the time it stands (`Seed::stalled_secs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fetching {
+    /// Running and unfinished.
+    Going,
+    /// Not running, and nobody stopped it: the session starts or stops, or the check every start
+    /// begins with. The time stands still, so a restart does not begin it again.
+    Held,
+    /// Paused, queued, finished or failed.
+    Over,
+}
+
+/// The longest step of a counter: the PC slept, or the program hung, for the rest.
+const LONGEST_STEP_SECS: u64 = 60;
 
 impl Observation {
     /// Adds the time seeding since the last look to the seed's total.
@@ -44,6 +64,34 @@ impl Observation {
             self.seeding_carry_ms = ms % 1000;
         }
         self.seeding_mark = Some(now);
+    }
+
+    /// Adds the time without a received byte since the last look to the seed's `stalled_secs`.
+    pub fn count_stall(&mut self, seed: &mut Seed, fetching: Fetching, received: bool, now: Instant) {
+        if fetching == Fetching::Over || received {
+            seed.stalled_secs = 0;
+            self.stall_carry_ms = 0;
+        }
+        if fetching != Fetching::Going {
+            self.stall_mark = None;
+            return;
+        }
+        if let Some(mark) = self.stall_mark.filter(|_| !received) {
+            let step = u64::try_from(now.saturating_duration_since(mark).as_millis()).unwrap_or(0);
+            let ms = self.stall_carry_ms + step.min(LONGEST_STEP_SECS * 1000);
+            seed.stalled_secs = seed.stalled_secs.saturating_add(ms / 1000);
+            self.stall_carry_ms = ms % 1000;
+        }
+        self.stall_mark = Some(now);
+    }
+
+    pub fn note_running(&mut self, running: bool, now: Instant) {
+        self.running_since = running.then(|| self.running_since.unwrap_or(now));
+    }
+
+    pub fn running_secs(&self, now: Instant) -> u64 {
+        self.running_since
+            .map_or(0, |since| now.saturating_duration_since(since).as_secs())
     }
 }
 
@@ -96,6 +144,8 @@ pub(crate) struct Telemetry {
     pub observed: HashMap<String, Observation>,
     pending: HashMap<String, PendingTraffic>,
     spells: HashMap<String, UploadSpell>,
+    /// The incoming counter of Air's session at the last look, and when that was.
+    air_seen: Option<(u64, u64)>,
 }
 
 impl Telemetry {
@@ -126,6 +176,7 @@ impl Telemetry {
             observed: HashMap::new(),
             pending: HashMap::new(),
             spells: HashMap::new(),
+            air_seen: None,
         })
     }
 
@@ -274,6 +325,20 @@ impl Telemetry {
             pending.disk = pending.disk.saturating_add(disk);
             pending.peers_max = pending.peers_max.max(peers);
         }
+    }
+
+    /// A look at Air's running session: the peers that connected since the last one, and the
+    /// time it ran.
+    pub fn count_air(&mut self, hours: &mut AirHours, incoming: u64, at_unix: u64) {
+        let (seen, last) = self.air_seen.unwrap_or((0, at_unix));
+        let secs = at_unix.saturating_sub(last).min(LONGEST_STEP_SECS);
+        hours.add(at_unix, counter_delta(seen, incoming), secs);
+        self.air_seen = Some((incoming, at_unix));
+    }
+
+    /// Air's session is over: the next one counts from zero.
+    pub fn air_stopped(&mut self) {
+        self.air_seen = None;
     }
 
     fn add_spell_upload(&mut self, seed: &Seed, up: u64, peers: u32, at_unix: u64) {
@@ -582,6 +647,72 @@ mod tests {
         assert_eq!(seed.up_hours.aligned(36 * hour)[23], 3);
         assert_eq!(seed.up_hours.aligned(36 * hour)[..23], [0; 23]);
         assert_eq!(seed.up_hours.aligned(60 * hour), [0; 24]);
+    }
+
+    #[test]
+    fn airs_incoming_is_counted_by_the_clock_hour_and_unknown_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut telemetry = Telemetry::load(dir.path()).unwrap();
+        let mut hours = AirHours::default();
+        let hour = 3600;
+        let cell = |incoming, up_secs| Some(crate::store::AirHour { incoming, up_secs });
+        assert_eq!(hours.aligned(100 * hour), [None; 24], "nothing counted yet");
+
+        telemetry.count_air(&mut hours, 0, 100 * hour + 3590);
+        telemetry.count_air(&mut hours, 2, 100 * hour + 3595);
+        telemetry.count_air(&mut hours, 5, 101 * hour + 5);
+        let now = hours.aligned(101 * hour + 5);
+        assert_eq!(now[21], None, "before the counting began");
+        assert_eq!(now[22..], [cell(2, 5), cell(3, 10)]);
+
+        // The next session counts from zero, and the time between them is not Air's.
+        telemetry.air_stopped();
+        telemetry.count_air(&mut hours, 1, 103 * hour);
+        telemetry.count_air(&mut hours, 1, 103 * hour + 1);
+        let now = hours.aligned(103 * hour + 1);
+        assert_eq!(now[20..], [cell(2, 5), cell(3, 10), cell(0, 0), cell(1, 1)]);
+        // A PC that slept for hours did not listen all that time.
+        telemetry.count_air(&mut hours, 1, 106 * hour);
+        assert_eq!(hours.aligned(106 * hour)[23], cell(0, LONGEST_STEP_SECS));
+
+        // Saved and read back; a day later nothing of it is left, and the zeros are facts.
+        let text = serde_json::to_string(&hours).unwrap();
+        let back: AirHours = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.aligned(106 * hour), hours.aligned(106 * hour));
+        assert_eq!(back.aligned(200 * hour), [cell(0, 0); 24]);
+    }
+
+    #[test]
+    fn a_download_stands_until_a_byte_comes_or_it_is_stopped() {
+        let start = Instant::now();
+        let at = |secs: u64| start + std::time::Duration::from_secs(secs);
+        let mut obs = Observation::default();
+        let mut seed = Seed::default();
+        let mut look = |obs: &mut Observation, fetching, received, secs| {
+            obs.count_stall(&mut seed, fetching, received, at(secs));
+            seed.stalled_secs
+        };
+        use Fetching::*;
+        assert_eq!(look(&mut obs, Going, false, 0), 0, "the first look starts the clock");
+        assert_eq!(look(&mut obs, Going, false, 20), 20);
+        // The session restarts: the time waits for it, and the stop itself is not counted.
+        assert_eq!(look(&mut obs, Held, false, 30), 20);
+        let mut obs = Observation::default();
+        assert_eq!(look(&mut obs, Held, false, 500), 20, "the check at a start");
+        assert_eq!(look(&mut obs, Going, false, 510), 20);
+        assert_eq!(look(&mut obs, Going, false, 515), 25);
+        // The PC slept for ten hours: a minute of it counts.
+        assert_eq!(look(&mut obs, Going, false, 36_515), 25 + LONGEST_STEP_SECS);
+        assert_eq!(look(&mut obs, Going, true, 36_516), 0, "a byte came");
+        assert_eq!(look(&mut obs, Going, false, 36_520), 4);
+        assert_eq!(look(&mut obs, Over, false, 36_521), 0, "paused, queued or finished");
+        assert_eq!(look(&mut obs, Going, false, 36_600), 0);
+
+        obs.note_running(true, at(100));
+        obs.note_running(true, at(160));
+        assert_eq!(obs.running_secs(at(161)), 61);
+        obs.note_running(false, at(170));
+        assert_eq!(obs.running_secs(at(171)), 0);
     }
 
     #[test]
