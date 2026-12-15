@@ -408,6 +408,32 @@ fn trackers(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                 format!("У {whose}. Не у всех отвечает другой трекер"),
             ),
         };
+        // Only a tracker they can do without is offered to be removed: with none that answers
+        // left nobody would find them (and the engine keeps a private torrent's only one).
+        let mut acts = Vec::new();
+        if b.others_answer {
+            acts.push(act(
+                if one {
+                    L("Remove the tracker", "Убрать трекер").to_owned()
+                } else {
+                    l2(format!("Remove from all {n}"), format!("Убрать у всех {n}"))
+                },
+                "trash",
+                Tone::Plain,
+                Act::RemoveTracker(b.host.clone(), b.hashes.clone()),
+            ));
+        }
+        let running = b.hashes.iter().filter(|h| !checking(h)).cloned().collect();
+        acts.push(act(
+            L("Ask again", "Обновить"),
+            "refresh-cw",
+            if b.others_answer {
+                Tone::Quiet
+            } else {
+                Tone::Main
+            },
+            Act::AskTrackers(running),
+        ));
         out.push(Fix {
             key: format!("tracker-{net:?}-{}", b.host),
             net,
@@ -417,24 +443,7 @@ fn trackers(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
             text,
             when: from.map(|at| since(at, f.now)),
             hash: one.then(|| b.hashes[0].clone()),
-            acts: vec![
-                act(
-                    if one {
-                        L("Remove the tracker", "Убрать трекер").to_owned()
-                    } else {
-                        l2(format!("Remove from all {n}"), format!("Убрать у всех {n}"))
-                    },
-                    "trash",
-                    Tone::Plain,
-                    Act::RemoveTracker(b.host.clone(), b.hashes.clone()),
-                ),
-                act(
-                    L("Ask again", "Обновить"),
-                    "refresh-cw",
-                    Tone::Quiet,
-                    Act::AskTrackers(b.hashes.clone()),
-                ),
-            ],
+            acts,
         });
     }
 }
@@ -1084,6 +1093,16 @@ impl FixesView {
                     .tooltip(tip(L("Show this torrent", "Показать эту раздачу")))
                     .on_click(cx.listener(move |this, _, _, cx| this.show(net, h.clone(), cx)))
             });
+        let when = x.when.clone().map(|w| {
+            div()
+                .flex_shrink_0()
+                .text_size(theme::fs(11.5))
+                .line_height(theme::fs(17.))
+                .font_features(theme::tnum())
+                .text_color(p.text_3)
+                .whitespace_nowrap()
+                .child(w)
+        });
         let acts = div().flex().flex_wrap().gap(px(6.)).mt(px(8.)).children(
             x.acts
                 .iter()
@@ -1108,17 +1127,21 @@ impl FixesView {
                     .bg(soft(tone, p))
                     .child(theme::svg_icon(x.icon, 16., tone)),
             )
-            .child(div().flex_1().min_w_0().child(words).child(acts))
-            .children(x.when.clone().map(|w| {
+            .child(
                 div()
-                    .flex_shrink_0()
-                    .text_size(theme::fs(11.5))
-                    .line_height(theme::fs(17.))
-                    .font_features(theme::tnum())
-                    .text_color(p.text_3)
-                    .whitespace_nowrap()
-                    .child(w)
-            }))
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(11.))
+                            .child(div().flex_1().min_w_0().child(words))
+                            .children(when),
+                    )
+                    // Under the time too: two long buttons fit side by side.
+                    .child(acts),
+            )
     }
 
     fn card(
@@ -1537,6 +1560,12 @@ mod tests {
         let list = with(Some(4000), Some("timed out"), &[]);
         assert_eq!(list.len(), 1);
         assert!(list[0].red);
+        let both = vec!["a".to_owned(), "b".to_owned()];
+        assert_eq!(
+            acts(&list[0]),
+            [&Act::AskTrackers(both)],
+            "the last one they have is not offered to be removed"
+        );
     }
 
     #[test]

@@ -345,7 +345,6 @@ fn half(
         .border_color(if on { p.k } else { p.line_2 })
         .bg(if on { p.card2 } else { p.bg_2 })
         .text_center()
-        .when(off, |d| d.opacity(0.5))
         .child(circle)
         .child(
             div()
@@ -353,15 +352,17 @@ fn half(
                 .text_size(theme::fs(22.))
                 .line_height(theme::fs(28.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
+                // Dim by its words, not by its ground: what lies under must not show through.
+                .text_color(if off { p.text_3 } else { p.text })
                 .child(title.to_owned()),
         )
         .child(
             div()
-                .max_w(px(340.))
+                // 340 at the usual text size, and as much more as the text is bigger.
+                .max_w(theme::fs(13.) * (340. / 13.))
                 .text_size(theme::fs(13.))
                 .line_height(theme::fs(19.))
-                .text_color(p.text_2)
+                .text_color(if off { p.text_3 } else { p.text_2 })
                 .child(text.to_owned()),
         )
         .children(note.map(|(icon, words)| {
