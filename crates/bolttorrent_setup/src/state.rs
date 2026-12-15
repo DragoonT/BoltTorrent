@@ -23,6 +23,9 @@ pub const RECORD: &str = "install.json";
 /// What tools\deploy.ps1 installed before the setup existed.
 pub const LEGACY_UNINSTALL: &str = "uninstall.ps1";
 pub const SHORTCUT: &str = "BoltTorrent.lnk";
+/// Text files the release puts next to the exes (the payload carries them; uninstall removes
+/// them even from a folder without a record).
+pub const DOCS: [&str; 3] = ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md"];
 
 /// The choices on the «Options» page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

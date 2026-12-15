@@ -20,7 +20,7 @@ use crate::{
     payload::{FileEntry, Payload, sha256_of},
     plan::{Action, Plan, Request, Step},
     state::{
-        APP_EXE, CLASSIC_EXE, LEGACY_UNINSTALL, RECORD, Record, SETUP_EXE, SHORTCUT,
+        APP_EXE, CLASSIC_EXE, DOCS, LEGACY_UNINSTALL, RECORD, Record, SETUP_EXE, SHORTCUT,
         UNINSTALL_KEY, read_record, today,
     },
     sys::{Shortcut, System, is_under, with_suffix},
@@ -157,7 +157,8 @@ pub fn ours(name: &str, record: Option<&Record>) -> bool {
         .unwrap_or_default();
     known
         .iter()
-        .map(|k| k.to_string())
+        .chain(DOCS.iter())
+        .map(|k| k.to_lowercase())
         .chain(listed)
         .any(|k| {
             n == k

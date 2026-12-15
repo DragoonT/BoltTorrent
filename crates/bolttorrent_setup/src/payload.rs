@@ -367,12 +367,15 @@ pub mod tests {
         let b = dir.join("bolttorrent-classic.exe.src");
         std::fs::write(&a, format!("app {version}").repeat(1000)).unwrap();
         std::fs::write(&b, format!("classic {version}").repeat(700)).unwrap();
+        let lic = dir.join("LICENSE.src");
+        std::fs::write(&lic, "Apache License 2.0").unwrap();
         let out = dir.join(format!("setup-{version}.exe"));
         pack(
             &bare,
             &[
                 ("bolttorrent.exe".into(), a),
                 ("bolttorrent-classic.exe".into(), b),
+                ("LICENSE".into(), lic),
             ],
             version,
             built,
@@ -390,7 +393,7 @@ pub mod tests {
         let p = Payload::open(&setup).unwrap().expect("a payload");
         assert_eq!(p.manifest.version, "2.0.0+abc");
         assert_eq!(p.manifest.built, Some(100));
-        assert_eq!(p.manifest.files.len(), 2);
+        assert_eq!(p.manifest.files.len(), 3);
         assert_eq!(p.setup_len(), 17 * 50);
         let mut seen = 0;
         p.verify(&mut |done, _| seen = done).unwrap();

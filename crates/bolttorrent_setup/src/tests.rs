@@ -150,7 +150,8 @@ fn a_first_install_puts_everything_in_place() {
     );
     let record = state::read_record(&b.t.sys, &dir).unwrap();
     assert_eq!(record.version, V1);
-    assert_eq!(record.files.len(), 2);
+    assert_eq!(record.files.len(), 3);
+    assert!(dir.join("LICENSE").exists(), "the licence goes next to the exes");
     // no staging folder is left next to it
     let parent: Vec<_> = std::fs::read_dir(dir.parent().unwrap())
         .unwrap()
@@ -228,7 +229,7 @@ fn an_update_replaces_the_files_and_keeps_the_options() {
     // nothing moved aside is left
     assert_eq!(
         b.files(),
-        vec![RECORD, CLASSIC_EXE, SETUP_EXE, APP_EXE]
+        vec!["LICENSE", RECORD, CLASSIC_EXE, SETUP_EXE, APP_EXE]
             .into_iter()
             .map(String::from)
             .collect::<Vec<_>>()
