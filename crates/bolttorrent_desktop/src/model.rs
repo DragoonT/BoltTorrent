@@ -657,6 +657,15 @@ impl AppModel {
 
     /// How many torrents of a tab are busy: giving something away (Air) or downloading
     /// (Intake). The title bar's mode switch shows it.
+    /// The torrents of a network in its first filter chip («Отдают», «Качаются»): what the
+    /// tab's number says.
+    pub fn active_count(&self, kind: Kind) -> usize {
+        self.torrents_of(kind)
+            .into_iter()
+            .filter(|t| crate::views::list::sort::passes(kind, Filter::Active, t))
+            .count()
+    }
+
     pub fn busy_count(&self, kind: Kind) -> usize {
         self.torrents_of(kind)
             .into_iter()

@@ -599,7 +599,9 @@ impl Render for TitleBarView {
         let p = theme::colors(cx);
         let m = self.model.read(cx);
         let demo = m.is_demo();
-        let busy = [m.busy_count(Kind::Air), m.busy_count(Kind::Intake)];
+        // As the first chip under the tab counts («Отдают», «Качаются», «Активные»), so the
+        // number on the tab is one the list explains.
+        let busy = [m.active_count(Kind::Air), m.active_count(Kind::Intake)];
         let quiet_on = m
             .snap
             .as_deref()
@@ -760,13 +762,32 @@ impl Render for TitleBarView {
                 TabId::Stats => L("Statistics", "Статистика"),
                 TabId::All => L("Seeds and downloads together", "Раздачи и загрузки вместе"),
             };
+            // What the number counts, in the words of the chip that shows the same.
+            let counted = match (t, lang()) {
+                (TabId::Air, Lang::En) => format!(" · {count} seeding"),
+                (TabId::Air, Lang::Ru) => format!(
+                    " · {count} {}",
+                    crate::i18n::plural(count as u64, ["", ""], ["отдаёт", "отдают", "отдают"])
+                ),
+                (TabId::Intake, Lang::En) => format!(" · {count} downloading"),
+                (TabId::Intake, Lang::Ru) => format!(
+                    " · {count} {}",
+                    crate::i18n::plural(count as u64, ["", ""], ["качается", "качаются", "качаются"])
+                ),
+                (TabId::All, Lang::En) => format!(" · {count} active"),
+                (TabId::All, Lang::Ru) => format!(
+                    " · {count} {}",
+                    crate::i18n::plural(count as u64, ["", ""], ["активна", "активны", "активны"])
+                ),
+                (TabId::Stats, _) => String::new(),
+            };
             let hint = match lang() {
                 Lang::En => format!(
-                    "{what} (Ctrl+{}) · double-click to rename, right-click for more",
+                    "{what}{counted} (Ctrl+{}) · double-click to rename, right-click for more",
                     slot + 1
                 ),
                 Lang::Ru => format!(
-                    "{what} (Ctrl+{}) · двойной щелчок — переименовать, правый — ещё",
+                    "{what}{counted} (Ctrl+{}) · двойной щелчок — переименовать, правый — ещё",
                     slot + 1
                 ),
             };
