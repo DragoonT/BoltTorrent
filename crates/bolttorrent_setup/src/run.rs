@@ -21,7 +21,7 @@ use crate::{
     plan::{Action, Plan, Request, Step},
     state::{
         APP_EXE, CLASSIC_EXE, DOCS, LEGACY_UNINSTALL, RECORD, Record, SETUP_EXE, SHORTCUT,
-        UNINSTALL_KEY, read_record, today,
+        UNINSTALL_KEY, open_copies, read_record, today,
     },
     sys::{Shortcut, System, is_under, with_suffix},
 };
@@ -48,6 +48,9 @@ pub struct Outcome {
     pub leftovers: Vec<PathBuf>,
     /// The installed app (to start it from «Done»).
     pub app: PathBuf,
+    /// The program's files this run wrote because they were missing or differed (a repair
+    /// reports how many it put back).
+    pub replaced: Vec<String>,
 }
 
 enum Undo {
@@ -120,6 +123,11 @@ pub fn execute(
         total: plan.steps.len(),
     });
     for (index, step) in plan.steps.iter().enumerate() {
+        if req.cancelled() {
+            (r.on)(Event::Undoing);
+            r.undo_all();
+            return Err(SetupError::Cancelled);
+        }
         (r.on)(Event::Step {
             index,
             step: *step,
@@ -274,18 +282,7 @@ impl Run<'_> {
         let (sys, plan) = (self.sys, self.plan);
         let procs = &*sys.procs;
         let dir = &plan.dir;
-        let running = |list: Vec<crate::sys::Proc>| -> Vec<crate::sys::Proc> {
-            list.into_iter()
-                .filter(|p| !sys.ignore_pids.contains(&p.pid))
-                // another setup (the installed copy waiting for this one) holds nothing to close
-                .filter(|p| {
-                    !p.exe
-                        .file_name()
-                        .is_some_and(|n| n.eq_ignore_ascii_case(SETUP_EXE))
-                })
-                .collect()
-        };
-        let mut left = running(procs.running_in(dir));
+        let mut left = open_copies(sys, dir);
         if left.is_empty() {
             return Ok(());
         }
@@ -326,7 +323,7 @@ impl Run<'_> {
             let _ = procs.kill(p.pid);
             procs.wait_exit(p.pid, Duration::from_secs(10));
         }
-        let still = running(procs.running_in(dir));
+        let still = open_copies(sys, dir);
         if still.is_empty() {
             Ok(())
         } else {
@@ -427,6 +424,7 @@ impl Run<'_> {
         }
         let total = p.manifest.total();
         let on = &mut *self.on;
+        let req = self.req;
         if !files.is_empty() {
             p.extract(
                 fs,
@@ -435,11 +433,15 @@ impl Run<'_> {
                         .contains(&e.name.to_lowercase())
                         .then(|| dest(&e.name))
                 },
-                &mut |done| on(Event::Bytes { done, total }),
+                &mut |done| {
+                    on(Event::Bytes { done, total });
+                    !req.cancelled()
+                },
             )?;
         }
         for f in &files {
             self.staged.push((f.name.clone(), dest(&f.name)));
+            self.out.replaced.push(f.name.clone());
         }
         if setup_copy {
             let to = dest(SETUP_EXE);

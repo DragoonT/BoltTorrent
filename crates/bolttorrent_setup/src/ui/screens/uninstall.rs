@@ -1,60 +1,227 @@
-//! «Uninstall BoltTorrent?»: the list stays unless the box is ticked.
+//! [U1] «Uninstall BoltTorrent?» as «Опись»: every change it takes back is a row, in the order it
+//! runs; what stays is said aside, and the list and settings stay unless the box is ticked (then
+//! they go to the Recycle Bin, never deleted for good). Downloaded files are never touched.
 
-use gpui_kit::{Context, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px};
+use gpui_kit::{ParentElement as _, Styled as _, div, px};
 
 use crate::ui::{
-    SetupView,
-    kit::{self, Kind, Page, any},
+    kit::{self, Btn, Cell, Control, Kind, Line, Page, Tone, Ui, act},
     state::{Screen, State},
     theme::Palette,
+    words,
 };
-use bolttorrent_setup::i18n::L;
+use bolttorrent_setup::{i18n::L, plan::Step};
 
-pub fn page(s: &State, p: &Palette, cx: &mut Context<SetupView>) -> Page {
-    let hint = format!(
-        "{} {}",
-        L("Moves to the Recycle Bin:", "В Корзину уйдёт папка"),
-        s.data_dir.display(),
+/// `%APPDATA%\bolttorrent · 1,8 МБ`.
+pub fn data_detail(s: &State) -> String {
+    match s.data {
+        Some(d) => format!("%APPDATA%\\bolttorrent · {}", words::size(d.bytes)),
+        None => "%APPDATA%\\bolttorrent".to_owned(),
+    }
+}
+
+/// The warning under a ticked box.
+fn data_warning(s: &State) -> String {
+    let size = s.data.map(|d| words::size(d.bytes)).unwrap_or_default();
+    let what = match s.data.and_then(|d| d.seeds) {
+        Some(n) => format!(
+            "{}{}",
+            words::seeds(n),
+            L(", settings and logs", ", настройки и журнал")
+        ),
+        None => L("Your list, settings and logs", "Список раздач, настройки и журнал").to_owned(),
+    };
+    // the folder is named in the row already
+    format!(
+        "{what} ({size}) {}",
+        L(
+            "go to the Recycle Bin. A new install will start with an empty list",
+            "уйдут в корзину. После переустановки BoltTorrent начнёт с пустого списка",
+        )
+    )
+}
+
+/// The rows of what uninstall takes back, in the order the engine runs it. With `states` (U2)
+/// each row ticks off as its steps pass, and closing an open BoltTorrent leads.
+pub fn removal_lines(s: &State, states: bool, pal: &Palette) -> Vec<Line> {
+    let p = &s.progress;
+    let cell = |steps: &[Step]| -> Cell {
+        if !states {
+            return Cell::None;
+        }
+        if steps.iter().all(|x| p.done.contains(x)) && !steps.is_empty() {
+            Cell::Done
+        } else if p.step.is_some_and(|x| steps.contains(&x)) {
+            if steps.contains(&Step::CloseApp) {
+                Cell::Spin
+            } else {
+                Cell::Running
+            }
+        } else {
+            Cell::Waiting
+        }
+    };
+    let mut out = Vec::new();
+    if states && s.was_open {
+        out.push(
+            Line::new("power", L("Close the running BoltTorrent", "Закрыть открытый BoltTorrent"))
+                .detail(L("its list is saved", "список сохранится"))
+                .cell(cell(&[Step::CloseApp])),
+        );
+    }
+    let c = &s.current;
+    if c.torrent || c.magnet {
+        let back = s
+            .previous
+            .as_ref()
+            .map(|n| format!("{} {n}", L("back to", "вернём")))
+            .unwrap_or_default();
+        out.push(
+            Line::new("magnet", L(".torrent and magnet links", ".torrent и magnet-ссылки"))
+                .detail(back)
+                .cell(cell(&[Step::HandBack])),
+        );
+    }
+    if c.autostart {
+        out.push(
+            Line::new("power", L("Start with Windows", "Запуск вместе с Windows"))
+                .detail("HKCU\\…\\Run")
+                .cell(cell(&[Step::RemoveAutostart])),
+        );
+    }
+    out.push(
+        Line::new(
+            "layout-grid",
+            if c.desktop_shortcut {
+                L("Start menu and desktop shortcuts", "Ярлыки в «Пуске» и на рабочем столе")
+            } else {
+                L("Start menu shortcut", "Ярлык в меню «Пуск»")
+            },
+        )
+        .detail("BoltTorrent.lnk")
+        .cell(cell(&[Step::RemoveShortcuts])),
     );
+    out.push(
+        Line::new("app-window", L("Settings › Apps entry", "Запись в «Приложениях»"))
+            .cell(cell(&[Step::RemoveAppsEntry])),
+    );
+    if states && s.delete_data && s.data.is_some() {
+        out.push(
+            Line::new("list", L("Your list and settings → Recycle Bin", "Список и настройки → в корзину"))
+                .detail(data_detail(s))
+                .icon_color(pal.amber)
+                .cell(cell(&[Step::DeleteData])),
+        );
+    }
+    out.push(
+        Line::new("package", L("Program", "Программа"))
+            .detail(format!(
+                "{} · {}",
+                words::short_path(&s.dir, 4),
+                words::size(s.installed_size.max(1))
+            ))
+            .cell(cell(&[Step::RemoveFiles])),
+    );
+    out
+}
+
+pub fn page(s: &State, ui: &mut Ui) -> Page {
+    let p = ui.p;
+    let gone: Vec<_> = removal_lines(s, false, &p)
+        .into_iter()
+        .map(|l| kit::line(l, &p, true))
+        .collect();
+    let files = kit::line(
+        Line::new("download", L("Downloaded and seeded files", "Скачанные и раздаваемые файлы"))
+            .detail(L("never deleted", "никогда не удаляются"))
+            .icon_color(p.ok),
+        &p,
+        true,
+    );
+    let data_row = s.data.map(|_| {
+        let on = s.delete_data;
+        // the size first: the tick box takes the end of the row
+        let detail = match s.data {
+            Some(d) => format!("{} · %APPDATA%\\bolttorrent", words::size(d.bytes)),
+            None => data_detail(s),
+        };
+        let mut l = Line::new("list", L("Your list and settings", "Список раздач и настройки"))
+            .detail(detail);
+        if on {
+            l = l.icon_color(p.amber).below(data_warning(s), p.amber);
+        }
+        kit::line_control(
+            ui,
+            "delete-data",
+            l,
+            Control::Tick {
+                on,
+                word: L("delete", "удалить").to_owned(),
+                color: p.red,
+            },
+            L("Also delete my list and settings", "Также удалить список раздач и настройки"),
+            act(|v, _, cx| v.toggle_delete_data(cx)),
+        )
+    });
+    let mut groups = vec![(L("Removed", "Уберём"), gone)];
+    match (data_row, s.delete_data) {
+        (Some(row), true) => {
+            groups.push((L("To the Recycle Bin", "В корзину"), vec![row]));
+            groups.push((L("Left as is", "Не трогаем"), vec![files]));
+        }
+        (Some(row), false) => groups.push((L("Left as is", "Не трогаем"), vec![row, files])),
+        (None, _) => groups.push((L("Left as is", "Не трогаем"), vec![files])),
+    }
     let body = div()
+        .w_full()
         .flex()
         .flex_col()
-        .gap(px(10.))
-        .child(kit::heading(L("Uninstall BoltTorrent?", "Удалить BoltTorrent?"), p))
-        .child(kit::lead(
-            L(
-                "The program, its shortcuts and its entry in Settings › Apps go. .torrent files and magnet links go back to the program that opened them before. Downloaded files are never touched.",
-                "Удалятся программа, её ярлыки и запись в «Параметрах». Файлы .torrent и magnet-ссылки вернутся программе, которая открывала их раньше. Скачанные файлы не трогаются никогда.",
-            ),
-            p,
+        .child(kit::titled(
+            kit::tile("trash", Tone::Red, false, &p),
+            L("Uninstall BoltTorrent?", "Удалить BoltTorrent?"),
+            &p,
         ))
-        .child(div().h(px(6.)))
-        .child(
-            kit::tick_row(
-                "delete-data",
-                s.delete_data,
-                L(
-                    "Also delete my list of torrents and settings",
-                    "Удалить также мой список раздач и настройки",
-                ),
-                Some(&hint),
-                p,
-            )
-            .on_click(cx.listener(|v, _, _, cx| v.toggle_delete_data(cx))),
-        );
-    // opened from Settings > Apps «Uninstall», Cancel closes; from the maintenance page, it goes back
-    let cancel = if s.back == Screen::ConfirmUninstall {
-        kit::button("cancel", L("Cancel", "Отмена"), Kind::Secondary, true, p)
-            .on_click(cx.listener(|v, _, window, cx| v.close(window, cx)))
+        .child(div().mt(px(14.)).w_full().child(kit::ledger(groups, &p)));
+    let remove = kit::button(
+        ui,
+        Btn::new(
+            "uninstall",
+            if s.delete_data {
+                L("Uninstall and delete data", "Удалить всё")
+            } else {
+                L("Uninstall", "Удалить")
+            },
+            Kind::Danger,
+        ),
+        act(|v, _, cx| v.uninstall(cx)),
+    );
+    let primary = ui.ctl.acts.len() - 1;
+    ui.ctl.primary = Some(primary);
+    // opened from Settings › Apps «Uninstall», Cancel closes; from the maintenance page, it goes back
+    let cancel_act = if s.back == Screen::Uninstall {
+        act(|v, window, cx| v.close(window, cx))
     } else {
-        kit::button("back", L("Back", "Назад"), Kind::Secondary, true, p)
-            .on_click(cx.listener(|v, _, _, cx| v.back(cx)))
+        act(|v, _, cx| v.back(cx))
     };
-    let remove = kit::button("remove", L("Uninstall", "Удалить"), Kind::Danger, true, p)
-        .on_click(cx.listener(|v, _, _, cx| v.uninstall(cx)));
-    Page {
-        body: any(body),
-        left: vec![any(cancel)],
-        right: vec![any(remove)],
+    let cancel = kit::button(
+        ui,
+        Btn::new("cancel", L("Cancel", "Отмена"), Kind::Secondary),
+        cancel_act.clone(),
+    );
+    ui.ctl.escape = Some(cancel_act);
+    let mut page = Page::new(body);
+    page.buttons = vec![remove, cancel];
+    page.foot_gap = 14.;
+    if s.open {
+        page.fine = Some(kit::fine(
+            L(
+                "BoltTorrent is open: it will close and save its list",
+                "BoltTorrent открыт: он закроется и сохранит список",
+            ),
+            Some("info"),
+            p.text_3,
+            &p,
+        ));
     }
+    page
 }

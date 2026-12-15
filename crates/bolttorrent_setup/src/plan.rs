@@ -1,7 +1,13 @@
 //! What a run will do, as a list of steps decided before anything changes: install (fresh or
 //! over an older version), repair, change options, uninstall.
 
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use bolttorrent_winint::Assoc;
 
@@ -38,6 +44,10 @@ pub struct Request {
     pub force_close: bool,
     /// Another folder for a first install.
     pub dir: Option<PathBuf>,
+    /// Set from another thread (the window's «Stop») to stop an install, repair or change: the
+    /// run stops before its next step, or in the middle of unpacking, and puts back what it did
+    /// (`SetupError::Cancelled`). Uninstall does not stop half way.
+    pub cancel: Option<Arc<AtomicBool>>,
 }
 
 impl Request {
@@ -49,7 +59,17 @@ impl Request {
             force_downgrade: false,
             force_close: false,
             dir: None,
+            cancel: None,
         }
+    }
+
+    /// Whether «Stop» was pressed (never for uninstall).
+    pub fn cancelled(&self) -> bool {
+        self.action != Action::Uninstall
+            && self
+                .cancel
+                .as_ref()
+                .is_some_and(|c| c.load(Ordering::SeqCst))
     }
 }
 
