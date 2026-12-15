@@ -118,19 +118,24 @@ pub fn detect(sys: &System) -> Option<Installed> {
     if !entry && !exe {
         return None;
     }
-    let record = read_record(sys, &dir);
-    let version = record
-        .as_ref()
-        .map(|r| r.version.clone())
-        .or_else(|| reg.get(&key, "DisplayVersion"))
-        .filter(|v| !v.is_empty());
-    let built = record.as_ref().and_then(|r| r.built).or_else(|| {
-        reg.get(&key, "BoltTorrentBuild")
-            .and_then(|b| b.trim().parse().ok())
-    });
     let by_script = reg
         .get(&key, "UninstallString")
         .is_some_and(|u| u.to_lowercase().contains(LEGACY_UNINSTALL));
+    let record = read_record(sys, &dir);
+    // tools\deploy.ps1 run after the setup replaces the exes and the entry but leaves the
+    // setup's record behind: then the entry, not the record, says what is installed
+    let trusted = record.as_ref().filter(|_| !by_script);
+    let version = trusted
+        .map(|r| r.version.clone())
+        .or_else(|| reg.get(&key, "DisplayVersion"))
+        .filter(|v| !v.is_empty());
+    let built = match trusted {
+        Some(r) => r.built,
+        None if by_script => None,
+        None => reg
+            .get(&key, "BoltTorrentBuild")
+            .and_then(|b| b.trim().parse().ok()),
+    };
     Some(Installed {
         dir,
         version,

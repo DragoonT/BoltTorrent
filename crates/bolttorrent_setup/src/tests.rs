@@ -328,6 +328,22 @@ fn an_old_deploy_script_install_is_taken_over() {
     assert!(!state::detect(&b.t.sys).unwrap().by_script);
 }
 
+#[test]
+fn deploy_ps1_after_the_setup_is_believed_over_the_old_record() {
+    let mut b = Bench::new();
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    // tools\deploy.ps1 copies new exes and writes its own entry; install.json stays behind
+    let key = b.t.sys.root.at(UNINSTALL_KEY);
+    b.reg().set(&key, "DisplayVersion", "2.0.0+deploy1").unwrap();
+    b.reg()
+        .set(&key, "UninstallString", "powershell.exe -File \"x\\uninstall.ps1\"")
+        .unwrap();
+    let inst = state::detect(&b.t.sys).unwrap();
+    assert!(inst.by_script);
+    assert_eq!(inst.version.as_deref(), Some("2.0.0+deploy1"));
+    assert_eq!(inst.built, None);
+}
+
 // ---- closing BoltTorrent ---------------------------------------------------------------------------
 
 #[test]

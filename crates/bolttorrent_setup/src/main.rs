@@ -111,7 +111,7 @@ fn run(cli: &cli::Cli, args: &[OsString]) -> Result<i32, SetupError> {
         sys.procs.own_pid(),
         nonce,
     ) {
-        match selfremove::relocate(&sys, &temp, &exe, args) {
+        match selfremove::relocate(&sys, &temp, &exe, &absolute_args(args)) {
             Ok(code) => return Ok(code),
             // could not move out: go on from here; what stays is removed at the next sign-in
             Err(e) => eprintln!("{e}"),
@@ -131,6 +131,27 @@ fn run(cli: &cli::Cli, args: &[OsString]) -> Result<i32, SetupError> {
         selfremove::schedule_own_cleanup(&sys);
     }
     Ok(code)
+}
+
+/// The arguments for the relocated copy with folder values made absolute: it starts in its own
+/// temp folder (never in the install folder, which it could not remove while standing in it).
+fn absolute_args(args: &[OsString]) -> Vec<OsString> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut folder_next = false;
+    for a in args {
+        if folder_next {
+            out.push(
+                std::path::absolute(std::path::Path::new(a))
+                    .map(PathBuf::into_os_string)
+                    .unwrap_or_else(|_| a.clone()),
+            );
+            folder_next = false;
+            continue;
+        }
+        folder_next = matches!(a.to_str(), Some("--root" | "--dir" | "/root" | "/dir"));
+        out.push(a.clone());
+    }
+    out
 }
 
 fn verify(payload: Result<Option<Payload>, SetupError>) -> i32 {
@@ -273,4 +294,22 @@ fn window(
         shot: None,
         start,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_relocated_copy_gets_absolute_folders() {
+        let args: Vec<OsString> = ["--root", "sandbox", "--uninstall", "--dir", "C:\\x"]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        let out = absolute_args(&args);
+        assert!(std::path::Path::new(&out[1]).is_absolute());
+        assert!(out[1].to_string_lossy().ends_with("sandbox"));
+        assert_eq!(out[2], "--uninstall");
+        assert_eq!(out[4], "C:\\x");
+    }
 }
