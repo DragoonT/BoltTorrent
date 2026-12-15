@@ -1042,3 +1042,50 @@ fn when_done_is_a_menu_and_sleep_comes_with_undo(cx: &mut TestAppContext) {
         "nothing to warn about"
     );
 }
+
+impl Win {
+    /// A key down and up: a focused control is pressed when the key comes up.
+    fn press(&mut self, key: &'static str) {
+        self.cx.simulate_keystrokes(key);
+        let keystroke = gpui_kit::Keystroke::parse(key).expect("a key");
+        self.cx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+        self.settle();
+    }
+}
+
+fn has(m: &AppModel, hash: &str) -> bool {
+    m.snap
+        .as_ref()
+        .is_some_and(|s| s.torrents.iter().any(|t| t.info_hash == hash))
+}
+
+/// Audit 3: Enter answers a question with its main button while the dialog itself has the
+/// focus; Tab moves through its box and buttons in order, and a button Tab reached presses
+/// itself with Enter.
+#[gpui_kit::test]
+fn enter_answers_a_question_and_tab_goes_through_its_buttons(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    let hash = w.read(|m| {
+        m.snap
+            .as_ref()
+            .and_then(|s| s.torrents.iter().find(|t| t.kind == Kind::Intake))
+            .map(|t| t.info_hash.clone())
+            .expect("the demo has downloads")
+    });
+    let h = hash.clone();
+    w.update_model(|m, cx| m.ask_remove(Some(vec![h]), cx));
+    assert!(w.read(|m| m.removing.is_some()), "the question is open");
+    // Tab: the box «also delete the files»; Tab: «Cancel». Enter there cancels (a focused
+    // control is pressed when the key comes up, as on Windows).
+    w.keys("tab tab");
+    w.press("enter");
+    assert!(w.read(|m| m.removing.is_none()), "Cancel took Enter");
+    assert!(w.read(|m| has(m, &hash)), "nothing was removed");
+    // Opened again, the dialog has the focus: Enter is «Remove».
+    let h = hash.clone();
+    w.update_model(|m, cx| m.ask_remove(Some(vec![h]), cx));
+    w.keys("enter");
+    assert!(w.read(|m| m.removing.is_none()), "Enter answered");
+    w.wait(|m| !has(m, &hash));
+}

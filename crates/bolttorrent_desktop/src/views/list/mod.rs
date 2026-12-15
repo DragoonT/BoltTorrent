@@ -1168,8 +1168,13 @@ impl ListView {
                         fk == Filter::Attention,
                         p,
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.model.update(cx, |m, cx| m.set_filter(fk, cx))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        this.model.update(cx, |m, cx| m.set_filter(fk, cx));
+                        // A chip is a Tab stop; a click on it leaves the keys with the rows it
+                        // filters, as a toolbar's buttons do.
+                        if !ev.is_keyboard() {
+                            window.focus(&this.focus, cx);
+                        }
                     })),
                 );
             }

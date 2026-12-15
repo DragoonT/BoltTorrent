@@ -878,15 +878,27 @@ fn shadow_of((color, y, blur): (u32, f32, f32)) -> BoxShadow {
 }
 
 /// The ring of a control the keyboard is on (`focus_visible`): 2 px of the third grey, which
-/// stands 4.5:1 on every ground, hugging the control's own corners.
+/// stands 4.5:1 on every ground, hugging the control's own corners. For a control with an
+/// opaque face; one that is see-through takes `focus_ring_on`.
 pub fn focus_ring(p: &Palette) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color: p.text_3,
+    vec![ring_shadow(p.text_3, 2.)]
+}
+
+/// `focus_ring` for a see-through control (a ghost button, a check, a chip) on `ground`: GPUI
+/// paints a shadow as a filled box under the control, which would show through it, so a box of
+/// the ground's colour covers the inside again, leaving a 1 px gap and the 2 px ring outside.
+pub fn focus_ring_on(p: &Palette, ground: Hsla) -> Vec<BoxShadow> {
+    vec![ring_shadow(p.text_3, 3.), ring_shadow(ground, 1.)]
+}
+
+fn ring_shadow(color: Hsla, spread: f32) -> BoxShadow {
+    BoxShadow {
+        color,
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
-        spread_radius: px(2.),
+        spread_radius: px(spread),
         inset: false,
-    }]
+    }
 }
 
 /// The current palette.

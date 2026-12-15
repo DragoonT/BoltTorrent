@@ -159,12 +159,16 @@ pub fn more_chip(
         .child(icon(glyph::CHEVRON_DOWN, 9.))
 }
 
-/// The look of a chip, on or off, without its words.
+/// The look of a chip, on or off, without its words. A Tab stop: Enter or Space picks it, and
+/// the keyboard's focus shows as a 2 px ring.
 fn chip_face(id: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div> {
     let (hover_bg, hover_fg) = (p.raise_2, p.text);
+    let ring = theme::focus_ring_on(p, p.bg);
     let id: SharedString = id.into();
     div()
         .id(id)
+        .tab_index(0)
+        .focus_visible(move |s| s.shadow(ring))
         .flex_shrink_0()
         .h(px(26.))
         .px(px(10.))
