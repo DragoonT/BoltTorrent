@@ -8,8 +8,8 @@
 [Скачать](../../releases/latest) · [Возможности](#возможности) · [Снимки](#поближе) · [Сборка](#сборка-из-исходников) · [Вопросы](#вопросы-и-ответы) · [English](README.md)
 
 ![Windows 10 и 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4?logo=windows&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-движок%20%2B%20окно-B7410E?logo=rust&logoColor=white)
-![Лицензия Apache-2.0](https://img.shields.io/badge/лицензия-Apache--2.0-3DA639)
+![Rust](https://img.shields.io/badge/Rust-%D0%B4%D0%B2%D0%B8%D0%B6%D0%BE%D0%BA%20%2B%20%D0%BE%D0%BA%D0%BD%D0%BE-B7410E?logo=rust&logoColor=white)
+![Лицензия Apache-2.0](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-Apache--2.0-3DA639)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">

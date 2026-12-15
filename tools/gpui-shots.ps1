@@ -15,7 +15,10 @@ param(
     [int]$Height = 820,
     [ValidateSet("en", "ru")][string]$Lang = "en",
     [int]$DelayMs = 1500,
-    [int]$TimeoutSec = 40
+    [int]$TimeoutSec = 40,
+    # Views of the caller's own, added to the table below: name -> "a=b&c=d", as there
+    # (tools\readme-media.ps1 passes the README's).
+    [System.Collections.IDictionary]$Extra = $null
 )
 $ErrorActionPreference = "Stop"
 
@@ -335,6 +338,7 @@ $views = [ordered]@{
     "search-large"         = "mode=intake&open=search&q=amd64&appearance={'text_size':125}"
     "search-plugins-large" = "look=classic&mode=intake&open=plugins&theme=light&appearance={'text_size':125}"
 }
+if ($Extra) { foreach ($k in $Extra.Keys) { $views[$k] = $Extra[$k] } }
 
 if (-not (Test-Path $Exe)) { throw "$Exe not found: build it with cargo build -p bolttorrent-desktop" }
 New-Item -ItemType Directory -Force $Out | Out-Null
