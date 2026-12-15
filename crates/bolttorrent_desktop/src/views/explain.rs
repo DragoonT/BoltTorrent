@@ -9,6 +9,7 @@
 //! A press, or Enter / Space while it has the focus, opens the card; a second press, Esc or a
 //! press beside the card closes it.
 
+use crate::theme::KeyStop as _;
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -96,6 +97,7 @@ impl RenderOnce for Explain {
             .when(open, |d| d.bg(p.raise_2))
             .cursor_pointer()
             .tab_index(0)
+            .key_spot()
             .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
             .focus_visible(move |s| s.border_1().border_color(ring))
             .child(theme::svg_icon_inherit("circle-question-mark", 16.))

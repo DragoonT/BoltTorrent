@@ -171,6 +171,7 @@ fn chip_face(id: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div
         .id(id)
         .tab_index(0)
         .focus_visible(move |s| s.shadow(ring))
+        .key_spot()
         .flex_shrink_0()
         .h(px(26.))
         .px(px(10.))

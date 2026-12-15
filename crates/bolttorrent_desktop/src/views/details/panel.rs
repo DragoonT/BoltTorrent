@@ -14,7 +14,8 @@
 use crate::theme::KeyStop as _;
 use chrono::Timelike as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, Div, FontWeight, Hsla, InteractiveElement as _,
+    AnyElement, ClickEvent, ClipboardItem, Context, Div, FontWeight, Hsla,
+    InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, point,
     prelude::FluentBuilder as _, px,
@@ -357,6 +358,7 @@ fn main_button(id: String, act: MainAct, label: &str, p: &Palette) -> Stateful<D
         .cursor_pointer()
         .tab_index(0)
         .focus_visible(move |s| s.shadow(ring))
+        .key_spot()
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(press))
         .child(theme::icon_inherit(act.glyph(), 16.))
@@ -606,7 +608,7 @@ impl DetailsView {
                     .children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2)),
             )
             .children(files_apply)
-            .child(self.panel_foot(&t, &p, cx))
+            .child(self.panel_foot(&t, &p, window, cx))
             .into_any_element()
     }
 
@@ -909,7 +911,9 @@ impl DetailsView {
                 this.panel_to(next, cx);
             }))
             .flex_shrink_0()
-            .mt(px(12.))
+            // 12 px over the words, 4 of them inside: the keyboard's ring stands there.
+            .mt(px(8.))
+            .pt(px(4.))
             .px(px(if level == 2 { 12. } else { 16. }))
             .border_b_1()
             .border_color(p.line)
@@ -964,7 +968,7 @@ impl DetailsView {
                                 .active(move |s| s.text_color(hover).border_color(line))
                         }
                     })
-                    .when(on && focused && !icon_only, |this| this.underline())
+                    .children(theme::tab_ring(on && focused))
                     // The open tab's icon is filled.
                     .when(with_icon, |d| {
                         d.child(theme::svg_icon_inherit_as(super::tab_icon(k), 16., on))
@@ -992,7 +996,15 @@ impl DetailsView {
     /// The foot: two round buttons, the wide one ([`MainAct`]) and «⋯». A finished download's
     /// wide button opens its folder, so its round ones are ▶ (when there is something to play)
     /// and ↻; elsewhere they are the folder and ▶ (a download that plays) or ↻.
-    fn panel_foot(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// In a column too narrow for the wide button's words the round ones go from the right:
+    /// «⋯» has them all.
+    fn panel_foot(
+        &self,
+        t: &Torrent,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let act = MainAct::of(t);
         let h = t.info_hash.clone();
         let playable = crate::views::list::menu::playable(t);
@@ -1065,6 +1077,12 @@ impl DetailsView {
             MainAct::OpenFolder => L("Open folder", "Открыть папку"),
             MainAct::Mend => Self::mend_label(t),
         };
+        // Its icon, gap, padding and hairline beside the words; 46 px a round button.
+        let words = text_width(window, label, theme::fs(13.), FontWeight::BOLD) + 16. + 7. + 26.;
+        let room = self.room.unwrap_or(f32::MAX);
+        while !rounds.is_empty() && words > room - 46. * (rounds.len() + 1) as f32 {
+            rounds.pop();
+        }
         let wide = main_button(format!("panel-pause-{h}"), act, label, p);
         let wide = match act {
             MainAct::Mend => {
@@ -1102,7 +1120,7 @@ impl DetailsView {
             }
         };
 
-        let hm = h.clone();
+        let (hm, hk) = (h.clone(), h.clone());
         div()
             .flex_shrink_0()
             .pt(px(10.))
@@ -1127,7 +1145,15 @@ impl DetailsView {
                             this.model
                                 .update(cx, |_, cx| cx.emit(UiEvent::RowMenu(h, at)));
                         }),
-                    ),
+                    )
+                    // The pointer opened it as it went down; Enter and Space come as a click.
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                        if matches!(ev, ClickEvent::Keyboard(_)) {
+                            let (h, at) = (hk.clone(), ev.position());
+                            this.model
+                                .update(cx, |_, cx| cx.emit(UiEvent::RowMenu(h, at)));
+                        }
+                    })),
             )
             .into_any_element()
     }

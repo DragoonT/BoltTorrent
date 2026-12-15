@@ -1292,6 +1292,9 @@ impl DetailsView {
                 this.set_tab(next, cx);
             }))
             .mx(px(18.))
+            // The keyboard's ring stands a little over the words.
+            .mt(px(-4.))
+            .pt(px(4.))
             .mb(px(6.))
             .border_b_1()
             .border_color(p.line)
@@ -1330,7 +1333,7 @@ impl DetailsView {
                                 .active(move |s| s.text_color(hover).border_color(line))
                         }
                     })
-                    .when(on && focused, |this| this.underline())
+                    .children(theme::tab_ring(on && focused))
                     .flex_shrink_0()
                     .child(tab_label(k, t, name))
                     .on_click(cx.listener(move |this, _, window, cx| {

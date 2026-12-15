@@ -1024,6 +1024,18 @@ pub fn list_ring(on: bool) -> Option<gpui_kit::Div> {
     })
 }
 
+/// The keyboard's ring around the open tab of a text strip, a little outside its words.
+pub fn tab_ring(on: bool) -> Option<gpui_kit::Div> {
+    use gpui_kit::Styled as _;
+    list_ring(on).map(|d| {
+        d.left(px(-4.))
+            .right(px(-4.))
+            .top(px(-4.))
+            .bottom(px(2.))
+            .rounded(r(5.))
+    })
+}
+
 impl KeyStop for gpui_kit::Stateful<gpui_kit::Div> {}
 impl KeyStop for gpui_kit::Div {}
 

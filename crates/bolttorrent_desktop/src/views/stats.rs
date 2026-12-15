@@ -33,7 +33,6 @@ use crate::{
     views::dialogs::{downloads_dir, scroll_thumb},
 };
 
-pub(crate) use self::ui::focus_ring;
 use self::{
     chart::ChartMotion,
     data::{Group, History, Period, Rank},
@@ -507,7 +506,6 @@ impl StatsView {
         );
         let radius = if skin.classic { 6. } else { 9. };
         let (hover, press) = (p.raise_2, p.raise_3);
-        let ring = focus_ring(p);
         let export = div()
             .id("stats-export")
             .flex_shrink_0()
@@ -527,8 +525,7 @@ impl StatsView {
             .child(L("Export CSV", "Экспорт в CSV"))
             .when(moved, |d| {
                 d.cursor_pointer()
-                    .tab_index(0)
-                    .focus_visible(move |s| s.shadow(ring))
+                    .key_stop()
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(press))
                     .on_click(cx.listener(|this, _, _, cx| this.export(cx)))
@@ -912,7 +909,6 @@ fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
     let p = &skin.p;
     let model = model.clone();
     let (hover, press) = (p.raise_2, p.raise_3);
-    let ring = focus_ring(p);
     let add = div()
         .id("stats-add")
         .mt(px(6.))
@@ -930,8 +926,7 @@ fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
         .text_color(p.text)
         .whitespace_nowrap()
         .cursor_pointer()
-        .tab_index(0)
-        .focus_visible(move |s| s.shadow(ring))
+        .key_stop()
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(press))
         .child(theme::svg_icon_inherit("plus", 16.))

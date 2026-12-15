@@ -453,6 +453,9 @@ impl ListView {
             .child(speed_text);
 
         let (hp, hf, hm) = (h.clone(), h.clone(), h.clone());
+        // Tab goes to the buttons of the selected row alone: the others are out of sight, and the
+        // arrows bring the selection to any row.
+        let stop = marks.selected;
         let actions = div()
             .absolute()
             .right_0()
@@ -468,6 +471,7 @@ impl ListView {
                     if paused { glyph::PLAY } else { glyph::PAUSE },
                     p,
                 )
+                .tab_stop(stop)
                 .when(tips, |d| {
                     d.tooltip(tip(if paused {
                         L("Resume", "Продолжить")
@@ -489,6 +493,7 @@ impl ListView {
                     glyph::FOLDER,
                     p,
                 )
+                .tab_stop(stop)
                 .when(tips, |d| d.tooltip(tip(L("Open folder", "Открыть папку"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -500,6 +505,7 @@ impl ListView {
             )
             .child(
                 icon_button(SharedString::from(format!("row-more-{h}")), glyph::MORE, p)
+                    .tab_stop(stop)
                     .when(tips, |d| d.tooltip(tip(L("More", "Ещё"))))
                     .on_click(
                         cx.listener(move |this, ev: &gpui_kit::ClickEvent, window, cx| {

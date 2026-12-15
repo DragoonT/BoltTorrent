@@ -68,6 +68,7 @@ fn tab_goes_through_the_whole_window_and_comes_round(cx: &mut TestAppContext) {
         let start = w.cx.update(|window, cx| window.focused(cx));
         let mut spots: Vec<Bounds<Pixels>> = Vec::new();
         let mut round = false;
+        let mut in_rows = 0;
         for _ in 0..300 {
             if let Some(b) = w.tab() {
                 assert!(
@@ -78,6 +79,10 @@ fn tab_goes_through_the_whole_window_and_comes_round(cx: &mut TestAppContext) {
                     b.left() < vp.width && b.right() > px(0.),
                     "{look:?}: a stop outside the window at {b:?}"
                 );
+                // A stop is in sight: in Tablo's list only the selected row's buttons are.
+                if look == Look::Tablo && b.left() > px(560.) && b.right() < vp.width * 0.68 {
+                    in_rows += usize::from(b.top() > px(390.) && b.bottom() < px(760.));
+                }
                 if !spots.contains(&b) {
                     spots.push(b);
                 }
@@ -90,6 +95,7 @@ fn tab_goes_through_the_whole_window_and_comes_round(cx: &mut TestAppContext) {
             }
         }
         assert!(round, "{look:?}: Tab comes back to the list");
+        assert!(in_rows <= 3, "{look:?}: {in_rows} stops among the rows");
         // The title bar, the tabs, the tools over the list and the details at least.
         assert!(spots.len() >= 20, "{look:?}: only {} stops", spots.len());
         let top = spots.iter().filter(|b| b.top() < px(60.)).count();

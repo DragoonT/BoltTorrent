@@ -1435,7 +1435,14 @@ impl Render for HeroView {
                     .child(msg)
                     .into_any_element(),
                 None => chart.into_any_element(),
-            });
+            })
+            // Tab is on the chart: ← and → walk along it, and then its cursor shows where.
+            .children(
+                theme::list_ring(
+                    focused && window.last_input_was_keyboard() && self.cursor.is_none(),
+                )
+                .map(|d| d.rounded(theme::r(16.))),
+            );
 
         let today_tile = tile(&p)
             .map(sized)

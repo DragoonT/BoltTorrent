@@ -1950,6 +1950,7 @@ impl GateView {
             // Tab reaches it, Enter or Space opens it, as the dialog's buttons.
             .tab_index(0)
             .focus_visible(move |s| s.shadow(ring.clone()))
+            .key_spot()
             .rounded(theme::r(4.))
             .mt(px(14.))
             .flex()

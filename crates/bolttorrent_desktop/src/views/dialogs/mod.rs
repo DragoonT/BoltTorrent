@@ -743,6 +743,7 @@ pub fn btn(
                 this.cursor_pointer()
                     .tab_index(0)
                     .focus_visible(move |s| s.shadow(ring))
+                    .key_spot()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     .active(move |s| s.bg(press_bg).text_color(hover_fg))
             }
@@ -778,6 +779,7 @@ pub fn check(
         .cursor_pointer()
         .tab_index(0)
         .focus_visible(move |s| s.shadow(ring))
+        .key_spot()
         .child(theme::check_box(checked, mixed, p))
         .child(div().min_w_0().child(label))
 }

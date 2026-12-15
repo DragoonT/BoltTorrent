@@ -2330,6 +2330,11 @@ impl SettingsView {
             }))
             // A press beside the rows: a change saved after it is not named after an old row.
             .capture_any_mouse_down(|_, _, _| ui::untouch())
+            .capture_key_down(|e, _, _| {
+                if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                    ui::untouch()
+                }
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {

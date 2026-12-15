@@ -13,7 +13,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::{
-    App, Entity, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    App, Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, Window, point, px,
 };
 
@@ -249,7 +249,10 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
         }
         Act::Key(k) => {
             if let Ok(k) = Keystroke::parse(leak(k)) {
-                window.dispatch_keystroke(k, cx);
+                window.dispatch_keystroke(k.clone(), cx);
+                // A focused control is pressed, and Tab scrolls, as the key comes up.
+                let up = KeyUpEvent { keystroke: k };
+                window.dispatch_event(PlatformInput::KeyUp(up), cx);
                 window.refresh();
             }
         }

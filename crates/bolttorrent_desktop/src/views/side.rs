@@ -257,7 +257,7 @@ fn step_button(
         })
         .when(!enabled, |this| this.opacity(0.35));
     anim::hit_area(SharedString::from(id), group.clone(), 2., 4.)
-        .when(!enabled, |this| this.cursor_default())
+        .when(!enabled, |this| this.cursor_default().tab_stop(false))
         .child(face)
         .tooltip(tip(hint))
 }
@@ -712,6 +712,21 @@ impl SideView {
             .into_any_element()
     }
 
+    fn pick_ratio(&mut self, r: Option<f32>, cx: &mut Context<Self>) {
+        self.model.update(cx, |m, cx| {
+            let call = m.backend().set_default_ratio(r);
+            m.act(
+                L(
+                    "Couldn't change the ratio limit",
+                    "Не удалось сменить предел раздачи",
+                ),
+                call,
+                cx,
+            )
+            .detach();
+        });
+    }
+
     /// The "Seed up to" select: a button with the current ratio and, when open, the list of
     /// ratios under it.
     fn ratio_select(&self, limit: Option<f32>, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -741,6 +756,20 @@ impl SideView {
             .active(move |s| s.bg(press).border_color(line_2))
             .child(ratio_label(limit))
             .child(theme::icon(glyph::CHEVRON_DOWN, 12., p.text_2))
+            // As a native select: ↑ and ↓ pick the neighbour.
+            .on_key_down(cx.listener(move |this, e: &gpui_kit::KeyDownEvent, _, cx| {
+                let by = match e.keystroke.key.as_str() {
+                    "down" => 1,
+                    "up" => -1,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                let at = RATIOS.iter().position(|r| same_ratio(*r, limit));
+                let to = at.map_or(0, |i| i as i32 + by);
+                if let Some(r) = usize::try_from(to).ok().and_then(|i| RATIOS.get(i)) {
+                    this.pick_ratio(*r, cx);
+                }
+            }))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.ratio_open = !this.ratio_open;
                 cx.notify();
@@ -800,18 +829,7 @@ impl SideView {
                             this.ratio_open = false;
                             cx.notify();
                             if !on {
-                                this.model.update(cx, |m, cx| {
-                                    let call = m.backend().set_default_ratio(r);
-                                    m.act(
-                                        L(
-                                            "Couldn't change the ratio limit",
-                                            "Не удалось сменить предел раздачи",
-                                        ),
-                                        call,
-                                        cx,
-                                    )
-                                    .detach();
-                                });
+                                this.pick_ratio(r, cx);
                             }
                         }),
                     ),

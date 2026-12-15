@@ -1601,7 +1601,14 @@ impl Row {
             });
         if !inert {
             let t = title.clone();
-            row = row.on_mouse_down(MouseButton::Left, move |_, _, _| touch(t.clone()));
+            let by_key = title.clone();
+            row = row
+                .on_mouse_down(MouseButton::Left, move |_, _, _| touch(t.clone()))
+                .capture_key_down(move |e, _, _| {
+                    if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                        touch(by_key.clone())
+                    }
+                });
             if let Some(f) = on_click {
                 row = row.cursor_pointer().key_stop().on_click(f);
             }
@@ -1765,6 +1772,7 @@ fn help_button(
     b = b
         .cursor_pointer()
         .hover(move |s| s.bg(raise_2).text_color(text))
+        .key_spot()
         .focus_visible({
             let k = p.k;
             move |s| s.border_1().border_color(k)

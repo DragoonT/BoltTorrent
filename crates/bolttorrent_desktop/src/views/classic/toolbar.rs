@@ -3,6 +3,7 @@
 //! up with the selection. Below 1100 px the middle buttons keep only their icons. The speed
 //! limits open a menu of common limits, quiet upload and the way to Settings.
 
+use crate::theme::KeyStop as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     Anchor, AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight,
@@ -471,6 +472,7 @@ impl ClassicView {
             .px(px(10.))
             .text_color(p.text_2)
             .cursor_pointer()
+            .key_stop()
             .when(open, |d| d.bg(press_bg))
             .when(!open, |d| d.hover(move |s| s.bg(hover_bg)))
             .active(move |s| s.bg(press_bg))
@@ -508,7 +510,12 @@ impl ClassicView {
                     cx.stop_propagation();
                     this.press_limits(window, cx);
                 }),
-            );
+            )
+            .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, window, cx| {
+                if matches!(ev, gpui_kit::ClickEvent::Keyboard(_)) {
+                    this.press_limits(window, cx);
+                }
+            }));
 
         let settings_btn = tool_button("cl-settings", Btn::Icon, "settings", None, true, &p)
             .tooltip(tip(L("Settings (Ctrl+,)", "Настройки (Ctrl+,)")))
