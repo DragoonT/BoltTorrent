@@ -32,7 +32,7 @@ If the linker fails with `LNK1104`, the path to `target` is too long:
 ## Before you open a pull request
 
 ```powershell
-cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop
+cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop -p bolttorrent-setup -p bolttorrent-winint
 cargo clippy --release --all-targets -- -D warnings
 ```
 

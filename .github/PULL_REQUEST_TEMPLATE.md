@@ -4,7 +4,7 @@
 
 ## How it was checked
 
-- [ ] `cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop`
+- [ ] `cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop -p bolttorrent-setup -p bolttorrent-winint`
 - [ ] `cargo clippy --release --all-targets -- -D warnings`
 - [ ] If the window changed: before/after pictures from `tools\gpui-shots.ps1` (both looks, light and dark)
 

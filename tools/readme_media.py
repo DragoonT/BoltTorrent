@@ -1,6 +1,7 @@
 """README media from the window's own off-screen pictures (tools/readme-media.ps1 calls this).
 
     py -3.12 -I tools/readme_media.py still   <in.png> <out.png> [--width 1200]
+    py -3.12 -I tools/readme_media.py card    <in.png> <out.png> --theme dark|light
     py -3.12 -I tools/readme_media.py looks   <tablo.png> <classic.png> <out.png> --theme dark|light
     py -3.12 -I tools/readme_media.py film    <frames dir> <out base> --theme dark|light [--fps 15]
     py -3.12 -I tools/readme_media.py story   <out base> --theme dark|light <step.png>...
@@ -177,6 +178,18 @@ def cmd_still(a):
     print(f"{Path(a.out).name}: {q.width}x{q.height}, {Path(a.out).stat().st_size / 1e3:.0f} KB")
 
 
+def cmd_card(a):
+    """A small window (the installer's) on the calm card, at its own size."""
+    im = Image.open(a.inp).convert("RGB")
+    pad = 36
+    card = Card(a.theme, im.size, im.width + 2 * pad, pad=pad, card_radius=18, win_radius=10)
+    out = card.frame(im)
+    if out.width > a.width:
+        out = out.resize((a.width, round(out.height * a.width / out.width)), Image.Resampling.LANCZOS)
+    q = save_png(out, a.out)
+    print(f"{Path(a.out).name}: {q.width}x{q.height}, {Path(a.out).stat().st_size / 1e3:.0f} KB")
+
+
 def cmd_looks(a):
     t = THEMES[a.theme]
     tab = Image.open(a.tablo).convert("RGB")
@@ -344,6 +357,7 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("still"); s.add_argument("inp"); s.add_argument("out"); s.add_argument("--width", type=int, default=1200)
+    s = sub.add_parser("card"); s.add_argument("inp"); s.add_argument("out"); s.add_argument("--theme", default="dark"); s.add_argument("--width", type=int, default=1200)
     s = sub.add_parser("looks"); s.add_argument("tablo"); s.add_argument("classic"); s.add_argument("out"); s.add_argument("--theme", default="dark")
     s = sub.add_parser("film"); s.add_argument("dir"); s.add_argument("out"); s.add_argument("--theme", default="dark")
     s.add_argument("--fps", type=int, default=15); s.add_argument("--width", type=int, default=1200)
@@ -356,7 +370,7 @@ def main():
     s = sub.add_parser("social"); s.add_argument("inp"); s.add_argument("out")
     s = sub.add_parser("sheet"); s.add_argument("out"); s.add_argument("files", nargs="+")
     a = ap.parse_args()
-    {"still": cmd_still, "looks": cmd_looks, "film": cmd_film, "story": cmd_story,
+    {"still": cmd_still, "card": cmd_card, "looks": cmd_looks, "film": cmd_film, "story": cmd_story,
      "social": cmd_social, "sheet": cmd_sheet}[a.cmd](a)
 
 

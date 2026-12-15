@@ -113,7 +113,10 @@ rearranged.
 
 - English and Russian; tray icon, start with Windows, `.torrent` and magnet links opened by BoltTorrent
 - A command palette (Ctrl+P) and a key for every action; lock the window with a password
-- Settings in one searchable window, saved at once, with undo and "reset to default" per setting
+- **Settings that explain themselves**: one searchable window; a line under each group says what it is
+  for, the settings most people need are linked at the top of each section, a **?** beside a technical
+  term explains it in plain words, and **Changed by you** lists every setting you changed, each with a
+  way back. Everything is saved at once, with undo
 
 <details>
 <summary><b>The full list</b> (everything qBittorrent 5.3.1 users look for, and what is left out)</summary>
@@ -259,7 +262,7 @@ and UDP trackers over I2P; read cache statistics (rqbit has no read cache).
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/media/settings-dark.png">
         <source media="(prefers-color-scheme: light)" srcset="docs/media/settings-light.png">
-        <img alt="Settings: one searchable window; Air through the adapter, Intake on the regular network" src="docs/media/settings-light.png">
+        <img alt="Settings: a line on what each group is for, the often-needed settings at the top, a ? beside each technical term, Changed by you in the menu" src="docs/media/settings-light.png">
       </picture>
     </td>
     <td>
@@ -271,7 +274,7 @@ and UDP trackers over I2P; read cache statistics (rqbit has no read cache).
     </td>
   </tr>
   <tr>
-    <td align="center"><sub>Settings</sub></td>
+    <td align="center"><sub>Settings that explain themselves</sub></td>
     <td align="center"><sub>Appearance with a live preview</sub></td>
   </tr>
 </table>
@@ -291,6 +294,24 @@ and UDP trackers over I2P; read cache statistics (rqbit has no read cache).
 5. Drop a `.torrent` on the window, or paste a magnet or http link with Ctrl+V.
 
 Seeds and settings live in `%APPDATA%\bolttorrent` and survive updates and uninstalling.
+
+### The installer
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/setup-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/setup-light.png">
+  <img alt="The installer when BoltTorrent is already installed: repair or uninstall, the options, what it put on this computer and what it leaves as is" src="docs/media/setup-light.png" width="560">
+</picture>
+
+`bolttorrent-setup.exe` is one file with the program inside. Run it again at any time: it updates an
+older version, repairs the installed files and shortcuts, changes the options (start with Windows,
+a desktop shortcut, opening `.torrent` files and magnet links) or uninstalls. It lists what it changes
+on the computer and what it leaves alone. Uninstalling keeps your list and settings unless you tick
+**Also delete my list and settings**; then they go to the Recycle Bin. It does not install over a
+newer version unless told to (`--force`).
+
+For scripts: `bolttorrent-setup.exe --install --quiet` (also `--repair`, `--uninstall`, `--autostart on|off`,
+`--desktop-shortcut on|off`; `--help` lists everything and the exit codes).
 
 ### System requirements
 
@@ -404,6 +425,7 @@ You need Rust (MSVC toolchain), Visual Studio 2022 Build Tools with the Windows 
 
 ```powershell
 cargo build --release -p bolttorrent-desktop    # target\release\bolttorrent.exe
+tools\make-setup.ps1                         # dist\bolttorrent-setup.exe, the installer with the exes inside
 ```
 
 If the linker fails with `LNK1104` (the path to `target` is too long), use a short one:
@@ -412,7 +434,7 @@ If the linker fails with `LNK1104` (the path to `target` is too long), use a sho
 Tests (none of them open a window on screen):
 
 ```powershell
-cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop
+cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop -p bolttorrent-setup -p bolttorrent-winint
 cargo clippy --release --all-targets -- -D warnings
 ```
 
@@ -432,6 +454,8 @@ cargo clippy --release --all-targets -- -D warnings
 | `crates/bolttorrent_core` | The engine: Air's adapter-bound session with the kill switch, Intake's session, queue, share limits, history, journal |
 | `crates/bolttorrent_services` | App settings, RSS, Torznab search and search plugins, the local server, Web UI and WebAPI v2, watch folders, notifications, Windows integration |
 | `crates/bolttorrent_desktop` | The window (`bolttorrent.exe`) on GPUI and GPUI Kit, the tray, single-instance IPC |
+| `crates/bolttorrent_setup` | The installer (`bolttorrent-setup.exe`): install, update, repair, change, uninstall |
+| `crates/bolttorrent_winint` | Windows integration in the user's registry, shared by the app and the installer |
 | `crates/bolttorrent` | The first, older window (`bolttorrent-classic.exe`) |
 
 </details>
@@ -476,8 +500,9 @@ RSS feeds, search, tracker lists by URL, the peer country database, e-mail, DynD
   (Apache-2.0)
 - [GPUI](https://github.com/zed-industries/zed) by Zed Industries and
   [GPUI Kit](https://github.com/longbridge/gpui-kit) by Longbridge — the window (Apache-2.0)
-- [Lucide](https://lucide.dev) icons (ISC) and the [Inter](https://rsms.me/inter/) typeface by Rasmus
-  Andersson (SIL Open Font License 1.1)
+- [Phosphor Icons](https://phosphoricons.com) (Bold and Fill, MIT) in the window and the installer;
+  GPUI Kit's own [Lucide](https://lucide.dev) icons (ISC)
+- The [Inter](https://rsms.me/inter/) typeface by Rasmus Andersson (SIL Open Font License 1.1)
 - [DB-IP](https://db-ip.com) "IP to Country Lite" for peer countries (CC BY 4.0), downloaded at run time
   when switched on
 - qBittorrent, whose features and Web API BoltTorrent follows

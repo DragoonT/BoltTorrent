@@ -109,8 +109,10 @@
 - Русский и английский; значок в трее, запуск вместе с Windows, `.torrent` и magnet-ссылки открывает
   BoltTorrent
 - Палитра команд (Ctrl+P) и клавиша для каждого действия; блокировка окна паролем
-- Настройки в одном окне с поиском; всё сохраняется сразу, у каждой настройки есть «Отменить» и
-  «Вернуть как было»
+- **Настройки, которые объясняют себя сами**: одно окно с поиском; под каждой группой строка о том,
+  зачем она; самые нужные настройки раздела — ссылками вверху; **?** рядом с техническим словом
+  объясняет его простыми словами; **Изменено вами** собирает всё, что вы меняли, и у каждого пункта
+  есть «Вернуть». Всё сохраняется сразу, с «Отменить»
 
 <details>
 <summary><b>Полный список</b> (всё, что ищут пользователи qBittorrent 5.3.1, и чего нет)</summary>
@@ -258,7 +260,7 @@ UDP-трекеров через I2P; статистики кеша чтения 
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/media/settings-dark.png">
         <source media="(prefers-color-scheme: light)" srcset="docs/media/settings-light.png">
-        <img alt="Настройки: одно окно с поиском; «Эфир» через адаптер, «Приёмная» через обычную сеть" src="docs/media/settings-light.png">
+        <img alt="Настройки: строка о каждой группе, самые нужные настройки вверху, «?» у технических слов, «Изменено вами» в меню" src="docs/media/settings-light.png">
       </picture>
     </td>
     <td>
@@ -270,7 +272,7 @@ UDP-трекеров через I2P; статистики кеша чтения 
     </td>
   </tr>
   <tr>
-    <td align="center"><sub>Настройки</sub></td>
+    <td align="center"><sub>Настройки, которые объясняют себя сами</sub></td>
     <td align="center"><sub>Оформление с живым превью</sub></td>
   </tr>
 </table>
@@ -292,6 +294,24 @@ UDP-трекеров через I2P; статистики кеша чтения 
 5. Перетащите `.torrent` в окно или вставьте magnet- или http-ссылку через Ctrl+V.
 
 Раздачи и настройки лежат в `%APPDATA%\bolttorrent` и переживают обновления и удаление программы.
+
+### Установщик
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/setup-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/setup-light.png">
+  <img alt="Установщик, когда BoltTorrent уже стоит: исправить или удалить, настройки установки, что он поставил на компьютер и что оставляет как есть" src="docs/media/setup-light.png" width="560">
+</picture>
+
+`bolttorrent-setup.exe` — один файл, программа внутри. Запустите его ещё раз в любой момент: он обновит
+старую версию, исправит установленные файлы и ярлыки, поменяет настройки установки (запуск вместе с
+Windows, ярлык на рабочем столе, открытие `.torrent` и magnet-ссылок) или удалит программу. Он
+показывает, что меняет на компьютере и что оставляет как есть. При удалении список и настройки
+остаются, если не отметить **«Также удалить список раздач и настройки»** — тогда они уйдут в Корзину.
+Поверх более новой версии он не ставит, если не попросить (`--force`).
+
+Для сценариев: `bolttorrent-setup.exe --install --quiet` (а также `--repair`, `--uninstall`,
+`--autostart on|off`, `--desktop-shortcut on|off`; `--help` покажет всё и коды выхода).
 
 ### Что нужно
 
@@ -405,6 +425,7 @@ POST /torrents/{hash}/pause|start|forget|delete
 
 ```powershell
 cargo build --release -p bolttorrent-desktop    # target\release\bolttorrent.exe
+tools\make-setup.ps1                         # dist\bolttorrent-setup.exe, установщик с программой внутри
 ```
 
 Если компоновщик падает с `LNK1104` (слишком длинный путь к `target`), задайте короткий:
@@ -413,7 +434,7 @@ cargo build --release -p bolttorrent-desktop    # target\release\bolttorrent.exe
 Проверки (ни одна не открывает окно на экране):
 
 ```powershell
-cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop
+cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop -p bolttorrent-setup -p bolttorrent-winint
 cargo clippy --release --all-targets -- -D warnings
 ```
 
@@ -460,8 +481,9 @@ BoltTorrent повторяет возможности и веб-API qBittorrent,
   BoltTorrent (Apache-2.0)
 - [GPUI](https://github.com/zed-industries/zed) от Zed Industries и
   [GPUI Kit](https://github.com/longbridge/gpui-kit) от Longbridge — окно (Apache-2.0)
-- Значки [Lucide](https://lucide.dev) (ISC) и шрифт [Inter](https://rsms.me/inter/) Расмуса Андерссона
-  (SIL Open Font License 1.1)
+- Значки [Phosphor Icons](https://phosphoricons.com) (Bold и Fill, MIT) в окне и установщике; собственные
+  значки GPUI Kit — [Lucide](https://lucide.dev) (ISC)
+- Шрифт [Inter](https://rsms.me/inter/) Расмуса Андерссона (SIL Open Font License 1.1)
 - База «IP to Country Lite» от [DB-IP](https://db-ip.com) для стран пиров (CC BY 4.0), скачивается во
   время работы, если включить
 - qBittorrent, за чьими возможностями и веб-API идёт BoltTorrent
