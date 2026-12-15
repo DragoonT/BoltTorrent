@@ -215,10 +215,10 @@ impl SettingsView {
         );
         let up_hint = tr(
             format!(
-                "Quiet mode is the alternative speed: switch it in the status bar. Empty means the value from the settings file ({file_value})."
+                "Quiet mode is the alternative speed: the lightning button in the title bar (Classic: on the tool bar) or Ctrl+Shift+Q switches it. Empty means the value from config.toml ({file_value})."
             ),
             format!(
-                "«Тихо» — запасная скорость, она включается в строке состояния. Пусто — значение из файла настроек ({file_value})."
+                "«Тихо» — запасная скорость: её включает кнопка с молнией в заголовке окна (в Классике — на панели кнопок) или Ctrl+Shift+Q. Пусто — значение из config.toml ({file_value})."
             ),
         );
         vec![
