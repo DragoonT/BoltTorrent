@@ -163,7 +163,10 @@ pub fn page(s: &State, ui: &mut Ui) -> Page {
             "BoltTorrent".to_owned(),
             s.opener
                 .as_ref()
-                .map(|n| format!("{} {n}", L("now opened by", "сейчас открывает")))
+                .map(|n| match bolttorrent_setup::i18n::lang() {
+                    bolttorrent_setup::i18n::Lang::Ru => format!("сейчас открывает {n}"),
+                    bolttorrent_setup::i18n::Lang::En => format!("{n} has them now"),
+                })
                 .unwrap_or_default(),
         ),
     ];

@@ -235,6 +235,8 @@ pub fn data_summary(sys: &System) -> Option<DataSummary> {
 
 /// `{"seeds": [...]}` as the app writes it (a bare array is counted too).
 fn count_seeds(bytes: &[u8]) -> Option<usize> {
+    // a file saved by an editor may start with a UTF-8 byte order mark
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
     v.get("seeds").unwrap_or(&v).as_array().map(Vec::len)
 }

@@ -768,6 +768,9 @@ fn the_window_learns_how_much_data_stays_and_how_many_seeds() {
     assert_eq!(s.seeds, Some(3));
     let json = std::fs::metadata(data.join("seeds.json")).unwrap().len();
     assert_eq!(s.bytes, json + 1000);
+    // with a byte order mark in front (an editor saved it)
+    std::fs::write(data.join("seeds.json"), b"\xef\xbb\xbf{\"seeds\":[{}]}").unwrap();
+    assert_eq!(state::data_summary(&b.t.sys).unwrap().seeds, Some(1));
     // a damaged list (zeros, as on 2026-12-10) still has a size, but no count
     std::fs::write(data.join("seeds.json"), vec![0u8; 64]).unwrap();
     let s = state::data_summary(&b.t.sys).unwrap();

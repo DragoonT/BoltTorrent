@@ -68,7 +68,10 @@ pub fn welcome(s: &State, ui: &mut Ui) -> Page {
 /// The text under «Open .torrent files and magnet links».
 pub fn assoc_hint(s: &State) -> String {
     match &s.opener {
-        Some(name) => format!("{} {name}", L("Opened now by", "Сейчас их открывает")),
+        Some(name) => match bolttorrent_setup::i18n::lang() {
+            bolttorrent_setup::i18n::Lang::Ru => format!("Сейчас их открывает {name}"),
+            bolttorrent_setup::i18n::Lang::En => format!("{name} opens them now"),
+        },
         None => L(
             "Double-clicking a .torrent opens BoltTorrent",
             "Двойной щелчок по .torrent откроет BoltTorrent",
