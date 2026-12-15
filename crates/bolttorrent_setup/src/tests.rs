@@ -165,7 +165,8 @@ fn a_first_install_puts_everything_in_place() {
         .unwrap();
     assert_eq!(start.target, dir.join(APP_EXE));
     assert_eq!(start.app_id.as_deref(), Some(APP_ID));
-    assert!(b.t.sys.paths.desktop.join(SHORTCUT).exists());
+    // the defaults the owner picked: no desktop shortcut, start with Windows on
+    assert!(!b.t.sys.paths.desktop.join(SHORTCUT).exists());
 
     assert_eq!(b.entry("DisplayName").as_deref(), Some("BoltTorrent"));
     assert_eq!(b.entry("DisplayVersion").as_deref(), Some(V1));
@@ -192,7 +193,10 @@ fn a_first_install_puts_everything_in_place() {
             magnet: true
         }
     );
-    assert!(!winint::autostart(&b.t.sys.root));
+    assert_eq!(
+        winint::autostart_command(&b.t.sys.root),
+        Some(format!("\"{}\" --minimized", exe.display()))
+    );
     assert!(b.t.shell.notices.load(std::sync::atomic::Ordering::Relaxed) > 0);
 
     assert!(matches!(events[0], Event::Checking { .. }));
@@ -677,6 +681,159 @@ fn an_autostart_of_another_copy_is_not_removed() {
     .unwrap();
     b.uninstall(false).unwrap();
     assert!(winint::autostart(&b.t.sys.root));
+}
+
+// ---- «Stop» in the window -----------------------------------------------------------------------
+
+fn cancel_on(b: &mut Bench, when: impl Fn(&Event) -> bool) -> Result<crate::Outcome, SetupError> {
+    use std::sync::{Arc, atomic::AtomicBool};
+    let flag = Arc::new(AtomicBool::new(false));
+    let mut req = Request::new(Action::Install, Options::default());
+    req.cancel = Some(flag.clone());
+    let v1 = b.v1.clone();
+    b.t.sys.paths.setup_exe = v1.clone();
+    let p = b.payload(&v1);
+    perform(&b.t.sys, Some(&p), &req, &mut |e| {
+        if when(&e) {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    })
+}
+
+#[test]
+fn stop_while_unpacking_leaves_the_pc_as_it_was() {
+    let mut b = Bench::new();
+    b.qbittorrent();
+    let before = values(b.t.reg.dump());
+    let r = cancel_on(&mut b, |e| matches!(e, Event::Bytes { .. }));
+    assert!(matches!(r, Err(SetupError::Cancelled)), "{r:?}");
+    assert_eq!(r.unwrap_err().exit_code(), crate::error::code::CANCELLED);
+    assert!(!b.dir().exists());
+    let programs = b.dir().parent().unwrap().to_owned();
+    assert!(
+        std::fs::read_dir(&programs)
+            .map(|mut d| d.next().is_none())
+            .unwrap_or(true),
+        "no staging folder is left"
+    );
+    assert_eq!(values(b.t.reg.dump()), before);
+}
+
+#[test]
+fn stop_after_the_files_puts_back_the_shortcut_and_the_folder() {
+    let mut b = Bench::new();
+    let r = cancel_on(&mut b, |e| {
+        matches!(
+            e,
+            Event::Step {
+                step: plan::Step::StartMenu,
+                ..
+            }
+        )
+    });
+    assert!(matches!(r, Err(SetupError::Cancelled)), "{r:?}");
+    assert!(!b.dir().exists());
+    assert!(!b.t.sys.paths.start_menu.join(SHORTCUT).exists());
+    assert!(values(b.t.reg.dump()).is_empty());
+}
+
+#[test]
+fn uninstall_does_not_stop_half_way() {
+    let mut b = Bench::new();
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    let mut req = Request::new(Action::Uninstall, Options::default());
+    req.cancel = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)));
+    assert!(!req.cancelled());
+    perform(&b.t.sys, None, &req, &mut |_| {}).unwrap();
+    assert!(state::detect(&b.t.sys).is_none());
+}
+
+// ---- what the window reads ------------------------------------------------------------------------
+
+#[test]
+fn the_window_learns_how_much_data_stays_and_how_many_seeds() {
+    let b = Bench::new();
+    assert_eq!(state::data_summary(&b.t.sys), None, "no folder yet");
+    let data = b.t.sys.paths.data.clone();
+    std::fs::create_dir_all(data.join("logs")).unwrap();
+    std::fs::write(
+        data.join("seeds.json"),
+        br#"{"seeds":[{"name":"a"},{"name":"b"},{"name":"c"}],"settings":{}}"#,
+    )
+    .unwrap();
+    std::fs::write(data.join("logs").join("today.log"), vec![b'x'; 1000]).unwrap();
+    let s = state::data_summary(&b.t.sys).unwrap();
+    assert_eq!(s.seeds, Some(3));
+    let json = std::fs::metadata(data.join("seeds.json")).unwrap().len();
+    assert_eq!(s.bytes, json + 1000);
+    // a damaged list (zeros, as on 2026-12-10) still has a size, but no count
+    std::fs::write(data.join("seeds.json"), vec![0u8; 64]).unwrap();
+    let s = state::data_summary(&b.t.sys).unwrap();
+    assert_eq!(s.seeds, None);
+    assert_eq!(s.bytes, 64 + 1000);
+}
+
+#[test]
+fn the_maintenance_page_sees_what_is_in_place() {
+    let mut b = Bench::new();
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    let inst = state::detect(&b.t.sys).unwrap();
+    let s = state::status(&b.t.sys, &inst);
+    assert_eq!(
+        s,
+        state::Status {
+            files: Some(true),
+            start_menu: true,
+            apps_entry: true
+        }
+    );
+    assert_eq!(state::installed_on(&b.t.sys, &inst), Some(state::today()));
+    std::fs::write(b.dir().join(CLASSIC_EXE), b"scribbled").unwrap();
+    std::fs::remove_file(b.t.sys.paths.start_menu.join(SHORTCUT)).unwrap();
+    let s = state::status(&b.t.sys, &state::detect(&b.t.sys).unwrap());
+    assert_eq!(s.files, Some(false));
+    assert!(!s.start_menu && s.apps_entry);
+}
+
+#[test]
+fn the_window_names_the_program_that_has_torrents() {
+    let mut b = Bench::new();
+    let dir = b.dir();
+    assert_eq!(state::torrent_opener(&b.t.sys, &dir), None);
+    b.qbittorrent();
+    assert_eq!(
+        state::torrent_opener(&b.t.sys, &dir).as_deref(),
+        Some("qBittorrent")
+    );
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    assert_eq!(state::torrent_opener(&b.t.sys, &dir), None, "BoltTorrent has them now");
+    // what uninstall gives them back to
+    assert_eq!(state::previous_opener(&b.t.sys).as_deref(), Some("qBittorrent"));
+    // the user's own choice in Windows wins, and a bare exe gives its name
+    b.reg()
+        .set(
+            &b.t.sys.root.at(
+                "Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.torrent\\UserChoice",
+            ),
+            "ProgId",
+            "Applications\\uTorrent.exe",
+        )
+        .unwrap();
+    assert_eq!(state::torrent_opener(&b.t.sys, &dir).as_deref(), Some("uTorrent"));
+}
+
+#[test]
+fn an_open_bolttorrent_is_seen_but_a_waiting_setup_is_not() {
+    let mut b = Bench::new();
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    let dir = b.dir();
+    assert!(state::open_copies(&b.t.sys, &dir).is_empty());
+    b.t.procs.add(51, &dir.join(SETUP_EXE), Behaviour::Stubborn);
+    assert!(state::open_copies(&b.t.sys, &dir).is_empty());
+    b.t.procs.add(50, &dir.join(APP_EXE), Behaviour::QuitsWhenAsked);
+    assert_eq!(state::open_copies(&b.t.sys, &dir).len(), 1);
+    b.t.sys.ignore_pids = vec![50];
+    assert!(state::open_copies(&b.t.sys, &dir).is_empty());
 }
 
 // ---- self-removal -------------------------------------------------------------------------------

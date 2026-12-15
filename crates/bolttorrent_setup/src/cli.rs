@@ -170,7 +170,7 @@ mod tests {
         assert_eq!(c.action, Some(Action::Install));
         assert!(c.quiet);
         let o = c.options(Options::default());
-        assert!(o.autostart && !o.magnet && o.torrent && o.desktop_shortcut);
+        assert!(o.autostart && !o.magnet && o.torrent && !o.desktop_shortcut);
         assert_eq!(p(&["/uninstall", "/quiet"]).unwrap().action, Some(Action::Uninstall));
         assert!(p(&["--install", "--uninstall"]).is_err());
         assert!(p(&["--quiet"]).is_err(), "quiet needs something to do");
