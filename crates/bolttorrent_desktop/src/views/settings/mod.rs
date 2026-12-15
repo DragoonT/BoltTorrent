@@ -2079,21 +2079,17 @@ impl SettingsView {
                         .truncate()
                         .child(L("Changed by you", "Изменено вами")),
                 )
+                // The count as a quiet figure, not a pill: «Изменено вами» keeps its whole
+                // width at 125 % text.
                 .when(changed > 0, |d| {
                     d.child(
                         div()
                             .flex_shrink_0()
-                            .min_w(px(20.))
-                            .h(px(18.))
-                            .px(px(6.))
-                            .rounded(px(9.))
-                            .bg(k_soft)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(theme::fs(11.))
-                            .line_height(theme::fs(12.))
-                            .text_color(p.text)
+                            .ml(px(-4.))
+                            .text_size(theme::fs(12.))
+                            .line_height(theme::fs(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(if on { p.text } else { p.text_3 })
                             .child(changed.to_string()),
                     )
                 })
@@ -3073,6 +3069,19 @@ impl Render for SettingsView {
             cx.defer_in(window, move |this, window, cx| {
                 this.enter(section, window, cx)
             });
+        }
+        // `--settings-show` (for pictures): «Изменено вами», a row's «?» card (the row brought
+        // into sight first), or a «Часто нужно» jump. Taken once.
+        if ready && let Some(show) = self.model.update(cx, |m, _| m.settings_start.take()) {
+            if show == "changed" {
+                cx.defer_in(window, |this, window, cx| this.open_changed_view(window, cx));
+            } else if let Some(id) = show.strip_prefix("help:") {
+                let id = SharedString::from(id.to_owned());
+                self.jump = Some((id.clone(), 0));
+                self.help_open = Some(id);
+            } else if let Some(id) = show.strip_prefix("jump:") {
+                self.jump = Some((SharedString::from(id.to_owned()), 0));
+            }
         }
         let (Some(app), Some(snap)) = (app, snap) else {
             return div().into_any_element();

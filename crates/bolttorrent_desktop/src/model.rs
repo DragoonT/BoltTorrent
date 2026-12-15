@@ -383,6 +383,9 @@ pub struct StartOptions {
     pub stats_period: Option<String>,
     /// `stats-hover=<column>[,<weekday>,<hour>]`: Statistics as if pointed at (for pictures).
     pub stats_hover: Option<String>,
+    /// `settings-show=changed|help:<row id>|jump:<row id>`: Settings opens on «Изменено
+    /// вами», with a row's «?» card out, or brought to a row by «Часто нужно» (for pictures).
+    pub settings_show: Option<String>,
 }
 
 /// News for views that is not state: they subscribe with `cx.subscribe(&model, ...)`.
@@ -432,6 +435,8 @@ pub struct AppModel {
     pub stats_start: Option<String>,
     /// `--stats-hover`: where Statistics is pointed at when it first shows.
     pub stats_hover: Option<String>,
+    /// `--settings-show`: what Settings shows when it first opens, taken by it once.
+    pub settings_start: Option<String>,
 
     pub mode: Kind,
     pub stats_open: bool,
@@ -550,6 +555,7 @@ impl AppModel {
             rss_start: None,
             stats_start: None,
             stats_hover: None,
+            settings_start: None,
             mode: start.mode.unwrap_or_default(),
             stats_open: false,
             selected: PerKind::default(),
@@ -2056,6 +2062,7 @@ impl AppModel {
             .and_then(|n| DetailsTab::ALL.get(n.saturating_sub(1)).copied());
         self.stats_start = o.stats_period.clone();
         self.stats_hover = o.stats_hover.clone();
+        self.settings_start = o.settings_show.clone();
         match o.open.as_deref() {
             Some("stats") => self.open_stats(cx),
             Some("details") if pick.is_some() => self.open_details(pick.clone(), tab, cx),
