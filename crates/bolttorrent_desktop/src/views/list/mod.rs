@@ -37,7 +37,7 @@ use crate::{
     prefs::Look,
     tabs::TabId,
     theme::{self, Palette, glyph},
-    views::tablo::anim,
+    views::{hints, tablo::anim},
 };
 
 use menu::{Cat, Entry, Pick, RowAct, cat_menu, filter_menu, order_menu, row_menu, sort_menu};
@@ -1810,11 +1810,12 @@ impl ListView {
             })
         };
         let (title, text) = match mode {
+            // What Air is, in a line («Вид и подсказки», round 13).
             Kind::Air => (
-                L("Your seeds will show up here", "Здесь будут ваши раздачи"),
+                L("No seeds yet", "Раздач пока нет"),
                 L(
-                    "Drop a .torrent on the window and pick the folder with its files. BoltTorrent checks them and starts seeding, only through the adapter, and never writes to them. No .torrent yet? Create one from a folder.",
-                    "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent проверит их и начнёт отдавать — только через адаптер, на диск ничего не пишется. Нет .torrent — создайте его из папки.",
+                    "Seed your own files or create a .torrent. Air seeds only through the VPN adapter.",
+                    "Раздайте свои файлы или создайте .torrent. Эфир раздаёт только через адаптер VPN.",
                 ),
             ),
             Kind::Intake => (
@@ -2335,17 +2336,67 @@ impl Render for ListView {
         let header = self.render_header(&f, &p, window, cx);
         // Always: Search and RSS are wanted most when there is nothing to download yet.
         let controls = Some(self.render_controls(&f, &p, window, cx));
+        // Air whose adapter was never chosen: the bar over the list says what to do.
+        let adapter_bar = (f.scope != Some(Kind::Intake) && self.model.read(cx).needs_adapter())
+            .then(|| {
+                let model = self.model.clone();
+                let pick = button(
+                    "air-need-pick",
+                    Variant::Primary,
+                    true,
+                    None,
+                    hints::adapter_button(),
+                    &p,
+                )
+                .child(icon(glyph::CHEVRON_RIGHT, 12.))
+                .debug_selector(|| "air-need-pick".into())
+                .on_click(move |_, _, cx| model.update(cx, |m, cx| m.pick_adapter(cx)));
+                hints::adapter_bar(pick.into_any_element(), false, &p)
+            });
 
         let body: AnyElement = if f.all.is_empty() {
-            self.render_empty(
-                if f.scope.is_none() {
-                    Kind::Intake
-                } else {
-                    f.mode
-                },
-                &p,
-                cx,
-            )
+            let kind = if f.scope.is_none() {
+                Kind::Intake
+            } else {
+                f.mode
+            };
+            let empty = self.render_empty(kind, &p, cx);
+            // Where downloads will go, over the empty Intake.
+            let folder = (kind == Kind::Intake)
+                .then(|| hints::download_folder(self.model.read(cx)))
+                .flatten();
+            match folder {
+                Some(folder) => {
+                    let free = self.model.update(cx, |m, cx| m.free_space_of(&folder, cx));
+                    let model = self.model.clone();
+                    let change = button(
+                        "intake-folder-change",
+                        Variant::Ghost,
+                        true,
+                        None,
+                        hints::folder_button(),
+                        &p,
+                    )
+                    .debug_selector(|| "intake-folder-change".into())
+                    .on_click(move |_, _, cx| hints::pick_download_dir(model.clone(), cx));
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(hints::folder_line(
+                            &folder,
+                            free,
+                            change.into_any_element(),
+                            false,
+                            &p,
+                        ))
+                        .child(empty)
+                        .into_any_element()
+                }
+                None => empty,
+            }
         } else {
             let ring = self.kbd && self.focus.is_focused(window);
             let picked: HashSet<&str> = f.picked.iter().map(String::as_str).collect();
@@ -2476,6 +2527,7 @@ impl Render for ListView {
             .flex()
             .flex_col()
             .gap(px(8.))
+            .children(adapter_bar)
             .child(header)
             .children(controls)
             .child(body)

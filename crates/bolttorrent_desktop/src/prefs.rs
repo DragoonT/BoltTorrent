@@ -25,6 +25,16 @@ pub struct Prefs {
     pub mini: MiniPrefs,
     /// Where the main window was, as big as it was, and whether it was maximised.
     pub main: Option<MainPlacement>,
+    /// Air's adapter has been up at least once here: from then on a missing adapter is «Нет
+    /// адаптера», never «Адаптер не выбран» (`AppModel::adapter_chosen`).
+    pub air_worked: bool,
+}
+
+/// Notes in window.json that Air's adapter was up once (`Prefs::air_worked`).
+pub fn save_air_worked(path: &std::path::Path) -> anyhow::Result<()> {
+    bolttorrent_services::update_window_json(path, |m| {
+        m.insert("air_worked".into(), true.into());
+    })
 }
 
 /// The main window's place as GPUI gives it (`Window::window_bounds`: the size it has when not
@@ -141,6 +151,10 @@ impl Prefs {
                 .get("main_window")
                 .and_then(|v| serde_json::from_value::<MainPlacement>(v.clone()).ok())
                 .filter(MainPlacement::sane),
+            air_worked: m
+                .get("air_worked")
+                .and_then(Value::as_bool)
+                .unwrap_or_default(),
         }
     }
 

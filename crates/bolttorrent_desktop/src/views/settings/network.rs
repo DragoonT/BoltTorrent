@@ -285,10 +285,19 @@ impl SettingsView {
             "The adapter's name, DNS and connection timeouts are set in config.toml and apply after BoltTorrent restarts.",
             "Имя адаптера, DNS и тайм-ауты соединений задаются в\u{a0}config.toml и действуют после перезапуска BoltTorrent",
         );
-        let mut adapter = ui::Row::new("set-air-adapter", L("VPN adapter", "Адаптер VPN"))
+        let mut adapter = ui::Row::new(crate::model::ADAPTER_ROW, L("VPN adapter", "Адаптер VPN"))
             .keywords("vpn adapter interface kill switch config.toml dns timeout адаптер впн")
             .help(Term::Adapter);
+        let chosen = self.model.read(cx).adapter_chosen();
         adapter = match &snap.link {
+            // A first start: say what to do rather than that something went missing.
+            Link::Waiting { .. } if !chosen => adapter.hint(config_note).error(Some(
+                L(
+                    "No adapter chosen: Air won't seed. Write the adapter's name from Network Connections into config.toml (the button on the right) and restart BoltTorrent.",
+                    "Адаптер не выбран: Эфир не раздаёт. Впишите имя адаптера из\u{a0}«Сетевых подключений» в\u{a0}config.toml (кнопка справа) и\u{a0}перезапустите BoltTorrent.",
+                )
+                .to_owned(),
+            )),
             Link::Up {
                 adapter: name,
                 address,

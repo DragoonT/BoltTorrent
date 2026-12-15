@@ -1164,6 +1164,22 @@ impl Render for HeroView {
                             pick: false,
                         }
                     }
+                    // A first start without an adapter: nothing went, so nothing comes back.
+                    Some((Link::Waiting { .. }, reach)) if !m.adapter_chosen() => AdapterInfo {
+                        sub: L("VPN · NOT CHOSEN", "VPN · НЕ ВЫБРАН").to_owned(),
+                        up: Some(false),
+                        status: L("No adapter chosen", "Адаптер не выбран").to_owned(),
+                        note: Some(
+                            L(
+                                "Air seeds only through it",
+                                "Эфир раздаёт только через него",
+                            )
+                            .to_owned(),
+                        ),
+                        warn: false,
+                        incoming: reach.incoming,
+                        pick: true,
+                    },
                     Some((Link::Waiting { .. }, reach)) => {
                         let gone = m
                             .events
@@ -1721,13 +1737,7 @@ impl Render for HeroView {
                                     )))
                                     .child(L("Choose the adapter ›", "Выбрать адаптер ›"))
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.model.update(cx, |m, cx| {
-                                            m.open_settings(
-                                                true,
-                                                Some(SettingsSection::Network),
-                                                cx,
-                                            )
-                                        });
+                                        this.model.update(cx, |m, cx| m.pick_adapter(cx));
                                     })),
                             )
                         });

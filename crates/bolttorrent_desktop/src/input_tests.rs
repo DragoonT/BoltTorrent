@@ -67,6 +67,18 @@ impl TextBox {
 }
 
 fn open(cx: &mut TestAppContext, look: Look) -> Win {
+    open_with(cx, look, Scenario::Normal, Prefs::default(), StartOptions::default())
+}
+
+/// `open` in a scenario of the demo engine, with prefs and start options of the test's own
+/// (the look is set over `prefs`).
+fn open_with(
+    cx: &mut TestAppContext,
+    look: Look,
+    scenario: Scenario,
+    prefs: Prefs,
+    start: StartOptions,
+) -> Win {
     // The demo engine answers some calls after a delay on a timer thread of its own.
     cx.executor().allow_parking();
     let boxes = Boxes::default();
@@ -88,18 +100,17 @@ fn open(cx: &mut TestAppContext, look: Look) -> Win {
         .detach();
     });
     let backend: Arc<dyn Backend> = Arc::new(DemoBackend::without_clock(DemoOptions {
-        scenario: Scenario::Normal,
+        scenario,
         reach_none: false,
         theme: ThemePref::Dark,
     }));
     let mut prefs = Prefs {
         look: Some(look),
-        ..Prefs::default()
+        ..prefs
     };
     // Dialogs come and go at once: the test clock does not run their fades.
     prefs.appearance.motion = crate::appearance::MotionPref::Reduced;
-    let model =
-        cx.new(|cx| AppModel::new_with_prefs(backend, prefs, None, StartOptions::default(), cx));
+    let model = cx.new(|cx| AppModel::new_with_prefs(backend, prefs, None, start, cx));
     let m = model.clone();
     let (w, h) = crate::theme::size::WINDOW_DEFAULT;
     let window = cx.open_window(
@@ -142,6 +153,14 @@ impl Win {
         let model = self.model.clone();
         self.cx.update(|_, cx| model.update(cx, f));
         self.settle();
+    }
+
+    /// `update_model` with what the change returns.
+    fn update_model_ret<R>(&mut self, f: impl FnOnce(&mut AppModel, &mut Context<AppModel>) -> R) -> R {
+        let model = self.model.clone();
+        let r = self.cx.update(|_, cx| model.update(cx, f));
+        self.settle();
+        r
     }
 
     fn read<R>(&mut self, f: impl FnOnce(&AppModel) -> R) -> R {
@@ -1407,4 +1426,148 @@ fn a_torrent_in_error_offers_its_folder_and_a_new_check(cx: &mut TestAppContext)
     w.settle();
     w.click_at("mend-check");
     w.wait(|m| state_of(m, &hash) == Some(StateName::Checking));
+}
+
+// ---- round 13: «Вид и подсказки» -------------------------------------------------------------
+
+/// The snapshot with Air's link replaced (the demo engine has no clock here).
+fn with_link(w: &mut Win, link: crate::api::Link) {
+    w.update_model(|m, cx| {
+        if let Some(s) = m.snap.as_deref() {
+            let mut s = s.clone();
+            s.link = link;
+            m.snap = Some(Arc::new(s));
+        }
+        cx.notify();
+    });
+}
+
+/// A first start without an adapter: the bar over Air's list in both looks, its button opens
+/// Settings → Network on the adapter's row, and the bar goes once an adapter is up.
+#[gpui_kit::test]
+fn a_first_start_without_an_adapter_shows_the_bar_until_one_is_chosen(cx: &mut TestAppContext) {
+    for (look, pick) in [(Look::Tablo, "air-need-pick"), (Look::Classic, "cl-air-need-pick")] {
+        let mut w = open_with(
+            cx,
+            look,
+            Scenario::NoAdapter,
+            Prefs::default(),
+            StartOptions::default(),
+        );
+        assert!(w.read(|m| !m.adapter_chosen() && m.needs_adapter()));
+        w.settle();
+        assert!(w.cx.debug_bounds(pick).is_some(), "{look:?}: the bar is there");
+        w.click_at(pick);
+        assert!(w.read(|m| m.settings_open), "{look:?}: Settings opened");
+        assert_eq!(
+            w.read(|m| m.settings_section),
+            crate::model::SettingsSection::Network
+        );
+        assert!(
+            w.read(|m| m.settings_start.is_none()),
+            "{look:?}: Settings took the jump to the adapter's row"
+        );
+        w.update_model(|m, cx| m.open_settings(false, None, cx));
+        // Intake has no bar: it downloads without the adapter.
+        w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+        assert!(w.cx.debug_bounds(pick).is_none(), "{look:?}: not on Intake");
+        w.update_model(|m, cx| m.set_mode(Kind::Air, cx));
+        assert!(w.cx.debug_bounds(pick).is_some());
+        // The adapter comes up: the bar goes, and a later loss is «Нет адаптера».
+        with_link(
+            &mut w,
+            crate::api::Link::Up {
+                adapter: "TorrentVPN".into(),
+                address: "10.8.0.6".into(),
+                listen_port: None,
+            },
+        );
+        assert!(w.cx.debug_bounds(pick).is_none(), "{look:?}: the bar went");
+        assert!(w.read(|m| m.adapter_chosen()));
+    }
+}
+
+/// «Адаптер не выбран» only before an adapter was set up: config.toml naming another one, the
+/// adapter up once (window.json; never read by the demo), or Air torrents that gave something
+/// away make a missing adapter «Нет адаптера».
+#[gpui_kit::test]
+fn an_adapter_counts_as_chosen_once_it_was_set_up(cx: &mut TestAppContext) {
+    let mut w = open_with(
+        cx,
+        Look::Tablo,
+        Scenario::NoAdapter,
+        Prefs::default(),
+        StartOptions::default(),
+    );
+    assert!(w.read(|m| !m.adapter_chosen()));
+    w.update_model(|m, _| {
+        if let Some(a) = m.app.as_mut() {
+            a.interface = "WireGuard".into();
+        }
+    });
+    assert!(w.read(|m| m.adapter_chosen()), "a name of the user's");
+    w.update_model(|m, _| {
+        if let Some(a) = m.app.as_mut() {
+            a.interface = "torrentvpn".into();
+        }
+        m.prefs.air_worked = true;
+    });
+    assert!(
+        w.read(|m| !m.adapter_chosen()),
+        "the default name, in any case; the demo ignores window.json"
+    );
+    // The demo's own torrents have seeded: Lost is a loss, not a first start.
+    let mut w = open_with(
+        cx,
+        Look::Tablo,
+        Scenario::Lost,
+        Prefs::default(),
+        StartOptions::default(),
+    );
+    assert!(w.read(|m| m.adapter_chosen() && !m.needs_adapter()));
+    assert!(w.cx.debug_bounds("air-need-pick").is_none());
+}
+
+/// The empty Intake says where downloads go and how much room is left; «Изменить» asks for a
+/// folder and saves it with «Отменить» in the toast. Both looks.
+#[gpui_kit::test]
+fn the_empty_intake_shows_the_download_folder_and_changes_it(cx: &mut TestAppContext) {
+    for (look, change) in [
+        (Look::Tablo, "intake-folder-change"),
+        (Look::Classic, "cl-intake-folder-change"),
+    ] {
+        let mut w = open_with(
+            cx,
+            look,
+            Scenario::NoAdapter,
+            Prefs::default(),
+            StartOptions::default(),
+        );
+        w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+        let dir = |w: &mut Win| w.read(|m| m.app.as_ref().map(|a| a.download_dir.clone()));
+        let before = dir(&mut w);
+        assert_eq!(before.as_deref(), Some("D:\\Downloads"));
+        // The free space comes from the engine (the demo: 412 GB on D:).
+        w.wait(|m| {
+            m.snap.is_some()
+                && crate::views::hints::download_folder(m).as_deref() == Some("D:\\Downloads")
+        });
+        let free = w.update_model_ret(|m, cx| m.free_space_of("D:\\Downloads", cx));
+        assert_eq!(free, Some((412.0 * 1024.0 * 1024.0 * 1024.0) as u64));
+        w.click_at(change);
+        assert!(w.cx.did_prompt_for_paths(), "{look:?}: the folder picker");
+        w.cx.simulate_path_prompt_response(|_| Some(vec![std::path::PathBuf::from("E:\\New")]));
+        w.settle();
+        assert_eq!(dir(&mut w).as_deref(), Some("E:\\New"));
+        let undo = w.read(|m| {
+            m.toasts
+                .iter()
+                .rev()
+                .find(|t| t.action.is_some())
+                .map(|t| t.id)
+        });
+        let undo = undo.expect("the change is said with «Отменить»");
+        w.update_model(|m, cx| m.run_toast_action(undo, cx));
+        assert_eq!(dir(&mut w), before, "{look:?}: «Отменить» puts it back");
+    }
 }

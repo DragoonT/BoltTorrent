@@ -424,6 +424,24 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
             )
             .to_owned(),
         ),
+        // A first start: no adapter was ever chosen, so none is missing.
+        Some(Link::Waiting { .. }) if !m.adapter_chosen() => tinted(
+            p.red,
+            0.14,
+            0.40,
+            glyph::WARNING,
+            L(
+                "No adapter chosen · Air won't seed",
+                "Адаптер не выбран · Эфир не раздаёт",
+            )
+            .to_owned(),
+            L("No adapter chosen", "Адаптер не выбран"),
+            L(
+                "Air seeds only through a VPN adapter. Click to choose it: Settings → Network",
+                "Эфир раздаёт только через адаптер VPN. Щёлкните, чтобы выбрать его: Настройки → Сеть",
+            )
+            .to_owned(),
+        ),
         Some(Link::Waiting { reason, .. }) => tinted(
             p.red,
             0.14,
@@ -998,7 +1016,16 @@ impl Render for TitleBarView {
             .when(!net_tip.is_empty(), |this| this.tooltip(tip(net_tip)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| {
-                    m.open_settings(true, Some(SettingsSection::Network), cx)
+                    // Air without its adapter: straight to the adapter's row.
+                    let waiting = m.mode == Kind::Air
+                        && m.snap
+                            .as_deref()
+                            .is_some_and(|s| matches!(s.link, Link::Waiting { .. }));
+                    if waiting {
+                        m.pick_adapter(cx)
+                    } else {
+                        m.open_settings(true, Some(SettingsSection::Network), cx)
+                    }
                 });
             }));
 

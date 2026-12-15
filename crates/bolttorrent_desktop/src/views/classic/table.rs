@@ -27,7 +27,7 @@ use crate::{
     motion,
     theme::{self, Palette, mix},
     views::{
-        drag,
+        drag, hints,
         list::{
             self as tablo,
             menu::{Entry, Pick, RowAct, row_menu},
@@ -1194,27 +1194,16 @@ impl ClassicView {
 
     /// The network has no torrents yet.
     fn render_empty(&self, mode: Kind, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let name = self
-            .model
-            .read(cx)
-            .adapter_name()
-            .unwrap_or_else(|| "VPN".to_owned());
-        let air_text = match crate::i18n::lang() {
-            crate::i18n::Lang::En => format!(
-                "Drop a .torrent on the window and pick the folder with its files. BoltTorrent seeds them only through {name} and never writes to them."
-            ),
-            crate::i18n::Lang::Ru => format!(
-                "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent раздаёт их только через {name} и ничего в них не пишет."
-            ),
-        };
         let (icon, title, text) = match mode {
+            // What Air is, in a line («Вид и подсказки», round 13).
             Kind::Air => (
                 "upload",
+                L("No seeds yet", "Раздач пока нет"),
                 L(
-                    "Nothing is seeded on Air yet",
-                    "В Эфире пока ничего не раздаётся",
-                ),
-                air_text,
+                    "Seed your own files or create a .torrent. Air seeds only through the VPN adapter.",
+                    "Раздайте свои файлы или создайте .torrent. Эфир раздаёт только через адаптер VPN.",
+                )
+                .to_owned(),
             ),
             Kind::Intake => (
                 "download",
@@ -1287,7 +1276,46 @@ impl ClassicView {
                     })
                 })),
             );
-        motion::enter_fade_slide_y(content, "cl-empty-anim", motion::RISE, motion::PAGE)
+        let content =
+            motion::enter_fade_slide_y(content, "cl-empty-anim", motion::RISE, motion::PAGE);
+        // Where downloads will go, over the empty Intake.
+        let folder = (mode == Kind::Intake)
+            .then(|| hints::download_folder(self.model.read(cx)))
+            .flatten();
+        let Some(folder) = folder else {
+            return content.into_any_element();
+        };
+        let free = self.model.update(cx, |m, cx| m.free_space_of(&folder, cx));
+        let model = self.model.clone();
+        let change = ui::tool_button(
+            "cl-intake-folder-change",
+            ui::Btn::Outline,
+            "folder-open",
+            Some(hints::folder_button()),
+            true,
+            p,
+        )
+        .debug_selector(|| "cl-intake-folder-change".into())
+        .on_click(move |_, _, cx| hints::pick_download_dir(model.clone(), cx));
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(8.))
+                    .pt(px(8.))
+                    .child(hints::folder_line(
+                        &folder,
+                        free,
+                        change.into_any_element(),
+                        true,
+                        p,
+                    )),
+            )
+            .child(content)
             .into_any_element()
     }
 
@@ -1529,9 +1557,44 @@ impl ClassicView {
                     this.set_picked(Vec::new(), cx);
                 }
             }))
+            .children(self.render_adapter_bar(f, &p, cx))
             .child(self.render_head(&cols, &p, window, cx))
             .child(body)
             .into_any_element()
+    }
+
+    /// Air whose adapter was never chosen: the bar over the table says what to do
+    /// (`views::hints`).
+    fn render_adapter_bar(
+        &self,
+        f: &Frame,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let air = f.scope != Some(Kind::Intake) && self.net != Some(Kind::Intake);
+        if !f.ready || !air || !self.model.read(cx).needs_adapter() {
+            return None;
+        }
+        let model = self.model.clone();
+        let pick = ui::tool_button(
+            "cl-air-need-pick",
+            ui::Btn::Outline,
+            "settings",
+            Some(hints::adapter_button()),
+            true,
+            p,
+        )
+        .debug_selector(|| "cl-air-need-pick".into())
+        .on_click(move |_, _, cx| model.update(cx, |m, cx| m.pick_adapter(cx)));
+        Some(
+            div()
+                .flex_shrink_0()
+                .px(px(8.))
+                .pt(px(8.))
+                .pb(px(4.))
+                .child(hints::adapter_bar(pick.into_any_element(), true, p))
+                .into_any_element(),
+        )
     }
 }
 

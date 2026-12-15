@@ -517,7 +517,15 @@ pub struct AppModel {
     pub shown: bool,
     /// The lock, the open question and the refresh interval (`views::session_ctl`).
     pub win: crate::views::session_ctl::WindowState,
+    /// The free space of the download folder's disk, for the line over the empty Intake
+    /// (`free_space_of`): the folder asked about, the answer once it came, when it was asked.
+    free: Option<(String, Option<u64>, std::time::Instant)>,
 }
+
+/// Settings → Network's first row, where «Выбрать адаптер» leads (`AppModel::pick_adapter`).
+pub const ADAPTER_ROW: &str = "set-air-adapter";
+/// How long an answer about free space stands before it is asked again.
+const FREE_EVERY: Duration = Duration::from_secs(30);
 
 impl EventEmitter<UiEvent> for AppModel {}
 impl EventEmitter<RaisePanel> for AppModel {}
@@ -607,6 +615,7 @@ impl AppModel {
             layout_save: None,
             shown: true,
             win: Default::default(),
+            free: None,
         };
         // A layout change still waiting for its save is written before the app goes.
         cx.on_app_quit(|m: &mut AppModel, _| {
@@ -847,6 +856,7 @@ impl AppModel {
         cx: &mut Context<Self>,
     ) {
         let rev = snap.events_rev;
+        self.note_air_up(&snap);
         self.snap = Some(Arc::new(snap));
         self.snap_gen += 1;
         self.history = Some(history);
@@ -877,6 +887,7 @@ impl AppModel {
     fn on_event(&mut self, ev: BackendEvent, cx: &mut Context<Self>) {
         match ev {
             BackendEvent::Snapshot(s) => {
+                self.note_air_up(&s);
                 // A refresh interval longer than the engine's (Advanced): the graph keeps
                 // every second, the rest of the window waits.
                 let every = self.app.as_ref().map_or(
@@ -1777,11 +1788,123 @@ impl AppModel {
         };
         let pick = ToastAction {
             label: L("Choose adapter", "Выбрать адаптер").to_owned(),
-            run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
-                m.open_settings(true, Some(SettingsSection::Network), cx)
-            }),
+            run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| m.pick_adapter(cx)),
         };
         self.toast(text, ToastTone::Error, Some(12), Some(pick), cx);
+    }
+
+    /// Air has an adapter the user set up: it is up now, or was up once here (window.json), or
+    /// config.toml names another one than the default, or Air's torrents have given something
+    /// away. False only before any of that, on a first start with the default name and no such
+    /// adapter: the window then says «Адаптер не выбран» instead of «Нет адаптера» and shows
+    /// how to choose one (`needs_adapter`).
+    pub fn adapter_chosen(&self) -> bool {
+        let Some(s) = self.snap.as_deref() else {
+            return true;
+        };
+        // The demo never reads what the owner's own window noted.
+        if s.link.is_up() || (self.prefs.air_worked && !self.is_demo()) {
+            return true;
+        }
+        let named = self
+            .app
+            .as_ref()
+            .map(|a| a.interface.trim())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| s.link.adapter().trim());
+        let default = bolttorrent_core::Config::default().interface;
+        (!named.is_empty() && !named.eq_ignore_ascii_case(&default))
+            || s.torrents
+                .iter()
+                .any(|t| t.kind == Kind::Air && t.uploaded_bytes > 0)
+    }
+
+    /// Air waits for an adapter that was never chosen: the bar over Air's list, «Адаптер не
+    /// выбран» in the title and the status bar. Not while the engine still looks for one.
+    pub fn needs_adapter(&self) -> bool {
+        self.snap
+            .as_deref()
+            .is_some_and(|s| matches!(s.link, Link::Waiting { .. }))
+            && !self.adapter_chosen()
+    }
+
+    /// «Выбрать адаптер»: Settings → Network, brought to the adapter's row and lit.
+    pub fn pick_adapter(&mut self, cx: &mut Context<Self>) {
+        self.settings_start = Some(format!("jump:{ADAPTER_ROW}"));
+        self.open_settings(true, Some(SettingsSection::Network), cx);
+    }
+
+    /// Air's adapter is up: noted once in window.json, so that a missing one reads «Нет
+    /// адаптера» from then on (`adapter_chosen`). Not in the demo.
+    fn note_air_up(&mut self, s: &Snapshot) {
+        if !s.link.is_up() || self.prefs.air_worked || self.is_demo() {
+            return;
+        }
+        self.prefs.air_worked = true;
+        if let Some(path) = &self.prefs_path
+            && let Err(e) = crate::prefs::save_air_worked(path)
+        {
+            eprintln!("Could not save the window's settings: {e:#}");
+        }
+    }
+
+    /// The free space on `folder`'s disk as last answered (`None` until the first answer);
+    /// asked again when the folder changes or the answer is half a minute old.
+    pub fn free_space_of(&mut self, folder: &str, cx: &mut Context<Self>) -> Option<u64> {
+        let (known, fresh) = match &self.free {
+            Some((f, v, at)) if f == folder => (*v, at.elapsed() < FREE_EVERY),
+            _ => (None, false),
+        };
+        if !fresh {
+            self.free = Some((folder.to_owned(), known, std::time::Instant::now()));
+            let call = self.backend.free_space(folder);
+            let asked = folder.to_owned();
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                if let Ok(v) = call.await {
+                    let _ = this.update(cx, |m, cx| {
+                        if let Some((f, old, _)) = m.free.as_mut()
+                            && *f == asked
+                            && *old != v
+                        {
+                            *old = v;
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .detach();
+        }
+        known
+    }
+
+    /// New downloads go to `folder` («Изменить» on the line over the empty Intake): saved as
+    /// Settings saves it, with «Отменить» in the toast.
+    pub fn set_download_dir(&mut self, folder: String, cx: &mut Context<Self>) {
+        let Some(before) = self.app.as_ref().map(|a| a.download_dir.clone()) else {
+            return;
+        };
+        if before == folder {
+            return;
+        }
+        let what = L(
+            "Couldn't save the settings",
+            "Не удалось сохранить настройки",
+        );
+        self.save_app_settings(what, move |a| a.download_dir = folder, cx);
+        let undo = ToastAction {
+            label: L("Undo", "Отменить").to_owned(),
+            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                let back = before.clone();
+                m.save_app_settings(what, move |a| a.download_dir = back, cx);
+            }),
+        };
+        self.toast(
+            L("Saved: Download folder", "Сохранено: Папка загрузок"),
+            ToastTone::Info,
+            Some(6),
+            Some(undo),
+            cx,
+        );
     }
 
     /// Air's adapter by name: the one the engine reports, else the one the settings name; none

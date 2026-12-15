@@ -34,6 +34,7 @@ pub mod dialogs;
 pub mod drag;
 pub mod heatmap;
 pub mod hero;
+pub mod hints;
 pub mod list;
 pub mod mini;
 pub mod palette;
