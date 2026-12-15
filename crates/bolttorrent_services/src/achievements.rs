@@ -1191,6 +1191,7 @@ mod tests {
             incoming: 3,
             private_address: true,
             up_since_unix: Some(0),
+            ..AirReach::default()
         };
         let (f, changed) = measure(&mut book, &snap, &inp, 0);
         assert!(changed);

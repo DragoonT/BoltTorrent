@@ -11,6 +11,7 @@ pub mod confirm;
 pub mod create;
 pub mod edit;
 pub mod gate;
+pub mod health;
 pub mod links;
 pub mod lock;
 pub mod logs;
@@ -377,7 +378,20 @@ pub fn dialog<V: 'static>(
     cx: &mut Context<V>,
     close: OnClose<V>,
 ) -> AnyElement {
-    dialog_with(f, focus, p, window, cx, close, None)
+    dialog_with(f, None, focus, p, window, cx, close, None)
+}
+
+/// `dialog` with a button in its header, left of the close button.
+pub fn dialog_acting<V: 'static>(
+    f: Frame,
+    act: AnyElement,
+    focus: &FocusHandle,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    close: OnClose<V>,
+) -> AnyElement {
+    dialog_with(f, Some(act), focus, p, window, cx, close, None)
 }
 
 /// `dialog` for a question (remove, quit, check again): Enter answers it with its main button
@@ -393,11 +407,13 @@ pub fn question<V: 'static>(
     close: OnClose<V>,
     ok: OnClose<V>,
 ) -> AnyElement {
-    dialog_with(f, focus, p, window, cx, close, Some(ok))
+    dialog_with(f, None, focus, p, window, cx, close, Some(ok))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dialog_with<V: 'static>(
     f: Frame,
+    act: Option<AnyElement>,
     focus: &FocusHandle,
     p: &Palette,
     window: &mut Window,
@@ -469,6 +485,7 @@ fn dialog_with<V: 'static>(
                     )
                 }),
         )
+        .children(act)
         .child(
             close_button(SharedString::from(format!("{id}-close")), p)
                 .on_click(cx.listener(move |this, _, window, cx| c1(this, window, cx))),
@@ -685,6 +702,36 @@ pub fn btn(
     disabled: bool,
     p: &Palette,
 ) -> Stateful<Div> {
+    let icon = g.map(|g| glyph_el(g, 16.));
+    btn_with(id.into(), v, size, icon, label.into(), disabled, p)
+}
+
+/// `btn` with an icon of the set by its name.
+pub fn svg_btn(
+    id: impl Into<SharedString>,
+    v: Btn,
+    size: Size,
+    icon: &str,
+    label: impl Into<SharedString>,
+    disabled: bool,
+    p: &Palette,
+) -> Stateful<Div> {
+    let side = if size == Size::Sm { 12. } else { 16. };
+    let icon = Some(theme::svg_icon_inherit(icon, side));
+    let id: SharedString = id.into();
+    let name = id.to_string();
+    btn_with(id, v, size, icon, label.into(), disabled, p).debug_selector(move || name)
+}
+
+fn btn_with(
+    id: SharedString,
+    v: Btn,
+    size: Size,
+    icon: Option<Div>,
+    label: SharedString,
+    disabled: bool,
+    p: &Palette,
+) -> Stateful<Div> {
     let white = gpui_kit::white();
     let black = gpui_kit::black();
     let (bg, fg, hover_bg, hover_fg): (Hsla, Hsla, Hsla, Hsla) = match v {
@@ -715,7 +762,7 @@ pub fn btn(
         Size::Lg => (36., 22., 14.),
     };
     div()
-        .id(id.into())
+        .id(id)
         .flex_shrink_0()
         .h(px(h))
         .px(px(pad))
@@ -748,8 +795,8 @@ pub fn btn(
                     .active(move |s| s.bg(press_bg).text_color(hover_fg))
             }
         })
-        .when_some(g, |this, g| this.child(glyph_el(g, 16.)))
-        .child(label.into())
+        .children(icon)
+        .child(label)
 }
 
 /// A vector glyph in the colour of the text around it.

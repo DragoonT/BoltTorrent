@@ -449,8 +449,9 @@ pub struct AppModel {
     pub brush: Option<Brush>,
     pub shares: Option<Vec<WindowShare>>,
     pub gate: Option<Gate>,
-    /// Dropped or passed files waiting for the add dialog, one after another.
-    pub inbox: Vec<Source>,
+    /// Dropped or passed files waiting for the add dialog, one after another, with the network
+    /// each was meant for.
+    pub inbox: Vec<(Kind, Source)>,
     pub settings_open: bool,
     pub settings_section: SettingsSection,
     pub palette_open: bool,
@@ -472,11 +473,26 @@ pub struct AppModel {
     /// The search window's query.
     pub search_query: String,
     pub create_open: bool,
+    /// The file or folder the create dialog opens with (dropped on «Раздать свои файлы»), taken
+    /// by it once.
+    pub create_path: Option<String>,
+    /// The list «Что починить» (`views::fixes`) is open, over whatever tab is.
+    pub fixes_open: bool,
+    /// Where its badge was drawn last (the title bar in Tablo, the status bar in Classic): the
+    /// list hangs from it.
+    pub fixes_at: Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
+    /// The press beside the list that closed it: the same press on the badge must not open it
+    /// again.
+    pub fixes_shut_at: Option<gpui_kit::Point<gpui_kit::Pixels>>,
+    /// When the window started (unix): what the journal tells of earlier runs is not of now.
+    pub run_unix: u64,
     /// The search plugins dialog (qBittorrent's "Search plugins…").
     pub plugins_open: bool,
     pub add_peers_for: Option<String>,
     /// qBittorrent's Statistics: the session's numbers (`dialogs::session_stats`).
     pub session_stats_open: bool,
+    /// «Здоровье Эфира» (`dialogs::health`).
+    pub health_open: bool,
     /// "Add links": several magnet or http(s) links at once; the text it opens with.
     pub links: Option<String>,
     /// "Category, tags, limits" of these torrents.
@@ -603,9 +619,15 @@ impl AppModel {
             search_open: false,
             search_query: String::new(),
             create_open: false,
+            create_path: None,
+            fixes_open: false,
+            fixes_at: Rc::default(),
+            fixes_shut_at: None,
+            run_unix: unix_now(),
             plugins_open: false,
             add_peers_for: None,
             session_stats_open: false,
+            health_open: false,
             links: None,
             editing: None,
             logs_events: false,
@@ -1089,6 +1111,12 @@ impl AppModel {
             }
             return;
         }
+        self.take_sources(self.mode, sources, cx);
+    }
+
+    /// Things to add to a network: several, or one while the add dialog is open, are announced
+    /// (they wait their turn).
+    pub fn take_sources(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
         if sources.len() > 1 || self.gate.is_some() {
             let n = sources.len();
             let text = match lang() {
@@ -1097,25 +1125,31 @@ impl AppModel {
             };
             self.toast(text, ToastTone::Info, None, None, cx);
         }
-        self.receive(sources, cx);
+        self.receive_as(kind, sources, cx);
     }
 
-    /// Files or links to add: the first opens the dialog, the rest wait their turn.
+    /// Files or links to add to the open tab's network: the first opens the dialog, the rest
+    /// wait their turn.
     pub fn receive(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
-        if crate::views::dialogs::quick::skips_dialog(self) {
+        self.receive_as(self.mode, sources, cx);
+    }
+
+    /// `receive` for a network chosen otherwise (the half of the window they were dropped on).
+    pub fn receive_as(&mut self, kind: Kind, sources: Vec<Source>, cx: &mut Context<Self>) {
+        if crate::views::dialogs::quick::skips_dialog(self, kind) {
             // "Show the add dialog" is off: straight to Intake with the defaults.
             crate::views::dialogs::quick::add_now(self, sources, cx);
             return;
         }
         let mut it = sources.into_iter();
         if self.gate.is_some() {
-            self.inbox.extend(it);
+            self.inbox.extend(it.map(|s| (kind, s)));
         } else if let Some(first) = it.next() {
             self.gate = Some(Gate {
-                kind: self.mode,
+                kind,
                 source: Some(first),
             });
-            self.inbox.extend(it);
+            self.inbox.extend(it.map(|s| (kind, s)));
         }
         cx.notify();
     }
@@ -1389,10 +1423,13 @@ impl AppModel {
     /// Opens or closes the add dialog; closing it opens the next waiting file, if any.
     pub fn open_gate(&mut self, gate: Option<Gate>, cx: &mut Context<Self>) {
         self.gate = match gate {
-            None if !self.inbox.is_empty() => Some(Gate {
-                kind: self.mode,
-                source: Some(self.inbox.remove(0)),
-            }),
+            None if !self.inbox.is_empty() => {
+                let (kind, source) = self.inbox.remove(0);
+                Some(Gate {
+                    kind,
+                    source: Some(source),
+                })
+            }
             g => g,
         };
         cx.notify();
@@ -1487,6 +1524,21 @@ impl AppModel {
         cx.notify();
     }
 
+    /// The create dialog with this file or folder already chosen, to be seeded at once.
+    pub fn open_create_from(&mut self, path: String, cx: &mut Context<Self>) {
+        self.create_path = Some(path);
+        self.open_create(true, cx);
+    }
+
+    /// Opens or closes the list «Что починить»; with nothing to mend it does not open.
+    pub fn open_fixes(&mut self, open: bool, cx: &mut Context<Self>) {
+        let open = open && !crate::views::fixes::of(self).is_empty();
+        if self.fixes_open != open {
+            self.fixes_open = open;
+            cx.notify();
+        }
+    }
+
     pub fn ask_add_peers(&mut self, hash: Option<String>, cx: &mut Context<Self>) {
         self.add_peers_for = hash;
         cx.notify();
@@ -1496,6 +1548,24 @@ impl AppModel {
     pub fn open_session_stats(&mut self, open: bool, cx: &mut Context<Self>) {
         self.session_stats_open = open;
         cx.notify();
+    }
+
+    /// Opens or closes «Здоровье Эфира»; before any adapter was chosen it leads to the setting
+    /// instead, where everything starts.
+    pub fn open_health(&mut self, open: bool, cx: &mut Context<Self>) {
+        if open && self.needs_adapter() {
+            return self.pick_adapter(cx);
+        }
+        self.health_open = open;
+        cx.notify();
+    }
+
+    /// The network's state in Tablo's title: Air's opens its health, Intake's its settings.
+    pub fn open_net_state(&mut self, cx: &mut Context<Self>) {
+        match self.mode {
+            Kind::Air => self.open_health(true, cx),
+            Kind::Intake => self.open_connection(cx),
+        }
     }
 
     /// Opens "Add links" with this text in it, or closes it (None).
@@ -1576,6 +1646,7 @@ impl AppModel {
             || self.create_open
             || self.add_peers_for.is_some()
             || self.session_stats_open
+            || self.health_open
             || self.links.is_some()
             || self.editing.is_some()
             || self.achievements_open
@@ -1586,6 +1657,7 @@ impl AppModel {
 
     /// Every dialog closes at once (the lock comes over the window).
     pub fn close_all_dialogs(&mut self, cx: &mut Context<Self>) {
+        self.fixes_open = false;
         self.palette_open = false;
         self.gate = None;
         self.settings_open = false;
@@ -1596,6 +1668,7 @@ impl AppModel {
         self.create_open = false;
         self.add_peers_for = None;
         self.session_stats_open = false;
+        self.health_open = false;
         self.links = None;
         self.editing = None;
         self.achievements_open = false;
@@ -1622,6 +1695,7 @@ impl AppModel {
             || std::mem::take(&mut self.create_open)
             || std::mem::take(&mut self.settings_open)
             || std::mem::take(&mut self.achievements_open)
+            || std::mem::take(&mut self.health_open)
         {
             cx.notify();
             return true;
@@ -1633,9 +1707,14 @@ impl AppModel {
         false
     }
 
-    /// Esc: closes the dialog on top; outside dialogs the drawer, else the brush.
+    /// Esc: closes the dialog on top; outside dialogs the list «Что починить», the drawer, else
+    /// the brush.
     pub fn escape(&mut self, cx: &mut Context<Self>) {
         if self.close_top_dialog(cx) {
+            return;
+        }
+        if self.fixes_open {
+            self.open_fixes(false, cx);
             return;
         }
         if self.details.is_some() {
@@ -2402,8 +2481,10 @@ impl AppModel {
             }
             Some("create") => self.create_open = true,
             Some("plugins") => self.plugins_open = true,
+            Some("fixes") => self.open_fixes(true, cx),
             Some("addpeers") => self.add_peers_for = pick.clone(),
             Some("sessionstats") => self.session_stats_open = true,
+            Some("health") => self.health_open = true,
             Some("remove") => self.removing = pick.clone().map(|h| vec![h]),
             Some("links") => self.links = Some(
                 "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=Big+Buck+Bunny\n\
@@ -2524,6 +2605,13 @@ pub fn engine_options_of(s: &EngineSettings) -> EngineOptions {
         blocklist: s.blocklist.clone(),
         intake_proxy: s.intake_proxy.clone(),
     }
+}
+
+/// Now, in unix seconds.
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// A dropped path, pasted text or command-line item as something to add.

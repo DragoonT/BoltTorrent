@@ -811,6 +811,19 @@ impl ManagedTorrent {
         })
     }
 
+    /// Of the chosen pieces still missing here, how many nobody has either: `availability` is
+    /// the connected peers' copies of each piece (`piece_availability`).
+    pub fn pieces_without_a_source(&self, availability: &[u32]) -> anyhow::Result<u32> {
+        self.with_chunk_tracker(|tracker| {
+            let have = tracker.get_have_pieces().as_slice();
+            let wanted = tracker.get_selected_pieces();
+            let lone = availability.iter().enumerate().filter(|&(i, &copies)| {
+                copies == 0 && wanted.get(i).is_some_and(|w| *w) && have.get(i).is_some_and(|h| !*h)
+            });
+            u32::try_from(lone.count()).unwrap_or(u32::MAX)
+        })
+    }
+
     /// Pause the torrent if it's live.
     pub(crate) fn pause(&self) -> anyhow::Result<()> {
         let mut g = self.locked.write();
@@ -891,7 +904,9 @@ impl ManagedTorrent {
                 }
                 ManagedTorrentState::Error(e) => {
                     resp.state = S::Error;
-                    resp.error = Some(format!("{e:?}"))
+                    // BoltTorrent: the whole chain in one line. `{e:?}` puts the cause ("(os error
+                    // 112)") on later lines, and the engine keeps only the first.
+                    resp.error = Some(format!("{e:#}"))
                 }
                 ManagedTorrentState::None => {
                     resp.state = S::Error;

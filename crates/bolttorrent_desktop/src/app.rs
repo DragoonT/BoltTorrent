@@ -19,10 +19,11 @@ use std::{
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, AsyncApp, Bounds, Context, Div, Entity, ExternalPaths, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, TitlebarOptions, Window, WindowAppearance,
-    WindowBackgroundAppearance, WindowBounds, WindowOptions, actions, div, px, size,
+    App, AppContext as _, AsyncApp, Bounds, Context, Div, DragMoveEvent, Entity, ExternalPaths,
+    FileDropEvent, FocusHandle, InteractiveElement as _, IntoElement, KeyBinding,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, TitlebarOptions,
+    Window, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowOptions, actions,
+    div, px, size,
 };
 
 use crate::{
@@ -47,6 +48,8 @@ use crate::{
         hero::HeroView,
         list::ListView,
         mini,
+        drop_halves::{DropHalves, FileDrag},
+        fixes::FixesView,
         palette::PaletteView,
         rss::RssView,
         search::SearchView,
@@ -166,6 +169,7 @@ pub struct AppView {
     remove: Entity<RemoveView>,
     add_peers: Entity<AddPeersView>,
     session_stats: Entity<crate::views::dialogs::session_stats::SessionStatsView>,
+    health: Entity<crate::views::dialogs::health::HealthView>,
     links: Entity<LinksView>,
     edit: Entity<EditView>,
     logs: Entity<LogsView>,
@@ -178,6 +182,10 @@ pub struct AppView {
     toasts: Entity<ToastsView>,
     classic: Entity<ClassicView>,
     picker: Entity<LookPicker>,
+    /// The list «Что починить» under its badge.
+    fixes: Entity<FixesView>,
+    /// Files dragged over the window: the two halves (`views::drop_halves`).
+    dropping: DropHalves,
     /// A question before quitting or checking, and the lock over everything.
     confirm: Entity<crate::views::dialogs::confirm::ConfirmView>,
     lock: Entity<crate::views::dialogs::lock::LockView>,
@@ -252,6 +260,7 @@ impl AppView {
             session_stats: cx.new(|cx| {
                 crate::views::dialogs::session_stats::SessionStatsView::new(m.clone(), cx)
             }),
+            health: cx.new(|cx| crate::views::dialogs::health::HealthView::new(m.clone(), cx)),
             links: cx.new(|cx| LinksView::new(m.clone(), cx)),
             edit: cx.new(|cx| EditView::new(m.clone(), cx)),
             logs: cx.new(|cx| LogsView::new(m.clone(), cx)),
@@ -264,6 +273,8 @@ impl AppView {
             toasts: cx.new(|cx| ToastsView::new(m.clone(), cx)),
             classic: cx.new(|cx| ClassicView::new(m.clone(), d, s, cx)),
             picker: cx.new(|cx| LookPicker::new(m.clone(), cx)),
+            fixes: cx.new(|cx| FixesView::new(m.clone(), cx)),
+            dropping: DropHalves::default(),
             confirm: cx.new(|cx| crate::views::dialogs::confirm::ConfirmView::new(m.clone(), cx)),
             lock: cx.new(|cx| crate::views::dialogs::lock::LockView::new(m.clone(), cx)),
             model,
@@ -358,13 +369,56 @@ impl AppView {
         !self.model.read(cx).modal_open()
     }
 
-    fn on_drop(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
-        let items: Vec<String> = paths
+    /// Files let go over the window. Without a dialog they land in the half under the pointer;
+    /// an open dialog keeps its own drop: the add dialog takes the .torrent it asks for, any
+    /// other lets the add dialog come over it.
+    fn on_drop(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        self.dropping.clear();
+        cx.notify();
+        let m = self.model.read(cx);
+        if !m.modal_open() {
+            let left = crate::views::drop_halves::is_left(
+                window.mouse_position().x,
+                window.viewport_size().width,
+            );
+            let drag = FileDrag::of(paths);
+            self.model.update(cx, |m, cx| drag.drop_on(left, m, cx));
+            return;
+        }
+        if m.win.locked || m.picking_look {
+            return;
+        }
+        let mut items: Vec<String> = paths
             .paths()
             .iter()
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
+        if let Some(i) = items.iter().position(|s| source_of(s).is_some())
+            && let Some(first) = source_of(&items[i])
+            && self.gate.update(cx, |g, cx| g.take_drop(&first, cx))
+        {
+            items.remove(i);
+            if !items.iter().any(|s| source_of(s).is_some()) {
+                return;
+            }
+        }
         self.model.update(cx, |m, cx| m.take_incoming(&items, cx));
+    }
+
+    /// Files over the window, at `x`: what they are is read once, as they come in.
+    fn on_files_over(
+        &mut self,
+        ev: &DragMoveEvent<ExternalPaths>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let x = ev.event.position.x;
+        let left = crate::views::drop_halves::is_left(x, window.viewport_size().width);
+        let paths = ev.drag(cx);
+        let news = self.dropping.over(paths, left);
+        if news {
+            cx.notify();
+        }
     }
 
     fn paste(&mut self, cx: &mut Context<Self>) {
@@ -647,8 +701,22 @@ impl Render for AppView {
             layout.into_any_element()
         };
 
-        let drop_border = p.k;
-        let drop_bg = theme::mix(p.k, p.window_bg(), 0.08);
+        // Files dragged over the window cover everything under the title bar (in Classic, under
+        // the toolbar) with two halves. A dialog has the window to itself: there the drop is
+        // only caught, so that it is not lost on what lies over the window's own ground.
+        if !cx.has_active_drag() {
+            self.dropping.clear();
+        }
+        let modal = self.model.read(cx).modal_open();
+        let halves = self
+            .dropping
+            .render(&self.model, modal, look, window, cx)
+            .map(|d| {
+                d.on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                    this.on_drop(paths, window, cx)
+                }))
+            });
+        let left_window = cx.weak_entity();
         div()
             .id("app")
             .key_context(WINDOW)
@@ -665,9 +733,11 @@ impl Render for AppView {
             // No tabular figures here: they widen Inter's hyphen. Elements that show live numbers
             // set `theme::tnum()` themselves.
             .text_size(theme::fs(14.))
-            .drag_over::<ExternalPaths>(move |s, _, _, _| {
-                s.border_2().border_color(drop_border).bg(drop_bg)
-            })
+            .on_drag_move(
+                cx.listener(|this, ev: &DragMoveEvent<ExternalPaths>, window, cx| {
+                    this.on_files_over(ev, window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &ShowAir, _, cx| {
                 if this.free(cx) {
                     this.model.update(cx, |m, cx| m.set_mode(Kind::Air, cx));
@@ -773,7 +843,9 @@ impl Render for AppView {
             .on_action(cx.listener(|this, _: &ToggleAdapter, _, cx| {
                 this.model.read(cx).backend().toggle_adapter();
             }))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.on_drop(paths, cx)))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                this.on_drop(paths, window, cx)
+            }))
             .map(|this| crate::views::list::actions::wire(this, &model, cx))
             .child(layout)
             // The drawer, when Tablo has no column for the details (the inspector hidden).
@@ -781,9 +853,12 @@ impl Render for AppView {
                 look == Look::Tablo && !self.model.read(cx).tablo_panel_column(),
                 |this| this.child(self.details.clone()),
             )
+            .child(self.fixes.clone())
             .child(self.remove.clone())
             .child(self.add_peers.clone())
             .child(self.session_stats.clone())
+            // Under the journal and the settings it opens: closing them comes back to it.
+            .child(self.health.clone())
             .child(self.links.clone())
             .child(self.edit.clone())
             .child(self.settings.clone())
@@ -802,6 +877,25 @@ impl Render for AppView {
             .child(self.toasts.clone())
             .child(self.picker.clone())
             .child(self.lock.clone())
+            .children(halves)
+            // The files left the window, or the drag was called off.
+            .child(
+                gpui_kit::canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| {
+                        window.on_mouse_event(move |e: &FileDropEvent, _, _, cx| {
+                            if matches!(e, FileDropEvent::Exited | FileDropEvent::Ended) {
+                                let _ = left_window.update(cx, |this, cx| {
+                                    this.dropping.clear();
+                                    cx.notify();
+                                });
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_0(),
+            )
             .child(crate::smooth::layer())
     }
 }

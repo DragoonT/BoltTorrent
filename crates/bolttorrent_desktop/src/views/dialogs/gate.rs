@@ -381,6 +381,16 @@ impl GateView {
         cx.notify();
     }
 
+    /// A .torrent dropped on the window while the dialog asks for one: it takes it. False when
+    /// it already has one (what was dropped then waits its turn).
+    pub fn take_drop(&mut self, s: &Source, cx: &mut Context<Self>) -> bool {
+        if self.source.is_some() || self.model.read(cx).gate.is_none() {
+            return false;
+        }
+        self.set_source(s.clone(), cx);
+        true
+    }
+
     fn set_source(&mut self, s: Source, cx: &mut Context<Self>) {
         self.source = Some(s);
         self.sel.clear();

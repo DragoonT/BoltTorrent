@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     adapter::AdapterInfo,
-    store::{CopyMark, EngineSettings, FilePriority, Kind, PauseReason},
+    store::{AirHour, CopyMark, EngineSettings, FilePriority, Kind, PauseReason},
 };
 
 #[derive(Debug, Clone)]
@@ -254,6 +254,15 @@ pub struct TorrentRow {
     pub inactive_limit_mins: Option<u32>,
     /// Seconds seeding without uploading.
     pub idle_secs: u64,
+    /// Seconds an unfinished, running download has received nothing (it has no peers, or none
+    /// of them sends). Kept across restarts; 0 once a byte comes, or it is paused, queued,
+    /// checked again or finished.
+    pub stalled_secs: u64,
+    /// Seconds since the torrent last started running in this session; 0 while it does not.
+    /// What the swarm says is worth little in the first minutes.
+    pub running_secs: u64,
+    /// Chosen pieces that neither we nor any connected peer have; None while it is not running.
+    pub lone_pieces: Option<u32>,
     /// What happens at the limits (in effect).
     pub share_action: crate::share::ShareAction,
     /// Automatic torrent management: the folder follows the category.
@@ -308,6 +317,9 @@ pub struct AirReach {
     pub incoming: u64,
     pub private_address: bool,
     pub up_since_unix: Option<u64>,
+    /// The last 24 clock hours, oldest first; the last is the current one so far. None: before
+    /// BoltTorrent counted them.
+    pub hours: [Option<AirHour>; 24],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

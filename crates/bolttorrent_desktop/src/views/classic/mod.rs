@@ -57,6 +57,7 @@ use crate::{
     },
 };
 
+pub use status::drive_of;
 pub use strip::tab_look;
 pub use ui::text_w_in;
 pub use table::{Sort, leeches, seeds};

@@ -21,6 +21,7 @@ use crate::{
     motion,
     prefs::Look,
     theme::{self, Palette},
+    views::fixes,
 };
 
 use super::{
@@ -31,6 +32,8 @@ use super::{
 /// Below these window widths the session totals, then TorrentVPN, step aside.
 const NO_TOTALS: f32 = 1140.;
 const NO_VPN: f32 = 1010.;
+/// What «5 ошибок» takes besides its words: its padding, icon, the rule after it and the gaps.
+const BADGE_ROOM: f32 = 16. + 12. + 5. + 1. + 2. * 14. - 4.;
 
 fn classic(model: &Entity<AppModel>, cx: &gpui_kit::App) -> bool {
     model.read(cx).look() == Look::Classic
@@ -162,6 +165,16 @@ impl ClassicView {
         let p = theme::colors(cx);
         let w = window.viewport_size().width.as_f32();
         let m = self.model.read(cx);
+        // «5 ошибок» stands first and always; the parts after it step aside that much sooner.
+        let (fixes_n, fixes_red) = fixes::tally(m);
+        let fixes_probe = fixes::badge_probe(m);
+        let fixes_text = fixes::count_text(fixes_n);
+        let w = if fixes_n > 0 {
+            let words = theme::fs(11.5).as_f32();
+            w - BADGE_ROOM - super::ui::text_w_in(window, &fixes_text, words, FontWeight::SEMIBOLD)
+        } else {
+            w
+        };
         let snap = m.snap.as_deref();
         let ru = lang() == Lang::Ru;
         // A first start without an adapter says so, not that one is missing.
@@ -404,11 +417,17 @@ impl ClassicView {
             };
             groups.push(vec![
                 part("cl-sb-vpn")
+                    .debug_selector(|| "cl-sb-vpn".into())
                     .child(vpn)
                     .tooltip(tip(L(
-                        "Air's adapter and the connections that came in through it",
-                        "Адаптер Эфира и соединения, пришедшие через него",
+                        "Air's adapter and the connections that came in through it. Click for Air's health",
+                        "Адаптер Эфира и соединения, пришедшие через него. Нажмите, чтобы открыть «Здоровье Эфира»",
                     )))
+                    .cursor_pointer()
+                    .key_stop()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.open_health(true, cx));
+                    }))
                     .into_any_element(),
             ]);
         }
@@ -436,8 +455,35 @@ impl ClassicView {
                     this.status_menu(ev.position, window, cx)
                 }),
             );
+        let badge = (fixes_n > 0).then(|| {
+            let (c, ground, _) = fixes::badge_colors(fixes_red, &p);
+            let (hover, press) = (c.opacity(0.22), c.opacity(0.30));
+            part("cl-sb-fixes")
+                .debug_selector(|| "fix-badge".into())
+                .relative()
+                .h(px(20.))
+                .ml(px(-4.))
+                .px(px(8.))
+                .rounded(theme::r(6.))
+                .gap(px(5.))
+                .bg(ground)
+                .text_color(c)
+                .font_weight(FontWeight::SEMIBOLD)
+                .cursor_pointer()
+                .key_stop()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(press))
+                .child(fixes_probe)
+                .child(theme::svg_icon_inherit("triangle-alert", 12.))
+                .child(fixes_text)
+                .tooltip(tip(fixes::badge_tip(fixes_n)))
+                .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
+                    this.model.update(cx, |m, cx| fixes::press_badge(m, e, cx));
+                }))
+        });
+        bar = bar.children(badge);
         for (i, g) in groups.into_iter().enumerate() {
-            if i > 0 {
+            if i > 0 || fixes_n > 0 {
                 bar = bar.child(sep(&p));
             }
             bar = bar.children(g);

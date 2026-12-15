@@ -16,7 +16,10 @@ use crate::{
     model::SortKey,
     present::{content_glyph, copies, state_word, tone},
     theme::{self, Palette, glyph},
-    views::tablo::anim,
+    views::{
+        health_mark::{SIDE, sign},
+        tablo::anim,
+    },
 };
 
 use super::{
@@ -300,6 +303,8 @@ impl ListView {
             .collect();
         states.sort();
         states.dedup();
+        // The health mark stands before the state, where any row has one.
+        let marked = f.rows.iter().any(|t| crate::mark::mark(t).is_some());
         let mins: Vec<f32> = all
             .iter()
             .map(|c| {
@@ -312,6 +317,7 @@ impl ListView {
                             14. + 2. + text_width(window, s, theme::fs(11.5), FontWeight::SEMIBOLD)
                         })
                         .fold(0., f32::max)
+                        + if marked { SIDE + 6. } else { 0. }
                 } else if c.key == Key::Done {
                     36. + 6.
                         + text_width(window, &widest(c.key), theme::fs(12.), FontWeight::NORMAL)
@@ -474,7 +480,8 @@ impl ListView {
                 let txt = cell_text(c.key, t, q, f.now);
                 let cell_body: AnyElement = if state {
                     let st_c = tone_text(p, tn);
-                    div()
+                    let pill = div()
+                        .min_w_0()
                         .max_w_full()
                         .truncate()
                         .px(px(7.))
@@ -487,7 +494,25 @@ impl ListView {
                         .line_height(theme::fs(13.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(st_c)
-                        .child(txt)
+                        .child(txt);
+                    let hk = h.clone();
+                    div()
+                        .max_w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .children(crate::mark::mark(t).map(|m| {
+                            sign(key("health"), m, self.popup.is_none(), selected, p).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.select(Some(hk.clone()), cx);
+                                    this.model.update(cx, |x, cx| {
+                                        x.open_details(Some(hk.clone()), Some(m.tab()), cx)
+                                    });
+                                }),
+                            )
+                        }))
+                        .child(pill)
                         .into_any_element()
                 } else if done {
                     // The bar shows the latest share as it comes.

@@ -558,6 +558,15 @@ impl Render for CreateView {
         self.ensure_inputs(window, cx);
         if opened {
             self.reset(window, cx);
+            // Dropped on «Раздать свои файлы»: that folder or file, seeded at once. Not a
+            // private torrent, which would have to have a tracker first.
+            if let Some(path) = self.model.update(cx, |m, _| m.create_path.take())
+                && !self.busy
+            {
+                self.path = path;
+                self.private = false;
+                self.seed = true;
+            }
         }
         if !open {
             self.menus.close();
@@ -961,6 +970,7 @@ impl Render for CreateView {
                     busy,
                     &p,
                 )
+                .debug_selector(|| "cr-go".into())
                 .when(!busy, |b| {
                     b.on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
                 })

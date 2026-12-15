@@ -42,9 +42,9 @@ pub use speed_rules::{AltSpeed, PeerRules};
 pub use status::{
     AirReach, ConnStat, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
     PeerRow, Sample, SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow, TrackerListRow,
-    TrackerRow, WindowShare,
+    TrackerRow, WindowShare, host_of,
 };
 pub use store::{
-    Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,
+    AirHour, Category, DailyArchive, DayHours, DayPeak, DayTotals, EncryptionMode, EngineSettings,
     FilePriority, Kind, PauseReason, SpeedMode, TrackerEntry, UpDown,
 };

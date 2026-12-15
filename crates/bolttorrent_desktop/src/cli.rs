@@ -67,7 +67,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --film <dir>               photograph the window frame after frame into <dir>, then exit
   --film-span <from>-<to>    when the frames are taken, in ms (default 0-3000)
   --act '<ms> <act>; ...'    what happens meanwhile: open <what>, close, air, intake,
-                             stats, toast <kind>, move|down|up|click|menu <x>,<y>, key <k>
+                             stats, toast <kind>, move|down|up|click|menu <x>,<y>, key <k>,
+                             drag <path> <x>,<y>, dragto|drop <x>,<y>, dragout (files)
   --slow <x>                 the window's animations take x times longer
   --size <W>x<H>             window size in logical pixels (default 1200x820)
   --theme system|dark|light  the theme for this run
@@ -87,7 +88,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | mini | stats | look |
                              stats-window | details-window | links | edit | events |
-                             achievements | sessionstats | plugins
+                             achievements | sessionstats | plugins | fixes | health
   --pick <text>              the torrent whose name contains this text
   --tab <1-7>                the details tab: overview, files, peers, trackers, options, journal,
                              http sources
@@ -104,6 +105,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --stats-hover <col>[,<wd>,<h>]     Statistics as if the pointer were on a column of the chart
                                      (and on a weekday 1-7 and hour of the week's map)
   --scenario normal|lost|empty|starting|firstday|noadapter   the demo engine's situation
+             troubles        something to mend of every kind (the list «Что починить»)
+             unwell          nobody gets into Air, downloads in trouble («Здоровье Эфира»)
   --reach none               nobody has reached Air yet
   --help                     show this help
 ";
@@ -195,8 +198,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 out.appearance = Some(Appearance::from_arg(&value("a .json file or JSON")?)?)
             }
             "--scenario" => {
-                out.scenario = Scenario::parse(&value("a scenario")?)
-                    .ok_or_else(|| bad(&key, "normal, lost, empty, starting, firstday, or noadapter"))?
+                out.scenario = Scenario::parse(&value("a scenario")?).ok_or_else(|| {
+                    bad(
+                        &key,
+                        "normal, lost, empty, starting, firstday, noadapter, troubles, or unwell",
+                    )
+                })?
             }
             "--reach" => {
                 let v = value("none")?;
@@ -213,7 +220,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 25] = [
+                const OPEN: [&str; 27] = [
+                    // The list «Что починить» (round 14).
+                    "fixes",
                     // The lock, the question before quitting, the log's Peers page.
                     "lock",
                     "confirm",
@@ -240,6 +249,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "achievements",
                     "sessionstats",
                     "plugins",
+                    "health",
                 ];
                 let v = value("what to open")?;
                 if !OPEN.contains(&v.as_str()) {

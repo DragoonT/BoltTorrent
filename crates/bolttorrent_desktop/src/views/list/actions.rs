@@ -66,6 +66,8 @@ actions!(
         AddFromClipboard,
         /// Ctrl+Shift+E: the engine's journal (Log → Events)
         ShowEvents,
+        /// «Здоровье Эфира»
+        ShowHealth,
         /// What happens when every download is done
         AfterDoneNothing,
         AfterDoneSleep,
@@ -195,6 +197,7 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         },
         AddFromClipboard => |m: &Entity<AppModel>, cx: &mut Context<V>| add_from_clipboard(m, cx),
         ShowEvents => |m: &Entity<AppModel>, cx: &mut Context<V>| m.update(cx, |m, cx| m.open_events(cx)),
+        ShowHealth => |m: &Entity<AppModel>, cx: &mut Context<V>| m.update(cx, |m, cx| m.open_health(true, cx)),
         AfterDoneNothing => |m: &Entity<AppModel>, cx: &mut Context<V>| set_after_done(m, AfterDone::Nothing, cx),
         AfterDoneSleep => |m: &Entity<AppModel>, cx: &mut Context<V>| set_after_done(m, AfterDone::Sleep, cx),
         AfterDoneShutdown => |m: &Entity<AppModel>, cx: &mut Context<V>| set_after_done(m, AfterDone::Shutdown, cx),

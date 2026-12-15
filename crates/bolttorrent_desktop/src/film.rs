@@ -13,8 +13,9 @@
 use std::path::PathBuf;
 
 use gpui_kit::{
-    App, Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, Window, point, px,
+    App, Entity, ExternalPaths, FileDropEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent,
+    ScrollSource, TouchPhase, Window, point, px,
 };
 
 use crate::{api::Kind, model::AppModel};
@@ -40,6 +41,15 @@ pub enum Act {
     Key(String),
     /// Text typed into what has the focus, a key a character: `type ubuntu 24`.
     Type(String),
+    /// Files brought over the window from outside, as Explorer does it: `drag <path> x,y`. The
+    /// path need not exist (a folder is told from a file only if it does).
+    Drag(PathBuf, f32, f32),
+    /// They move on: `dragto x,y`.
+    DragTo(f32, f32),
+    /// They are let go there: `drop x,y`.
+    Drop(f32, f32),
+    /// They leave the window.
+    DragOut,
     /// Mouse wheel notches over a point: `wheel 300,400 -3` is one notch down at three lines
     /// a notch (Windows' default), as the platform reports it.
     Wheel(f32, f32, f32),
@@ -115,6 +125,22 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
                 let (x, y) = xy(&arg)?;
                 Act::Menu(x, y)
             }
+            "drag" => {
+                let (path, at) = arg
+                    .rsplit_once(' ')
+                    .ok_or_else(|| format!("«{part}»: drag <path> x,y"))?;
+                let (x, y) = xy(at)?;
+                Act::Drag(PathBuf::from(path), x, y)
+            }
+            "dragto" => {
+                let (x, y) = xy(&arg)?;
+                Act::DragTo(x, y)
+            }
+            "drop" => {
+                let (x, y) = xy(&arg)?;
+                Act::Drop(x, y)
+            }
+            "dragout" => Act::DragOut,
             "wheel" => {
                 let (at, lines) = arg
                     .rsplit_once(' ')
@@ -136,7 +162,7 @@ pub fn parse_acts(s: &str) -> Result<Vec<(u64, Act)>, String> {
             _ => {
                 return Err(format!(
                     "«{verb}»: acts are open, close, air, intake, stats, toast, move, down, up, \
-                     click, menu, key, type, wheel"
+                     click, menu, key, type, wheel, drag, dragto, drop, dragout"
                 ));
             }
         };
@@ -247,6 +273,29 @@ pub fn perform(act: &Act, model: &Entity<AppModel>, window: &mut Window, cx: &mu
                 }),
             );
         }
+        Act::Drag(path, x, y) => pointer(
+            window,
+            cx,
+            PlatformInput::FileDrop(FileDropEvent::Entered {
+                position: at(*x, *y),
+                paths: ExternalPaths([path.clone()].into_iter().collect()),
+            }),
+        ),
+        Act::DragTo(x, y) => pointer(
+            window,
+            cx,
+            PlatformInput::FileDrop(FileDropEvent::Pending {
+                position: at(*x, *y),
+            }),
+        ),
+        Act::Drop(x, y) => pointer(
+            window,
+            cx,
+            PlatformInput::FileDrop(FileDropEvent::Submit {
+                position: at(*x, *y),
+            }),
+        ),
+        Act::DragOut => pointer(window, cx, PlatformInput::FileDrop(FileDropEvent::Exited)),
         Act::Key(k) => {
             if let Ok(k) = Keystroke::parse(leak(k)) {
                 window.dispatch_keystroke(k.clone(), cx);
@@ -321,6 +370,15 @@ mod tests {
             ]
         );
         assert!(parse_acts("10 wheel 300,400").is_err());
+        assert_eq!(
+            parse_acts("10 drag D:\\My files 300,200; 20 dragto 900,300; 30 drop 900,300").unwrap(),
+            vec![
+                (10, Act::Drag("D:\\My files".into(), 300., 200.)),
+                (20, Act::DragTo(900., 300.)),
+                (30, Act::Drop(900., 300.)),
+            ]
+        );
+        assert!(parse_acts("10 drag 300,200").is_err());
         assert!(parse_acts("soon close").is_err());
         assert!(parse_acts("10 fly").is_err());
         assert!(parse_acts("10 move 3").is_err());

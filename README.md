@@ -108,6 +108,9 @@ rearranged.
 - **Awards**: forty achievements counted from what the client really did, with their progress, each an
   animated trophy of its own
 - Drag across the graph to see how much moved in that span and which torrents moved it
+- **Air health**: why seeding runs or stands: the adapter, the port, incoming peers, trackers and the last day
+  by the hour
+- **What to fix**: everything that went wrong in both networks, in one list with a button for each
 - A live engine log with level filter and search; an event journal per torrent
 
 **Window and keyboard**
@@ -292,7 +295,7 @@ and UDP trackers over I2P; read cache statistics (rqbit has no read cache).
    `Get-NetAdapter | Format-Table Name, Status`. Intake needs nothing set up.
 4. If Windows asks about the firewall, allow it: Air listens on the adapter's address and Intake on its
    own port.
-5. Drop a `.torrent` on the window, or paste a magnet or http link with Ctrl+V.
+5. Drop a `.torrent` on the left half of the window (download), or paste a magnet or http link with Ctrl+V.
 
 Seeds and settings live in `%APPDATA%\bolttorrent` and survive updates and uninstalling.
 
@@ -324,7 +327,7 @@ For scripts: `bolttorrent-setup.exe --install --quiet` (also `--repair`, `--unin
 
 ## Adding a torrent
 
-Drop a `.torrent`, press **Add** (Ctrl+O) or paste a link. The window that opens asks three things:
+Drop a `.torrent` (the left half of the window downloads, the right one seeds your files), press **Add** (Ctrl+O) or paste a link. The window that opens asks three things:
 
 1. **What to do**: download to Intake, or seed your own files on Air.
 2. **Network**: for Air, a reminder that it goes only through the adapter; for Intake, that it uses your

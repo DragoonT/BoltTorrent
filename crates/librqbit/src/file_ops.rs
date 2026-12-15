@@ -489,7 +489,7 @@ impl<'a> FileOps<'a> {
                     .pwrite_all_vectored(file_idx, absolute_offset, slices)
                     .with_context(|| {
                         format!(
-                            "error writing to file {file_idx} (\"{:?}\")",
+                            "error writing to {:?}",
                             file_info.relative_filename
                         )
                     })?;

@@ -9,7 +9,9 @@ mod film;
 mod format;
 mod i18n;
 mod icons;
+mod health;
 mod layout;
+mod mark;
 mod model;
 mod motion;
 mod prefs;
@@ -21,6 +23,7 @@ mod sys;
 mod tabs;
 mod theme;
 mod tray;
+mod trouble;
 mod views;
 
 #[cfg(test)]

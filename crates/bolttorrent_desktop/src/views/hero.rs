@@ -245,7 +245,7 @@ fn days(daily: &[crate::api::DayTotal], n: usize, up: bool) -> Vec<f32> {
 
 /// Since when, after "since": the clock today, else the day and the month ("00:04", "9 Dec" /
 /// "9 дек"), as the rest of the window writes dates.
-fn since(t: u64, now: u64) -> String {
+pub(crate) fn since(t: u64, now: u64) -> String {
     use chrono::Datelike as _;
     let (at, today) = (local(t), local(now));
     if at.date_naive() == today.date_naive() {
@@ -832,6 +832,17 @@ pub(super) fn tile_foot(label: &str, value: String, mono: bool, p: &Palette) -> 
         )
 }
 
+/// The press became a drag: the pointer went further than a click lets it.
+fn dragged(e: &ClickEvent) -> bool {
+    match e {
+        ClickEvent::Mouse(m) => {
+            let by = m.up.position - m.down.position;
+            by.x.as_f32().abs() > 4. || by.y.as_f32().abs() > 4.
+        }
+        _ => false,
+    }
+}
+
 /// What the adapter tile says.
 struct AdapterInfo {
     sub: String,
@@ -886,6 +897,7 @@ impl Render for HeroView {
         }
         // A dropped tile rises once, in its own tab; coming back to it later it is just there.
         let mode_now = self.model.read(cx).mode;
+        let unset = self.model.read(cx).needs_adapter();
         if self.settled.is_some_and(|(_, k, _)| k != mode_now) {
             self.settled = None;
         }
@@ -1662,7 +1674,7 @@ impl Render for HeroView {
                 let used = 2. * 12. + 2. + 3. * 4. + 2. + 1.
                     + s * ((12.5 + 10.5) * 1.618 + status_lines.len() as f32 * 15. + 11. * 1.618);
                 let fit = ((H - used) / (13.5 * s)).floor().clamp(0., 2.) as usize;
-                // A warning keeps a line (it opens the network settings); the foot gives way.
+                // A warning keeps a line (it says why to press the tile); the foot gives way.
                 let squeezed = warn && fit == 0 && adapter.note.is_some();
                 let note_lines = if squeezed { 1 } else { fit };
                 // A note with no room at all is the status's tooltip.
@@ -1670,8 +1682,22 @@ impl Render for HeroView {
                 let adapter_tile =
                     tile(&p)
                         .map(sized)
+                        .id("hero-adapter")
+                        .debug_selector(|| "hero-adapter".into())
                         .flex_shrink_0()
                         .gap(px(4.))
+                        // The whole tile asks «why»: it opens «Здоровье Эфира».
+                        .when(!unset, |d| {
+                            d.cursor_pointer()
+                                .key_stop()
+                                .hover(|s| s.border_color(p.line_2))
+                                .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
+                                    // Its title drags the tile: where it is let go is no click.
+                                    if !dragged(e) {
+                                        this.model.update(cx, |m, cx| m.open_health(true, cx));
+                                    }
+                                }))
+                        })
                         .child(tile_head(
                             L("Adapter", "Адаптер"),
                             Some((adapter.sub, true)),
@@ -1716,19 +1742,8 @@ impl Render for HeroView {
                                 .text_ellipsis()
                                 .tooltip(tip(n.clone()))
                                 .text_color(if warn { p.amber } else { p.text_2 })
-                                .when(warn, |d| {
-                                    d.underline().cursor_pointer().key_stop().on_click(cx.listener(
-                                        |this, _, _, cx| {
-                                            this.model.update(cx, |m, cx| {
-                                                m.open_settings(
-                                                    true,
-                                                    Some(SettingsSection::Network),
-                                                    cx,
-                                                )
-                                            });
-                                        },
-                                    ))
-                                })
+                                // «Почему?»: the tile's own click answers it.
+                                .when(warn, |d| d.underline())
                                 .child(n)
                         }))
                         .when(!squeezed && !adapter.pick, |d| {
@@ -1759,6 +1774,7 @@ impl Render for HeroView {
                                     )))
                                     .child(L("Choose the adapter ›", "Выбрать адаптер ›"))
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
                                         this.model.update(cx, |m, cx| m.pick_adapter(cx));
                                     })),
                             )

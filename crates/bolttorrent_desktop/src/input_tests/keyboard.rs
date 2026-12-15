@@ -21,7 +21,7 @@ impl Win {
     }
 
     /// Tabs on until the control drawn as `selector` (or one inside it) has the focus.
-    fn tab_to(&mut self, selector: &'static str) {
+    pub(super) fn tab_to(&mut self, selector: &'static str) {
         for _ in 0..200 {
             let want = self.cx.debug_bounds(selector);
             if let (Some(at), Some(want)) = (self.tab(), want)

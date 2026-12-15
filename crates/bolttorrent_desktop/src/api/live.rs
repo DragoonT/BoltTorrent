@@ -842,6 +842,7 @@ fn convert_snapshot(
             incoming: s.air_reach.incoming,
             private_address: s.air_reach.private_address,
             up_since_unix: s.air_reach.up_since_unix,
+            hours: s.air_reach.hours,
         },
         torrents: s.torrents.iter().map(|t| torrent(t, content(t))).collect(),
         up_bps: s.total_up_speed_bps,
@@ -865,6 +866,8 @@ fn convert_snapshot(
             default_seed_time_mins: settings.default_seed_time_mins,
             air_port: settings.air_port,
             intake_port: settings.intake_port,
+            air_port_lost: settings.air_port_lost,
+            intake_port_lost: settings.intake_port_lost,
             speed_mode: settings.speed_mode.into(),
             move_completed_to: settings
                 .move_completed_to
@@ -969,6 +972,9 @@ fn torrent(t: &core::TorrentRow, content: &str) -> Torrent {
         share: t.share,
         inactive_limit_mins: t.inactive_limit_mins,
         idle_secs: t.idle_secs,
+        stalled_secs: t.stalled_secs,
+        running_secs: t.running_secs,
+        lone_pieces: t.lone_pieces,
         share_action: t.share_action,
         kind: t.kind.into(),
         state,
@@ -1525,7 +1531,14 @@ mod tests {
                 at_unix: None,
             }],
             up_hours: up_hours.clone(),
+            stalled_secs: 7200,
+            running_secs: 400,
+            lone_pieces: Some(3),
             ..Default::default()
+        });
+        source.air_reach.hours[23] = Some(AirHour {
+            incoming: 4,
+            up_secs: 60,
         });
 
         let converted = convert_snapshot(&source, 2048, (true, false), "WireGuard", |_| "video");
@@ -1564,5 +1577,10 @@ mod tests {
             }]
         );
         assert_eq!(torrent.up_hours, up_hours);
+        assert_eq!(
+            (torrent.stalled_secs, torrent.running_secs, torrent.lone_pieces),
+            (7200, 400, Some(3))
+        );
+        assert_eq!(converted.air_reach.hours, source.air_reach.hours);
     }
 }
