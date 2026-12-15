@@ -8,7 +8,6 @@ use gpui_kit::{
 };
 
 use super::theme::{INTER_DISPLAY, Palette, fs, glyph, icon_font, r};
-use crate::i18n::L;
 
 pub const TITLE_H: f32 = 40.;
 
@@ -158,6 +157,8 @@ pub fn tick_row(id: impl Into<SharedString>, on: bool, label: &str, hint: Option
         .child(div().pt(px(1.)).child(tick(on, p)))
         .child(
             div()
+                .flex_1()
+                .min_w_0()
                 .flex()
                 .flex_col()
                 .gap(px(2.))
@@ -290,6 +291,8 @@ pub fn notes(notes: &[String], p: &Palette) -> Div {
                 )
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .text_size(fs(12.))
                         .line_height(fs(17.))
                         .text_color(p.text_2)
@@ -311,7 +314,7 @@ pub fn frame(page: Page, p: &Palette) -> Div {
         .size_full()
         .flex()
         .flex_col()
-        .child(title_bar(p, L("BoltTorrent setup", "Установка BoltTorrent")))
+        .child(title_bar(p, "BoltTorrent"))
         .child(
             div()
                 .flex_1()

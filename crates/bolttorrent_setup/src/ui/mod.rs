@@ -43,7 +43,7 @@ use state::{Opt, Problem, ProblemKind, Screen, State};
 use theme::{INTER, Palette, fs};
 
 /// The window's logical size.
-pub const SIZE: (f32, f32) = (620., 480.);
+pub const SIZE: (f32, f32) = (620., 500.);
 
 static EXIT: AtomicI32 = AtomicI32::new(code::CANCELLED);
 

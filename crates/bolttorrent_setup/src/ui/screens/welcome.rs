@@ -38,12 +38,12 @@ pub fn page(s: &State, p: &Palette, cx: &mut Context<SetupView>) -> Page {
         (_, _, Some(new)) => format!("{} {new} · {}", L("Version", "Версия"), size(s.size)),
         _ => String::new(),
     };
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .child(kit::mark(p, 44.))
-        .child(div().h(px(4.)))
+    let mut body = div().flex().flex_col().gap(px(10.));
+    if !s.show_options {
+        // the choices need the room
+        body = body.child(kit::mark(p, 44.)).child(div().h(px(4.)));
+    }
+    body = body
         .child(kit::heading(title, p))
         .child(kit::lead(text, p))
         .child(kit::small(&version, p));

@@ -112,11 +112,12 @@ impl SetupError {
     pub fn message(&self) -> String {
         match self {
             SetupError::AppRunning { names } => format!(
-                "{} ({})",
+                "{} {} {}.",
                 L(
                     "BoltTorrent did not close when asked. Close it from the tray icon and try again, or close it by force: its list was saved less than a minute ago.",
                     "BoltTorrent не закрылся по просьбе. Закройте его через значок в трее и повторите или закройте принудительно: список раздач сохранён меньше минуты назад.",
                 ),
+                L("Still open:", "Открыт:"),
                 names.join(", ")
             ),
             SetupError::Locked { path } => format!(

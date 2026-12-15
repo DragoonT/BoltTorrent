@@ -12,13 +12,9 @@ use bolttorrent_setup::i18n::L;
 
 pub fn page(s: &State, p: &Palette, cx: &mut Context<SetupView>) -> Page {
     let hint = format!(
-        "{} {}. {}",
-        L("Moves", "Папка"),
+        "{} {}",
+        L("Moves to the Recycle Bin:", "В Корзину уйдёт папка"),
         s.data_dir.display(),
-        L(
-            "to the Recycle Bin. Downloaded files are never touched.",
-            "уйдёт в Корзину. Скачанные файлы не трогаются никогда.",
-        )
     );
     let body = div()
         .flex()
@@ -27,8 +23,8 @@ pub fn page(s: &State, p: &Palette, cx: &mut Context<SetupView>) -> Page {
         .child(kit::heading(L("Uninstall BoltTorrent?", "Удалить BoltTorrent?"), p))
         .child(kit::lead(
             L(
-                "The program, its shortcuts and its entry in Settings › Apps go. .torrent files and magnet links go back to the program that opened them before.",
-                "Удалятся программа, её ярлыки и запись в «Параметрах». Файлы .torrent и magnet-ссылки вернутся программе, которая открывала их раньше.",
+                "The program, its shortcuts and its entry in Settings › Apps go. .torrent files and magnet links go back to the program that opened them before. Downloaded files are never touched.",
+                "Удалятся программа, её ярлыки и запись в «Параметрах». Файлы .torrent и magnet-ссылки вернутся программе, которая открывала их раньше. Скачанные файлы не трогаются никогда.",
             ),
             p,
         ))

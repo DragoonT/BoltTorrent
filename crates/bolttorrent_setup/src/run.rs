@@ -194,10 +194,17 @@ impl Run<'_> {
                     None => Ok(()),
                 },
                 // every key, even after one fails: the others still go back
-                Undo::Keys(keys) => keys
-                    .iter()
-                    .map(|(k, t)| restore(reg, k, t.as_ref()))
-                    .fold(Ok(()), |acc, r| acc.and(r)),
+                Undo::Keys(keys) => {
+                    let mut first = Ok(());
+                    for (k, t) in keys {
+                        if let Err(e) = restore(reg, k, t.as_ref())
+                            && first.is_ok()
+                        {
+                            first = Err(e);
+                        }
+                    }
+                    first
+                }
                 Undo::Value { path, name, value } => match value {
                     Some(v) => reg.set_value(path, name, v),
                     None => reg.delete_value(path, name),

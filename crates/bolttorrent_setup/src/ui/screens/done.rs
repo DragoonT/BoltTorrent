@@ -12,6 +12,7 @@ use bolttorrent_setup::{Action, i18n::L};
 
 pub fn page(s: &State, p: &Palette, cx: &mut Context<SetupView>) -> Page {
     let removed = s.screen == Screen::Removed;
+    let mut path = None;
     let (title, text) = if removed {
         let text = if s.delete_data {
             L(
@@ -20,15 +21,12 @@ pub fn page(s: &State, p: &Palette, cx: &mut Context<SetupView>) -> Page {
             )
             .to_owned()
         } else {
-            format!(
-                "{} {}. {}",
-                L("Your list of torrents and settings stay in", "Список раздач и настройки остались в"),
-                s.data_dir.display(),
-                L(
-                    "Install BoltTorrent again and it picks them up.",
-                    "Поставите BoltTorrent снова — он их подхватит.",
-                )
+            path = Some(s.data_dir.display().to_string());
+            L(
+                "Your list of torrents and settings stay where they were: install BoltTorrent again and it picks them up.",
+                "Список раздач и настройки остались на месте: поставите BoltTorrent снова — он их подхватит.",
             )
+            .to_owned()
         };
         (L("BoltTorrent is removed", "BoltTorrent удалён"), text)
     } else {
@@ -60,6 +58,7 @@ pub fn page(s: &State, p: &Palette, cx: &mut Context<SetupView>) -> Page {
         .child(div().h(px(4.)))
         .child(kit::heading(title, p))
         .child(kit::lead(&text, p))
+        .children(path.map(|d| kit::small(&d, p)))
         .child(div().h(px(6.)))
         .child(kit::notes(&s.notes, p));
     let close = kit::button("close", L("Close", "Закрыть"), Kind::Secondary, true, p)
