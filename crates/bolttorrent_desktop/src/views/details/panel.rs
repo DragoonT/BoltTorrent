@@ -1487,14 +1487,27 @@ impl DetailsView {
         top: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let day = self.chart_day;
+        // A download still fetching shows what came in (the window's own count, minute by
+        // minute: the engine counts the hours of uploads only); after 100 %, what went out.
+        let receiving = t.kind == Kind::Intake && !t.finished;
+        let day = self.chart_day && !receiving;
         let now = unix_now();
-        let mut vals: Vec<u64> = if day {
+        let mut counted = 30;
+        let mut vals: Vec<u64> = if receiving {
+            let (v, c) = self
+                .model
+                .read(cx)
+                .received
+                .get(&t.info_hash)
+                .map_or((vec![0; 30], 0), |r| r.minutes(now));
+            counted = c;
+            v
+        } else if day {
             t.up_hours.clone()
         } else {
             self.minutes.clone().unwrap_or_default()
         };
-        if !day {
+        if !day && !receiving {
             // A torrent added within the half hour: the minutes before it belong to an earlier
             // life of the same torrent (removed and added again), not to this one.
             let n = vals.len();
@@ -1533,16 +1546,24 @@ impl DetailsView {
                         cx.notify();
                     }))
             };
-        let switch = div()
-            .flex()
-            .p(px(2.))
-            .gap(px(1.))
-            .rounded(theme::r(8.))
-            .bg(p.raise_2)
-            .child(seg("panel-span-30", L("30 min", "30 мин"), !day, false, cx))
-            .child(seg("panel-span-day", L("Day", "Сутки"), day, true, cx))
-            .into_any_element();
-        let sec = sec(L("Upload", "Отдача"), Some(switch), top, p);
+        // Hours are counted for uploads only: a download has the half hour.
+        let switch = (!receiving).then(|| {
+            div()
+                .flex()
+                .p(px(2.))
+                .gap(px(1.))
+                .rounded(theme::r(8.))
+                .bg(p.raise_2)
+                .child(seg("panel-span-30", L("30 min", "30 мин"), !day, false, cx))
+                .child(seg("panel-span-day", L("Day", "Сутки"), day, true, cx))
+                .into_any_element()
+        });
+        let title = if receiving {
+            L("Download", "Приём")
+        } else {
+            L("Upload", "Отдача")
+        };
+        let sec = sec(title, switch, top, p);
         if vals.is_empty() {
             let text = if day {
                 L(
@@ -1642,7 +1663,24 @@ impl DetailsView {
             ]
         };
         let total: u64 = vals.iter().sum();
-        let cap = if total == 0 {
+        let cap = if receiving && (total == 0 || counted < 30) {
+            // The window counts only while it is open.
+            match (total, lang()) {
+                (0, Lang::En) if counted <= 1 => {
+                    "Counting from this minute, while the window is open".to_owned()
+                }
+                (0, Lang::Ru) if counted <= 1 => {
+                    "Считаем с этой минуты, пока окно открыто".to_owned()
+                }
+                (0, Lang::En) => "Nothing has come in yet".to_owned(),
+                (0, Lang::Ru) => "Пока ничего не пришло".to_owned(),
+                (_, Lang::En) => format!(
+                    "{} in {counted} min, since the window opened",
+                    bytes(total)
+                ),
+                (_, Lang::Ru) => format!("{} за {counted} мин, с открытия окна", bytes(total)),
+            }
+        } else if total == 0 {
             if day {
                 L(
                     "Nothing went out in the last day",

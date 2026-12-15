@@ -3,7 +3,13 @@
 //! (tab, selection, filters, open dialogs, toasts). Views read it and change it through its
 //! methods; engine calls go through `act`, which turns a failure into a toast.
 
-use std::{collections::HashSet, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    path::PathBuf,
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
 
 use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -25,6 +31,59 @@ use crate::{
 pub const SPAN: usize = 1800;
 /// Log lines kept for the log window.
 const LOG_LINES: usize = 2000;
+
+/// What a download received in each of the last 30 minutes. The engine keeps per-minute counts
+/// of uploads only, so the window counts this itself, from the bytes the download had at each
+/// snapshot: it knows the minutes since it opened (or since the download came), no earlier.
+#[derive(Clone, Debug, Default)]
+pub struct Received {
+    /// The bytes at the last snapshot; none before the first.
+    had: Option<u64>,
+    /// The minute (unix / 60) the last bucket is for.
+    minute: u64,
+    /// Oldest first, at most 30; the last is the minute that runs now.
+    buckets: VecDeque<u64>,
+}
+
+impl Received {
+    /// The download had `had` bytes at `now`; only a download that is fetching counts (a check
+    /// rereads what was already there).
+    pub fn note(&mut self, had: u64, now: u64, fetching: bool) {
+        let minute = now / 60;
+        if self.buckets.is_empty() {
+            self.minute = minute;
+            self.buckets.push_back(0);
+        }
+        while self.minute < minute {
+            self.minute += 1;
+            self.buckets.push_back(0);
+            if self.buckets.len() > 30 {
+                self.buckets.pop_front();
+            }
+        }
+        if let (true, Some(before), Some(last)) = (fetching, self.had, self.buckets.back_mut())
+            && had > before
+        {
+            *last += had - before;
+        }
+        self.had = Some(had);
+    }
+
+    /// The last 30 minutes at `now`, oldest first (0 where nothing came or nothing was
+    /// counted), and how many of them were counted.
+    pub fn minutes(&self, now: u64) -> (Vec<u64>, usize) {
+        let idle = (now / 60).saturating_sub(self.minute) as usize;
+        let mut v: Vec<u64> = self.buckets.iter().copied().collect();
+        v.extend(std::iter::repeat_n(0, idle.min(30)));
+        let counted = v.len().min(30);
+        if v.len() > 30 {
+            v.drain(..v.len() - 30);
+        }
+        let mut out = vec![0; 30 - v.len()];
+        out.extend(v);
+        (out, counted)
+    }
+}
 
 /// One value per tab.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -345,6 +404,8 @@ pub struct AppModel {
     backend: Arc<dyn Backend>,
     pub snap: Option<Arc<Snapshot>>,
     pub history: Option<History>,
+    /// What each download received minute by minute, counted by the window (`Received`).
+    pub received: HashMap<String, Received>,
     /// The engine's journal, newest first.
     pub events: Vec<EngineEvent>,
     events_rev: Option<u64>,
@@ -468,6 +529,7 @@ impl AppModel {
             backend,
             snap: None,
             history: None,
+            received: HashMap::new(),
             events: Vec::new(),
             events_rev: None,
             daily: Vec::new(),
@@ -823,10 +885,12 @@ impl AppModel {
                     )
                 {
                     self.history = with_sample(self.history.take(), &s);
+                    self.note_received(&s);
                     return;
                 }
                 crate::format::set_eta_seconds(self.app.as_ref().is_some_and(|a| a.eta_seconds));
                 self.history = with_sample(self.history.take(), &s);
+                self.note_received(&s);
                 if self.events_rev != Some(s.events_rev) {
                     self.refresh_events(s.events_rev, cx);
                 }
@@ -1657,6 +1721,24 @@ impl AppModel {
         self.flush_app_settings(cx);
     }
 
+    /// Counts what each unfinished download received since the last snapshot (`Received`);
+    /// one that finished or left is forgotten.
+    fn note_received(&mut self, s: &Snapshot) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let fetching = |t: &&Torrent| t.kind == Kind::Intake && !t.finished;
+        self.received
+            .retain(|h, _| s.torrents.iter().filter(fetching).any(|t| &t.info_hash == h));
+        for t in s.torrents.iter().filter(fetching) {
+            self.received.entry(t.info_hash.clone()).or_default().note(
+                t.progress_bytes,
+                now,
+                t.state == StateName::Downloading,
+            );
+        }
+    }
+
     /// The toast of a lost adapter: Air waits for it, and «Выбрать адаптер» opens Settings →
     /// Network, whose first row is the adapter.
     fn adapter_lost(&mut self, name: String, cx: &mut Context<Self>) {
@@ -2194,5 +2276,30 @@ mod tests {
         assert_eq!(h2.up[SPAN - 1], s.sample.unwrap().up);
         // An old sample changes nothing.
         assert_eq!(with_sample(Some(h2.clone()), &s), Some(h2));
+    }
+
+    /// Audit 9: a download's chart shows what came in, minute by minute, counted by the window.
+    #[test]
+    fn received_counts_bytes_per_minute_from_the_first_snapshot() {
+        let mut r = Received::default();
+        let t0 = 60 * 1000 + 5;
+        // The first snapshot only says where it stands: nothing counted.
+        r.note(500, t0, true);
+        r.note(800, t0 + 1, true);
+        // A check rereads the files: what it adds is no download.
+        r.note(900, t0 + 2, false);
+        r.note(1000, t0 + 3, true);
+        let (v, counted) = r.minutes(t0 + 3);
+        assert_eq!(v.len(), 30);
+        assert_eq!((v[29], counted), (400, 1));
+        // Three minutes later, two quiet minutes in between.
+        r.note(1500, t0 + 180, true);
+        let (v, counted) = r.minutes(t0 + 180);
+        assert_eq!(&v[26..], &[400, 0, 0, 500]);
+        assert_eq!(counted, 4);
+        // An hour on, the half hour is all quiet and all counted.
+        let (v, counted) = r.minutes(t0 + 3600);
+        assert!(v.iter().all(|&b| b == 0));
+        assert_eq!(counted, 30);
     }
 }
