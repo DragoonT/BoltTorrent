@@ -483,6 +483,10 @@ pub struct AppModel {
     pub editing: Option<Vec<String>>,
     /// The log window opens on the engine's event journal (taken by it once).
     pub logs_events: bool,
+    /// An event picked over the Air or Intake chart (`show_event`): the torrent's journal lights
+    /// and scrolls to it, or the window's event journal does (each takes it once).
+    pub journal_focus: Option<(String, u64)>,
+    pub events_focus: Option<u64>,
     pub toasts: Vec<Toast>,
     next_toast: u64,
     /// The toast of the after-done countdown, to replace when it is cancelled.
@@ -589,6 +593,8 @@ impl AppModel {
             links: None,
             editing: None,
             logs_events: false,
+            journal_focus: None,
+            events_focus: None,
             toasts: Vec::new(),
             next_toast: 0,
             countdown: None,
@@ -1444,6 +1450,28 @@ impl AppModel {
         self.logs_events = true;
         self.logs_open = true;
         cx.notify();
+    }
+
+    /// Where a mark over the chart leads (round 13, «Знаки»): an event about a torrent in the
+    /// list opens that torrent's details on «Журнал», lit and scrolled to the event; the others
+    /// (the adapter, the port, a session, a torrent removed since) open the window's event
+    /// journal at it, the one place that keeps them all with their dates.
+    pub fn show_event(&mut self, e: &EngineEvent, cx: &mut Context<Self>) {
+        let hash = e
+            .info_hash
+            .as_ref()
+            .filter(|h| self.torrent(h).is_some())
+            .cloned();
+        match hash {
+            Some(h) => {
+                self.journal_focus = Some((h.clone(), e.at_unix));
+                self.open_details(Some(h), Some(DetailsTab::Journal), cx);
+            }
+            None => {
+                self.events_focus = Some(e.at_unix);
+                self.open_events(cx);
+            }
+        }
     }
 
     pub fn open_palette(&mut self, open: bool, cx: &mut Context<Self>) {

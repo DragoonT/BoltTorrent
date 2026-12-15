@@ -202,17 +202,7 @@ pub fn flat(top: Hsla, under: Hsla) -> Hsla {
 
 /// The colour of a tier: its rim's light, for dots and words.
 pub fn tier_color(t: Tier, p: &Palette) -> Hsla {
-    let hex = match (t, p.dark) {
-        (Tier::Bronze, true) => 0xd99a66,
-        (Tier::Bronze, false) => 0xa0602f,
-        (Tier::Silver, true) => 0xc9ced6,
-        (Tier::Silver, false) => 0x7c838d,
-        (Tier::Gold, true) => 0xf2c44f,
-        (Tier::Gold, false) => 0xa87708,
-        (Tier::Platinum, true) => 0xb9d3f2,
-        (Tier::Platinum, false) => 0x5c7ea8,
-    };
-    gpui_kit::rgb(hex).into()
+    gpui_kit::rgb(art::tier_hex(Some(t), p.dark)).into()
 }
 
 /// What a badge says under its name: the date, or a bar and the numbers.

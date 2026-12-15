@@ -2,11 +2,16 @@
 //! was added come from the torrent itself (they stay when the engine's journal rolls over);
 //! spells of uploading, tracker errors, checks, errors and, in Air, the adapter's drops come
 //! from the journal.
+//!
+//! A mark picked over the chart (round 13, «Знаки») opens the tab at its event: that entry is
+//! lit and scrolled into sight once; it stays lit until another torrent shows.
+
+use std::{cell::Cell, rc::Rc};
 
 use chrono::{Datelike as _, NaiveDate};
 use gpui_kit::{
-    AnyElement, Context, FontWeight, Hsla, IntoElement, ParentElement as _, Styled as _, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Styled as _, canvas, div, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -37,6 +42,28 @@ pub struct Entry {
     pub icon: &'static str,
     pub text: String,
     pub mark: Mark,
+}
+
+/// The entry picked over the chart (`AppModel::journal_focus`, taken once): which torrent and
+/// when, and whether it still has to be scrolled into sight.
+#[derive(Default)]
+pub struct Lit {
+    at: Option<(String, u64)>,
+    scroll: Rc<Cell<bool>>,
+}
+
+/// How far from an event an entry may be and still be its own (a copy milestone is kept by the
+/// torrent and may be a moment off the engine's event).
+const NEAR: u64 = 120;
+
+/// The entry of `list` nearest to `at`, if one is near enough.
+pub fn nearest(list: &[Entry], at: u64) -> Option<usize> {
+    list.iter()
+        .enumerate()
+        .map(|(i, e)| (i, e.at.abs_diff(at)))
+        .filter(|(_, d)| *d <= NEAR)
+        .min_by_key(|(_, d)| *d)
+        .map(|(i, _)| i)
 }
 
 /// The entries of `t`'s journal, newest first: its milestones and adding from the torrent, and
@@ -159,12 +186,38 @@ fn icon_dot(icon: &'static str, mark: Mark, p: &Palette) -> AnyElement {
 
 impl DetailsView {
     pub(super) fn render_journal(
-        &self,
+        &mut self,
         t: &Torrent,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let list = entries(t, &self.model.read(cx).events);
+        // An event picked over the chart for this torrent: taken once, then lit and scrolled to.
+        let picked = self
+            .model
+            .read(cx)
+            .journal_focus
+            .clone()
+            .filter(|(h, _)| *h == t.info_hash);
+        if let Some(f) = picked {
+            self.model.update(cx, |m, _| m.journal_focus = None);
+            self.journal.at = Some(f);
+            self.journal.scroll.set(true);
+        }
+        if self
+            .journal
+            .at
+            .as_ref()
+            .is_some_and(|(h, _)| *h != t.info_hash)
+        {
+            self.journal.at = None;
+        }
+        let lit = self
+            .journal
+            .at
+            .as_ref()
+            .and_then(|(_, at)| nearest(&list, *at));
+        let me = cx.entity().downgrade();
         let today = local(unix_now()).date_naive();
         let mut body = div().flex().flex_col().px(px(16.)).pt(px(12.)).pb(px(16.));
         let mut i = 0;
@@ -185,6 +238,7 @@ impl DetailsView {
             );
             for (k, e) in list[i..j].iter().enumerate() {
                 let last = i + k + 1 == j;
+                let here = lit == Some(i + k);
                 body = body.child(
                     div()
                         .relative()
@@ -192,6 +246,16 @@ impl DetailsView {
                         .items_start()
                         .gap(px(8.))
                         .py(px(5.))
+                        // The picked entry: a quiet plate under the whole line, reaching into
+                        // the padding so its words keep their place.
+                        .when(here, |d| {
+                            d.debug_selector(|| "journal-lit".to_owned())
+                                .mx(px(-8.))
+                                .px(px(8.))
+                                .rounded(theme::r(8.))
+                                .bg(p.raise_2)
+                                .child(self.scroll_here(me.clone()))
+                        })
                         .child(
                             div()
                                 .w(px(40.))
@@ -220,7 +284,7 @@ impl DetailsView {
                             d.child(
                                 div()
                                     .absolute()
-                                    .left(px(60.))
+                                    .left(px(if here { 68. } else { 60. }))
                                     .top(px(31.))
                                     .bottom(px(-5.))
                                     .w(px(1.))
@@ -250,6 +314,42 @@ impl DetailsView {
             ));
         }
         body.into_any_element()
+    }
+
+    /// Laid over the picked entry: the first time it is laid out, the tab's scroll moves so the
+    /// entry stands a little below the top of what shows (it stays where it is when it is in
+    /// sight already), and the next frame draws it there.
+    fn scroll_here(&self, weak: gpui_kit::WeakEntity<Self>) -> impl IntoElement {
+        let scroll = self.scroll.clone();
+        let pending = self.journal.scroll.clone();
+        canvas(
+            move |row, window, _| {
+                if !pending.replace(false) {
+                    return;
+                }
+                let view = scroll.bounds();
+                let (top, bottom) = (view.top().as_f32(), view.bottom().as_f32());
+                if bottom - top <= 0. {
+                    return;
+                }
+                let (r_top, r_bottom) = (row.top().as_f32(), row.bottom().as_f32());
+                if r_top >= top + 8. && r_bottom <= bottom - 8. {
+                    return;
+                }
+                let off = scroll.offset();
+                let max = scroll.max_offset().y.as_f32();
+                let y = (off.y.as_f32() - (r_top - (top + 40.))).clamp(-max, 0.);
+                scroll.set_offset(point(off.x, px(y)));
+                window.on_next_frame(move |_, cx| {
+                    let _ = weak.update(cx, |_, cx| cx.notify());
+                });
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 }
 

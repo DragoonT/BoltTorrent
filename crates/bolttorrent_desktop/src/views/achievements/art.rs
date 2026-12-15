@@ -1,19 +1,22 @@
-//! The badges: enamel hexagons in a metal rim, a silver glyph on top. The only place in the
-//! window where gradients are allowed. The rim tells the tier (steel for single awards, bronze,
-//! silver, gold, platinum), the enamel the section, the glyph the award. A locked badge fades
-//! toward grey; a secret not earned yet is a dark hexagon with a question mark.
+//! The badges, «Контур» (round 13): a thin hexagon outline in the tier's colour (bronze,
+//! silver, gold, platinum; grey for single and secret awards) with the award's sign inside in
+//! the same colour, over a faint flat tint of it. No volume, bevel, shine or gradient, the same
+//! in both looks. An award not earned yet is a dashed outline in a faint grey with its sign
+//! faint too; a secret not earned yet shows a question mark instead of its sign.
 //!
-//! Everything is drawn in a 74 × 84 box and scaled to the size asked for.
+//! Everything is drawn in a 74 × 84 box and scaled to the size asked for; the outline keeps to
+//! about two pixels at every size, so the small badges of a toast stay crisp and the big one of
+//! the gallery stays light.
 
 use std::f32::consts::{FRAC_PI_3, PI};
 
 use gpui_kit::{
     Background, Bounds, Canvas, Hsla, PathBuilder, Pixels, Point, Styled as _, Window, canvas,
-    linear_color_stop, linear_gradient, point, px, rgb,
+    point, px, rgb,
 };
 
 use crate::{
-    api::{Award, AwardGroup, AwardState, Tier},
+    api::{Award, AwardState, Tier},
     theme,
 };
 
@@ -52,32 +55,63 @@ pub fn badge(award: Award, shown: Shown, w: f32, panel: Hsla) -> Canvas<()> {
     .h(px((w * H / W).round()))
 }
 
-/// Light and dark of a section's enamel.
-fn enamel(g: AwardGroup) -> (u32, u32) {
-    match g {
-        AwardGroup::Sharing => (0xff8a1f, 0xd44a00),
-        AwardGroup::Intake => (0x5aa9ff, 0x1d5fd6),
-        AwardGroup::Network => (0x34d6b6, 0x0b8a78),
-        AwardGroup::Constancy => (0xff6a3d, 0xc2280f),
-        AwardGroup::Rarity => (0xb57bff, 0x6d33d6),
-        AwardGroup::Master => (0x7f8cff, 0x3b45c4),
-        AwardGroup::Night => (0x5c6bd0, 0x222866),
-        AwardGroup::Secret => (0xff5aa8, 0xb3145f),
+/// The colour of a tier on a dark or a light panel; `None`: single and secret awards. The same
+/// colours mark the tiers in words and dots (`achievements::tier_color`).
+pub fn tier_hex(t: Option<Tier>, dark: bool) -> u32 {
+    match (t, dark) {
+        (None, true) => 0x8b8b93,
+        (None, false) => 0x75736c,
+        (Some(Tier::Bronze), true) => 0xd99a66,
+        (Some(Tier::Bronze), false) => 0xa0602f,
+        (Some(Tier::Silver), true) => 0xc9ced6,
+        (Some(Tier::Silver), false) => 0x7c838d,
+        (Some(Tier::Gold), true) => 0xf2c44f,
+        (Some(Tier::Gold), false) => 0xa87708,
+        (Some(Tier::Platinum), true) => 0xb9d3f2,
+        (Some(Tier::Platinum), false) => 0x5c7ea8,
     }
 }
 
-/// Light and dark of a rim.
-fn rim(t: Option<Tier>) -> (u32, u32) {
-    match t {
-        None => (0xe6e8eb, 0x7f848d),
-        Some(Tier::Bronze) => (0xf6c79c, 0x95542a),
-        Some(Tier::Silver) => (0xffffff, 0x9ba2ac),
-        Some(Tier::Gold) => (0xffe7a1, 0xbb8512),
-        Some(Tier::Platinum) => (0xf4faff, 0x8aa3c6),
+/// The outline's width in pixels for a badge drawn at `scale` (px per design unit): three
+/// design units, kept between 1.25 and 2.75 px.
+fn outline_px(scale: f32) -> f32 {
+    (3. * scale).clamp(1.25, 2.75)
+}
+
+/// How a badge is coloured: its outline and sign, the tint inside, and whether the outline is
+/// dashed (not earned yet).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Colors {
+    line: Hsla,
+    sign: Hsla,
+    fill: Option<Hsla>,
+    dashed: bool,
+}
+
+fn colors(tier: Option<Tier>, shown: Shown, panel: Hsla) -> Colors {
+    let dark = panel.l < 0.5;
+    let tc: Hsla = rgb(tier_hex(tier, dark)).into();
+    match shown {
+        Shown::Earned => Colors {
+            line: tc,
+            sign: tc,
+            fill: Some(theme::mix(tc, Hsla { a: 1., ..panel }, 0.14)),
+            dashed: false,
+        },
+        Shown::Locked | Shown::Hidden => {
+            let grey: Hsla = rgb(tier_hex(None, dark)).into();
+            let panel = Hsla { a: 1., ..panel };
+            Colors {
+                line: theme::mix(grey, panel, 0.5),
+                sign: theme::mix(grey, panel, 0.58),
+                fill: None,
+                dashed: true,
+            }
+        }
     }
 }
 
-/// What is drawn on the enamel.
+/// The sign inside the outline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Glyph {
     Up,
@@ -226,70 +260,37 @@ fn paint(award: Award, shown: Shown, bounds: Bounds<Pixels>, panel: Hsla, window
         origin: bounds.origin,
         scale: f32::from(bounds.size.width) / W,
     };
-    let grey: Hsla = rgb(0x80858e).into();
-    // A locked badge keeps a hint of its colour and sinks halfway into the panel.
-    let tone = |hex: u32| -> Hsla {
-        let c: Hsla = rgb(hex).into();
-        match shown {
-            Shown::Earned => c,
-            Shown::Locked => theme::mix(theme::mix(c, grey, 0.3), panel, 0.55),
-            Shown::Hidden => theme::mix(theme::mix(c, grey, 0.12), panel, 0.6),
-        }
-    };
-    let gradient = |angle: f32, from: u32, to: u32| -> Background {
-        linear_gradient(
-            angle,
-            linear_color_stop(tone(from), 0.),
-            linear_color_stop(tone(to), 1.),
-        )
-    };
-    let (rim_light, rim_dark) = rim(rule.tier);
-    let (light, dark) = match shown {
-        Shown::Hidden => (0x5a5e66, 0x2c2f35),
-        _ => enamel(rule.group),
-    };
-    pen.paint(pen.hexagon(37.), gradient(145., rim_light, rim_dark));
-    pen.paint(pen.hexagon(32.8), tone(0x2a2c31));
-    pen.paint(pen.hexagon(32.), gradient(180., light, dark));
-    if rule.tier == Some(Tier::Platinum) && shown == Shown::Earned {
-        // Platinum: a second, thin bright ring inside the rim.
-        let mut ring = pen.stroke(0.9);
-        let v: [(f32, f32); 7] = std::array::from_fn(|i| {
-            let angle = FRAC_PI_3 * (i % 6) as f32;
-            (37. + 34.6 * angle.sin(), 42. - 34.6 * angle.cos())
-        });
-        ring.move_to(pen.at(v[0].0, v[0].1));
-        for &(x, y) in &v[1..] {
-            ring.line_to(pen.at(x, y));
-        }
-        pen.paint(ring, Hsla::from(rgb(0xffffff)));
+    let c = colors(rule.tier, shown, panel);
+    // The outline's middle sits half its width inside the box, so the whole line shows.
+    let line_px = outline_px(pen.scale);
+    let radius = 37. - line_px / pen.scale / 2. - 0.5;
+    if let Some(fill) = c.fill {
+        pen.paint(pen.hexagon(radius), fill);
     }
+    let mut outline = pen.stroke(line_px / pen.scale);
+    if c.dashed {
+        let (on, off) = (5. * pen.scale, 4. * pen.scale);
+        outline = outline.dash_array(&[px(on.max(2.)), px(off.max(1.5))]);
+    }
+    let v: [(f32, f32); 6] = std::array::from_fn(|i| {
+        let angle = FRAC_PI_3 * i as f32;
+        (37. + radius * angle.sin(), 42. - radius * angle.cos())
+    });
+    outline.move_to(pen.at(v[0].0, v[0].1));
+    for &(x, y) in &v[1..] {
+        outline.line_to(pen.at(x, y));
+    }
+    outline.close();
+    pen.paint(outline, c.line);
 
-    // The glare over the top half of the enamel.
-    let mut glare = PathBuilder::fill();
-    glare.move_to(pen.at(11., 32.));
-    glare.curve_to(pen.at(63., 32.), pen.at(37., 14.));
-    glare.line_to(pen.at(63., 24.));
-    glare.line_to(pen.at(37., 10.));
-    glare.line_to(pen.at(11., 24.));
-    glare.close();
-    pen.paint(
-        glare,
-        linear_gradient(
-            180.,
-            linear_color_stop(tone(0xffffff).opacity(0.32), 0.),
-            linear_color_stop(tone(0xffffff).opacity(0.), 1.),
-        ),
-    );
-
-    let silver = gradient(145., 0xffffff, 0xb8bcc4);
-    let ink = tone(dark);
+    // The cut-outs of a sign (the flame's heart, the tag's hole) take the colour inside.
+    let ink = c.fill.unwrap_or(Hsla { a: 1., ..panel });
     let g = if shown == Shown::Hidden {
         Glyph::Question
     } else {
         glyph(award)
     };
-    draw_glyph(&mut pen, g, silver, ink);
+    draw_glyph(&mut pen, g, c.sign.into(), ink);
 }
 
 fn draw_glyph(pen: &mut Pen, g: Glyph, silver: Background, ink: Hsla) {
@@ -593,25 +594,53 @@ fn draw_glyph(pen: &mut Pen, g: Glyph, silver: Background, ink: Hsla) {
 mod tests {
     use super::*;
 
+    const TIERS: [Option<Tier>; 5] = [
+        None,
+        Some(Tier::Bronze),
+        Some(Tier::Silver),
+        Some(Tier::Gold),
+        Some(Tier::Platinum),
+    ];
+
     #[test]
-    fn every_award_has_a_glyph_and_every_section_its_own_enamel() {
-        let enamels: std::collections::HashSet<_> =
-            AwardGroup::ALL.iter().map(|g| enamel(*g)).collect();
-        assert_eq!(enamels.len(), AwardGroup::ALL.len());
-        let rims: std::collections::HashSet<_> = [
-            None,
-            Some(Tier::Bronze),
-            Some(Tier::Silver),
-            Some(Tier::Gold),
-            Some(Tier::Platinum),
-        ]
-        .into_iter()
-        .map(rim)
-        .collect();
-        assert_eq!(rims.len(), 5);
-        // Awards of one family share a glyph; different families never do.
+    fn every_award_has_a_glyph_and_every_tier_its_own_colour() {
+        for dark in [true, false] {
+            let all: std::collections::HashSet<_> =
+                TIERS.iter().map(|t| tier_hex(*t, dark)).collect();
+            assert_eq!(all.len(), 5);
+        }
         for a in Award::all() {
             assert_ne!(glyph(a), Glyph::Question);
+        }
+    }
+
+    /// «Контур»: an earned badge is its tier's colour, outline and sign alike, over a tint of
+    /// it; one not earned yet is a faint dashed outline with no fill, the same for every tier.
+    #[test]
+    fn earned_badges_wear_their_tier_and_the_others_a_faint_dashed_outline() {
+        let night: Hsla = rgb(0x141414).into();
+        let paper: Hsla = rgb(0xf4f2ec).into();
+        for panel in [night, paper] {
+            let dark = panel.l < 0.5;
+            for t in TIERS {
+                let c = colors(t, Shown::Earned, panel);
+                let tc: Hsla = rgb(tier_hex(t, dark)).into();
+                assert_eq!((c.line, c.sign, c.dashed), (tc, tc, false));
+                let fill = c.fill.expect("an earned badge is tinted");
+                // The tint is the panel with a little of the tier in it: the sign reads on it.
+                assert!(theme::contrast(tc, fill) > theme::contrast(tc, panel) * 0.7);
+                for shown in [Shown::Locked, Shown::Hidden] {
+                    let l = colors(t, shown, panel);
+                    assert!(l.dashed && l.fill.is_none());
+                    assert_eq!(l, colors(None, shown, panel), "no tier shows before it is earned");
+                    assert_ne!(l.line, tc);
+                }
+            }
+        }
+        // The outline stays thin: about two pixels from the toast's badge to the gallery's.
+        for w in [32., 36., 40., 52., 56., 104.] {
+            let px = outline_px(w / W);
+            assert!((1.25..=2.75).contains(&px), "{w}: {px}");
         }
     }
 }

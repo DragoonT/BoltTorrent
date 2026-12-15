@@ -1,7 +1,8 @@
-//! Toasts (Tablo): short notes that slide in at the bottom right, over the status bar, with an
-//! optional button and a close button. A note that goes away by itself shows its time left as a
-//! thin bar running out. They live in the model (`AppModel::toast`), which also removes them
-//! when their time is up.
+//! Toasts: short notes that slide in at the bottom, over the status bar, with an optional button
+//! and a close button. Tablo has them at the right (left of its details column), Classic at the
+//! left over the filter sidebar (`classic::toast_room`). A note that goes away by itself shows
+//! its time left as a thin bar running out. They live in the model (`AppModel::toast`), which
+//! also removes them when their time is up.
 //!
 //! How they move: a toast rises in from the bottom edge by its own height (`TOAST_IN`), in step
 //! with the ones above it making room, so it never slides under them; one that goes fades out
@@ -27,8 +28,38 @@ use crate::{
 
 /// The room between two toasts.
 const GAP: f32 = 8.;
-/// A toast's width.
-const TOAST_W: f32 = 380.;
+/// A toast's width (Classic's may be narrower, as its sidebar).
+pub(crate) const TOAST_W: f32 = 380.;
+
+/// Where the stack stands: the side of the window it keeps to, its offset from that side and
+/// from the bottom, and the toasts' width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Spot {
+    pub left: bool,
+    pub x: f32,
+    pub bottom: f32,
+    pub w: f32,
+}
+
+impl Spot {
+    pub(crate) fn left(x: f32, bottom: f32, w: f32) -> Self {
+        Spot {
+            left: true,
+            x,
+            bottom,
+            w,
+        }
+    }
+
+    fn right(x: f32, bottom: f32) -> Self {
+        Spot {
+            left: false,
+            x,
+            bottom,
+            w: TOAST_W,
+        }
+    }
+}
 /// How far a toast on its way out sinks toward the edge.
 const NUDGE: f32 = motion::RISE;
 
@@ -112,6 +143,7 @@ impl ToastsView {
 fn card(
     t: &Toast,
     live: bool,
+    w: f32,
     p: &Palette,
     cx: &mut Context<ToastsView>,
 ) -> Stateful<gpui_kit::Div> {
@@ -193,7 +225,8 @@ fn card(
     });
     div()
         .id(SharedString::from(format!("toast-{id}")))
-        .w(px(TOAST_W))
+        .debug_selector(|| "toast".to_owned())
+        .w(px(w))
         .flex()
         .flex_col()
         .gap(px(8.))
@@ -217,25 +250,24 @@ fn card(
         })
 }
 
-/// Where the stack stands, as (right, bottom) offsets in the window. Tablo: left of the details
-/// column when it is docked on the right (its foot holds Pause, the folder and «⋯»), as wide
-/// as the layout makes it. Classic: clear of the details pane (`classic::toast_room`). The
-/// statistics show no details: the corner then.
-fn corner(m: &AppModel, window: &Window, cx: &gpui_kit::App) -> (f32, f32) {
+/// Where the stack stands. Tablo: bottom right, left of the details column when it is docked
+/// on the right (its foot holds Pause, the folder and «⋯»), as wide as the layout makes it; the
+/// statistics show no details: the corner then. Classic: bottom left over the filter sidebar
+/// (`classic::toast_room`).
+fn corner(m: &AppModel, window: &Window, cx: &gpui_kit::App) -> Spot {
     use crate::layout::{InspectorDock, LIST_MIN};
     let vp = window.viewport_size();
     let (vw, vh) = (vp.width.as_f32(), vp.height.as_f32());
-    let plain = (16., size::STATUS_BAR + 12.);
-    if m.stats_open {
-        return plain;
-    }
+    let plain = Spot::right(16., size::STATUS_BAR + 12.);
     match m.look() {
         Look::Classic => crate::views::classic::toast_room(
             &m.prefs.layout.classic,
             m.pane_folded,
             crate::views::popout::is_open(cx, crate::layout::Panel::Details),
-            (vw, vh),
+            m.stats_open,
+            vh,
         ),
+        Look::Tablo if m.stats_open => plain,
         Look::Tablo => {
             let tl = &m.prefs.layout.tablo;
             // As `AppView::tablo_main` shows it.
@@ -247,7 +279,7 @@ fn corner(m: &AppModel, window: &Window, cx: &gpui_kit::App) -> (f32, f32) {
             };
             if side {
                 // The main area's padding, the column, the gap to the list, and a little air.
-                (12. + tl.inspector_width(vw, LIST_MIN) + 12. + 4., plain.1)
+                Spot::right(12. + tl.inspector_width(vw, LIST_MIN) + 12. + 4., plain.bottom)
             } else {
                 plain
             }
@@ -326,11 +358,16 @@ impl Render for ToastsView {
         self.shown = keep;
         self.sync_bar_tick(ticking && !still, cx);
 
-        // Bottom right of the list, just over the status bar, above everything but clear of
-        // the details (their buttons sit at the bottom). The leaving ones are drawn first, so
-        // the others slide over them.
-        let (right, bottom) = corner(self.model.read(cx), window, cx);
-        let mut stack = div().absolute().right(px(right)).bottom(px(bottom));
+        // Just over the status bar, above everything but clear of the details (their buttons
+        // sit at the bottom). The leaving ones are drawn first, so the others slide over them.
+        let spot = corner(self.model.read(cx), window, cx);
+        let side = move |d: gpui_kit::Div| if spot.left { d.left_0() } else { d.right_0() };
+        let mut stack = div().absolute().bottom(px(spot.bottom));
+        stack = if spot.left {
+            stack.left(px(spot.x))
+        } else {
+            stack.right(px(spot.x))
+        };
         // Under two or more toasts, a plate of the window's colour from the lowest to the top
         // of the highest: the gaps between them show it, not the panel's text cut in strips.
         // It comes in with the newest toast, as that one fades in.
@@ -344,11 +381,9 @@ impl Render for ToastsView {
         }
         if live.iter().filter(|(_, _, _, on)| *on).count() > 1 && high > low {
             stack = stack.child(
-                div()
-                    .absolute()
-                    .right_0()
+                side(div().absolute())
                     .bottom(px(low))
-                    .w(px(TOAST_W))
+                    .w(px(spot.w))
                     .h(px(high - low))
                     .rounded(theme::r(14.))
                     .bg(p.bg)
@@ -373,12 +408,12 @@ impl Render for ToastsView {
             .top_0()
             .left_0()
             .size_full();
+            let c = card(&t, on && v > 0., spot.w, &p, cx)
+                .when(on && v > 0., |d| d.occlude())
+                .absolute();
+            let c = if spot.left { c.left_0() } else { c.right_0() };
             stack = stack.child(
-                card(&t, on && v > 0., &p, cx)
-                    .when(on && v > 0., |d| d.occlude())
-                    .absolute()
-                    .right_0()
-                    .bottom(px(bottom))
+                c.bottom(px(bottom))
                     .opacity(v)
                     .child(measure),
             );

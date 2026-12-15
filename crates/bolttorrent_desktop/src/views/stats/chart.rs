@@ -2,6 +2,9 @@
 //! line and what was received hanging under it, each in Air's and Intake's colour. The column
 //! under the pointer lights up and shows its numbers in a card beside a crosshair.
 //!
+//! «Спокойно» (round 13): three thin rules (the top, the line between sent and received, the
+//! bottom) and the columns alone, with no full-height backing behind them, in both looks.
+//!
 //! How it moves (`ChartMotion`): another period of the same unit morphs, the days (or months)
 //! both periods show sliding and widening into place while the scale eases to the new one; from
 //! days to months the plot crossfades. New data glides in. The first time there is anything to
@@ -399,9 +402,10 @@ fn bar_width(slot: f32, n: f32) -> f32 {
 struct Look {
     colors: [Hsla; 3],
     down_colors: [Hsla; 3],
-    ghost: Option<Hsla>,
+    /// The band behind the column under the pointer.
+    band: Hsla,
+    /// The three rules: top, the line between sent and received, bottom.
     line: Hsla,
-    mid: Hsla,
     cross: Hsla,
     radius: f32,
 }
@@ -417,21 +421,19 @@ fn paint(s: &Scene, bounds: Bounds<Pixels>, window: &mut Window) {
     let snap = Snap::new(window);
     let (left, w) = (bounds.origin.x.as_f32(), bounds.size.width.as_f32());
     let (top, h) = (bounds.origin.y.as_f32(), bounds.size.height.as_f32());
-    // The scale's rules: the top and bottom of the busiest column.
+    // The scale's rules: the top and the bottom (the line between them is the plot's own).
     snap.rect(
         window,
         [left, top, left + w, top + snap.one()],
         [0.; 4],
         s.look.line,
     );
-    if s.frame.plot.geo.down > 0. {
-        snap.rect(
-            window,
-            [left, top + h - snap.one(), left + w, top + h],
-            [0.; 4],
-            s.look.line,
-        );
-    }
+    snap.rect(
+        window,
+        [left, top + h - snap.one(), left + w, top + h],
+        [0.; 4],
+        s.look.line,
+    );
     // Columns sliding out of a narrower span are cut at the plot's edges.
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
         if let Some((plot, alpha)) = &s.frame.leaving {
@@ -483,7 +485,7 @@ fn paint_plot(
             window,
             [x0_of(x, slot), top, x1_of(x, slot), bottom],
             [3.; 4],
-            look.ghost.unwrap_or(look.line).opacity(0.6 * v * alpha),
+            look.band.opacity(0.6 * v * alpha),
         );
         snap.rect(
             window,
@@ -499,14 +501,6 @@ fn paint_plot(
             continue;
         }
         let (x0, x1) = (snap.edge(cx - bar / 2.), snap.edge(cx + bar / 2.));
-        if let Some(ghost) = look.ghost {
-            snap.rect(
-                window,
-                [x0, top, x1, bottom],
-                [look.radius; 4],
-                ghost.opacity((1. - lit) * alpha),
-            );
-        }
         let e = f64::from(grow.map_or(1., |t| grown(t, i, count)));
         let dim = hover.is_some_and(|(hk, _)| hk != *k);
         let fade = alpha * if dim { 1. - 0.55 * lit } else { 1. };
@@ -556,7 +550,7 @@ fn paint_plot(
         window,
         [left, mid, left + w, mid + snap.one()],
         [0.; 4],
-        look.mid.opacity(alpha),
+        look.line.opacity(alpha),
     );
 }
 
@@ -669,11 +663,8 @@ pub fn chart(
         look: Look {
             colors: [skin.air, skin.intake, skin.unsplit],
             down_colors: [skin.air, skin.intake, skin.unsplit].map(|c| skin.down(c)),
-            // An empty period says so on a clean plot, as Classic draws it: no striped tracks
-            // under its words.
-            ghost: (!skin.classic && moved).then_some(p.raise),
+            band: if skin.classic { p.line } else { p.raise },
             line: p.line,
-            mid: p.line_2,
             cross: p.text_3,
             radius: if skin.classic { 2. } else { 3. },
         },

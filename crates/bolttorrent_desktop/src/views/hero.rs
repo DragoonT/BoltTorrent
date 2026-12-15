@@ -1,8 +1,9 @@
 //! The row of tiles at the top of a tab (Tablo; it took the hero's place), 158 px high.
 //!
 //! The first tile is the tab's speed in big figures over half an hour of traffic in solid
-//! columns, with the engine's events riding over them and the brush that picks a stretch (drag,
-//! or ← → with Shift). Then three small tiles: Intake shows upload, the queue and today; Air the
+//! columns, with the engine's events riding over them as signs (▲ ✓ ! ✕, round 13 «Знаки»: a
+//! click opens the journal at the event) and the brush that picks a stretch (drag, or ← → with
+//! Shift). Then three small tiles: Intake shows upload, the queue and today; Air the
 //! adapter, the copies given away and today.
 //!
 //! The columns are painted on a canvas; the marks, the band, the tip and the bubble are absolute
@@ -974,7 +975,9 @@ impl Render for HeroView {
                 let x = axis.x_of(e.at_unix);
                 let key = (e.at_unix, i);
                 let show = self.hover_mark == Some(key);
-                event_mark(e, i, x, x > wc * 0.6, show, &p, cx)
+                // Where a click leads: the torrent's journal while it is in the list.
+                let to_torrent = e.info_hash.as_deref().is_some_and(|h| m.torrent(h).is_some());
+                event_mark(e, i, x, x > wc * 0.6, show, to_torrent, &p, cx)
             })
             .collect();
 
@@ -1849,14 +1852,37 @@ impl Render for HeroView {
     }
 }
 
-/// An event over the chart: a round mark in the band above the columns; its label shows on
-/// hover.
+/// The sign of an event over the chart (round 13, «Знаки»), so its shape speaks without its
+/// colour: ▲ the adapter went away, ✓ a copy, a check or a download done, ! a tracker or the
+/// port, ✕ an error. The icon's key and whether its solid twin is drawn.
+fn mark_sign(k: EventKind) -> (&'static str, bool) {
+    use EventKind::*;
+    match k {
+        AdapterLost => ("triangle", true),
+        FirstCopy | Copies | CheckDone | DownloadDone | RatioReached | AdapterBack => {
+            ("check", false)
+        }
+        TorrentError | SessionError => ("x", false),
+        TrackerError | PortFallback | Added | Removed | Upload => ("circle-alert", false),
+    }
+}
+
+/// The side of a mark's target: 24 px, as a finger or a loose pointer needs; the sign in it is
+/// the set's small size (12 px: the 13 px of the picture is not a whole pixel at 125 %).
+const MARK_HIT: f32 = 24.;
+const MARK_SIGN: f32 = 12.;
+
+/// An event over the chart: its sign riding over the tops of the columns on a small disc of the
+/// tile's colour (so it reads over a column too); under the pointer a 24 px target lights and
+/// the label says when, what, and that a click opens the journal at it.
+#[allow(clippy::too_many_arguments)]
 fn event_mark(
     e: &EngineEvent,
     i: usize,
     x: f32,
     right: bool,
     show: bool,
+    to_torrent: bool,
     p: &Palette,
     cx: &Context<HeroView>,
 ) -> AnyElement {
@@ -1873,37 +1899,66 @@ fn event_mark(
     let key = (e.at_unix, i);
     let label_el = div()
         .absolute()
-        .bottom(px(16.))
-        .px(px(7.))
-        .py(px(2.))
-        .rounded(theme::r(6.))
+        .bottom(px(MARK_HIT + 2.))
+        .px(px(9.))
+        .py(px(6.))
+        .rounded(theme::r(8.))
         .bg(p.menu)
         .border_1()
         .border_color(p.line_2)
-        .text_size(theme::fs(11.))
+        .shadow(p.shadow())
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .text_size(theme::fs(11.5))
         .whitespace_nowrap()
-        .text_color(if tone == EventTone::Red {
-            p.red
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if tone == EventTone::Red {
+                    p.red
+                } else {
+                    p.text
+                })
+                .child(label),
+        )
+        .child(div().text_color(p.text_2).child(if to_torrent {
+            L(
+                "Click to open its journal at this event",
+                "Щёлкните\u{a0}— откроется журнал на\u{a0}этом событии",
+            )
         } else {
-            p.text_2
-        })
-        .child(label);
+            L(
+                "Click to open the event journal at it",
+                "Щёлкните\u{a0}— откроется журнал событий на\u{a0}нём",
+            )
+        }));
     let label_el = if right {
-        label_el.right(px(-2.))
+        label_el.right(px(0.))
     } else {
-        label_el.left(px(-2.))
+        label_el.left(px(0.))
     };
+    let (icon, solid) = mark_sign(e.kind);
+    let color = tone_color(tone, p);
+    let ev = e.clone();
+    let (hot, ring) = (p.raise_2, p.line_2);
     div()
         .id(SharedString::from(format!("hero-ev-{i}")))
+        .debug_selector(move || format!("hero-ev-{i}"))
         .absolute()
-        .top(px(MARKS_H * 0.4 - 7.))
-        .left(px(x - 7.))
-        .size(px(14.))
+        // The sign's middle a little above the columns' tops: it rides over them.
+        .top(px(MARKS_H * 0.6 - MARK_HIT / 2.))
+        .left(px(x - MARK_HIT / 2.))
+        .size(px(MARK_HIT))
         .flex()
         .items_center()
         .justify_center()
-        .cursor_default()
+        .cursor_pointer()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.hover_mark = None;
+            this.model.update(cx, |m, cx| m.show_event(&ev, cx));
+        }))
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             if *hovered {
                 this.hover_mark = Some(key);
@@ -1912,7 +1967,22 @@ fn event_mark(
             }
             cx.notify();
         }))
-        .child(div().size(px(6.)).rounded_full().bg(tone_color(tone, p)))
+        .child(
+            div()
+                .size(px(if show { MARK_HIT } else { MARK_SIGN + 4. }))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .map(|d| {
+                    if show {
+                        d.bg(hot).border_1().border_color(ring)
+                    } else {
+                        d.bg(p.bg_2)
+                    }
+                })
+                .child(theme::svg_icon_as(icon, 12., color, solid)),
+        )
         .when(show, |el| el.child(deferred(label_el).with_priority(1)))
         .into_any_element()
 }
@@ -2327,6 +2397,36 @@ mod tests {
         assert!(!marked(Kind::Intake, EventKind::AdapterLost));
         assert!(marked(Kind::Intake, EventKind::DownloadDone));
         assert!(!marked(Kind::Air, EventKind::Added));
+    }
+
+    /// «Знаки»: the four kinds of Air's marks have four shapes, and every marked event of
+    /// either tab has one of them, drawn from the set.
+    #[test]
+    fn every_mark_has_a_sign_and_the_four_kinds_differ() {
+        use EventKind::*;
+        let lost = mark_sign(AdapterLost);
+        assert_eq!(lost, ("triangle", true), "▲ solid");
+        assert_eq!(mark_sign(FirstCopy).0, "check");
+        assert_eq!(mark_sign(CheckDone).0, "check");
+        assert_eq!(mark_sign(TrackerError).0, "circle-alert");
+        assert_eq!(mark_sign(TorrentError).0, "x");
+        let four: std::collections::HashSet<_> =
+            [AdapterLost, FirstCopy, TrackerError, TorrentError]
+                .into_iter()
+                .map(|k| mark_sign(k).0)
+                .collect();
+        assert_eq!(four.len(), 4);
+        let all = [
+            AdapterLost, AdapterBack, PortFallback, TrackerError, CheckDone, DownloadDone,
+            FirstCopy, RatioReached, Added, Removed, TorrentError, SessionError, Copies, Upload,
+        ];
+        for k in all {
+            if marked(Kind::Air, k) || marked(Kind::Intake, k) {
+                let (icon, solid) = mark_sign(k);
+                assert!(crate::icons::find(&format!("icons/{icon}.svg")).is_some(), "{k:?}");
+                assert!(!solid || crate::icons::has_fill(icon), "{k:?}");
+            }
+        }
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! General («Общие»): a link to «Оформление» (the window's look and theme live there only),
-//! language, times left, the data folder; startup and the tray; power; confirmations and the
-//! window lock; how the session starts; file associations. In the groups and rows of «Группы»,
-//! with the changed marks against what a new install has.
+//! language, times left, the data folder; startup and the tray; power; confirmations; the window
+//! (speeds in its title, the lock); how the session starts; file associations. In the groups and
+//! rows of «Группы», with the changed marks against what a new install has. «Подтверждения» and
+//! «Окно» are two groups since round 13 (they were one, «Подтверждения и окно»).
 
 use std::sync::LazyLock;
 
@@ -221,12 +222,12 @@ impl SettingsView {
                 cx,
             ));
 
-        // ---- Confirmations and the window
-        let confirm = ui::Group::new(L("Confirmations and window", "Подтверждения и окно"))
+        // ---- Confirmations
+        let confirm = ui::Group::new(L("Confirmations", "Подтверждения"))
             .icon("message-square-warning")
             .about(L(
-                "When BoltTorrent asks first, what the title bar shows and how to lock the window",
-                "Когда BoltTorrent переспрашивает, что видно в заголовке и как запереть окно паролем",
+                "When BoltTorrent asks before it acts",
+                "Когда BoltTorrent переспрашивает перед действием",
             ))
             .row(self.app_switch(
                 "set-confirm-remove",
@@ -275,6 +276,14 @@ impl SettingsView {
                 p,
                 window,
                 cx,
+            ));
+
+        // ---- The window
+        let window_group = ui::Group::new(L("Window", "Окно"))
+            .icon("app-window")
+            .about(L(
+                "What the title bar shows and how to lock the window with a password",
+                "Что видно в заголовке и как запереть окно паролем",
             ))
             .row(self.app_switch(
                 "set-speed-title",
@@ -367,6 +376,7 @@ impl SettingsView {
             .child(startup.build(p))
             .child(files.build(p))
             .child(confirm.build(p))
+            .child(window_group.build(p))
             .child(power.build(p))
             .child(torrents.build(p))
     }

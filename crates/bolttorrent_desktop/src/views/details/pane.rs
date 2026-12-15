@@ -211,6 +211,12 @@ impl DetailsView {
             self.scroll.set_offset(point(px(0.), px(0.)));
         }
         let Some(t) = t else {
+            // Nothing in the list: the ways to add a torrent (round 13).
+            if empty {
+                let kind = self.model.read(cx).mode;
+                let w = self.pane_width(window, cx);
+                return crate::views::classic::empty_pane::render(&self.model, kind, w, &p);
+            }
             return div()
                 .size_full()
                 .flex()
@@ -218,17 +224,10 @@ impl DetailsView {
                 .justify_center()
                 .text_size(theme::fs(12.5))
                 .text_color(p.text_3)
-                .child(if empty {
-                    L(
-                        "A torrent's details show here once you add one",
-                        "Здесь будут подробности раздачи, когда вы её добавите",
-                    )
-                } else {
-                    L(
-                        "Select a torrent to see its details",
-                        "Выберите раздачу, чтобы увидеть подробности",
-                    )
-                })
+                .child(L(
+                    "Select a torrent to see its details",
+                    "Выберите раздачу, чтобы увидеть подробности",
+                ))
                 .into_any_element();
         };
         (p.k, p.k_ink) = p.accent(t.kind);

@@ -172,6 +172,10 @@ pub struct LogsView {
     /// The event journal is on screen instead of the log.
     events: bool,
     events_scroll: ScrollHandle,
+    /// The event picked over the chart (`AppModel::events_focus`): its row is lit, and scrolled
+    /// to once (`events_to`).
+    events_mark: Option<u64>,
+    events_to: bool,
     /// The refused banned addresses are on screen (`logs_peers`).
     peers: bool,
     /// How many of the newest matching lines are drawn: the log keeps 2000, and drawing all
@@ -199,6 +203,8 @@ impl LogsView {
             at_bottom: true,
             events: false,
             events_scroll: ScrollHandle::new(),
+            events_mark: None,
+            events_to: false,
             peers: false,
             limit: LOG_PAGE,
         }
@@ -279,11 +285,13 @@ impl LogsView {
         cx.notify();
     }
 
-    /// The event journal's rows, newest first; `empty` stands in for none.
+    /// The event journal's rows, newest first; `empty` stands in for none; row `lit` is the
+    /// event picked over the chart.
     fn render_events(
         &self,
         shown: &[EngineEvent],
         empty: Option<AnyElement>,
+        lit: Option<usize>,
         window: &Window,
         p: &Palette,
     ) -> gpui_kit::AnyElement {
@@ -319,6 +327,9 @@ impl LogsView {
                     .gap(px(10.))
                     .px(px(12.))
                     .py(px(3.))
+                    .when(lit == Some(i), |d| {
+                        d.debug_selector(|| "events-lit".to_owned()).bg(p.raise_2)
+                    })
                     .hover(move |s| s.bg(hover))
                     .child(
                         div()
@@ -565,12 +576,25 @@ impl Render for LogsView {
             self.events = false;
             self.peers = false;
             self.limit = LOG_PAGE;
+            self.events_mark = None;
         }
         // "Events" from a menu, the palette or Ctrl+Shift+E: the journal page, once.
         if self.model.read(cx).logs_events {
             self.model.update(cx, |m, _| m.logs_events = false);
             self.events = true;
             self.peers = false;
+        }
+        // A mark over the chart: the journal at its event, lit, with nothing filtered out.
+        if let Some(at) = self.model.read(cx).events_focus {
+            self.model.update(cx, |m, _| m.events_focus = None);
+            self.events = true;
+            self.peers = false;
+            self.events_mark = Some(at);
+            self.events_to = true;
+            if !self.q.is_empty() {
+                self.q.clear();
+                query.update(cx, |s, cx| s.set_value("", window, cx));
+            }
         }
         if self.model.read(cx).win.logs_peers {
             self.model.update(cx, |m, _| m.win.logs_peers = false);
@@ -949,7 +973,15 @@ impl Render for LogsView {
                 }
                 .into_any_element()
             });
-            self.render_events(&events_shown, empty, window, &p)
+            let lit = self
+                .events_mark
+                .and_then(|at| events_shown.iter().position(|e| e.at_unix == at));
+            if let Some(i) = lit
+                && std::mem::take(&mut self.events_to)
+            {
+                self.events_scroll.scroll_to_item(i);
+            }
+            self.render_events(&events_shown, empty, lit, window, &p)
         } else {
             list_frame(rows, &self.scroll, window, &p)
         };

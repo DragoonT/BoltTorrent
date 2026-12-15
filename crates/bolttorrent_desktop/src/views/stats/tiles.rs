@@ -7,7 +7,7 @@ use chrono::{Datelike as _, Days, NaiveDate};
 use gpui_kit::{
     Bounds, Context, DispatchPhase, Div, FontWeight, Hsla, InteractiveElement as _, MouseMoveEvent,
     ParentElement as _, PathBuilder, Pixels, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas, div, linear_color_stop, linear_gradient, point,
+    Styled as _, Window, canvas, div, point,
     prelude::FluentBuilder as _, px,
 };
 
@@ -166,6 +166,8 @@ struct Line {
     lo: f64,
     hi: f64,
     color: Hsla,
+    /// The flat fill under the line.
+    fill: Hsla,
     rule: Hsla,
     grid: Hsla,
 }
@@ -222,15 +224,9 @@ fn paint_line(l: &Line, bounds: Bounds<Pixels>, window: &mut Window) {
     }
     area.line_to(point(px(pts[pts.len() - 1].0), px(top + h)));
     area.close();
+    // «Спокойно»: one flat pale fill under the line, no gradient.
     if let Ok(path) = area.build() {
-        window.paint_path(
-            path,
-            linear_gradient(
-                180.,
-                linear_color_stop(l.color.opacity(l.color.a * 0.22), 0.),
-                linear_color_stop(l.color.opacity(0.), 1.),
-            ),
-        );
+        window.paint_path(path, l.fill);
     }
     let mut stroke = PathBuilder::stroke(px(2.));
     stroke.move_to(point(px(pts[0].0), px(pts[0].1)));
@@ -322,6 +318,7 @@ pub fn ratio(line: &RatioLine, span: Span, skin: &Skin) -> Div {
         lo: (lo - pad).max(0.),
         hi: hi + pad,
         color: skin.accent,
+        fill: skin.accent.opacity(if p.dark { 0.12 } else { 0.08 }),
         rule: p.text_3.opacity(0.5),
         grid: p.line,
     };

@@ -1303,6 +1303,9 @@ impl State {
                 None,
             );
             ev(&mut st, 799, EventKind::PortFallback, PORT_MOVED, None);
+            // The torrent in error said so when its files were checked (the chart's ✕).
+            let t = find(&st, "Shareware");
+            ev(&mut st, 1080, EventKind::TorrentError, FILES_GONE, t);
             let t = find(&st, "MIT");
             ev(
                 &mut st,
