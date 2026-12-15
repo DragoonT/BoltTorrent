@@ -76,7 +76,8 @@ function Get-Still([string]$name, [string]$theme) { Join-Path $stillDir "readme-
 if (Test-Part "stills") {
     foreach ($name in $stills.Keys) {
         if ($name -eq "gate" -or $name -eq "intake") { continue }   # only inside the storyboard and looks
-        foreach ($t in $themes) { Invoke-Py still (Get-Still $name $t) (Join-Path $Out "$name-$t.png") }
+        $more = @(if ($name -eq "awards") { "--full" })   # the trophies have more than 256 colours
+        foreach ($t in $themes) { Invoke-Py still (Get-Still $name $t) (Join-Path $Out "$name-$t.png") @more }
     }
 }
 

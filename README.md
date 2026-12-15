@@ -105,7 +105,8 @@ rearranged.
 
 - **Statistics** (Ctrl+3): traffic by day or month for Air and Intake, records, ratio over time, the
   hours of the week, top torrents, trackers and categories, a year grid; export as CSV
-- **Awards**: forty achievements counted from what the client really did, with their progress
+- **Awards**: forty achievements counted from what the client really did, with their progress, each an
+  animated trophy of its own
 - Drag across the graph to see how much moved in that span and which torrents moved it
 - A live engine log with level filter and search; an event journal per torrent
 

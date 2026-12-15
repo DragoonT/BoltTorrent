@@ -126,9 +126,12 @@ def encode(frames_dir, fps, base: Path, gif_colors=256):
                    check=True)
 
 
-def save_png(im, path):
+def save_png(im, path, full=False):
     """UI pictures have few colours: a 256-colour palette without dither keeps text clean and
-    the file a third of the size."""
+    the file a third of the size. `full` keeps every colour (the trophies need them)."""
+    if full:
+        im.save(path, optimize=True)
+        return im
     q = im.convert("RGB").quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
     q.save(path, optimize=True)
     return q
@@ -174,7 +177,7 @@ def cmd_still(a):
     im = Image.open(a.inp).convert("RGB")
     if im.width > a.width:
         im = im.resize((a.width, round(im.height * a.width / im.width)), Image.Resampling.LANCZOS)
-    q = save_png(im, a.out)
+    q = save_png(im, a.out, a.full)
     print(f"{Path(a.out).name}: {q.width}x{q.height}, {Path(a.out).stat().st_size / 1e3:.0f} KB")
 
 
@@ -357,6 +360,7 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("still"); s.add_argument("inp"); s.add_argument("out"); s.add_argument("--width", type=int, default=1200)
+    s.add_argument("--full", action="store_true")
     s = sub.add_parser("card"); s.add_argument("inp"); s.add_argument("out"); s.add_argument("--theme", default="dark"); s.add_argument("--width", type=int, default=1200)
     s = sub.add_parser("looks"); s.add_argument("tablo"); s.add_argument("classic"); s.add_argument("out"); s.add_argument("--theme", default="dark")
     s = sub.add_parser("film"); s.add_argument("dir"); s.add_argument("out"); s.add_argument("--theme", default="dark")

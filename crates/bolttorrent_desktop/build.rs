@@ -6,6 +6,7 @@ use std::{
 
 fn main() {
     icon_table();
+    trophy_table();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -55,6 +56,35 @@ fn icon_table() {
     }
     code.push_str("];\n");
     fs::write(out_dir.join("icon_assets.rs"), code).expect("failed to write icon_assets.rs");
+}
+
+/// Writes `$OUT_DIR/trophy_assets.rs`: `TROPHIES`, every `assets/trophies/<key>.tgs` as
+/// `(key, include_bytes!)`, sorted by key (`views/achievements/art.rs` looks them up).
+fn trophy_table() {
+    println!("cargo:rerun-if-changed=assets/trophies");
+    let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set"))
+        .join("assets")
+        .join("trophies");
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
+    let mut files: Vec<(String, PathBuf)> = fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            Some((name.strip_suffix(".tgs")?.to_owned(), e.path()))
+        })
+        .collect();
+    files.sort();
+    let mut code = String::from("/// Every bundled trophy: `(key, .tgs)`, sorted by key.\n");
+    code.push_str("pub static TROPHIES: &[(&str, &[u8])] = &[\n");
+    for (key, file) in &files {
+        code.push_str(&format!(
+            "    ({key:?}, include_bytes!({:?})),\n",
+            file.to_string_lossy()
+        ));
+    }
+    code.push_str("];\n");
+    fs::write(out_dir.join("trophy_assets.rs"), code).expect("failed to write trophy_assets.rs");
 }
 
 fn collect_svgs(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {

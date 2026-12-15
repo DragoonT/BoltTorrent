@@ -1,5 +1,6 @@
 //! Achievements («Награды») in the window: the gallery (Ctrl+P → «Награды», the «Награды» tile
-//! of Statistics, `--open achievements`), the toasts of new unlocks and the badges themselves.
+//! of Statistics, `--open achievements`), the toasts of new unlocks and the trophies themselves
+//! (`art`: where they are kept and shown, `lottie`: their player).
 //!
 //! The rules and the record of what was earned are in bolttorrent_services; the model keeps the list
 //! (`AppModel::achievements`) and greets unlocks it has not shown yet: one toast each, or one
@@ -7,8 +8,13 @@
 
 pub mod art;
 pub mod copy;
+mod lottie;
 
-use std::{rc::Rc, time::Instant};
+use std::{
+    collections::HashMap,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{
     AnyElement, App, AsyncApp, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
@@ -30,7 +36,7 @@ use crate::{
     },
 };
 
-use art::{Shown, badge};
+use art::{Place, Shown, badge, playing};
 
 // ---- the model's part -------------------------------------------------------------------------
 
@@ -249,28 +255,31 @@ pub fn status_line(s: &AwardState, w: f32, p: &Palette) -> Div {
 
 // ---- the toast ----------------------------------------------------------------------------------
 
-/// The inside of an achievement toast: its badges, what happened and what it was, and the
-/// toast's button under the words. In a narrow toast the badges stand over the words.
+/// The inside of an achievement toast: its trophies, what happened and what it was, and the
+/// toast's button under the words. In a narrow toast the trophies stand over the words. The
+/// trophy of a single unlock plays once as the toast comes.
 pub fn toast_line(t: &Toast, narrow: bool, p: &Palette, action: Option<AnyElement>) -> Div {
-    let panel = p.menu;
     let single = t.awards.len() == 1;
     let mut stack = div().relative().flex_shrink_0();
     if single {
+        let since = Some(t.born + motion::d(motion::TOAST_IN));
+        let (a, place) = (t.awards[0], Place::Toast(t.id));
         stack = stack
-            .w(px(40.))
-            .h(px(46.))
-            .child(badge(t.awards[0], Shown::Earned, 40., panel));
+            .my(px(-2.))
+            .child(playing(a, Shown::Earned, TOAST_ONE, place, since));
     } else {
         let n = t.awards.len().min(3);
-        stack = stack.w(px(36. + 17. * (n as f32 - 1.))).h(px(42.));
+        stack = stack
+            .w(px(TOAST_MANY + TOAST_STEP * (n as f32 - 1.)))
+            .h(px(TOAST_MANY));
         // The first award on top: drawn last.
         for (i, a) in t.awards.iter().take(n).enumerate().rev() {
             stack = stack.child(
                 div()
                     .absolute()
                     .top_0()
-                    .left(px(17. * i as f32))
-                    .child(badge(*a, Shown::Earned, 36., panel)),
+                    .left(px(TOAST_STEP * i as f32))
+                    .child(badge(*a, Shown::Earned, TOAST_MANY)),
             );
         }
     }
@@ -357,6 +366,16 @@ pub fn toast_line(t: &Toast, narrow: bool, p: &Palette, action: Option<AnyElemen
 
 /// The width of the panel with the picked award.
 const DETAIL_W: f32 = 276.;
+/// The trophies' sizes, px: the picked one, a card's, a step's in the panel; in a toast the only
+/// one, one of several and how far apart those stand.
+const PANEL_TROPHY: f32 = 176.;
+const CARD_TROPHY: f32 = 84.;
+const STEP_TROPHY: f32 = 38.;
+const TOAST_ONE: f32 = 68.;
+const TOAST_MANY: f32 = 44.;
+const TOAST_STEP: f32 = 34.;
+/// A trophy plays once the pointer has rested on it this long: one passed over stays still.
+const REST: Duration = Duration::from_millis(120);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 enum Filter {
@@ -373,6 +392,10 @@ pub struct AchievementsView {
     picked: Option<Award>,
     /// When the reader last picked another award: its panel fades in from then.
     picked_at: Option<Instant>,
+    /// The trophies that play and since when; each comes to rest after one loop.
+    plays: HashMap<Place, Instant>,
+    /// The one under the pointer: it goes on playing.
+    hovered: Option<Place>,
     filter: Filter,
     scroll: ScrollHandle,
     detail_scroll: ScrollHandle,
@@ -387,6 +410,8 @@ impl AchievementsView {
             presence: dialogs::Shown::default(),
             picked: None,
             picked_at: None,
+            plays: HashMap::new(),
+            hovered: None,
             filter: Filter::All,
             scroll: ScrollHandle::new(),
             detail_scroll: ScrollHandle::new(),
@@ -403,10 +428,44 @@ impl AchievementsView {
         if self.picked != Some(a) {
             self.picked = Some(a);
             self.picked_at = Some(Instant::now());
+            self.plays.insert(Place::Panel, Instant::now());
             self.detail_scroll
                 .set_offset(gpui_kit::point(px(0.), px(0.)));
             cx.notify();
         }
+    }
+
+    /// The pointer came over a trophy or left it. Left, it plays its loop to the end.
+    fn hover(&mut self, place: Place, over: bool, cx: &mut Context<Self>) {
+        if !over {
+            if self.hovered == Some(place) {
+                self.hovered = None;
+            }
+            return;
+        }
+        self.hovered = Some(place);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(REST).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.hovered == Some(place) {
+                    this.plays.entry(place).or_insert_with(Instant::now);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Takes the finished loops away; the one under the pointer starts again.
+    fn tick_plays(&mut self) {
+        let (length, hovered) = (art::length(), self.hovered);
+        self.plays.retain(|place, since| {
+            if since.elapsed() < length {
+                return true;
+            }
+            *since = Instant::now();
+            hovered == Some(*place)
+        });
     }
 
     /// How far the panel of the picked award has faded in: a short fade after a pick, none
@@ -485,6 +544,11 @@ impl Render for AchievementsView {
         if opened {
             self.picked = asked;
             self.picked_at = None;
+            self.hovered = None;
+            // The trophy it opens at plays once, when the dialog has come in.
+            self.plays.clear();
+            self.plays
+                .insert(Place::Panel, Instant::now() + motion::d(motion::DIALOG_IN));
             self.filter = Filter::All;
             self.detail_scroll
                 .set_offset(gpui_kit::point(px(0.), px(0.)));
@@ -503,6 +567,7 @@ impl Render for AchievementsView {
             self.detail_scroll
                 .set_offset(gpui_kit::point(px(0.), px(0.)));
         }
+        self.tick_plays();
         let classic = p.look == Look::Classic;
         let radius = if classic { 6. } else { 12. };
         let card_bg = flat(p.raise, p.surface);
@@ -633,17 +698,19 @@ impl Render for AchievementsView {
                 let a = s.award;
                 let picked = self.picked == Some(a);
                 let dim = !s.earned();
+                let place = Place::Card(a);
+                let since = self.plays.get(&place).copied();
                 cards = cards.child(
                     div()
                         .id(SharedString::from(format!("ach-{}", a.rule().key)))
                         .w(px(card_w))
-                        .h(px(156.))
+                        .h(px(166.))
                         .flex()
                         .flex_col()
                         .items_center()
                         .gap(px(4.))
                         .px(px(8.))
-                        .pt(px(10.))
+                        .pt(px(8.))
                         .rounded(theme::r(radius))
                         .bg(card_bg)
                         .border_1()
@@ -651,7 +718,7 @@ impl Render for AchievementsView {
                         .cursor_pointer()
                         .hover(move |st| st.bg(hover))
                         .active(move |st| st.bg(press))
-                        .child(badge(a, Shown::of(s), 52., card_bg))
+                        .child(playing(a, Shown::of(s), CARD_TROPHY, place, since))
                         .child(
                             div()
                                 .h(px(30.))
@@ -667,6 +734,9 @@ impl Render for AchievementsView {
                                 .child(copy::name(s)),
                         )
                         .child(status_line(s, card_w - 44., &p))
+                        .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                            this.hover(place, *over, cx)
+                        }))
                         .on_click(cx.listener(move |this, _, _, cx| this.pick(a, cx))),
                 );
             }
@@ -699,10 +769,11 @@ impl Render for AchievementsView {
         }
 
         let fade = self.detail_fade(window, cx);
+        let since = self.plays.get(&Place::Panel).copied();
         let detail = self
             .picked
             .and_then(|a| list.iter().find(|s| s.award == a))
-            .map(|s| detail(s, &list, fade, &self.detail_scroll, &p, cx));
+            .map(|s| detail(s, &list, fade, since, &self.detail_scroll, &p, cx));
 
         // As tall as the window leaves, whatever the header takes at the text size in use: the
         // body asks for all of it and gives way to the card's height (`body_scrolls`), so the
@@ -758,11 +829,13 @@ impl Render for AchievementsView {
     }
 }
 
-/// The panel on the right: the picked award in full, and its family's steps.
+/// The panel on the right: the picked award in full, and its family's steps. `since`: when its
+/// trophy began to play.
 fn detail(
     s: &AwardState,
     list: &[AwardState],
     fade: f32,
+    since: Option<Instant>,
     detail_scroll: &ScrollHandle,
     p: &Palette,
     cx: &mut Context<AchievementsView>,
@@ -852,7 +925,7 @@ fn detail(
                         }
                     })
                     .cursor_pointer()
-                    .child(badge(a, Shown::of(f), 32., panel))
+                    .child(badge(a, Shown::of(f), STEP_TROPHY))
                     .on_click(cx.listener(move |this, _, _, cx| this.pick(a, cx))),
             );
         }
@@ -903,8 +976,19 @@ fn detail(
                 // Picking another award is quick and frequent: the panel's content only fades in.
                 .child(
                     div()
+                        .id("ach-trophy")
                         .opacity(fade)
-                        .child(badge(s.award, Shown::of(s), 104., panel)),
+                        .my(px(-6.))
+                        .child(playing(
+                            s.award,
+                            Shown::of(s),
+                            PANEL_TROPHY,
+                            Place::Panel,
+                            since,
+                        ))
+                        .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                            this.hover(Place::Panel, *over, cx)
+                        })),
                 )
                 .child(
                     div()

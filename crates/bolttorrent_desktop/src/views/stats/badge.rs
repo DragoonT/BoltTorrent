@@ -71,7 +71,6 @@ pub(super) fn tile(
         Lang::En => format!("{earned} of {} · All awards →", list.len()),
         Lang::Ru => format!("{earned} из {} · Все награды →", list.len()),
     };
-    let under = p.bg_2;
     let (hover, press) = (p.raise_2, p.raise_3);
     let item = |s: &AwardState| {
         let a = s.award;
@@ -97,7 +96,7 @@ pub(super) fn tile(
             .hover(move |s| s.bg(hover))
             .active(move |s| s.bg(press))
             .tooltip(tip(copy::name(s)))
-            .child(badge(a, Shown::of(s), 56., under))
+            .child(badge(a, Shown::of(s), 64.))
             .child(
                 div()
                     .max_w_full()
