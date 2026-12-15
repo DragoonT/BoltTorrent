@@ -2,6 +2,7 @@
 //! `search_plugins.rs`, then the Torznab indexers) and the indexers (Jackett, Prowlarr), edited
 //! here and saved together by their button; API keys are hidden until shown.
 
+use crate::theme::KeyStop as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Div, Entity, Focusable as _,
@@ -487,6 +488,7 @@ impl SettingsView {
         let tick = div()
             .id(SharedString::from(format!("set-idx-on-{i}")))
             .cursor_pointer()
+            .key_stop()
             .child(ui::check_square(x.enabled, p))
             .tooltip(crate::views::dialogs::tip(L(
                 "Search in this indexer",

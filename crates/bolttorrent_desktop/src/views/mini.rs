@@ -1,5 +1,6 @@
 //! Tablo's always-on-top view of the current transfers.
 
+use crate::theme::KeyStop as _;
 use std::{cmp::Reverse, time::Duration};
 
 use gpui_kit::{
@@ -318,6 +319,7 @@ impl Render for MiniView {
                     .my(px(-3.))
                     .rounded(theme::r(6.))
                     .cursor_pointer()
+                    .key_stop()
                     .text_size(theme::fs(10.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .hover(move |s| s.bg(hover).text_color(lit))
@@ -338,6 +340,7 @@ impl Render for MiniView {
                     .m(px(-4.))
                     .rounded(theme::r(6.))
                     .cursor_pointer()
+                    .key_stop()
                     .hover(move |s| s.bg(hover).text_color(lit))
                     .active(move |s| s.bg(press))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

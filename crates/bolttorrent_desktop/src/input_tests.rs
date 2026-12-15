@@ -25,6 +25,8 @@ use crate::{
 
 /// Round 13: the chart's marks, Classic's empty pane and toasts, Settings' two groups.
 mod marks_and_hints;
+/// Round 13, idea 10: the whole window by keyboard.
+mod keyboard;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
@@ -156,6 +158,14 @@ impl Win {
         let model = self.model.clone();
         self.cx.update(|_, cx| model.update(cx, f));
         self.settle();
+    }
+
+    /// `update_model` with what the change returns.
+    fn update_model_ret<R>(&mut self, f: impl FnOnce(&mut AppModel, &mut Context<AppModel>) -> R) -> R {
+        let model = self.model.clone();
+        let r = self.cx.update(|_, cx| model.update(cx, f));
+        self.settle();
+        r
     }
 
     fn read<R>(&mut self, f: impl FnOnce(&AppModel) -> R) -> R {
@@ -1039,7 +1049,7 @@ impl Win {
 
     /// Runs the test clock (timers: the bulk reset steps every 80 ms) and the demo engine's
     /// thread until `done` holds.
-    fn tick_until(&mut self, what: &str, done: impl Fn(&mut Win) -> bool) {
+    fn tick_until(&mut self, what: &str, mut done: impl FnMut(&mut Win) -> bool) {
         for _ in 0..300 {
             self.cx.executor().advance_clock(Duration::from_millis(100));
             self.cx.run_until_parked();
@@ -1168,7 +1178,16 @@ fn changed_by_you_lists_resets_one_and_resets_all_with_undo(cx: &mut TestAppCont
     w.click_at("set-reset-all");
     w.tick_until("everything is back", |w| w.read(guard) && w.drawn("set-saved-undo"));
     assert!(!w.drawn("set-disk-guard-reset"), "nothing left to list");
+    // The toast rises by the real clock when a test beside this one has the motion on.
+    let mut at = None;
+    w.tick_until("the toast stands still", |w| {
+        w.frames(1);
+        std::thread::sleep(Duration::from_millis(20));
+        let was = at.replace(w.cx.debug_bounds("set-saved-undo"));
+        was.is_some() && was == at
+    });
     w.click_at("set-saved-undo");
+    assert!(!w.drawn("set-saved-undo"), "«Отменить» took the press");
     w.tick_until("the guard is off again", |w| !w.read(guard));
     assert_eq!(w.read(ask_remove), ask0, "a row put back before «Вернуть всё» stays back");
 }
@@ -1555,4 +1574,331 @@ fn a_files_controls_come_under_the_pointer(cx: &mut TestAppContext) {
     w.cx.simulate_mouse_move(gpui_kit::point(gpui_kit::px(5.), gpui_kit::px(5.)), None, Modifiers::none());
     w.settle();
     assert!(!w.drawn("ft-act-0"), "gone with the pointer");
+}
+
+// ---- round 13: «Вид и подсказки» -------------------------------------------------------------
+
+/// A snapshot of the engine's with Air's link replaced (the demo engine has no clock here).
+fn with_link(w: &mut Win, link: crate::api::Link) {
+    w.update_model(|m, cx| {
+        let mut s = m.snap.as_deref().expect("a snapshot").clone();
+        s.link = link;
+        m.win.snap_at = None;
+        m.on_event(crate::api::BackendEvent::Snapshot(Arc::new(s)), cx);
+    });
+}
+
+/// A first start without an adapter: the bar over Air's list in both looks, its button opens
+/// Settings → Network on the adapter's row, and the bar goes once an adapter is up.
+#[gpui_kit::test]
+fn a_first_start_without_an_adapter_shows_the_bar_until_one_is_chosen(cx: &mut TestAppContext) {
+    for (look, pick) in [(Look::Tablo, "air-need-pick"), (Look::Classic, "cl-air-need-pick")] {
+        let mut w = open_with(
+            cx,
+            look,
+            Scenario::NoAdapter,
+            Prefs::default(),
+            StartOptions::default(),
+        );
+        w.settle();
+        assert!(w.read(|m| m.needs_adapter()));
+        assert!(w.cx.debug_bounds(pick).is_some(), "{look:?}: the bar is there");
+        w.click_at(pick);
+        assert!(w.read(|m| m.settings_open), "{look:?}: Settings opened");
+        assert_eq!(
+            w.read(|m| m.settings_section),
+            crate::model::SettingsSection::Network
+        );
+        assert!(
+            w.read(|m| m.settings_start.is_none()),
+            "{look:?}: Settings took the jump to the adapter's row"
+        );
+        w.update_model(|m, cx| m.open_settings(false, None, cx));
+        // Intake has no bar: it downloads without the adapter.
+        w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+        assert!(w.cx.debug_bounds(pick).is_none(), "{look:?}: not on Intake");
+        w.update_model(|m, cx| m.set_mode(Kind::Air, cx));
+        assert!(w.cx.debug_bounds(pick).is_some());
+        // The adapter comes up: the bar goes, and a later loss is «Нет адаптера».
+        with_link(
+            &mut w,
+            crate::api::Link::Up {
+                adapter: "TorrentVPN".into(),
+                address: "10.8.0.6".into(),
+                listen_port: None,
+            },
+        );
+        assert!(w.cx.debug_bounds(pick).is_none(), "{look:?}: the bar went");
+    }
+}
+
+/// «Адаптер не выбран» only before an adapter was set up: config.toml naming another one, the
+/// adapter up once (window.json, or the engine's journal from before window.json kept it), or
+/// Air torrents that gave something away make a missing adapter «Нет адаптера».
+#[gpui_kit::test]
+fn an_adapter_counts_as_chosen_once_it_was_set_up(cx: &mut TestAppContext) {
+    let first = |cx: &mut TestAppContext, prefs: Prefs| {
+        open_with(cx, Look::Tablo, Scenario::NoAdapter, prefs, StartOptions::default())
+    };
+    let mut w = first(cx, Prefs::default());
+    w.settle();
+    assert!(w.read(|m| m.needs_adapter()));
+    let name = |w: &mut Win, name: &str| {
+        let name = name.to_owned();
+        w.update_model(|m, _| m.app.as_mut().expect("settings").interface = name);
+    };
+    name(&mut w, "WireGuard");
+    assert!(w.read(|m| !m.needs_adapter()), "a name of the user's");
+    name(&mut w, "torrentvpn");
+    assert!(w.read(|m| m.needs_adapter()), "the default name, in any case");
+    // Up once, gone now: from here on it is missing, not unchosen.
+    let waiting = w.read(|m| m.snap.as_deref().map(|s| s.link.clone())).unwrap();
+    with_link(
+        &mut w,
+        crate::api::Link::Up {
+            adapter: "TorrentVPN".into(),
+            address: "10.8.0.6".into(),
+            listen_port: None,
+        },
+    );
+    with_link(&mut w, waiting);
+    assert!(w.read(|m| m.prefs.air_worked && !m.needs_adapter()));
+    // An upgrade while the VPN is down: window.json has no note yet, the journal tells.
+    let mut w = first(cx, Prefs::default());
+    w.settle();
+    w.update_model(|m, _| {
+        let mut e = m.events.first().cloned().unwrap_or(crate::api::EngineEvent {
+            at_unix: 1,
+            kind: crate::api::EventKind::AdapterLost,
+            info_hash: None,
+            name: None,
+            text: String::new(),
+            scope: None,
+        });
+        e.kind = crate::api::EventKind::AdapterLost;
+        m.take_journal(vec![e]);
+    });
+    assert!(w.read(|m| !m.needs_adapter()), "the journal saw it go");
+    // And the next start reads the note.
+    let mut w = first(
+        cx,
+        Prefs {
+            air_worked: true,
+            ..Prefs::default()
+        },
+    );
+    w.settle();
+    assert!(w.read(|m| !m.needs_adapter()));
+    assert!(w.cx.debug_bounds("air-need-pick").is_none());
+    // The demo's own torrents have seeded: Lost is a loss, not a first start.
+    let mut w = open_with(
+        cx,
+        Look::Tablo,
+        Scenario::Lost,
+        Prefs::default(),
+        StartOptions::default(),
+    );
+    assert!(w.read(|m| !m.needs_adapter()));
+    assert!(w.cx.debug_bounds("air-need-pick").is_none());
+}
+
+/// The empty Intake says where downloads go and how much room is left; «Изменить» asks for a
+/// folder and saves it with «Отменить» in the toast. Both looks.
+#[gpui_kit::test]
+fn the_empty_intake_shows_the_download_folder_and_changes_it(cx: &mut TestAppContext) {
+    for (look, change) in [
+        (Look::Tablo, "intake-folder-change"),
+        (Look::Classic, "cl-intake-folder-change"),
+    ] {
+        let mut w = open_with(
+            cx,
+            look,
+            Scenario::NoAdapter,
+            Prefs::default(),
+            StartOptions::default(),
+        );
+        w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+        let dir = |w: &mut Win| w.read(|m| m.app.as_ref().map(|a| a.download_dir.clone()));
+        let before = dir(&mut w);
+        assert_eq!(before.as_deref(), Some("D:\\Downloads"));
+        // The free space comes from the engine (the demo: 412 GB on D:).
+        w.wait(|m| {
+            m.snap.is_some()
+                && crate::views::hints::download_folder(m).as_deref() == Some("D:\\Downloads")
+        });
+        let free = w.update_model_ret(|m, cx| m.free_space_of("D:\\Downloads", cx));
+        assert_eq!(free, Some((412.0 * 1024.0 * 1024.0 * 1024.0) as u64));
+        w.click_at(change);
+        assert!(w.cx.did_prompt_for_paths(), "{look:?}: the folder picker");
+        w.cx.simulate_path_prompt_response(|_| Some(vec![std::path::PathBuf::from("E:\\New")]));
+        w.settle();
+        assert_eq!(dir(&mut w).as_deref(), Some("E:\\New"));
+        let undo = w.read(|m| {
+            m.toasts
+                .iter()
+                .rev()
+                .find(|t| t.action.is_some())
+                .map(|t| t.id)
+        });
+        let undo = undo.expect("the change is said with «Отменить»");
+        w.update_model(|m, cx| m.run_toast_action(undo, cx));
+        assert_eq!(dir(&mut w), before, "{look:?}: «Отменить» puts it back");
+        // A long path gives way; the button stays where it was.
+        let at = w.cx.debug_bounds(change).unwrap();
+        w.update_model(|m, _| {
+            m.app.as_mut().unwrap().download_dir = format!("D:\\{}", "Long folder\\".repeat(30));
+        });
+        w.update_model(|_, cx| cx.notify());
+        assert_eq!(w.cx.debug_bounds(change).unwrap(), at, "{look:?}");
+    }
+}
+
+// ---- round 13: the open tab and the selected torrent come back ---------------------------------
+
+/// The hashes of a tab's torrents in the demo.
+fn hashes(w: &mut Win, kind: Kind) -> Vec<String> {
+    w.read(|m| {
+        m.torrents_of(kind)
+            .iter()
+            .map(|t| t.info_hash.clone())
+            .collect()
+    })
+}
+
+fn last(tab: Kind, torrent: &str) -> Prefs {
+    Prefs {
+        last: crate::prefs::LastOpen {
+            tab: Some(tab),
+            torrent: Some(torrent.to_owned()),
+        },
+        ..Prefs::default()
+    }
+}
+
+fn selected(w: &mut Win) -> Option<String> {
+    w.read(|m| m.selected_torrent().map(|t| t.info_hash.clone()))
+}
+
+fn start(cx: &mut TestAppContext, look: Look, prefs: Prefs, start: StartOptions) -> Win {
+    let mut w = open_with(cx, look, Scenario::Normal, prefs, start);
+    w.settle();
+    w
+}
+
+#[gpui_kit::test]
+fn the_window_opens_on_the_tab_and_torrent_it_was_left_on(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let (air, intake) = (hashes(&mut w, Kind::Air), hashes(&mut w, Kind::Intake));
+    let first = selected(&mut w);
+    let none = StartOptions::default;
+    for look in [Look::Tablo, Look::Classic] {
+        let want = intake.last().unwrap();
+        let mut w = start(cx, look, last(Kind::Intake, want), none());
+        assert_eq!(w.read(|m| m.mode), Kind::Intake, "{look:?}");
+        assert_eq!(selected(&mut w).as_ref(), Some(want), "{look:?}");
+    }
+    // Removed meanwhile: the tab stays, its usual first torrent is selected.
+    let mut w = start(cx, Look::Tablo, last(Kind::Intake, "gone"), none());
+    assert_eq!(w.read(|m| m.mode), Kind::Intake);
+    let fallback = selected(&mut w).expect("a torrent of the tab");
+    assert!(intake.contains(&fallback));
+    // In the other tab now: it is not selected here, and the tab stays the one left open.
+    let mut w = start(cx, Look::Tablo, last(Kind::Air, intake.last().unwrap()), none());
+    assert_eq!(w.read(|m| m.mode), Kind::Air);
+    assert_eq!(selected(&mut w), first);
+    // Both lists in one tab: either network's torrent comes back.
+    let mut merged = last(Kind::Air, intake.last().unwrap());
+    merged.layout.tabs.merged = true;
+    let mut w = start(cx, Look::Tablo, merged, none());
+    assert_eq!(selected(&mut w).as_ref(), intake.last());
+    // What the command line names wins.
+    let mut w = start(
+        cx,
+        Look::Tablo,
+        last(Kind::Intake, intake.last().unwrap()),
+        StartOptions {
+            mode: Some(Kind::Air),
+            ..none()
+        },
+    );
+    assert_eq!(w.read(|m| m.mode), Kind::Air);
+    assert!(air.contains(&selected(&mut w).unwrap()));
+}
+
+/// A .torrent or a magnet link handed over at the start: its dialog is open over the window,
+/// and once added (also without the dialog) it is the selected one, not the remembered one.
+#[gpui_kit::test]
+fn what_windows_hands_over_comes_before_the_remembered_torrent(cx: &mut TestAppContext) {
+    let magnet = "magnet:?xt=urn:btih:2c6b6858d61da9543d4231a71db4b1c9264b0685&dn=Handed";
+    let mut w = open(cx, Look::Tablo);
+    let intake = hashes(&mut w, Kind::Intake);
+    let old = intake.last().unwrap();
+    let opened = || crate::api::BackendEvent::Opened(vec![magnet.to_owned()]);
+    let mut w = start(cx, Look::Tablo, last(Kind::Intake, old), StartOptions::default());
+    w.update_model(|m, cx| m.on_event(opened(), cx));
+    assert!(w.read(|m| m.gate.as_ref().is_some_and(|g| g.source.is_some())));
+    // "Show the add dialog" off: straight in.
+    for picked in [false, true] {
+        let mut w = start(cx, Look::Tablo, last(Kind::Intake, old), StartOptions::default());
+        w.update_model(|m, cx| {
+            let mut s = m.snap.as_deref().unwrap().clone();
+            s.settings.adding.show_dialog = false;
+            m.snap = Some(Arc::new(s));
+            if picked {
+                m.select(Some(intake[0].clone()), cx);
+            }
+        });
+        w.update_model(|m, cx| m.on_event(opened(), cx));
+        w.wait(|m| !m.toasts.is_empty());
+        let now = w.read(|m| m.selected.get(Kind::Intake).clone()).unwrap();
+        if picked {
+            assert_eq!(now, intake[0], "the user's own choice stays");
+        } else {
+            assert!(!intake.contains(&now), "the new torrent is selected");
+        }
+    }
+}
+
+/// The tab and the torrent are written once the clicks rest, not at each of them; a change still
+/// waiting is written when the app quits.
+#[gpui_kit::test]
+fn the_open_torrent_is_saved_when_the_clicks_rest(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("sb-open-tab-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("window.json");
+    let mut w = open(cx, Look::Tablo);
+    w.settle();
+    let intake = hashes(&mut w, Kind::Intake);
+    w.update_model(|m, _| m.keep_prefs_in(file.clone()));
+    let saved = || Prefs::load_from(Some(&file)).last;
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    for h in &intake {
+        w.update_model(|m, cx| m.select(Some(h.clone()), cx));
+        w.cx.executor().advance_clock(Duration::from_millis(100));
+        assert!(!file.exists(), "nothing is written while the selection moves");
+    }
+    w.cx.executor().advance_clock(Duration::from_millis(500));
+    w.settle();
+    assert_eq!(saved().tab, Some(Kind::Intake));
+    assert_eq!(saved().torrent.as_ref(), intake.last());
+    // Other changes of the model write nothing.
+    std::fs::remove_file(&file).unwrap();
+    w.update_model(|m, cx| m.set_search("x".into(), cx));
+    w.cx.executor().advance_clock(Duration::from_secs(2));
+    w.settle();
+    assert!(!file.exists());
+    // Quitting right after a click keeps it.
+    w.update_model(|m, cx| m.select(Some(intake[0].clone()), cx));
+    assert!(!file.exists());
+    w.cx.quit();
+    assert_eq!(saved().torrent.as_ref(), Some(&intake[0]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The tray's «Добавить торрент…» opens the add dialog on its first step.
+#[gpui_kit::test]
+fn the_trays_add_opens_the_add_dialog(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    w.update_model(|m, cx| crate::app::apply_shell_task(crate::shell::Task::Add, m, cx));
+    assert!(w.read(|m| m.gate.as_ref().is_some_and(|g| g.source.is_none())));
 }

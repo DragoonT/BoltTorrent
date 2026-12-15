@@ -4,6 +4,7 @@
 //! table the strip is narrow: the tabs other than the open one keep only their icons. The
 //! pane's body is the docked details view.
 
+use crate::theme::KeyStop as _;
 use gpui_kit::{
     AnyElement, Bounds, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     SharedString,
@@ -130,6 +131,23 @@ impl ClassicView {
 
         let mut strip = div()
             .id("cl-strip")
+            .debug_selector(|| "cl-strip".to_owned())
+            // One Tab stop for the tabs: ← and → turn them.
+            .key_stop()
+            .on_key_down(cx.listener(move |this, e: &gpui_kit::KeyDownEvent, _, cx| {
+                let by = match e.keystroke.key.as_str() {
+                    "left" => PaneTab::ALL.len() - 1,
+                    "right" => 1,
+                    _ => return,
+                };
+                if e.keystroke.modifiers.modified() {
+                    return;
+                }
+                cx.stop_propagation();
+                let i = PaneTab::ALL.iter().position(|t| *t == open).unwrap_or(0);
+                let next = PaneTab::ALL[(i + by) % PaneTab::ALL.len()];
+                this.model.update(cx, |m, cx| m.set_pane_tab(next, cx));
+            }))
             .relative()
             .child(strip_measure)
             .flex_shrink_0()
@@ -211,6 +229,7 @@ impl ClassicView {
                 .justify_center()
                 .text_color(p.text_3)
                 .cursor_pointer()
+                .key_stop()
                 .hover(move |s| s.bg(hover).text_color(ink))
                 .active(move |s| s.bg(press).text_color(ink))
                 .child(theme::svg_icon_inherit(icon, 16.))

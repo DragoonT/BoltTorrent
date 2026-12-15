@@ -103,7 +103,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --stats-period 7d|30d|12m|all      the period Statistics opens on
   --stats-hover <col>[,<wd>,<h>]     Statistics as if the pointer were on a column of the chart
                                      (and on a weekday 1-7 and hour of the week's map)
-  --scenario normal|lost|empty|starting|firstday   the demo engine's situation
+  --scenario normal|lost|empty|starting|firstday|noadapter   the demo engine's situation
   --reach none               nobody has reached Air yet
   --help                     show this help
 ";
@@ -196,7 +196,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             }
             "--scenario" => {
                 out.scenario = Scenario::parse(&value("a scenario")?)
-                    .ok_or_else(|| bad(&key, "normal, lost, empty, starting, or firstday"))?
+                    .ok_or_else(|| bad(&key, "normal, lost, empty, starting, firstday, or noadapter"))?
             }
             "--reach" => {
                 let v = value("none")?;

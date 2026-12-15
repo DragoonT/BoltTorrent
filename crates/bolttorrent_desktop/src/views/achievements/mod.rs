@@ -10,6 +10,7 @@ pub mod art;
 pub mod copy;
 mod lottie;
 
+use crate::theme::KeyStop as _;
 use std::{
     collections::HashMap,
     rc::Rc,
@@ -512,6 +513,7 @@ fn seg(id: &'static str, label: String, on: bool, p: &Palette) -> gpui_kit::Stat
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
+        .key_stop()
         .map(|this| {
             if on {
                 let this = this.text_color(p.text);
@@ -668,6 +670,7 @@ impl Render for AchievementsView {
         let mut grid = div()
             .id("ach-grid")
             .track_scroll(&self.scroll)
+            .key_scroll(&self.scroll)
             .size_full()
             .overflow_y_scroll()
             .pr(px(8.))
@@ -716,6 +719,7 @@ impl Render for AchievementsView {
                         .border_1()
                         .border_color(if picked { accent } else { p.line })
                         .cursor_pointer()
+                        .key_stop()
                         .hover(move |st| st.bg(hover))
                         .active(move |st| st.bg(press))
                         .child(playing(a, Shown::of(s), CARD_TROPHY, place, since))
@@ -925,6 +929,7 @@ fn detail(
                         }
                     })
                     .cursor_pointer()
+                    .key_stop()
                     .child(badge(a, Shown::of(f), STEP_TROPHY))
                     .on_click(cx.listener(move |this, _, _, cx| this.pick(a, cx))),
             );
@@ -965,6 +970,7 @@ fn detail(
             div()
                 .id("ach-detail")
                 .track_scroll(detail_scroll)
+                .key_scroll(detail_scroll)
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()

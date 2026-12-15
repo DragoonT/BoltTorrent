@@ -2,6 +2,7 @@
 //! progress. A badge opens the gallery at itself, «Все награды →» opens it at the start. The
 //! rules live in bolttorrent_services, the badges in `views::achievements`.
 
+use crate::theme::KeyStop as _;
 use std::cmp::Reverse;
 
 use gpui_kit::{
@@ -25,7 +26,6 @@ use crate::{
     },
 };
 
-use super::focus_ring;
 
 /// How many badges the tile shows.
 const SHOWN: usize = 4;
@@ -75,7 +75,6 @@ pub(super) fn tile(
     let item = |s: &AwardState| {
         let a = s.award;
         let model = model.clone();
-        let ring = focus_ring(p);
         div()
             .id(SharedString::from(format!("stats-ach-{}", a.rule().key)))
             .flex()
@@ -91,8 +90,7 @@ pub(super) fn tile(
             .m(px(-4.))
             .rounded(crate::theme::r(10.))
             .cursor_pointer()
-            .tab_index(0)
-            .focus_visible(move |s| s.shadow(ring))
+            .key_stop()
             .hover(move |s| s.bg(hover))
             .active(move |s| s.bg(press))
             .tooltip(tip(copy::name(s)))
@@ -154,7 +152,6 @@ pub(super) fn tile(
     }
     let model = model.clone();
     let (link, lit) = (p.text_3, accent(p));
-    let ring = focus_ring(p);
     let head = div()
         .flex()
         .items_center()
@@ -180,8 +177,7 @@ pub(super) fn tile(
                 .text_color(link)
                 .whitespace_nowrap()
                 .cursor_pointer()
-                .tab_index(0)
-                .focus_visible(move |s| s.shadow(ring))
+                .key_stop()
                 .hover(move |s| s.text_color(lit))
                 .active(move |s| s.text_color(lit).bg(press))
                 .child(caption)

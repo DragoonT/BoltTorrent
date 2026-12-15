@@ -35,6 +35,7 @@ pub mod drag;
 pub mod explain;
 pub mod heatmap;
 pub mod hero;
+pub mod hints;
 pub mod list;
 pub mod mini;
 pub mod palette;

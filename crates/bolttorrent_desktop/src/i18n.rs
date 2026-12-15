@@ -30,10 +30,28 @@ impl Lang {
     }
 }
 
+#[cfg(not(test))]
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
+// Each test runs on a thread of its own: one that switches to Russian leaves the windows of the
+// others in English.
+#[cfg(test)]
+thread_local! {
+    static CURRENT: AtomicU8 = const { AtomicU8::new(0) };
+}
+
+#[cfg(not(test))]
+fn current<R>(f: impl FnOnce(&AtomicU8) -> R) -> R {
+    f(&CURRENT)
+}
+
+#[cfg(test)]
+fn current<R>(f: impl FnOnce(&AtomicU8) -> R) -> R {
+    CURRENT.with(f)
+}
+
 pub fn lang() -> Lang {
-    match CURRENT.load(Ordering::Relaxed) {
+    match current(|c| c.load(Ordering::Relaxed)) {
         1 => Lang::Ru,
         _ => Lang::En,
     }
@@ -41,7 +59,7 @@ pub fn lang() -> Lang {
 
 /// Changes the language of every text drawn from now on (the caller refreshes the window).
 pub fn set_lang(l: Lang) {
-    CURRENT.store(l as u8, Ordering::Relaxed);
+    current(|c| c.store(l as u8, Ordering::Relaxed));
 }
 
 /// The text in the current language.
@@ -81,7 +99,7 @@ pub fn count(n: u64, en: [&str; 2], ru: [&str; 3]) -> String {
     format!("{n} {}", plural(n, en, ru))
 }
 
-/// The language is one global: tests that switch it hold this lock.
+/// Tests that switch the language hold this lock (with `--test-threads=1` they share a thread).
 #[cfg(test)]
 pub static TEST_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 

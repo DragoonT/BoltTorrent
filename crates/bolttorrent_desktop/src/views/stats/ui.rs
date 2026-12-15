@@ -1,6 +1,7 @@
 //! What the Statistics screen is built of, in either look: Tablo's tiles with big figures and
 //! the one lime accent, or Classic's calm panels with Air green and Intake blue.
 
+use crate::theme::KeyStop as _;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -21,12 +22,6 @@ use crate::{
 };
 
 use super::StatsView;
-
-/// The ring of a control reached with Tab: grey around its box, never a colour of its own, and
-/// outside it, so nothing inside moves.
-pub fn focus_ring(p: &Palette) -> Vec<BoxShadow> {
-    crate::theme::focus_ring(p)
-}
 
 /// Where a switch's segments stood in the last frame, and where its highlight set off from
 /// when the choice changed: the highlight slides from the old choice to the new one.
@@ -307,7 +302,6 @@ pub fn segmented(
         )
     });
     let (hover_bg, press_bg) = (p.raise_2, p.raise_3);
-    let ring = focus_ring(&p);
     div()
         .relative()
         .flex()
@@ -329,7 +323,6 @@ pub fn segmented(
             let selected = i == on;
             let pick = pick.clone();
             let boxes = boxes.clone();
-            let ring = ring.clone();
             let k = if selected { 1. } else { 0. };
             div()
                 .id(SharedString::from(format!("{id}-{i}")))
@@ -343,8 +336,7 @@ pub fn segmented(
                 .font_weight(FontWeight::MEDIUM)
                 .whitespace_nowrap()
                 .text_color(mix(p.text, p.text_2, k))
-                .tab_index(0)
-                .focus_visible(move |s| s.shadow(ring))
+                .key_stop()
                 .child(measure(move |b| {
                     if let Some(slot) = boxes.borrow_mut().get_mut(i) {
                         *slot = Some(b);

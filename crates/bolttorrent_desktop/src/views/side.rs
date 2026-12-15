@@ -10,6 +10,7 @@
 //! The small controls of ui.tsx (`Card`, `Segmented`, the stepper, the select) are drawn here
 //! for now; other regions have their own until they move into a shared module.
 
+use crate::theme::KeyStop as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::tooltip::Tooltip;
@@ -196,6 +197,7 @@ fn segmented<T: Copy + PartialEq + 'static>(
             .whitespace_nowrap()
             .text_color(if on { p.text } else { p.text_2 })
             .cursor_pointer()
+            .key_stop()
             .when(on, |this| {
                 if p.dark {
                     this.bg(p.menu).shadow(shadow(0x00000040, 1., 3.))
@@ -255,7 +257,7 @@ fn step_button(
         })
         .when(!enabled, |this| this.opacity(0.35));
     anim::hit_area(SharedString::from(id), group.clone(), 2., 4.)
-        .when(!enabled, |this| this.cursor_default())
+        .when(!enabled, |this| this.cursor_default().tab_stop(false))
         .child(face)
         .tooltip(tip(hint))
 }
@@ -326,6 +328,7 @@ impl SideView {
             let mut list = div()
                 .id("journal")
                 .track_scroll(&self.journal_scroll)
+                .key_scroll(&self.journal_scroll)
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
@@ -420,6 +423,7 @@ impl SideView {
             .map(|this| match r.hash {
                 Some(hash) => this
                     .cursor_pointer()
+                    .key_stop()
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(anim::pressed(hover, gpui_kit::white())))
                     .tooltip(tip(L("Show in the list", "Показать в списке")))
@@ -653,6 +657,7 @@ impl SideView {
                 div()
                     .id("side")
                     .track_scroll(&self.side_scroll)
+                    .key_scroll(&self.side_scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -707,6 +712,21 @@ impl SideView {
             .into_any_element()
     }
 
+    fn pick_ratio(&mut self, r: Option<f32>, cx: &mut Context<Self>) {
+        self.model.update(cx, |m, cx| {
+            let call = m.backend().set_default_ratio(r);
+            m.act(
+                L(
+                    "Couldn't change the ratio limit",
+                    "Не удалось сменить предел раздачи",
+                ),
+                call,
+                cx,
+            )
+            .detach();
+        });
+    }
+
     /// The "Seed up to" select: a button with the current ratio and, when open, the list of
     /// ratios under it.
     fn ratio_select(&self, limit: Option<f32>, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -731,10 +751,25 @@ impl SideView {
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text)
             .cursor_pointer()
+            .key_stop()
             .hover(move |s| s.bg(hover_bg).border_color(line_2))
             .active(move |s| s.bg(press).border_color(line_2))
             .child(ratio_label(limit))
             .child(theme::icon(glyph::CHEVRON_DOWN, 12., p.text_2))
+            // As a native select: ↑ and ↓ pick the neighbour.
+            .on_key_down(cx.listener(move |this, e: &gpui_kit::KeyDownEvent, _, cx| {
+                let by = match e.keystroke.key.as_str() {
+                    "down" => 1,
+                    "up" => -1,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                let at = RATIOS.iter().position(|r| same_ratio(*r, limit));
+                let to = at.map_or(0, |i| i as i32 + by);
+                if let Some(r) = usize::try_from(to).ok().and_then(|i| RATIOS.get(i)) {
+                    this.pick_ratio(*r, cx);
+                }
+            }))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.ratio_open = !this.ratio_open;
                 cx.notify();
@@ -794,18 +829,7 @@ impl SideView {
                             this.ratio_open = false;
                             cx.notify();
                             if !on {
-                                this.model.update(cx, |m, cx| {
-                                    let call = m.backend().set_default_ratio(r);
-                                    m.act(
-                                        L(
-                                            "Couldn't change the ratio limit",
-                                            "Не удалось сменить предел раздачи",
-                                        ),
-                                        call,
-                                        cx,
-                                    )
-                                    .detach();
-                                });
+                                this.pick_ratio(r, cx);
                             }
                         }),
                     ),
@@ -880,6 +904,7 @@ impl SideView {
                     .p(px(8.))
                     .text_color(p.text)
                     .cursor_pointer()
+                    .key_stop()
                     .border_1()
                     .border_color(p.line)
                     .bg(p.menu)

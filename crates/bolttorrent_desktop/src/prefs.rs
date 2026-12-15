@@ -10,7 +10,12 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 
-use crate::{api::ThemePref, appearance::Appearance, i18n::Lang, layout::Layout};
+use crate::{
+    api::{Kind, ThemePref},
+    appearance::Appearance,
+    i18n::Lang,
+    layout::Layout,
+};
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Prefs {
@@ -25,6 +30,40 @@ pub struct Prefs {
     pub mini: MiniPrefs,
     /// Where the main window was, as big as it was, and whether it was maximised.
     pub main: Option<MainPlacement>,
+    /// Air's adapter has been up at least once here: from then on a missing adapter is «Нет
+    /// адаптера», never «Адаптер не выбран» (`AppModel::adapter_chosen`).
+    pub air_worked: bool,
+    /// The tab and the torrent open when the window was last used.
+    pub last: LastOpen,
+}
+
+/// The network's tab and the torrent selected in it, for the next start
+/// (`AppModel::note_open`). Files from before it was kept have neither key.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct LastOpen {
+    pub tab: Option<Kind>,
+    /// Its info hash. It may be gone, or in the other tab, by the next start.
+    pub torrent: Option<String>,
+}
+
+impl LastOpen {
+    pub fn save_to(&self, path: &std::path::Path) -> anyhow::Result<()> {
+        let tab = self.tab.map(|k| match k {
+            Kind::Air => "air",
+            Kind::Intake => "intake",
+        });
+        bolttorrent_services::update_window_json(path, |m| {
+            m.insert("last_tab".into(), serde_json::json!(tab));
+            m.insert("last_torrent".into(), serde_json::json!(self.torrent));
+        })
+    }
+}
+
+/// Notes in window.json that Air's adapter was up once (`Prefs::air_worked`).
+pub fn save_air_worked(path: &std::path::Path) -> anyhow::Result<()> {
+    bolttorrent_services::update_window_json(path, |m| {
+        m.insert("air_worked".into(), true.into());
+    })
 }
 
 /// The main window's place as GPUI gives it (`Window::window_bounds`: the size it has when not
@@ -141,7 +180,23 @@ impl Prefs {
                 .get("main_window")
                 .and_then(|v| serde_json::from_value::<MainPlacement>(v.clone()).ok())
                 .filter(MainPlacement::sane),
+            air_worked: m
+                .get("air_worked")
+                .and_then(Value::as_bool)
+                .unwrap_or_default(),
+            last: LastOpen {
+                tab: key("last_tab").and_then(Kind::parse),
+                torrent: key("last_torrent")
+                    .filter(|h| !h.is_empty())
+                    .map(str::to_owned),
+            },
         }
+    }
+
+    /// Without what the window noted about the user's own torrents: the demo has others.
+    pub fn forget_use(&mut self) {
+        self.air_worked = false;
+        self.last = LastOpen::default();
     }
 
     /// The saved choices; the file is created with the defaults when it is missing.
@@ -271,6 +326,39 @@ mod tests {
             None
         );
         assert_eq!(Prefs::from_json(r#"{"main_window":[1,2]}"#).main, None);
+    }
+
+    #[test]
+    fn the_open_tab_and_torrent_are_kept_and_an_old_file_has_neither() {
+        // A file from before they were kept, and two with junk in their place.
+        for old in [
+            r#"{"theme":"dark","look":"classic"}"#,
+            r#"{"look":"classic","last_tab":"stats","last_torrent":7}"#,
+            r#"{"look":"classic","last_tab":null,"last_torrent":""}"#,
+        ] {
+            let p = Prefs::from_json(old);
+            assert_eq!(p.last, LastOpen::default(), "{old}");
+            assert_eq!(p.look, Some(Look::Classic));
+        }
+        let dir = std::env::temp_dir().join(format!("sb-last-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("window.json");
+        std::fs::write(&file, r#"{"lang":"ru","download_dir":"D:\\dl"}"#).unwrap();
+        let last = LastOpen {
+            tab: Some(Kind::Intake),
+            torrent: Some("abc".into()),
+        };
+        last.save_to(&file).unwrap();
+        save_air_worked(&file).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let mut p = Prefs::from_json(&text);
+        assert_eq!(p.last, last);
+        assert!(p.air_worked);
+        assert_eq!(p.lang, Lang::Ru, "the other keys stay");
+        assert!(text.contains("download_dir"));
+        p.forget_use();
+        assert!(!p.air_worked && p.last == LastOpen::default());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -44,6 +44,7 @@ pub(in crate::views) mod ui;
 mod watch_opts;
 mod webui;
 
+use crate::theme::KeyStop as _;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -1875,6 +1876,7 @@ impl SettingsView {
                 .line_height(theme::fs(18.))
                 .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
+                .key_stop()
                 .map(|this| {
                     if on {
                         this.bg(p.raise_2).text_color(p.text)
@@ -1937,6 +1939,7 @@ impl SettingsView {
         let mut list = div()
             .id("set-nav-scroll")
             .track_scroll(&self.nav_scroll)
+            .key_scroll(&self.nav_scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -2248,6 +2251,7 @@ impl SettingsView {
                         div()
                             .id("set-body")
                             .track_scroll(&self.scroll)
+                            .key_scroll(&self.scroll)
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
@@ -2326,6 +2330,11 @@ impl SettingsView {
             }))
             // A press beside the rows: a change saved after it is not named after an old row.
             .capture_any_mouse_down(|_, _, _| ui::untouch())
+            .capture_key_down(|e, _, _| {
+                if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                    ui::untouch()
+                }
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -2472,6 +2481,7 @@ impl SettingsView {
                     .items_center()
                     .font_weight(FontWeight::SEMIBOLD)
                     .cursor_pointer()
+                    .key_stop()
                     .hover(move |s| s.bg(undo_hover))
                     .child(L("Undo", "Отменить"))
                     .on_click(cx.listener(|this, _, _, cx| this.undo_saved(cx))),
@@ -2725,6 +2735,7 @@ impl SettingsView {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text)
                         .cursor_pointer()
+                        .key_stop()
                         .hover(move |s| s.bg(hover))
                         .active(move |s| s.bg(press))
                         .child(L("Clear the search", "Очистить поиск"))
@@ -2786,6 +2797,7 @@ impl SettingsView {
                     .border_b_1()
                     .border_color(line_2)
                     .cursor_pointer()
+                    .key_stop()
                     .hover(move |st| st.text_color(text).border_color(text))
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {

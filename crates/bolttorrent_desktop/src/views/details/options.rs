@@ -2,6 +2,7 @@
 //! tags, this torrent's own limits, seeding after download, super seeding, forced start and,
 //! for Intake, moving the files.
 
+use crate::theme::KeyStop as _;
 use std::rc::Rc;
 
 use gpui_kit::Focusable as _;
@@ -87,6 +88,7 @@ fn check_row(
         .items_start()
         .gap(px(10.))
         .cursor_pointer()
+        .key_stop()
         .child(
             div()
                 .flex_shrink_0()

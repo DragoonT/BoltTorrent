@@ -19,6 +19,7 @@ pub mod quick;
 pub mod remove;
 pub mod session_stats;
 
+use crate::theme::KeyStop as _;
 use std::{collections::HashSet, path::PathBuf, rc::Rc};
 
 use gpui_kit::component::tooltip::Tooltip;
@@ -311,6 +312,7 @@ pub fn icon_button(
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .key_stop()
         .child(
             div()
                 .id(face)
@@ -339,6 +341,8 @@ pub fn close_button(id: SharedString, p: &Palette) -> Stateful<Div> {
         p.text,
         p,
     )
+    // The last stop: Tab goes through what the dialog asks first.
+    .tab_index(1)
     .tooltip(tip(L("Close (Esc)", "Закрыть (Esc)")))
 }
 
@@ -522,6 +526,7 @@ fn dialog_with<V: 'static>(
                     div()
                         .id(SharedString::from(format!("{id}-c")))
                         .track_scroll(&scroll)
+                        .key_scroll(&scroll)
                         .flex_shrink(1.)
                         .min_h_0()
                         .overflow_y_scroll()
@@ -738,6 +743,7 @@ pub fn btn(
                 this.cursor_pointer()
                     .tab_index(0)
                     .focus_visible(move |s| s.shadow(ring))
+                    .key_spot()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     .active(move |s| s.bg(press_bg).text_color(hover_fg))
             }
@@ -773,6 +779,7 @@ pub fn check(
         .cursor_pointer()
         .tab_index(0)
         .focus_visible(move |s| s.shadow(ring))
+        .key_spot()
         .child(theme::check_box(checked, mixed, p))
         .child(div().min_w_0().child(label))
 }
@@ -781,6 +788,7 @@ pub fn check(
 /// drawn without its own look.
 pub fn input_frame(focused: bool, bad: bool, p: &Palette) -> Div {
     div()
+        .key_spot()
         .rounded(theme::r(10.))
         .bg(p.bg)
         .border_1()
@@ -1000,6 +1008,31 @@ pub fn select<V: 'static>(
         motion::POP_OUT,
     );
     let (hover_bg, press_bg) = (p.raise_3, press_shade(p.raise_2, p.raise_3, p));
+    // As a native select: ↑ and ↓ pick the neighbour, Enter or Space opens the list and puts
+    // it away.
+    let (n, by_key) = (choices.len(), pick.clone());
+    let keys = cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+        if e.keystroke.modifiers.modified() {
+            return;
+        }
+        let to = match e.keystroke.key.as_str() {
+            "down" => chosen + 1,
+            "up" => chosen.wrapping_sub(1),
+            "enter" | "space" => {
+                cx.stop_propagation();
+                let m = menus(this);
+                m.open = if m.open == Some(id) { None } else { Some(id) };
+                cx.notify();
+                return;
+            }
+            _ => return,
+        };
+        cx.stop_propagation();
+        if to < n {
+            by_key(this, to, window, cx);
+            cx.notify();
+        }
+    });
     let boxed = div()
         .id(SharedString::from(format!("{id}-sel")))
         .flex_shrink_0()
@@ -1019,6 +1052,8 @@ pub fn select<V: 'static>(
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
         .cursor_pointer()
+        .key_stop()
+        .on_key_down(keys)
         .hover(move |s| s.bg(hover_bg))
         .active(move |s| s.bg(press_bg))
         .child(

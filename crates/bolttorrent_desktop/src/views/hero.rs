@@ -13,6 +13,7 @@
 //! The tiles are the user's to arrange (`layout::TabloLayout`): a tile's title is a handle that
 //! drags it to another place in the row, a right click on it hides it or the whole row.
 
+use crate::theme::KeyStop as _;
 use std::{
     cell::Cell,
     rc::Rc,
@@ -753,7 +754,7 @@ fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Div {
             .text_color(if on { p.text } else { p.text_3 })
             .when(on, |d| d.bg(p.raise_2))
             .when(!on, |d| {
-                d.cursor_pointer()
+                d.cursor_pointer().key_stop()
                     .hover(move |s| s.text_color(hover))
                     .active(move |s| s.bg(press))
             })
@@ -1180,6 +1181,17 @@ impl Render for HeroView {
                             pick: false,
                         }
                     }
+                    // A first start without an adapter: nothing went, so nothing comes back.
+                    Some((Link::Waiting { .. }, reach)) if m.needs_adapter() => AdapterInfo {
+                        sub: "VPN".to_owned(),
+                        up: Some(false),
+                        status: L("No adapter chosen", "Адаптер не выбран").to_owned(),
+                        // The bar over the list says what it is for.
+                        note: None,
+                        warn: false,
+                        incoming: reach.incoming,
+                        pick: true,
+                    },
                     Some((Link::Waiting { .. }, reach)) => {
                         let gone = m
                             .events
@@ -1423,7 +1435,14 @@ impl Render for HeroView {
                     .child(msg)
                     .into_any_element(),
                 None => chart.into_any_element(),
-            });
+            })
+            // Tab is on the chart: ← and → walk along it, and then its cursor shows where.
+            .children(
+                theme::list_ring(
+                    focused && window.last_input_was_keyboard() && self.cursor.is_none(),
+                )
+                .map(|d| d.rounded(theme::r(16.))),
+            );
 
         let today_tile = tile(&p)
             .map(sized)
@@ -1560,6 +1579,7 @@ impl Render for HeroView {
                         .id("hero-after")
                         .debug_selector(|| "hero-after".into())
                         .cursor_pointer()
+                        .key_stop()
                         .hover(|s| s.text_color(p.text))
                         .active(|s| s.text_color(p.text).opacity(0.7))
                         // The hint would cover the menu it opens.
@@ -1697,7 +1717,7 @@ impl Render for HeroView {
                                 .tooltip(tip(n.clone()))
                                 .text_color(if warn { p.amber } else { p.text_2 })
                                 .when(warn, |d| {
-                                    d.underline().cursor_pointer().on_click(cx.listener(
+                                    d.underline().cursor_pointer().key_stop().on_click(cx.listener(
                                         |this, _, _, cx| {
                                             this.model.update(cx, |m, cx| {
                                                 m.open_settings(
@@ -1731,6 +1751,7 @@ impl Render for HeroView {
                                     .text_color(p.text)
                                     .whitespace_nowrap()
                                     .cursor_pointer()
+                                    .key_stop()
                                     .hover(|s| s.underline())
                                     .tooltip(tip(L(
                                         "Settings → Network → Adapter",
@@ -1738,13 +1759,7 @@ impl Render for HeroView {
                                     )))
                                     .child(L("Choose the adapter ›", "Выбрать адаптер ›"))
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.model.update(cx, |m, cx| {
-                                            m.open_settings(
-                                                true,
-                                                Some(SettingsSection::Network),
-                                                cx,
-                                            )
-                                        });
+                                        this.model.update(cx, |m, cx| m.pick_adapter(cx));
                                     })),
                             )
                         });
@@ -2020,6 +2035,7 @@ fn event_mark(
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .key_stop()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, _, cx| {
             this.hover_mark = None;
@@ -2201,6 +2217,7 @@ fn render_compact_hero(
                 .text_size(theme::fs(12.))
                 .text_color(p.text_2)
                 .cursor_pointer()
+                .key_stop()
                 .hover(|s| s.bg(p.raise_3).text_color(p.text))
                 .active(|s| s.bg(anim::pressed(p.raise_3, p.text)).text_color(p.text))
                 .child(theme::svg_icon_inherit("chevrons-down", 12.))

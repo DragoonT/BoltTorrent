@@ -742,25 +742,20 @@ impl Render for LookPicker {
                                     .text_size(theme::fs(13.5))
                                     .text_color(p.text_2)
                                     .child(L(
-                                        "Pick the look you like. You can change it later in Settings → Appearance.",
-                                        "Выберите вид окна по душе. Сменить его можно в Настройках → Оформление.",
+                                        "Pick the look you like. You can change it in Settings → Appearance.",
+                                        "Выберите вид окна по душе. Сменить можно в Настройках → Оформление.",
                                     )),
                             ),
                     )
                     .child(cards)
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap(px(14.))
                             .text_size(theme::fs(12.))
                             .text_color(p.text_3)
                             // A click on a card picks it at once; the keys go in two steps.
-                            .child(L("Click a look", "Щёлкните вид"))
-                            .child(div().size(px(3.)).rounded_full().bg(p.text_3))
                             .child(L(
-                                "or choose with ← → and press Enter",
-                                "или выберите ← → и нажмите Enter",
+                                "Click a look or choose with ← → and Enter",
+                                "Щёлкните вид или выберите ← → и Enter",
                             )),
                     ),
             )

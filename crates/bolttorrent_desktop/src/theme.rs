@@ -913,6 +913,151 @@ fn ring_shadow(color: Hsla, spread: f32) -> BoxShadow {
     }
 }
 
+thread_local! {
+    /// The palette's grey of the keyboard ring and the window's ground, for `KeyStop` (its
+    /// builders have no palette at hand); set with the palette.
+    static KEY_RING: std::cell::Cell<(Hsla, Hsla)> =
+        const { std::cell::Cell::new((gpui_kit::hsla(0., 0., 0.6, 1.), gpui_kit::hsla(0., 0., 0., 1.))) };
+}
+
+thread_local! {
+    /// Where the control Tab has just reached stands, told by `KeyStop::key_spot` as its key
+    /// comes up, for the scroll area around it (`key_scroll`).
+    static KEY_SPOT: std::cell::Cell<Option<gpui_kit::Bounds<Pixels>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Where Tab has just arrived, once (tests ask which control that is).
+#[cfg(test)]
+pub fn key_spot_take() -> Option<gpui_kit::Bounds<Pixels>> {
+    LAST_SPOT.with(std::cell::Cell::take)
+}
+
+#[cfg(test)]
+thread_local! {
+    static LAST_SPOT: std::cell::Cell<Option<gpui_kit::Bounds<Pixels>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Round 13, idea 10, «the whole window by keyboard».
+pub trait KeyStop:
+    gpui_kit::InteractiveElement + gpui_kit::ParentElement + Sized + 'static
+{
+    /// What takes a click is a Tab stop: Enter and Space press it (GPUI turns them into a
+    /// click), and the keyboard's focus shows as a ring drawn inside its edge, over its own
+    /// face, so it needs no ground to stand on and no room around it.
+    fn key_stop(self) -> Self {
+        use gpui_kit::Styled as _;
+        let (ring, ground) = KEY_RING.with(std::cell::Cell::get);
+        self.tab_index(0)
+            .focus_visible(move |s| {
+                s.shadow(vec![
+                    ring_shadow(ground, 3.).inset(),
+                    ring_shadow(ring, 2.).inset(),
+                ])
+            })
+            .key_spot()
+    }
+
+    /// Says where it stands when Tab brings the focus to it or into it, so the scroll area
+    /// around it can bring it into sight. The innermost one speaks.
+    fn key_spot(self) -> Self {
+        use gpui_kit::Styled as _;
+        let at = std::rc::Rc::new(std::cell::Cell::new(None));
+        let seen = at.clone();
+        self.child(
+            gpui_kit::canvas(move |b, _, _| seen.set(Some(b)), |_, _, _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+        )
+        .on_key_up(move |e, _, _| {
+            if e.keystroke.key == "tab" && KEY_SPOT.with(|k| k.get().is_none()) {
+                KEY_SPOT.with(|k| k.set(at.get()));
+                #[cfg(test)]
+                LAST_SPOT.with(|k| k.set(at.get()));
+            }
+        })
+    }
+
+    /// A scroll area (`handle` is its own): what Tab reaches in it comes into sight.
+    fn key_scroll(self, handle: &gpui_kit::ScrollHandle) -> Self {
+        let handle = handle.clone();
+        self.on_key_up(move |e, window, _| {
+            if e.keystroke.key != "tab" {
+                return;
+            }
+            let Some(at) = KEY_SPOT.with(std::cell::Cell::get) else {
+                return;
+            };
+            let view = handle.bounds();
+            let y = scroll_to_show(
+                (view.top().as_f32(), view.bottom().as_f32()),
+                (at.top().as_f32(), at.bottom().as_f32()),
+                handle.offset().y.as_f32(),
+                handle.max_offset().y.as_f32(),
+            );
+            if let Some(y) = y {
+                handle.set_offset(point(handle.offset().x, px(y)));
+                window.refresh();
+            }
+        })
+    }
+
+    /// The window's root: the next Tab starts afresh.
+    fn key_root(self) -> Self {
+        self.on_key_up(|_, _, _| KEY_SPOT.with(|k| k.set(None)))
+    }
+}
+
+/// The keyboard's ring around a whole list, over its rows: for one that has the focus and no
+/// row to show it on.
+pub fn list_ring(on: bool) -> Option<gpui_kit::Div> {
+    use gpui_kit::Styled as _;
+    on.then(|| {
+        gpui_kit::div()
+            .absolute()
+            .inset_0()
+            .border_2()
+            .border_color(KEY_RING.with(std::cell::Cell::get).0)
+    })
+}
+
+/// The keyboard's ring around the open tab of a text strip, a little outside its words.
+pub fn tab_ring(on: bool) -> Option<gpui_kit::Div> {
+    use gpui_kit::Styled as _;
+    list_ring(on).map(|d| {
+        d.left(px(-4.))
+            .right(px(-4.))
+            .top(px(-4.))
+            .bottom(px(2.))
+            .rounded(r(5.))
+    })
+}
+
+impl KeyStop for gpui_kit::Stateful<gpui_kit::Div> {}
+impl KeyStop for gpui_kit::Div {}
+
+/// The offset that shows `at` in `view` (top and bottom, in the window) with a little air, from
+/// the offset `now` (0 at the top, down to `-max`); None when it is in sight already.
+fn scroll_to_show(view: (f32, f32), at: (f32, f32), now: f32, max: f32) -> Option<f32> {
+    const AIR: f32 = 12.;
+    if view.1 <= view.0 {
+        return None;
+    }
+    let by = if at.0 < view.0 + AIR {
+        view.0 + AIR - at.0
+    } else if at.1 > view.1 - AIR {
+        // Of one taller than the view, its top.
+        (view.1 - AIR - at.1).max(view.0 + AIR - at.0)
+    } else {
+        return None;
+    };
+    let y = (now + by).clamp(-max.max(0.), 0.);
+    ((y - now).abs() > 0.5).then_some(y)
+}
+
 /// The current palette.
 pub fn colors(cx: &App) -> Palette {
     *cx.global::<Palette>()
@@ -1520,6 +1665,7 @@ pub fn apply(
 ) {
     set_live(cx, appearance);
     let p = Palette::themed(dark, kind, mica, look, appearance);
+    KEY_RING.with(|r| r.set((p.text_3, p.bg)));
     cx.set_global(p);
     Theme::change(
         if dark {
@@ -1889,6 +2035,17 @@ mod tests {
             let white = contrast(gpui_kit::white(), hsla(p.tokens.blue));
             assert!(white >= 5.1, "{key}: white on blue {white:.2}");
         }
+    }
+
+    #[test]
+    fn what_tab_reaches_is_scrolled_into_sight() {
+        let view = (100., 500.);
+        assert_eq!(scroll_to_show(view, (200., 232.), -50., 900.), None, "in sight");
+        assert_eq!(scroll_to_show(view, (600., 632.), 0., 900.), Some(-144.), "below");
+        assert_eq!(scroll_to_show(view, (60., 92.), -300., 900.), Some(-248.), "above");
+        assert_eq!(scroll_to_show(view, (600., 632.), -890., 900.), Some(-900.), "the end");
+        assert_eq!(scroll_to_show(view, (90., 120.), 0., 900.), None, "the very top");
+        assert_eq!(scroll_to_show(view, (520., 1200.), 0., 900.), Some(-408.), "a tall one");
     }
 
     /// One tick box in both looks (round 13): a 16 px square with 4 px corners.

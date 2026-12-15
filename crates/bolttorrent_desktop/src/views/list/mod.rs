@@ -37,7 +37,7 @@ use crate::{
     prefs::Look,
     tabs::TabId,
     theme::{self, Palette, glyph},
-    views::tablo::anim,
+    views::{hints, tablo::anim},
 };
 
 use menu::{Cat, Entry, Pick, RowAct, cat_menu, filter_menu, order_menu, row_menu, sort_menu};
@@ -299,7 +299,7 @@ impl ListView {
         });
         Self {
             model,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true).tab_index(0),
             menu_focus: cx.focus_handle(),
             search: None,
             search_lang: None,
@@ -1797,7 +1797,14 @@ impl ListView {
     }
 
     /// The tab has nothing yet (`Empty` of List.tsx).
-    fn render_empty(&self, mode: Kind, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_empty(
+        &self,
+        mode: Kind,
+        p: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let picture = window.viewport_size().height.as_f32() >= hints::SHORT_WINDOW;
         let gate = move |this: &mut Self, cx: &mut Context<Self>| {
             this.model.update(cx, |m, cx| {
                 m.open_gate(
@@ -1810,11 +1817,12 @@ impl ListView {
             })
         };
         let (title, text) = match mode {
+            // What Air is, in a line («Вид и подсказки», round 13).
             Kind::Air => (
-                L("Your seeds will show up here", "Здесь будут ваши раздачи"),
+                L("No seeds yet", "Раздач пока нет"),
                 L(
-                    "Drop a .torrent on the window and pick the folder with its files. BoltTorrent checks them and starts seeding, only through the adapter, and never writes to them. No .torrent yet? Create one from a folder.",
-                    "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent проверит их и начнёт отдавать — только через адаптер, на диск ничего не пишется. Нет .torrent — создайте его из папки.",
+                    "Seed your own files or create a .torrent. Air seeds only through the VPN adapter.",
+                    "Раздайте свои файлы или создайте .torrent. Эфир раздаёт только через адаптер VPN.",
                 ),
             ),
             Kind::Intake => (
@@ -1896,9 +1904,10 @@ impl ListView {
             .border_dashed()
             .border_color(p.line_2)
             .rounded(theme::r(12.))
-            .child(
+            .children(picture.then(|| {
                 div()
                     .size(px(60.))
+                    .flex_shrink_0()
                     .rounded(theme::r(16.))
                     .bg(p.k.opacity(0.08))
                     .border_1()
@@ -1923,8 +1932,8 @@ impl ListView {
                                 },
                                 20.,
                             )),
-                    ),
-            )
+                    )
+            }))
             .child(
                 div()
                     .font_family(theme::font_display())
@@ -2335,19 +2344,50 @@ impl Render for ListView {
         let header = self.render_header(&f, &p, window, cx);
         // Always: Search and RSS are wanted most when there is nothing to download yet.
         let controls = Some(self.render_controls(&f, &p, window, cx));
+        // Air whose adapter was never chosen: the bar over the list says what to do.
+        let adapter_bar = (f.scope != Some(Kind::Intake) && self.model.read(cx).needs_adapter())
+            .then(|| {
+                let model = self.model.clone();
+                let pick = button(
+                    "air-need-pick",
+                    Variant::Primary,
+                    true,
+                    None,
+                    hints::adapter_button(),
+                    &p,
+                )
+                .child(icon(glyph::CHEVRON_RIGHT, 12.))
+                .debug_selector(|| "air-need-pick".into())
+                .on_click(move |_, _, cx| model.update(cx, |m, cx| m.pick_adapter(cx)));
+                hints::adapter_bar(pick.into_any_element(), false, &p)
+            });
+
+        // Over the empty Intake: where downloads will go.
+        let empty_kind = f.scope.unwrap_or(Kind::Intake);
+        let folder_line = (f.all.is_empty() && empty_kind == Kind::Intake)
+            .then(|| hints::download_folder(self.model.read(cx)))
+            .flatten()
+            .map(|folder| {
+                let free = self.model.update(cx, |m, cx| m.free_space_of(&folder, cx));
+                let model = self.model.clone();
+                let change = button(
+                    "intake-folder-change",
+                    Variant::Ghost,
+                    true,
+                    None,
+                    hints::folder_button(),
+                    &p,
+                )
+                .debug_selector(|| "intake-folder-change".into())
+                .on_click(move |_, _, cx| hints::pick_download_dir(model.clone(), cx));
+                hints::folder_line(&folder, free, change.into_any_element(), false, &p)
+            });
 
         let body: AnyElement = if f.all.is_empty() {
-            self.render_empty(
-                if f.scope.is_none() {
-                    Kind::Intake
-                } else {
-                    f.mode
-                },
-                &p,
-                cx,
-            )
+            self.render_empty(empty_kind, &p, window, cx)
         } else {
-            let ring = self.kbd && self.focus.is_focused(window);
+            let ring = (self.kbd || window.last_input_was_keyboard())
+                && self.focus.is_focused(window);
             let picked: HashSet<&str> = f.picked.iter().map(String::as_str).collect();
             let none = f.rows.is_empty().then(|| self.render_none(&f, &p, cx));
             let content = match f.view {
@@ -2387,14 +2427,24 @@ impl Render for ListView {
                         this.select(Some(h), cx);
                     }
                 }))
-                .on_action(cx.listener(|this, _: &OpenRow, _, cx| {
+                .on_action(cx.listener(|this, _: &OpenRow, window, cx| {
+                    // A button in a row has the focus: the key presses that.
+                    if !this.focus.is_focused(window) {
+                        cx.propagate();
+                        return;
+                    }
                     if let Some(i) = this.cur_index(cx) {
                         let h = this.rows[i].clone();
                         this.model
                             .update(cx, |m, cx| m.open_details(Some(h), None, cx));
                     }
                 }))
-                .on_action(cx.listener(|this, _: &ToggleRow, _, cx| {
+                .on_action(cx.listener(|this, _: &ToggleRow, window, cx| {
+                    // A button in a row has the focus: the key presses that.
+                    if !this.focus.is_focused(window) {
+                        cx.propagate();
+                        return;
+                    }
                     let t = this
                         .cur_index(cx)
                         .and_then(|i| this.model.read(cx).torrent(&this.rows[i]).cloned());
@@ -2445,7 +2495,9 @@ impl Render for ListView {
                         this.set_picked(Vec::new(), cx);
                     }
                 }))
+                .relative()
                 .child(content)
+                .children(theme::list_ring(ring && self.cur_index(cx).is_none()))
                 .into_any_element()
         };
 
@@ -2476,6 +2528,8 @@ impl Render for ListView {
             .flex()
             .flex_col()
             .gap(px(8.))
+            .children(adapter_bar)
+            .children(folder_line)
             .child(header)
             .children(controls)
             .child(body)

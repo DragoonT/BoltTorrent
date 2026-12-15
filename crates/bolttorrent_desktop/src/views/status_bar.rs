@@ -3,6 +3,7 @@
 //! button, 30 px high. The session numbers come from `session_stats()` every 2 s; the view asks
 //! for them itself, as the React footer does.
 
+use crate::theme::KeyStop as _;
 use std::time::Duration;
 
 use gpui_kit::component::tooltip::Tooltip;
@@ -402,6 +403,7 @@ impl Render for StatusBarView {
                     .h(px(22.))
                     .rounded(theme::r(4.))
                     .cursor_pointer()
+                    .key_stop()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     .active(move |s| s.bg(press).text_color(hover_fg))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -419,6 +421,7 @@ impl Render for StatusBarView {
                     .h(px(22.))
                     .rounded(theme::r(4.))
                     .cursor_pointer()
+                    .key_stop()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     .active(move |s| s.bg(press).text_color(hover_fg))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -444,6 +447,7 @@ impl Render for StatusBarView {
                     .h(px(22.))
                     .rounded(theme::r(4.))
                     .cursor_pointer()
+                    .key_stop()
                     .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                     .active(move |s| s.bg(press).text_color(hover_fg))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -484,6 +488,7 @@ impl Render for StatusBarView {
                 .rounded(theme::r(4.))
                 .text_color(p.amber)
                 .cursor_pointer()
+                .key_stop()
                 .hover(move |s| s.bg(amber_hover))
                 .active(move |s| s.bg(amber_press))
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -510,6 +515,7 @@ impl Render for StatusBarView {
                 .rounded(theme::r(5.))
                 .text_color(p.text_2)
                 .cursor_pointer()
+                .key_stop()
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                 .active(move |s| s.bg(press).text_color(hover_fg))
                 .child(theme::icon_inherit(glyph::LOGS, 12.))

@@ -7,6 +7,7 @@
 //! details pane and status bar. Dialogs and toasts lie over either; the first-start choice of
 //! the look lies over everything.
 
+use crate::theme::KeyStop as _;
 use std::{
     sync::{
         Arc,
@@ -651,6 +652,7 @@ impl Render for AppView {
         div()
             .id("app")
             .key_context(WINDOW)
+            .key_root()
             .track_focus(&self.focus)
             .relative()
             .size_full()
@@ -834,7 +836,7 @@ pub struct LiveRun {
 impl LiveRun {
     fn sync_tray(&self, offscreen: bool, cx: &mut App) {
         cx.global_mut::<tray::Tray>()
-            .sync(&self.services, offscreen, &self.win_tx, &self.rt);
+            .sync(&self.services, offscreen, &self.win_tx);
     }
 }
 
@@ -1074,6 +1076,9 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
                                     model.update(cx, |m, cx| apply_shell_task(task, m, cx));
                                 }
                             },
+                            WindowAction::OpenFolder(hash) => {
+                                model.update(cx, |m, cx| m.open_folder_of(&hash, cx));
+                            }
                             #[cfg(windows)]
                             WindowAction::TaskbarCreated => cx.update(shell::taskbar_created),
                             WindowAction::SettingsChanged => {
@@ -1201,7 +1206,7 @@ pub fn run(backend: Arc<dyn Backend>, o: RunOptions) -> i32 {
     EXIT_CODE.load(Ordering::SeqCst)
 }
 
-fn apply_shell_task(task: Task, m: &mut AppModel, cx: &mut Context<AppModel>) {
+pub(crate) fn apply_shell_task(task: Task, m: &mut AppModel, cx: &mut Context<AppModel>) {
     match task {
         Task::Add | Task::Magnet => {
             if task == Task::Magnet

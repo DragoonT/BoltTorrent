@@ -6,6 +6,7 @@
 //! the plugin. `AppModel::search_query` (`--q`) is the demo's query, run once when the window
 //! opens.
 
+use crate::theme::KeyStop as _;
 use std::{
     collections::{HashMap, HashSet},
     rc::Rc,
@@ -1587,6 +1588,7 @@ impl SearchView {
             .border_b_1()
             .border_color(p.line)
             .track_scroll(&self.tabs_scroll)
+            .key_scroll(&self.tabs_scroll)
             .overflow_x_scroll();
         for (i, t) in self.tabs.iter().enumerate() {
             let on = i == self.current;
@@ -1614,6 +1616,7 @@ impl SearchView {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if on { p.text } else { p.text_3 })
                 .cursor_pointer()
+                .key_stop()
                 .when(!on, |d| d.hover(move |s| s.text_color(hover)))
                 .tooltip(tip(t.query.clone()))
                 .child(sf::tab_label(&t.query, 28))
@@ -2036,6 +2039,7 @@ impl SearchView {
         let mut body = div()
             .id("sx-rows")
             .track_scroll(&self.scroll)
+            .key_scroll(&self.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()

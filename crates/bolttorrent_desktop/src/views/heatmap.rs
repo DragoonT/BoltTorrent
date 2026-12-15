@@ -253,6 +253,11 @@ impl Render for HeatmapView {
                                 this.key(e, last, cx)
                             }))
                             .children(columns)
+                            .children(theme::list_ring(
+                                self.active.is_none()
+                                    && self.focus.is_focused(window)
+                                    && window.last_input_was_keyboard(),
+                            ))
                             .when_some(tip, |el, (x, y, text)| {
                                 // `.heat-tip`: centred over the cell, just above it.
                                 el.child(

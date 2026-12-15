@@ -22,6 +22,7 @@ mod trackers;
 mod ui;
 mod v2;
 
+use crate::theme::KeyStop as _;
 use std::{
     cell::Cell,
     collections::{BTreeSet, HashMap},
@@ -129,6 +130,8 @@ pub struct DetailsView {
     /// The line of the file list under the pointer ("f3" a file, "d<tree id>" a folder):
     /// Tablo shows the priority, Play, rename and copy of that line only.
     file_hover: Option<String>,
+    /// The line of the file list Tab brought the focus to: it shows its controls too.
+    file_key: Option<String>,
 
     peers: Option<Vec<PeerDetail>>,
     peer_sort: PeerSort,
@@ -302,6 +305,7 @@ impl DetailsView {
             open_dirs: HashMap::new(),
             clear_files_q: false,
             file_hover: None,
+            file_key: None,
             peers: None,
             peer_sort: PeerSort::Up,
             peers_all: false,
@@ -457,6 +461,7 @@ impl DetailsView {
         self.open_dirs.clear();
         self.clear_files_q = true;
         self.file_hover = None;
+        self.file_key = None;
         self.peers = None;
         self.peer_sort = PeerSort::Up;
         self.peers_all = false;
@@ -921,6 +926,26 @@ impl DetailsView {
         }
     }
 
+    /// F2 asked for this torrent's name (`AppModel::rename_torrent`): its box takes the focus
+    /// with everything in it selected, so typing replaces the name and Enter saves it.
+    fn take_rename(&mut self, t: &Torrent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.model.read(cx).rename_wanted.as_deref() != Some(t.info_hash.as_str()) {
+            return;
+        }
+        self.model.update(cx, |m, _| m.rename_wanted = None);
+        let Some(i) = &self.inputs else { return };
+        let name = i.name.clone();
+        name.update(cx, |s, cx| {
+            // The box is empty while the torrent goes by its own name: that name is what is
+            // being changed, so it stands there to be edited.
+            if s.value().is_empty() {
+                s.set_value(t.name.clone(), window, cx);
+            }
+            s.focus(window, cx);
+            s.select_all(window, cx);
+        });
+    }
+
     // ---- drawing ---------------------------------------------------------------------------
 
     /// A select and, while open, its choices under it over everything, with a clear layer
@@ -1267,6 +1292,9 @@ impl DetailsView {
                 this.set_tab(next, cx);
             }))
             .mx(px(18.))
+            // The keyboard's ring stands a little over the words.
+            .mt(px(-4.))
+            .pt(px(4.))
             .mb(px(6.))
             .border_b_1()
             .border_color(p.line)
@@ -1305,7 +1333,7 @@ impl DetailsView {
                                 .active(move |s| s.text_color(hover).border_color(line))
                         }
                     })
-                    .when(on && focused, |this| this.underline())
+                    .children(theme::tab_ring(on && focused))
                     .flex_shrink_0()
                     .child(tab_label(k, t, name))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1377,6 +1405,7 @@ impl Render for DetailsView {
         (p.k, p.k_ink) = p.accent(t.kind);
         if self.tab == DetailsTab::Options {
             self.fill_inputs(&t, window, cx);
+            self.take_rename(&t, window, cx);
         } else if self.tab == DetailsTab::Trackers {
             self.ensure_inputs(window, cx);
         }
@@ -1455,6 +1484,7 @@ impl Render for DetailsView {
                             .min_h_0()
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll)
+                            .key_scroll(&self.scroll)
                             .pb(px(16.))
                             .child(body),
                     )

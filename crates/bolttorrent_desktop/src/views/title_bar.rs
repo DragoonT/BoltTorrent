@@ -3,6 +3,7 @@
 //! buttons. Empty parts of the bar drag the window; the window buttons are Windows' own caption
 //! buttons (snap layouts included) through GPUI's window control areas.
 
+use crate::theme::KeyStop as _;
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -421,6 +422,24 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
             L(
                 "BoltTorrent is looking for the adapter",
                 "BoltTorrent ищет адаптер",
+            )
+            .to_owned(),
+        ),
+        // A first start: no adapter was ever chosen, so none is missing.
+        Some(Link::Waiting { .. }) if m.needs_adapter() => tinted(
+            p.red,
+            0.14,
+            0.40,
+            glyph::WARNING,
+            L(
+                "No adapter chosen · Air won't seed",
+                "Адаптер не выбран · Эфир не раздаёт",
+            )
+            .to_owned(),
+            L("No adapter chosen", "Адаптер не выбран"),
+            L(
+                "Air seeds only through a VPN adapter. Click to choose it: Settings → Network",
+                "Эфир раздаёт только через адаптер VPN. Щёлкните, чтобы выбрать его: Настройки → Сеть",
             )
             .to_owned(),
         ),
@@ -857,6 +876,7 @@ impl Render for TitleBarView {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(color)
                     .cursor_pointer()
+                    .key_stop()
                     .child(measure(
                         tabs_at.clone(),
                         Some(slot),
@@ -986,6 +1006,7 @@ impl Render for TitleBarView {
             .font_weight(FontWeight::MEDIUM)
             .text_color(net_fg)
             .cursor_pointer()
+            .key_stop()
             .hover(move |s| s.text_color(p.text))
             .active(move |s| s.text_color(p.text).bg(p.raise_2))
             .child(div().flex_shrink_0().child(if pill.spin {
@@ -997,9 +1018,7 @@ impl Render for TitleBarView {
             .children(net_label.map(|l| div().min_w_0().truncate().child(l)))
             .when(!net_tip.is_empty(), |this| this.tooltip(tip(net_tip)))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.model.update(cx, |m, cx| {
-                    m.open_settings(true, Some(SettingsSection::Network), cx)
-                });
+                this.model.update(cx, |m, cx| m.open_connection(cx));
             }));
 
         let (tool_hover_bg, tool_hover_fg) = (p.raise_2, p.text);

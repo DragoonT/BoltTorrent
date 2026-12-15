@@ -3,6 +3,7 @@
 //! came in through it, the free space where downloads go. The session numbers come from
 //! `session_stats()` every 2 s, as Tablo's status bar gets them; the free space every 30 s.
 
+use crate::theme::KeyStop as _;
 use std::time::Duration;
 
 use gpui_kit::{
@@ -16,7 +17,7 @@ use crate::{
     format::{bytes, speed},
     i18n::{L, Lang, lang, plural},
     layout::StatusItem,
-    model::{AppModel, SettingsSection},
+    model::AppModel,
     motion,
     prefs::Look,
     theme::{self, Palette},
@@ -163,6 +164,8 @@ impl ClassicView {
         let m = self.model.read(cx);
         let snap = m.snap.as_deref();
         let ru = lang() == Lang::Ru;
+        // A first start without an adapter says so, not that one is missing.
+        let unset = m.needs_adapter();
 
         // The open network's connection.
         let (ok, wait, text, port) = match (f.mode, snap) {
@@ -202,6 +205,16 @@ impl ClassicView {
                     },
                     None,
                 ),
+                Link::Waiting { .. } if unset => (
+                    false,
+                    false,
+                    L(
+                        "No adapter chosen · Air won't seed",
+                        "Адаптер не выбран · Эфир не раздаёт",
+                    )
+                    .to_owned(),
+                    None,
+                ),
                 Link::Waiting { .. } => (
                     false,
                     false,
@@ -228,6 +241,7 @@ impl ClassicView {
             .rounded(theme::r(5.))
             .gap(px(6.))
             .cursor_pointer()
+            .key_stop()
             .hover(move |s| s.bg(hover_bg))
             .active(move |s| s.bg(press_bg))
             .when(!ok && !wait, |d| d.text_color(p.red))
@@ -250,9 +264,7 @@ impl ClassicView {
                 "Настройки сети (нажмите)",
             )))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.model.update(cx, |m, cx| {
-                    m.open_settings(true, Some(SettingsSection::Network), cx)
-                });
+                this.model.update(cx, |m, cx| m.open_connection(cx));
             }));
 
         // The parts the layout keeps, in groups with a rule between them.
@@ -321,6 +333,7 @@ impl ClassicView {
                         "Приём сейчас / предел (за сессию). Нажмите, чтобы открыть статистику",
                     )))
                     .cursor_pointer()
+                    .key_stop()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model
                             .update(cx, |m, cx| m.open_session_stats(true, cx));
@@ -342,6 +355,7 @@ impl ClassicView {
                         "Отдача сейчас / предел (за сессию). Нажмите, чтобы открыть статистику",
                     )))
                     .cursor_pointer()
+                    .key_stop()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model
                             .update(cx, |m, cx| m.open_session_stats(true, cx));
@@ -382,6 +396,7 @@ impl ClassicView {
                 other => div()
                     .text_color(p.red)
                     .child(match other.adapter() {
+                        _ if unset => L("No adapter chosen", "Адаптер не выбран").to_owned(),
                         "" => L("No adapter", "Нет адаптера").to_owned(),
                         name => format!("{name}: {}", L("no adapter", "нет адаптера")),
                     })

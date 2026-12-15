@@ -19,6 +19,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, size,
 };
 
+use crate::theme::KeyStop as _;
 use crate::{
     i18n::L,
     layout::Panel,
@@ -29,7 +30,7 @@ use crate::{
         classic,
         details::DetailsView,
         dialogs::tip,
-        stats::{StatsView, focus_ring},
+        stats::StatsView,
     },
 };
 
@@ -206,7 +207,6 @@ pub fn toggle(cx: &mut App, panel: Panel) {
 /// The button in a panel's header that takes it out into a window of its own.
 pub fn button(id: &'static str, panel: Panel, p: &Palette) -> gpui_kit::Stateful<gpui_kit::Div> {
     let (hover, press, lit) = (p.raise_2, p.raise_3, p.text);
-    let ring = focus_ring(p);
     div()
         .id(id)
         .flex_shrink_0()
@@ -217,8 +217,7 @@ pub fn button(id: &'static str, panel: Panel, p: &Palette) -> gpui_kit::Stateful
         .justify_center()
         .text_color(p.text_3)
         .cursor_pointer()
-        .tab_index(0)
-        .focus_visible(move |s| s.shadow(ring))
+        .key_stop()
         .hover(move |s| s.bg(hover).text_color(lit))
         .active(move |s| s.bg(press))
         .child(theme::svg_icon_inherit("external-link", 16.))
@@ -388,7 +387,6 @@ impl PopView {
             let on = tab == open;
             let (icon, name) = classic::tab_look(tab);
             let (hover_bg, hover_fg, press_bg) = (p.raise_2, p.text, p.raise_3);
-            let ring = focus_ring(p);
             let icon_only = icons_only && !on;
             strip = strip.child(
                 div()
@@ -407,8 +405,7 @@ impl PopView {
                     // so picking a tab never reflows the strip.
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if on { p.text } else { p.text_2 })
-                    .tab_index(0)
-                    .focus_visible(move |s| s.shadow(ring))
+                    .key_stop()
                     .when(on, |d| d.bg(p.raise_2).border_color(p.line_2))
                     .when(!on, |d| {
                         d.border_color(gpui_kit::transparent_black())
@@ -451,7 +448,6 @@ impl Render for PopView {
                 .map(|t| t.name.clone()),
         };
         let (back_hover, back_press, back_lit) = (p.raise_2, p.raise_3, p.text);
-        let ring = focus_ring(&p);
         let back = div()
             .id("pop-back")
             .occlude()
@@ -466,8 +462,7 @@ impl Render for PopView {
             .text_size(theme::fs(12.))
             .text_color(p.text_2)
             .cursor_pointer()
-            .tab_index(0)
-            .focus_visible(move |s| s.shadow(ring))
+            .key_stop()
             .hover(move |s| s.bg(back_hover).text_color(back_lit))
             .active(move |s| s.bg(back_press))
             .child(theme::svg_icon_inherit("app-window", 16.))
@@ -543,6 +538,7 @@ impl Render for PopView {
         };
         div()
             .id("popout")
+            .key_root()
             .track_focus(&self.focus)
             .size_full()
             .flex()

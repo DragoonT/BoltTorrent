@@ -1,6 +1,7 @@
 //! The small controls of the list column, drawn the way ui.tsx and app.css draw them: `.btn`
 //! in its variants, `.ibtn`, `.chip`, `.seg`, `.select`, the state and tag pills.
 
+use crate::theme::KeyStop as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyView, App, Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
@@ -77,6 +78,7 @@ pub fn button(
         .bg(bg)
         .text_color(fg)
         .cursor_pointer()
+        .key_stop()
         .when(variant == Variant::Ghost, |this| {
             this.border_1().border_color(p.line_2)
         })
@@ -169,6 +171,7 @@ fn chip_face(id: impl Into<SharedString>, on: bool, p: &Palette) -> Stateful<Div
         .id(id)
         .tab_index(0)
         .focus_visible(move |s| s.shadow(ring))
+        .key_spot()
         .flex_shrink_0()
         .h(px(26.))
         .px(px(10.))
@@ -216,6 +219,7 @@ pub fn quiet_icon(id: impl Into<SharedString>, g: char, p: &Palette) -> Stateful
         .justify_center()
         .text_color(p.text_2)
         .cursor_pointer()
+        .key_stop()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(pressed(hover_bg, hover_fg)).text_color(hover_fg))
         .child(icon(g, 16.))
@@ -245,6 +249,7 @@ pub fn seg_button(
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
+        .key_stop()
         .map(|this| {
             if on {
                 // Hover and press change nothing on the chosen one; they keep GPUI tracking the
@@ -314,6 +319,7 @@ pub fn select_box(
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
         .cursor_pointer()
+        .key_stop()
         .child(div().min_w_0().truncate().child(label.to_owned()))
         .child(icon(glyph::CHEVRON_DOWN, 12.).text_color(p.text_2))
 }

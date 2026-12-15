@@ -2,6 +2,7 @@
 //! torrents download, their category, their content layout and whether they start paused; and
 //! what happens to the .torrent file afterwards ("Delete .torrent files afterwards").
 
+use crate::theme::KeyStop as _;
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -231,6 +232,7 @@ impl SettingsView {
                 .items_center()
                 .gap(px(8.))
                 .cursor_pointer()
+                .key_stop()
                 .text_color(p.text_2)
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(press))

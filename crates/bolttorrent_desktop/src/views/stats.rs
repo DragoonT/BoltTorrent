@@ -13,6 +13,7 @@ mod data;
 mod tiles;
 mod ui;
 
+use crate::theme::KeyStop as _;
 use std::{cell::Cell, rc::Rc};
 
 use chrono::{Datelike as _, Days, Local, Months, NaiveDate};
@@ -32,7 +33,6 @@ use crate::{
     views::dialogs::{downloads_dir, scroll_thumb},
 };
 
-pub(crate) use self::ui::focus_ring;
 use self::{
     chart::ChartMotion,
     data::{Group, History, Period, Rank},
@@ -506,7 +506,6 @@ impl StatsView {
         );
         let radius = if skin.classic { 6. } else { 9. };
         let (hover, press) = (p.raise_2, p.raise_3);
-        let ring = focus_ring(p);
         let export = div()
             .id("stats-export")
             .flex_shrink_0()
@@ -526,8 +525,7 @@ impl StatsView {
             .child(L("Export CSV", "Экспорт в CSV"))
             .when(moved, |d| {
                 d.cursor_pointer()
-                    .tab_index(0)
-                    .focus_visible(move |s| s.shadow(ring))
+                    .key_stop()
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(press))
                     .on_click(cx.listener(|this, _, _, cx| this.export(cx)))
@@ -788,6 +786,7 @@ impl Render for StatsView {
             .id("stats")
             .track_focus(&self.focus)
             .track_scroll(&self.scroll)
+            .key_scroll(&self.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -910,7 +909,6 @@ fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
     let p = &skin.p;
     let model = model.clone();
     let (hover, press) = (p.raise_2, p.raise_3);
-    let ring = focus_ring(p);
     let add = div()
         .id("stats-add")
         .mt(px(6.))
@@ -928,8 +926,7 @@ fn intro(skin: &Skin, model: &Entity<AppModel>, docked: bool) -> Div {
         .text_color(p.text)
         .whitespace_nowrap()
         .cursor_pointer()
-        .tab_index(0)
-        .focus_visible(move |s| s.shadow(ring))
+        .key_stop()
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(press))
         .child(theme::svg_icon_inherit("plus", 16.))

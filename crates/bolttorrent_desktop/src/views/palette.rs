@@ -183,6 +183,13 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             RowAct::Edit,
         ),
         (
+            "pencil",
+            L("Rename the torrent…", "Переименовать раздачу…").to_owned(),
+            "rename name title переименовать название имя",
+            Some("F2"),
+            RowAct::Rename,
+        ),
+        (
             "refresh-cw",
             L("Check files", "Проверить файлы").to_owned(),
             "check recheck verify hash проверить",

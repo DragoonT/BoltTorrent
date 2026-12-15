@@ -23,6 +23,8 @@ pub enum RowAct {
     SaveTorrent,
     AddPeers,
     Options,
+    /// The name the list shows: the Options tab with its box in focus.
+    Rename,
     Force,
     CopyMagnet,
     MoveFiles,
@@ -311,6 +313,12 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             "Alt+Enter",
         ),
         hinted(
+            L("Rename…", "Переименовать…"),
+            glyph::RENAME,
+            RowAct::Rename,
+            "F2",
+        ),
+        hinted(
             L("Open folder", "Открыть папку"),
             glyph::FOLDER,
             RowAct::OpenFolder,
@@ -533,6 +541,7 @@ mod tests {
                 "—",
                 "Details",
                 "Category, tags, limits…",
+                "Rename…",
                 "Open folder",
                 "Play in your player",
                 "—",
@@ -634,6 +643,7 @@ mod tests {
             (RowAct::Announce, "Ctrl+Shift+U"),
             (RowAct::Details, "Enter"),
             (RowAct::Edit, "Alt+Enter"),
+            (RowAct::Rename, "F2"),
             (RowAct::OpenFolder, "Ctrl+E"),
             (RowAct::CopyName, "Ctrl+C"),
             (RowAct::CopyMagnet, "Ctrl+Shift+C"),

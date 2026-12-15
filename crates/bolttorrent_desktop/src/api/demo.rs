@@ -3,7 +3,7 @@
 //! adapter can drop. The torrents and live graphs use the seeded generator from mock.ts, and
 //! the Statistics page has its own year of daily traffic.
 //!
-//! Scenario (`--scenario`): normal | lost | empty | starting | firstday. `--reach none`: nobody
+//! Scenario (`--scenario`): normal | lost | empty | starting | firstday | noadapter. `--reach none`: nobody
 //! reached Air.
 
 use std::{
@@ -58,6 +58,9 @@ pub enum Scenario {
     Starting,
     /// The torrents of Normal, but the daily history is today's alone (the first day).
     FirstDay,
+    /// A first start without an adapter: Empty, and config.toml's default adapter is not
+    /// there («Адаптер не выбран», the hints of round 13).
+    NoAdapter,
 }
 
 impl Scenario {
@@ -68,8 +71,14 @@ impl Scenario {
             "empty" => Some(Scenario::Empty),
             "starting" => Some(Scenario::Starting),
             "firstday" => Some(Scenario::FirstDay),
+            "noadapter" => Some(Scenario::NoAdapter),
             _ => None,
         }
+    }
+
+    /// No torrents and no history yet.
+    fn empty(self) -> bool {
+        matches!(self, Scenario::Empty | Scenario::NoAdapter)
     }
 }
 
@@ -1169,7 +1178,7 @@ impl State {
             paused_sessions: Vec::new(),
         };
 
-        if scenario != Scenario::Empty {
+        if !scenario.empty() {
             for s in seeds() {
                 let t = make_torrent(&mut st.r, &mut st.hash_n, &s, now);
                 st.torrents.push(t);
@@ -1186,6 +1195,13 @@ impl State {
             Scenario::Starting => {
                 st.link = Link::Starting {
                     reason: "Starting session…".into(),
+                    adapter: DEMO_ADAPTER.into(),
+                };
+            }
+            // Never there: no loss to tell of.
+            Scenario::NoAdapter => {
+                st.link = Link::Waiting {
+                    reason: NO_ADAPTER.into(),
                     adapter: DEMO_ADAPTER.into(),
                 };
             }
@@ -1260,7 +1276,7 @@ impl State {
             disk,
         };
 
-        if scenario != Scenario::Empty {
+        if !scenario.empty() {
             let find = |st: &State, prefix: &str| {
                 st.torrents
                     .iter()
@@ -1404,7 +1420,7 @@ impl State {
         let first = match scenario {
             Scenario::FirstDay => 0,
             // No history: the engine has noted today, and nothing moved yet.
-            Scenario::Empty => 0,
+            _ if scenario.empty() => 0,
             _ => 364,
         };
         for d in (0..=first).rev() {
@@ -1412,7 +1428,7 @@ impl State {
             let wd = date.weekday().num_days_from_sunday();
             let weekend = wd == 0 || wd == 6;
             let varied = daily_rng.next();
-            let off = scenario == Scenario::Empty
+            let off = scenario.empty()
                 || (d >= 23 && d != 25 && ((d - 23).is_multiple_of(28) || varied < 0.15));
             let up = if off {
                 0.
@@ -1776,7 +1792,7 @@ impl State {
                 .collect(),
             up_bps: self.torrents.iter().map(|t| t.t.up_bps).sum(),
             down_bps: self.torrents.iter().map(|t| t.t.down_bps).sum(),
-            notice: (self.up() && self.opts.scenario != Scenario::Empty)
+            notice: (self.up() && !self.opts.scenario.empty())
                 .then(|| PORT_MOVED.to_owned()),
             settings: self.settings.clone(),
             sample: Some(Sample {
@@ -2755,7 +2771,7 @@ impl State {
             );
         }
         let today = chrono::Local::now().date_naive();
-        if self.opts.scenario != Scenario::Empty {
+        if !self.opts.scenario.empty() {
             // Three nights with upload, some weeks ago (the demo's days have no hours).
             for back in [44, 43, 12] {
                 book.add_night(&(today - chrono::Days::new(back)).to_string());
@@ -2796,7 +2812,7 @@ impl State {
                 .sum(),
         );
         f.set(Metric::Incoming, snap.air_reach.incoming);
-        if self.opts.scenario != Scenario::Empty {
+        if !self.opts.scenario.empty() {
             // A session that held 31 hours before this one.
             f.set(Metric::AirUptime, 31 * 3600);
         }
