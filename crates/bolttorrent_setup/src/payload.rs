@@ -283,13 +283,14 @@ impl Payload {
 
     /// Unpacks the files: `dest(entry)` says where each goes (none: skipped, still checked).
     /// Every file is checked against its SHA-256 as it is written and flushed to the disk.
-    /// `progress(bytes)` counts unpacked bytes of all files. On an error the files written so
-    /// far stay: the caller removes them.
+    /// `progress(bytes)` counts unpacked bytes of all files; when it answers false the unpacking
+    /// stops with `SetupError::Cancelled`. On an error the files written so far stay: the caller
+    /// removes them.
     pub fn extract(
         &self,
         fs: &dyn Fs,
         dest: &dyn Fn(&FileEntry) -> Option<PathBuf>,
-        progress: &mut dyn FnMut(u64),
+        progress: &mut dyn FnMut(u64) -> bool,
     ) -> Result<(), SetupError> {
         let mut dec = self.decoder()?;
         let manifest = read_manifest(&mut dec)?;
@@ -321,7 +322,9 @@ impl Payload {
                 }
                 left -= got as u64;
                 done += got as u64;
-                progress(done);
+                if !progress(done) {
+                    return Err(SetupError::Cancelled);
+                }
             }
             if hex(&h.finalize()) != entry.sha256 {
                 return Err(damaged(format!(
@@ -403,9 +406,15 @@ pub mod tests {
         let out = t.path().join("out");
         std::fs::create_dir_all(&out).unwrap();
         let mut last = 0;
-        p.extract(&fs, &|e| Some(out.join(&e.name)), &mut |d| last = d)
-            .unwrap();
+        p.extract(&fs, &|e| Some(out.join(&e.name)), &mut |d| {
+            last = d;
+            true
+        })
+        .unwrap();
         assert_eq!(last, p.manifest.total());
+        // a «false» from the progress stops the unpacking
+        let r = p.extract(&fs, &|e| Some(out.join(&e.name)), &mut |_| false);
+        assert!(matches!(r, Err(SetupError::Cancelled)), "{r:?}");
         assert_eq!(
             std::fs::read_to_string(out.join("bolttorrent.exe")).unwrap(),
             "app 2.0.0+abc".repeat(1000)
@@ -445,7 +454,7 @@ pub mod tests {
             let out = t.path().join("o");
             std::fs::create_dir_all(&out).unwrap();
             assert!(
-                p.extract(&TestFs::new(), &|e| Some(out.join(&e.name)), &mut |_| {})
+                p.extract(&TestFs::new(), &|e| Some(out.join(&e.name)), &mut |_| true)
                     .is_err()
             );
         }

@@ -472,8 +472,8 @@ pub fn status_dot(size_px: f32, color: Hsla, active: bool) -> impl IntoElement {
         .child(core)
 }
 
-/// Continuously rotating Lucide `loader-circle` spinner (or static icon when `reduced` motion
-/// is active).
+/// The set's spinner (`loader-circle`, Phosphor's circle-notch) turning, or still when `reduced`
+/// motion is on; `size_px` snaps to 12 / 16 / 20 / 24 like every icon.
 pub fn spinner_in(
     id: impl Into<ElementId>,
     size_px: f32,
@@ -482,8 +482,8 @@ pub fn spinner_in(
 ) -> gpui_kit::AnyElement {
     let _ = id.into();
     let icon = gpui_kit::svg()
-        .path("icons/loader-circle.svg")
-        .size(px(size_px))
+        .path(crate::theme::icon_path("loader-circle", false))
+        .size(px(crate::theme::icon_size(size_px)))
         .flex_shrink_0()
         .text_color(color);
     if reduced {
@@ -496,7 +496,7 @@ pub fn spinner_in(
     }
 }
 
-/// Continuously rotating Lucide `loader-circle` spinner (respects reduced motion).
+/// The set's spinner turning (respects reduced motion).
 pub fn spinner(id: impl Into<ElementId>, size_px: f32, color: Hsla) -> impl IntoElement {
     spinner_in(id, size_px, color, reduced())
 }

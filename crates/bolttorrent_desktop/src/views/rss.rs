@@ -139,7 +139,7 @@ pub(crate) fn tint_btn(
                     .active(move |s| s.bg(press))
             }
         })
-        .when_some(g, |b, g| b.child(glyph_el(g, 13.)))
+        .when_some(g, |b, g| b.child(glyph_el(g, 16.)))
         .child(label.into())
 }
 
@@ -163,7 +163,7 @@ pub(crate) fn ibtn(
         .items_center()
         .justify_center()
         .text_color(p.text_2)
-        .child(glyph_el(g, if size < 30. { 12. } else { 13. }))
+        .child(glyph_el(g, if size < 30. { 12. } else { 16. }))
         .tooltip(tip(label))
         .map(|this| {
             if disabled {
@@ -1982,7 +1982,7 @@ impl RssView {
             .child(if self.refreshing == Some(None) {
                 div()
                     .mx(px(8.))
-                    .child(spinner("rss-spin-all", 14., p))
+                    .child(spinner("rss-spin-all", 16., p))
                     .into_any_element()
             } else {
                 let off = feeds.is_empty() || busy;
@@ -2462,7 +2462,7 @@ impl RssView {
             .child(if self.refreshing == Some(Some(f.id.clone())) {
                 div()
                     .mx(px(7.))
-                    .child(spinner("rss-spin-f", 14., p))
+                    .child(spinner("rss-spin-f", 16., p))
                     .into_any_element()
             } else {
                 ibtn(
@@ -3223,7 +3223,7 @@ impl RssView {
                                             .whitespace_nowrap()
                                             .text_size(theme::fs(12.))
                                             .text_color(p.green)
-                                            .child(glyph_el(glyph::CHECK, 11.))
+                                            .child(glyph_el(glyph::CHECK, 12.))
                                             .child(L("Downloaded", "Скачано")),
                                     )
                                 })
@@ -4114,7 +4114,7 @@ impl RssView {
                                 }))
                             }),
                         )
-                        .when(self.testing, |d| d.child(spinner("rr-testing", 14., p))),
+                        .when(self.testing, |d| d.child(spinner("rr-testing", 16., p))),
                 )
                 .child(
                     div()

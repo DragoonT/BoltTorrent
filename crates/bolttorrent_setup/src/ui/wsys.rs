@@ -94,6 +94,31 @@ mod imp {
     /// Photographs the window into a PNG with PrintWindow (works for parked, hidden and
     /// GPU-drawn windows without touching the screen).
     pub fn capture_window(target: Option<WindowTarget>, out: &Path) -> Result<(u32, u32), Error> {
+        let (w, h, rgb) = grab_window(target)?;
+        write_png(out, w, h, &rgb)?;
+        Ok((w, h))
+    }
+
+    /// Windows' «Animation effects» (Settings › Accessibility › Visual effects): off means
+    /// reduced motion.
+    pub fn animations_enabled() -> bool {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+        };
+        let mut on: i32 = 1;
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                (&mut on as *mut i32).cast(),
+                0,
+            )
+        };
+        ok == 0 || on != 0
+    }
+
+    /// The window's pixels (RGB) and size, as `capture_window` takes them.
+    pub fn grab_window(target: Option<WindowTarget>) -> Result<(u32, u32, Vec<u8>), Error> {
         let Some(t) = target else {
             return Err("the window was not found".into());
         };
@@ -172,11 +197,10 @@ mod imp {
             }
         }
         let (cw, ch) = ((x1 - x0) as u32, (y1 - y0) as u32);
-        write_png(out, cw, ch, &rgb)?;
-        Ok((cw, ch))
+        Ok((cw, ch, rgb))
     }
 
-    fn write_png(out: &Path, w: u32, h: u32, rgb: &[u8]) -> Result<(), Error> {
+    pub fn write_png(out: &Path, w: u32, h: u32, rgb: &[u8]) -> Result<(), Error> {
         if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
@@ -210,6 +234,15 @@ mod imp {
     pub fn round_window_corners(_: WindowTarget) {}
     pub fn capture_window(_: Option<WindowTarget>, _: &Path) -> Result<(u32, u32), String> {
         Err("pictures only on Windows".into())
+    }
+    pub fn grab_window(_: Option<WindowTarget>) -> Result<(u32, u32, Vec<u8>), String> {
+        Err("pictures only on Windows".into())
+    }
+    pub fn write_png(_: &Path, _: u32, _: u32, _: &[u8]) -> Result<(), String> {
+        Err("pictures only on Windows".into())
+    }
+    pub fn animations_enabled() -> bool {
+        true
     }
     pub fn attach_console() {}
 }

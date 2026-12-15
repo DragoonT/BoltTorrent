@@ -10,10 +10,7 @@
 
 use std::{cmp::Ordering, collections::HashMap};
 
-use gpui_kit::component::{
-    Icon,
-    menu::{PopupMenu, PopupMenuItem},
-};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
@@ -369,7 +366,7 @@ fn type_icon(t: &Torrent, p: &Palette) -> Div {
         None => {
             let (bg, icon) = content_color(t.content, p);
             sq.bg(bg)
-                .child(theme::svg_icon(icon, 11., gpui_kit::white()))
+                .child(theme::svg_icon(icon, 12., gpui_kit::white()))
         }
     }
 }
@@ -579,7 +576,7 @@ impl ClassicView {
                             order.clone()
                         };
                         let (h, view) = (hash.clone(), view.clone());
-                        let icon = it.glyph.and_then(theme::svg_for_glyph).map(menu_icon);
+                        let icon = Some(theme::menu_icon(it.glyph.and_then(theme::glyph_key), false));
                         menu = menu.submenu_with_icon(icon, it.label, window, cx, move |mut sub, _, _| {
                             for e in &order {
                                 let Entry::Item(o) = e else { continue };
@@ -633,9 +630,8 @@ impl ClassicView {
                         .on_click(move |_, _, cx| {
                             let _ = view.update(cx, |this, cx| this.run_row(act, &h, cx));
                         });
-                        if let Some(path) = it.glyph.and_then(theme::svg_for_glyph) {
-                            item = item.icon(menu_icon(path));
-                        }
+                        // Every line gets the 16 px slot, so the labels line up.
+                        item = item.icon(theme::menu_icon(it.glyph.and_then(theme::glyph_key), false));
                         if it.danger {
                             item = item.danger();
                         }
@@ -650,7 +646,7 @@ impl ClassicView {
                         "Details in a separate window",
                         "Подробности в отдельном окне",
                     ))
-                    .icon(menu_icon("icons/external-link.svg"))
+                    .icon(theme::menu_icon(Some("external-link"), false))
                     .on_click(|_, _, cx| {
                         cx.defer(|cx| {
                             if let Err(e) = crate::views::popout::open(cx, Panel::Details) {
@@ -854,8 +850,8 @@ impl ClassicView {
                     if sort.desc { 1. } else { 0. },
                 );
                 gpui_kit::svg()
-                    .path("icons/chevron-up.svg")
-                    .size(px(11.))
+                    .path(theme::icon_path("chevron-up", false))
+                    .size(px(12.))
                     .flex_shrink_0()
                     .text_color(p.text)
                     .with_transformation(Transformation::rotate(radians(
@@ -1113,7 +1109,7 @@ impl ClassicView {
                     .gap(px(6.))
                     .min_w_0()
                     .text_color(if err { p.red } else { p.text })
-                    .child(theme::svg_icon(lk.icon, 13., lk.color))
+                    .child(theme::svg_icon(lk.icon, 16., lk.color))
                     .child(div().min_w_0().truncate().child(lk.word))
                     .into_any_element(),
                 Col::Seeds | Col::Peers => {
@@ -1340,7 +1336,7 @@ impl ClassicView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(theme::svg_icon("funnel-x", 18., p.text_2)),
+                    .child(theme::svg_icon("funnel-x", 20., p.text_2)),
             )
             .child(
                 div()
@@ -1435,7 +1431,7 @@ impl ClassicView {
                 .justify_center()
                 .gap(px(8.))
                 .text_color(p.text_2)
-                .child(motion::spinner_in("cl-boot-spin", 14., p.k, cx.reduce_motion()))
+                .child(motion::spinner_in("cl-boot-spin", 16., p.k, cx.reduce_motion()))
                 .child(L("Starting BoltTorrent…", "Запуск BoltTorrent…"))
                 .into_any_element()
         } else if f.all.is_empty() {
@@ -1539,11 +1535,6 @@ impl ClassicView {
     }
 }
 
-/// A row menu's icon: the menu puts 4 px between an icon and its text, too tight beside a
-/// label; 4 more here, so the two read as one item but do not touch.
-fn menu_icon(path: &'static str) -> Icon {
-    Icon::empty().path(path).mr(px(4.))
-}
 #[cfg(test)]
 mod tests {
     use super::*;

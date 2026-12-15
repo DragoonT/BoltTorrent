@@ -23,8 +23,10 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-# Text files that go next to the exes; the ones missing in this checkout are skipped.
-$docs = @("LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md")
+# Text files that go next to the exes, by their name (bolttorrent_setup's state::DOCS); the ones
+# missing in this checkout are skipped. The Phosphor licence covers the icons inside the setup's
+# own window (its copy stays in the install folder).
+$docs = @("LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md", "crates\bolttorrent_setup\assets\LICENSE-phosphor-icons.txt")
 
 function Invoke-Step([string]$what, [scriptblock]$run) {
     Write-Host "== $what"

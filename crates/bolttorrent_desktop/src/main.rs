@@ -8,6 +8,7 @@ mod cli;
 mod film;
 mod format;
 mod i18n;
+mod icons;
 mod layout;
 mod model;
 mod motion;

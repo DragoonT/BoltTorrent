@@ -945,9 +945,12 @@ impl ListView {
                                     .w(px(16.))
                                     .flex_shrink_0()
                                     .text_color(ic)
-                                    .when_some(it.glyph, |s, g| s.child(icon(g, 13.)))
+                                    // A chosen choice's glyph is filled.
+                                    .when_some(it.glyph, |s, g| {
+                                        s.child(theme::icon_inherit_as(g, 16., it.on))
+                                    })
                                     .when(it.on && it.glyph.is_none(), |s| {
-                                        s.child(icon(glyph::CHECK, 11.).text_color(p.k))
+                                        s.child(icon(glyph::CHECK, 12.).text_color(p.k))
                                     }),
                             )
                             .child(div().flex_1().whitespace_nowrap().child(it.label))
@@ -1096,20 +1099,20 @@ impl ListView {
                 chips: widths,
                 on,
                 errors,
-                more: chip_w(window, more_label, None) + 6. + 11.,
-                more_errors: chip_w(window, more_label, None) + 6. + 6. + 6. + 11.,
-                more_on: chip_w(window, filter_label_in(f.scope, on_fk), Some(on_n)) + 6. + 11.,
+                more: chip_w(window, more_label, None) + 6. + 12.,
+                more_errors: chip_w(window, more_label, None) + 6. + 6. + 6. + 12.,
+                more_on: chip_w(window, filter_label_in(f.scope, on_fk), Some(on_n)) + 6. + 12.,
                 search: n_all > 4,
                 create: (f.scope == Some(Kind::Air)).then(|| {
                     (
-                        32. + 13. + 7. + 2. + tw(window, create_label, 13., FontWeight::SEMIBOLD),
+                        32. + 16. + 7. + 2. + tw(window, create_label, 13., FontWeight::SEMIBOLD),
                         32.,
                     )
                 }),
                 rest: if f.scope.is_none() { 12. + 30. } else { 0. }
                     + 12.
                     + 32.
-                    + 13.
+                    + 16.
                     + 7.
                     + tw(window, add_label, 13., FontWeight::BOLD),
             };
@@ -1278,7 +1281,7 @@ impl ListView {
                     .items_center()
                     .gap(px(6.))
                     .text_color(p.text_3)
-                    .child(icon(glyph::SEARCH, 12.))
+                    .child(icon(glyph::SEARCH, 16.))
                     .child(
                         div()
                             .flex_1()
@@ -1341,7 +1344,7 @@ impl ListView {
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover_bg))
                     .active(move |s| s.bg(press))
-                    .child(icon(glyph::CREATE, 13.))
+                    .child(icon(glyph::CREATE, 16.))
             } else {
                 button(
                     "list-create",
@@ -1468,10 +1471,10 @@ impl ListView {
                 text_width(window, s, theme::fs(12.), w)
             };
             let quiet = |window: &mut Window, s: &str| {
-                (24. + 13. + 7. + tw(window, s, FontWeight::SEMIBOLD), 28.)
+                (24. + 16. + 7. + tw(window, s, FontWeight::SEMIBOLD), 28.)
             };
             let seg =
-                |window: &mut Window, s: &str| 20. + 12. + 6. + tw(window, s, FontWeight::MEDIUM);
+                |window: &mut Window, s: &str| 20. + 16. + 6. + tw(window, s, FontWeight::MEDIUM);
             let mut tools = Vec::new();
             if finds {
                 tools.push(quiet(window, L("Search", "Поиск")));
@@ -1484,7 +1487,7 @@ impl ListView {
                 cat: cat_w,
                 tools,
                 side: (f.view == ViewMode::Table).then(|| quiet(window, side_label)),
-                seg: (seg_full, 6. + 2. + 2. * (20. + 12.)),
+                seg: (seg_full, 6. + 2. + 2. * (20. + 16.)),
             })
         };
 
@@ -1497,7 +1500,7 @@ impl ListView {
                     .gap(px(6.))
                     .flex_shrink_0()
                     .text_color(p.text_3)
-                    .child(icon(glyph::SORT, 12.))
+                    .child(icon(glyph::SORT, 16.))
                     .child(self.select_with_popup(
                         "list-sort",
                         sort_label(f.sort),
@@ -1678,10 +1681,10 @@ impl ListView {
                 text_width(window, s, theme::fs(size), w)
             };
             let btn = |window: &mut Window, s: &str| {
-                24. + 13. + 7. + 2. + tw(window, s, 12., FontWeight::SEMIBOLD)
+                24. + 16. + 7. + 2. + tw(window, s, 12., FontWeight::SEMIBOLD)
             };
             let quiet = |window: &mut Window, s: &str| {
-                24. + 13. + 7. + tw(window, s, 12., FontWeight::SEMIBOLD)
+                24. + 16. + 7. + tw(window, s, 12., FontWeight::SEMIBOLD)
             };
             let fixed = 12. + 4. + 2. + 8. * 8. + 30. + 30.;
             let head = tw(window, &count_text, 13., FontWeight::SEMIBOLD);
@@ -1996,7 +1999,7 @@ impl ListView {
                     .items_center()
                     .justify_center()
                     .text_color(p.text_3)
-                    .child(icon(glyph::SEARCH, 14.)),
+                    .child(icon(glyph::SEARCH, 16.)),
             )
             .child(
                 div()

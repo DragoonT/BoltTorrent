@@ -214,7 +214,7 @@ impl ListView {
             .flex()
             .justify_center()
             .flex_shrink_0()
-            .child(state_icon(t.state, 15., icon_c));
+            .child(state_icon(t.state, 16., icon_c));
 
         // The pills beside the name, and the room they leave it: a name cut short shows in
         // full on hover.

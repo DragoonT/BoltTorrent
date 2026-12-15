@@ -25,7 +25,7 @@ const STRIP_PROBE: &str = "strip-all";
 /// The fewest letters of the name worth showing, before its ellipsis.
 const NAME_MIN_CHARS: usize = 4;
 
-/// A pane tab's Lucide icon and name (also the tabs of the details' own window).
+/// A pane tab's icon and name (also the tabs of the details' own window).
 pub fn tab_look(t: PaneTab) -> (&'static str, &'static str) {
     match t {
         PaneTab::General => ("info", L("General", "Общее")),
@@ -70,8 +70,8 @@ impl ClassicView {
         // with the closed tabs' icons gone, and with the closed tabs as icons alone. The
         // strip's own width (measured as it is drawn) picks the first that fits, so a longer
         // language, bigger text or a narrower pane never pushes the buttons out of the window.
-        // The icons are 14 px at any text size.
-        let (label, small_text, icon) = (theme::fs(12.5).as_f32(), theme::fs(11.).as_f32(), 14.);
+        // The icons are 16 px at any text size.
+        let (label, small_text, icon) = (theme::fs(12.5).as_f32(), theme::fs(11.).as_f32(), 16.);
         // Last, the open tab too keeps only its icon (a right pane in a small window, or with
         // big text, has room for nothing more).
         let mut need = [20. + 6. + 3. * 28. + 12.; 4];
@@ -175,8 +175,9 @@ impl ClassicView {
                             .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                             .active(move |s| s.bg(press_bg).text_color(hover_fg))
                     })
+                    // The open tab's icon is filled.
                     .when(!narrow || on || icon_only, |d| {
-                        d.child(theme::svg_icon_inherit(icon, 14.))
+                        d.child(theme::svg_icon_inherit_as(icon, 16., on))
                     })
                     .when(!icon_only, |d| d.child(name))
                     .when(icon_only, |d| d.tooltip(tip(name)))
@@ -212,7 +213,7 @@ impl ClassicView {
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover).text_color(ink))
                 .active(move |s| s.bg(press).text_color(ink))
-                .child(theme::svg_icon_inherit(icon, 14.))
+                .child(theme::svg_icon_inherit(icon, 16.))
                 .tooltip(tip(hint))
         };
         let (dock_icon, dock_hint, dock_to) = if right {

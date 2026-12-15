@@ -54,7 +54,7 @@ impl TabId {
         }
     }
 
-    /// The Lucide icon of the tab.
+    /// The icon of the tab (its key in `crate::icons`).
     pub fn icon(self) -> &'static str {
         match self {
             TabId::Air => "arrow-up",

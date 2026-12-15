@@ -189,7 +189,7 @@ pub fn tool_button(
             d.group_hover(BUTTON, move |s| s.bg(hover_bg))
                 .group_active(BUTTON, move |s| s.bg(press_bg))
         })
-        .child(theme::svg_icon_inherit(icon, 15.))
+        .child(theme::svg_icon_inherit(icon, 16.))
         .when_some(label, |d, l| d.child(l.to_owned()));
     div()
         .id(id)
@@ -229,7 +229,7 @@ pub fn kbd(text: &str, p: &Palette) -> Div {
         .child(text.to_owned())
 }
 
-/// How a torrent's state reads in Classic: its colour, Lucide icon and word.
+/// How a torrent's state reads in Classic: its colour, icon and word.
 pub struct Look {
     pub color: Hsla,
     pub icon: &'static str,

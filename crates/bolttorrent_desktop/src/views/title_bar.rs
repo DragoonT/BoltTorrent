@@ -626,9 +626,9 @@ impl Render for TitleBarView {
                 text_width(window, s, theme::fs(size), weight)
             };
             let n = shown.len().min(3) as f32;
-            let dot = if pill.spin { 10. } else { 6. };
+            let dot = if pill.spin { 12. } else { 6. };
             let quiet = if quiet_on {
-                9. * 2. + 2. + 14. + 5. + tw(window, L("Quiet", "Тихо"), 12., FontWeight::SEMIBOLD)
+                9. * 2. + 2. + 16. + 5. + tw(window, L("Quiet", "Тихо"), 12., FontWeight::SEMIBOLD)
             } else {
                 34.
             };
@@ -661,7 +661,7 @@ impl Render for TitleBarView {
                         0.
                     },
                 name: 10. + tw(window, "BoltTorrent", 13., FontWeight::SEMIBOLD),
-                tabs_frame: 8. + 2. + 6. + 2. * (n - 1.).max(0.) + n * (10. + 12. + 13. + 8.),
+                tabs_frame: 8. + 2. + 6. + 2. * (n - 1.).max(0.) + n * (10. + 12. + 16. + 8.),
                 tabs: tab_widths,
                 palette: 34.,
                 word: 8. + tw(window, L("Commands", "Команды"), 12., FontWeight::NORMAL),
@@ -794,17 +794,19 @@ impl Render for TitleBarView {
             // The label lights up as the highlight arrives under it (same weight, only colour).
             let color = theme::mix(p.text, p.text_2, lit[slot]);
             let (hover, press) = (p.text, p.raise_2);
+            // The open tab's icon is filled.
             let icon = if t == TabId::Stats {
-                theme::svg_icon_inherit(t.icon(), 13.).into_any_element()
+                theme::svg_icon_inherit_as(t.icon(), 16., on).into_any_element()
             } else {
-                theme::svg_icon(
+                theme::svg_icon_as(
                     t.icon(),
-                    13.,
+                    16.,
                     if count > 0 {
                         theme::mix(p.k, color, lit[slot])
                     } else {
                         color
                     },
+                    on,
                 )
                 .into_any_element()
             };
@@ -987,7 +989,7 @@ impl Render for TitleBarView {
             .hover(move |s| s.text_color(p.text))
             .active(move |s| s.text_color(p.text).bg(p.raise_2))
             .child(div().flex_shrink_0().child(if pill.spin {
-                motion::spinner_in("tb-pill-spin", 10., p.text_2, cx.reduce_motion())
+                motion::spinner_in("tb-pill-spin", 12., p.text_2, cx.reduce_motion())
             } else {
                 motion::status_dot(6., if ok { p.k } else { p.red }, ok).into_any_element()
             }))
@@ -1020,7 +1022,7 @@ impl Render for TitleBarView {
             .gap(px(8.))
             .text_size(theme::fs(12.))
             .text_color(p.text_3)
-            .child(theme::svg_icon_inherit("search", 12.))
+            .child(theme::svg_icon_inherit("search", 16.))
             .when(fit.word, |d| d.child(L("Commands", "Команды")))
             .when(fit.word && fit.kbd, |d| {
                 d.child(
@@ -1075,9 +1077,11 @@ impl Render for TitleBarView {
             .justify_center()
             .bg(quiet_bg)
             .text_color(quiet_fg)
-            .child(theme::svg_icon_inherit(
+            // On, the feather is filled.
+            .child(theme::svg_icon_inherit_as(
                 if quiet_on { "feather" } else { "zap" },
-                14.,
+                16.,
+                quiet_on,
             ))
             .when(quiet_on, |d| d.child(L("Quiet", "Тихо")));
         let quiet_btn = tool(
@@ -1139,7 +1143,7 @@ impl Render for TitleBarView {
             "tb-theme",
             square()
                 .text_color(p.text_2)
-                .child(theme::svg_icon_inherit(theme_icon, 14.)),
+                .child(theme::svg_icon_inherit(theme_icon, 16.)),
             tool_hover_bg,
             tool_hover_fg,
             None,
@@ -1154,7 +1158,7 @@ impl Render for TitleBarView {
             square()
                 .when(settings_open, |this| this.bg(tool_hover_bg))
                 .text_color(if settings_open { p.text } else { p.text_2 })
-                .child(theme::svg_icon_inherit("settings", 15.)),
+                .child(theme::svg_icon_inherit_as("settings", 16., settings_open)),
             tool_hover_bg,
             tool_hover_fg,
             None,

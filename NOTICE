@@ -27,6 +27,27 @@ Changes made to rqbit for bolttorrent:
 The windows use GPUI Kit (https://gpui-kit.com, Apache-2.0), built on GPUI from Zed
 Industries (Apache-2.0), with Lucide icons (ISC).
 
+The window's icons, and the installer window's (bolttorrent-setup.exe), are Phosphor Icons
+(https://phosphoricons.com, https://github.com/phosphor-icons/core), Bold and Fill, Copyright (c)
+2023 Phosphor Icons, MIT License; bundled as SVG files in crates/bolttorrent_desktop/assets/icons/ and
+crates/bolttorrent_setup/assets/icons/ (licence text in crates/bolttorrent_desktop/assets/icons/LICENSE.txt;
+the installer puts a copy, LICENSE-phosphor-icons.txt, next to bolttorrent.exe):
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+  and associated documentation files (the "Software"), to deal in the Software without
+  restriction, including without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+  Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or
+  substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+  BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+  DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 Peer countries (off by default, Settings -> Connections) use the "IP to Country Lite" database
 by DB-IP (https://db-ip.com), licensed under the Creative Commons Attribution 4.0 International
 License (https://creativecommons.org/licenses/by/4.0/). BoltTorrent downloads it monthly into its
