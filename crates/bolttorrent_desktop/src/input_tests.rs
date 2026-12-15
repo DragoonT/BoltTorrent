@@ -981,9 +981,7 @@ fn a_ratio_set_elsewhere_shows_as_its_own_segment(cx: &mut TestAppContext) {
     });
     assert!(w.cx.debug_bounds("set-ratio-own").is_none(), "2.0× is one of the five");
     let call = w.read(|m| m.backend().set_default_ratio(Some(1.2)));
-    w.update_model(|m, cx| {
-        let _ = m.act("ratio", call, cx);
-    });
+    w.update_model(|m, cx| m.act("ratio", call, cx).detach());
     w.settle();
     assert!(w.cx.debug_bounds("set-ratio-own").is_some(), "1.2× shows as chosen");
 }

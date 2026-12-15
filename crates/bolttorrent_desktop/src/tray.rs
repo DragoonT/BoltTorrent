@@ -40,11 +40,13 @@ mod imp {
     const RESUME: &str = "bolttorrent-resume";
     const QUIT: &str = "bolttorrent-quit";
 
+    /// The menu's items with what each says, renamed when the language changes.
+    type Items = Vec<(MenuItem, fn() -> &'static str)>;
+
     #[derive(Default)]
     pub struct Tray {
         icon: Option<TrayIcon>,
-        /// The menu's items, renamed when the language changes.
-        items: Vec<(MenuItem, fn() -> &'static str)>,
+        items: Items,
         handlers_installed: bool,
         locked: Cell<bool>,
         /// Down and up, bytes a second, from the last snapshot.
@@ -160,8 +162,6 @@ mod imp {
         rgba.truncate(frame.buffer_size());
         Ok(Icon::from_rgba(rgba, frame.width, frame.height)?)
     }
-
-    type Items = Vec<(MenuItem, fn() -> &'static str)>;
 
     fn build() -> anyhow::Result<(TrayIcon, Items)> {
         let item = |id: &str, label: fn() -> &'static str| MenuItem::with_id(id, label(), true, None);
