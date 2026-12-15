@@ -542,6 +542,7 @@ impl ClassicView {
     }
 
     /// The row menu of `hash` at `at`; `by_keys` (the Menu key) shows it without its entrance.
+    /// Its shortcuts are Tablo's (`Item::hint`); its icons stand 8 px from their text.
     fn open_row_menu(
         &mut self,
         hash: String,
@@ -578,10 +579,7 @@ impl ClassicView {
                             order.clone()
                         };
                         let (h, view) = (hash.clone(), view.clone());
-                        let icon = it
-                            .glyph
-                            .and_then(theme::svg_for_glyph)
-                            .map(|path| Icon::empty().path(path));
+                        let icon = it.glyph.and_then(theme::svg_for_glyph).map(menu_icon);
                         menu = menu.submenu_with_icon(icon, it.label, window, cx, move |mut sub, _, _| {
                             for e in &order {
                                 let Entry::Item(o) = e else { continue };
@@ -603,13 +601,40 @@ impl ClassicView {
                     Entry::Item(it) => {
                         let Pick::Row(act) = it.pick else { continue };
                         let (h, view) = (hash.clone(), view.clone());
-                        let mut item = PopupMenuItem::new(it.label).disabled(it.disabled).on_click(
-                            move |_, _, cx| {
-                                let _ = view.update(cx, |this, cx| this.run_row(act, &h, cx));
-                            },
-                        );
+                        // A shortcut on the right, faint, as Tablo's menu shows it.
+                        let hint = it.hint.filter(|_| !it.danger);
+                        let mut item = match hint {
+                            Some(hint) => {
+                                let label = SharedString::from(it.label.clone());
+                                let disabled = it.disabled;
+                                PopupMenuItem::element(move |_, cx| {
+                                    let p = theme::colors(cx);
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap(px(16.))
+                                        .child(div().min_w_0().truncate().child(label.clone()))
+                                        .child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .text_size(theme::fs(11.5))
+                                                .text_color(if disabled { p.faint } else { p.text_3 })
+                                                .child(hint),
+                                        )
+                                })
+                                .accessibility_label(it.label.clone())
+                            }
+                            None => PopupMenuItem::new(it.label),
+                        }
+                        .disabled(it.disabled)
+                        .on_click(move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| this.run_row(act, &h, cx));
+                        });
                         if let Some(path) = it.glyph.and_then(theme::svg_for_glyph) {
-                            item = item.icon(Icon::empty().path(path));
+                            item = item.icon(menu_icon(path));
                         }
                         if it.danger {
                             item = item.danger();
@@ -625,7 +650,7 @@ impl ClassicView {
                         "Details in a separate window",
                         "Подробности в отдельном окне",
                     ))
-                    .icon(Icon::empty().path("icons/external-link.svg"))
+                    .icon(menu_icon("icons/external-link.svg"))
                     .on_click(|_, _, cx| {
                         cx.defer(|cx| {
                             if let Err(e) = crate::views::popout::open(cx, Panel::Details) {
@@ -1514,6 +1539,11 @@ impl ClassicView {
     }
 }
 
+/// A row menu's icon: the menu puts 4 px between an icon and its text, too tight beside a
+/// label; 4 more here, so the two read as one item but do not touch.
+fn menu_icon(path: &'static str) -> Icon {
+    Icon::empty().path(path).mr(px(4.))
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -384,9 +384,12 @@ impl ListView {
             .text_color(p.text_2)
             .child(pct);
 
+        // «пауза» only for a pause: a torrent that is done says so on its second line («готово
+        // · раздача остановлена»), and a second state on the right contradicted it.
+        let on_pause = t.state == StateName::Paused;
         let speed_text = if sp > 0 {
             format!("{} {}", if downloading { "↓" } else { "↑" }, speed(sp))
-        } else if paused {
+        } else if on_pause {
             L("paused", "пауза").to_owned()
         } else {
             "—".to_owned()
@@ -412,7 +415,7 @@ impl ListView {
             .font_weight(FontWeight::MEDIUM)
             .text_color(if sp > 0 {
                 p.text
-            } else if paused {
+            } else if on_pause {
                 p.text_3
             } else {
                 p.faint

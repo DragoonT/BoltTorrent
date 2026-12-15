@@ -332,9 +332,10 @@ impl Render for StatusBarView {
             .child(sep(&p));
 
         if let Some(st) = st {
+            // The bar keeps qBittorrent's short words; its tooltips say them plainly.
             let peers_tip = if ru {
                 format!(
-                    "Подключены {}, подключаются {}, ждут {}, отвалились {}, известны {}",
+                    "Пиры — другие компьютеры с теми же раздачами.\nПодключены {}, подключаются {} (ещё не ответили), ждут очереди {}, отвалились {}, известны {}",
                     st.peers_live,
                     st.peers_connecting,
                     st.peers_queued,
@@ -343,13 +344,38 @@ impl Render for StatusBarView {
                 )
             } else {
                 format!(
-                    "Connected {}, connecting {}, waiting {}, dropped {}, known {}",
+                    "Peers are other computers with the same torrents.\nConnected {}, connecting {} (no answer yet), waiting their turn {}, dropped {}, known {}",
                     st.peers_live,
                     st.peers_connecting,
                     st.peers_queued,
                     st.peers_dead,
                     st.peers_seen
                 )
+            };
+            let conn_tip = match lang() {
+                Lang::Ru => format!(
+                    "Попыток связаться с пирами: {}, удачных: {}. Если удачных мало, закрыт порт или пиры уже вне сети.\nЩёлкните, чтобы открыть настройки сети",
+                    st.tcp.attempts, st.tcp.successes
+                ),
+                Lang::En => format!(
+                    "Attempts to reach peers: {}, got through: {}. If few get through, the port is closed or the peers are gone.\nClick to open Network settings",
+                    st.tcp.attempts, st.tcp.successes
+                ),
+            };
+            let dht_tip = match (&st.dht, lang()) {
+                (Some(d), Lang::Ru) => format!(
+                    "DHT находит пиров без трекера. Сейчас известно узлов (компьютеров): {}; чем больше, тем быстрее находятся пиры.\nЩёлкните, чтобы открыть настройки сети",
+                    d.nodes
+                ),
+                (Some(d), Lang::En) => format!(
+                    "DHT finds peers without a tracker. Nodes (computers) known now: {}; the more, the quicker peers are found.\nClick to open Network settings",
+                    d.nodes
+                ),
+                (None, _) => L(
+                    "DHT finds peers without a tracker; it is off.\nClick to open Network settings",
+                    "DHT находит пиров без трекера; он выключен.\nЩёлкните, чтобы открыть настройки сети",
+                )
+                .to_owned(),
             };
             if let Some(mut peers) = peers.filter(|_| keep.peers) {
                 if let Some(c) = connecting.filter(|_| keep.connecting) {
@@ -371,14 +397,7 @@ impl Render for StatusBarView {
             }
             if let Some(tcp) = tcp {
                 bar = bar.child(
-                    part(
-                        "sb-conn",
-                        L(
-                            "Successful connections out of attempts (click to open Network settings)",
-                            "Удачные соединения из попыток (нажмите, чтобы открыть настройки сети)",
-                        )
-                        .to_owned(),
-                    )
+                    part("sb-conn", conn_tip)
                     .px(px(6.))
                     .h(px(22.))
                     .rounded(theme::r(4.))
@@ -395,14 +414,7 @@ impl Render for StatusBarView {
             }
             if let Some(dht) = dht {
                 bar = bar.child(
-                    part(
-                        "sb-dht",
-                        L(
-                            "DHT nodes in the table (click to open Network settings)",
-                            "Узлы DHT в таблице (нажмите, чтобы открыть настройки сети)",
-                        )
-                        .to_owned(),
-                    )
+                    part("sb-dht", dht_tip)
                     .px(px(6.))
                     .h(px(22.))
                     .rounded(theme::r(4.))

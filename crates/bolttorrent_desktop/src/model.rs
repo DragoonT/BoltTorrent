@@ -891,6 +891,9 @@ impl AppModel {
                 crate::format::set_eta_seconds(self.app.as_ref().is_some_and(|a| a.eta_seconds));
                 self.history = with_sample(self.history.take(), &s);
                 self.note_received(&s);
+                if let Some(tray) = cx.try_global::<crate::tray::Tray>() {
+                    tray.set_speeds(s.down_bps, s.up_bps);
+                }
                 if self.events_rev != Some(s.events_rev) {
                     self.refresh_events(s.events_rev, cx);
                 }
@@ -1690,6 +1693,18 @@ impl AppModel {
         }
         if let Err(e) = self.prefs.save_to(self.prefs_path.as_deref()) {
             eprintln!("Could not save the window's settings: {e:#}");
+        }
+    }
+
+    /// The main window's place, for the next start (`sys::place_main`); not in the demo.
+    pub fn save_main_place(&self) {
+        if self.is_demo() {
+            return;
+        }
+        if let (Some(path), Some(place)) = (&self.prefs_path, &self.prefs.main)
+            && let Err(e) = place.save_to(path)
+        {
+            eprintln!("Could not save the window's place: {e:#}");
         }
     }
 
