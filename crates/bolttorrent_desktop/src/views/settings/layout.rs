@@ -512,7 +512,7 @@ impl SettingsView {
             "{} {}",
             L(
                 "Their order and names; an empty box keeps the tab's own name. In the window: drag a tab, double click it to rename it, right click it for the rest.",
-                "Порядок и названия; пустое поле оставляет вкладке её имя. В\u{a0}окне: перетащите вкладку, двойной щелчок переименовывает, правый щелчок\u{a0}— остальное",
+                "Порядок и названия; пустое поле оставляет вкладке её имя. В\u{a0}окне: перетащите вкладку, двойной щелчок переименовывает, правый щелчок\u{a0}— остальное.",
             ),
             tab_keys(n_shown)
         ))
