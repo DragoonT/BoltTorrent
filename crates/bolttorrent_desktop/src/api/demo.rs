@@ -996,6 +996,8 @@ impl State {
                 intake_encryption: Encryption::Prefer,
                 air_port: Some(51413),
                 intake_port: Some(6881),
+                air_port_lost: None,
+                intake_port_lost: None,
                 intake_adapter: None,
                 preallocate: true,
                 incomplete_folder: Some("D:\\Downloads\\Incomplete".into()),
@@ -3587,6 +3589,12 @@ impl Backend for DemoBackend {
             let mut pick = || 49152 + s.r.below(16000.0) as u16;
             let air = air.unwrap_or_else(&mut pick);
             let intake = intake.unwrap_or_else(&mut pick);
+            if s.settings.air_port != Some(air) {
+                s.settings.air_port_lost = None;
+            }
+            if s.settings.intake_port != Some(intake) {
+                s.settings.intake_port_lost = None;
+            }
             s.settings.air_port = Some(air);
             s.settings.intake_port = Some(intake);
             if let Link::Up { listen_port, .. } = &mut s.link {

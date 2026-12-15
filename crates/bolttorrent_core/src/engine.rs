@@ -1609,9 +1609,15 @@ impl Shared {
             let mut store = self.store.lock();
             store.settings.air_port = Some(air);
             store.settings.intake_port = Some(intake);
+            // A port the owner sets is the one to keep from now on.
+            if previous.air_port != Some(air) {
+                store.settings.air_port_lost = None;
+            }
+            if previous.intake_port != Some(intake) {
+                store.settings.intake_port_lost = None;
+            }
             if let Err(e) = store.save() {
-                store.settings.air_port = previous.air_port;
-                store.settings.intake_port = previous.intake_port;
+                store.settings = previous;
                 return Err(e);
             }
         }
@@ -2156,16 +2162,17 @@ impl Shared {
                 Ok(session) => {
                     if fixed == 0 {
                         let mut store = self.store.lock();
-                        let slot = match kind {
-                            Kind::Air => &mut store.settings.air_port,
-                            Kind::Intake => &mut store.settings.intake_port,
+                        let before = store.settings.clone();
+                        let s = &mut store.settings;
+                        let (slot, lost) = match kind {
+                            Kind::Air => (&mut s.air_port, &mut s.air_port_lost),
+                            Kind::Intake => (&mut s.intake_port, &mut s.intake_port_lost),
                         };
                         *slot = Some(port);
+                        // Busy twice in a row: the first one is the one that was chosen.
+                        *lost = lost.or(remembered);
                         if let Err(e) = store.save() {
-                            match kind {
-                                Kind::Air => store.settings.air_port = remembered,
-                                Kind::Intake => store.settings.intake_port = remembered,
-                            }
+                            store.settings = before;
                             session.cancellation_token().cancel();
                             return Err(e);
                         }

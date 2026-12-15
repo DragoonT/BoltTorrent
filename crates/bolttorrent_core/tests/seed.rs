@@ -83,6 +83,26 @@ async fn remembers_both_ports_and_replaces_occupied_ones() {
         (saved.settings.air_port, saved.settings.intake_port),
         (Some(air_next), Some(intake_next))
     );
+    assert_eq!(
+        (saved.settings.air_port_lost, saved.settings.intake_port_lost),
+        (Some(air), Some(intake)),
+        "the ports that were busy are remembered"
+    );
+
+    // Set again once it is free, the old port comes back and is not missed any more.
+    drop(_occupied_air);
+    let engine = start();
+    wait_link(&engine).await;
+    assert_eq!(air_port(&engine), air_next);
+    engine
+        .set_ports(Some(i64::from(air)), Some(i64::from(intake_next)))
+        .await
+        .unwrap();
+    wait_link(&engine).await;
+    assert_eq!(air_port(&engine), air);
+    let s = engine.snapshot().settings.clone();
+    assert_eq!((s.air_port_lost, s.intake_port_lost), (None, Some(intake)));
+    engine.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

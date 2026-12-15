@@ -321,6 +321,9 @@ pub struct EngineSettings {
     /// Ports kept across restarts (config.toml can fix them instead).
     pub air_port: Option<u16>,
     pub intake_port: Option<u16>,
+    /// The port that was busy when the session started: it listens on `air_port` since.
+    pub air_port_lost: Option<u16>,
+    pub intake_port_lost: Option<u16>,
     /// None = follow Windows routing.
     pub intake_adapter: Option<String>,
     /// Intake's disk options (qBittorrent: Options → Downloads): reserve wanted files' full size,
