@@ -2,227 +2,333 @@
 
 # BoltTorrent
 
-**A Windows torrent client that seeds your own files only through one network adapter.**
+**A Windows BitTorrent client with two networks: downloads on your normal connection,<br>
+and seeding that only ever leaves through the network adapter you choose, such as your VPN.**
 
-Point Air at your VPN adapter: if the adapter goes away, every Air socket closes and nothing leaks out the
-normal route. Downloads live in Intake and use your regular internet connection.
+[Download](../../releases/latest) · [Features](#features) · [Screens](#a-closer-look) · [Build from source](#build-from-source) · [FAQ](#faq) · [Русский](README.ru.md)
 
-![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)
-![Rust](https://img.shields.io/badge/engine-Rust%20%C2%B7%20rqbit%209.1-B7410E?logo=rust&logoColor=white)
-![GPUI](https://img.shields.io/badge/window-Rust%20%C2%B7%20GPUI%20Kit-24C8DB?logo=rust&logoColor=white)
-![License](https://img.shields.io/badge/license-Apache--2.0-3DA639)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4?logo=windows&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-engine%20%2B%20window-B7410E?logo=rust&logoColor=white)
+![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-3DA639)
+<!-- After the repository exists, replace OWNER/REPO and uncomment:
+[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/OWNER/REPO?include_prereleases)](https://github.com/OWNER/REPO/releases)
+-->
 
-![BoltTorrent, the Air tab: upload over the last 30 minutes, the list of seeds and the journal](docs/screenshots/v2/air.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero-dark.gif">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/hero-light.gif">
+  <img alt="BoltTorrent in motion: seeding on Air through the VPN adapter, downloads on Intake, a download's details and the statistics" src="docs/media/hero-light.gif" width="100%">
+</picture>
 
 </div>
 
-## Why
+## Why BoltTorrent
 
-Most clients let you *prefer* an interface. For your own releases BoltTorrent binds every socket to it:
-trackers, peers, DNS, DHT and uTP all leave from the adapter's own address, with `IP_UNICAST_IF` set, so
-Windows has no other route to pick. When the adapter disappears or changes its address, seeding stops
-within a second and comes back on its own when the adapter does.
+Most clients let you *prefer* a network interface. BoltTorrent **binds** every socket of its seeding
+side to one adapter: trackers, peers, DNS, DHT and uTP all leave from the adapter's own address with
+`IP_UNICAST_IF` set, so Windows has no other route to pick. When the adapter disappears or changes its
+address, seeding stops within a second and comes back by itself when the adapter does.
 
-It keeps two jobs apart, each in its own rqbit session:
+Downloads are a separate job with separate rules, so they keep going on your regular connection
+when the VPN drops. Each side runs in its own engine session:
 
-| Tab | What it is for | Network | What it never does |
-| --- | --- | --- | --- |
-| **Air** | Seeding your own files, for example a release you published on a private tracker | Only the adapter, with a kill switch. DHT and uTP off by default | Write to those files. Storage is opened read-only and downloading is switched off per torrent |
-| **Intake** | Ordinary downloads: `.torrent`, magnet or http link, file selection, a queue, then seeding up to a ratio limit (2.0× by default) | Your regular internet connection, with DHT, peer exchange, UPnP / NAT-PMP port forwarding and LSD on; I2P if you turn it on. Keeps going when the adapter is gone | Touch Air's files. A download that would land on them is refused |
+| | **Air** — seeding | **Intake** — downloading |
+| --- | --- | --- |
+| For | Sharing your own files, for example a release you published | Ordinary downloads: `.torrent`, magnet or http link, a queue, seeding up to a ratio |
+| Network | Only the adapter you name, with a kill switch. DHT and uTP off by default | Your regular connection, with DHT, PEX, UPnP / NAT-PMP, LSD and optional I2P or SOCKS5 |
+| Files | Opened read-only; downloading is switched off for every Air torrent | Written only to the download folder; never touches Air's files |
+| If the VPN drops | Stops at once, no announces, resumes on its own | Carries on |
+
+## Two looks
+
+On first start BoltTorrent asks how it should look. You can switch at any time in
+**Settings → Appearance**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/looks-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/looks-light.png">
+  <img alt="The two looks side by side: Tablo with big figures and a live graph, Classic with menus, a sidebar and a dense table" src="docs/media/looks-light.png" width="100%">
+</picture>
+
+- **Tablo** — big figures, a 30-minute graph per network with event marks, rows or a sortable table, a
+  details panel, a mini window that stays on top.
+- **Classic** — menus, a toolbar, a sidebar with filters by state, category and tracker, a dense table
+  and a details pane, the way qBittorrent users expect.
+
+Both come in light and dark, with theme presets, your own accent colour, fonts, text size (up to
+125 %), density, corner style and the Windows 11 Mica backdrop; the parts of the window can be
+rearranged.
 
 ## Features
 
-**Downloading and seeding**
+**Seeding through one adapter (Air)**
 
-- Watch video or listen to audio while it downloads: needed pieces come first, seeking works, and there is
-  an `.m3u8` playlist for VLC and similar players
-- Per file: skip, normal or high priority (high files download first); pick files by mask (`*.mkv`,
-  `episode 0?` or `/regex/`)
-- Per torrent: upload, download and peer limits, force start past the queue, its own name in the list, a
-  category and tags, its trackers (add, remove, announce now), moving its files to another folder, the magnet
-  link, and super seeding (BEP 16) for a new release with few seeds
-- Per torrent: a seeding limit by ratio, by time or by time without upload — each the general one, none or its
-  own — and what happens then: stop, remove, remove with files or super seeding (Air: stop or super seeding)
-- Per download: sequential order or first and last pieces first; rename its files and folders
-- Queues for downloads and for seeding, a cap on all active torrents together, slow torrents left out of the
-  queue, a global peer cap, a folder that finished downloads move to, categories with their own folders
-- Automatic torrent management: a download's folder follows its category and moves with it
-- Content layout (original, subfolder, no subfolder), excluded file names by mask and files without an
-  extension, a check again on completion, copies of `.torrent` files on add and on completion
-- Add options as in qBittorrent: add stopped, a stop condition, top of the queue, skip the hash check, merge
-  trackers of a torrent already in the list, add without the dialog
-- Reserve disk space for whole files, keep unfinished downloads in a folder of their own, `.!qB` on files still
-  downloading; "Remove with files" can send them to the Recycle Bin
-- BitTorrent v2 and hybrid torrents (BEP 52): `.torrent` files and `btmh` magnet links, merkle piece checks,
-  piece layers fetched from peers, both swarms of a hybrid torrent
-- Rate limits for uTP, LAN peers and protocol overhead switchable; upload slots (all and per torrent); a cap on
-  requests per peer
-- Protocol encryption (MSE/PE: prefer, require, allow or off, per tab), DHT, peer exchange, uTP and web seeds
-  (BEP 19). For Intake also UPnP / NAT-PMP port forwarding and local peer discovery (LSD)
-- For Intake: trackers added to new downloads (a list, and a list by URL refreshed every 6 hours; not for
-  private torrents), an anonymous mode (no client name, no peer id prefix, no LSD) and an embedded HTTP tracker
-  (off by default, with port forwarding)
-- Tracker settings from qBittorrent's Advanced page: tiers, announce IP and port, concurrent HTTP announces,
-  stop timeout, reannounce on address change, HTTPS certificate check
-- Magnet links with `so=`, `ws=` and `x.pe=`; BEP 17 HTTP seeds; WebTorrent trackers are skipped
-- I2P for Intake through a SAM v3 bridge (i2pd or Java I2P): I2P trackers and peers, mixed mode, I2P peer
-  exchange, tunnel settings, a persistent `.b32.i2p` address. Air never uses I2P
-- An IP blocklist (a URL or a file, P2P/eMule format), banning a peer from the peer table or an IP, a CIDR block
-  or a range (IPv4 and IPv6), a SOCKS5 proxy for Intake (with it set, nothing of Intake goes around it)
-- Full peer table (address, client, TCP or uTP, encrypted or not, progress, speeds, totals) and adding peers
-  by hand; session stats; a live engine log with level filter and search
-- The peer table also shows qBittorrent's flags (with a legend), relevance, the files a peer has, our
-  contribution and, when switched on, the peer's country (DB-IP Lite, downloaded monthly over Intake's
-  network) and Intake peers' host names (reverse DNS, never for Air); "Copy IP:port" in its menu. Per torrent:
-  availability (distributed copies) with a pieces availability bar, HTTP sources (web seeds, a magnet's
-  `ws=` and BEP 17 HTTP seeds in one list) to add, edit and remove for Intake. A Statistics dialog (all-time traffic and ratio, waste, disk queue, request latency,
-  announces waiting) opens from the status bar. "Display seconds in ETA" in General settings
-- Add by `.torrent`, magnet or http(s) link; save the `.torrent` of any item; create a `.torrent` from a file
-  or folder with qBittorrent's options: v1, v2 or hybrid, piece size, trackers in tiers, web seeds, source,
-  private, ignore dot files, align files to pieces (v1), cancel while hashing
+- Every Air socket bound to the adapter; incoming connections listened for on its address only, never
+  `0.0.0.0`; tracker names resolved by BoltTorrent's own DNS client through the adapter
+- Kill switch: the adapter is checked every second; without it Air's session stops and its port closes
+- Your files are checked before seeding starts (every file there, right size) and opened read-only
+- Private torrents get no DHT and no peer exchange; personal tracker keys never show in the window or
+  the log
+- Air never uses LSD, UPnP, NAT-PMP, I2P, the proxy or web seeds: that traffic would not go through the
+  adapter
+
+**Downloading (Intake)**
+
+- Add by `.torrent`, magnet or http(s) link; pick files by checkbox or mask (`*.mkv`, `/regex/`); file
+  priorities; sequential order or first and last pieces first
+- Watch video or listen to audio while it downloads: needed pieces come first, seeking works, and there
+  is an `.m3u8` playlist for VLC and similar players
+- Queues, ratio and time limits with what happens after, categories with their own folders, automatic
+  torrent management, watch folders
+- BitTorrent v2 and hybrid torrents (BEP 52), magnet `so=` / `ws=` / `x.pe=`, web seeds (BEP 19), BEP 17
+  HTTP seeds, protocol encryption, an IP blocklist, banned peers
+
+**qBittorrent parity, with a Web UI**
+
+- BoltTorrent follows qBittorrent 5.3.1 feature by feature, from add options and content layout to the
+  peer table's flags, RSS rules and the Advanced page
+- **Web UI and WebAPI v2 compatible with qBittorrent**: VueTorrent, Sonarr, Radarr, Prowlarr and phone
+  apps connect to BoltTorrent as to qBittorrent. HTTPS, login, ban after failed logins, CSRF and `Host`
+  checks. Off by default
 
 **Finding and automating**
 
-- Search across your Torznab indexers (Jackett, Prowlarr) and download a result in one click
-- Search plugins in qBittorrent's format (Python 3.9+, not installed by BoltTorrent): install from a file or a
-  link, enable/disable, update from the official index; results stream into the same table as Torznab
-- Search tabs with filters (names only, seeds, size), history, kept between restarts; middle-click closes
-- RSS and Atom feeds: feed folders and order, read marks, article links and torrent links in the article text,
-  back-off for failing feeds, articles per feed
-- RSS rules as in qBittorrent: wildcards or regular expressions, episode filter, smart episode filter, ignore
-  matches for N days, tags and content layout, category and folder, clone, and import/export in qBittorrent's
-  format
-- Alternative speed limits on a schedule (every day, weekdays, weekends); several watch folders, each with its
-  own folder, category, layout and paused state, and a choice of what happens to the `.torrent`
-- Notifications as in qBittorrent: a master switch, torrent added, download finished, torrent and tracker errors
+- Search across your Torznab indexers (Jackett, Prowlarr) and qBittorrent-format search plugins
+  (Python 3.9+), results in one table, with tabs and history
+- RSS and Atom feeds with auto-download rules as in qBittorrent (wildcards or regex, episode filters,
+  import and export in qBittorrent's format)
+- Alternative speed limits on a schedule, Quiet mode (one switch caps upload so games and calls keep
+  the network), notifications, e-mail, run a program on add or finish
+
+**Seeing what happened**
+
+- **Statistics** (Ctrl+3): traffic by day or month for Air and Intake, records, ratio over time, the
+  hours of the week, top torrents, trackers and categories, a year grid; export as CSV
+- **Awards**: forty achievements counted from what the client really did, with their progress
+- Drag across the graph to see how much moved in that span and which torrents moved it
+- A live engine log with level filter and search; an event journal per torrent
+
+**Window and keyboard**
+
+- English and Russian; tray icon, start with Windows, `.torrent` and magnet links opened by BoltTorrent
+- A command palette (Ctrl+P) and a key for every action; lock the window with a password
+- Settings in one searchable window, saved at once, with undo and "reset to default" per setting
+
+<details>
+<summary><b>The full list</b> (everything qBittorrent 5.3.1 users look for, and what is left out)</summary>
+
+**Downloading and seeding**
+
+- Per file: skip, normal or high priority; pick files by mask (`*.mkv`, `episode 0?` or `/regex/`)
+- Per torrent: upload, download and peer limits, force start past the queue, its own name in the list, a
+  category and tags, its trackers (add, remove, announce now), moving its files, the magnet link, and
+  super seeding (BEP 16)
+- Per torrent: a seeding limit by ratio, by time or by time without upload — each the general one, none
+  or its own — and what happens then: stop, remove, remove with files or super seeding (Air: stop or
+  super seeding)
+- Per download: sequential order or first and last pieces first; rename its files and folders
+- Queues for downloads and for seeding, a cap on all active torrents together, slow torrents left out of
+  the queue, a global peer cap, a folder that finished downloads move to, categories with their own
+  folders; automatic torrent management
+- Content layout (original, subfolder, no subfolder), excluded file names by mask, a check again on
+  completion, copies of `.torrent` files on add and on completion
+- Add options as in qBittorrent: add stopped, a stop condition, top of the queue, skip the hash check,
+  merge trackers of a torrent already in the list, add without the dialog
+- Reserve disk space for whole files, keep unfinished downloads in a folder of their own, `.!qB` on files
+  still downloading; "Remove with files" can send them to the Recycle Bin
+- BitTorrent v2 and hybrid torrents (BEP 52): `.torrent` files and `btmh` magnet links, merkle piece
+  checks, piece layers fetched from peers, both swarms of a hybrid torrent
+- Rate limits for uTP, LAN peers and protocol overhead; upload slots; a cap on requests per peer
+- Protocol encryption (MSE/PE: prefer, require, allow or off, per network), DHT, peer exchange, uTP and
+  web seeds. For Intake also UPnP / NAT-PMP and local peer discovery (LSD)
+- For Intake: trackers added to new downloads (a list, and a list by URL refreshed every 6 hours; not for
+  private torrents), an anonymous mode and an embedded HTTP tracker (off by default)
+- Tracker settings from qBittorrent's Advanced page: tiers, announce IP and port, concurrent HTTP
+  announces, stop timeout, reannounce on address change, HTTPS certificate check
+- I2P for Intake through a SAM v3 bridge (i2pd or Java I2P): I2P trackers and peers, mixed mode, I2P peer
+  exchange, tunnel settings, a persistent `.b32.i2p` address. Air never uses I2P
+- An IP blocklist (a URL or a file, P2P/eMule format), banning a peer, an IP, a CIDR block or a range,
+  a SOCKS5 proxy for Intake (with it set, nothing of Intake goes around it)
+- Peer table with qBittorrent's flags and legend, client, TCP or uTP, encryption, progress, relevance,
+  the files a peer has, our contribution and, when switched on, the peer's country (DB-IP Lite) and
+  Intake peers' host names; add peers by hand
+- Availability with a pieces availability bar; HTTP sources (web seeds, a magnet's `ws=`, BEP 17) to add,
+  edit and remove for Intake; a session Statistics dialog (all-time traffic, waste, disk queue, request
+  latency)
+- Create a `.torrent` from a file or folder: v1, v2 or hybrid, piece size, trackers in tiers, web seeds,
+  source, private, ignore dot files, align files to pieces (v1), cancel while hashing
+
+**Finding and automating**
+
+- Search plugins in qBittorrent's format: install from a file or a link, enable or disable, update from
+  the official index; search tabs with filters (names only, seeds, size) and history
+- RSS: feed folders and order, read marks, article and torrent links in the article text, back-off for
+  failing feeds; rules with smart episode filter, ignore matches for N days, tags, content layout,
+  category and folder, clone
+- Watch folders, each with its own folder, category, layout and paused state
 - Run a program when a torrent is added or finishes, with all of qBittorrent's parameters
-  (`%N %L %G %F %R %D %C %Z %T %I %J %K`, `%F` is the content path, `%D` the save folder); a console window if
-  you want one. When a download finishes, optionally sleep or shut down with a minute to cancel
-- E-mail when a download finishes: several recipients, STARTTLS or SSL/TLS, login with the password kept
-  encrypted by Windows (DPAPI), a test e-mail
-- Web UI and WebAPI v2 compatible with qBittorrent 5.3.1: VueTorrent, Sonarr, Radarr, Prowlarr and phone apps
-  connect to BoltTorrent as to qBittorrent; a built-in page of its own; HTTPS, login, ban after failed logins,
-  CSRF and `Host` checks, DynDNS. Off by default: **Settings → Access**
-- Tray icon, start with Windows, `.torrent` and magnet links opened by BoltTorrent (per user, switchable back)
+  (`%N %L %G %F %R %D %C %Z %T %I %J %K`); sleep or shut down when downloads finish, with a minute to
+  cancel
+- E-mail when a download finishes: several recipients, STARTTLS or SSL/TLS, the password kept encrypted
+  by Windows (DPAPI)
 - A local HTTP API with Prometheus metrics, on `127.0.0.1` only and off by default
 
 **Window and behaviour**
 
-- Filter by tracker (no tracker, tracker error, other error, warning, each site); search by info hash; in
-  Classic, start, stop or remove everything in a filter from its menu
-- A "Copy" submenu (name, info hash v1 and v2, magnet link, comment, content path), "Copy path" on the Files
-  tab, invert selection, a second sort column and "Open destination folder" (Classic)
-- Pause the whole session and resume exactly what ran; start the session paused; a time limit on waiting at exit
-- Lock the window with a password (Ctrl+Alt+L, kept as a PBKDF2 hash); ask before removing, exiting and
-  rechecking; speed in the window title; keep the PC awake while seeding
+- Filter by state, category and tracker (no tracker, tracker error, warning, each site); search by
+  info hash; in Classic, start, stop or remove everything in a filter
+- A "Copy" submenu (name, info hash v1 and v2, magnet link, comment, content path), invert selection, a
+  second sort column, "Open destination folder"
+- Pause the whole session and resume exactly what ran; start paused; a time limit on waiting at exit
+- Lock the window with a password (kept as a PBKDF2 hash); ask before removing, exiting and rechecking;
+  speed in the window title; keep the PC awake while seeding
 - Mark-of-the-Web on Intake's downloaded files (on by default)
-- A log file with rotation and removal of old copies; a Peers tab in the log with refused addresses
-- An Advanced page: peer timeouts, DHT bootstrap nodes, window refresh interval
+- A log file with rotation; a Peers page in the log with refused addresses
 
-**What only BoltTorrent has**
+**Left out**: the DLNA media server and mDNS; WebTorrent (WebRTC); the fast extension (BEP 6); I2P DHT
+and UDP trackers over I2P; read cache statistics (rqbit has no read cache).
 
-- Air: your own releases seeded read-only through one adapter, with a kill switch
-- A 30-minute graph per tab with event marks; on Air's, the time without the adapter is hatched out. Drag across it
-  to see how much moved in that span and which items moved it; they light up in the list
-- Copies-given-away cells for Air, ratio progress for Intake, a 16-week upload heatmap
-- Quiet mode: one switch caps upload so games and calls keep the network; it can have its own upload and
-  download limits
-- Rows or a dense sortable table, filters by state and category, multi-select with bulk actions
-- Keyboard first: every action has a key, the graph and the heatmap included
-- English and Russian
+</details>
 
-**Left out**: the DLNA media server and mDNS; WebTorrent (WebRTC); the whole fast extension (BEP 6); I2P DHT and
-UDP trackers over I2P; read cache statistics (rqbit has no read cache); outgoing connections per second. Air
-never uses LSD, UPnP, NAT-PMP, I2P, the proxy or web seeds: that traffic would not go through the adapter.
+## A closer look
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/v2/intake-details.png" alt="Intake with a download's details open: piece map, numbers and ratio limit"></td>
-    <td width="50%"><img src="docs/screenshots/v2/air-brush.png" alt="A span selected on the Air graph, with who sent the most in it"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Intake, a download's details</sub></td>
-    <td align="center"><sub>A span selected on the graph</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/v2/intake-table.png" alt="Intake as a dense table with sortable columns"></td>
-    <td><img src="docs/screenshots/v2/air-gate.png" alt="The window before adding a torrent to Air: the folder check"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Table view</sub></td>
-    <td align="center"><sub>Before adding: BoltTorrent checks your files</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/v2/air-lost.png" alt="The adapter is gone: Air stopped, the time without it hatched on the graph"></td>
-    <td><img src="docs/screenshots/v2/air-light.png" alt="The Air tab in the light theme"></td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/killswitch-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/killswitch-light.png">
+        <img alt="The adapter is gone: Air stopped, the time without it hatched on the graph" src="docs/media/killswitch-light.png">
+      </picture>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/details-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/details-light.png">
+        <img alt="A download's details: piece map, numbers and its ratio limit" src="docs/media/details-light.png">
+      </picture>
+    </td>
   </tr>
   <tr>
     <td align="center"><sub>No adapter: Air stops, downloads go on</sub></td>
-    <td align="center"><sub>Light theme</sub></td>
+    <td align="center"><sub>A download's details</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/v2/search.png" alt="Search across Torznab indexers with results sorted by seeders"></td>
-    <td><img src="docs/screenshots/v2/rss.png" alt="RSS feeds with their items and auto-download rules"></td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/stats-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/stats-light.png">
+        <img alt="Statistics: traffic per day for Air and Intake, records, the hours of the week" src="docs/media/stats-light.png">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/awards-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/awards-light.png">
+        <img alt="Awards: achievements with their progress" src="docs/media/awards-light.png">
+      </picture>
+    </td>
   </tr>
   <tr>
-    <td align="center"><sub>Search through your indexers</sub></td>
-    <td align="center"><sub>RSS with auto-download rules</sub></td>
+    <td align="center"><sub>Statistics</sub></td>
+    <td align="center"><sub>Awards</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/v2/intake-options.png" alt="A download's own options: name, category, tags, limits, seeding, queue, folder"></td>
-    <td><img src="docs/screenshots/v2/settings-net.png" alt="Network settings: Air through the adapter, Intake on the regular internet, encryption per tab"></td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/search-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/search-light.png">
+        <img alt="Search across Torznab indexers and search plugins, results sorted by seeders" src="docs/media/search-light.png">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/rss-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/rss-light.png">
+        <img alt="RSS feeds with auto-download rules" src="docs/media/rss-light.png">
+      </picture>
+    </td>
   </tr>
   <tr>
-    <td align="center"><sub>Options of one torrent</sub></td>
-    <td align="center"><sub>Network per tab</sub></td>
+    <td align="center"><sub>Search: indexers and plugins</sub></td>
+    <td align="center"><sub>RSS with download rules</sub></td>
+  </tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/settings-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/settings-light.png">
+        <img alt="Settings: one searchable window; Air through the adapter, Intake on the regular network" src="docs/media/settings-light.png">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/media/appearance-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/media/appearance-light.png">
+        <img alt="Appearance: a live preview of the window, theme presets, accent, fonts, density" src="docs/media/appearance-light.png">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Settings</sub></td>
+    <td align="center"><sub>Appearance with a live preview</sub></td>
   </tr>
 </table>
 
-## Quick start
+## Install
 
-1. Build it (see [Build](#build)) and install it with `tools\deploy.ps1`, which puts it in
-   `%LOCALAPPDATA%\Programs\BoltTorrent` with a Start menu shortcut and an entry in Settings > Apps (no
-   administrator rights). It is a single native executable with no browser runtime; you can also run
-   `bolttorrent.exe` from `dist\` without installing.
-2. Run it once. It writes `%APPDATA%\bolttorrent\config.toml` with comments.
-3. Set `interface` to your adapter's name and restart: Air seeds only through it. Names are listed by
+1. Download the latest release from the [Releases](../../releases) page. `bolttorrent-setup.exe` installs
+   BoltTorrent for your user only (no administrator rights), with a Start menu shortcut and an entry in
+   **Settings → Apps**. A portable `.zip` is there too.
+2. Run BoltTorrent. On first start it asks for a look and writes `%APPDATA%\bolttorrent\config.toml`, with
+   comments.
+3. **For Air**, set `interface` in `config.toml` to your VPN adapter's name and restart
+   (**Settings → Network → Adapter → config.toml** opens the file). Adapter names are listed by
    `Get-NetAdapter | Format-Table Name, Status`. Intake needs nothing set up.
-4. If Windows asks about the firewall, allow it: Air listens on the adapter's address and Intake on its own
-   port, and incoming connections need the rule.
+4. If Windows asks about the firewall, allow it: Air listens on the adapter's address and Intake on its
+   own port.
 5. Drop a `.torrent` on the window, or paste a magnet or http link with Ctrl+V.
 
-The interface is in English. Russian is one switch away in **Settings → General → Language**.
+Seeds and settings live in `%APPDATA%\bolttorrent` and survive updates and uninstalling.
+
+### System requirements
+
+- Windows 10 or Windows 11, 64-bit (x64)
+- A graphics adapter with Direct3D 11 (the window is drawn on the GPU); the Mica backdrop needs
+  Windows 11 22H2 or later
+- For Air: any network adapter with an address, for example a WireGuard, OpenVPN or other VPN adapter
+- Optional: Python 3.9+ for search plugins; an I2P router (i2pd or Java I2P) for I2P
 
 ## Adding a torrent
 
-Drop a `.torrent`, press **Seed files** / **Add** (Ctrl+O) or paste a link. The window that opens asks three
-things:
+Drop a `.torrent`, press **Add** (Ctrl+O) or paste a link. The window that opens asks three things:
 
 1. **What to do**: download to Intake, or seed your own files on Air.
 2. **Network**: for Air, a reminder that it goes only through the adapter; for Intake, that it uses your
    regular connection.
-3. **Files**. For Air, the folder with the source files (the release folder or the one it sits in); BoltTorrent
-   shows at once whether every file is there and has the right size. For Intake, the download folder, free
-   space, checkboxes per file, the ratio limit and *Start now*.
+3. **Files**. For Air, the folder with your files; BoltTorrent shows at once whether every file is there
+   and has the right size. For Intake, the download folder, free space, a checkbox per file, the ratio
+   limit and *Start now*.
 
-Seeding to a private tracker: download the `.torrent` **from your own topic's page** after you publish. That
-copy carries your personal key. BoltTorrent verifies the pieces and reports a complete source (`left=0`) to the
-tracker. Personal keys never show up in the window or the log.
+Seeding your own release to a private tracker: download the `.torrent` **from your own upload's page**
+after you publish, because that copy carries your personal key. BoltTorrent verifies the pieces and
+reports a complete source (`left=0`) to the tracker.
 
-A magnet or http link is resolved in the session of the tab it goes to. For Intake that is the regular
-network, with the trackers in the link (`tr=`) and DHT. For Air it is the adapter: without the adapter an Air
-link cannot be opened.
+A magnet or http link is resolved in the session of the network it goes to: for Intake the regular
+network, for Air the adapter (without the adapter an Air link cannot be opened).
 
 ## Configuration
 
-`%APPDATA%\bolttorrent\config.toml`, or your own file with `bolttorrent.exe --config D:\bolttorrent\config.toml`:
+Almost everything is set in the window (**Ctrl+,**). The few things that need a restart live in
+`%APPDATA%\bolttorrent\config.toml` (or your own file: `bolttorrent.exe --config D:\bolttorrent\config.toml`):
 
 ```toml
 # Air: everything here goes through the adapter
 interface = "TorrentVPN"   # the adapter's name from Network Connections
 listen_port = 0            # Air's incoming port on the adapter's address; 0 picks a free one
 # announce_port = 50122    # if the port is seen outside under another number
-dns = ["1.1.1.1"]          # DNS for tracker names ("address" or "address:port"), queried through the adapter
+dns = ["1.1.1.1"]          # DNS for tracker names, queried through the adapter
 
 # Intake: the regular network
 intake_listen_port = 0     # Intake's incoming port; 0 picks a free one, UPnP asks the router to open it
@@ -231,12 +337,6 @@ quiet_upload_kib = 256     # upload cap in Quiet mode, KiB/s
 # peer_id_prefix = "-qB4650-"   # exactly 8 characters, if a tracker rejects rqbit's id
 # data_dir = "D:\\bolttorrent"     # where the list and history live
 ```
-
-Everything else is set in the window (Ctrl+,): theme and language, tray and start with Windows, speed limits
-and their schedule, peer caps and queues, the network of each tab (encryption, DHT and uTP for Air; also UPnP
-and LSD for Intake), the blocklist, banned peers and Intake's proxy, I2P, folders and categories, watch folders,
-Torznab indexers and search plugins, notifications and e-mail, the Web UI, the local API and log detail. Windows reserves port ranges for Hyper-V and WSL; if the port you set is one of them,
-BoltTorrent takes a random one and says so in the journal.
 
 ## What is guaranteed
 
@@ -247,43 +347,44 @@ For **Air**, every byte goes through the adapter:
 | Outgoing sockets (trackers, peers, DNS) | Bound to the adapter: its IP as the source address plus `IP_UNICAST_IF`, so no other interface can carry them |
 | Incoming connections | Listened for on the adapter's address only, never `0.0.0.0` |
 | Tracker names | Resolved by BoltTorrent's own DNS client through the adapter; the system resolver is not used |
-| Magnet and http links | Only inside Air's live session: trackers, DHT and the http fetch all go through the adapter and its DNS |
-| DHT and uTP | Off by default; when on, bound to the adapter. LSD, UPnP, NAT-PMP and I2P are never used. Private torrents get no DHT and no peer exchange |
+| Magnet and http links | Only inside Air's live session: trackers, DHT and the http fetch all go through the adapter |
+| DHT and uTP | Off by default; when on, bound to the adapter. LSD, UPnP, NAT-PMP and I2P are never used |
 | Adapter lost or its IP changed | Checked every second. Air's session stops, its port closes, no announces; it restarts by itself when the adapter is back |
 | Air files | Read-only storage and no downloading for every Air torrent. A hash mismatch is an error, and nothing is reported to the tracker |
 
-**Intake** runs in a separate session on Windows' normal routing and DNS, so the adapter coming and going
-never stops a download. And for both:
+And for both networks:
 
 | What | How |
 | --- | --- |
 | Intake files | Written only to the chosen download folder. Deleting a download with its files never touches Air's files |
-| Player and API | A server on `127.0.0.1` only: random token in the player's paths, the API is opt-in and checks `Host` |
-| Web UI | Off by default. On "all addresses", connections that arrive on Air's adapter are closed at once; Air's adapter is used only if you pick it, with a warning. Its port is forwarded only through Intake. What Air forbids (moving, renaming, deleting files) answers 409 |
-| Embedded tracker | Off by default; never listens on Air's adapter, and a new Air address is refused at once |
-| App traffic | E-mail, RSS, search plugins and DynDNS use the regular network; the country database and tracker lists go over Intake's network (its binding and proxy). Nothing new is bound to Air's adapter, and Air peers' addresses never go to the system DNS |
-| Restart | BoltTorrent, not rqbit, restores the list: nothing starts before it has its tab, storage and place in the queue |
+| Player and API | A server on `127.0.0.1` only: a random token in the player's paths; the API is opt-in and checks `Host` |
+| Web UI | Off by default. Connections that arrive on Air's adapter are closed at once; its port is forwarded only through Intake |
+| App traffic | E-mail, RSS, search plugins and DynDNS use the regular network; nothing new is bound to Air's adapter |
+| Restart | BoltTorrent restores the list itself: nothing starts before it has its network, storage and place in the queue |
 
 ## Keyboard
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+1 / Ctrl+2 | Air / Intake |
+| Ctrl+1 / Ctrl+2 / Ctrl+3 | Air / Intake / Statistics |
+| Ctrl+P | Command palette |
 | Ctrl+O, Ctrl+V | Add a torrent, paste a link |
-| ↑ ↓, Enter | Move in the list, open details |
-| Space, Del | Pause or resume, remove |
-| Ctrl+click, Shift+click, Ctrl+A | Select several |
-| Ctrl+Shift+A | Invert the selection |
-| Ctrl+E | Open the destination folder (Classic) |
+| Ctrl+F, Ctrl+K, Ctrl+R | Find in the list, search, RSS |
+| Ctrl+L, Ctrl+, | Log, settings |
+| ↑ ↓, Enter, Space, Del | Move in the list, open details, pause or resume, remove |
+| Ctrl+A, Ctrl+Shift+A | Select all, invert the selection |
+| Ctrl+Shift+N | Create a `.torrent` |
+| Ctrl+Shift+Q | Quiet mode |
+| Ctrl+Shift+M | Mini window |
 | Ctrl+Alt+L | Lock the window |
-| Alt+↑ ↓ | Move in the queue |
-| Ctrl+F, Ctrl+L, Ctrl+, | Search, log, settings |
-| ← → on the graph, Shift to select | Move in time, select a span |
 
-## Local HTTP API
+## Web UI and local API
 
-Off by default. Turn it on in **Settings → Access**; it listens on `127.0.0.1` (port 3030 unless you change
-it) and keeps rqbit's paths:
+The **Web UI** (Settings → Access) speaks qBittorrent's WebAPI v2, so qBittorrent clients and tools
+connect to it as they would to qBittorrent 5.3.1; it also has a built-in page of its own.
+
+The **local HTTP API** (also Settings → Access, off by default) listens on `127.0.0.1:3030` and keeps
+rqbit's paths:
 
 ```text
 GET  /torrents                         GET  /stats
@@ -295,65 +396,94 @@ POST /torrents/{hash}/pause|start|forget|delete
 ```
 
 Requests with a foreign `Host` header, or sent by a web page (`Origin`, `Sec-Fetch-Site`), are refused.
-For qBittorrent clients (VueTorrent, Sonarr, Radarr) use the Web UI instead: it speaks qBittorrent's WebAPI v2.
 
-## Build
+## Build from source
 
-You need Rust (MSVC toolchain), Visual Studio 2022 Build Tools with the Windows SDK, and CMake on `PATH`.
-
-```powershell
-cargo build --release -p bolttorrent-desktop    # bolttorrent.exe
-cargo build --release -p bolttorrent            # the classic GPUI window, bolttorrent-classic.exe
-```
-
-`tools\deploy.ps1` builds both exes, updates `dist\`, installs them into `%LOCALAPPDATA%\Programs\BoltTorrent`
-(Start menu shortcut, Settings > Apps entry; the autostart entry and the `.torrent` / `magnet` handlers are
-pointed there too) and restarts BoltTorrent: a running copy is asked to quit with `bolttorrent.exe --do quit` (like the tray menu's
-Quit, so the list is saved), and the installed build opens. The previous `.exe` files in `dist\` move to `dist\old\<time>\`.
-`-NoBuild` installs what is already built (the first install), `-NoRestart` leaves a running copy alone.
-Uninstall from Settings > Apps, or run `uninstall.ps1` in the install folder; seeds and settings in
-`%APPDATA%\bolttorrent` stay. If the linker fails with `LNK1104` (the path to `target` is too long), use a short
-one: `$env:CARGO_TARGET_DIR = "C:\sb-target"` (`deploy.ps1` already does).
-
-## Tests and checks
-
-None of these open a window on screen.
+You need Rust (MSVC toolchain), Visual Studio 2022 Build Tools with the Windows SDK, and CMake on
+`PATH`.
 
 ```powershell
-cargo test -p librqbit-dualstack-sockets                       # binding to the adapter
-cargo test -p bolttorrent-core                                    # engine: Air on the adapter, Intake apart, queue, ratio limit, kill switch, DNS, port
-cargo test -p bolttorrent-services -p bolttorrent-desktop            # services, local server, GPUI window logic
-cargo test --workspace                                         # everything, rqbit's tests included
+cargo build --release -p bolttorrent-desktop    # target\release\bolttorrent.exe
 ```
 
-- **The window without the engine**: run `bolttorrent.exe --demo` (or pass flags like `--mode intake --scenario lost|empty --theme light --lang ru --open gate|details|settings|logs|create|rss|search|plugins|sessionstats --brush 10-6`). A demo engine with believable data stands in.
-- **Screenshots of every view**: `tools\gpui-shots.ps1` (`--offscreen --shot`). `-Lang ru` takes them in Russian.
-- **The real window with the real engine, off screen and without focus**: `bolttorrent.exe --config <config.toml with its own data_dir> --offscreen --shot <out.png>` takes screenshots of the live build without focusing or showing a window.
-- **On a real adapter** (traffic stays on this computer):
+If the linker fails with `LNK1104` (the path to `target` is too long), use a short one:
+`$env:CARGO_TARGET_DIR = "C:\sb-target"`.
 
-  ```powershell
-  $env:BOLTTORRENT_REAL_ADAPTER = "TorrentVPN"
-  cargo test -p bolttorrent-core --test seed real_adapter -- --ignored --nocapture
-  ```
+Tests (none of them open a window on screen):
 
-## Layout
+```powershell
+cargo test -p bolttorrent-core -p bolttorrent-services -p bolttorrent-desktop
+cargo clippy --release --all-targets -- -D warnings
+```
+
+`bolttorrent.exe --demo` runs the window on a demo engine with believable data and no network.
+`tools\readme-media.ps1` renders every picture and animation in this README from it, off screen. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the rest.
+
+<details>
+<summary><b>Repository layout</b></summary>
 
 | Path | What lives there |
 | --- | --- |
 | `crates/librqbit` and its neighbours | rqbit 9.1.0 with BoltTorrent's changes (listed in `NOTICE`) |
-| `crates/dualstack_sockets` | Binding sockets to the adapter on Windows |
-| `crates/i2p_sam` | `librqbit-i2p-sam`: the SAM v3 client for Intake's I2P |
+| `crates/dualstack_sockets` | Binding sockets to one adapter on Windows |
+| `crates/i2p_sam` | The SAM v3 client for Intake's I2P |
 | `crates/upnp` | UPnP and NAT-PMP port forwarding (Intake only) |
-| `crates/bolttorrent_core` | The engine: Air's adapter-bound session with the kill switch, Intake's session, queue, share limits, placing files, v2, I2P, embedded tracker, history, journal, `seeds.json` |
-| `crates/bolttorrent_services` | Shared desktop services: app settings, RSS & feeds, Torznab search and search plugins, local stream/API server, Web UI and WebAPI v2, watch folders, notifications and e-mail, log file, Windows integration |
-| `crates/bolttorrent_desktop` | The main GPUI + GPUI Kit window (`bolttorrent.exe`), single-instance IPC, system tray, views |
-| `crates/bolttorrent` | The classic GPUI window (`bolttorrent-classic.exe`) |
+| `crates/bolttorrent_core` | The engine: Air's adapter-bound session with the kill switch, Intake's session, queue, share limits, history, journal |
+| `crates/bolttorrent_services` | App settings, RSS, Torznab search and search plugins, the local server, Web UI and WebAPI v2, watch folders, notifications, Windows integration |
+| `crates/bolttorrent_desktop` | The window (`bolttorrent.exe`) on GPUI and GPUI Kit, the tray, single-instance IPC |
+| `crates/bolttorrent` | The first, older window (`bolttorrent-classic.exe`) |
 
-Development notes, what was checked and what was not: [docs/STATUS.md](docs/STATUS.md) (in Russian).
+</details>
 
-## Credits and license
+## FAQ
 
-BoltTorrent is built on [rqbit](https://github.com/ikatson/rqbit) by Igor Katson (the BitTorrent engine).
-Its desktop window is built in Rust with [GPUI Kit](https://gpui-kit.com) and GPUI. Changes to rqbit are listed in [NOTICE](NOTICE).
+**Is BoltTorrent legal to use?**
+BoltTorrent is a general-purpose BitTorrent client, like qBittorrent or Transmission. BitTorrent is a
+file-transfer protocol; share what you have the right to share: your own work, openly licensed media,
+Linux images and the like.
 
-Apache-2.0, like rqbit. See [LICENSE](LICENSE).
+**Does Air work with my VPN?**
+Air works with any adapter Windows lists in Network Connections that has an address: WireGuard,
+OpenVPN (Wintun or TAP), Tailscale and other VPN or tunnel adapters. BoltTorrent does not configure the
+VPN; it only refuses to seed through anything else.
+
+**What happens when the VPN disconnects?**
+Air's session stops within a second: its sockets close, its port closes and nothing is announced.
+Intake keeps downloading on your regular connection. When the adapter comes back, Air resumes by
+itself; the gap is hatched on the graph.
+
+**Can I use only one of the two networks?**
+Yes. Intake works without any adapter set; Air waits until its adapter exists. Both can share one
+list if you prefer (Settings → Layout).
+
+**Is it a fork of qBittorrent?**
+No. The engine is a fork of [rqbit](https://github.com/ikatson/rqbit), written in Rust; the window is
+native, drawn with GPUI. BoltTorrent follows qBittorrent's features and Web API so the same tools work
+with it.
+
+**macOS or Linux?**
+Not now. Binding to an adapter uses Windows' `IP_UNICAST_IF`, and the window, tray and shell
+integration are written for Windows.
+
+**Does it collect any data?**
+No telemetry. Besides BitTorrent traffic, BoltTorrent only reaches the network for things you turn on:
+RSS feeds, search, tracker lists by URL, the peer country database, e-mail, DynDNS.
+
+## Credits
+
+- [rqbit](https://github.com/ikatson/rqbit) by Igor Katson — the BitTorrent engine BoltTorrent is built on
+  (Apache-2.0)
+- [GPUI](https://github.com/zed-industries/zed) by Zed Industries and
+  [GPUI Kit](https://github.com/longbridge/gpui-kit) by Longbridge — the window (Apache-2.0)
+- [Lucide](https://lucide.dev) icons (ISC) and the [Inter](https://rsms.me/inter/) typeface by Rasmus
+  Andersson (SIL Open Font License 1.1)
+- [DB-IP](https://db-ip.com) "IP to Country Lite" for peer countries (CC BY 4.0), downloaded at run time
+  when switched on
+- qBittorrent, whose features and Web API BoltTorrent follows
+
+Third-party licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## License
+
+Apache-2.0, like rqbit. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
