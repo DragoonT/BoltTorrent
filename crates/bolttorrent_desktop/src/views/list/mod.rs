@@ -1315,6 +1315,11 @@ impl ListView {
                     ))),
             );
         }
+        // An empty list has the same ways in, larger, in its middle: the header does not
+        // repeat them.
+        if f.all.is_empty() {
+            return head.into_any_element();
+        }
         // Air only: the merged tab has its own way to seed (the round button beside Add), and
         // Ctrl+Shift+N, the palette and the menus still create a .torrent there. Short of room
         // it keeps only its icon.
