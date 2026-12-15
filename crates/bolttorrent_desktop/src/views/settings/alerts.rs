@@ -1018,7 +1018,7 @@ impl SettingsView {
             cx,
         );
         let windows = ui::Group::new(L("Windows notifications", "Уведомления Windows"))
-            .icon("bell")
+            .icon("message-square")
             .about(L(
                 "Windows pop-ups: what BoltTorrent tells you about",
                 "Всплывающие сообщения Windows: о чём BoltTorrent сообщает",
@@ -1295,8 +1295,8 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .when(testing, |d| d.child(spinner("set-al-testing", 14., p)))
-                    .when(sent, |d| d.child(theme::svg_icon("check", 14., p.green)))
+                    .when(testing, |d| d.child(spinner("set-al-testing", 16., p)))
+                    .when(sent, |d| d.child(theme::svg_icon("check", 16., p.green)))
                     .child(button),
             )
             .sub(mail_on)
@@ -1450,7 +1450,7 @@ impl SettingsView {
                 }),
             );
         let reading = ui::Group::new(L("Reading feeds", "Чтение лент"))
-            .icon("rss")
+            .icon("clock")
             .about(L(
                 "How often feeds are checked and how many items they keep",
                 "Как часто проверять ленты и сколько записей хранить",

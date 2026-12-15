@@ -135,7 +135,7 @@ impl SettingsView {
         // ---- banned peers ---------------------------------------------------------------------
         let words = "ban banned unban блокировка заблокированные разблокировать";
         let mut banned = ui::Group::new(L("Banned peers", "Заблокированные пиры"))
-            .icon("user-x")
+            .icon("ban")
             .about(L(
                 "Addresses you banned yourself, here or in a torrent's peers",
                 "Адреса, которые вы заблокировали сами: здесь или в пирах раздачи",

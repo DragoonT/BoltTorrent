@@ -1171,7 +1171,7 @@ impl SettingsView {
                     .text_color(p.text)
                     .child(now),
             )
-            .child(theme::svg_icon("chevrons-up-down", 13., p.text_3))
+            .child(theme::svg_icon("chevrons-up-down", 16., p.text_3))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let pg = &mut this.look_page;
                 pg.picking = if pg.picking == Some(slot) {
@@ -1301,7 +1301,7 @@ impl SettingsView {
                                     .text_color(if on { pal.text } else { pal.text_2 })
                                     .child(name),
                             )
-                            .when(on, |d| d.child(theme::icon(glyph::CHECK, 13., pal.k)))
+                            .when(on, |d| d.child(theme::icon(glyph::CHECK, 16., pal.k)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.pick_font(slot, Some(name.to_owned()), cx)
                             }))
@@ -1344,7 +1344,7 @@ impl SettingsView {
                             .items_center()
                             .gap(px(6.))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(theme::svg_icon("search", 13., p.text_3))
+                            .child(theme::svg_icon("search", 16., p.text_3))
                             .child(
                                 div().flex_1().min_w_0().child(
                                     Input::new(&search)
@@ -1961,7 +1961,7 @@ fn check_badge(p: &Palette) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(theme::icon(glyph::CHECK, 11., p.k_ink))
+        .child(theme::icon(glyph::CHECK, 12., p.k_ink))
 }
 
 /// A look drawn in a few blocks of the theme on screen: Tablo's tiles over the list, Classic's

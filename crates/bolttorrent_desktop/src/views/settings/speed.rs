@@ -71,7 +71,7 @@ impl SettingsView {
         )
         .keywords(LIMIT_WORDS);
         let global = ui::Group::new(L("Full speed", "Полная скорость"))
-            .icon("gauge")
+            .icon("arrow-up-down")
             .about(L(
                 "Caps for all torrents together while Quiet mode is off",
                 "Общие пределы для всех раздач, пока тихий режим выключен",

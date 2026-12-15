@@ -368,7 +368,7 @@ impl SettingsView {
                     "set-idx-wait",
                     L("Reading the indexers…", "Читаем индексаторы…"),
                 )
-                .control(spinner("set-idx-wait-spin", 14., p));
+                .control(spinner("set-idx-wait-spin", 16., p));
                 return vec![how, wait];
             }
         };

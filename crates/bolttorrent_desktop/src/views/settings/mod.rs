@@ -1899,7 +1899,8 @@ impl SettingsView {
                 .child(
                     div()
                         .text_color(if on { p.text } else { p.text_3 })
-                        .child(theme::svg_icon_inherit(section_svg(s), 15.)),
+                        // The open section's icon is its Fill twin.
+                        .child(theme::svg_icon_inherit_as(section_svg(s), 16., on)),
                 )
                 .child(div().flex_1().min_w_0().truncate().child(s.label()))
                 .when_some(count, |d, n| {
@@ -1970,7 +1971,7 @@ impl SettingsView {
             .items_center()
             .gap(px(7.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(theme::svg_icon("search", 14., p.text_3))
+            .child(theme::svg_icon("search", 16., p.text_3))
             .child(
                 div().flex_1().min_w_0().child(
                     Input::new(&search_state)
@@ -2006,7 +2007,7 @@ impl SettingsView {
                         // 22 px to the eye, the box's whole height to the pointer.
                         icon_button(
                             "set-search-clear",
-                            theme::svg_icon_inherit("x", 11.),
+                            theme::svg_icon_inherit("x", 12.),
                             22.,
                             28.,
                             6.,
@@ -2069,7 +2070,7 @@ impl SettingsView {
                 .child(
                     div()
                         .text_color(if on { p.text } else { p.text_3 })
-                        .child(theme::svg_icon_inherit("undo-2", 15.)),
+                        .child(theme::svg_icon_inherit_as("undo-2", 16., on)),
                 )
                 .child(
                     div()
@@ -2460,7 +2461,7 @@ impl SettingsView {
             .text_size(theme::fs(12.5))
             .line_height(theme::fs(16.))
             .text_color(p.text)
-            .child(theme::svg_icon("circle-check", 14., p.text_2))
+            .child(theme::svg_icon("circle-check", 16., p.text_2))
             .child(div().max_w(px(420.)).truncate().child(text))
             .child(
                 div()
@@ -2693,7 +2694,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(theme::svg_icon("search", 18., p.text_2)),
+                        .child(theme::svg_icon("search", 20., p.text_2)),
                 )
                 .child(
                     div()

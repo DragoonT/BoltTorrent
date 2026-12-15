@@ -1051,7 +1051,7 @@ impl Win {
 
     /// Scrolls the page with the wheel until what is drawn as `selector` is in sight, below the
     /// dialog's header.
-    fn into_sight(&mut self, selector: &'static str) {
+    fn scroll_to(&mut self, selector: &'static str) {
         let vp = self.cx.update(|window, _| window.viewport_size());
         let (top, bottom) = (px(160.), vp.height - px(110.));
         for _ in 0..80 {
@@ -1088,7 +1088,7 @@ fn the_help_card_opens_and_closes_by_mouse_and_keys(cx: &mut TestAppContext) {
     });
     let q = "set-num-PeersGlobal-help";
     assert!(!w.drawn("set-help-card"), "no card before a press");
-    w.into_sight(q);
+    w.scroll_to(q);
     w.click_at(q);
     assert!(w.drawn("set-help-card"), "a click on «?» opens the card");
     w.keys("escape");
@@ -1131,13 +1131,13 @@ fn changed_by_you_lists_resets_one_and_resets_all_with_undo(cx: &mut TestAppCont
     w.update_model(|m, cx| {
         m.open_settings(true, Some(crate::model::SettingsSection::General), cx)
     });
-    w.into_sight("set-confirm-remove");
+    w.scroll_to("set-confirm-remove");
     w.click_at("set-confirm-remove");
     assert_ne!(w.read(ask_remove), ask0);
     w.update_model(|m, cx| {
         m.open_settings(true, Some(crate::model::SettingsSection::Downloads), cx)
     });
-    w.into_sight("set-disk-guard");
+    w.scroll_to("set-disk-guard");
     w.click_at("set-disk-guard");
     w.wait(|m| !guard(m));
 
@@ -1145,7 +1145,7 @@ fn changed_by_you_lists_resets_one_and_resets_all_with_undo(cx: &mut TestAppCont
     assert!(w.drawn("set-confirm-remove-reset"), "the General row is listed");
     assert!(w.drawn("set-disk-guard-reset"), "the Downloads row is listed");
     // «Вернуть» on one row: only that one goes back, and leaves the list.
-    w.into_sight("set-confirm-remove-reset");
+    w.scroll_to("set-confirm-remove-reset");
     w.click_at("set-confirm-remove-reset");
     assert_eq!(w.read(ask_remove), ask0, "«Вернуть» puts the row back");
     assert!(!w.drawn("set-confirm-remove-reset"), "a row put back leaves the list");

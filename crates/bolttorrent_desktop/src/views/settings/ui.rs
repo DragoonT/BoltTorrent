@@ -198,6 +198,9 @@ enum Mode {
     Changed,
 }
 
+/// Where a row was laid out in the last frame (none until it is drawn).
+pub type Spot = Rc<Cell<Option<Bounds<Pixels>>>>;
+
 /// How a page of Settings is being built (`mod.rs` sets it around each page it builds).
 ///
 /// * A page pass: the page is shown. `q` is the search that led to it (empty: none); the rows
@@ -214,7 +217,7 @@ struct Pass {
     hit: bool,
     at: Rc<Cell<Option<Bounds<Pixels>>>>,
     found: Vec<Row>,
-    jump: Option<(SharedString, Rc<Cell<Option<Bounds<Pixels>>>>)>,
+    jump: Option<(SharedString, Spot)>,
 }
 
 impl Pass {
@@ -248,7 +251,7 @@ pub fn page_begin(q: &str, at: Rc<Cell<Option<Bounds<Pixels>>>>) {
 
 /// On the page being built, the row `id` tells `at` where it was laid out (a «Часто нужно»
 /// link scrolls to it).
-pub fn page_jump(id: SharedString, at: Rc<Cell<Option<Bounds<Pixels>>>>) {
+pub fn page_jump(id: SharedString, at: Spot) {
     PASS.with(|f| {
         if let Some(f) = f.borrow_mut().as_mut() {
             f.jump = Some((id, at));
@@ -629,7 +632,7 @@ fn seg_item_inner(
             }
         })
         .when_some(svg, |this, icon| {
-            this.child(crate::theme::svg_icon_inherit(icon, 13.))
+            this.child(crate::theme::svg_icon_inherit(icon, 16.))
         })
         .child(text.into())
 }
@@ -701,7 +704,7 @@ pub fn icon_btn(
         .text_color(p.text_2)
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .child(glyph_el(g, 13.))
+        .child(glyph_el(g, 16.))
         .tooltip(tip(label.into()))
 }
 
@@ -793,7 +796,7 @@ pub fn empty(g: char, text: impl Into<SharedString>, p: &Palette) -> Div {
         .text_size(theme::fs(13.))
         .line_height(theme::fs(18.))
         .text_color(p.text_2)
-        .child(theme::icon(g, 13., p.k))
+        .child(theme::icon(g, 16., p.k))
         .child(div().flex_1().min_w_0().child(text.into()))
 }
 
@@ -1178,7 +1181,7 @@ pub fn scope_tag(icon: &'static str, text: impl Into<SharedString>, p: &Palette)
         .text_size(theme::fs(11.))
         .line_height(theme::fs(14.))
         .font_weight(FontWeight::MEDIUM)
-        .child(theme::svg_icon(icon, 11., p.text_2))
+        .child(theme::svg_icon(icon, 12., p.text_2))
         .child(text.into())
 }
 
@@ -1746,7 +1749,7 @@ fn help_button(
         .justify_center()
         .text_color(if open { p.text } else { p.text_3 })
         .when(open, |d| d.bg(p.raise_2))
-        .child(theme::svg_icon_inherit("circle-question-mark", 14.));
+        .child(theme::svg_icon_inherit("circle-question-mark", 16.));
     let Some((shown, leaving, toggle, outside, focus)) = ctx.filter(|_| !inert) else {
         return b.into_any_element();
     };
@@ -2076,7 +2079,7 @@ pub fn button_if(
                 d.opacity(0.5)
             }
         })
-        .when_some(icon, |d, i| d.child(theme::svg_icon_inherit(i, 14.)))
+        .when_some(icon, |d, i| d.child(theme::svg_icon_inherit(i, 16.)))
         .child(text.into())
 }
 
@@ -2102,7 +2105,7 @@ pub fn x_btn(
         .text_color(p.text_3)
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .child(theme::svg_icon_inherit(icon, 13.))
+        .child(theme::svg_icon_inherit(icon, 16.))
         .tooltip(tip(label.into()))
 }
 
@@ -2194,7 +2197,7 @@ fn path_control(
             Some(_) => d.bg(field_bg(p)).text_color(p.text),
             None => d.border_dashed().text_color(p.text_3),
         })
-        .child(theme::svg_icon(icon, 14., p.text_3))
+        .child(theme::svg_icon(icon, 16., p.text_3))
         .child(
             div()
                 .flex_1()
@@ -2390,7 +2393,7 @@ pub fn text_area(focused: bool, bad: bool, p: &Palette) -> Div {
 
 /// The chevron of a row that leads to a page.
 pub fn chevron(p: &Palette) -> Div {
-    theme::svg_icon("chevron-right", 15., p.text_3)
+    theme::svg_icon("chevron-right", 16., p.text_3)
 }
 
 #[cfg(test)]

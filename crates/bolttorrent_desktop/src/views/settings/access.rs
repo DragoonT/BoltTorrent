@@ -91,7 +91,7 @@ impl SettingsView {
                 }),
             );
         let local = ui::Group::new(L("Programs on this computer", "Программы на этом компьютере"))
-            .icon("terminal")
+            .icon("code")
             .about(L(
                 "Control BoltTorrent from your own scripts on this computer",
                 "Управление BoltTorrent из своих скриптов на этом компьютере",

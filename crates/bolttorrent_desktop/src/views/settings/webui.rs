@@ -773,7 +773,7 @@ impl SettingsView {
                     .gap(px(7.))
                     .child(div().pt(px(2.)).child(theme::svg_icon(
                         "triangle-alert",
-                        13.,
+                        16.,
                         warn_color,
                     )))
                     .child(

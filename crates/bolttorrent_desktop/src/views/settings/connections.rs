@@ -38,7 +38,7 @@ impl SettingsView {
         let d = defaults::engine();
 
         let peers = ui::Group::new(L("Peers", "Пиры"))
-            .icon("users")
+            .icon("share-2")
             .about(L(
                 "A peer is another computer with the same torrent. More peers is faster, but the router holds more connections",
                 "Пир — другой компьютер с той же раздачей. Больше пиров — быстрее, но роутеру держать больше соединений",

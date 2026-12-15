@@ -282,7 +282,8 @@ mod tests {
         let (mut bad, mut seen) = (Vec::new(), 0);
         for f in files {
             let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
-            if rel.starts_with("views/settings/") || rel == "icons.rs" {
+            // The window preview of Appearance draws the window at 0.75: its sizes follow the window's.
+            if rel == "views/settings/preview.rs" || rel == "icons.rs" {
                 continue;
             }
             let text = std::fs::read_to_string(&f).unwrap();

@@ -352,7 +352,7 @@ impl SettingsView {
             .on_click(cx.listener(|_, _, _, cx| cx.open_url("ms-settings:defaultapps"))),
         );
         let files = ui::Group::new(L("File associations", "Связь с\u{a0}файлами"))
-            .icon("file-symlink")
+            .icon("magnet")
             .about(L(
                 "Whether .torrent files and magnet links open in BoltTorrent",
                 "Открываются ли .torrent и magnet-ссылки в BoltTorrent",

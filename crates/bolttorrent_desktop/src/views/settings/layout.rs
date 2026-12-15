@@ -98,7 +98,7 @@ fn mini(
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                 .active(move |s| s.bg(press_bg).text_color(hover_fg))
         })
-        .child(theme::svg_icon_inherit(icon, 14.))
+        .child(theme::svg_icon_inherit(icon, 16.))
         .tooltip(tip(hint))
 }
 
@@ -249,7 +249,7 @@ impl SettingsView {
             .text_color(p.text_3)
             .cursor_grab()
             .hover(move |s| s.text_color(hover))
-            .child(theme::svg_icon_inherit("grip-vertical", 14.))
+            .child(theme::svg_icon_inherit("grip-vertical", 16.))
             .tooltip(tip(L("Drag to move", "Перетащите, чтобы переставить")))
             .on_drag(RowMove(list, i), move |_, at, _, cx| {
                 drag::Ghost::new(name.clone(), Some(icon.unwrap_or("grip-vertical")), at, cx)
@@ -426,7 +426,7 @@ impl SettingsView {
                     div()
                         .flex_shrink_0()
                         .when(hidden, |d| d.opacity(0.6))
-                        .child(theme::svg_icon(t.icon(), 14., p.text_3)),
+                        .child(theme::svg_icon(t.icon(), 16., p.text_3)),
                 )
                 .child(name_box)
                 .child(

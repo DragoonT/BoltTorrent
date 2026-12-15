@@ -630,7 +630,7 @@ impl SettingsView {
             cx,
         );
         let removing = ui::Group::new(L("Removing", "Удаление"))
-            .icon("trash-2")
+            .icon("trash")
             .about(L(
                 "What “Remove with files” does with them",
                 "Что значит «Удалить с файлами»",
