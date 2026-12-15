@@ -269,8 +269,8 @@ impl SettingsView {
 
         // ---- Air · connection -----------------------------------------------------------
         let config_note = L(
-            "Adapter name, Air's port, DNS and connection timeouts are set in config.toml and apply after a restart.",
-            "Имя адаптера, порт Эфира, DNS и тайм-ауты соединений задаются в config.toml и действуют после перезапуска.",
+            "Adapter name, DNS and connection timeouts are set in config.toml and apply after a restart.",
+            "Имя адаптера, DNS и тайм-ауты соединений задаются в config.toml и действуют после перезапуска.",
         );
         let mut adapter = ui::Row::new("set-air-adapter", L("Adapter", "Адаптер"))
             .keywords("vpn adapter interface kill switch config.toml dns timeout адаптер впн");
