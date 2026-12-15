@@ -556,6 +556,7 @@ fn ru_part(s: &str) -> Option<String> {
         ("Could not copy ", "Не удалось скопировать "),
         ("Could not delete ", "Не удалось удалить "),
         ("Could not write ", "Не удалось записать "),
+        ("error writing to ", "Не удалось записать "),
         ("Could not check ", "Не удалось проверить "),
         ("Air already seeds it from ", "Эфир уже раздаёт её из "),
         ("Invalid .torrent file", "Неверный .torrent-файл"),
@@ -998,6 +999,14 @@ mod tests {
                  read/write mode: Access is denied. (os error 5)"
             ),
             "Не удалось добавить торрент в сессию: не удалось открыть \"E:\\x.iso\": нет доступа"
+        );
+        // A download that ran out of room, as librqbit says it.
+        assert_eq!(
+            human_error(
+                "error writing to \"lesson-02.mkv\": There is not enough space on the disk. \
+                 (os error 112)"
+            ),
+            "Не удалось записать \"lesson-02.mkv\": на диске нет места"
         );
         assert_eq!(
             engine_text(
