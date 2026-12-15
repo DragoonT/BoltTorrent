@@ -89,6 +89,8 @@ pub(super) enum Key {
     /// Intake's downloads at once (1–10).
     Downloads,
     AirPort,
+    /// Intake's port (Network → Intake), set with its «Задать» like Air's.
+    IntakePort,
     Blocklist,
     Proxy,
     RunOnDone,
@@ -344,8 +346,8 @@ fn section_desc(s: SettingsSection) -> &'static str {
             "Вкладки, панели и где они стоят, колонки таблицы и плитки",
         ),
         SettingsSection::Notifications => L(
-            "Windows notifications, programs to run and e-mail when done",
-            "Уведомления Windows, запуск программ и письмо о готовой загрузке",
+            "Notifications, a program to run and an e-mail when done",
+            "Уведомления, запуск программы и письмо о готовой загрузке",
         ),
         SettingsSection::Downloads => L(
             "Save paths, categories, watch folders, disk guard and naming rules",
@@ -826,7 +828,7 @@ impl SettingsView {
             Key::Proxy => !t.is_empty() && proxy_check(t).is_some(),
             Key::SchFrom | Key::SchTo => parse_hhmm(t).is_none(),
             Key::ApiPort => api_port(t).is_none(),
-            Key::AirPort => air_port(t).is_none(),
+            Key::AirPort | Key::IntakePort => air_port(t).is_none(),
             Key::LockPw => raw.chars().count() < 4,
             Key::DhtNodes => dht_nodes(t).is_err(),
             Key::RunOnDone => bolttorrent_services::check_program(t).is_err(),
@@ -864,6 +866,11 @@ impl SettingsView {
             Key::AirPort => {
                 if enter {
                     self.set_air_port(window, cx);
+                }
+            }
+            Key::IntakePort => {
+                if enter {
+                    self.set_intake_port(window, cx);
                 }
             }
             Key::SchFrom | Key::SchTo => self.commit_time(key, window, cx),
@@ -2118,14 +2125,17 @@ impl SettingsView {
     ) -> Vec<(SettingsSection, Vec<AnyElement>, bool)> {
         let mut out = Vec::new();
         for s in menu_order() {
+            let mut rows = Vec::new();
             if row_search(s) {
                 ui::search_begin(q);
                 let _ = self.page(s, app, snap, p, window, cx);
-                let rows = ui::search_end(p);
-                if !rows.is_empty() {
-                    out.push((s, rows, true));
-                }
+                rows = ui::search_end(p);
+            }
+            if !rows.is_empty() {
+                out.push((s, rows, true));
             } else if section_matches(s, q) {
+                // No row says it, but the section is about it (its name, description or
+                // words): a link to the page, as for a page without rows.
                 ui::search_begin(q);
                 let link = ui::Row::new(SharedString::from(format!("set-find-{}", s.key())), s.label())
                     .hint(section_desc(s))
@@ -2186,8 +2196,8 @@ impl SettingsView {
                         .text_size(theme::fs(12.5))
                         .line_height(theme::fs(18.))
                         .child(L(
-                            "Try another word: “folder”, “peers”, “theme”, “port”.",
-                            "Попробуйте другое слово: «папка», «пиры», «тема», «порт».",
+                            "Try another word: “folder”, “peers”, “limit”, “port”.",
+                            "Попробуйте другое слово: «папка», «пиры», «лимит», «порт».",
                         )),
                 )
                 .child(
@@ -2740,8 +2750,11 @@ fn same_path(a: &str, b: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// The words of the sections, for the links `search_all` gives when no row of a page says
+    /// the word. The rows themselves are searched live in
+    /// `input_tests::settings_search_finds_limits_ratio_and_peer_countries`.
     #[test]
-    fn the_peer_and_eta_settings_are_found_by_search() {
+    fn the_sections_answer_their_words() {
         for q in ["geoip", "country", "страна", "dns", "host"] {
             assert!(section_matches(SettingsSection::Connections, q), "{q}");
         }

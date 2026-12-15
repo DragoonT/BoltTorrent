@@ -539,6 +539,7 @@ impl ClassicView {
     }
 
     /// The row menu of `hash` at `at`; `by_keys` (the Menu key) shows it without its entrance.
+    /// Its shortcuts are Tablo's (`Item::hint`); its icons stand 8 px from their text.
     fn open_row_menu(
         &mut self,
         hash: String,
@@ -597,11 +598,38 @@ impl ClassicView {
                     Entry::Item(it) => {
                         let Pick::Row(act) = it.pick else { continue };
                         let (h, view) = (hash.clone(), view.clone());
-                        let mut item = PopupMenuItem::new(it.label).disabled(it.disabled).on_click(
-                            move |_, _, cx| {
-                                let _ = view.update(cx, |this, cx| this.run_row(act, &h, cx));
-                            },
-                        );
+                        // A shortcut on the right, faint, as Tablo's menu shows it.
+                        let hint = it.hint.filter(|_| !it.danger);
+                        let mut item = match hint {
+                            Some(hint) => {
+                                let label = SharedString::from(it.label.clone());
+                                let disabled = it.disabled;
+                                PopupMenuItem::element(move |_, cx| {
+                                    let p = theme::colors(cx);
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap(px(16.))
+                                        .child(div().min_w_0().truncate().child(label.clone()))
+                                        .child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .text_size(theme::fs(11.5))
+                                                .text_color(if disabled { p.faint } else { p.text_3 })
+                                                .child(hint),
+                                        )
+                                })
+                                .accessibility_label(it.label.clone())
+                            }
+                            None => PopupMenuItem::new(it.label),
+                        }
+                        .disabled(it.disabled)
+                        .on_click(move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| this.run_row(act, &h, cx));
+                        });
                         // Every line gets the 16 px slot, so the labels line up.
                         item = item.icon(theme::menu_icon(it.glyph.and_then(theme::glyph_key), false));
                         if it.danger {
@@ -1166,6 +1194,19 @@ impl ClassicView {
 
     /// The network has no torrents yet.
     fn render_empty(&self, mode: Kind, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let name = self
+            .model
+            .read(cx)
+            .adapter_name()
+            .unwrap_or_else(|| "VPN".to_owned());
+        let air_text = match crate::i18n::lang() {
+            crate::i18n::Lang::En => format!(
+                "Drop a .torrent on the window and pick the folder with its files. BoltTorrent seeds them only through {name} and never writes to them."
+            ),
+            crate::i18n::Lang::Ru => format!(
+                "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent раздаёт их только через {name} и ничего в них не пишет."
+            ),
+        };
         let (icon, title, text) = match mode {
             Kind::Air => (
                 "upload",
@@ -1173,10 +1214,7 @@ impl ClassicView {
                     "Nothing is seeded on Air yet",
                     "В Эфире пока ничего не раздаётся",
                 ),
-                L(
-                    "Drop a .torrent on the window and pick the folder with its files. BoltTorrent seeds them only through TorrentVPN and never writes to them.",
-                    "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent раздаёт их только через TorrentVPN и ничего в них не пишет.",
-                ),
+                air_text,
             ),
             Kind::Intake => (
                 "download",
@@ -1184,7 +1222,8 @@ impl ClassicView {
                 L(
                     "Drop a .torrent on the window or paste a magnet link (Ctrl+V). Downloads use your regular connection, not the VPN.",
                     "Перетащите .torrent в окно или вставьте magnet-ссылку (Ctrl+V). Загрузки идут через обычный интернет, а не через VPN.",
-                ),
+                )
+                .to_owned(),
             ),
         };
         let content = div()

@@ -603,23 +603,34 @@ impl DetailsView {
             .gap(px(10.));
         if let Some(e) = &t.error {
             // The engine's words in the user's language; the original stays in the tooltip.
+            // The two ways out are on the plate's right: the folder, a new check.
             let (said, raw) = (crate::present::engine_text(e), e.clone());
+            let mend = self.mend_buttons(t, p, cx);
             body = body.child(
                 div()
-                    .id("pane-error")
-                    .tooltip(ui::tip(raw))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(10.))
                     .px(px(10.))
-                    .py(px(7.))
+                    .py(px(6.))
                     .rounded(theme::r(7.))
                     .bg(p.red.opacity(0.1))
                     .border_1()
                     .border_color(p.red.opacity(0.3))
-                    .text_color(p.red)
-                    .child(theme::svg_icon("triangle-alert", 16., p.red))
-                    .child(div().min_w_0().child(said)),
+                    .child(
+                        div()
+                            .id("pane-error")
+                            .tooltip(ui::tip(raw))
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .text_color(p.red)
+                            .child(theme::svg_icon("triangle-alert", 16., p.red))
+                            .child(div().min_w_0().child(said)),
+                    )
+                    .child(div().flex_shrink_0().child(mend)),
             );
         }
         if self.hash_copied {

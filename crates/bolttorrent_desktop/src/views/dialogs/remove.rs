@@ -15,7 +15,7 @@ use crate::{
     i18n::{L, Lang, count, lang},
     model::{AppModel, ToastTone},
     theme::{self, glyph},
-    views::dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, check, dialog, rich},
+    views::dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, check, question, rich},
 };
 
 pub struct RemoveView {
@@ -318,7 +318,7 @@ impl Render for RemoveView {
             .into_any_element(),
         ];
 
-        dialog(
+        question(
             Frame {
                 id: "remove",
                 width: 500.,
@@ -334,6 +334,7 @@ impl Render for RemoveView {
             window,
             cx,
             Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
+            Rc::new(|this: &mut Self, _, cx| this.remove(cx)),
         )
     }
 }

@@ -20,7 +20,7 @@ use std::{
 
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{
-    AnyElement, Bounds, Context, DismissEvent, DispatchPhase, Div, DragMoveEvent, Entity,
+    AnyElement, Bounds, ClickEvent, Context, DismissEvent, DispatchPhase, Div, DragMoveEvent, Entity,
     FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
     Pixels, Point, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -76,6 +76,15 @@ const TILE_W: f32 = 174.;
 /// The speed tile at its narrowest, and the gap between tiles.
 const SPEED_MIN: f32 = 250.;
 const TILE_GAP: f32 = 10.;
+
+/// What the computer does once the queue is done, as the queue tile and its menu say it.
+pub fn after_label(v: AfterDone) -> &'static str {
+    match v {
+        AfterDone::Nothing => L("Nothing", "Ничего"),
+        AfterDone::Sleep => L("Sleep", "Сон"),
+        AfterDone::Shutdown => L("Shut down", "Выключить"),
+    }
+}
 
 /// The tiles of `order` that fit in a row `room` px wide (0: not measured yet, all of them).
 /// The last small tiles give way first; the speed tile stays and takes the room they leave.
@@ -453,6 +462,44 @@ impl HeroView {
                 )
                 .min_w(px(220.))
         });
+        self.show_menu(menu, at, window, cx);
+    }
+
+    /// «когда всё ▾» of the queue tile: what the computer does once the queue is done, as a
+    /// menu of the three choices with the current one ticked (a click used to step through
+    /// them, and two stray clicks left the computer to shut itself down). Sleep and shut down
+    /// say so in a toast with «Отменить» (`AppModel::set_after_done`).
+    fn after_menu(
+        &mut self,
+        at: Point<Pixels>,
+        now: AfterDone,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let model = self.model.clone();
+        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.label(L("When the queue is done", "Когда очередь скачается"));
+            for v in [AfterDone::Nothing, AfterDone::Sleep, AfterDone::Shutdown] {
+                let m = model.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(after_label(v))
+                        .checked(v == now)
+                        .on_click(move |_, _, cx| m.update(cx, |m, cx| m.set_after_done(v, cx))),
+                );
+            }
+            menu.min_w(px(200.))
+        });
+        self.show_menu(menu, at, window, cx);
+    }
+
+    /// Opens a menu built for a tile at `at`; Esc or a pick closes it.
+    fn show_menu(
+        &mut self,
+        menu: Entity<PopupMenu>,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let sub = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
             // It leaves as it was drawn; the subscription goes with it.
             this.menu_gone = this.menu.take().map(|(menu, at, _)| (menu, at));
@@ -792,6 +839,8 @@ struct AdapterInfo {
     note: Option<String>,
     warn: bool,
     incoming: u64,
+    /// The adapter is gone: the foot is the way to choose another (Settings → Network).
+    pick: bool,
 }
 
 /// The three small tiles' numbers, read from the model.
@@ -1048,6 +1097,9 @@ impl Render for HeroView {
             }
             Kind::Air => {
                 let now = now_unix();
+                let adapter_name = m
+                    .adapter_name()
+                    .unwrap_or_else(|| L("Adapter", "Адаптер").to_owned());
                 let adapter = match snap.map(|s| (&s.link, &s.air_reach)) {
                     Some((
                         Link::Up {
@@ -1109,6 +1161,7 @@ impl Render for HeroView {
                             note,
                             warn: unreachable,
                             incoming: reach.incoming,
+                            pick: false,
                         }
                     }
                     Some((Link::Waiting { .. }, reach)) => {
@@ -1119,7 +1172,11 @@ impl Render for HeroView {
                             .max_by_key(|e| e.at_unix)
                             .map(|e| duration(now.saturating_sub(e.at_unix)));
                         AdapterInfo {
-                            sub: L("TORRENTVPN · NOT FOUND", "TORRENTVPN · НЕ НАЙДЕН").to_owned(),
+                            sub: format!(
+                                "{} · {}",
+                                adapter_name.to_uppercase(),
+                                L("NOT FOUND", "НЕ НАЙДЕН")
+                            ),
                             up: Some(false),
                             status: L("No adapter · Air stopped", "Адаптера нет · Эфир стоит")
                                 .to_owned(),
@@ -1136,15 +1193,18 @@ impl Render for HeroView {
                             }),
                             warn: false,
                             incoming: reach.incoming,
+                            // If it does not come back by itself: where to choose another.
+                            pick: true,
                         }
                     }
                     _ => AdapterInfo {
-                        sub: "TORRENTVPN".to_owned(),
+                        sub: adapter_name.to_uppercase(),
                         up: None,
                         status: L("Checking…", "Проверка…").to_owned(),
                         note: None,
                         warn: false,
                         incoming: 0,
+                        pick: false,
                     },
                 };
                 let size: u64 = list.iter().map(|t| t.total_bytes).sum();
@@ -1164,7 +1224,7 @@ impl Render for HeroView {
             "hero-led",
             &num,
             BIG,
-            if value > 0 { p.text } else { p.text_3 },
+            if value > 0 { p.text } else { p.faint },
             window,
             cx,
         );
@@ -1398,7 +1458,7 @@ impl Render for HeroView {
                     "hero-up",
                     &up_num,
                     SMALL,
-                    if up_bps > 0 { p.text } else { p.text_3 },
+                    if up_bps > 0 { p.text } else { p.faint },
                     window,
                     cx,
                 );
@@ -1426,20 +1486,10 @@ impl Render for HeroView {
                     "hero-eta",
                     &eta_num,
                     SMALL,
-                    if eta.is_some() { p.text } else { p.text_3 },
+                    if eta.is_some() { p.text } else { p.faint },
                     window,
                     cx,
                 );
-                let next = match after {
-                    AfterDone::Nothing => AfterDone::Sleep,
-                    AfterDone::Sleep => AfterDone::Shutdown,
-                    AfterDone::Shutdown => AfterDone::Nothing,
-                };
-                let after_label = match after {
-                    AfterDone::Nothing => L("Nothing", "Ничего"),
-                    AfterDone::Sleep => L("Sleep", "Сон"),
-                    AfterDone::Shutdown => L("Shut down", "Выключить"),
-                };
                 let up_tile = tile(&p)
                     .map(sized)
                     .flex_shrink_0()
@@ -1486,29 +1536,24 @@ impl Render for HeroView {
                     .child(
                         tile_foot(
                             L("when done", "когда всё"),
-                            format!("{after_label} ▾"),
+                            format!("{} ▾", after_label(after)),
                             false,
                             &p,
                         )
                         .id("hero-after")
+                        .debug_selector(|| "hero-after".into())
                         .cursor_pointer()
                         .hover(|s| s.text_color(p.text))
                         .active(|s| s.text_color(p.text).opacity(0.7))
-                        .tooltip(tip(L(
-                            "What the computer does when the queue is done. Click to change.",
-                            "Что сделать с компьютером, когда очередь скачается. Нажмите, чтобы сменить.",
-                        )))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.model.update(cx, |m, cx| {
-                                m.save_app_settings(
-                                    L(
-                                        "Couldn't save the setting",
-                                        "Не удалось сохранить настройку",
-                                    ),
-                                    move |app| app.after_done = next,
-                                    cx,
-                                );
-                            });
+                        // The hint would cover the menu it opens.
+                        .when(self.menu.is_none(), |d| {
+                            d.tooltip(tip(L(
+                                "What the computer does when the queue is done",
+                                "Что сделать с компьютером, когда очередь скачается",
+                            )))
+                        })
+                        .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                            this.after_menu(ev.position(), after, window, cx);
                         })),
                     );
                 vec![
@@ -1529,7 +1574,7 @@ impl Render for HeroView {
                     "hero-copies",
                     &copies_num,
                     SMALL,
-                    if copies.is_some() { p.text } else { p.text_3 },
+                    if copies.is_some() { p.text } else { p.faint },
                     window,
                     cx,
                 );
@@ -1649,13 +1694,42 @@ impl Render for HeroView {
                                 })
                                 .child(n)
                         }))
-                        .when(!squeezed, |d| {
+                        .when(!squeezed && !adapter.pick, |d| {
                             d.child(tile_foot(
                                 L("reached by", "входящих"),
                                 adapter.incoming.to_string(),
                                 false,
                                 &p,
                             ))
+                        })
+                        // No one comes in without an adapter: the foot leads to where another
+                        // one is chosen, the first row of Settings → Network.
+                        .when(adapter.pick, |d| {
+                            d.child(
+                                div()
+                                    .id("hero-adapter-pick")
+                                    .mt_auto()
+                                    .text_size(theme::fs(11.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .whitespace_nowrap()
+                                    .cursor_pointer()
+                                    .hover(|s| s.underline())
+                                    .tooltip(tip(L(
+                                        "Settings → Network → Adapter",
+                                        "Настройки → Сеть → Адаптер",
+                                    )))
+                                    .child(L("Choose the adapter ›", "Выбрать адаптер ›"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.model.update(cx, |m, cx| {
+                                            m.open_settings(
+                                                true,
+                                                Some(SettingsSection::Network),
+                                                cx,
+                                            )
+                                        });
+                                    })),
+                            )
                         });
                 let copies_tile = tile(&p)
                     .map(sized)
@@ -1695,6 +1769,7 @@ impl Render for HeroView {
         let menu = menu_v.zip(live.or(gone)).map(|(v, (menu, at, live))| {
             let card = div()
                 .relative()
+                .debug_selector(|| "hero-menu".into())
                 .child(menu)
                 // On its way out it is only a picture: a clear sheet over it takes the clicks.
                 .when(!live, |d| {
@@ -1937,7 +2012,7 @@ fn render_compact_hero(
                             div()
                                 .text_size(theme::fs(22.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(if value > 0 { p.text } else { p.text_3 })
+                                .text_color(if value > 0 { p.text } else { p.faint })
                                 .child(num),
                         )
                         .child(

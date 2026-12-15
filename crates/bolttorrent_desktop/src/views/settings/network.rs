@@ -193,6 +193,18 @@ impl SettingsView {
         self.saved(move |this, cx| this.set_air(old, next, cx), cx);
     }
 
+    /// Intake's port (None: chosen when Intake starts); «Отменить» puts `old` back. Air's stays.
+    fn set_intake(&mut self, next: Option<u16>, old: Option<u16>, cx: &mut Context<Self>) {
+        let Some(s) = self.engine(cx) else { return };
+        if next == old {
+            return;
+        }
+        let air = s.air_port;
+        let what = L("Couldn't change the port", "Не удалось сменить порт");
+        self.call(what, cx, move |b| b.set_ports(air, next));
+        self.saved(move |this, cx| this.set_intake(old, next, cx), cx);
+    }
+
     // ---- rows ------------------------------------------------------------------------------
 
     /// The encryption of one session as a row: its list, the changed mark against the real
@@ -269,8 +281,8 @@ impl SettingsView {
 
         // ---- Air · connection -----------------------------------------------------------
         let config_note = L(
-            "Adapter name, Air's port, DNS and connection timeouts are set in config.toml and apply after a restart.",
-            "Имя адаптера, порт Эфира, DNS и тайм-ауты соединений задаются в config.toml и действуют после перезапуска.",
+            "Adapter name, DNS and connection timeouts are set in config.toml and apply after a restart.",
+            "Имя адаптера, DNS и тайм-ауты соединений задаются в config.toml и действуют после перезапуска.",
         );
         let mut adapter = ui::Row::new("set-air-adapter", L("Adapter", "Адаптер"))
             .keywords("vpn adapter interface kill switch config.toml dns timeout адаптер впн");
@@ -453,7 +465,8 @@ impl SettingsView {
             lsd: false,
             upnp: false,
         };
-        // Their defaults come from config.toml: no changed mark.
+        // Their defaults come from config.toml: no changed mark; the hints say where they come
+        // from instead.
         let air_dht = ui::switch_row(
             "set-air-dht",
             s.dht,
@@ -463,8 +476,8 @@ impl SettingsView {
             cx,
         )
         .hint(L(
-            "Finds peers without a tracker. Private trackers don't use it. Air's session restarts.",
-            "Находит пиров без трекера. Закрытые трекеры его не используют. Сессия Эфира перезапустится.",
+            "Finds peers without a tracker. Private trackers don't use it. Air's session restarts. Until switched here, config.toml's value (dht) holds.",
+            "Находит пиров без трекера. Закрытые трекеры его не используют. Сессия Эфира перезапустится. Пока DHT не переключали здесь, действует значение из config.toml (dht).",
         ))
         .on_click(cx.listener(move |this, _, _, cx| {
             let next = NetworkSettings {
@@ -482,8 +495,8 @@ impl SettingsView {
             cx,
         )
         .hint(L(
-            "Peer connections over UDP in addition to TCP. Air's session restarts.",
-            "Соединения с пирами по UDP в дополнение к TCP. Сессия Эфира перезапустится.",
+            "Peer connections over UDP in addition to TCP. Air's session restarts. Until switched here, config.toml's value (utp) holds.",
+            "Соединения с пирами по UDP в дополнение к TCP. Сессия Эфира перезапустится. Пока uTP не переключали здесь, действует значение из config.toml (utp).",
         ))
         .on_click(cx.listener(move |this, _, _, cx| {
             let next = NetworkSettings {
@@ -512,8 +525,8 @@ impl SettingsView {
 
         // ---- Intake · connection ---------------------------------------------------------
         let session_note = L(
-            "Not the VPN: downloads keep going when Air's adapter is gone. Its port is set in config.toml. Each change below restarts the session; downloads go on where they were.",
-            "Мимо VPN: без адаптера Эфира загрузки не останавливаются. Порт задаётся в config.toml. Каждое изменение ниже перезапускает сессию, загрузки продолжаются с того же места.",
+            "Not the VPN: downloads keep going when Air's adapter is gone. Each change below restarts the session; downloads go on where they were.",
+            "Мимо VPN: без адаптера Эфира загрузки не останавливаются. Каждое изменение ниже перезапускает сессию, загрузки продолжаются с того же места.",
         );
         let session = ui::Row::new("set-in-session", L("Download session", "Сессия загрузок"))
             .keywords("session port restart сессия порт перезапуск")
@@ -651,9 +664,63 @@ impl SettingsView {
                     current.is_some(),
                     cx.listener(move |this, _, _, cx| this.set_adapter(None, current.clone(), cx)),
                 );
+        // Intake's port: the same row as Air's (a box and «Задать»).
+        let in_port_hint = match s.intake_port {
+            Some(n) => tr(
+                format!(
+                    "Now {n}, kept across restarts. To have another one (a port your router forwards), enter it and press Set."
+                ),
+                format!(
+                    "Сейчас {n}, не меняется при перезапуске. Нужен другой (например, проброшенный на роутере) — впишите его и нажмите «Задать»."
+                ),
+            ),
+            None => L(
+                "Chosen when Intake starts, then kept. To have another one, enter it and press Set.",
+                "Выбирается при старте Приёмной и дальше не меняется. Нужен другой — впишите его и нажмите «Задать».",
+            )
+            .to_owned(),
+        };
+        let in_port_ph = s
+            .intake_port
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "6881".into());
+        let in_port_state = self.field(Key::IntakePort, None, &in_port_ph, window, cx);
+        let in_port_focus = in_port_state.read(cx).focus_handle(cx);
+        let in_port_error = self.fields.get(&Key::IntakePort).and_then(|f| f.error.clone());
+        let in_port_empty = self.text_of(Key::IntakePort, cx).trim().is_empty();
+        let in_set_title = L("Port for incoming peers", "Порт для входящих");
+        let mut in_set_btn =
+            ui::button_if("set-in-port", None, L("Set", "Задать"), !in_port_empty, p);
+        if !in_port_empty {
+            in_set_btn = in_set_btn.on_click(cx.listener(move |this, _, window, cx| {
+                ui::touch(in_set_title.into());
+                this.set_intake_port(window, cx)
+            }));
+        }
+        let intake_port = ui::Row::new("set-in-port-row", in_set_title)
+            .hint(in_port_hint)
+            .error(in_port_error.clone())
+            .keywords("port forward forwarding incoming порт проброс входящие")
+            .focus_on_label(in_port_focus.clone())
+            .control(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(ui::text_box(
+                        &in_port_state,
+                        in_port_focus.clone(),
+                        in_port_focus.is_focused(window),
+                        in_port_error.is_some(),
+                        Some(96.),
+                        p,
+                    ))
+                    .child(in_set_btn),
+            );
         let intake_link = ui::Group::new(L("Connection", "Подключение"))
             .intake()
             .row(session)
+            .row(intake_port)
             .row(intake_adapter);
 
         // ---- Intake · peers -----------------------------------------------------------------
@@ -807,6 +874,31 @@ impl SettingsView {
         self.set_error(Key::AirPort, None, cx);
         self.set_air(Some(n), s.air_port, cx);
         if let Some(f) = self.fields.get(&Key::AirPort) {
+            f.state.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        cx.notify();
+    }
+
+    /// «Задать» of Intake's port: the number typed, checked; the box empties.
+    pub(super) fn set_intake_port(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.engine(cx) else { return };
+        let text = self.text_of(Key::IntakePort, cx);
+        if text.trim().is_empty() {
+            return;
+        }
+        let Some(n) = super::air_port(&text) else {
+            let e = L("A port from 1 to 65535.", "Порт от 1 до 65535.");
+            self.set_error(Key::IntakePort, Some(e.to_owned()), cx);
+            return;
+        };
+        if Some(n) == s.air_port {
+            let e = L("Air uses this port.", "Этот порт занят Эфиром.");
+            self.set_error(Key::IntakePort, Some(e.to_owned()), cx);
+            return;
+        }
+        self.set_error(Key::IntakePort, None, cx);
+        self.set_intake(Some(n), s.intake_port, cx);
+        if let Some(f) = self.fields.get(&Key::IntakePort) {
             f.state.update(cx, |s, cx| s.set_value("", window, cx));
         }
         cx.notify();

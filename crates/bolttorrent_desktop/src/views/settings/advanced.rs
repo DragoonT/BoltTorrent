@@ -98,6 +98,7 @@ impl SettingsView {
                 "Не дольше этого трекеры получают прощание; список сохраняется заранее. Пусто — сколько нужно.",
             ))
             .unit(secs)
+            .empty(L("as long as it takes", "сколько нужно"))
             .default(dw.shutdown_timeout_secs),
             p,
             window,

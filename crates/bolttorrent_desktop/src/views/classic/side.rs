@@ -344,11 +344,8 @@ impl ClassicView {
         let vpn = match m.snap.as_deref().map(|s| &s.link) {
             Some(Link::Up { adapter, .. }) => adapter.clone(),
             _ => m
-                .app
-                .as_ref()
-                .map(|a| a.interface.clone())
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| "TorrentVPN".to_owned()),
+                .adapter_name()
+                .unwrap_or_else(|| L("Adapter", "Адаптер").to_owned()),
         };
         // In the user's order and names; merged, «all» first and the networks filter it. «All»
         // is no third network: it has the merged tab's icon, as «Все» of the statuses has its

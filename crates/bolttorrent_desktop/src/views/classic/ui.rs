@@ -155,7 +155,7 @@ pub fn tool_button(
     p: &Palette,
 ) -> Stateful<Div> {
     let (bg, hover_bg, press_bg, fg) = button_fills(kind, p);
-    let fg = if enabled { fg } else { p.text_3 };
+    let fg = if enabled { fg } else { p.faint };
     let id: SharedString = id.into();
     let face = div()
         .id(SharedString::from(format!("{id}-face")))

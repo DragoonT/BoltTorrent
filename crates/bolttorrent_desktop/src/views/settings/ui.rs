@@ -819,7 +819,12 @@ impl Group {
     pub fn build(self, p: &Palette) -> AnyElement {
         let (q, search) = pass_query();
         if search {
-            let rows = keep(self.rows, &q);
+            // A word of the group's heading answers for all its rows («очередь» finds the queue).
+            let rows = if word_at(&self.title, &q).is_some() {
+                self.rows
+            } else {
+                keep(self.rows, &q)
+            };
             PASS.with(|f| {
                 if let Some(f) = f.borrow_mut().as_mut() {
                     f.found.extend(rows);

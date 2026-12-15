@@ -595,16 +595,7 @@ impl SideView {
             ],
             p,
             &self.model,
-            |m, v, cx| {
-                m.save_app_settings(
-                    L(
-                        "Couldn't save the setting",
-                        "Не удалось сохранить настройку",
-                    ),
-                    move |app| app.after_done = v,
-                    cx,
-                );
-            },
+            |m, v, cx| m.set_after_done(v, cx),
         );
 
         let queue_what = L("Couldn't change the queue", "Не удалось изменить очередь");

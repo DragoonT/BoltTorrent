@@ -3,14 +3,20 @@
 //! (tab, selection, filters, open dialogs, toasts). Views read it and change it through its
 //! methods; engine calls go through `act`, which turns a failure into a toast.
 
-use std::{collections::HashSet, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    path::PathBuf,
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
 
 use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use crate::{
     api::{
         AfterDone, AppSettings, Award, AwardState, Backend, BackendEvent, Call, DailyHistory,
-        DayTotal, EngineEvent, EngineOptions, EngineSettings, History, Kind, LogLine, Snapshot,
+        DayTotal, EngineEvent, EngineOptions, EngineSettings, History, Kind, Link, LogLine, Snapshot,
         Source, SpeedMode, StateName, ThemePref, Torrent, WindowShare,
     },
     appearance::Appearance,
@@ -25,6 +31,59 @@ use crate::{
 pub const SPAN: usize = 1800;
 /// Log lines kept for the log window.
 const LOG_LINES: usize = 2000;
+
+/// What a download received in each of the last 30 minutes. The engine keeps per-minute counts
+/// of uploads only, so the window counts this itself, from the bytes the download had at each
+/// snapshot: it knows the minutes since it opened (or since the download came), no earlier.
+#[derive(Clone, Debug, Default)]
+pub struct Received {
+    /// The bytes at the last snapshot; none before the first.
+    had: Option<u64>,
+    /// The minute (unix / 60) the last bucket is for.
+    minute: u64,
+    /// Oldest first, at most 30; the last is the minute that runs now.
+    buckets: VecDeque<u64>,
+}
+
+impl Received {
+    /// The download had `had` bytes at `now`; only a download that is fetching counts (a check
+    /// rereads what was already there).
+    pub fn note(&mut self, had: u64, now: u64, fetching: bool) {
+        let minute = now / 60;
+        if self.buckets.is_empty() {
+            self.minute = minute;
+            self.buckets.push_back(0);
+        }
+        while self.minute < minute {
+            self.minute += 1;
+            self.buckets.push_back(0);
+            if self.buckets.len() > 30 {
+                self.buckets.pop_front();
+            }
+        }
+        if let (true, Some(before), Some(last)) = (fetching, self.had, self.buckets.back_mut())
+            && had > before
+        {
+            *last += had - before;
+        }
+        self.had = Some(had);
+    }
+
+    /// The last 30 minutes at `now`, oldest first (0 where nothing came or nothing was
+    /// counted), and how many of them were counted.
+    pub fn minutes(&self, now: u64) -> (Vec<u64>, usize) {
+        let idle = (now / 60).saturating_sub(self.minute) as usize;
+        let mut v: Vec<u64> = self.buckets.iter().copied().collect();
+        v.extend(std::iter::repeat_n(0, idle.min(30)));
+        let counted = v.len().min(30);
+        if v.len() > 30 {
+            v.drain(..v.len() - 30);
+        }
+        let mut out = vec![0; 30 - v.len()];
+        out.extend(v);
+        (out, counted)
+    }
+}
 
 /// One value per tab.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -345,6 +404,8 @@ pub struct AppModel {
     backend: Arc<dyn Backend>,
     pub snap: Option<Arc<Snapshot>>,
     pub history: Option<History>,
+    /// What each download received minute by minute, counted by the window (`Received`).
+    pub received: HashMap<String, Received>,
     /// The engine's journal, newest first.
     pub events: Vec<EngineEvent>,
     events_rev: Option<u64>,
@@ -421,6 +482,9 @@ pub struct AppModel {
     next_toast: u64,
     /// The toast of the after-done countdown, to replace when it is cancelled.
     countdown: Option<u64>,
+    /// The toast that says sleep or shut down was chosen, with its «Отменить»: a newer choice
+    /// replaces it.
+    after_toast: Option<u64>,
     /// The full-window choice between the two looks is on screen.
     pub picking_look: bool,
     /// Classic's bottom pane: its open tab and whether it is folded to its tab strip.
@@ -465,6 +529,7 @@ impl AppModel {
             backend,
             snap: None,
             history: None,
+            received: HashMap::new(),
             events: Vec::new(),
             events_rev: None,
             daily: Vec::new(),
@@ -521,6 +586,7 @@ impl AppModel {
             toasts: Vec::new(),
             next_toast: 0,
             countdown: None,
+            after_toast: None,
             picking_look: false,
             pane_tab: prefs.layout.classic.pane_tab,
             panel_tab: DetailsTab::Overview,
@@ -653,6 +719,15 @@ impl AppModel {
 
     /// How many torrents of a tab are busy: giving something away (Air) or downloading
     /// (Intake). The title bar's mode switch shows it.
+    /// The torrents of a network in its first filter chip («Отдают», «Качаются»): what the
+    /// tab's number says.
+    pub fn active_count(&self, kind: Kind) -> usize {
+        self.torrents_of(kind)
+            .into_iter()
+            .filter(|t| crate::views::list::sort::passes(kind, Filter::Active, t))
+            .count()
+    }
+
     pub fn busy_count(&self, kind: Kind) -> usize {
         self.torrents_of(kind)
             .into_iter()
@@ -810,12 +885,24 @@ impl AppModel {
                     )
                 {
                     self.history = with_sample(self.history.take(), &s);
+                    self.note_received(&s);
                     return;
                 }
                 crate::format::set_eta_seconds(self.app.as_ref().is_some_and(|a| a.eta_seconds));
                 self.history = with_sample(self.history.take(), &s);
+                self.note_received(&s);
+                if let Some(tray) = cx.try_global::<crate::tray::Tray>() {
+                    tray.set_speeds(s.down_bps, s.up_bps);
+                }
                 if self.events_rev != Some(s.events_rev) {
                     self.refresh_events(s.events_rev, cx);
+                }
+                // The adapter went while the window watched: say so, and where another one is
+                // chosen if it does not come back by itself.
+                if self.snap.as_deref().is_some_and(|o| o.link.is_up())
+                    && matches!(s.link, Link::Waiting { .. })
+                {
+                    self.adapter_lost(s.link.adapter().to_owned(), cx);
                 }
                 // A drawer whose torrent is gone closes.
                 if let Some(h) = &self.details
@@ -1609,6 +1696,18 @@ impl AppModel {
         }
     }
 
+    /// The main window's place, for the next start (`sys::place_main`); not in the demo.
+    pub fn save_main_place(&self) {
+        if self.is_demo() {
+            return;
+        }
+        if let (Some(path), Some(place)) = (&self.prefs_path, &self.prefs.main)
+            && let Err(e) = place.save_to(path)
+        {
+            eprintln!("Could not save the window's place: {e:#}");
+        }
+    }
+
     pub fn save_mini_prefs(&self) {
         if let Some(path) = &self.prefs_path
             && let Err(e) = self.prefs.mini.save_to(path)
@@ -1635,6 +1734,116 @@ impl AppModel {
         self.pending_app_what = what.into();
         cx.notify();
         self.flush_app_settings(cx);
+    }
+
+    /// Counts what each unfinished download received since the last snapshot (`Received`);
+    /// one that finished or left is forgotten.
+    fn note_received(&mut self, s: &Snapshot) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let fetching = |t: &&Torrent| t.kind == Kind::Intake && !t.finished;
+        self.received
+            .retain(|h, _| s.torrents.iter().filter(fetching).any(|t| &t.info_hash == h));
+        for t in s.torrents.iter().filter(fetching) {
+            self.received.entry(t.info_hash.clone()).or_default().note(
+                t.progress_bytes,
+                now,
+                t.state == StateName::Downloading,
+            );
+        }
+    }
+
+    /// The toast of a lost adapter: Air waits for it, and «Выбрать адаптер» opens Settings →
+    /// Network, whose first row is the adapter.
+    fn adapter_lost(&mut self, name: String, cx: &mut Context<Self>) {
+        let text = match (lang(), name.is_empty()) {
+            (Lang::En, false) => {
+                format!("Adapter {name} is gone: Air stopped. It resumes when the adapter is back.")
+            }
+            (Lang::Ru, false) => {
+                format!("Адаптер {name} пропал: Эфир стоит. Вернётся — продолжим.")
+            }
+            (Lang::En, true) => {
+                "The adapter is gone: Air stopped. It resumes when the adapter is back.".to_owned()
+            }
+            (Lang::Ru, true) => "Адаптер пропал: Эфир стоит. Вернётся — продолжим.".to_owned(),
+        };
+        let pick = ToastAction {
+            label: L("Choose adapter", "Выбрать адаптер").to_owned(),
+            run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
+                m.open_settings(true, Some(SettingsSection::Network), cx)
+            }),
+        };
+        self.toast(text, ToastTone::Error, Some(12), Some(pick), cx);
+    }
+
+    /// Air's adapter by name: the one the engine reports, else the one the settings name; none
+    /// before either is known.
+    pub fn adapter_name(&self) -> Option<String> {
+        self.snap
+            .as_deref()
+            .map(|s| s.link.adapter().to_owned())
+            .filter(|n| !n.is_empty())
+            .or_else(|| {
+                self.app
+                    .as_ref()
+                    .map(|a| a.interface.clone())
+                    .filter(|n| !n.is_empty())
+            })
+    }
+
+    /// What the computer does once every download is done, from any of the places that choose
+    /// it (the queue tile's menu, the side panel, Classic's menu, the palette). Sleep and shut
+    /// down are said in a toast with «Отменить», which puts back the choice before: a stray
+    /// click must not leave the computer to switch itself off unnoticed.
+    pub fn set_after_done(&mut self, v: AfterDone, cx: &mut Context<Self>) {
+        let before = self.app.as_ref().map_or(AfterDone::Nothing, |a| a.after_done);
+        if before == v {
+            return;
+        }
+        self.store_after_done(v, cx);
+        if let Some(id) = self.after_toast.take() {
+            self.dismiss(id, cx);
+        }
+        let text = match v {
+            AfterDone::Nothing => return,
+            AfterDone::Sleep => L(
+                "When everything is downloaded, the computer will go to sleep",
+                "Когда всё скачается, компьютер уснёт",
+            ),
+            AfterDone::Shutdown => L(
+                "When everything is downloaded, the computer will shut down",
+                "Когда всё скачается, компьютер выключится",
+            ),
+        };
+        let undo = ToastAction {
+            label: L("Undo", "Отменить").to_owned(),
+            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                m.after_toast = None;
+                m.store_after_done(before, cx);
+            }),
+        };
+        let id = self.toast(text, ToastTone::Info, Some(8), Some(undo), cx);
+        self.after_toast = Some(id);
+    }
+
+    fn store_after_done(&mut self, v: AfterDone, cx: &mut Context<Self>) {
+        self.save_app_settings(
+            L(
+                "Couldn't save the setting",
+                "Не удалось сохранить настройку",
+            ),
+            move |app| app.after_done = v,
+            cx,
+        );
+    }
+
+    /// The after-done toast on screen, if any (tests).
+    #[cfg(test)]
+    pub fn after_toast(&self) -> Option<&Toast> {
+        self.after_toast
+            .and_then(|id| self.toasts.iter().find(|t| t.id == id))
     }
 
     fn flush_app_settings(&mut self, cx: &mut Context<Self>) {
@@ -1796,6 +2005,9 @@ impl AppModel {
         self.toasts.retain(|t| t.id != id);
         if self.countdown == Some(id) {
             self.countdown = None;
+        }
+        if self.after_toast == Some(id) {
+            self.after_toast = None;
         }
         cx.notify();
     }
@@ -2079,5 +2291,30 @@ mod tests {
         assert_eq!(h2.up[SPAN - 1], s.sample.unwrap().up);
         // An old sample changes nothing.
         assert_eq!(with_sample(Some(h2.clone()), &s), Some(h2));
+    }
+
+    /// Audit 9: a download's chart shows what came in, minute by minute, counted by the window.
+    #[test]
+    fn received_counts_bytes_per_minute_from_the_first_snapshot() {
+        let mut r = Received::default();
+        let t0 = 60 * 1000 + 5;
+        // The first snapshot only says where it stands: nothing counted.
+        r.note(500, t0, true);
+        r.note(800, t0 + 1, true);
+        // A check rereads the files: what it adds is no download.
+        r.note(900, t0 + 2, false);
+        r.note(1000, t0 + 3, true);
+        let (v, counted) = r.minutes(t0 + 3);
+        assert_eq!(v.len(), 30);
+        assert_eq!((v[29], counted), (400, 1));
+        // Three minutes later, two quiet minutes in between.
+        r.note(1500, t0 + 180, true);
+        let (v, counted) = r.minutes(t0 + 180);
+        assert_eq!(&v[26..], &[400, 0, 0, 500]);
+        assert_eq!(counted, 4);
+        // An hour on, the half hour is all quiet and all counted.
+        let (v, counted) = r.minutes(t0 + 3600);
+        assert!(v.iter().all(|&b| b == 0));
+        assert_eq!(counted, 30);
     }
 }
