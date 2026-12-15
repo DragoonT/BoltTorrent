@@ -26,7 +26,7 @@ use gpui_kit::{
     px, relative, uniform_list,
 };
 
-use super::{SettingsView, preview, ui};
+use super::{SettingsView, help::Term, preview, ui};
 use crate::{
     api::{AppSettings, Kind, ThemePref},
     appearance::{self as ap, Appearance, Corners, Density, FontSlot, MotionPref, TEXT_SIZES},
@@ -187,6 +187,10 @@ impl SettingsView {
             .flex_col()
             // The room the pinned preview covers at the top.
             .when(!searching, |d| d.child(div().flex_shrink_0().h(px(head_h))))
+            // «Часто нужно» under the preview it pins (the frame puts it first on other pages).
+            .when(!searching, |d| {
+                d.children(self.often_line(SettingsSection::Appearance, p, cx))
+            })
             .child(self.look_group(look, p, cx))
             .child(self.theme_group(&a, look, theme_now, p, cx))
             .child(self.accent_group(&a, look, p, window, cx))
@@ -454,6 +458,8 @@ impl SettingsView {
         if ui::searching() {
             let tiles = self.look_tiles(look, false, p, cx);
             return ui::Group::new(title)
+                .icon(LOOK_ICON)
+                .about(look_about())
                 .row(
                     ui::Row::new("set-look-row", title)
                         .hint(L("Tablo or Classic", "Табло или Классика"))
@@ -467,8 +473,15 @@ impl SettingsView {
             .mt(px(20.))
             .flex()
             .flex_col()
-            .child(ui::heading(title, None, p))
-            .child(self.look_tiles(look, true, p, cx))
+            .child(ui::group_head(Some(LOOK_ICON), title, Some(look_about()), p))
+            .child(
+                div()
+                    .debug_selector(|| "set-look-row".to_owned())
+                    .relative()
+                    // «Часто нужно → Вид окна» lands here (the row of a search pass has this id).
+                    .children(ui::jump_anchor("set-look-row", p))
+                    .child(self.look_tiles(look, true, p, cx)),
+            )
             .into_any_element()
     }
 
@@ -588,6 +601,8 @@ impl SettingsView {
         let grid = self.preset_grid(a, look, live, p, cx);
         if !live {
             return ui::Group::new(title)
+                .icon(THEME_ICON)
+                .about(theme_about())
                 .row(mode)
                 .row(
                     ui::Row::new("set-presets-row", L("Themes", "Темы"))
@@ -601,7 +616,7 @@ impl SettingsView {
                 )
                 .build(p);
         }
-        concept_group(title, vec![mode.draw(p), wide_cell(grid)], p)
+        concept_group(title, THEME_ICON, theme_about(), vec![mode.draw(p), wide_cell(grid)], p)
     }
 
     /// The dark and the light presets of `look`, each under its heading (the one on screen
@@ -799,6 +814,8 @@ impl SettingsView {
         let block = self.accent_block(a, look, live, p, window, cx);
         if !live {
             return ui::Group::new(title)
+                .icon(ACCENT_ICON)
+                .about(accent_about())
                 .row(
                     ui::Row::new("set-accent-row", title)
                         .hint(L(
@@ -811,7 +828,7 @@ impl SettingsView {
                 )
                 .build(p);
         }
-        concept_group(title, vec![wide_cell(block)], p)
+        concept_group(title, ACCENT_ICON, accent_about(), vec![wide_cell(block)], p)
     }
 
     fn accent_block(
@@ -1093,7 +1110,7 @@ impl SettingsView {
                 .into_iter()
                 .map(|slot| self.font_row(slot, a, p, cx))
                 .collect();
-            return ui::Group::new(title).rows(rows).build(p);
+            return ui::Group::new(title).icon(FONTS_ICON).about(fonts_about()).rows(rows).build(p);
         }
         let mut cells = Vec::new();
         for slot in FontSlot::ALL {
@@ -1106,7 +1123,7 @@ impl SettingsView {
                 );
             }
         }
-        concept_group(title, cells, p)
+        concept_group(title, FONTS_ICON, fonts_about(), cells, p)
     }
 
     fn font_row(
@@ -1496,6 +1513,11 @@ impl SettingsView {
                 }),
             );
         ui::Group::new(L("Size and density", "Размер и плотность"))
+            .icon("scaling")
+            .about(L(
+                "Bigger text, roomier rows, rounder corners",
+                "Крупнее текст, просторнее строки, круглее углы",
+            ))
             .row(text)
             .row(density)
             .row(corners)
@@ -1600,9 +1622,14 @@ impl SettingsView {
                 )
         };
         ui::Group::new(L("Motion and window", "Движение и окно"))
+            .icon("sparkles")
+            .about(L(
+                "Animation, scrolling and the window's see-through background",
+                "Анимация, прокрутка и прозрачный фон окна",
+            ))
             .row(motion)
             .row(smooth)
-            .row(mica.keywords("transparent backdrop прозрачность фон"))
+            .row(mica.keywords("transparent backdrop прозрачность фон").help(Term::Mica))
             .build(p)
     }
 
@@ -1767,14 +1794,51 @@ impl SettingsView {
     }
 }
 
+/// The icons and «что здесь» lines of the groups drawn here as tiles.
+const LOOK_ICON: &str = "app-window";
+const THEME_ICON: &str = "sun-moon";
+const ACCENT_ICON: &str = "droplet";
+const FONTS_ICON: &str = "type";
+
+fn look_about() -> &'static str {
+    L(
+        "Tablo: big figures and tiles. Classic: menus and a dense table, like qBittorrent",
+        "Табло — крупные цифры и плитки, Классика — меню и плотная таблица, как в qBittorrent",
+    )
+}
+
+fn theme_about() -> &'static str {
+    L(
+        "Light, dark or as Windows has it, and the set of colours",
+        "Светлая, тёмная или как в Windows, и набор цветов",
+    )
+}
+
+fn accent_about() -> &'static str {
+    L(
+        "The colour of what is selected, of buttons and bars",
+        "Цвет выбранного, кнопок и полос",
+    )
+}
+
+fn fonts_about() -> &'static str {
+    L("The fonts of text, headings and figures", "Шрифты текста, заголовков и цифр")
+}
+
 /// A group as the concept draws it on the page: its heading over one card of `cells` (rows,
 /// and blocks without a title such as a grid of tiles).
-fn concept_group(title: &str, cells: Vec<AnyElement>, p: &Palette) -> AnyElement {
+fn concept_group(
+    title: &str,
+    icon: &'static str,
+    about: &str,
+    cells: Vec<AnyElement>,
+    p: &Palette,
+) -> AnyElement {
     div()
         .mt(px(20.))
         .flex()
         .flex_col()
-        .child(ui::heading(title.to_owned(), None, p))
+        .child(ui::group_head(Some(icon), title.to_owned(), Some(about), p))
         .child(ui::card(cells, p))
         .into_any_element()
 }

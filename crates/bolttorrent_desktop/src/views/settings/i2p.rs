@@ -12,7 +12,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Subscription, WeakEntity, Window,
 };
 
-use super::{SettingsView, Turns, carry, defaults, newest, tr, ui};
+use super::{SettingsView, Turns, carry, defaults, newest, tr, ui, help::Term};
 use crate::{
     api::{I2pSettings, I2pView},
     i18n::L,
@@ -421,7 +421,8 @@ impl SettingsView {
                 window,
                 cx,
             )
-            .keywords("i2p sam anonymous network анонимная сеть");
+            .keywords("i2p sam anonymous network анонимная сеть")
+            .help(Term::I2p);
 
         let mut status = ui::Row::new("set-i2p-state", L("I2P router", "Маршрутизатор I2P"))
             .keywords("b32 address sam адрес")
@@ -474,21 +475,23 @@ impl SettingsView {
             );
         }
 
-        let host = self.i2p_field(
-            I2pBox::Host,
-            L("Router address (SAM)", "Адрес маршрутизатора (SAM)"),
-            L(
-                "The computer with the I2P router; usually this one, 127.0.0.1.",
-                "Компьютер с\u{a0}маршрутизатором I2P; обычно этот же, 127.0.0.1",
-            ),
-            "127.0.0.1",
-            true,
-            Some(on),
-            s,
-            p,
-            window,
-            cx,
-        );
+        let host = self
+            .i2p_field(
+                I2pBox::Host,
+                L("Router address (SAM)", "Адрес маршрутизатора (SAM)"),
+                L(
+                    "The computer with the I2P router; usually this one, 127.0.0.1.",
+                    "Компьютер с\u{a0}маршрутизатором I2P; обычно этот же, 127.0.0.1",
+                ),
+                "127.0.0.1",
+                true,
+                Some(on),
+                s,
+                p,
+                window,
+                cx,
+            )
+            .help(Term::Sam);
         let port = self.i2p_field(
             I2pBox::Port,
             L("Router port (SAM)", "Порт маршрутизатора (SAM)"),
@@ -515,6 +518,7 @@ impl SettingsView {
                 window,
                 cx,
             )
+            .help(Term::I2pMixed)
             .sub(on);
         let pex = self
             .i2p_switch(
@@ -531,9 +535,15 @@ impl SettingsView {
                 cx,
             )
             .sub(on)
-            .keywords("pex");
+            .keywords("pex")
+            .help(Term::Pex);
         let main = ui::Group::new("I2P")
             .intake()
+            .icon("venetian-mask")
+            .about(L(
+                "A hidden network for more privacy. Needs an I2P router of its own",
+                "Скрытая сеть для большей приватности. Нужен отдельный маршрутизатор I2P",
+            ))
             .row(enable)
             .row(status)
             .row(host)
@@ -591,10 +601,16 @@ impl SettingsView {
                 "0",
             ),
         ];
-        let mut tunnels = ui::Group::new(L("I2P tunnels", "Туннели I2P")).intake();
+        let mut tunnels = ui::Group::new(L("I2P tunnels", "Туннели I2P"))
+            .intake()
+            .icon("route")
+            .about(L(
+                "Privacy against speed inside I2P. Usually left alone",
+                "Приватность против скорости внутри I2P. Обычно не трогают",
+            ));
         for (b, title, hint, placeholder) in rows {
             let row = self.i2p_field(b, title, hint, placeholder, false, None, s, p, window, cx);
-            tunnels = tunnels.row(row.keywords("i2p tunnel hops туннель узлы"));
+            tunnels = tunnels.row(row.keywords("i2p tunnel hops туннель узлы").help(Term::Tunnels));
         }
 
         vec![main, tunnels]

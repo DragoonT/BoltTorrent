@@ -7,10 +7,10 @@ use std::sync::LazyLock;
 
 use gpui_kit::{
     AsyncApp, Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div,
+    WeakEntity, Window, div, prelude::FluentBuilder as _,
 };
 
-use super::{Load, SettingsView, defaults, ui};
+use super::{Load, SettingsView, defaults, help::Term, ui};
 use crate::{
     api::{AppSettings, Associations, EngineBehaviour, EngineSettings},
     i18n::{L, Lang, lang},
@@ -111,6 +111,11 @@ impl SettingsView {
                 ),
             );
         let interface = ui::Group::new(L("Interface", "Интерфейс"))
+            .icon("monitor")
+            .about(L(
+                "The language, the window's look and where BoltTorrent keeps its data",
+                "Язык, вид окна и где BoltTorrent хранит свои данные",
+            ))
             .row(look)
             .row(language)
             .row(eta)
@@ -129,6 +134,11 @@ impl SettingsView {
             )
         };
         let startup = ui::Group::new(L("Startup and tray", "Запуск и трей"))
+            .icon("power")
+            .about(L(
+                "What happens when you sign in to Windows and when you close the window",
+                "Что происходит при входе в Windows и когда вы закрываете окно",
+            ))
             .row(self.app_switch(
                 "set-tray",
                 app.tray,
@@ -171,6 +181,11 @@ impl SettingsView {
 
         // ---- Power
         let power = ui::Group::new(L("Sleep", "Сон компьютера"))
+            .icon("moon")
+            .about(L(
+                "Keeps Windows from putting the computer to sleep in the middle of a transfer",
+                "Не даёт Windows усыпить компьютер посреди загрузки или отдачи",
+            ))
             .row(self.app_switch(
                 "set-keep-awake",
                 app.keep_awake,
@@ -208,6 +223,11 @@ impl SettingsView {
 
         // ---- Confirmations and the window
         let confirm = ui::Group::new(L("Confirmations and window", "Подтверждения и окно"))
+            .icon("message-square-warning")
+            .about(L(
+                "When BoltTorrent asks first, what the title bar shows and how to lock the window",
+                "Когда BoltTorrent переспрашивает, что видно в заголовке и как запереть окно паролем",
+            ))
             .row(self.app_switch(
                 "set-confirm-remove",
                 wb.confirm_remove,
@@ -276,6 +296,11 @@ impl SettingsView {
         let eb = &s.behaviour;
         let ed = &defaults::engine().behaviour;
         let torrents = ui::Group::new(L("Torrents", "Раздачи"))
+            .icon("play")
+            .about(L(
+                "How torrents start and what Windows knows about downloaded files",
+                "Как раздачи ведут себя при запуске и что Windows знает о скачанных файлах",
+            ))
             .row(self.engine_switch(
                 "set-start-paused",
                 eb.start_paused,
@@ -306,7 +331,7 @@ impl SettingsView {
                 p,
                 window,
                 cx,
-            ));
+            ).help(Term::Motw));
 
         // ---- File associations
         let default_apps = ui::Row::new(
@@ -327,6 +352,11 @@ impl SettingsView {
             .on_click(cx.listener(|_, _, _, cx| cx.open_url("ms-settings:defaultapps"))),
         );
         let files = ui::Group::new(L("File associations", "Связь с\u{a0}файлами"))
+            .icon("file-symlink")
+            .about(L(
+                "Whether .torrent files and magnet links open in BoltTorrent",
+                "Открываются ли .torrent и magnet-ссылки в BoltTorrent",
+            ))
             .rows(self.associations(p, window, cx))
             .row(default_apps);
 
@@ -335,10 +365,10 @@ impl SettingsView {
             .flex_col()
             .child(interface.build(p))
             .child(startup.build(p))
-            .child(power.build(p))
-            .child(confirm.build(p))
-            .child(torrents.build(p))
             .child(files.build(p))
+            .child(confirm.build(p))
+            .child(power.build(p))
+            .child(torrents.build(p))
     }
 
     /// An on/off setting of the window's settings: the whole row switches it; changed against
@@ -520,6 +550,7 @@ impl SettingsView {
                 ui::switch_row(id, on, title, p, window, cx)
                     .hint(text)
                     .keywords("association default app ассоциация по умолчанию")
+                    .when(!torrent, |r| r.help(Term::Magnet))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let next = if torrent {
                             Associations {

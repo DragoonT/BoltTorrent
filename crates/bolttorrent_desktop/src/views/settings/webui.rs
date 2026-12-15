@@ -13,7 +13,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
-use super::{SettingsView, Turns, carry, tr, ui};
+use super::{SettingsView, Turns, carry, help::Term, tr, ui};
 use crate::{
     api::{DynDnsService, WebUiSettings, WebUiView},
     i18n::L,
@@ -685,7 +685,8 @@ impl SettingsView {
                 window,
                 cx,
             )
-            .keywords("webui web ui webapi qbittorrent vuetorrent sonarr radarr remote удалённый");
+            .keywords("webui web ui webapi qbittorrent vuetorrent sonarr radarr remote удалённый")
+            .help(Term::WebUi);
 
         let (state_text, state_error) = if !s.enabled {
             (
@@ -883,7 +884,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Upnp);
         let https = self
             .web_switch(
                 "set-web-https",
@@ -898,7 +900,8 @@ impl SettingsView {
                 window,
                 cx,
             )
-            .keywords("https tls ssl certificate сертификат");
+            .keywords("https tls ssl certificate сертификат")
+            .help(Term::Https);
         let https_open = s.https || self.web.opened == Some("set-web-https");
         let cert = self.web_field(
             WebBox::Cert,
@@ -933,6 +936,11 @@ impl SettingsView {
             cx,
         );
         let server = ui::Group::new(head)
+            .icon("globe")
+            .about(L(
+                "Control BoltTorrent from a browser or from programs made for qBittorrent",
+                "Управление BoltTorrent из браузера или программ для qBittorrent",
+            ))
             .row(enable)
             .row(status)
             .row(address)
@@ -1091,6 +1099,11 @@ impl SettingsView {
             cx,
         );
         let sign_in = ui::Group::new(L("Sign-in", "Вход"))
+            .icon("key-round")
+            .about(L(
+                "Who signs in to the web UI and how",
+                "Кто и как входит в веб-интерфейс",
+            ))
             .row(user)
             .row(pass)
             .row(local)
@@ -1114,7 +1127,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Clickjacking);
         let csrf = self.web_switch(
             "set-web-csrf",
             |s| &mut s.csrf,
@@ -1130,7 +1144,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Csrf);
         let secure = self.web_switch(
             "set-web-secure",
             |s| &mut s.secure_cookie,
@@ -1156,7 +1171,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::HostHeader);
         let domains = self.web_field(
             WebBox::Domains,
             L("Server domains", "Домены сервера"),
@@ -1227,7 +1243,8 @@ impl SettingsView {
             window,
             cx,
         )
-        .keywords("reverse proxy nginx x-forwarded-for прокси");
+        .keywords("reverse proxy nginx x-forwarded-for прокси")
+        .help(Term::ReverseProxy);
         let proxies = self.web_field(
             WebBox::Proxies,
             L("Trusted proxies", "Доверенные прокси"),
@@ -1280,6 +1297,11 @@ impl SettingsView {
             )
             .sub(alt_open);
         let security = ui::Group::new(L("Security", "Безопасность"))
+            .icon("shield-check")
+            .about(L(
+                "Guards the web UI against other pages and requests. Usually left alone",
+                "Защита веб-интерфейса от чужих страниц и запросов. Обычно не трогают",
+            ))
             .row(click)
             .row(csrf)
             .row(secure)
@@ -1308,7 +1330,8 @@ impl SettingsView {
                 window,
                 cx,
             )
-            .keywords("dyndns no-ip ddns");
+            .keywords("dyndns no-ip ddns")
+            .help(Term::DynDns);
         let services = vec!["DynDNS".to_owned(), "No-IP".to_owned()];
         let chosen_service = usize::from(s.dyndns_service == DynDnsService::NoIp);
         let pick_service: OnPick<Self> = Rc::new(|this: &mut Self, i, _, cx| {
@@ -1411,6 +1434,11 @@ impl SettingsView {
             cx,
         );
         let dyndns = ui::Group::new(L("Dynamic DNS", "Динамический DNS"))
+            .icon("radio-tower")
+            .about(L(
+                "A name that stays when your home IP changes",
+                "Постоянное имя для меняющегося домашнего IP",
+            ))
             .row(dyn_t)
             .row(service)
             .row(dyn_domain)

@@ -10,7 +10,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 
-use super::{SettingsView, carry, tr, ui};
+use super::{SettingsView, carry, help::Term, tr, ui};
 use crate::{
     api::{PluginSettings, PluginsView},
     i18n::L,
@@ -241,6 +241,7 @@ impl SettingsView {
         let n = v.plugins.len();
         let on = v.plugins.iter().filter(|x| x.enabled).count();
         let installed = ui::Row::new("set-plug-row", L("Installed plugins", "Установленные плагины"))
+            .help(Term::Plugins)
             .hint(if n == 0 {
                 L(
                     "None yet. qBittorrent's search plugins work here unchanged.",

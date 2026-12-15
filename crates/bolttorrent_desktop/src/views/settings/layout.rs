@@ -1016,21 +1016,49 @@ impl SettingsView {
                 }),
             );
 
+        let windows = windows.icon("app-window").about(L(
+            "What opens in a window of its own",
+            "Что открывается в отдельном окне",
+        ));
+        let tabs = self.tabs_group(&l.tabs, p, window, cx).icon("panels-top-left").about(L(
+            "Which tabs the title bar shows and what they are called",
+            "Какие вкладки видны в заголовке окна и как они называются",
+        ));
+        let tablo = self
+            .tablo_group(&l.tablo, &d.tablo, p, window, cx)
+            .icon("layout-grid")
+            .about(L(
+                "The tiles and the details column of the Tablo look",
+                "Плитки и колонка подробностей в виде «Табло»",
+            ));
+        let classic = self
+            .classic_group(&l.classic, &d.classic, p, window, cx)
+            .icon("layout-panel-left")
+            .about(L(
+                "The panels, columns and bars of the Classic look",
+                "Панели, колонки и строки окна в виде «Классика»",
+            ));
+        let everything = ui::Group::new(L("Everything", "Всё сразу"))
+            .icon("rotate-ccw")
+            .about(L(
+                "Tabs, panels and columns back as they were installed",
+                "Вернуть вкладки, панели и колонки как после установки",
+            ))
+            .row(reset);
+        // The look in use first: its group is the one people come for.
+        let (first, second) = if self.model.read(cx).look() == crate::prefs::Look::Classic {
+            (classic, tablo)
+        } else {
+            (tablo, classic)
+        };
         div()
             .flex()
             .flex_col()
-            .child(self.tabs_group(&l.tabs, p, window, cx).build(p))
-            .child(self.tablo_group(&l.tablo, &d.tablo, p, window, cx).build(p))
-            .child(
-                self.classic_group(&l.classic, &d.classic, p, window, cx)
-                    .build(p),
-            )
+            .child(tabs.build(p))
+            .child(first.build(p))
+            .child(second.build(p))
             .child(windows.build(p))
-            .child(
-                ui::Group::new(L("Everything", "Всё сразу"))
-                    .row(reset)
-                    .build(p),
-            )
+            .child(everything.build(p))
     }
 
     /// The whole layout as it was out of the box, the tabs included (the windows' places stay);

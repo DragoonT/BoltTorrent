@@ -15,7 +15,7 @@ use gpui_kit::{
     WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Key, SettingsView, Turns, carry, defaults, newest, tr, ui};
+use super::{Key, SettingsView, Turns, carry, defaults, help::Term, newest, tr, ui};
 use crate::{
     api::{Alerts, AppSettings, MailSecurity, RssOptions},
     i18n::L,
@@ -1018,6 +1018,11 @@ impl SettingsView {
             cx,
         );
         let windows = ui::Group::new(L("Windows notifications", "Уведомления Windows"))
+            .icon("bell")
+            .about(L(
+                "Windows pop-ups: what BoltTorrent tells you about",
+                "Всплывающие сообщения Windows: о чём BoltTorrent сообщает",
+            ))
             .row(show)
             .row(added)
             .row(done)
@@ -1043,6 +1048,11 @@ impl SettingsView {
             cx,
         );
         let programs = ui::Group::new(L("Run a program", "Запуск программы"))
+            .icon("square-terminal")
+            .about(L(
+                "A program or script of yours, run after a torrent is added or finished",
+                "Своя программа или скрипт после добавления или завершения загрузки",
+            ))
             .row(on_added)
             .row(on_done)
             .row(console)
@@ -1114,11 +1124,13 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Smtp);
         let security = ui::Row::new(
             "set-al-sec-row",
             L("Secure connection", "Защищённое соединение"),
         )
+        .help(Term::Tls)
         .hint(L(
             "STARTTLS: port 587 or 25. SSL/TLS: port 465. None only for a server on this computer or your own network.",
             "STARTTLS\u{a0}— порт 587 или 25. SSL/TLS\u{a0}— порт 465. «Нет»\u{a0}— только для сервера на этом компьютере или в\u{a0}своей сети.",
@@ -1223,6 +1235,11 @@ impl SettingsView {
             .sub(auth_on);
         let test = self.test_row(mail_on, p, cx);
         let email = ui::Group::new(L("E-mail when a download finishes", "Письмо о\u{a0}готовой загрузке"))
+            .icon("mail")
+            .about(L(
+                "A letter to your mailbox when a download is ready, sent through your mail service",
+                "Письмо на почту, когда загрузка готова; уходит через ваш почтовый сервис",
+            ))
             .row(mail)
             .row(from)
             .row(to)
@@ -1433,6 +1450,11 @@ impl SettingsView {
                 }),
             );
         let reading = ui::Group::new(L("Reading feeds", "Чтение лент"))
+            .icon("rss")
+            .about(L(
+                "How often feeds are checked and how many items they keep",
+                "Как часто проверять ленты и сколько записей хранить",
+            ))
             .row(open)
             .row(fetch)
             .row(mins)
@@ -1451,7 +1473,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::RssRules);
         let repacks = self.rss_switch(
             "set-rss-repack",
             L(
@@ -1467,7 +1490,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Repack);
         let filters = self.filters_box(&r.smart_filters.join("\n"), window, cx);
         let focused = filters.focus_handle(cx).contains_focused(window, cx);
         let err = self.alerts.filters_error.clone();
@@ -1482,6 +1506,7 @@ impl SettingsView {
         ))
         .error(err.clone())
         .keywords("regex regular expressions регулярные выражения")
+        .help(Term::EpisodeFilter)
         .wide()
         .control(
             ui::text_area(focused, err.is_some(), p).child(
@@ -1504,6 +1529,11 @@ impl SettingsView {
         );
         let downloading = ui::Group::new(L("Auto-download", "Автозагрузка"))
             .intake()
+            .icon("download")
+            .about(L(
+                "Intake downloads new episodes by itself, by your rules",
+                "Приёмная сама качает новые серии по вашим правилам",
+            ))
             .row(auto)
             .row(repacks)
             .row(filters_row);

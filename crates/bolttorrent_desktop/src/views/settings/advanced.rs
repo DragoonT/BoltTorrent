@@ -4,7 +4,7 @@
 
 use gpui_kit::{Context, Div, Focusable as _, ParentElement as _, Styled as _, Window, div};
 
-use super::{Key, Num, SettingsView, behaviour, defaults, ui};
+use super::{Key, Num, SettingsView, behaviour, defaults, help::Term, ui};
 use crate::{
     api::{AppSettings, EngineSettings},
     i18n::L,
@@ -28,9 +28,20 @@ impl SettingsView {
         let secs = L("s", "с");
         let timeout = |v: Option<u64>| v.map(|v| v.min(u64::from(u32::MAX)) as u32);
 
-        let log = ui::Group::new(L("Log", "Журнал")).rows(self.logs(app, p, window, cx));
-        let file =
-            ui::Group::new(L("Log file", "Файл журнала")).rows(self.log_file(app, p, window, cx));
+        let log = ui::Group::new(L("Log", "Журнал"))
+            .icon("scroll-text")
+            .about(L(
+                "What goes into the log and where to read it",
+                "Что записывать в журнал и где его открыть",
+            ))
+            .rows(self.logs(app, p, window, cx));
+        let file = ui::Group::new(L("Log file", "Файл журнала"))
+            .icon("file-text")
+            .about(L(
+                "The log as a file on disk, to keep it or to send it with a bug report",
+                "Журнал в файле на диске: чтобы сохранить его или приложить к сообщению об ошибке",
+            ))
+            .rows(self.log_file(app, p, window, cx));
 
         let connect = self.num_row(
             Num::new(
@@ -66,9 +77,22 @@ impl SettingsView {
             window,
             cx,
         );
-        let peers = ui::Group::new(L("Peer timeouts", "Тайм-ауты пиров")).row(connect).row(exchange);
+        let peers = ui::Group::new(L("Peer timeouts", "Тайм-ауты пиров"))
+            .icon("timer")
+            .about(L(
+                "How long to wait for slow peers. Usually left alone",
+                "Сколько ждать медленных пиров. Обычно не трогают",
+            ))
+            .row(connect)
+            .row(exchange);
 
-        let dht = ui::Group::new("DHT").row(self.dht_row(s, p, window, cx));
+        let dht = ui::Group::new("DHT")
+            .icon("share-2")
+            .about(L(
+                "Where the search for peers without a tracker starts",
+                "Откуда начинать поиск пиров без трекера",
+            ))
+            .row(self.dht_row(s, p, window, cx).help(Term::DhtNodes));
 
         let refresh = self.num_row(
             Num::new(
@@ -105,17 +129,23 @@ impl SettingsView {
             cx,
         );
         let quitting = ui::Group::new(L("Window and quitting", "Окно и выход"))
+            .icon("log-out")
+            .about(L(
+                "How often the window is redrawn and how long quitting may wait",
+                "Как часто обновляется окно и сколько ждать при выходе",
+            ))
             .row(refresh)
             .row(shutdown);
 
+        // By how often people need them: the log first, the timeouts and DHT last.
         div()
             .flex()
             .flex_col()
             .child(log.build(p))
+            .child(quitting.build(p))
             .child(file.build(p))
             .child(peers.build(p))
             .child(dht.build(p))
-            .child(quitting.build(p))
     }
 
     /// «Первые узлы DHT»: `host:port`, separated by commas, the whole width; saved when the box

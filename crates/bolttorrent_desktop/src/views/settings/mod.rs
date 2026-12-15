@@ -339,6 +339,13 @@ const BULK_STEP: Duration = Duration::from_millis(80);
 const BULK_PATIENCE: u32 = 20;
 
 /// «Часто нужно» of a section: the rows people come for most, as (row id, link text).
+/// The rows «Часто нужно» links to on page `s` (the headless test opens each page and looks
+/// for them).
+#[cfg(test)]
+pub(crate) fn often_ids(s: SettingsSection) -> Vec<&'static str> {
+    section_often(s).into_iter().map(|(id, _)| id).collect()
+}
+
 fn section_often(s: SettingsSection) -> Vec<(&'static str, &'static str)> {
     use SettingsSection::*;
     match s {
@@ -396,8 +403,8 @@ fn section_often(s: SettingsSection) -> Vec<(&'static str, &'static str)> {
         ],
         Rss => vec![
             ("set-rss-open-row", L("Feeds and rules", "Ленты и правила")),
-            ("set-rss-auto", L("Checking feeds", "Проверка лент")),
-            ("set-rss-fetch", L("Auto-download", "Автозагрузка")),
+            ("set-rss-fetch", L("Checking feeds", "Проверка лент")),
+            ("set-rss-auto", L("Auto-download", "Автозагрузка")),
         ],
         Access => vec![
             ("set-web-on", L("Web UI", "Веб-интерфейс")),
@@ -678,6 +685,9 @@ pub struct SettingsView {
     changed_view: bool,
     /// How many rows differ from their defaults: (count, `saved_gen` then, when counted).
     changed_count: Option<(usize, u64, Instant)>,
+    /// Those rows, by id in the order of the menu, with what puts each back: as the last
+    /// frame found them (pages are built only while a frame is drawn).
+    changed_resets: Vec<(SharedString, ui::Reset)>,
     /// «Вернуть всё», or taking it back, under way.
     bulk: Option<Bulk>,
     /// The window the card is in (the steps of «Вернуть всё» need it).
@@ -737,6 +747,7 @@ impl SettingsView {
             flash: None,
             changed_view: false,
             changed_count: None,
+            changed_resets: Vec::new(),
             bulk: None,
             window_handle: None,
         }
@@ -846,46 +857,28 @@ impl SettingsView {
         out
     }
 
-    /// The rows not at their defaults now, by id, with what puts each back.
-    fn changed_now(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> HashMap<SharedString, ui::Reset> {
-        let (app, snap) = {
-            let m = self.model.read(cx);
-            (m.app.clone(), m.snap.clone())
-        };
-        let (Some(app), Some(snap)) = (app, snap) else {
-            return HashMap::new();
-        };
-        let p = theme::colors(cx);
-        self.changed_rows(&app, &snap, &p, window, cx)
-            .into_iter()
+    /// Keeps the rows a frame found changed (the steps of «Вернуть всё» read them).
+    fn keep_changed(&mut self, list: &[(SettingsSection, Vec<ui::Row>)]) {
+        self.changed_resets = list
+            .iter()
             .flat_map(|(_, rows)| rows)
             .filter_map(|r| r.reset().map(|f| (r.id().clone(), f)))
-            .collect()
+            .collect();
+    }
+
+    /// The rows not at their defaults as the last frame found them, by id, with what puts
+    /// each back.
+    fn changed_now(&self) -> HashMap<SharedString, ui::Reset> {
+        self.changed_resets.iter().cloned().collect()
     }
 
     /// «Вернуть всё»: every changed row goes back to its default, one after another; then
     /// the toast «Возвращено: N · Отменить».
-    fn start_reset_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn start_reset_all(&mut self, cx: &mut Context<Self>) {
         if self.bulk.is_some() {
             return;
         }
-        let todo: Vec<SharedString> = {
-            let (app, snap) = {
-                let m = self.model.read(cx);
-                (m.app.clone(), m.snap.clone())
-            };
-            let (Some(app), Some(snap)) = (app, snap) else { return };
-            let p = theme::colors(cx);
-            self.changed_rows(&app, &snap, &p, window, cx)
-                .into_iter()
-                .flat_map(|(_, rows)| rows)
-                .map(|r| r.id().clone())
-                .collect()
-        };
+        let todo: Vec<SharedString> = self.changed_resets.iter().map(|(id, _)| id.clone()).collect();
         if todo.is_empty() {
             return;
         }
@@ -924,9 +917,9 @@ impl SettingsView {
         cx.notify();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             loop {
-                let step = cx.update_window(handle, |_, window, cx| {
+                let step = cx.update_window(handle, |_, _, cx| {
                     this.update(cx, |this, cx| {
-                        let reset = this.bulk_step(window, cx);
+                        let reset = this.bulk_step(cx);
                         (reset, this.bulk.is_some())
                     })
                 });
@@ -947,9 +940,11 @@ impl SettingsView {
 
     /// One look at the bulk change: the next row's reset to run (outside this update), or
     /// None while the last one has not taken yet. Taking it back runs the undos here.
-    fn bulk_step(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<ui::Reset> {
+    fn bulk_step(&mut self, cx: &mut Context<Self>) -> Option<ui::Reset> {
         self.bulk.as_ref()?;
-        let changed = self.changed_now(window, cx);
+        // The next frame finds the rows again for the step after this one.
+        cx.notify();
+        let changed = self.changed_now();
         let b = self.bulk.as_mut()?;
         if !b.undo {
             if let Some((id, looks)) = b.current.as_mut() {
@@ -2192,6 +2187,7 @@ impl SettingsView {
                 .child(theme::svg_icon_inherit(i, 20.))
         });
         let header = div()
+            .debug_selector(|| "set-frame-head".to_owned())
             .flex_shrink_0()
             .h(px((f32::from(theme::fs(22.)) + f32::from(theme::fs(16.)) + 26.).max(64.)))
             .pl(px(28.))
@@ -2886,7 +2882,7 @@ impl SettingsView {
                 )
                 .when(!busy, |b| {
                     b.on_click(
-                        cx.listener(|this, _, window, cx| this.start_reset_all(window, cx)),
+                        cx.listener(|this, _, _, cx| this.start_reset_all(cx)),
                     )
                 }),
             );
@@ -3133,16 +3129,15 @@ impl Render for SettingsView {
             let list = self.changed_rows(&app, &snap, &p, window, cx);
             let n = list.iter().map(|(_, r)| r.len()).sum();
             self.changed_count = Some((n, self.saved_gen, Instant::now()));
+            self.keep_changed(&list);
             changed_list = Some(list);
         } else if self.changed_count.as_ref().is_none_or(|(_, g, t)| {
             *g != self.saved_gen || t.elapsed() > Duration::from_secs(3)
         }) {
-            let n = self
-                .changed_rows(&app, &snap, &p, window, cx)
-                .iter()
-                .map(|(_, r)| r.len())
-                .sum();
+            let list = self.changed_rows(&app, &snap, &p, window, cx);
+            let n = list.iter().map(|(_, r)| r.len()).sum();
             self.changed_count = Some((n, self.saved_gen, Instant::now()));
+            self.keep_changed(&list);
         }
         let changed_n = self.changed_count.as_ref().map_or(0, |(n, _, _)| *n);
 
@@ -3249,11 +3244,11 @@ impl Render for SettingsView {
         if ui::page_end() && self.find_pending {
             window.request_animation_frame();
         }
-        let body = div()
-            .flex()
-            .flex_col()
-            .children(self.often_line(section, &p, cx))
-            .child(page);
+        // Appearance puts «Часто нужно» under the preview it pins over its top.
+        let often = (section != SettingsSection::Appearance)
+            .then(|| self.often_line(section, &p, cx))
+            .flatten();
+        let body = div().flex().flex_col().children(often).child(page);
         let nav = self.nav(section, None, changed_n, &p, window, cx);
         self.frame(
             Some(section_svg(section)),

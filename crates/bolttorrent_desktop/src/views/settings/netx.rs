@@ -12,7 +12,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 
-use super::{SettingsView, Turns, carry, defaults, newest, tr, ui};
+use super::{SettingsView, Turns, carry, defaults, help::Term, newest, tr, ui};
 use crate::{
     api::{BanRule, NetExtras, NetExtrasView},
     i18n::{L, plural},
@@ -594,7 +594,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Tracker);
         let list_on = s.add_trackers_enabled;
         let list_state = self.net_list(&s.add_trackers, window, cx);
         let list_focused = list_state
@@ -694,6 +695,11 @@ impl SettingsView {
             .warn(url_warn);
         let trackers = ui::Group::new(title)
             .intake()
+            .icon("radio")
+            .about(L(
+                "Your own list of trackers, added to every new download",
+                "Свой список трекеров, который добавляется к каждой новой загрузке",
+            ))
             .row(list_t)
             .row(list_row)
             .row(url_t)
@@ -712,7 +718,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::EmbeddedTracker);
         let tracker_on = s.tracker_enabled;
         let mut tracker_warn = None;
         let tracker_hint = match (&st.tracker_error, st.tracker_listening) {
@@ -772,6 +779,11 @@ impl SettingsView {
             .sub(tracker_on);
         let tracker = ui::Group::new(L("Embedded tracker", "Встроенный трекер"))
             .intake()
+            .icon("server")
+            .about(L(
+                "A tracker inside BoltTorrent, for your own torrents at home or among friends",
+                "Трекер внутри BoltTorrent: для своих раздач дома или среди друзей",
+            ))
             .row(tracker_t)
             .row(port_row)
             .row(forward_t);
@@ -792,7 +804,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Tiers);
         let tiers_t = self.net_switch(
             "set-net-alltiers",
             |s| &mut s.announce_all_tiers,
@@ -805,7 +818,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Tiers);
         let ip_row = self.net_field(
             NetBox::AnnounceIp,
             L("IP address trackers see", "IP-адрес, который видят трекеры"),
@@ -821,7 +835,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::AnnounceAddr);
         let aport_row = self.net_field(
             NetBox::AnnouncePort,
             L("Port trackers see", "Порт, который видят трекеры"),
@@ -885,7 +900,8 @@ impl SettingsView {
             p,
             window,
             cx,
-        );
+        )
+        .help(Term::Announce);
         let tls_t = self.net_switch(
             "set-net-tls",
             |s| &mut s.validate_https_trackers,
@@ -904,6 +920,11 @@ impl SettingsView {
         );
         let announce = ui::Group::new(L("Talking to trackers", "Связь с\u{a0}трекерами"))
             .intake()
+            .icon("megaphone")
+            .about(L(
+                "How often and to whom downloads report themselves. Usually left alone",
+                "Как часто и кому загрузки сообщают о себе. Обычно не трогают",
+            ))
             .row(tier_t)
             .row(tiers_t)
             .row(ip_row)
@@ -952,6 +973,7 @@ impl SettingsView {
             cx,
         )
         .keywords("anonymous peer id client анонимность")
+        .help(Term::Anonymous)
     }
 
     /// Privacy, under the banned peers: a box to ban an address, a CIDR block or a range.
@@ -991,6 +1013,7 @@ impl SettingsView {
             ))
             .error(error.clone())
             .keywords("ban block cidr range ip блокировка диапазон")
+            .help(Term::Cidr)
             .focus_on_label(focus.clone())
             .wide()
             .control(

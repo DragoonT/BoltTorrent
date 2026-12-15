@@ -56,8 +56,12 @@
 //! ## The blocks
 //!
 //! * [`Group::new`]`(title)` → `.scope(tag)` / `.intake()` (the «↓ Приёмная» tag; never write
-//!   "ПРИЁМНАЯ · …" into a heading), `.row(r)`, `.rows(iter)`, `.row_if(cond, || r)`, then
-//!   `.build(p)`.
+//!   "ПРИЁМНАЯ · …" into a heading), `.icon(name)` (16 px before the heading; never on rows),
+//!   `.about(text)` (round 12, «Подписи»: one quiet line under the heading saying what the group
+//!   is for, in plain words, no full stop; search finds it too), `.row(r)`, `.rows(iter)`,
+//!   `.row_if(cond, || r)`, then `.build(p)`. Put the groups in order of how often they are
+//!   needed. A page that draws a group without [`Group`] uses [`group_head`] and, if a «Часто
+//!   нужно» link points into it, [`jump_anchor`].
 //! * [`Row::new`]`(id, title)` → `.hint(..)`, `.error(Some(..))` (red, instead of the hint),
 //!   `.warn(Some(..))` (amber, instead of the hint: a state to watch out for), `.control(el)`
 //!   (right side), `.lead(el)` (before the title: a square check box),
@@ -66,7 +70,10 @@
 //!   indented 40 px with a ⌐ connector; dimmed and inert while `parent_on` is false — keep it
 //!   drawn, do not hide it), `.on_click(..)` (the whole row is a button), `.changed(is, reset)`,
 //!   `.keywords("…")` (more words search finds it by), `.focus_on_label(handle)`, `.mono()` (a
-//!   path as the title), `.link()` (a row that goes somewhere: hover shade).
+//!   path as the title), `.link()` (a row that goes somewhere: hover shade), `.help(term)`
+//!   (round 12, «Справка рядом»: a «?» after the title for a word people may not know; it opens a
+//!   card with what it is, an example and when to change it, from `help.rs`; several terms in one
+//!   card. A row with a «?» shows only the first sentence of its hint; the rest goes to the card).
 //! * Ready rows: [`switch_row`] (on/off), [`check_row`] (a SQUARE tick box before the title, for
 //!   items of a list: which notifications, which columns), `SettingsView::num_row`
 //!   ([`super::Num`]: a number box with its unit and «без предела» inside), and
@@ -90,6 +97,14 @@
 //! `mod.rs`. A page that needs data loaded on entry must load it in `load_for_search()` too.
 //! Pages not yet listed are found as before, by section (a link row to the section).
 //!
+//! ## «Изменено вами» and «Часто нужно»
+//!
+//! The menu item «Изменено вами» runs a changed pass over the same pages: [`Group::build`] hands
+//! over every row given a reset by `.changed(true, reset)`, and the frame lists them by section,
+//! each with «Вернуть», plus «Вернуть всё» (undone by the toast). So `.changed(..)` is all a row
+//! needs to be listed. «Часто нужно» (`section_often` in `mod.rs`) names 2–4 row ids a page
+//! shows first as links; a link scrolls to the row and flashes it once.
+//!
 //! ## The toast and «Отменить»
 //!
 //! A saver calls `self.saved(undo, cx)` after it sent a change: `undo` puts the struct from
@@ -101,8 +116,9 @@
 //! ## Rules
 //!
 //! Texts as `L("English", "Русский")`; sizes via `theme::fs(..)`, radii via `theme::r(..)`,
-//! colours from the palette. No animation (the switch knob and the toast's entrance are the only
-//! motion). Pages are drawn in both looks (Tablo, Classic), light and dark, 960×640 at 125 % text.
+//! colours from the palette. No animation besides the switch knob, the toast's entrance, the
+//! help card's short fade and the flash of a row «Часто нужно» brought into view. Pages are drawn
+//! in both looks (Tablo, Classic), light and dark, 960×640 at 125 % text.
 //!
 //! # The older pieces
 //!
@@ -314,10 +330,6 @@ impl FocusPool {
         Some(h)
     }
 
-    /// The handle of the «?» of row `id`, if it was drawn.
-    pub fn of(&self, id: &str) -> Option<FocusHandle> {
-        self.by_id.get(id).cloned()
-    }
 }
 
 /// What the «?» of the rows need while a frame is built: which card is out (`shown`: the row
@@ -1013,6 +1025,23 @@ fn about_line(text: SharedString, iconed: bool, p: &Palette) -> Div {
         .child(super::help::nb(&text))
 }
 
+/// The head of a group a page draws without [`Group`] (Appearance's tiles): the heading with
+/// its icon and the «что здесь» line under it.
+pub fn group_head(
+    icon: Option<&'static str>,
+    title: impl Into<SharedString>,
+    about: Option<&str>,
+    p: &Palette,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .child(heading_with(icon, title.into(), None, p))
+        .when_some(about, |d, a| {
+            d.child(about_line(SharedString::from(a.to_owned()), icon.is_some(), p))
+        })
+}
+
 /// [`heading`] with an icon before the words (16 px, in the second text colour).
 pub fn heading_with(
     icon: Option<&'static str>,
@@ -1212,10 +1241,6 @@ impl Row {
         &self.id
     }
 
-    /// The row's title.
-    pub fn title(&self) -> &SharedString {
-        &self.title
-    }
 
     /// What «Вернуть как было» runs, while the value is not the default.
     pub fn reset(&self) -> Option<Reset> {
@@ -1482,6 +1507,10 @@ impl Row {
             });
         if let Some(f) = label_focus.filter(|_| !inert) {
             text = text.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                // A press on the «?» after the title keeps the focus on the «?».
+                if window.default_prevented() {
+                    return;
+                }
                 cx.stop_propagation();
                 window.focus(&f, cx);
             });
@@ -1630,6 +1659,52 @@ impl Row {
         }
         row.into_any_element()
     }
+}
+
+/// For a block a page draws without a [`Row`] (Appearance's look tiles) under the id its row
+/// has in a search pass: when a «Часто нужно» link asked for `id`, a layer that says where the
+/// block is (so the page scrolls to it), and the flash around it. Put it before the block.
+pub fn jump_anchor(id: &str, p: &Palette) -> Option<AnyElement> {
+    let at = PASS.with(|f| {
+        f.borrow()
+            .as_ref()
+            .filter(|f| f.mode == Mode::Page)
+            .and_then(|f| f.jump.as_ref())
+            .filter(|(j, _)| j.as_ref() == id)
+            .map(|(_, at)| at.clone())
+    });
+    let lit = FLASH.with(|f| {
+        f.borrow()
+            .as_ref()
+            .filter(|(j, _)| j.as_ref() == id)
+            .map(|(_, v)| *v)
+    });
+    if at.is_none() && lit.is_none() {
+        return None;
+    }
+    let tint = theme::mix(p.k, p.raise, if p.dark { 0.16 } else { 0.14 });
+    // Put first, under the block: the wash shows as a halo 6 px around it and between its parts.
+    Some(
+        div()
+            .absolute()
+            .top(px(-6.))
+            .left(px(-6.))
+            .right(px(-6.))
+            .bottom(px(-6.))
+            .when_some(lit.filter(|v| *v > 0.001), |d, v| {
+                d.rounded(theme::r(14.)).bg(tint.opacity(v))
+            })
+            .when_some(at, |d, at| {
+                d.child(
+                    canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {})
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                )
+            })
+            .into_any_element(),
+    )
 }
 
 /// `.g-q`: the «?» after a row's title. A press, or Enter / Space while it has the focus
@@ -1809,14 +1884,21 @@ fn help_card(
                 .child(para(None, &r, p.text_3)),
         );
     }
+    // Under the «?», or above it when the window has no room below (never over it: a second
+    // press on the «?» must reach it).
+    let q = Bounds::new(gpui_kit::point(px(0.), px(0.)), gpui_kit::size(px(20.), px(20.)));
     let list = anchored()
+        .position_mode(gpui_kit::AnchoredPositionMode::Local)
+        .attach(q, Anchor::BottomLeft)
         .anchor(Anchor::TopLeft)
+        .offset(gpui_kit::point(px(-8.), px(4.)))
         .snap_to_window_with_margin(px(8.))
         .child(div().child(motion::drop(card, v, false)));
     div()
         .absolute()
-        .left(px(-8.))
-        .top(px(24.))
+        .top_0()
+        .left_0()
+        .size(px(20.))
         .child(deferred(list).with_priority(3))
         .into_any_element()
 }
