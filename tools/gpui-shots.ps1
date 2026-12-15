@@ -153,6 +153,17 @@ $views = [ordered]@{
     # The toasts (the demo engine sends none by itself): a note, an error, the countdown.
     "toast"          = "mode=intake&toast=all"
     "air-unreachable"= "reach=none"
+    # Round 12 fixes: a lost adapter and a torrent in error, both looks, light and dark, and
+    # at 125 % text (the *-large ones are meant for -Width 960 -Height 640).
+    "r12-lost-dark"         = "scenario=lost&theme=dark"
+    "r12-lost-light"        = "scenario=lost&theme=light"
+    "r12-lost-classic"      = "look=classic&mode=air&scenario=lost&theme=light"
+    "r12-lost-classic-dark" = "look=classic&mode=air&scenario=lost&theme=dark"
+    "r12-lost-large"        = "scenario=lost&theme=dark&appearance={'text_size':125}"
+    "r12-error-light"       = "open=details&pick=dos&theme=light"
+    "r12-error-dark"        = "open=details&pick=dos&theme=dark"
+    "r12-error-classic"     = "mode=air&look=classic&theme=light&pick=dos"
+    "r12-error-large"       = "open=details&pick=dos&theme=dark&appearance={'text_size':125}"
     "search"         = "mode=intake&open=search&q=amd64"
     "rss-rules"      = "mode=intake&open=rss&rss=rules"
     "rss-test"       = "mode=intake&open=rss&rss=test"

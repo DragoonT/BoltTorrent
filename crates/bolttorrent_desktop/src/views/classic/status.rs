@@ -191,10 +191,15 @@ impl ClassicView {
                     L("Connected", "Подключено").to_owned(),
                     *listen_port,
                 ),
-                Link::Starting { .. } => (
+                Link::Starting { adapter, .. } => (
                     false,
                     true,
-                    L("Looking for TorrentVPN…", "Ищем TorrentVPN…").to_owned(),
+                    match (lang(), adapter.is_empty()) {
+                        (Lang::En, false) => format!("Looking for {adapter}…"),
+                        (Lang::Ru, false) => format!("Ищем {adapter}…"),
+                        (Lang::En, true) => "Looking for the adapter…".to_owned(),
+                        (Lang::Ru, true) => "Ищем адаптер…".to_owned(),
+                    },
                     None,
                 ),
                 Link::Waiting { .. } => (
@@ -374,9 +379,12 @@ impl ClassicView {
                         .child(came)
                         .into_any_element()
                 }
-                _ => div()
+                other => div()
                     .text_color(p.red)
-                    .child(L("TorrentVPN: no adapter", "TorrentVPN: нет адаптера"))
+                    .child(match other.adapter() {
+                        "" => L("No adapter", "Нет адаптера").to_owned(),
+                        name => format!("{name}: {}", L("no adapter", "нет адаптера")),
+                    })
                     .into_any_element(),
             };
             groups.push(vec![

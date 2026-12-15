@@ -212,14 +212,17 @@ pub struct Category {
     pub folder: Option<String>,
 }
 
-/// Air's adapter.
+/// Air's adapter. `adapter` is its name: the one config.toml names while it is looked for or
+/// gone, the one found once it is up.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Link {
     Starting {
         reason: String,
+        adapter: String,
     },
     Waiting {
         reason: String,
+        adapter: String,
     },
     Up {
         adapter: String,
@@ -231,6 +234,15 @@ pub enum Link {
 impl Link {
     pub fn is_up(&self) -> bool {
         matches!(self, Link::Up { .. })
+    }
+
+    /// The adapter's name, as config.toml or Windows has it ("TorrentVPN", "WireGuard"…).
+    pub fn adapter(&self) -> &str {
+        match self {
+            Link::Starting { adapter, .. }
+            | Link::Waiting { adapter, .. }
+            | Link::Up { adapter, .. } => adapter,
+        }
     }
 }
 

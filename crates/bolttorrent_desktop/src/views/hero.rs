@@ -839,6 +839,8 @@ struct AdapterInfo {
     note: Option<String>,
     warn: bool,
     incoming: u64,
+    /// The adapter is gone: the foot is the way to choose another (Settings → Network).
+    pick: bool,
 }
 
 /// The three small tiles' numbers, read from the model.
@@ -1095,6 +1097,9 @@ impl Render for HeroView {
             }
             Kind::Air => {
                 let now = now_unix();
+                let adapter_name = m
+                    .adapter_name()
+                    .unwrap_or_else(|| L("Adapter", "Адаптер").to_owned());
                 let adapter = match snap.map(|s| (&s.link, &s.air_reach)) {
                     Some((
                         Link::Up {
@@ -1156,6 +1161,7 @@ impl Render for HeroView {
                             note,
                             warn: unreachable,
                             incoming: reach.incoming,
+                            pick: false,
                         }
                     }
                     Some((Link::Waiting { .. }, reach)) => {
@@ -1166,7 +1172,11 @@ impl Render for HeroView {
                             .max_by_key(|e| e.at_unix)
                             .map(|e| duration(now.saturating_sub(e.at_unix)));
                         AdapterInfo {
-                            sub: L("TORRENTVPN · NOT FOUND", "TORRENTVPN · НЕ НАЙДЕН").to_owned(),
+                            sub: format!(
+                                "{} · {}",
+                                adapter_name.to_uppercase(),
+                                L("NOT FOUND", "НЕ НАЙДЕН")
+                            ),
                             up: Some(false),
                             status: L("No adapter · Air stopped", "Адаптера нет · Эфир стоит")
                                 .to_owned(),
@@ -1183,15 +1193,18 @@ impl Render for HeroView {
                             }),
                             warn: false,
                             incoming: reach.incoming,
+                            // If it does not come back by itself: where to choose another.
+                            pick: true,
                         }
                     }
                     _ => AdapterInfo {
-                        sub: "TORRENTVPN".to_owned(),
+                        sub: adapter_name.to_uppercase(),
                         up: None,
                         status: L("Checking…", "Проверка…").to_owned(),
                         note: None,
                         warn: false,
                         incoming: 0,
+                        pick: false,
                     },
                 };
                 let size: u64 = list.iter().map(|t| t.total_bytes).sum();
@@ -1681,13 +1694,42 @@ impl Render for HeroView {
                                 })
                                 .child(n)
                         }))
-                        .when(!squeezed, |d| {
+                        .when(!squeezed && !adapter.pick, |d| {
                             d.child(tile_foot(
                                 L("reached by", "входящих"),
                                 adapter.incoming.to_string(),
                                 false,
                                 &p,
                             ))
+                        })
+                        // No one comes in without an adapter: the foot leads to where another
+                        // one is chosen, the first row of Settings → Network.
+                        .when(adapter.pick, |d| {
+                            d.child(
+                                div()
+                                    .id("hero-adapter-pick")
+                                    .mt_auto()
+                                    .text_size(theme::fs(11.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .whitespace_nowrap()
+                                    .cursor_pointer()
+                                    .hover(|s| s.underline())
+                                    .tooltip(tip(L(
+                                        "Settings → Network → Adapter",
+                                        "Настройки → Сеть → Адаптер",
+                                    )))
+                                    .child(L("Choose the adapter ›", "Выбрать адаптер ›"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.model.update(cx, |m, cx| {
+                                            m.open_settings(
+                                                true,
+                                                Some(SettingsSection::Network),
+                                                cx,
+                                            )
+                                        });
+                                    })),
+                            )
                         });
                 let copies_tile = tile(&p)
                     .map(sized)

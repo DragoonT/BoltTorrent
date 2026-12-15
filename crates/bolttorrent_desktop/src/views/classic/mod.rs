@@ -41,7 +41,7 @@ use gpui_kit::{
 
 use crate::{
     api::{Kind, SessionStats, Source, StateName, Torrent},
-    i18n::{L, Lang},
+    i18n::{L, Lang, lang},
     layout::{self, ClassicLayout, Column, PaneDock, Panel, Section},
     model::{AppModel, Gate, ToastTone},
     motion,
@@ -670,13 +670,18 @@ impl ClassicView {
     }
 
     fn about(&mut self, cx: &mut Context<Self>) {
+        let name = self
+            .model
+            .read(cx)
+            .adapter_name()
+            .unwrap_or_else(|| "VPN".to_owned());
         let text = format!(
             "BoltTorrent {} · {}",
             env!("CARGO_PKG_VERSION"),
-            L(
-                "Air seeds only through TorrentVPN",
-                "Эфир раздаёт только через TorrentVPN",
-            )
+            match lang() {
+                Lang::En => format!("Air seeds only through {name}"),
+                Lang::Ru => format!("Эфир раздаёт только через {name}"),
+            }
         );
         self.model
             .update(cx, |m, cx| m.toast(text, ToastTone::Info, None, None, cx));

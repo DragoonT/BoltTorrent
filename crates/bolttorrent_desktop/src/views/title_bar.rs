@@ -407,9 +407,16 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
             }
         };
     }
+    // The adapter config.toml names: "TorrentVPN" for one person, "WireGuard" for another.
+    let name = m.adapter_name();
     match snap.map(|s| &s.link) {
         None | Some(Link::Starting { .. }) => wait(
-            L("Checking TorrentVPN…", "Проверяем TorrentVPN…"),
+            &match (lang(), &name) {
+                (Lang::En, Some(n)) => format!("Checking {n}…"),
+                (Lang::Ru, Some(n)) => format!("Проверяем {n}…"),
+                (Lang::En, None) => "Checking the adapter…".to_owned(),
+                (Lang::Ru, None) => "Проверяем адаптер…".to_owned(),
+            },
             L("Checking…", "Проверка…"),
             L(
                 "BoltTorrent is looking for the adapter",
@@ -417,7 +424,7 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
             )
             .to_owned(),
         ),
-        Some(Link::Waiting { reason }) => tinted(
+        Some(Link::Waiting { reason, .. }) => tinted(
             p.red,
             0.14,
             0.40,
@@ -428,7 +435,15 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
             )
             .to_owned(),
             L("No adapter", "Нет адаптера"),
-            engine_text(reason),
+            // Where to choose another one, if it does not come back by itself.
+            format!(
+                "{}. {}",
+                engine_text(reason).trim_end_matches('.'),
+                L(
+                    "Click to choose the adapter: Settings → Network",
+                    "Щёлкните, чтобы выбрать адаптер: Настройки → Сеть",
+                )
+            ),
         ),
         Some(Link::Up {
             adapter,

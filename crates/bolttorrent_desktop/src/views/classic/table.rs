@@ -1173,6 +1173,19 @@ impl ClassicView {
 
     /// The network has no torrents yet.
     fn render_empty(&self, mode: Kind, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let name = self
+            .model
+            .read(cx)
+            .adapter_name()
+            .unwrap_or_else(|| "VPN".to_owned());
+        let air_text = match crate::i18n::lang() {
+            crate::i18n::Lang::En => format!(
+                "Drop a .torrent on the window and pick the folder with its files. BoltTorrent seeds them only through {name} and never writes to them."
+            ),
+            crate::i18n::Lang::Ru => format!(
+                "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent раздаёт их только через {name} и ничего в них не пишет."
+            ),
+        };
         let (icon, title, text) = match mode {
             Kind::Air => (
                 "upload",
@@ -1180,10 +1193,7 @@ impl ClassicView {
                     "Nothing is seeded on Air yet",
                     "В Эфире пока ничего не раздаётся",
                 ),
-                L(
-                    "Drop a .torrent on the window and pick the folder with its files. BoltTorrent seeds them only through TorrentVPN and never writes to them.",
-                    "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent раздаёт их только через TorrentVPN и ничего в них не пишет.",
-                ),
+                air_text,
             ),
             Kind::Intake => (
                 "download",
@@ -1191,7 +1201,8 @@ impl ClassicView {
                 L(
                     "Drop a .torrent on the window or paste a magnet link (Ctrl+V). Downloads use your regular connection, not the VPN.",
                     "Перетащите .torrent в окно или вставьте magnet-ссылку (Ctrl+V). Загрузки идут через обычный интернет, а не через VPN.",
-                ),
+                )
+                .to_owned(),
             ),
         };
         let content = div()

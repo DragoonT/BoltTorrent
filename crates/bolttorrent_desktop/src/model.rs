@@ -10,7 +10,7 @@ use gpui_kit::{AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use crate::{
     api::{
         AfterDone, AppSettings, Award, AwardState, Backend, BackendEvent, Call, DailyHistory,
-        DayTotal, EngineEvent, EngineOptions, EngineSettings, History, Kind, LogLine, Snapshot,
+        DayTotal, EngineEvent, EngineOptions, EngineSettings, History, Kind, Link, LogLine, Snapshot,
         Source, SpeedMode, StateName, ThemePref, Torrent, WindowShare,
     },
     appearance::Appearance,
@@ -820,6 +820,13 @@ impl AppModel {
                 self.history = with_sample(self.history.take(), &s);
                 if self.events_rev != Some(s.events_rev) {
                     self.refresh_events(s.events_rev, cx);
+                }
+                // The adapter went while the window watched: say so, and where another one is
+                // chosen if it does not come back by itself.
+                if self.snap.as_deref().is_some_and(|o| o.link.is_up())
+                    && matches!(s.link, Link::Waiting { .. })
+                {
+                    self.adapter_lost(s.link.adapter().to_owned(), cx);
                 }
                 // A drawer whose torrent is gone closes.
                 if let Some(h) = &self.details
@@ -1639,6 +1646,45 @@ impl AppModel {
         self.pending_app_what = what.into();
         cx.notify();
         self.flush_app_settings(cx);
+    }
+
+    /// The toast of a lost adapter: Air waits for it, and «Выбрать адаптер» opens Settings →
+    /// Network, whose first row is the adapter.
+    fn adapter_lost(&mut self, name: String, cx: &mut Context<Self>) {
+        let text = match (lang(), name.is_empty()) {
+            (Lang::En, false) => {
+                format!("Adapter {name} is gone: Air stopped. It resumes when the adapter is back.")
+            }
+            (Lang::Ru, false) => {
+                format!("Адаптер {name} пропал: Эфир стоит. Вернётся — продолжим.")
+            }
+            (Lang::En, true) => {
+                "The adapter is gone: Air stopped. It resumes when the adapter is back.".to_owned()
+            }
+            (Lang::Ru, true) => "Адаптер пропал: Эфир стоит. Вернётся — продолжим.".to_owned(),
+        };
+        let pick = ToastAction {
+            label: L("Choose adapter", "Выбрать адаптер").to_owned(),
+            run: Rc::new(|m: &mut AppModel, cx: &mut Context<AppModel>| {
+                m.open_settings(true, Some(SettingsSection::Network), cx)
+            }),
+        };
+        self.toast(text, ToastTone::Error, Some(12), Some(pick), cx);
+    }
+
+    /// Air's adapter by name: the one the engine reports, else the one the settings name; none
+    /// before either is known.
+    pub fn adapter_name(&self) -> Option<String> {
+        self.snap
+            .as_deref()
+            .map(|s| s.link.adapter().to_owned())
+            .filter(|n| !n.is_empty())
+            .or_else(|| {
+                self.app
+                    .as_ref()
+                    .map(|a| a.interface.clone())
+                    .filter(|n| !n.is_empty())
+            })
     }
 
     /// What the computer does once every download is done, from any of the places that choose
