@@ -887,10 +887,10 @@ pub fn content_glyph(c: ContentHint) -> char {
         ContentHint::Audio => glyph::MUSIC,
         ContentHint::Image => glyph::PHOTO,
         ContentHint::Archive => glyph::ZIP,
-        ContentHint::Disk => glyph::DRIVE,
-        ContentHint::Book => glyph::DOCUMENT,
+        ContentHint::Disk => glyph::DISC,
+        ContentHint::Book => glyph::BOOK,
         ContentHint::App => glyph::CODE,
-        ContentHint::Other => glyph::PAGE,
+        ContentHint::Other => glyph::DOCUMENT,
     }
 }
 

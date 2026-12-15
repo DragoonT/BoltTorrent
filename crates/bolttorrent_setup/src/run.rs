@@ -20,8 +20,8 @@ use crate::{
     payload::{FileEntry, Payload, sha256_of},
     plan::{Action, Plan, Request, Step},
     state::{
-        APP_EXE, CLASSIC_EXE, DOCS, LEGACY_UNINSTALL, RECORD, Record, SETUP_EXE, SHORTCUT,
-        UNINSTALL_KEY, open_copies, read_record, today,
+        APP_EXE, CLASSIC_EXE, DOCS, LEGACY_UNINSTALL, OLD_ICON_LICENCE, RECORD, Record, SETUP_EXE,
+        SHORTCUT, UNINSTALL_KEY, open_copies, read_record, today,
     },
     sys::{Shortcut, System, is_under, with_suffix},
 };
@@ -159,7 +159,8 @@ fn reg_err(what: &str) -> impl Fn(std::io::Error) -> SetupError + '_ {
 /// Whether a file in the install folder is one the setup put there (or a leftover of one).
 pub fn ours(name: &str, record: Option<&Record>) -> bool {
     let n = name.to_lowercase();
-    let known = [APP_EXE, CLASSIC_EXE, SETUP_EXE, RECORD, LEGACY_UNINSTALL];
+    let known =
+        [APP_EXE, CLASSIC_EXE, SETUP_EXE, RECORD, LEGACY_UNINSTALL, OLD_ICON_LICENCE];
     let listed = record
         .map(|r| r.files.iter().map(|f| f.name.to_lowercase()).collect::<Vec<_>>())
         .unwrap_or_default();

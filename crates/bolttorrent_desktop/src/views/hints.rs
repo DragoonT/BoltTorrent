@@ -103,7 +103,7 @@ pub fn adapter_bar(button: AnyElement, dense: bool, p: &Palette) -> Stateful<Div
             div()
                 .flex_shrink_0()
                 .text_color(p.k)
-                .child(theme::svg_icon_inherit("plug-zap", 16.)),
+                .child(theme::svg_icon_inherit("plug", 16.)),
         )
         .child(
             div()

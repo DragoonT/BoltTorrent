@@ -30,13 +30,13 @@ const NAME_MIN_CHARS: usize = 4;
 pub fn tab_look(t: PaneTab) -> (&'static str, &'static str) {
     match t {
         PaneTab::General => ("info", L("General", "Общее")),
-        PaneTab::Trackers => ("globe", L("Trackers", "Трекеры")),
+        PaneTab::Trackers => ("server", L("Trackers", "Трекеры")),
         PaneTab::Peers => ("users", L("Peers", "Пиры")),
-        PaneTab::Files => ("folder", L("Files", "Файлы")),
-        PaneTab::Speed => ("activity", L("Speed", "Скорость")),
-        PaneTab::Options => ("sliders-horizontal", L("Options", "Параметры")),
-        PaneTab::Journal => ("scroll-text", L("Journal", "Журнал")),
-        PaneTab::Sources => ("link", L("HTTP sources", "HTTP-источники")),
+        PaneTab::Files => ("files", L("Files", "Файлы")),
+        PaneTab::Speed => ("gauge", L("Speed", "Скорость")),
+        PaneTab::Options => ("settings-2", L("Options", "Параметры")),
+        PaneTab::Journal => ("notebook", L("Journal", "Журнал")),
+        PaneTab::Sources => ("cloud", L("HTTP sources", "HTTP-источники")),
     }
 }
 

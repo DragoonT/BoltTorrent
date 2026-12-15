@@ -465,7 +465,7 @@ impl Render for PopView {
             .key_stop()
             .hover(move |s| s.bg(back_hover).text_color(back_lit))
             .active(move |s| s.bg(back_press))
-            .child(theme::svg_icon_inherit("app-window", 16.))
+            .child(theme::svg_icon_inherit("log-in", 16.))
             .child(L("Back into the window", "Вернуть в окно"))
             .tooltip(tip(L(
                 "Close this window and show the panel in the main one",

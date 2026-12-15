@@ -485,7 +485,7 @@ BoltTorrent повторяет возможности и веб-API qBittorrent,
   BoltTorrent (Apache-2.0)
 - [GPUI](https://github.com/zed-industries/zed) от Zed Industries и
   [GPUI Kit](https://github.com/longbridge/gpui-kit) от Longbridge — окно (Apache-2.0)
-- Значки [Phosphor Icons](https://phosphoricons.com) (Bold и Fill, MIT) в окне и установщике; собственные
+- Значки [with icons](https://github.com/withevergrow/withicons) (контурные и сплошные, MIT) в окне и установщике; собственные
   значки GPUI Kit — [Lucide](https://lucide.dev) (ISC)
 - Шрифт [Inter](https://rsms.me/inter/) Расмуса Андерссона (SIL Open Font License 1.1)
 - База «IP to Country Lite» от [DB-IP](https://db-ip.com) для стран пиров (CC BY 4.0), скачивается во

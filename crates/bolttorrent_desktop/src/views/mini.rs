@@ -332,7 +332,7 @@ impl Render for MiniView {
                     .child(tab),
             )
             // Always on top: the pin is filled.
-            .child(theme::svg_icon_as("map-pin", 12., p.text_2, true))
+            .child(theme::svg_icon_as("pin", 12., p.text_2, true))
             .child(
                 div()
                     .id("mini-close")

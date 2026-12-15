@@ -74,31 +74,31 @@ pub fn copy_menu(t: &Torrent) -> Vec<Entry> {
         ),
         Entry::Item(row(
             L("Info hash v1", "Инфо-хеш v1"),
-            glyph::COPY,
+            glyph::HASH,
             RowAct::CopyHash,
         )),
         Entry::Item(Item {
             disabled: t.info_hash_v2.is_none(),
             ..row(
                 L("Info hash v2", "Инфо-хеш v2"),
-                glyph::COPY,
+                glyph::HASH,
                 RowAct::CopyHashV2,
             )
         }),
         hinted(
             L("Magnet link", "Magnet-ссылка"),
-            glyph::LINK,
+            glyph::MAGNET,
             RowAct::CopyMagnet,
             "Ctrl+Shift+C",
         ),
         Entry::Item(row(
             L("Comment", "Комментарий"),
-            glyph::COPY,
+            glyph::COMMENT,
             RowAct::CopyComment,
         )),
         Entry::Item(row(
             L("Content path", "Путь к содержимому"),
-            glyph::FOLDER,
+            glyph::PATH,
             RowAct::CopyPath,
         )),
     ]
@@ -126,7 +126,7 @@ pub fn order_menu(t: &Torrent) -> Vec<Entry> {
         Entry::Item(Item {
             glyph: None,
             on,
-            ..row(label, glyph::SORT, act)
+            ..row(label, glyph::ORDER, act)
         })
     };
     vec![
@@ -283,19 +283,19 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
         ),
         hinted(
             force_label(t),
-            glyph::SPEED_HIGH,
+            glyph::FORCE,
             RowAct::Force,
             "Ctrl+Shift+F",
         ),
         hinted(
             L("Check files", "Проверить файлы"),
-            glyph::REFRESH,
+            glyph::RECHECK,
             RowAct::Check,
             "Ctrl+Shift+R",
         ),
         hinted(
             L("Announce now", "Обновить трекеры"),
-            glyph::GLOBE,
+            glyph::ANNOUNCE,
             RowAct::Announce,
             "Ctrl+Shift+U",
         ),
@@ -308,7 +308,7 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
         ),
         hinted(
             L("Category, tags, limits…", "Категория, метки, пределы…"),
-            glyph::SETTINGS,
+            glyph::EDIT,
             RowAct::Edit,
             "Alt+Enter",
         ),
@@ -320,7 +320,7 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
         ),
         hinted(
             L("Open folder", "Открыть папку"),
-            glyph::FOLDER,
+            glyph::FOLDER_OPEN,
             RowAct::OpenFolder,
             "Ctrl+E",
         ),
@@ -328,7 +328,7 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
     if playable(t) {
         items.push(Entry::Item(row(
             L("Play in your player", "Смотреть в плеере"),
-            glyph::VIDEO,
+            glyph::PLAYER,
             RowAct::Play,
         )));
     }
@@ -346,32 +346,32 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
     items.push(Entry::Item(if kind == Kind::Intake {
         row(
             L("Move files…", "Перенести файлы…"),
-            glyph::DRIVE,
+            glyph::MOVE,
             RowAct::MoveFiles,
         )
     } else {
         row(
             L("Set location…", "Указать новое место…"),
-            glyph::DRIVE,
+            glyph::PLACE,
             RowAct::Relocate,
         )
     }));
     items.push(Entry::Item(row(
         L("Add peers…", "Добавить пиров…"),
-        glyph::PEOPLE,
+        glyph::ADD_PEER,
         RowAct::AddPeers,
     )));
     if can_super_seed(t) {
         items.push(Entry::Item(row(
             super_seed_label(t),
-            glyph::UPLOAD,
+            glyph::SUPER_SEED,
             RowAct::SuperSeed,
         )));
     }
     if can_order(t) {
         items.push(hinted(
             L("Download order", "Порядок загрузки"),
-            glyph::SORT,
+            glyph::ORDER,
             RowAct::PieceOrder,
             "›",
         ));
@@ -383,7 +383,7 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             disabled: t.queue_pos == Some(0),
             ..row(
                 L("Move up in queue", "Выше в очереди"),
-                glyph::CHEVRON_UP,
+                glyph::QUEUE_UP,
                 RowAct::QueueUp,
             )
         }));
@@ -391,7 +391,7 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             hint: Some("Alt+↓"),
             ..row(
                 L("Move down in queue", "Ниже в очереди"),
-                glyph::CHEVRON_DOWN,
+                glyph::QUEUE_DOWN,
                 RowAct::QueueDown,
             )
         }));
@@ -400,7 +400,7 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             disabled: t.queue_pos == Some(0),
             ..row(
                 L("Move to top of queue", "Первой в очереди"),
-                glyph::UP,
+                glyph::QUEUE_TOP,
                 RowAct::QueueTop,
             )
         }));

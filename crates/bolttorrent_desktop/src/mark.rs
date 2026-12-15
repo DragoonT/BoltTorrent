@@ -102,7 +102,7 @@ impl Mark {
             Mark::WontFinish { .. } => "triangle-alert",
             Mark::Stands { .. } => "hourglass",
             Mark::Few { .. } => "circle-alert",
-            Mark::Silent { .. } => "globe",
+            Mark::Silent { .. } => "server-off",
         }
     }
 

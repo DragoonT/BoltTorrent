@@ -112,7 +112,7 @@ impl SettingsView {
                 ),
             );
         let interface = ui::Group::new(L("Interface", "Интерфейс"))
-            .icon("monitor")
+            .icon("languages")
             .about(L(
                 "The language, the window's look and where BoltTorrent keeps its data",
                 "Язык, вид окна и где BoltTorrent хранит свои данные",
@@ -135,7 +135,7 @@ impl SettingsView {
             )
         };
         let startup = ui::Group::new(L("Startup and tray", "Запуск и трей"))
-            .icon("power")
+            .icon("sunrise")
             .about(L(
                 "What happens when you sign in to Windows and when you close the window",
                 "Что происходит при входе в Windows и когда вы закрываете окно",
@@ -182,7 +182,7 @@ impl SettingsView {
 
         // ---- Power
         let power = ui::Group::new(L("Sleep", "Сон компьютера"))
-            .icon("moon")
+            .icon("bed")
             .about(L(
                 "Keeps Windows from putting the computer to sleep in the middle of a transfer",
                 "Не даёт Windows усыпить компьютер посреди загрузки или отдачи",
@@ -224,7 +224,7 @@ impl SettingsView {
 
         // ---- Confirmations
         let confirm = ui::Group::new(L("Confirmations", "Подтверждения"))
-            .icon("message-square-warning")
+            .icon("message-circle-question")
             .about(L(
                 "When BoltTorrent asks before it acts",
                 "Когда BoltTorrent переспрашивает перед действием",
@@ -305,7 +305,7 @@ impl SettingsView {
         let eb = &s.behaviour;
         let ed = &defaults::engine().behaviour;
         let torrents = ui::Group::new(L("Torrents", "Раздачи"))
-            .icon("play")
+            .icon("layers")
             .about(L(
                 "How torrents start and what Windows knows about downloaded files",
                 "Как раздачи ведут себя при запуске и что Windows знает о скачанных файлах",
@@ -361,7 +361,7 @@ impl SettingsView {
             .on_click(cx.listener(|_, _, _, cx| cx.open_url("ms-settings:defaultapps"))),
         );
         let files = ui::Group::new(L("File associations", "Связь с\u{a0}файлами"))
-            .icon("magnet")
+            .icon("file-input")
             .about(L(
                 "Whether .torrent files and magnet links open in BoltTorrent",
                 "Открываются ли .torrent и magnet-ссылки в BoltTorrent",

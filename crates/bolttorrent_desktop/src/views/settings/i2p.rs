@@ -539,7 +539,7 @@ impl SettingsView {
             .help(Term::Pex);
         let main = ui::Group::new("I2P")
             .intake()
-            .icon("venetian-mask")
+            .icon("ghost")
             .about(L(
                 "A hidden network for more privacy. Needs an I2P router of its own",
                 "Скрытая сеть для большей приватности. Нужен отдельный маршрутизатор I2P",
@@ -603,7 +603,7 @@ impl SettingsView {
         ];
         let mut tunnels = ui::Group::new(L("I2P tunnels", "Туннели I2P"))
             .intake()
-            .icon("route")
+            .icon("git-branch")
             .about(L(
                 "Privacy against speed inside I2P. Usually left alone",
                 "Приватность против скорости внутри I2P. Обычно не трогают",

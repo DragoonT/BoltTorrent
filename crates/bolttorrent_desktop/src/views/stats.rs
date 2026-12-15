@@ -521,7 +521,7 @@ impl StatsView {
             .font_weight(FontWeight::MEDIUM)
             .text_color(if moved { p.text } else { p.text_3 })
             .whitespace_nowrap()
-            .child(theme::svg_icon_inherit("download", 16.))
+            .child(theme::svg_icon_inherit("file-up", 16.))
             .child(L("Export CSV", "Экспорт в CSV"))
             .when(moved, |d| {
                 d.cursor_pointer()

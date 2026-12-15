@@ -298,7 +298,7 @@ impl DetailsView {
                 .into_any_element(),
             icon_button(
                 "dt-reveal",
-                glyph::FOLDER,
+                glyph::FOLDER_OPEN,
                 false,
                 L("Open folder", "Открыть папку"),
                 p,
@@ -511,7 +511,7 @@ impl DetailsView {
                             "dt-magnet",
                             Variant::Ghost,
                             true,
-                            Some(if copied { glyph::CHECK } else { glyph::LINK }),
+                            Some(if copied { glyph::CHECK } else { glyph::MAGNET }),
                             if copied {
                                 L("Copied", "Скопировано")
                             } else {

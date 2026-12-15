@@ -1297,7 +1297,7 @@ impl SettingsView {
             )
             .sub(alt_open);
         let security = ui::Group::new(L("Security", "Безопасность"))
-            .icon("shield-check")
+            .icon("shield-half")
             .about(L(
                 "Guards the web UI against other pages and requests. Usually left alone",
                 "Защита веб-интерфейса от чужих страниц и запросов. Обычно не трогают",
@@ -1434,7 +1434,7 @@ impl SettingsView {
             cx,
         );
         let dyndns = ui::Group::new(L("Dynamic DNS", "Динамический DNS"))
-            .icon("radio-tower")
+            .icon("at-sign")
             .about(L(
                 "A name that stays when your home IP changes",
                 "Постоянное имя для меняющегося домашнего IP",

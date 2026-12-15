@@ -1520,7 +1520,7 @@ impl SettingsView {
                 }),
             );
         ui::Group::new(L("Size and density", "Размер и плотность"))
-            .icon("scaling")
+            .icon("ruler")
             .about(L(
                 "Bigger text, roomier rows, rounder corners",
                 "Крупнее текст, просторнее строки, круглее углы",
@@ -1654,7 +1654,7 @@ impl SettingsView {
             .child(
                 ui::button(
                     "set-look-export",
-                    Some("upload"),
+                    Some("file-up"),
                     L("Export…", "Экспорт…"),
                     p,
                 )
@@ -1667,7 +1667,7 @@ impl SettingsView {
             .child(
                 ui::button(
                     "set-look-import",
-                    Some("download"),
+                    Some("file-down"),
                     L("Import…", "Импорт…"),
                     p,
                 )
@@ -1803,7 +1803,7 @@ impl SettingsView {
 }
 
 /// The icons and «что здесь» lines of the groups drawn here as tiles.
-const LOOK_ICON: &str = "app-window";
+const LOOK_ICON: &str = "layout-list";
 const THEME_ICON: &str = "sun-moon";
 const ACCENT_ICON: &str = "droplet";
 const FONTS_ICON: &str = "type";

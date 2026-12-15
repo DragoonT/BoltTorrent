@@ -1,11 +1,13 @@
-Phosphor — MIT (MIT)
-Source: https://github.com/phosphor-icons/core
-Licence: https://github.com/phosphor-icons/core/blob/main/LICENSE
-Taken from @iconify-json/ph 2.1.1
+with icons — MIT
+Source: https://github.com/withevergrow/withicons
+Licence: https://github.com/withevergrow/withicons/blob/main/LICENSE
+Taken from Iconify's copy of the set (https://github.com/iconify/icon-sets, json/withicons.json).
+Changed for BoltTorrent: the line is 2 px of 24 instead of 1.75; a few signs are mirrored, turned or
+redrawn (tools/icons/icons.json: «own», «solid»).
 
 MIT License
 
-Copyright (c) 2023 Phosphor Icons
+Copyright (c) 2026 with icons contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

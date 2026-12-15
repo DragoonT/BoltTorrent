@@ -279,12 +279,12 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             item(L("RSS feeds…", "RSS-ленты…"), "rss", OpenRss),
             item(
                 L("Search torrents…", "Поиск торрентов…"),
-                "search",
+                "telescope",
                 OpenSearch,
             ),
             item(
                 L("Search plugins…", "Поисковые плагины…"),
-                "code",
+                "puzzle",
                 OpenSearchPlugins,
             ),
             Line::Sep,
@@ -295,14 +295,14 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             item_if(L("Pause", "Пауза"), "pause", PauseSelected, n.can_pause),
             item_if(
                 t.map_or(L("Force start", "Запустить вне очереди"), force_label),
-                "zap",
+                "fast-forward",
                 ForceStart,
                 any,
             ),
             item_if(L("Remove…", "Удалить…"), "trash", RemoveSelected, n.can_remove),
             Line::Sep,
             item(L("Start all", "Запустить все"), "circle-play", ResumeAll),
-            item(L("Pause all", "Пауза для всех"), "circle-pause", PauseAll),
+            item(L("Pause all", "Пауза для всех"), "hand", PauseAll),
             check(
                 L("Pause the session", "Приостановить сессию"),
                 n.session_paused,
@@ -311,13 +311,13 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             Line::Sep,
             item_if(
                 L("Up in the queue", "Выше в очереди"),
-                "arrow-up",
+                "circle-chevron-up",
                 QueueUpSelected,
                 n.can_up,
             ),
             item_if(
                 L("Down in the queue", "Ниже в очереди"),
-                "arrow-down",
+                "circle-chevron-down",
                 QueueDownSelected,
                 n.can_down,
             ),
@@ -345,20 +345,20 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
         Menu::Torrent => vec![
             item_if(
                 L("Check files", "Проверить файлы"),
-                "refresh-cw",
+                "file-check",
                 Recheck,
                 any,
             ),
             item_if(
                 L("Announce now", "Обновить трекеры"),
-                "radio-tower",
+                "megaphone",
                 Reannounce,
                 any,
             ),
             Line::Sep,
             item_if(
                 L("Category, tags, limits…", "Категория, метки, пределы…"),
-                "sliders-horizontal",
+                "square-pen",
                 EditTorrents,
                 any,
             ),
@@ -378,7 +378,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                     L("Start super seeding", "Включить суперсид"),
                     super_seed_label,
                 ),
-                "upload",
+                "sprout",
                 SuperSeed,
                 t.is_some_and(can_super_seed),
             ),
@@ -397,7 +397,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             ),
             item_if(
                 L("Play in your player", "Смотреть в плеере"),
-                "circle-play",
+                "clapperboard",
                 PlayTorrent,
                 t.is_some_and(playable),
             ),
@@ -414,7 +414,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                         CopyHashV2,
                         t.is_some_and(|t| t.info_hash_v2.is_some()),
                     ),
-                    item_if(L("Magnet link", "Magnet-ссылка"), "link", CopyMagnet, any),
+                    item_if(L("Magnet link", "Magnet-ссылка"), "magnet", CopyMagnet, any),
                     item_if(
                         L("Comment", "Комментарий"),
                         "message-square",
@@ -423,7 +423,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                     ),
                     item_if(
                         L("Content path", "Путь к содержимому"),
-                        "folder",
+                        "signpost",
                         CopyContentPath,
                         any,
                     ),
@@ -463,7 +463,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                     TogglePane,
                 ),
                 item(L("Statistics", "Статистика"), "chart-column", ShowStats),
-                item(L("Event journal", "Журнал событий"), "activity", ShowEvents),
+                item(L("Event journal", "Журнал событий"), "history", ShowEvents),
                 item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
                 Line::Sep,
                 item(L("Switch theme", "Сменить тему"), "sun-moon", CycleTheme),
@@ -493,7 +493,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             ),
             check(L("Quiet upload", "Тихая отдача"), n.quiet, ToggleQuiet),
             item(L("Lock BoltTorrent", "Заблокировать BoltTorrent"), "lock", LockWindow),
-            item(L("Air health…", "Здоровье Эфира…"), "activity", ShowHealth),
+            item(L("Air health…", "Здоровье Эфира…"), "heart-pulse", ShowHealth),
             Line::Sep,
             Line::Sub {
                 label: L("When downloads finish", "Когда всё скачается").to_owned(),
@@ -523,7 +523,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             ),
             item(
                 L("Queue and seeding…", "Очередь и раздача…"),
-                "layers",
+                "list-ordered",
                 OpenQueueSettings,
             ),
             Line::Sep,
@@ -537,7 +537,7 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
             ),
             item(L("App log", "Журнал программы"), "scroll-text", OpenLog),
             Line::Sep,
-            item(L("About BoltTorrent", "О BoltTorrent"), "info", About),
+            item(L("About BoltTorrent", "О BoltTorrent"), "badge-info", About),
         ],
     }
 }

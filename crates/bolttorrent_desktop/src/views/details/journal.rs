@@ -119,14 +119,14 @@ pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
             }
             EventKind::Upload => ("upload", Mark::Plain),
             EventKind::AdapterLost => ("unplug", Mark::Warn),
-            EventKind::AdapterBack => ("plug-zap", Mark::Plain),
-            EventKind::TrackerError => ("triangle-alert", Mark::Warn),
-            EventKind::CheckDone => ("circle-check", Mark::Plain),
+            EventKind::AdapterBack => ("plug", Mark::Plain),
+            EventKind::TrackerError => ("server-off", Mark::Warn),
+            EventKind::CheckDone => ("badge-check", Mark::Plain),
             EventKind::DownloadDone => {
                 done_seen = true;
-                ("download", Mark::Plain)
+                ("package-check", Mark::Plain)
             }
-            EventKind::RatioReached => ("trophy", Mark::Mile),
+            EventKind::RatioReached => ("medal", Mark::Mile),
             EventKind::TorrentError => ("circle-alert", Mark::Bad),
             EventKind::PortFallback | EventKind::SessionError => continue,
         };
@@ -150,7 +150,7 @@ pub fn entries(t: &Torrent, events: &[EngineEvent]) -> Vec<Entry> {
     if !done_seen && let Some(at) = t.finished_unix.filter(|_| t.kind == Kind::Intake) {
         out.push(Entry {
             at,
-            icon: "download",
+            icon: "package-check",
             text: L("Downloaded", "Скачана").to_owned(),
             mark: Mark::Plain,
             kind: EventKind::DownloadDone,
@@ -454,10 +454,10 @@ mod tests {
         ];
         let list = entries(&t, &events);
         let hit = |e: &EngineEvent| entry_of(&list, e).map(|i| (list[i].at, list[i].icon));
-        assert_eq!(hit(&events[0]), Some((3_000, "circle-check")));
-        assert_eq!(hit(&events[1]), Some((3_000, "triangle-alert")));
+        assert_eq!(hit(&events[0]), Some((3_000, "badge-check")));
+        assert_eq!(hit(&events[1]), Some((3_000, "server-off")));
         assert_eq!(hit(&events[2]), Some((2_003, "flag")));
-        assert_eq!(hit(&events[3]), Some((2_000, "plug-zap")));
+        assert_eq!(hit(&events[3]), Some((2_000, "plug")));
         assert_eq!(hit(&ev(3_000, EventKind::TorrentError, Some("aa"), "")), None);
         assert_eq!(hit(&ev(9_000, EventKind::CheckDone, Some("aa"), "")), None);
     }

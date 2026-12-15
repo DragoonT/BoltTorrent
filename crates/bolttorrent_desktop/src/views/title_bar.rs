@@ -343,7 +343,7 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
         bg: p.raise_2,
         border: p.line,
         spin: true,
-        glyph: glyph::CLOCK,
+        glyph: glyph::UNPLUG,
         label: label.to_owned(),
         short: short.to_owned(),
         tip,
@@ -490,7 +490,7 @@ fn pill(p: &Palette, m: &AppModel) -> Pill {
                 p.green,
                 if p.dark { 0.11 } else { 0.07 },
                 0.32,
-                glyph::LOCK,
+                glyph::SHIELD,
                 label,
                 adapter,
                 tip,
@@ -1064,7 +1064,7 @@ impl Render for TitleBarView {
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(press))
                 .child(fixes_probe)
-                .child(theme::svg_icon_inherit("triangle-alert", 12.))
+                .child(theme::svg_icon_inherit_as("triangle-alert", 12., true))
                 .child(fixes_n.to_string())
                 .tooltip(tip(fixes::badge_tip(fixes_n)))
                 .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
@@ -1092,7 +1092,7 @@ impl Render for TitleBarView {
             .gap(px(8.))
             .text_size(theme::fs(12.))
             .text_color(p.text_3)
-            .child(theme::svg_icon_inherit("search", 16.))
+            .child(theme::svg_icon_inherit("command", 16.))
             .when(fit.word, |d| d.child(L("Commands", "Команды")))
             .when(fit.word && fit.kbd, |d| {
                 d.child(
@@ -1149,7 +1149,7 @@ impl Render for TitleBarView {
             .text_color(quiet_fg)
             // On, the feather is filled.
             .child(theme::svg_icon_inherit_as(
-                if quiet_on { "feather" } else { "zap" },
+                if quiet_on { "feather" } else { "rocket" },
                 16.,
                 quiet_on,
             ))

@@ -169,7 +169,7 @@ impl DetailsView {
                     "dt-playlist",
                     Variant::Ghost,
                     true,
-                    Some(glyph::OPEN),
+                    Some(glyph::PLAYER),
                     L("Open playlist in player", "Плейлист в плеере"),
                     false,
                     p,

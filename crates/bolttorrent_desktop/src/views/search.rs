@@ -952,7 +952,7 @@ impl Render for SearchView {
             {
                 let nothing = list.is_empty() && pl.as_ref().is_none_or(|v| v.plugins.is_empty());
                 empty_state(
-                    glyph::SEARCH,
+                    glyph::FIND,
                     if nothing {
                         L("Nothing to search with yet", "Искать пока не через что")
                     } else {
@@ -999,7 +999,7 @@ impl Render for SearchView {
                                     "sx-plugins-empty",
                                     Btn::Ghost,
                                     Size::Md,
-                                    Some(glyph::CODE),
+                                    Some(glyph::PUZZLE),
                                     if nothing {
                                         L("Install plugins…", "Поставить плагины…")
                                     } else {
@@ -1061,7 +1061,7 @@ impl Render for SearchView {
                 "sx-plugins",
                 Btn::Quiet,
                 Size::Md,
-                Some(glyph::CODE),
+                Some(glyph::PUZZLE),
                 L("Search plugins\u{2026}", "Поисковые плагины\u{2026}"),
                 false,
                 &p,
@@ -1308,7 +1308,7 @@ impl SearchView {
                     "sx-none-plugins",
                     Btn::Ghost,
                     Size::Sm,
-                    Some(glyph::CODE),
+                    Some(glyph::PUZZLE),
                     L("Install plugins…", "Поставить плагины…"),
                     false,
                     p,
@@ -1472,7 +1472,7 @@ impl SearchView {
         let history = (!self.history.is_empty()).then(|| {
             ibtn(
                 "sx-hist",
-                glyph::CLOCK,
+                glyph::HISTORY,
                 36.,
                 L("Recent searches", "Недавние запросы"),
                 false,
@@ -1701,7 +1701,7 @@ impl SearchView {
         };
         let names = names.join(", ");
         empty_state(
-            glyph::SEARCH,
+            glyph::FIND,
             L("What are you looking for?", "Что ищем?"),
             l2(
                 format!("Type a name and press Enter. BoltTorrent asks {who_en}: {names}. Each search opens a tab of its own."),

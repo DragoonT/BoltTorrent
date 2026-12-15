@@ -305,7 +305,7 @@ impl SettingsView {
                 )
                 .child(indexers.build(p))
                 .child(
-                    tabs.icon("history")
+                    tabs.icon("text-search")
                         .about(L(
                             "What the search tabs remember",
                             "Что помнят вкладки поиска",

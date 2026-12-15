@@ -45,11 +45,12 @@ The Inter typeface (https://rsms.me/inter/), Copyright 2016 The Inter Project Au
 bundled in the window and the installer under the SIL Open Font License 1.1
 (crates/bolttorrent_desktop/assets/fonts/OFL.txt).
 
-The window's icons, and the installer window's (bolttorrent-setup.exe), are Phosphor Icons
-(https://phosphoricons.com, https://github.com/phosphor-icons/core), Bold and Fill, Copyright (c)
-2023 Phosphor Icons, MIT License; bundled as SVG files in crates/bolttorrent_desktop/assets/icons/ and
-crates/bolttorrent_setup/assets/icons/ (licence text in crates/bolttorrent_desktop/assets/icons/LICENSE.txt;
-the installer puts a copy, LICENSE-phosphor-icons.txt, next to bolttorrent.exe):
+The window's icons, and the installer window's (bolttorrent-setup.exe), are from the "with icons"
+set (https://github.com/withevergrow/withicons), line and solid, Copyright (c) 2026 with icons
+contributors, MIT License, with small changes; bundled as SVG files in
+crates/bolttorrent_desktop/assets/icons/ and crates/bolttorrent_setup/assets/icons/ (licence text in
+crates/bolttorrent_desktop/assets/icons/LICENSE.txt; the installer puts a copy, LICENSE-with-icons.txt,
+next to bolttorrent.exe):
 
   Permission is hereby granted, free of charge, to any person obtaining a copy of this software
   and associated documentation files (the "Software"), to deal in the Software without

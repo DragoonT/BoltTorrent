@@ -467,7 +467,7 @@ impl SettingsView {
         });
         let air_link = ui::Group::new(L("Connection", "Подключение"))
             .air()
-            .icon("plug-zap")
+            .icon("cable")
             .about(L(
                 "Air seeds only through the VPN's adapter: no adapter, no seeding",
                 "Эфир раздаёт только через адаптер VPN: нет адаптера — нет раздачи",
@@ -540,7 +540,7 @@ impl SettingsView {
         .control(state_word(L("Never", "Никогда"), p));
         let air_peers = ui::Group::new(L("Finding peers", "Поиск пиров"))
             .air()
-            .icon("share-2")
+            .icon("user-search")
             .about(L(
                 "How Air finds the others in a torrent. Any change here restarts Air",
                 "Как Эфир находит других участников раздачи. Любое изменение здесь перезапускает Эфир",
@@ -747,7 +747,7 @@ impl SettingsView {
             );
         let intake_link = ui::Group::new(L("Connection", "Подключение"))
             .intake()
-            .icon("plug-zap")
+            .icon("cable")
             .about(L(
                 "Intake goes around the VPN and downloads even when Air's adapter is not there",
                 "Приёмная ходит мимо VPN и качает, даже когда адаптера Эфира нет",
@@ -872,7 +872,7 @@ impl SettingsView {
         let in_enc = self.enc_row(Kind::Intake, s.intake_encryption, p, window, cx);
         let intake_peers = ui::Group::new(L("Finding peers", "Поиск пиров"))
             .intake()
-            .icon("share-2")
+            .icon("user-search")
             .about(L(
                 "How Intake finds peers. Changes here restart Intake; downloads go on",
                 "Как Приёмная находит пиров. Изменения здесь перезапускают Приёмную, загрузки продолжаются",

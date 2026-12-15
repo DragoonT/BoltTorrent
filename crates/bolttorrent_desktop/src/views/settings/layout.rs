@@ -98,7 +98,8 @@ fn mini(
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
                 .active(move |s| s.bg(press_bg).text_color(hover_fg))
         })
-        .child(theme::svg_icon_inherit(icon, 16.))
+        // The eye of what is shown is solid.
+        .child(theme::svg_icon_inherit_as(icon, 16., icon == "eye"))
         .tooltip(tip(hint))
 }
 
@@ -344,7 +345,7 @@ impl SettingsView {
             .child(
                 mini(
                     format!("{id}-up"),
-                    "arrow-up",
+                    "circle-chevron-up",
                     L("Move up", "Выше"),
                     !first,
                     p,
@@ -358,7 +359,7 @@ impl SettingsView {
             .child(
                 mini(
                     format!("{id}-down"),
-                    "arrow-down",
+                    "circle-chevron-down",
                     L("Move down", "Ниже"),
                     !last,
                     p,
@@ -469,7 +470,7 @@ impl SettingsView {
                 .child(
                     mini(
                         format!("{id}-up"),
-                        "arrow-up",
+                        "circle-chevron-up",
                         L("Move left", "Левее"),
                         !hidden && !first,
                         p,
@@ -483,7 +484,7 @@ impl SettingsView {
                 .child(
                     mini(
                         format!("{id}-down"),
-                        "arrow-down",
+                        "circle-chevron-down",
                         L("Move right", "Правее"),
                         !hidden && !last_shown,
                         p,
@@ -654,7 +655,7 @@ impl SettingsView {
                 r.below(
                     ui::button(
                         "lay-insp-auto",
-                        Some("move-horizontal"),
+                        Some("columns-3"),
                         L("Width by the window", "Ширина по окну"),
                         p,
                     )
@@ -1016,11 +1017,11 @@ impl SettingsView {
                 }),
             );
 
-        let windows = windows.icon("app-window").about(L(
+        let windows = windows.icon("external-link").about(L(
             "What opens in a window of its own",
             "Что открывается в отдельном окне",
         ));
-        let tabs = self.tabs_group(&l.tabs, p, window, cx).icon("panels-top-left").about(L(
+        let tabs = self.tabs_group(&l.tabs, p, window, cx).icon("layout-template").about(L(
             "Which tabs the title bar shows and what they are called",
             "Какие вкладки видны в заголовке окна и как они называются",
         ));
@@ -1033,7 +1034,7 @@ impl SettingsView {
             ));
         let classic = self
             .classic_group(&l.classic, &d.classic, p, window, cx)
-            .icon("layout-panel-left")
+            .icon("panel-left")
             .about(L(
                 "The panels, columns and bars of the Classic look",
                 "Панели, колонки и строки окна в виде «Классика»",

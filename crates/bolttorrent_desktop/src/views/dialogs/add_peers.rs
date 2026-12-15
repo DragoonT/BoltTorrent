@@ -246,7 +246,7 @@ impl Render for AddPeersView {
                 "ap-go",
                 Btn::Primary,
                 Size::Md,
-                Some(glyph::PEOPLE),
+                Some(glyph::ADD_PEER),
                 L("Add peers", "Добавить пиров"),
                 self.busy,
                 &p,

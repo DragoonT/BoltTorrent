@@ -309,7 +309,7 @@ impl DetailsView {
                     "dt-announce",
                     Variant::Ghost,
                     true,
-                    Some(glyph::REFRESH),
+                    Some(glyph::ANNOUNCE),
                     L("Announce now", "Обновить сейчас"),
                     false,
                     p,

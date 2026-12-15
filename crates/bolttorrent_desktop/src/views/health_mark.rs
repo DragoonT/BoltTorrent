@@ -43,7 +43,7 @@ pub fn sign(
         .key_stop()
         .tab_stop(stop)
         .hover(move |s| s.bg(hover))
-        .child(theme::svg_icon(m.icon(), SIDE, p.amber))
+        .child(theme::svg_icon_as(m.icon(), SIDE, p.amber, true))
         .when(tips, |d| d.tooltip(words(m)))
 }
 

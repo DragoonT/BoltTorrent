@@ -1101,7 +1101,7 @@ mod tests {
 
     #[test]
     fn the_icons_are_in_the_assets() {
-        for name in ["award", "trophy", "circle-check"] {
+        for name in ["trophy", "circle-check"] {
             let path = format!("icons/{name}.svg");
             assert!(crate::icons::find(&path).is_some(), "the icon set has no {path}");
         }

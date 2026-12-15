@@ -695,7 +695,7 @@ impl SettingsView {
             .warn(url_warn);
         let trackers = ui::Group::new(title)
             .intake()
-            .icon("radio")
+            .icon("satellite-dish")
             .about(L(
                 "Your own list of trackers, added to every new download",
                 "Свой список трекеров, который добавляется к каждой новой загрузке",
@@ -779,7 +779,7 @@ impl SettingsView {
             .sub(tracker_on);
         let tracker = ui::Group::new(L("Embedded tracker", "Встроенный трекер"))
             .intake()
-            .icon("server")
+            .icon("house")
             .about(L(
                 "A tracker inside BoltTorrent, for your own torrents at home or among friends",
                 "Трекер внутри BoltTorrent: для своих раздач дома или среди друзей",
@@ -920,7 +920,7 @@ impl SettingsView {
         );
         let announce = ui::Group::new(L("Talking to trackers", "Связь с\u{a0}трекерами"))
             .intake()
-            .icon("megaphone")
+            .icon("radio")
             .about(L(
                 "How often and to whom downloads report themselves. Usually left alone",
                 "Как часто и кому загрузки сообщают о себе. Обычно не трогают",

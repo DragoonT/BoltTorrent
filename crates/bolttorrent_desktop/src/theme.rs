@@ -1,6 +1,6 @@
 //! The look of ui/src/app/app.css: its dark (`:root`) and light (`:root.light`) tokens, the tab
-//! colour (`--k`: green for Air, blue for Intake), fonts and the icon helpers (Phosphor Bold and
-//! Fill, `crate::icons`; Segoe Fluent only for the window caption buttons).
+//! colour (`--k`: green for Air, blue for Intake), fonts and the icon helpers (line and
+//! solid, `crate::icons`; Segoe Fluent only for the window caption buttons).
 //!
 //! The tokens go two ways: into gpui-component's `Theme` (so its buttons, inputs, menus,
 //! dialogs and scrollbars match), and into `Palette`, a GPUI global the views read for their
@@ -1419,7 +1419,6 @@ pub mod glyph {
     pub const LINK: char = '\u{E71B}';
     pub const SEARCH: char = '\u{E721}';
     pub const REFRESH: char = '\u{E72C}';
-    pub const LOCK: char = '\u{E72E}';
     pub const CHECK: char = '\u{E73E}';
     pub const UP: char = '\u{E74A}';
     pub const DOWN: char = '\u{E74B}';
@@ -1429,15 +1428,11 @@ pub mod glyph {
     pub const CHEVRON_DOWN: char = '\u{E70D}';
     pub const CHEVRON_UP: char = '\u{E70E}';
     pub const CHEVRON_RIGHT: char = '\u{E76C}';
-    pub const MOON: char = '\u{E708}';
     pub const GLOBE: char = '\u{E774}';
     pub const WARNING: char = '\u{E7BA}';
-    pub const PAGE: char = '\u{E7C3}';
     pub const POWER: char = '\u{E7E8}';
-    pub const CLOCK: char = '\u{E823}';
     pub const FOLDER: char = '\u{E838}';
     pub const DOWNLOAD: char = '\u{E896}';
-    pub const UPLOAD: char = '\u{E898}';
     pub const DOCUMENT: char = '\u{E8A5}';
     pub const COPY: char = '\u{E8C8}';
     pub const CLOSE: char = '\u{E8BB}';
@@ -1449,7 +1444,6 @@ pub mod glyph {
     pub const ERROR: char = '\u{EA39}';
     pub const PHOTO: char = '\u{EB9F}';
     pub const MUSIC: char = '\u{EC4F}';
-    pub const DRIVE: char = '\u{EDA2}';
     pub const ZIP: char = '\u{F012}';
     pub const SPEED_HIGH: char = '\u{EC4A}';
     pub const SPEED_LOW: char = '\u{EC48}';
@@ -1459,11 +1453,51 @@ pub mod glyph {
     pub const SORT: char = '\u{E8CB}';
     pub const SAVE: char = '\u{E74E}';
     pub const LOGS: char = '\u{E9F9}';
-    pub const STATS: char = '\u{E9D9}';
     pub const OPEN: char = '\u{E8A7}';
     pub const CREATE: char = '\u{E8F4}';
     /// Segoe Fluent's pencil ("Edit"): renames a file or folder.
     pub const RENAME: char = '\u{E70F}';
+
+    // Our own numbers: places that Segoe Fluent has no sign of its own for. Each names what is done
+    // there, so that two commands never share a drawing.
+    pub const AIR: char = '\u{F801}';
+    pub const INTAKE: char = '\u{F802}';
+    pub const HASH: char = '\u{F803}';
+    pub const MAGNET: char = '\u{F804}';
+    pub const COMMENT: char = '\u{F805}';
+    pub const PATH: char = '\u{F806}';
+    pub const FORCE: char = '\u{F807}';
+    pub const RECHECK: char = '\u{F808}';
+    pub const ANNOUNCE: char = '\u{F809}';
+    pub const EDIT: char = '\u{F80A}';
+    pub const FOLDER_OPEN: char = '\u{F80B}';
+    pub const NEW_FOLDER: char = '\u{F80C}';
+    pub const PLAYER: char = '\u{F80D}';
+    pub const MOVE: char = '\u{F80E}';
+    pub const PLACE: char = '\u{F80F}';
+    pub const ADD_PEER: char = '\u{F810}';
+    pub const BAN_PEER: char = '\u{F811}';
+    pub const ENCRYPTED: char = '\u{F812}';
+    pub const SUPER_SEED: char = '\u{F813}';
+    pub const ORDER: char = '\u{F814}';
+    pub const QUEUE_UP: char = '\u{F815}';
+    pub const QUEUE_DOWN: char = '\u{F816}';
+    pub const QUEUE_TOP: char = '\u{F817}';
+    pub const FIND: char = '\u{F818}';
+    pub const PUZZLE: char = '\u{F819}';
+    pub const RSS: char = '\u{F81A}';
+    pub const HISTORY: char = '\u{F81B}';
+    pub const UNPLUG: char = '\u{F81C}';
+    pub const SHIELD: char = '\u{F81D}';
+    pub const BED: char = '\u{F81E}';
+    pub const DHT: char = '\u{F81F}';
+    pub const UPTIME: char = '\u{F820}';
+    pub const READ_ALL: char = '\u{F821}';
+    pub const IMPORT: char = '\u{F822}';
+    pub const EXPORT: char = '\u{F823}';
+    pub const DISC: char = '\u{F824}';
+    pub const BOOK: char = '\u{F825}';
+    pub const SIDE: char = '\u{F826}';
 }
 
 /// The icon key (`crate::icons`) a glyph constant draws. `None` only for the window caption
@@ -1479,7 +1513,6 @@ pub fn glyph_key(g: char) -> Option<&'static str> {
         glyph::LINK => "link",
         glyph::SEARCH => "search",
         glyph::REFRESH => "refresh-cw",
-        glyph::LOCK => "lock",
         glyph::CHECK => "check",
         glyph::UP => "arrow-up",
         glyph::DOWN => "arrow-down",
@@ -1489,15 +1522,11 @@ pub fn glyph_key(g: char) -> Option<&'static str> {
         glyph::CHEVRON_DOWN => "chevron-down",
         glyph::CHEVRON_UP => "chevron-up",
         glyph::CHEVRON_RIGHT => "chevron-right",
-        glyph::MOON => "moon",
         glyph::GLOBE => "globe",
         glyph::WARNING => "triangle-alert",
-        glyph::PAGE => "file-text",
         glyph::POWER => "power",
-        glyph::CLOCK => "clock",
         glyph::FOLDER => "folder",
         glyph::DOWNLOAD => "download",
-        glyph::UPLOAD => "upload",
         glyph::DOCUMENT => "file",
         glyph::COPY => "copy",
         glyph::CODE => "code",
@@ -1505,20 +1534,56 @@ pub fn glyph_key(g: char) -> Option<&'static str> {
         glyph::ERROR => "circle-x",
         glyph::PHOTO => "image",
         glyph::MUSIC => "music",
-        glyph::DRIVE => "hard-drive",
         glyph::ZIP => "archive",
-        glyph::SPEED_HIGH => "zap",
+        glyph::SPEED_HIGH => "rocket",
         glyph::SPEED_LOW => "feather",
-        glyph::LIST => "list",
+        glyph::LIST => "rows",
         glyph::TABLE => "table-2",
         glyph::FILTER => "funnel",
-        glyph::SORT => "arrow-up-down",
+        glyph::SORT => "list-filter",
         glyph::SAVE => "save",
         glyph::LOGS => "scroll-text",
-        glyph::STATS => "chart-column",
         glyph::OPEN => "external-link",
         glyph::CREATE => "file-plus",
-        glyph::RENAME => "rename",
+        glyph::RENAME => "pencil",
+        glyph::AIR => "radio-tower",
+        glyph::INTAKE => "inbox",
+        glyph::HASH => "hash",
+        glyph::MAGNET => "magnet",
+        glyph::COMMENT => "message-square",
+        glyph::PATH => "signpost",
+        glyph::FORCE => "fast-forward",
+        glyph::RECHECK => "file-check",
+        glyph::ANNOUNCE => "megaphone",
+        glyph::EDIT => "square-pen",
+        glyph::FOLDER_OPEN => "folder-open",
+        glyph::NEW_FOLDER => "folder-plus",
+        glyph::PLAYER => "clapperboard",
+        glyph::MOVE => "folder-input",
+        glyph::PLACE => "map-pin",
+        glyph::ADD_PEER => "user-plus",
+        glyph::BAN_PEER => "user-x",
+        glyph::ENCRYPTED => "lock-keyhole",
+        glyph::SUPER_SEED => "sprout",
+        glyph::ORDER => "list-ordered",
+        glyph::QUEUE_UP => "circle-chevron-up",
+        glyph::QUEUE_DOWN => "circle-chevron-down",
+        glyph::QUEUE_TOP => "arrow-up-to-line",
+        glyph::FIND => "telescope",
+        glyph::PUZZLE => "puzzle",
+        glyph::RSS => "rss",
+        glyph::HISTORY => "history",
+        glyph::UNPLUG => "unplug",
+        glyph::SHIELD => "shield-check",
+        glyph::BED => "bed",
+        glyph::DHT => "atom",
+        glyph::UPTIME => "clock-check",
+        glyph::READ_ALL => "check-check",
+        glyph::IMPORT => "file-down",
+        glyph::EXPORT => "file-up",
+        glyph::DISC => "disc",
+        glyph::BOOK => "book-open",
+        glyph::SIDE => "panel-right",
         _ => return None,
     })
 }
@@ -1529,13 +1594,13 @@ pub fn icon_size(size: f32) -> f32 {
     crate::icons::snap(size)
 }
 
-/// The asset path of icon `name`: its Fill when `filled` (and the set has one), else its Bold.
+/// The asset path of icon `name`: its solid twin when `filled`, else its line drawing.
 /// For gpui-kit's `Icon::path` (menu items, buttons) and raw `svg()` elements.
 pub fn icon_path(name: &str, filled: bool) -> SharedString {
     crate::icons::path(name, filled)
 }
 
-/// A gpui-kit menu line's icon at 16 px: `name` in Bold, else the check when `checked`, else a
+/// A gpui-kit menu line's icon at 16 px: `name` as a line, else the check when `checked`, else a
 /// blank 16 px slot. Give one to every line of a menu that has icons: gpui-kit's own check and
 /// blank are 12 px, and the labels would not line up. The menu puts only 4 px between an icon
 /// and its text, too tight beside a label: 4 more here, so the two read as one item but do not
@@ -1561,14 +1626,14 @@ pub fn menu_title(text: &'static str) -> gpui_kit::component::menu::PopupMenuIte
         .disabled(true)
 }
 
-/// An icon of the set (`crate::icons`) by its key (e.g. `"folder"`), in Bold, in a fixed colour,
+/// An icon of the set (`crate::icons`) by its key (e.g. `"folder"`), as a line, in a fixed colour,
 /// at `size` snapped to 12 / 16 / 20 / 24.
 pub fn svg_icon(name: &str, size: f32, color: Hsla) -> gpui_kit::Div {
     svg_icon_as(name, size, color, false)
 }
 
-/// [`svg_icon`] in Fill when `filled` (what is selected or on: the open tab, a filter or a
-/// toggle that is on), else in Bold.
+/// [`svg_icon`], solid when `filled` (what is selected, on or at work: the open tab, a filter or
+/// a toggle that is on, a torrent that moves data), else a line.
 pub fn svg_icon_as(name: &str, size: f32, color: Hsla, filled: bool) -> gpui_kit::Div {
     use gpui_kit::{ParentElement as _, Styled as _};
     let s = px(icon_size(size));
@@ -1587,13 +1652,13 @@ pub fn svg_icon_as(name: &str, size: f32, color: Hsla, filled: bool) -> gpui_kit
         )
 }
 
-/// An icon of the set by its key in Bold, in the parent's `text_color` (hover and active
+/// An icon of the set by its key as a line, in the parent's `text_color` (hover and active
 /// colours included).
 pub fn svg_icon_inherit(name: &str, size: f32) -> gpui_kit::Div {
     svg_icon_inherit_as(name, size, false)
 }
 
-/// [`svg_icon_inherit`] in Fill when `filled` (selected or on), else in Bold.
+/// [`svg_icon_inherit`], solid when `filled` (selected, on or at work), else a line.
 pub fn svg_icon_inherit_as(name: &str, size: f32, filled: bool) -> gpui_kit::Div {
     use gpui_kit::{ParentElement as _, Styled as _};
     let s = px(icon_size(size));
@@ -1610,13 +1675,13 @@ pub fn svg_icon_inherit_as(name: &str, size: f32, filled: bool) -> gpui_kit::Div
         )
 }
 
-/// The icon of a glyph constant (`glyph::*`, [`glyph_key`]) in Bold in a fixed colour; the
+/// The icon of a glyph constant (`glyph::*`, [`glyph_key`]) as a line in a fixed colour; the
 /// caption glyphs draw as Segoe Fluent.
 pub fn icon(g: char, size: f32, color: Hsla) -> gpui_kit::Div {
     icon_as(g, size, color, false)
 }
 
-/// [`icon`] in Fill when `filled`, else in Bold.
+/// [`icon`], solid when `filled`, else a line.
 pub fn icon_as(g: char, size: f32, color: Hsla, filled: bool) -> gpui_kit::Div {
     use gpui_kit::Styled as _;
     match glyph_key(g) {
@@ -1630,7 +1695,7 @@ pub fn icon_inherit(g: char, size: f32) -> gpui_kit::Div {
     icon_inherit_as(g, size, false)
 }
 
-/// [`icon_inherit`] in Fill when `filled`, else in Bold.
+/// [`icon_inherit`], solid when `filled`, else a line.
 pub fn icon_inherit_as(g: char, size: f32, filled: bool) -> gpui_kit::Div {
     match glyph_key(g) {
         Some(key) => svg_icon_inherit_as(key, size, filled),
@@ -2169,7 +2234,6 @@ mod tests {
             glyph::LINK,
             glyph::SEARCH,
             glyph::REFRESH,
-            glyph::LOCK,
             glyph::CHECK,
             glyph::UP,
             glyph::DOWN,
@@ -2179,15 +2243,11 @@ mod tests {
             glyph::CHEVRON_DOWN,
             glyph::CHEVRON_UP,
             glyph::CHEVRON_RIGHT,
-            glyph::MOON,
             glyph::GLOBE,
             glyph::WARNING,
-            glyph::PAGE,
             glyph::POWER,
-            glyph::CLOCK,
             glyph::FOLDER,
             glyph::DOWNLOAD,
-            glyph::UPLOAD,
             glyph::DOCUMENT,
             glyph::COPY,
             glyph::CLOSE,
@@ -2196,7 +2256,6 @@ mod tests {
             glyph::ERROR,
             glyph::PHOTO,
             glyph::MUSIC,
-            glyph::DRIVE,
             glyph::ZIP,
             glyph::SPEED_HIGH,
             glyph::SPEED_LOW,
@@ -2206,10 +2265,47 @@ mod tests {
             glyph::SORT,
             glyph::SAVE,
             glyph::LOGS,
-            glyph::STATS,
             glyph::OPEN,
             glyph::CREATE,
             glyph::RENAME,
+            glyph::AIR,
+            glyph::INTAKE,
+            glyph::HASH,
+            glyph::MAGNET,
+            glyph::COMMENT,
+            glyph::PATH,
+            glyph::FORCE,
+            glyph::RECHECK,
+            glyph::ANNOUNCE,
+            glyph::EDIT,
+            glyph::FOLDER_OPEN,
+            glyph::NEW_FOLDER,
+            glyph::PLAYER,
+            glyph::MOVE,
+            glyph::PLACE,
+            glyph::ADD_PEER,
+            glyph::BAN_PEER,
+            glyph::ENCRYPTED,
+            glyph::SUPER_SEED,
+            glyph::ORDER,
+            glyph::QUEUE_UP,
+            glyph::QUEUE_DOWN,
+            glyph::QUEUE_TOP,
+            glyph::FIND,
+            glyph::PUZZLE,
+            glyph::RSS,
+            glyph::HISTORY,
+            glyph::UNPLUG,
+            glyph::SHIELD,
+            glyph::BED,
+            glyph::DHT,
+            glyph::UPTIME,
+            glyph::READ_ALL,
+            glyph::IMPORT,
+            glyph::EXPORT,
+            glyph::DISC,
+            glyph::BOOK,
+            glyph::SIDE,
         ] {
             let key = glyph_key(g).unwrap_or_else(|| panic!("no icon for glyph {g:?}"));
             let path = icon_path(key, false);
@@ -2219,7 +2315,7 @@ mod tests {
             );
         }
         // the lock is a padlock (it was a shield with a tick)
-        assert_eq!(glyph_key(glyph::LOCK), Some("lock"));
+        assert_eq!(glyph_key(glyph::SHIELD), Some("shield-check"));
         // only the window caption buttons stay Segoe Fluent
         for g in [glyph::MINIMIZE, glyph::MAXIMIZE, glyph::RESTORE] {
             assert_eq!(glyph_key(g), None, "{g:?}");
@@ -2227,10 +2323,10 @@ mod tests {
     }
 
     #[test]
-    fn icon_paths_pick_the_fill_only_where_the_set_has_one() {
+    fn icon_paths_pick_the_solid_for_what_is_on() {
         assert_eq!(icon_path("folder", false).as_ref(), "icons/folder.svg");
         assert_eq!(icon_path("folder", true).as_ref(), "icons/fill/folder.svg");
-        assert_eq!(icon_path("check", true).as_ref(), "icons/check.svg");
+        assert_eq!(icon_path("check", true).as_ref(), "icons/fill/check.svg");
         assert_eq!(icon_size(13.), 16.);
         assert_eq!(icon_size(10.), 12.);
     }

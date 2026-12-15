@@ -171,8 +171,8 @@ fn tablo_title(q: &Palette) -> Div {
                 .gap(px(2.))
                 .rounded(theme::r(7.))
                 .bg(q.raise_2)
-                .child(tab("arrow-up", L("Air", "Эфир"), "5", true))
-                .child(tab("arrow-down", L("Intake", "Приёмная"), "3", false)),
+                .child(tab("radio-tower", L("Air", "Эфир"), "5", true))
+                .child(tab("inbox", L("Intake", "Приёмная"), "3", false)),
         )
         .child(
             div()
@@ -326,7 +326,7 @@ fn tablo_list(q: &Palette) -> Div {
                             .text_color(q.red)
                             .child("!")
                     } else {
-                        theme::svg_icon("arrow-up", 11., q.text_2)
+                        theme::svg_icon("circle-arrow-up", 11., q.text_2)
                     }),
             )
             .child(

@@ -197,7 +197,7 @@ impl DetailsView {
                     "dt-add-peers",
                     Variant::Ghost,
                     true,
-                    Some(glyph::PEOPLE),
+                    Some(glyph::ADD_PEER),
                     L("Add peers…", "Добавить пиров…"),
                     false,
                     p,
@@ -347,7 +347,7 @@ impl DetailsView {
                     .flex_shrink_0()
                     .mr(px(4.))
                     .text_color(p.green)
-                    .child(icon(glyph::LOCK, 12.))
+                    .child(icon(glyph::ENCRYPTED, 12.))
                     .tooltip(ui::tip(L(
                         "Encrypted connection",
                         "Зашифрованное соединение",
@@ -485,7 +485,7 @@ impl DetailsView {
                     c.child(
                     ui::icon_button_roomy(
                         SharedString::from(format!("dt-ban-{i}")),
-                        glyph::CANCEL,
+                        glyph::BAN_PEER,
                         false,
                         &l2(format!("Ban {addr}"), format!("Заблокировать {addr}")),
                         5.,

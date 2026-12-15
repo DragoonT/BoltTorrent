@@ -429,7 +429,7 @@ impl Render for StatusBarView {
                             m.open_settings(true, Some(SettingsSection::Network), cx)
                         });
                     }))
-                    .child(theme::icon_inherit(glyph::GLOBE, 12.))
+                    .child(theme::icon_inherit(glyph::DHT, 12.))
                     .child(dht),
                 );
             }
@@ -463,7 +463,7 @@ impl Render for StatusBarView {
                         "sb-uptime",
                         L("Time since the sessions started", "Сколько идут сессии").to_owned(),
                     )
-                    .child(theme::icon_inherit(glyph::CLOCK, 12.))
+                    .child(theme::icon_inherit(glyph::UPTIME, 12.))
                     .child(uptime),
                 );
             }

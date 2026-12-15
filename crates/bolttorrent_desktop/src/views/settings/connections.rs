@@ -38,7 +38,7 @@ impl SettingsView {
         let d = defaults::engine();
 
         let peers = ui::Group::new(L("Peers", "Пиры"))
-            .icon("share-2")
+            .icon("handshake")
             .about(L(
                 "A peer is another computer with the same torrent. More peers is faster, but the router holds more connections",
                 "Пир — другой компьютер с той же раздачей. Больше пиров — быстрее, но роутеру держать больше соединений",
@@ -147,7 +147,7 @@ impl SettingsView {
             .rows(self.share_rows(s, p, window, cx));
 
         let peer_list = ui::Group::new(L("Peer list", "Список пиров"))
-            .icon("list")
+            .icon("contact")
             .about(L(
                 "What the peer table shows about each peer",
                 "Что видно о каждом пире в таблице пиров",

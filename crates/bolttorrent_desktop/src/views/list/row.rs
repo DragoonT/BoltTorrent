@@ -501,7 +501,7 @@ impl ListView {
             .child(
                 icon_button(
                     SharedString::from(format!("row-folder-{h}")),
-                    glyph::FOLDER,
+                    glyph::FOLDER_OPEN,
                     p,
                 )
                 .tab_stop(stop)

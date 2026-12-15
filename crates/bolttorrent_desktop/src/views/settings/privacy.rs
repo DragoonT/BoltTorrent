@@ -125,7 +125,7 @@ impl SettingsView {
                 }),
             );
         let lists = ui::Group::new(L("IP blocklist", "Чёрный список IP"))
-            .icon("shield-ban")
+            .icon("shield-x")
             .about(L(
                 "BoltTorrent never connects to the addresses on this list, in Air or in Intake",
                 "BoltTorrent не соединяется с адресами из этого списка ни в Эфире, ни в Приёмной",
@@ -212,7 +212,7 @@ impl SettingsView {
         let anon = self.anon_row(p, window, cx);
         let intake = ui::Group::new(L("Proxy and anonymity", "Прокси и анонимность"))
             .intake()
-            .icon("eye-off")
+            .icon("glasses")
             .about(L(
                 "How to hide where Intake's downloads come from",
                 "Как скрыть, откуда идут загрузки Приёмной",

@@ -91,7 +91,7 @@ impl SettingsView {
                 }),
             );
         let local = ui::Group::new(L("Programs on this computer", "Программы на этом компьютере"))
-            .icon("code")
+            .icon("cpu")
             .about(L(
                 "Control BoltTorrent from your own scripts on this computer",
                 "Управление BoltTorrent из своих скриптов на этом компьютере",
@@ -267,7 +267,7 @@ pub(super) fn keys(p: &Palette) -> Div {
         ),
     ];
     // The keys' groups need no «что здесь» line: each row says what its keys do.
-    let icons = ["app-window", "circle-plus", "list", "play", "list-ordered", "chart-line"];
+    let icons = ["app-window", "square-plus", "list", "play", "list-ordered", "chart-line"];
     let mut out = div().flex().flex_col();
     for (gi, (title, lines)) in groups.into_iter().enumerate() {
         let mut g = ui::Group::new(title).icon(icons[gi]);

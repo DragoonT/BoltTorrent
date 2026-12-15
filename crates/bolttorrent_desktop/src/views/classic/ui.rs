@@ -247,21 +247,21 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
         dim: false,
     };
     match t.state {
-        StateName::Downloading => l(p.blue, "arrow-down", L("Downloading", "Качается")),
-        StateName::Seeding => l(p.green, "arrow-up", L("Seeding", "Раздаётся")),
+        StateName::Downloading => l(p.blue, "circle-arrow-down", L("Downloading", "Качается")),
+        StateName::Seeding => l(p.green, "circle-arrow-up", L("Seeding", "Раздаётся")),
         StateName::Done => Look {
             dim: true,
-            ..l(p.green, "check", L("Completed", "Завершён"))
+            ..l(p.green, "circle-check", L("Completed", "Завершён"))
         },
         StateName::Paused if t.finished => Look {
             dim: true,
-            ..l(p.gray, "pause", L("Paused", "Пауза"))
+            ..l(p.gray, "circle-pause", L("Paused", "Пауза"))
         },
-        StateName::Paused => l(p.gray, "pause", L("Paused", "Пауза")),
+        StateName::Paused => l(p.gray, "circle-pause", L("Paused", "Пауза")),
         StateName::Queued => l(p.gray, "clock", L("Queued", "В очереди")),
-        StateName::Checking => l(p.amber, "refresh-cw", L("Checking", "Проверка")),
-        StateName::WaitingAdapter => l(p.gray, "clock", L("No adapter", "Ждёт адаптер")),
-        StateName::WaitingNetwork => l(p.gray, "clock", L("No network", "Ждёт сеть")),
+        StateName::Checking => l(p.amber, "scan-search", L("Checking", "Проверка")),
+        StateName::WaitingAdapter => l(p.gray, "unplug", L("No adapter", "Ждёт адаптер")),
+        StateName::WaitingNetwork => l(p.gray, "wifi-off", L("No network", "Ждёт сеть")),
         StateName::Error => {
             let missing = t
                 .error

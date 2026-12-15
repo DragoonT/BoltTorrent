@@ -232,7 +232,7 @@ fn download_half(
         return half(
             "drop-left",
             State::Off,
-            "download",
+            "inbox",
             drag.refusal(),
             can_download(),
             None,
@@ -251,7 +251,7 @@ fn download_half(
     half(
         "drop-left",
         if on { State::On } else { State::Idle },
-        "download",
+        "inbox",
         L("Download to Intake", "Скачать в Приёмную"),
         L(
             "Over the regular internet, not the VPN",
@@ -286,7 +286,7 @@ fn seed_half(drag: &FileDrag, on: bool, vpn: &str, p: &Palette) -> AnyElement {
     half(
         "drop-right",
         if on { State::On } else { State::Idle },
-        "upload",
+        "radio-tower",
         L("Seed your own files", "Раздать свои файлы"),
         &text,
         Some((

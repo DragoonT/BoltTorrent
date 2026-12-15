@@ -33,6 +33,7 @@ use crate::{
             menu::{Entry, Pick, RowAct, row_menu},
             sort::{cmp_names, order_key, share_of, sorted_in},
         },
+        tablo::state_solid,
     },
 };
 
@@ -763,7 +764,7 @@ impl ClassicView {
         if let Some(c) = on.filter(|c| *c != Col::Name) {
             items.push(Pop::item(
                 format!("{} {}", L("Fit", "Подогнать"), ui::quoted(c.label())),
-                Some("move-horizontal"),
+                Some("columns-3"),
                 move |this, window, cx| this.fit_column(c, window, cx),
             ));
             items.push(Pop::item(
@@ -1127,7 +1128,8 @@ impl ClassicView {
                                 }))
                                 .into_any_element()
                         }
-                        None => theme::svg_icon(lk.icon, 16., lk.color).into_any_element(),
+                        None => theme::svg_icon_as(lk.icon, 16., lk.color, state_solid(t.state))
+                            .into_any_element(),
                     })
                     .child(div().min_w_0().truncate().child(lk.word))
                     .into_any_element(),
@@ -1223,7 +1225,7 @@ impl ClassicView {
         let (icon, title, text) = match mode {
             // What Air is, in a line («Вид и подсказки», round 13).
             Kind::Air => (
-                "upload",
+                "radio-tower",
                 L("No seeds yet", "Раздач пока нет"),
                 L(
                     "Seed your own files or create a .torrent. Air seeds only through the VPN adapter.",
@@ -1232,7 +1234,7 @@ impl ClassicView {
                 .to_owned(),
             ),
             Kind::Intake => (
-                "download",
+                "inbox",
                 L("No downloads yet", "Загрузок пока нет"),
                 L(
                     "Drop a .torrent on the window or paste a magnet link (Ctrl+V). Downloads use your regular connection, not the VPN.",

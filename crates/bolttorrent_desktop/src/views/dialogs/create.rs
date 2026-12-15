@@ -890,7 +890,7 @@ impl Render for CreateView {
                     "cr-show",
                     Btn::Ghost,
                     Size::Md,
-                    Some(glyph::FOLDER),
+                    Some(glyph::FOLDER_OPEN),
                     L("Show file", "Показать файл"),
                     false,
                     &p,

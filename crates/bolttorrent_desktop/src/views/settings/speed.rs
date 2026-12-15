@@ -71,7 +71,7 @@ impl SettingsView {
         )
         .keywords(LIMIT_WORDS);
         let global = ui::Group::new(L("Full speed", "Полная скорость"))
-            .icon("arrow-up-down")
+            .icon("rocket")
             .about(L(
                 "Caps for all torrents together while Quiet mode is off",
                 "Общие пределы для всех раздач, пока тихий режим выключен",
@@ -93,7 +93,7 @@ impl SettingsView {
             ))
             .rows(self.schedule_rows(app, p, window, cx));
         let rules = ui::Group::new(L("What the limits count", "Что считать в\u{a0}пределах"))
-            .icon("sliders-horizontal")
+            .icon("calculator")
             .about(L(
                 "Which traffic the limits count. Usually left alone",
                 "Какой трафик учитывают пределы. Обычно не трогают",

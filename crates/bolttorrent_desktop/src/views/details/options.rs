@@ -523,7 +523,7 @@ impl DetailsView {
                 "to-move",
                 Variant::Ghost,
                 true,
-                Some(glyph::FOLDER),
+                Some(glyph::MOVE),
                 if moving {
                     L("Moving…", "Переносим…")
                 } else {

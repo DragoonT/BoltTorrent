@@ -1,11 +1,16 @@
-//! The window's icon set: Phosphor (MIT, `assets/icons/LICENSE.txt`), the owner's pick of round
-//! 12. Every icon is drawn in **Bold**; its **Fill** twin marks what is selected or active (the
-//! open tab, a filter that is on, a toggle that is on). One set for both looks.
+//! The window's icon set: «with icons» (MIT, `assets/icons/LICENSE.txt`), the owner's pick of
+//! round 16. Every icon is a **line** drawing; its **solid** twin marks what is selected, on or at
+//! work (the open tab, a filter that is on, a toggle that is on, a torrent that moves data). One
+//! set for both looks.
 //!
-//! The files sit in `assets/icons/` under the key names the code always used (the Lucide names of
-//! gpui-kit's catalogue): `icons/<key>.svg` is the Bold, `icons/fill/<key>.svg` the Fill. Keys
-//! whose Fill would only be a square or a solid caret around the same sign (check, plus, x, the
-//! chevrons, …) have no Fill file: asking for it draws the Bold ([`path`]).
+//! The files sit in `assets/icons/`: `icons/<key>.svg` is the line, `icons/fill/<key>.svg` the
+//! solid; every key has both. A key is named by its drawing, with the Lucide name where gpui-kit's
+//! catalogue has one. `tools/icons/icons.json` says which drawing of the set a key takes, and
+//! `tools/icons/import_icons.py` writes the files: change the picture there, not here.
+//!
+//! **One meaning, one drawing** (the owner, round 16: «чтобы они не повторялись»). Up to then one
+//! arrow stood for Air, seeding, the upload speed and «higher in the queue». A new place takes a
+//! drawing that nothing else uses; the same thing in two places keeps the same drawing.
 //!
 //! [`Assets`] serves these files before gpui-kit's own catalogue, so every `icons/…` path, ours
 //! and the ones gpui-kit's controls draw (menus, selects, inputs, the menu check), comes from the
@@ -14,10 +19,6 @@
 //! Sizes snap to 12 / 16 / 20 / 24 px ([`snap`]): only multiples of 4 stay whole pixels at 100,
 //! 125, 150, 175 and 200 % (GPUI rounds an icon's box to device pixels edge by edge, so a 13 px
 //! icon is 16 px at one place and 17 at the next).
-//!
-//! Added by hand since (`import_icons.py` keeps such files): the Settings keys of round 12 and,
-//! in round 13, `triangle` (Phosphor's triangle, Bold and Fill: the outer edge of its warning
-//! sign without the «!»), the Air chart's mark of a lost adapter.
 //!
 //! The window caption buttons (minimise, maximise, close) are not part of the set: they stay
 //! Segoe Fluent glyphs like every Windows 11 window (`theme::caption_icon`).
@@ -63,17 +64,10 @@ pub fn find(path: &str) -> Option<&'static [u8]> {
         .map(|i| FILES[i].1)
 }
 
-/// Whether the set has a Fill twin for `key`.
-pub fn has_fill(key: &str) -> bool {
-    find(&format!("icons/fill/{key}.svg")).is_some()
-}
-
-/// The asset path of icon `key`: its Fill when `filled` and the set has one, else its Bold.
+/// The asset path of icon `key`: its solid twin when `filled`, else its line drawing.
 pub fn path(key: &str, filled: bool) -> SharedString {
-    if filled && has_fill(key) {
-        return format!("icons/fill/{key}.svg").into();
-    }
-    format!("icons/{key}.svg").into()
+    let dir = if filled { "fill/" } else { "" };
+    format!("icons/{dir}{key}.svg").into()
 }
 
 /// The window's asset source: the bundled set first, then gpui-kit's full catalogue.
@@ -106,25 +100,38 @@ mod tests {
     /// Every key the window draws by name (the Lucide names it always used, the glyph map's
     /// targets and the keys the views pass to `theme::svg_icon`): each must be in the set.
     pub(crate) const KEYS: &[&str] = &[
-        "activity", "app-window", "archive", "arrow-down", "arrow-down-to-line", "arrow-left-right",
-        "arrow-right", "arrow-up", "arrow-up-down", "arrow-up-to-line", "award", "ban", "bell",
-        "book-open", "chart-column", "check", "chevron-down", "chevron-right", "chevron-up",
-        "chevrons-down", "chevrons-up", "chevrons-up-down", "circle-alert", "circle-check",
-        "circle-off", "circle-pause", "circle-play", "circle-plus", "circle-x", "clock", "code",
-        "command", "copy", "disc", "download", "ellipsis", "external-link", "eye", "eye-off",
-        "fast-forward", "feather", "file", "file-plus", "file-text", "film", "flag", "folder",
-        "folder-input", "folder-open", "folder-plus", "funnel", "funnel-x", "gauge", "globe",
-        "grip-vertical", "hard-drive", "hash", "image", "info", "keyboard", "languages", "layers",
-        "layout-dashboard", "layout-grid", "link", "list", "list-checks", "list-plus",
-        "loader-circle", "lock", "magnet", "map-pin", "message-square", "minus", "monitor", "moon",
-        "move-horizontal", "music", "palette", "panel-bottom", "panel-left", "panel-right",
-        "panel-right-close", "pause", "picture-in-picture-2", "play", "plug-zap", "plus", "power",
-        "puzzle", "radio", "radio-tower", "refresh-cw", "rename", "rotate-ccw", "rss", "save",
-        "scroll-text", "search", "send", "settings", "settings-2", "shield-check",
-        "sliders-horizontal", "square-arrow-out-up-right", "sun", "sun-moon", "table-2", "terminal",
-        "trash", "triangle", "triangle-alert", "trophy", "undo-2", "unplug", "upload", "user-plus",
-        "users",
-        "wrench", "x", "zap",
+        "app-window", "archive", "arrow-down", "arrow-down-to-line", "arrow-left-right",
+        "arrow-right", "arrow-up", "arrow-up-down", "arrow-up-to-line", "at-sign", "atom",
+        "badge-check", "badge-info", "ban", "bed", "bell", "bell-ring", "book-open", "bot",
+        "cable", "calculator", "calendar-clock", "calendar-days", "chart-column", "chart-line",
+        "check", "check-check", "chevron-down", "chevron-right", "chevron-up", "chevrons-down",
+        "chevrons-up", "chevrons-up-down", "circle-alert", "circle-arrow-down", "circle-arrow-up",
+        "circle-check", "circle-chevron-down", "circle-chevron-up", "circle-dashed",
+        "circle-pause", "circle-play", "circle-plus", "circle-question-mark", "circle-stop",
+        "circle-x", "clapperboard", "clock", "clock-check", "close", "cloud", "code", "columns-3",
+        "command", "contact", "copy", "copy-check", "cpu", "delete", "disc", "download", "droplet",
+        "ellipsis", "eraser", "external-link", "eye", "eye-off", "fast-forward", "feather", "file",
+        "file-check", "file-down", "file-input", "file-lock", "file-plus", "file-text", "file-up",
+        "files", "film", "flag", "folder", "folder-input", "folder-open", "folder-plus",
+        "folder-search", "folder-sync", "folder-tree", "funnel", "funnel-x", "gauge", "ghost",
+        "git-branch", "glasses", "globe", "grip-vertical", "hand", "handshake", "hard-drive",
+        "hash", "heart-pulse", "history", "hourglass", "house", "image", "inbox", "info",
+        "key-round", "keyboard", "languages", "layers", "layout-dashboard", "layout-grid",
+        "layout-list", "layout-template", "link", "list", "list-checks", "list-filter",
+        "list-ordered", "list-plus", "loader-circle", "lock", "lock-keyhole", "log-in", "log-out",
+        "magnet", "mail", "map-pin", "medal", "megaphone", "message-circle-question",
+        "message-square", "minus", "monitor", "monitor-smartphone", "moon", "music", "network",
+        "newspaper", "notebook", "octagon-alert", "package-check", "palette", "panel-bottom",
+        "panel-left", "panel-right", "panel-right-close", "pause", "pencil",
+        "picture-in-picture-2", "pin", "play", "plug", "plus", "power", "puzzle", "radar", "radio",
+        "radio-tower", "refresh-cw", "rocket", "rotate-ccw", "router", "rows", "rss", "ruler",
+        "satellite-dish", "save", "scan-search", "scroll-text", "search", "send", "server",
+        "server-off", "settings", "settings-2", "shield-check", "shield-half", "shield-x",
+        "signpost", "sparkles", "sprout", "spy", "square-pen", "square-plus", "square-terminal",
+        "sun", "sun-moon", "sunrise", "table-2", "tag", "telescope", "text-search", "timer",
+        "timer-reset", "toggle-right", "trash", "triangle", "triangle-alert", "trophy", "type",
+        "undo-2", "unplug", "upload", "user-pen", "user-plus", "user-search", "user-x", "users",
+        "wifi-off", "wrench", "x",
     ];
 
     /// The paths gpui-kit's own controls draw (`IconName`s used inside gpui-component: menus,
@@ -146,46 +153,54 @@ mod tests {
         "icons/triangle-alert.svg", "icons/undo-2.svg", "icons/user.svg",
     ];
 
-    /// A file is an SVG of the set: Phosphor's 256 grid, painted with the text colour, and it
-    /// has a shape to paint.
+    /// A file is an SVG of the set: its 24 grid, painted with the text colour, and it has a shape
+    /// to paint.
     fn assert_svg(path: &str, bytes: &[u8]) {
         let text = std::str::from_utf8(bytes).unwrap_or_else(|_| panic!("{path} is not UTF-8"));
         assert!(text.starts_with("<svg"), "{path} is not an SVG");
-        assert!(text.contains(r#"viewBox="0 0 256 256""#), "{path} is not on Phosphor's grid");
+        assert!(text.contains(r#"viewBox="0 0 24 24""#), "{path} is not on the set's grid");
         assert!(text.contains("currentColor"), "{path} does not take the text colour");
         assert!(text.contains(" d=\""), "{path} has no path to draw");
     }
 
     #[test]
-    fn every_key_has_a_bold_and_a_fill_or_falls_back_to_the_bold() {
+    fn every_key_has_a_line_and_a_solid() {
         for key in KEYS {
-            let bold = format!("icons/{key}.svg");
-            let bytes = find(&bold).unwrap_or_else(|| panic!("the set has no {bold}"));
-            assert_svg(&bold, bytes);
-            let filled = path(key, true);
-            let bytes = Assets.load(&filled).unwrap().expect("a path the source serves");
-            assert_svg(&filled, &bytes);
-            assert_eq!(filled.starts_with("icons/fill/"), has_fill(key), "{key}");
-            assert_eq!(path(key, false).as_ref(), bold);
+            for filled in [false, true] {
+                let p = path(key, filled);
+                let bytes = find(&p).unwrap_or_else(|| panic!("the set has no {p}"));
+                assert_svg(&p, bytes);
+            }
         }
     }
 
+    /// The owner's rule of round 16: no drawing stands for two things. Two names for one sign
+    /// are allowed only where gpui-kit asks for its own name.
     #[test]
-    fn the_selected_marks_have_a_fill_twin() {
-        // what the views draw filled when it is selected or on
-        for key in [
-            "arrow-up", "arrow-down", "chart-column", "layers", "pause", "clock", "triangle-alert",
-            "circle-check", "globe", "folder", "info", "users", "sliders-horizontal", "scroll-text",
-            "feather", "settings", "gauge", "lock", "shield-check", "bell", "palette", "keyboard",
-            "terminal", "wrench", "rss", "funnel", "star",
-            // the chart's mark of a lost adapter is the solid one (round 13, «Знаки»)
-            "triangle",
-        ] {
-            assert!(has_fill(key), "{key} has no Fill twin");
+    fn no_two_keys_share_a_drawing() {
+        let same = [("close", "x"), ("star-fill", "star")];
+        for dir in ["icons/", "icons/fill/"] {
+            let mut seen = std::collections::BTreeMap::new();
+            for (p, bytes) in FILES {
+                let Some(name) = p.strip_prefix(dir).and_then(|n| n.strip_suffix(".svg")) else {
+                    continue;
+                };
+                if name.contains('/') {
+                    continue;
+                }
+                if let Some(first) = seen.insert(*bytes, name) {
+                    assert!(same.contains(&(first, name)), "{first} and {name} are one drawing");
+                }
+            }
         }
-        // signs whose Fill is only a square around them keep the Bold
-        for key in ["check", "plus", "x", "chevron-down", "ellipsis", "link", "minus"] {
-            assert!(!has_fill(key), "{key} must keep its Bold when selected");
+    }
+
+    /// What is selected, on or at work must not look like what is not: every solid differs from
+    /// its line (but the tick, which only ever says «on»).
+    #[test]
+    fn a_solid_differs_from_its_line() {
+        for key in KEYS.iter().filter(|k| **k != "check") {
+            assert_ne!(find(&path(key, false)), find(&path(key, true)), "{key}");
         }
     }
 
@@ -208,7 +223,7 @@ mod tests {
         for (p, bytes) in FILES {
             assert_svg(p, bytes);
             if let Some(key) = p.strip_prefix("icons/fill/") {
-                assert!(find(&format!("icons/{key}")).is_some(), "{p} has no Bold beside it");
+                assert!(find(&format!("icons/{key}")).is_some(), "{p} has no line drawing beside it");
             }
         }
     }

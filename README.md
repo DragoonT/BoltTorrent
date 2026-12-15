@@ -504,7 +504,7 @@ RSS feeds, search, tracker lists by URL, the peer country database, e-mail, DynD
   (Apache-2.0)
 - [GPUI](https://github.com/zed-industries/zed) by Zed Industries and
   [GPUI Kit](https://github.com/longbridge/gpui-kit) by Longbridge — the window (Apache-2.0)
-- [Phosphor Icons](https://phosphoricons.com) (Bold and Fill, MIT) in the window and the installer;
+- [with icons](https://github.com/withevergrow/withicons) (line and solid, MIT) in the window and the installer;
   GPUI Kit's own [Lucide](https://lucide.dev) icons (ISC)
 - The [Inter](https://rsms.me/inter/) typeface by Rasmus Andersson (SIL Open Font License 1.1)
 - [DB-IP](https://db-ip.com) "IP to Country Lite" for peer countries (CC BY 4.0), downloaded at run time

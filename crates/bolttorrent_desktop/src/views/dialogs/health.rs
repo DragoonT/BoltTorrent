@@ -746,7 +746,7 @@ impl Render for HealthView {
                 "health-journal",
                 Btn::Ghost,
                 Size::Md,
-                "scroll-text",
+                "history",
                 L("Journal", "Журнал"),
                 false,
                 &p,

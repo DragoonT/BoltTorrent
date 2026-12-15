@@ -472,7 +472,7 @@ pub fn status_dot(size_px: f32, color: Hsla, active: bool) -> impl IntoElement {
         .child(core)
 }
 
-/// The set's spinner (`loader-circle`, Phosphor's circle-notch) turning, or still when `reduced`
+/// The set's spinner (`loader-circle`) turning, or still when `reduced`
 /// motion is on; `size_px` snaps to 12 / 16 / 20 / 24 like every icon.
 pub fn spinner_in(
     id: impl Into<ElementId>,

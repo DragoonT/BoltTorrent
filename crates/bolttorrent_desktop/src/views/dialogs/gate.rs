@@ -664,7 +664,7 @@ impl GateView {
                     "g-choose",
                     Btn::Ghost,
                     Size::Md,
-                    Some(glyph::FOLDER),
+                    Some(glyph::FOLDER_OPEN),
                     L("Choose .torrent…", "Выбрать .torrent…"),
                     false,
                     p,
@@ -818,7 +818,7 @@ impl GateView {
         let (hover, press) = (p.raise_2, p.raise_3);
         let (g, title, text) = match kind {
             Kind::Intake => (
-                glyph::DOWNLOAD,
+                glyph::INTAKE,
                 L("Download to Intake", "Скачать в Приёмную"),
                 L(
                     "you don't have the files yet — download them, then seed up to the ratio limit",
@@ -826,7 +826,7 @@ impl GateView {
                 ),
             ),
             Kind::Air => (
-                glyph::UPLOAD,
+                glyph::AIR,
                 L("Seed your own files in Air", "Раздать свои файлы в Эфир"),
                 L(
                     "only what's already on disk; nothing is written",
@@ -935,9 +935,9 @@ impl GateView {
         let g = if !air {
             glyph::GLOBE
         } else if link_up {
-            glyph::LOCK
+            glyph::SHIELD
         } else {
-            glyph::CLOCK
+            glyph::UNPLUG
         };
         let adapter = adapter.unwrap_or_else(|| L("the adapter", "адаптер").to_owned());
         let text = if !air {
@@ -1888,7 +1888,7 @@ impl Render for GateView {
                     "g-start",
                     Btn::Primary,
                     Size::Lg,
-                    Some(if air { glyph::UPLOAD } else { glyph::DOWNLOAD }),
+                    Some(if air { glyph::AIR } else { glyph::INTAKE }),
                     label,
                     !ready,
                     &p,

@@ -300,7 +300,7 @@ impl SettingsView {
         // ---- while downloading (Intake) -------------------------------------------------
         let unfinished = ui::Group::new(L("While downloading", "Пока качается"))
             .intake()
-            .icon("hourglass")
+            .icon("timer")
             .about(L(
                 "What happens to files while they download",
                 "Что происходит с файлами, пока они качаются",
@@ -386,7 +386,7 @@ impl SettingsView {
             cx,
         );
         let adding = ui::Group::new(L("When adding", "При добавлении"))
-            .icon("circle-plus")
+            .icon("square-plus")
             .about(L(
                 "What happens when you open a .torrent file or a magnet link",
                 "Что происходит, когда вы открываете .torrent или magnet-ссылку",
@@ -602,7 +602,7 @@ impl SettingsView {
             cx,
         );
         let copies = ui::Group::new(L("Copies and checks", "Копии и проверки"))
-            .icon("copy")
+            .icon("copy-check")
             .about(L(
                 "A check after downloading and copies of .torrent files",
                 "Проверка после загрузки и копии файлов .torrent",
@@ -630,7 +630,7 @@ impl SettingsView {
             cx,
         );
         let removing = ui::Group::new(L("Removing", "Удаление"))
-            .icon("trash")
+            .icon("eraser")
             .about(L(
                 "What “Remove with files” does with them",
                 "Что значит «Удалить с файлами»",

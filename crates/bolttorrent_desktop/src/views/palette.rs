@@ -110,21 +110,21 @@ fn more_actions(after: AfterDone) -> Vec<Command<PaletteAction>> {
             PaletteAction::AddLinks,
         ),
         (
-            "activity",
+            "history",
             L("Open the event journal", "Открыть журнал событий").to_owned(),
             "events journal history adapter tracker события журнал история",
             Some("Ctrl+Shift+E"),
             PaletteAction::Events,
         ),
         (
-            "activity",
+            "heart-pulse",
             L("Air health", "Здоровье Эфира").to_owned(),
             "health why not seeding adapter port incoming trackers vpn здоровье почему не раздаёт адаптер порт входящие трекеры",
             None,
             PaletteAction::Health,
         ),
         (
-            "circle-pause",
+            "circle-stop",
             L("Pause the session", "Приостановить сессию").to_owned(),
             "session pause stop everything сессия пауза остановить всё",
             None,
@@ -186,7 +186,7 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
     let intake = t.kind == Kind::Intake;
     let mut out: Vec<Command<RowAct>> = vec![
         (
-            "sliders-horizontal",
+            "square-pen",
             L("Category, tags, limits…", "Категория, метки, пределы…").to_owned(),
             "category tags limits edit speed категория метки пределы",
             Some("Alt+Enter"),
@@ -200,21 +200,21 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             RowAct::Rename,
         ),
         (
-            "refresh-cw",
+            "file-check",
             L("Check files", "Проверить файлы").to_owned(),
             "check recheck verify hash проверить",
             Some("Ctrl+Shift+R"),
             RowAct::Check,
         ),
         (
-            "radio-tower",
+            "megaphone",
             L("Announce now", "Обновить трекеры").to_owned(),
             "announce reannounce trackers peers трекеры анонс",
             Some("Ctrl+Shift+U"),
             RowAct::Announce,
         ),
         (
-            "zap",
+            "fast-forward",
             force_label(t).to_owned(),
             "force start queue вне очереди принудительно",
             Some("Ctrl+Shift+F"),
@@ -235,7 +235,7 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             RowAct::CopyName,
         ),
         (
-            "link",
+            "magnet",
             L("Copy magnet link", "Скопировать magnet-ссылку").to_owned(),
             "copy magnet link скопировать ссылку",
             Some("Ctrl+Shift+C"),
@@ -256,7 +256,7 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
             RowAct::CopyComment,
         ),
         (
-            "folder",
+            "signpost",
             L("Copy content path", "Скопировать путь к содержимому").to_owned(),
             "copy content path folder скопировать путь папка",
             None,
@@ -312,7 +312,7 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
     }
     if can_super_seed(t) {
         out.push((
-            "upload",
+            "sprout",
             super_seed_label(t).to_owned(),
             "super seeding superseed суперсид",
             None,
@@ -321,7 +321,7 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
     }
     if playable(t) {
         out.push((
-            "circle-play",
+            "clapperboard",
             L("Play in your player", "Смотреть в плеере").to_owned(),
             "play watch player video смотреть плеер",
             // No key of its own (Ctrl+Alt+P pauses every torrent of the tab).
@@ -346,25 +346,6 @@ fn selection_commands(t: &Torrent) -> Vec<Command<RowAct>> {
         ));
     }
     out
-}
-
-fn section_svg(s: SettingsSection) -> &'static str {
-    match s {
-        SettingsSection::General => "sliders-horizontal",
-        SettingsSection::Appearance => "palette",
-        SettingsSection::Layout => "layout-dashboard",
-        SettingsSection::Notifications => "bell",
-        SettingsSection::Downloads => "download",
-        SettingsSection::Speed => "gauge",
-        SettingsSection::Connections => "users",
-        SettingsSection::Network => "shield-check",
-        SettingsSection::Privacy => "lock",
-        SettingsSection::Search => "search",
-        SettingsSection::Rss => "rss",
-        SettingsSection::Access => "terminal",
-        SettingsSection::Advanced => "wrench",
-        SettingsSection::Keys => "keyboard",
-    }
 }
 
 fn section_keywords(s: SettingsSection) -> &'static str {
@@ -601,14 +582,14 @@ impl PaletteView {
         };
         let mut action_defs: Vec<(&str, &str, &str, Option<&'static str>, PaletteAction)> = vec![
             (
-                "radio",
+                "radio-tower",
                 &go_air,
                 &air_hay,
                 key_of(TabId::Air),
                 PaletteAction::Mode(Kind::Air),
             ),
             (
-                "download",
+                "inbox",
                 &go_intake,
                 &intake_hay,
                 key_of(TabId::Intake),
@@ -629,7 +610,7 @@ impl PaletteView {
                 PaletteAction::ToggleMerge,
             ),
             (
-                "award",
+                "trophy",
                 L("Open awards", "Открыть награды"),
                 "awards achievements badges trophies награды достижения значки",
                 None,
@@ -653,7 +634,7 @@ impl PaletteView {
                 PaletteAction::CreateTorrent,
             ),
             (
-                if quiet_on { "zap" } else { "feather" },
+                if quiet_on { "rocket" } else { "feather" },
                 if quiet_on {
                     L(
                         "Disable Quiet speed mode (Full speed)",
@@ -667,7 +648,7 @@ impl PaletteView {
                 PaletteAction::ToggleQuiet,
             ),
             (
-                "palette",
+                "sun-moon",
                 L(
                     "Cycle theme (System / Dark / Light)",
                     "Сменить тему (Система / Тёмная / Светлая)",
@@ -677,7 +658,7 @@ impl PaletteView {
                 PaletteAction::CycleTheme,
             ),
             (
-                "monitor",
+                "picture-in-picture-2",
                 L("Mini window", "Мини-окно"),
                 "mini window мини-окно",
                 Some("Ctrl+Shift+M"),
@@ -815,7 +796,7 @@ impl PaletteView {
                 PaletteAction::ToggleHero,
             ),
             (
-                if table { "list" } else { "table-2" },
+                if table { "rows" } else { "table-2" },
                 if table {
                     L(
                         "Switch list to Card rows view",
@@ -829,14 +810,14 @@ impl PaletteView {
                 PaletteAction::ToggleView,
             ),
             (
-                "search",
+                "telescope",
                 L("Search for torrents…", "Найти торрент…"),
                 "search tracker indexer plugin поиск трекер плагин",
                 Some("Ctrl+K"),
                 PaletteAction::OpenSearch,
             ),
             (
-                "search",
+                "puzzle",
                 L("Search plugins…", "Поисковые плагины…"),
                 "search plugins python nova engines install update поиск плагины питон установить обновить",
                 None,
@@ -1014,7 +995,7 @@ impl PaletteView {
         {
             items.push(PaletteItem {
                 group: Group::Settings,
-                svg: Some(section_svg(s)),
+                svg: Some(super::settings::section_svg(s)),
                 glyph: None,
                 accent: None,
                 title: format!("{} → {}", L("Settings", "Настройки"), s.label()),
@@ -1155,7 +1136,8 @@ impl gpui_kit::Render for PaletteView {
                 let active = idx == selected_idx;
                 let action = item.action;
                 let icon_el = if let Some(svg) = item.svg {
-                    theme::svg_icon(
+                    // The chosen line's icon is solid.
+                    theme::svg_icon_as(
                         svg,
                         16.,
                         if active {
@@ -1163,12 +1145,14 @@ impl gpui_kit::Render for PaletteView {
                         } else {
                             p.text_2
                         },
+                        active,
                     )
                 } else {
-                    theme::icon(
+                    theme::icon_as(
                         item.glyph.unwrap_or(glyph::DOCUMENT),
                         16.,
                         item.accent.unwrap_or(p.text_2),
+                        active,
                     )
                 };
 

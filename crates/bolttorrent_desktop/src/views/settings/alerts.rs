@@ -1018,7 +1018,7 @@ impl SettingsView {
             cx,
         );
         let windows = ui::Group::new(L("Windows notifications", "Уведомления Windows"))
-            .icon("message-square")
+            .icon("bell-ring")
             .about(L(
                 "Windows pop-ups: what BoltTorrent tells you about",
                 "Всплывающие сообщения Windows: о чём BoltTorrent сообщает",
@@ -1450,7 +1450,7 @@ impl SettingsView {
                 }),
             );
         let reading = ui::Group::new(L("Reading feeds", "Чтение лент"))
-            .icon("clock")
+            .icon("newspaper")
             .about(L(
                 "How often feeds are checked and how many items they keep",
                 "Как часто проверять ленты и сколько записей хранить",
@@ -1529,7 +1529,7 @@ impl SettingsView {
         );
         let downloading = ui::Group::new(L("Auto-download", "Автозагрузка"))
             .intake()
-            .icon("download")
+            .icon("bot")
             .about(L(
                 "Intake downloads new episodes by itself, by your rules",
                 "Приёмная сама качает новые серии по вашим правилам",

@@ -342,12 +342,12 @@ impl ClassicView {
         .when(can_remove, |b| {
             b.on_click(cx.listener(|this, _, _, cx| this.remove_selected(cx)))
         });
-        let up = tool_button("cl-q-up", Btn::Icon, "arrow-up", None, can_up, &p)
+        let up = tool_button("cl-q-up", Btn::Icon, "circle-chevron-up", None, can_up, &p)
             .tooltip(tip(L("Up in the queue (Alt+↑)", "Выше в очереди (Alt+↑)")))
             .when(can_up, |b| {
                 b.on_click(cx.listener(|this, _, _, cx| this.queue_selected(true, cx)))
             });
-        let down = tool_button("cl-q-down", Btn::Icon, "arrow-down", None, can_down, &p)
+        let down = tool_button("cl-q-down", Btn::Icon, "circle-chevron-down", None, can_down, &p)
             .tooltip(tip(L(
                 "Down in the queue (Alt+↓)",
                 "Ниже в очереди (Alt+↓)",

@@ -33,18 +33,29 @@ pub fn text_width(window: &mut Window, text: &str, size: Pixels, weight: FontWei
 pub fn state_svg(state: StateName) -> &'static str {
     match state {
         StateName::Error => "triangle-alert",
-        StateName::Checking => "refresh-cw",
-        StateName::Paused => "pause",
-        StateName::Queued | StateName::WaitingAdapter | StateName::WaitingNetwork => "clock",
-        StateName::Downloading => "arrow-down",
-        StateName::Seeding => "arrow-up",
-        StateName::Done => "check",
+        StateName::Checking => "scan-search",
+        StateName::Paused => "circle-pause",
+        StateName::Queued => "clock",
+        StateName::WaitingAdapter => "unplug",
+        StateName::WaitingNetwork => "wifi-off",
+        StateName::Downloading => "circle-arrow-down",
+        StateName::Seeding => "circle-arrow-up",
+        StateName::Done => "circle-check",
     }
+}
+
+/// Whether the state's icon is the solid one: the torrent is at work, or has an error to look at.
+/// One that stands (paused, queued, waiting, done) keeps the line.
+pub fn state_solid(state: StateName) -> bool {
+    matches!(
+        state,
+        StateName::Downloading | StateName::Seeding | StateName::Checking | StateName::Error
+    )
 }
 
 /// A torrent's state icon, `size` px, in `color`.
 pub fn state_icon(state: StateName, size: f32, color: Hsla) -> gpui_kit::Div {
-    theme::svg_icon(state_svg(state), size, color)
+    theme::svg_icon_as(state_svg(state), size, color, state_solid(state))
 }
 
 #[cfg(test)]

@@ -77,10 +77,10 @@ impl TrackerFilter {
     /// The icon of its line (`icons/<name>.svg`).
     pub fn icon(&self) -> &'static str {
         match self {
-            TrackerFilter::Trackerless => "circle-off",
-            TrackerFilter::TrackerError => "triangle-alert",
+            TrackerFilter::Trackerless => "circle-dashed",
+            TrackerFilter::TrackerError => "server-off",
             TrackerFilter::OtherError => "circle-alert",
-            TrackerFilter::Warning => "info",
+            TrackerFilter::Warning => "octagon-alert",
             TrackerFilter::Site(_) => "globe",
         }
     }

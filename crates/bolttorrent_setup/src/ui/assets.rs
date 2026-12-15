@@ -1,6 +1,6 @@
-//! The pictures the window draws, inside the exe: a few Phosphor icons (Bold, and Fill for what is
-//! on or ticked; MIT, `assets/LICENSE-phosphor-icons.txt`, which the payload carries next to the
-//! exes) and the strokes of the brand mark. GPUI Kit's own assets serve the rest (its controls).
+//! The pictures the window draws, inside the exe: a few icons of the window's own set («with
+//! icons», a line each, solid for what is on or ticked; MIT, `assets/LICENSE-with-icons.txt`, which
+//! the payload carries next to the exes; written by `tools/icons/import_icons.py`) and the strokes of the brand mark. GPUI Kit's own assets serve the rest (its controls).
 
 use std::borrow::Cow;
 

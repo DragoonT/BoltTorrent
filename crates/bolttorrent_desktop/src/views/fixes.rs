@@ -287,7 +287,7 @@ fn session(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                 key: "air-port".into(),
                 net,
                 red: false,
-                icon: "radio-tower",
+                icon: "router",
                 title: L("Nobody connects to Air", "К Эфиру никто не подключается").to_owned(),
                 text: l2(
                     format!(
@@ -311,7 +311,7 @@ fn session(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
                 key: "intake-port".into(),
                 net,
                 red: false,
-                icon: "radio-tower",
+                icon: "router",
                 title: l2(
                     format!("Intake listens on another port: {now}"),
                     format!("Приёмная слушает другой порт: {now}"),
@@ -438,7 +438,7 @@ fn trackers(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
             key: format!("tracker-{net:?}-{}", b.host),
             net,
             red: !b.others_answer,
-            icon: "globe",
+            icon: "server-off",
             title: human_error(&format!("{} · {}", b.host, b.error)),
             text,
             when: from.map(|at| since(at, f.now)),
@@ -500,7 +500,7 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
     let check = |tone| {
         act(
             L("Check again", "Проверить снова"),
-            "refresh-cw",
+            "file-check",
             tone,
             Act::Check(hash()),
         )
@@ -605,7 +605,7 @@ fn torrent(f: &Facts, t: &Torrent) -> Option<Fix> {
     };
     if let Some((what, text)) = shut {
         return Some(fix(
-            "lock",
+            "file-lock",
             what,
             text.to_owned(),
             vec![
@@ -677,7 +677,7 @@ fn guarded(f: &Facts, net: Kind, out: &mut Vec<Fix>) {
             key: format!("guard-{disk}"),
             net,
             red: false,
-            icon: "pause",
+            icon: "circle-pause",
             title: if one {
                 format!("{}: {what}", first.name)
             } else {

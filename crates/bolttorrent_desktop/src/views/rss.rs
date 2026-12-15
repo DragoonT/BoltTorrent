@@ -1959,7 +1959,7 @@ impl RssView {
             .child(
                 ibtn(
                     "rss-new-folder",
-                    glyph::FOLDER,
+                    glyph::NEW_FOLDER,
                     30.,
                     match &self.folder {
                         Some(f) => l2(
@@ -2149,7 +2149,7 @@ impl RssView {
                             .child(
                                 ibtn(
                                     "rss-fo-up",
-                                    glyph::UP,
+                                    glyph::QUEUE_UP,
                                     28.,
                                     L("Move up", "Выше"),
                                     !can_up,
@@ -2164,7 +2164,7 @@ impl RssView {
                             .child(
                                 ibtn(
                                     "rss-fo-down",
-                                    glyph::DOWN,
+                                    glyph::QUEUE_DOWN,
                                     28.,
                                     L("Move down", "Ниже"),
                                     !can_down,
@@ -2179,7 +2179,7 @@ impl RssView {
                             .child(
                                 ibtn(
                                     "rss-fo-read",
-                                    glyph::CHECK,
+                                    glyph::READ_ALL,
                                     28.,
                                     L("Mark all as read", "Отметить всё прочитанным"),
                                     unread == 0,
@@ -2588,7 +2588,7 @@ impl RssView {
                     })),
                 )
                 .child(
-                    ibtn("rss-f-up", glyph::UP, 28., L("Move up", "Выше"), !can_up, p).when(
+                    ibtn("rss-f-up", glyph::QUEUE_UP, 28., L("Move up", "Выше"), !can_up, p).when(
                         can_up,
                         |x| {
                             x.on_click(cx.listener(move |this, _, _, cx| {
@@ -2600,7 +2600,7 @@ impl RssView {
                 .child(
                     ibtn(
                         "rss-f-down",
-                        glyph::DOWN,
+                        glyph::QUEUE_DOWN,
                         28.,
                         L("Move down", "Ниже"),
                         !can_down,
@@ -2632,7 +2632,7 @@ impl RssView {
                 .child(
                     ibtn(
                         "rss-f-read",
-                        glyph::CHECK,
+                        glyph::READ_ALL,
                         28.,
                         L("Mark all as read", "Отметить всё прочитанным"),
                         unread == 0,
@@ -2797,7 +2797,7 @@ impl RssView {
                                 "rss-read-all",
                                 Btn::Ghost,
                                 Size::Sm,
-                                Some(glyph::CHECK),
+                                Some(glyph::READ_ALL),
                                 L("Mark all as read", "Отметить всё прочитанным"),
                                 false,
                                 p,
@@ -2909,7 +2909,7 @@ impl RssView {
         };
         if feeds.is_empty() {
             return empty_state(
-                glyph::PAGE,
+                glyph::RSS,
                 L("No feeds yet", "Лент пока нет"),
                 L(
                     "Paste a feed address on the left, for example a tracker's RSS of new releases. Its items show up here, and rules can download them to Intake by themselves.",
@@ -2939,7 +2939,7 @@ impl RssView {
             let mins = self.mins(cx);
             let busy = self.refreshing.is_some();
             return empty_state(
-                glyph::PAGE,
+                glyph::RSS,
                 L("Nothing here yet", "Здесь пока пусто"),
                 l2(
                     format!(
@@ -3140,7 +3140,7 @@ impl RssView {
                     tint_btn(
                         SharedString::from(format!("rss-pg-{i}")),
                         Size::Sm,
-                        Some(glyph::LINK),
+                        Some(glyph::OPEN),
                         L("Open page", "Открыть"),
                         false,
                         p,
@@ -3192,7 +3192,7 @@ impl RssView {
                     let id_o = item_id.clone();
                     ibtn(
                         SharedString::from(format!("rss-open-{i}")),
-                        glyph::LINK,
+                        glyph::OPEN,
                         28.,
                         L("Open the article", "Открыть статью"),
                         false,
@@ -3302,7 +3302,7 @@ impl RssView {
                                 "rr-empty-import",
                                 Btn::Ghost,
                                 Size::Md,
-                                Some(glyph::OPEN),
+                                Some(glyph::IMPORT),
                                 L(
                                     "Import from qBittorrent\u{2026}",
                                     "Загрузить из qBittorrent\u{2026}",
@@ -3445,7 +3445,7 @@ impl RssView {
                                             "rr-import",
                                             Btn::Quiet,
                                             Size::Sm,
-                                            Some(glyph::OPEN),
+                                            Some(glyph::IMPORT),
                                             L("Import\u{2026}", "Импорт\u{2026}"),
                                             false,
                                             p,
@@ -3459,7 +3459,7 @@ impl RssView {
                                             "rr-export",
                                             Btn::Quiet,
                                             Size::Sm,
-                                            Some(glyph::SAVE),
+                                            Some(glyph::EXPORT),
                                             L("Export\u{2026}", "Экспорт\u{2026}"),
                                             false,
                                             p,

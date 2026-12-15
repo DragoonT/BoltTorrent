@@ -24,14 +24,17 @@ pub const RECORD: &str = "install.json";
 pub const LEGACY_UNINSTALL: &str = "uninstall.ps1";
 pub const SHORTCUT: &str = "BoltTorrent.lnk";
 /// Text files the release puts next to the exes (the payload carries them; uninstall removes
-/// them even from a folder without a record). The Phosphor licence covers the icons drawn in
+/// them even from a folder without a record). The «with icons» licence covers the icons drawn in
 /// the setup's own window (the copy of the setup lives in the install folder too).
 pub const DOCS: [&str; 4] = [
     "LICENSE",
     "NOTICE",
     "THIRD-PARTY-NOTICES.md",
-    "LICENSE-phosphor-icons.txt",
+    "LICENSE-with-icons.txt",
 ];
+/// The icon licence of the releases before round 16 (their icons were Phosphor): still the setup's
+/// own file, so uninstall removes it from a folder that has been updated since.
+pub const OLD_ICON_LICENCE: &str = "LICENSE-phosphor-icons.txt";
 
 /// The choices on the «Options» page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

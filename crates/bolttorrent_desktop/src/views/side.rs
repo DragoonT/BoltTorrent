@@ -351,7 +351,7 @@ impl SideView {
                 ))
                 .into_any_element()
         };
-        card(L("Journal", "Журнал"), Some("scroll-text"), aside, p)
+        card(L("Journal", "Журнал"), Some("history"), aside, p)
             .flex_1()
             .flex_shrink(1.)
             .min_h_0()
@@ -493,7 +493,7 @@ impl SideView {
             .child(
                 card(
                     L("Upload by day", "Отдача по дням"),
-                    Some("activity"),
+                    Some("calendar-days"),
                     Some(L("16 weeks", "16 недель").to_owned()),
                     p,
                 )
@@ -586,7 +586,7 @@ impl SideView {
                 },
                 Seg {
                     value: AfterDone::Sleep,
-                    glyph: Some(glyph::MOON),
+                    glyph: Some(glyph::BED),
                     label: L("Sleep", "Сон"),
                     hint: Some(L("Put the computer to sleep", "Перевести компьютер в сон")),
                 },
@@ -677,7 +677,7 @@ impl SideView {
                                 .child(note(when_note, p)),
                             )
                             .child(
-                                card(L("Queue", "Очередь"), Some("layers"), None, p)
+                                card(L("Queue", "Очередь"), Some("list-ordered"), None, p)
                                     .child(
                                         kv(L("Downloads at once", "Качать одновременно"), p)
                                             .child(stepper),

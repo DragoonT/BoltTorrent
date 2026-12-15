@@ -558,7 +558,7 @@ impl PluginsDialog {
             .rounded(theme::r(8.))
             .border_1()
             .border_color(border)
-            .child(theme::icon(glyph::CODE, 20., icon))
+            .child(theme::icon(glyph::PUZZLE, 20., icon))
             .child(
                 div()
                     .flex_1()
@@ -613,7 +613,7 @@ impl PluginsDialog {
                     "pl-py-pick",
                     Btn::Quiet,
                     Size::Sm,
-                    Some(glyph::FOLDER),
+                    Some(glyph::FOLDER_OPEN),
                     L("Choose python.exe\u{2026}", "Выбрать python.exe\u{2026}"),
                     false,
                     p,
@@ -766,7 +766,7 @@ impl PluginsDialog {
     fn table(&self, v: &PluginsView, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         if v.plugins.is_empty() {
             return empty_state(
-                glyph::CODE,
+                glyph::PUZZLE,
                 L("No search plugins yet", "Поисковых плагинов пока нет"),
                 L(
                     "A plugin teaches Search one more site. qBittorrent's plugins work here unchanged: install a plugin's .py file, or paste a link to one from qBittorrent's list of search plugins.",
@@ -1087,7 +1087,7 @@ impl Render for PluginsDialog {
                 "pl-file",
                 Btn::Ghost,
                 Size::Md,
-                Some(glyph::FOLDER),
+                Some(glyph::FOLDER_OPEN),
                 L("Install from file\u{2026}", "Из файла\u{2026}"),
                 !idle,
                 &p,

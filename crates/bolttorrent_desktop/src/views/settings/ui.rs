@@ -945,13 +945,13 @@ impl Group {
 
     /// «↓ Приёмная»: the group is about Intake only.
     pub fn intake(self) -> Self {
-        self.scope("arrow-down", L("Intake", "Приёмная"))
+        self.scope("inbox", L("Intake", "Приёмная"))
     }
 
     /// «↑ Эфир»: the group is about Air only.
     #[allow(dead_code)] // for the pages still to move
     pub fn air(self) -> Self {
-        self.scope("arrow-up", L("Air", "Эфир"))
+        self.scope("radio-tower", L("Air", "Эфир"))
     }
 
     pub fn row(mut self, row: Row) -> Self {
@@ -2453,8 +2453,8 @@ mod tests {
     #[test]
     fn the_icons_of_the_blocks_exist() {
         for name in [
-            "arrow-down",
-            "arrow-up",
+            "inbox",
+            "radio-tower",
             "check",
             "chevron-right",
             "folder",

@@ -791,7 +791,7 @@ impl DetailsView {
                     "pane-magnet",
                     ui::Variant::Ghost,
                     true,
-                    Some(if copied { glyph::CHECK } else { glyph::LINK }),
+                    Some(if copied { glyph::CHECK } else { glyph::MAGNET }),
                     if copied {
                         L("Copied", "Скопировано")
                     } else {
@@ -808,7 +808,7 @@ impl DetailsView {
                     "pane-edit",
                     ui::Variant::Ghost,
                     true,
-                    Some(glyph::SETTINGS),
+                    Some(glyph::EDIT),
                     L("Category, tags, limits…", "Категория, метки, пределы…"),
                     false,
                     p,
@@ -1111,7 +1111,7 @@ impl DetailsView {
             )
             .text_color(fg)
             .child(cell(16., false).child(if x.encrypted {
-                theme::svg_icon("lock", 12., p.green).into_any_element()
+                theme::svg_icon("lock-keyhole", 12., p.green).into_any_element()
             } else {
                 div().into_any_element()
             }));
@@ -1246,7 +1246,7 @@ impl DetailsView {
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover).text_color(ink))
                     .active(move |s| s.bg(press).text_color(ink))
-                    .child(theme::svg_icon_inherit("ban", 12.))
+                    .child(theme::svg_icon_inherit("user-x", 12.))
                     .tooltip(ui::tip(l2(
                         format!("Ban {addr}"),
                         format!("Заблокировать {addr}"),

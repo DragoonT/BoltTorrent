@@ -54,8 +54,8 @@ jobs:
           $stage = New-Item -ItemType Directory -Force "stage\BoltTorrent"
           Copy-Item "$rel\bolttorrent.exe", "$rel\bolttorrent-classic.exe" $stage
           Copy-Item LICENSE, NOTICE, THIRD-PARTY-NOTICES.md, README.md $stage
-          # the window's icons are Phosphor (MIT): its licence goes next to the exe, as the installer does
-          Copy-Item "crates\bolttorrent_setup\assets\LICENSE-phosphor-icons.txt" $stage
+          # the window's icons are the «with icons» set (MIT): its licence goes next to the exe, as the installer does
+          Copy-Item "crates\bolttorrent_setup\assets\LICENSE-with-icons.txt" $stage
           Compress-Archive -Path "$stage\*" -DestinationPath "$out\bolttorrent-$ver-windows-x64.zip"
 
           # The installer: tools\make-setup.ps1 builds bolttorrent-setup.exe (the exes above are

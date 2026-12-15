@@ -47,7 +47,7 @@ pub struct Way {
 pub fn ways(kind: Kind) -> Vec<Way> {
     let drop = |text| Way {
         id: "cl-way-drop",
-        icon: "download",
+        icon: "file-down",
         title: L("Drop a .torrent", "Перетащите .torrent"),
         text,
         go: None,
@@ -71,7 +71,7 @@ pub fn ways(kind: Kind) -> Vec<Way> {
             link,
             Way {
                 id: "cl-way-search",
-                icon: "search",
+                icon: "telescope",
                 title: L("Find it in Search", "Найдите в\u{a0}Поиске"),
                 text: L(
                     "Through qBittorrent search plugins and Jackett or Prowlarr",
@@ -187,7 +187,7 @@ pub fn render(model: &Entity<AppModel>, kind: Kind, width: f32, p: &Palette) -> 
 fn button_icon(o: Open) -> &'static str {
     match o {
         Open::Links => "link",
-        Open::Search => "search",
+        Open::Search => "telescope",
         Open::Rss => "rss",
         Open::Create => "file-plus",
     }

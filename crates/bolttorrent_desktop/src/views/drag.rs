@@ -126,16 +126,16 @@ mod tests {
             "panel-bottom",
             "panel-right-close",
             "external-link",
-            "app-window",
+            "log-in",
             "eye",
             "eye-off",
-            "move-horizontal",
+            "columns-3",
             "rotate-ccw",
             "layout-dashboard",
             "chevron-right",
             "chevron-down",
-            "arrow-up",
-            "arrow-down",
+            "circle-chevron-up",
+            "circle-chevron-down",
         ] {
             let path = format!("icons/{name}.svg");
             assert!(crate::icons::find(&path).is_some(), "the icon set has no {path}");

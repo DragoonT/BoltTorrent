@@ -225,12 +225,12 @@ fn panel_tab_name(t: DetailsTab) -> &'static str {
 fn tab_icon(t: DetailsTab) -> &'static str {
     match t {
         DetailsTab::Overview => "info",
-        DetailsTab::Files => "folder",
+        DetailsTab::Files => "files",
         DetailsTab::Peers => "users",
-        DetailsTab::Trackers => "globe",
-        DetailsTab::Options => "sliders-horizontal",
-        DetailsTab::Journal => "scroll-text",
-        DetailsTab::Sources => "link",
+        DetailsTab::Trackers => "server",
+        DetailsTab::Options => "settings-2",
+        DetailsTab::Journal => "notebook",
+        DetailsTab::Sources => "cloud",
     }
 }
 
@@ -420,7 +420,7 @@ impl DetailsView {
                     SharedString::from(format!("mend-folder-{h}")),
                     Variant::Ghost,
                     true,
-                    Some(glyph::FOLDER),
+                    Some(glyph::FOLDER_OPEN),
                     Self::mend_label(t),
                     false,
                     p,
@@ -433,7 +433,7 @@ impl DetailsView {
                     SharedString::from(format!("mend-check-{h}")),
                     Variant::Ghost,
                     true,
-                    Some(glyph::REFRESH),
+                    Some(glyph::RECHECK),
                     L("Check again", "Проверить снова"),
                     false,
                     p,
@@ -1183,7 +1183,7 @@ impl DetailsView {
                     "dr-recheck",
                     Variant::Ghost,
                     false,
-                    Some(glyph::REFRESH),
+                    Some(glyph::RECHECK),
                     L("Recheck", "Проверить"),
                     false,
                     p,

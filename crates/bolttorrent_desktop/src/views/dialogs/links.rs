@@ -561,7 +561,7 @@ impl Render for LinksView {
                 "ln-go",
                 Btn::Primary,
                 Size::Md,
-                Some(glyph::DOWNLOAD),
+                Some(glyph::ADD),
                 match lang() {
                     Lang::En if n > 1 => format!("Add {n}"),
                     Lang::Ru if n > 1 => format!("Добавить {n}"),

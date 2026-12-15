@@ -1370,7 +1370,7 @@ impl ListView {
         // beside Add, so the header keeps room for its chips.
         if f.scope.is_none() {
             head = head.child(
-                icon_button("list-seed", glyph::UPLOAD, p)
+                icon_button("list-seed", glyph::AIR, p)
                     .tooltip(tip(L("Seed your own files", "Раздать свои файлы")))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.model.update(cx, |m, cx| {
@@ -1537,7 +1537,7 @@ impl ListView {
                 .child(
                     quiet(
                         "list-tsearch",
-                        glyph::SEARCH,
+                        glyph::FIND,
                         L("Search", "Поиск"),
                         fit.words,
                     )
@@ -1550,7 +1550,7 @@ impl ListView {
                     })),
                 )
                 .child(
-                    quiet("list-rss", glyph::PAGE, "RSS", fit.words)
+                    quiet("list-rss", glyph::RSS, "RSS", fit.words)
                         .tooltip(tip(L(
                             "RSS feeds and auto-download rules",
                             "RSS-ленты и правила автозагрузки",
@@ -1562,7 +1562,7 @@ impl ListView {
         }
         if f.view == ViewMode::Table {
             bar = bar.child(
-                quiet("list-side", glyph::STATS, side_label, fit.side_word)
+                quiet("list-side", glyph::SIDE, side_label, fit.side_word)
                     .when(!fit.side_word, |d| d.tooltip(tip(side_label)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model.update(cx, |m, cx| m.toggle_side(cx))
@@ -1761,13 +1761,13 @@ impl ListView {
             )
             .child(
                 // As the row menu's check: "Confirm torrent recheck" asks first.
-                cmd("bulk-check", glyph::REFRESH, check_l).on_click(cx.listener(|this, _, _, cx| {
+                cmd("bulk-check", glyph::RECHECK, check_l).on_click(cx.listener(|this, _, _, cx| {
                     actions::run(&this.model, RowAct::Check, None, cx)
                 })),
             )
             .child(
                 // An icon only: the bar has to fit a 960 px window.
-                icon_button("bulk-edit", glyph::SETTINGS, p)
+                icon_button("bulk-edit", glyph::EDIT, p)
                     .tooltip(tip(L(
                         "Category, tags, limits (Alt+Enter)",
                         "Категория, метки, пределы (Alt+Enter)",
@@ -1881,7 +1881,7 @@ impl ListView {
                         "empty-find",
                         Variant::Ghost,
                         false,
-                        Some(glyph::SEARCH),
+                        Some(glyph::FIND),
                         L("Find a torrent", "Найти торрент"),
                         p,
                     )
@@ -1926,9 +1926,9 @@ impl ListView {
                             .justify_center()
                             .child(icon(
                                 if mode == Kind::Air {
-                                    glyph::UPLOAD
+                                    glyph::AIR
                                 } else {
-                                    glyph::DOWNLOAD
+                                    glyph::INTAKE
                                 },
                                 20.,
                             )),

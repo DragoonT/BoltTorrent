@@ -401,7 +401,7 @@ impl MainAct {
         match self {
             MainAct::Pause => glyph::PAUSE,
             MainAct::Resume => glyph::PLAY,
-            MainAct::OpenFolder | MainAct::Mend => glyph::FOLDER,
+            MainAct::OpenFolder | MainAct::Mend => glyph::FOLDER_OPEN,
         }
     }
 }
@@ -750,7 +750,7 @@ impl DetailsView {
                     .child(
                         ib(
                             "panel-detach".into(),
-                            "square-arrow-out-up-right",
+                            "external-link",
                             L("Open in a window of its own", "Открыть в отдельном окне"),
                             p,
                         )
@@ -1009,7 +1009,7 @@ impl DetailsView {
         let h = t.info_hash.clone();
         let playable = crate::views::list::menu::playable(t);
         let folder_btn = |id: String, folder: String, cx: &mut Context<Self>| {
-            round(id, glyph::FOLDER, p)
+            round(id, glyph::FOLDER_OPEN, p)
                 .tooltip(ui::tip(L("Open folder", "Открыть папку")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let f = folder.clone();
@@ -1033,7 +1033,7 @@ impl DetailsView {
                 }))
         };
         let check_btn = |h: String, cx: &mut Context<Self>| {
-            round(format!("panel-check-{h}"), glyph::REFRESH, p)
+            round(format!("panel-check-{h}"), glyph::RECHECK, p)
                 .tooltip(ui::tip(L("Check the files", "Проверить файлы")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let h = h.clone();
@@ -1312,7 +1312,7 @@ impl DetailsView {
             // The lock's place is kept on every line, so the addresses start in one column; the
             // transport stays whole after an address cut short.
             second = second.child(if x.encrypted {
-                theme::svg_icon("lock", 12., p.green).into_any_element()
+                theme::svg_icon("lock-keyhole", 12., p.green).into_any_element()
             } else {
                 div().w(px(10.)).flex_shrink_0().into_any_element()
             });
@@ -1460,7 +1460,7 @@ impl DetailsView {
                             })
                             .hover(move |s| s.bg(ban_hover).text_color(ban_fg))
                             .cursor_pointer()
-                            .child(theme::icon_inherit(glyph::CANCEL, 12.))
+                            .child(theme::icon_inherit(glyph::BAN_PEER, 12.))
                             .tooltip(ui::tip(l2(
                                 format!("Ban {addr}"),
                                 format!("Заблокировать {addr}"),
@@ -2150,7 +2150,7 @@ impl DetailsView {
             vec![
                 ib(
                     "panel-reveal".into(),
-                    "folder",
+                    "folder-open",
                     L("Open folder", "Открыть папку"),
                     p,
                 )
@@ -2244,7 +2244,7 @@ impl DetailsView {
                 .into_any_element(),
                 ib(
                     "panel-save-torrent".into(),
-                    "download",
+                    "save",
                     L("Save .torrent…", "Сохранить .torrent…"),
                     p,
                 )

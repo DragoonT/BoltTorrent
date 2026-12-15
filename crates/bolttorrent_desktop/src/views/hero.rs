@@ -774,7 +774,7 @@ fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Div {
         .border_color(p.line)
         .child(item(
             Kind::Intake,
-            "arrow-down",
+            "inbox",
             L(
                 "Download: the tiles speak of what you fetch",
                 "Приём: плитки о том, что вы скачиваете",
@@ -782,7 +782,7 @@ fn kind_switch(mode: Kind, p: &Palette, cx: &Context<HeroView>) -> Div {
         ))
         .child(item(
             Kind::Air,
-            "arrow-up",
+            "radio-tower",
             L(
                 "Upload: the tiles speak of what you seed",
                 "Отдача: плитки о том, что вы раздаёте",
@@ -2534,7 +2534,7 @@ mod tests {
             if marked(Kind::Air, k) || marked(Kind::Intake, k) {
                 let (icon, solid) = mark_sign(k);
                 assert!(crate::icons::find(&format!("icons/{icon}.svg")).is_some(), "{k:?}");
-                assert!(!solid || crate::icons::has_fill(icon), "{k:?}");
+                assert!(crate::icons::find(&crate::icons::path(icon, solid)).is_some(), "{k:?}");
             }
         }
     }

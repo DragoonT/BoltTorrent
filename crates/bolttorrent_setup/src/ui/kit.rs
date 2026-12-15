@@ -444,7 +444,7 @@ pub fn switch(ui: &mut Ui, key: &str, on: bool, small: bool) -> Div {
         )
 }
 
-/// A tick box: Phosphor's square, and its Fill twin with the tick when ticked.
+/// A tick box: the set's square, and the solid one with the tick when ticked.
 pub fn tick(on: bool, color_on: Hsla, p: &Palette) -> gpui_kit::Svg {
     if on {
         ico("check-fill", 16., color_on)

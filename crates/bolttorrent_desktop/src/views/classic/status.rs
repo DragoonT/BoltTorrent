@@ -474,7 +474,7 @@ impl ClassicView {
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(press))
                 .child(fixes_probe)
-                .child(theme::svg_icon_inherit("triangle-alert", 12.))
+                .child(theme::svg_icon_inherit_as("triangle-alert", 12., true))
                 .child(fixes_text)
                 .tooltip(tip(fixes::badge_tip(fixes_n)))
                 .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {

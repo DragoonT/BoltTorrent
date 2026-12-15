@@ -78,7 +78,7 @@ impl SettingsView {
             cx,
         );
         let peers = ui::Group::new(L("Peer timeouts", "Тайм-ауты пиров"))
-            .icon("timer")
+            .icon("timer-reset")
             .about(L(
                 "How long to wait for slow peers. Usually left alone",
                 "Сколько ждать медленных пиров. Обычно не трогают",
@@ -87,7 +87,7 @@ impl SettingsView {
             .row(exchange);
 
         let dht = ui::Group::new("DHT")
-            .icon("share-2")
+            .icon("atom")
             .about(L(
                 "Where the search for peers without a tracker starts",
                 "Откуда начинать поиск пиров без трекера",

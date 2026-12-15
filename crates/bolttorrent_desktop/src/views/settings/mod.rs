@@ -421,20 +421,20 @@ fn section_often(s: SettingsSection) -> Vec<(&'static str, &'static str)> {
     }
 }
 
-fn section_svg(s: SettingsSection) -> &'static str {
+pub(crate) fn section_svg(s: SettingsSection) -> &'static str {
     match s {
-        SettingsSection::General => "sliders-horizontal",
+        SettingsSection::General => "toggle-right",
         SettingsSection::Appearance => "palette",
         SettingsSection::Layout => "layout-dashboard",
         SettingsSection::Notifications => "bell",
         SettingsSection::Downloads => "download",
         SettingsSection::Speed => "gauge",
-        SettingsSection::Connections => "users",
+        SettingsSection::Connections => "network",
         SettingsSection::Network => "shield-check",
-        SettingsSection::Privacy => "lock",
-        SettingsSection::Search => "search",
+        SettingsSection::Privacy => "spy",
+        SettingsSection::Search => "telescope",
         SettingsSection::Rss => "rss",
-        SettingsSection::Access => "terminal",
+        SettingsSection::Access => "monitor-smartphone",
         SettingsSection::Advanced => "wrench",
         SettingsSection::Keys => "keyboard",
     }
@@ -2073,7 +2073,7 @@ impl SettingsView {
                 .child(
                     div()
                         .text_color(if on { p.text } else { p.text_3 })
-                        .child(theme::svg_icon_inherit_as("undo-2", 16., on)),
+                        .child(theme::svg_icon_inherit_as("user-pen", 16., on)),
                 )
                 .child(
                     div()

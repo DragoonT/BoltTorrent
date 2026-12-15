@@ -57,8 +57,8 @@ impl TabId {
     /// The icon of the tab (its key in `crate::icons`).
     pub fn icon(self) -> &'static str {
         match self {
-            TabId::Air => "arrow-up",
-            TabId::Intake => "arrow-down",
+            TabId::Air => "radio-tower",
+            TabId::Intake => "inbox",
             TabId::Stats => "chart-column",
             TabId::All => "arrow-up-down",
         }

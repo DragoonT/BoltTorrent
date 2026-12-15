@@ -67,12 +67,12 @@ struct Item {
 fn status_mark(s: Status, p: &Palette) -> Mark {
     match s {
         Status::All => Mark::Icon("layers", p.text),
-        Status::Downloading => Mark::Icon("arrow-down", p.blue),
-        Status::Seeding => Mark::Icon("arrow-up", p.green),
-        Status::Completed => Mark::Icon("check", p.green),
-        Status::Paused => Mark::Icon("pause", p.gray),
+        Status::Downloading => Mark::Icon("circle-arrow-down", p.blue),
+        Status::Seeding => Mark::Icon("circle-arrow-up", p.green),
+        Status::Completed => Mark::Icon("circle-check", p.green),
+        Status::Paused => Mark::Icon("circle-pause", p.gray),
         Status::Queued => Mark::Icon("clock", p.gray),
-        Status::Checking => Mark::Icon("refresh-cw", p.amber),
+        Status::Checking => Mark::Icon("scan-search", p.amber),
         Status::Errors => Mark::Icon("triangle-alert", p.red),
     }
 }
@@ -174,14 +174,14 @@ impl ClassicView {
             ),
             Pop::Item {
                 label: L("Move up", "Выше").into(),
-                icon: Some("arrow-up"),
+                icon: Some("circle-chevron-up"),
                 checked: false,
                 disabled: i == 0,
                 run: Rc::new(move |this, _, cx| this.edit_layout(cx, |l| l.step_section(s, true))),
             },
             Pop::Item {
                 label: L("Move down", "Ниже").into(),
-                icon: Some("arrow-down"),
+                icon: Some("circle-chevron-down"),
                 checked: false,
                 disabled: i >= last,
                 run: Rc::new(move |this, _, cx| this.edit_layout(cx, |l| l.step_section(s, false))),
