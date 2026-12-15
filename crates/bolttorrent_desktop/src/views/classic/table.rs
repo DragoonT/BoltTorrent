@@ -27,7 +27,7 @@ use crate::{
     motion,
     theme::{self, Palette, mix},
     views::{
-        drag,
+        drag, hints,
         list::{
             self as tablo,
             menu::{Entry, Pick, RowAct, row_menu},
@@ -1193,28 +1193,24 @@ impl ClassicView {
     }
 
     /// The network has no torrents yet.
-    fn render_empty(&self, mode: Kind, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let name = self
-            .model
-            .read(cx)
-            .adapter_name()
-            .unwrap_or_else(|| "VPN".to_owned());
-        let air_text = match crate::i18n::lang() {
-            crate::i18n::Lang::En => format!(
-                "Drop a .torrent on the window and pick the folder with its files. BoltTorrent seeds them only through {name} and never writes to them."
-            ),
-            crate::i18n::Lang::Ru => format!(
-                "Перетащите .torrent в окно и укажите папку с файлами. BoltTorrent раздаёт их только через {name} и ничего в них не пишет."
-            ),
-        };
+    fn render_empty(
+        &self,
+        mode: Kind,
+        p: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let picture = window.viewport_size().height.as_f32() >= hints::SHORT_WINDOW;
         let (icon, title, text) = match mode {
+            // What Air is, in a line («Вид и подсказки», round 13).
             Kind::Air => (
                 "upload",
+                L("No seeds yet", "Раздач пока нет"),
                 L(
-                    "Nothing is seeded on Air yet",
-                    "В Эфире пока ничего не раздаётся",
-                ),
-                air_text,
+                    "Seed your own files or create a .torrent. Air seeds only through the VPN adapter.",
+                    "Раздайте свои файлы или создайте .torrent. Эфир раздаёт только через адаптер VPN.",
+                )
+                .to_owned(),
             ),
             Kind::Intake => (
                 "download",
@@ -1233,8 +1229,8 @@ impl ClassicView {
             .items_center()
             .justify_center()
             .gap(px(10.))
-            .p(px(24.))
-            .child(
+            .p(px(if picture { 24. } else { 8. }))
+            .children(picture.then(|| {
                 div()
                     .size(px(44.))
                     .rounded(theme::r(12.))
@@ -1244,8 +1240,8 @@ impl ClassicView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(theme::svg_icon(icon, 20., p.k)),
-            )
+                    .child(theme::svg_icon(icon, 20., p.k))
+            }))
             .child(
                 div()
                     .font_family(theme::font_display())
@@ -1268,7 +1264,10 @@ impl ClassicView {
                     "cl-empty-add",
                     ui::Btn::Primary,
                     "plus",
-                    Some(L("Add torrent", "Добавить торрент")),
+                    Some(match mode {
+                        Kind::Air => L("Seed your files", "Раздать свои файлы"),
+                        Kind::Intake => L("Add torrent", "Добавить торрент"),
+                    }),
                     true,
                     p,
                 )
@@ -1435,7 +1434,7 @@ impl ClassicView {
                 .child(L("Starting BoltTorrent…", "Запуск BoltTorrent…"))
                 .into_any_element()
         } else if f.all.is_empty() {
-            self.render_empty(f.mode, &p, cx)
+            self.render_empty(f.mode, &p, window, cx)
         } else if f.rows.is_empty() {
             self.render_none(f, &p, cx)
         } else {
@@ -1540,6 +1539,7 @@ impl ClassicView {
                 }
             }))
             .relative()
+            .children(self.render_hint(f, &p, cx))
             .child(self.render_head(&cols, &p, window, cx))
             .child(body)
             .children(theme::list_ring(
@@ -1548,6 +1548,54 @@ impl ClassicView {
                     && self.cur_index(cx).is_none(),
             ))
             .into_any_element()
+    }
+
+    /// The hint over the table (`views::hints`): on Air whose adapter was never chosen, what to
+    /// do; on the empty Intake, where downloads will go.
+    fn render_hint(&self, f: &Frame, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !f.ready {
+            return None;
+        }
+        let air = f.scope != Some(Kind::Intake) && self.net != Some(Kind::Intake);
+        let model = self.model.clone();
+        let hint = if air && self.model.read(cx).needs_adapter() {
+            let pick = ui::tool_button(
+                "cl-air-need-pick",
+                ui::Btn::Outline,
+                "settings",
+                Some(hints::adapter_button()),
+                true,
+                p,
+            )
+            .debug_selector(|| "cl-air-need-pick".into())
+            .on_click(move |_, _, cx| model.update(cx, |m, cx| m.pick_adapter(cx)));
+            hints::adapter_bar(pick.into_any_element(), true, p)
+        } else if f.mode == Kind::Intake && f.all.is_empty() {
+            let folder = hints::download_folder(self.model.read(cx))?;
+            let free = self.model.update(cx, |m, cx| m.free_space_of(&folder, cx));
+            let change = ui::tool_button(
+                "cl-intake-folder-change",
+                ui::Btn::Outline,
+                "folder-open",
+                Some(hints::folder_button()),
+                true,
+                p,
+            )
+            .debug_selector(|| "cl-intake-folder-change".into())
+            .on_click(move |_, _, cx| hints::pick_download_dir(model.clone(), cx));
+            hints::folder_line(&folder, free, change.into_any_element(), true, p)
+        } else {
+            return None;
+        };
+        Some(
+            div()
+                .flex_shrink_0()
+                .px(px(8.))
+                .pt(px(8.))
+                .pb(px(4.))
+                .child(hint)
+                .into_any_element(),
+        )
     }
 }
 

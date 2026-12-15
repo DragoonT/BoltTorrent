@@ -415,8 +415,9 @@ impl ClassicView {
             nets.push(Item {
                 mark: Mark::Dot(if k == Kind::Intake { p.blue } else { p.green }),
                 label: match k {
-                    Kind::Intake => name,
-                    Kind::Air => format!("{name} · {vpn}"),
+                    // No adapter was ever chosen: none to name.
+                    Kind::Air if !m.needs_adapter() => format!("{name} · {vpn}"),
+                    _ => name,
                 },
                 count: m.torrents_of(k).len(),
                 on: !stats && if merged { net == Some(k) } else { f.mode == k },

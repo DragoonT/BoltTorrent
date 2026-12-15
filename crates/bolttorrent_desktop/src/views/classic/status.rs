@@ -17,7 +17,7 @@ use crate::{
     format::{bytes, speed},
     i18n::{L, Lang, lang, plural},
     layout::StatusItem,
-    model::{AppModel, SettingsSection},
+    model::AppModel,
     motion,
     prefs::Look,
     theme::{self, Palette},
@@ -164,6 +164,8 @@ impl ClassicView {
         let m = self.model.read(cx);
         let snap = m.snap.as_deref();
         let ru = lang() == Lang::Ru;
+        // A first start without an adapter says so, not that one is missing.
+        let unset = m.needs_adapter();
 
         // The open network's connection.
         let (ok, wait, text, port) = match (f.mode, snap) {
@@ -201,6 +203,16 @@ impl ClassicView {
                         (Lang::En, true) => "Looking for the adapter…".to_owned(),
                         (Lang::Ru, true) => "Ищем адаптер…".to_owned(),
                     },
+                    None,
+                ),
+                Link::Waiting { .. } if unset => (
+                    false,
+                    false,
+                    L(
+                        "No adapter chosen · Air won't seed",
+                        "Адаптер не выбран · Эфир не раздаёт",
+                    )
+                    .to_owned(),
                     None,
                 ),
                 Link::Waiting { .. } => (
@@ -252,9 +264,7 @@ impl ClassicView {
                 "Настройки сети (нажмите)",
             )))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.model.update(cx, |m, cx| {
-                    m.open_settings(true, Some(SettingsSection::Network), cx)
-                });
+                this.model.update(cx, |m, cx| m.open_connection(cx));
             }));
 
         // The parts the layout keeps, in groups with a rule between them.
@@ -386,6 +396,7 @@ impl ClassicView {
                 other => div()
                     .text_color(p.red)
                     .child(match other.adapter() {
+                        _ if unset => L("No adapter chosen", "Адаптер не выбран").to_owned(),
                         "" => L("No adapter", "Нет адаптера").to_owned(),
                         name => format!("{name}: {}", L("no adapter", "нет адаптера")),
                     })

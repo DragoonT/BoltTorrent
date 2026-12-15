@@ -4708,6 +4708,8 @@ pub(crate) mod ui {
         }
 
         pub fn settle(&self, cx: &mut TestAppContext) {
+            // On a busy computer an answer's timer can fire before `wait_engine`.
+            cx.executor().allow_parking();
             for _ in 0..3 {
                 cx.run_until_parked();
                 cx.update_window(self.window, |_, w, cx| w.render_frame(cx))
@@ -4719,7 +4721,6 @@ pub(crate) mod ui {
         /// search: `futures_timer` on its own thread), so that none of them wakes a task after
         /// the test has ended.
         pub fn wait_engine(&self, cx: &mut TestAppContext, ms: u64) {
-            cx.executor().allow_parking();
             // In steps: an answer may start the next wait (the add dialog off: read the link,
             // then add it).
             for _ in 0..ms.div_ceil(100) {

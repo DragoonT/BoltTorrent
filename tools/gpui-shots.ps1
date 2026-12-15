@@ -167,6 +167,24 @@ $views = [ordered]@{
     "r12-error-dark"        = "open=details&pick=dos&theme=dark"
     "r12-error-classic"     = "mode=air&look=classic&theme=light&pick=dos"
     "r12-error-large"       = "open=details&pick=dos&theme=dark&appearance={'text_size':125}"
+    # Round 13, the first start without an adapter («Вид и подсказки»): both looks, dark and
+    # light, both tabs; the *-large ones are meant for -Width 960 -Height 640.
+    "r13-first-tablo-air-dark" = "look=tablo&mode=air&scenario=noadapter&theme=dark"
+    "r13-first-tablo-air-dark-large" = "look=tablo&mode=air&scenario=noadapter&theme=dark&appearance={'text_size':125}"
+    "r13-first-tablo-air-light" = "look=tablo&mode=air&scenario=noadapter&theme=light"
+    "r13-first-tablo-air-light-large" = "look=tablo&mode=air&scenario=noadapter&theme=light&appearance={'text_size':125}"
+    "r13-first-tablo-intake-dark" = "look=tablo&mode=intake&scenario=noadapter&theme=dark"
+    "r13-first-tablo-intake-dark-large" = "look=tablo&mode=intake&scenario=noadapter&theme=dark&appearance={'text_size':125}"
+    "r13-first-tablo-intake-light" = "look=tablo&mode=intake&scenario=noadapter&theme=light"
+    "r13-first-tablo-intake-light-large" = "look=tablo&mode=intake&scenario=noadapter&theme=light&appearance={'text_size':125}"
+    "r13-first-classic-air-dark" = "look=classic&mode=air&scenario=noadapter&theme=dark"
+    "r13-first-classic-air-dark-large" = "look=classic&mode=air&scenario=noadapter&theme=dark&appearance={'text_size':125}"
+    "r13-first-classic-air-light" = "look=classic&mode=air&scenario=noadapter&theme=light"
+    "r13-first-classic-air-light-large" = "look=classic&mode=air&scenario=noadapter&theme=light&appearance={'text_size':125}"
+    "r13-first-classic-intake-dark" = "look=classic&mode=intake&scenario=noadapter&theme=dark"
+    "r13-first-classic-intake-dark-large" = "look=classic&mode=intake&scenario=noadapter&theme=dark&appearance={'text_size':125}"
+    "r13-first-classic-intake-light" = "look=classic&mode=intake&scenario=noadapter&theme=light"
+    "r13-first-classic-intake-light-large" = "look=classic&mode=intake&scenario=noadapter&theme=light&appearance={'text_size':125}"
     # Round 12 fixes: the empty Intake keeps Search and RSS; a download's chart; toasts beside
     # the details; the add dialog's steps, format chip and folded options.
     "r12-empty-dark"        = "mode=intake&scenario=empty&theme=dark"
