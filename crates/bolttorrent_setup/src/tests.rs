@@ -501,8 +501,10 @@ fn repair_puts_back_only_what_changed() {
     // bolttorrent.exe is intact: unpacking it again would hit this fault
     b.t.fs.fail(Op::Create, &format!("{APP_EXE}.new"), 5);
     let v1 = b.v1.clone();
-    b.run(&v1, &Request::new(Action::Repair, no_options()))
+    let out = b
+        .run(&v1, &Request::new(Action::Repair, no_options()))
         .unwrap();
+    assert_eq!(out.replaced, vec![CLASSIC_EXE.to_owned()], "the window says what it put back");
     assert_eq!(b.read(CLASSIC_EXE), format!("classic {V1}").repeat(700));
     assert!(b.t.sys.paths.start_menu.join(SHORTCUT).exists());
     assert_eq!(b.entry("DisplayVersion").as_deref(), Some(V1));

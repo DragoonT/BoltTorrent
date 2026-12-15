@@ -48,6 +48,9 @@ pub struct Outcome {
     pub leftovers: Vec<PathBuf>,
     /// The installed app (to start it from «Done»).
     pub app: PathBuf,
+    /// The program's files this run wrote because they were missing or differed (a repair
+    /// reports how many it put back).
+    pub replaced: Vec<String>,
 }
 
 enum Undo {
@@ -438,6 +441,7 @@ impl Run<'_> {
         }
         for f in &files {
             self.staged.push((f.name.clone(), dest(&f.name)));
+            self.out.replaced.push(f.name.clone());
         }
         if setup_copy {
             let to = dest(SETUP_EXE);

@@ -35,14 +35,33 @@ fn main() {
         println!("{}", cli::HELP);
         return;
     }
+    if cli.list_screens {
+        ui::wsys::attach_console();
+        for (name, code, what) in ui::demo::SCREENS {
+            println!("{name}\t{code}\t{what}");
+        }
+        return;
+    }
     i18n::set_lang(cli.lang.unwrap_or_else(i18n::system_lang));
     if cli.quiet || cli.verify || cli.offscreen {
         ui::wsys::attach_console();
     }
 
-    // a picture of a screen with sample data: nothing on the computer is looked at
-    if let (Some(shot), Some(screen)) = (&cli.shot, &cli.screen) {
-        let Some(state) = ui::demo(screen) else {
+    if let Some(x) = cli.slow {
+        ui::motion::set_slow(x);
+    }
+    let film = match film(&cli) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("{e}\n\n{}", cli::HELP);
+            std::process::exit(code::USAGE);
+        }
+    };
+    // a picture or a film of a screen with sample data: nothing on the computer is looked at
+    if let Some(screen) = &cli.screen
+        && (cli.shot.is_some() || film.is_some())
+    {
+        let Some(state) = ui::demo::demo(screen) else {
             eprintln!("unknown screen: {screen}\n\n{}", cli::HELP);
             std::process::exit(code::USAGE);
         };
@@ -53,12 +72,13 @@ fn main() {
             finish: ui::Finish::default(),
             dark: cli.dark,
             offscreen: true,
-            shot: Some(shot.clone()),
+            shot: cli.shot.clone(),
+            film,
             start: None,
         }));
     }
 
-    let code = match run(&cli, &args) {
+    let code = match run(&cli, &args, film) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("{e}");
@@ -66,6 +86,21 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+fn film(cli: &cli::Cli) -> Result<Option<ui::Film>, String> {
+    let Some(dir) = &cli.film else {
+        return Ok(None);
+    };
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let acts = ui::Film::parse_acts(cli.act.as_deref().unwrap_or(""))?;
+    let (from, to) = cli.film_span.unwrap_or((0, 3000));
+    Ok(Some(ui::Film {
+        dir: dir.clone(),
+        acts,
+        from,
+        to,
+    }))
 }
 
 fn system(cli: &cli::Cli) -> Result<System, SetupError> {
@@ -81,7 +116,7 @@ fn system(cli: &cli::Cli) -> Result<System, SetupError> {
     Ok(sys)
 }
 
-fn run(cli: &cli::Cli, args: &[OsString]) -> Result<i32, SetupError> {
+fn run(cli: &cli::Cli, args: &[OsString], film: Option<ui::Film>) -> Result<i32, SetupError> {
     if cli.verify {
         // reads this exe only: no system is looked at
         let exe = std::env::current_exe().map_err(|e| SetupError::Other(e.to_string()))?;
@@ -125,7 +160,7 @@ fn run(cli: &cli::Cli, args: &[OsString]) -> Result<i32, SetupError> {
     let code = if cli.quiet {
         quiet(&sys, payload, cli, &finish, &dir)
     } else {
-        window(&sys, payload, cli, installed.as_ref(), finish, &dir)
+        window(&sys, payload, cli, installed.as_ref(), finish, &dir, film)
     };
     if cli.relocated {
         selfremove::schedule_own_cleanup(&sys);
@@ -253,29 +288,35 @@ fn window(
     installed: Option<&state::Installed>,
     finish: ui::Finish,
     dir: &std::path::Path,
+    film: Option<ui::Film>,
 ) -> i32 {
     let (payload, payload_error) = match payload {
         Ok(p) => (p, None),
         Err(e) => (None, Some(e)),
     };
-    let ours = payload
-        .as_ref()
-        .map(|p| (p.manifest.version.as_str(), p.manifest.built));
-    let options = cli.options(starting_options(sys));
     let install_dir: PathBuf = match (installed, &cli.dir) {
         (None, Some(d)) => d.clone(),
         _ => dir.to_owned(),
     };
-    let state = ui::state::State::first(
+    let mut state = ui::state::State::blank(install_dir, sys.paths.data.clone());
+    state.default_dir = sys.paths.install.clone();
+    state.ours = payload.as_ref().map(|p| p.manifest.version.clone());
+    state.size = payload.as_ref().map_or(0, |p| p.manifest.total());
+    ui::read_facts(&mut state, sys);
+    state.options = cli.options(if installed.is_some() {
+        state.current
+    } else {
+        starting_options(sys)
+    });
+    state.delete_data = cli.delete_data;
+    state.first_screen(
         cli,
-        installed.and_then(|i| i.version.as_deref().map(|v| (v, i.built))),
         installed.is_some(),
-        ours,
         payload_error.as_ref(),
-        options,
-        install_dir,
-        sys.paths.data.clone(),
-        payload.as_ref().map_or(0, |p| p.manifest.total()),
+        (
+            installed.and_then(|i| i.built),
+            payload.as_ref().and_then(|p| p.manifest.built),
+        ),
     );
     // --install / --repair in the window: straight to the progress page
     let start = match cli.action {
@@ -292,6 +333,7 @@ fn window(
         dark: cli.dark,
         offscreen: cli.offscreen,
         shot: None,
+        film,
         start,
     })
 }

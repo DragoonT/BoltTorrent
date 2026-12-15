@@ -29,6 +29,8 @@ sha2 = "0.10"
 zstd = { version = "0.13", features = ["zstdmt"] }
 async-channel = "2"
 png = "0.18"
+# the screen reader's live region for a new error (the version GPUI uses)
+accesskit = "0.25.2"
 
 [dev-dependencies]
 tempfile.workspace = true

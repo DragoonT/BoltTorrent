@@ -33,8 +33,14 @@ bolttorrent-setup: installs BoltTorrent for this Windows user (no administrator 
   --lang en|ru, --theme dark|light   for this run
   --offscreen --shot <png> --screen <name>
                                      a picture of a screen with sample data, the window off screen:
-                                     welcome, options, update, maintenance, change, uninstall,
-                                     progress, done, updated, removed, running, newer, damaged, error
+                                     welcome, options, ask, closing, progress, stop, done,
+                                     done-assoc, updated, maintenance, maintenance-update, change,
+                                     repair, repaired, uninstall, uninstall-data,
+                                     uninstall-progress, removed, removed-data, e1 … e7, e3b
+  --offscreen --film <dir> [--act \"<ms> press <id>; <ms> key <key>\"] [--film-span 0-3000]
+              [--slow <x>]           frames of the window while the acts play (with --screen, or
+                                     with --root for a real run in a sandbox), then quit
+  --list-screens                     the screens --screen knows, with their codes in flows.md
   --help
 
 Start it with Start-Process -Wait to wait for it from a script (it is a windowed program).";
@@ -58,6 +64,11 @@ pub struct Cli {
     pub offscreen: bool,
     pub shot: Option<PathBuf>,
     pub screen: Option<String>,
+    pub film: Option<PathBuf>,
+    pub act: Option<String>,
+    pub film_span: Option<(u64, u64)>,
+    pub slow: Option<f32>,
+    pub list_screens: bool,
     pub verify: bool,
     pub help: bool,
     pub relocated: bool,
@@ -132,7 +143,26 @@ pub fn parse(args: &[OsString]) -> Result<Cli, String> {
             "--offscreen" => c.offscreen = true,
             "--shot" => c.shot = Some(value("--shot")?.into()),
             "--screen" => c.screen = Some(value("--screen")?.to_string_lossy().into()),
+            "--film" => c.film = Some(value("--film")?.into()),
+            "--act" => c.act = Some(value("--act")?.to_string_lossy().into()),
+            "--film-span" => {
+                let v = value("--film-span")?.to_string_lossy().to_string();
+                let (a, b) = v.split_once('-').ok_or("--film-span wants <from>-<to> in ms")?;
+                c.film_span = Some((
+                    a.parse().map_err(|_| "--film-span wants numbers")?,
+                    b.parse().map_err(|_| "--film-span wants numbers")?,
+                ));
+            }
+            "--slow" => {
+                c.slow = Some(
+                    value("--slow")?
+                        .to_string_lossy()
+                        .parse()
+                        .map_err(|_| "--slow wants a number")?,
+                )
+            }
             "--verify" => c.verify = true,
+            "--list-screens" => c.list_screens = true,
             "--help" | "-h" | "--?" => c.help = true,
             k if k == RELOCATED => c.relocated = true,
             k if k == WAIT_PID => {
@@ -152,6 +182,10 @@ pub fn parse(args: &[OsString]) -> Result<Cli, String> {
     }
     if c.shot.is_some() && (c.screen.is_none() || !c.offscreen) {
         return Err("--shot needs --offscreen and --screen".into());
+    }
+    // a film never plays on the real computer: sample data, or a sandbox
+    if c.film.is_some() && (!c.offscreen || (c.screen.is_none() && c.root.is_none())) {
+        return Err("--film needs --offscreen and --screen or --root".into());
     }
     Ok(c)
 }
@@ -188,6 +222,10 @@ mod tests {
         assert_eq!(c.screen.as_deref(), Some("welcome"));
         assert_eq!(c.lang, Some(Lang::Ru));
         assert!(p(&["--shot", "a.png"]).is_err());
+        let c = p(&["--offscreen", "--film", "D:\\f", "--screen", "welcome", "--film-span", "0-2500"]).unwrap();
+        assert_eq!(c.film_span, Some((0, 2500)));
+        assert!(p(&["--offscreen", "--film", "D:\\f"]).is_err(), "no film of the real computer");
+        assert!(p(&["--film", "D:\\f", "--root", "D:\\sb"]).is_err(), "only off screen");
         assert!(p(&["--root", "D:\\sb", "--quiet", "--install"]).unwrap().root.is_some());
     }
 }

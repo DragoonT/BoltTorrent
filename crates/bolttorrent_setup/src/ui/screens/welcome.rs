@@ -1,113 +1,166 @@
-//! A first install (and an update): one main button; «Options» opens the choices.
+//! [I1] «Install BoltTorrent»: one click, the facts on tiles; [I2] the options.
 
-use gpui_kit::{
-    Context, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, div, px,
-};
+use gpui_kit::{ParentElement as _, Styled as _, div, px};
 
-use super::options;
 use crate::ui::{
-    SetupView,
-    kit::{self, Kind, Page, any},
-    state::{Screen, State},
-    theme::Palette,
+    kit::{self, Btn, Kind, Page, Ui, act},
+    state::{Opt, Screen, State},
+    words,
 };
-use bolttorrent_setup::i18n::{L, size};
+use bolttorrent_setup::i18n::L;
 
-pub fn page(s: &State, p: &Palette, cx: &mut Context<SetupView>) -> Page {
-    let update = s.screen == Screen::Update;
-    let (title, text) = if update {
-        (
-            L("Update BoltTorrent", "Обновление BoltTorrent"),
+pub fn welcome(s: &State, ui: &mut Ui) -> Page {
+    let p = ui.p;
+    let body = div()
+        .flex_1()
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_start()
+        .child(kit::mark(48.))
+        .child(kit::h1(L("Install BoltTorrent", "Установить BoltTorrent"), &p).mt(px(18.)))
+        .child(kit::lead(
             L(
-                "Your list of torrents and settings stay as they are. BoltTorrent closes for the update; its list is saved first.",
-                "Список раздач и настройки останутся как есть. На время обновления BoltTorrent закроется, список сохранится.",
+                "A torrent client that seeds through your VPN and downloads on the regular network",
+                "Торрент-клиент: раздаёт через ваш VPN, качает по обычной сети",
             ),
+            &p,
+        ))
+        .child(
+            div()
+                .mt_auto()
+                .w_full()
+                .flex()
+                .gap(px(8.))
+                .child(kit::fact(L("Space", "Место"), &words::size(s.size), &p).w(px(155.)).flex_shrink_0())
+                .child(
+                    kit::fact(L("Who for", "Для кого"), L("Just you", "Только вы"), &p)
+                        .w(px(155.))
+                        .flex_shrink_0(),
+                )
+                .child(kit::fact(L("Folder", "Папка"), &words::short_path(&s.dir, 2), &p).flex_1()),
+        );
+    let install = kit::button(
+        ui,
+        Btn::new("install", L("Install", "Установить"), Kind::Primary),
+        act(|v, _, cx| v.install(cx)),
+    );
+    ui.ctl.primary = Some(0);
+    let options = kit::button(
+        ui,
+        Btn::new("options", L("Options", "Параметры"), Kind::Link),
+        act(|v, _, cx| v.go(Screen::Options, cx)),
+    );
+    ui.ctl.escape = Some(act(|v, window, cx| v.close(window, cx)));
+    let mut page = Page::new(body);
+    page.buttons = vec![install, options];
+    page.fine = s.ours.as_deref().map(|v| {
+        kit::fine(
+            &format!("{} {}", L("Version", "Версия"), words::version(v)),
+            None,
+            p.text_3,
+            &p,
         )
-    } else {
-        (
-            L("Install BoltTorrent", "Установка BoltTorrent"),
-            L(
-                "A torrent client that seeds through your VPN and downloads on the regular network.",
-                "Торрент-клиент: раздаёт через VPN, качает по обычной сети.",
-            ),
+    });
+    page
+}
+
+/// The text under «Open .torrent files and magnet links».
+pub fn assoc_hint(s: &State) -> String {
+    match &s.opener {
+        Some(name) => format!("{} {name}", L("Opened now by", "Сейчас их открывает")),
+        None => L(
+            "Double-clicking a .torrent opens BoltTorrent",
+            "Двойной щелчок по .torrent откроет BoltTorrent",
         )
-    };
-    let version = match (update, &s.installed, &s.ours) {
-        (true, Some(old), Some(new)) => format!("{old} → {new}"),
-        (_, _, Some(new)) => format!("{} {new} · {}", L("Version", "Версия"), size(s.size)),
-        _ => String::new(),
-    };
-    let mut body = div().flex().flex_col().gap(px(10.));
-    if !s.show_options {
-        // the choices need the room
-        body = body.child(kit::mark(p, 44.)).child(div().h(px(4.)));
+        .to_owned(),
     }
-    body = body
-        .child(kit::heading(title, p))
-        .child(kit::lead(text, p))
-        .child(kit::small(&version, p));
-    if s.show_options {
-        body = body.child(div().h(px(4.))).child(options::list(s, p, cx));
-        if !update {
-            body = body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .px(px(12.))
-                    .child(kit::small(
-                        &format!("{} {}", L("Folder:", "Папка:"), s.dir.display()),
-                        p,
-                    ))
-                    .child(
-                        div()
-                            .id("pick-dir")
-                            .text_size(crate::ui::theme::fs(12.))
-                            .text_color(p.text_2)
-                            .cursor_pointer()
-                            .hover(|s| s.underline())
-                            .child(L("Change…", "Изменить…"))
-                            .on_click(cx.listener(|v, _, window, cx| v.pick_dir(window, cx))),
-                    ),
-            );
-        }
-    } else {
-        body = body.child(kit::small(
+}
+
+pub fn options(s: &State, ui: &mut Ui) -> Page {
+    let p = ui.p;
+    let room = match s.free {
+        Some(free) => format!(
+            "{} {}, {} {}",
+            L("Needs", "Нужно"),
+            words::size(s.size),
+            L("free", "свободно"),
+            words::size(free)
+        ),
+        None => format!("{} {}", L("Needs", "Нужно"), words::size(s.size)),
+    };
+    let full = s.dir.display().to_string();
+    let folder = kit::folder_row(
+        ui,
+        L("Folder", "Папка"),
+        &words::short_path(&s.dir, 4),
+        &full,
+        &room,
+        Some((
+            L("Change…", "Изменить…"),
+            act(|v, window, cx| v.pick_dir(window, cx)),
+        )),
+    );
+    let rows = [
+        (
+            Opt::Desktop,
+            L("Desktop shortcut", "Ярлык на рабочем столе"),
             L(
-                "For you only, no administrator rights needed.",
-                "Только для вас, права администратора не нужны.",
+                "There is always one in the Start menu",
+                "В меню «Пуск» ярлык будет в любом случае",
+            )
+            .to_owned(),
+        ),
+        (
+            Opt::Autostart,
+            L("Start with Windows", "Запускать вместе с Windows"),
+            L(
+                "Minimized to the tray: seeding goes on, the window stays out of the way",
+                "Свёрнутым в трей: раздача идёт, окно не мешает",
+            )
+            .to_owned(),
+        ),
+        (
+            Opt::Assoc,
+            L(
+                "Open .torrent files and magnet links",
+                "Открывать .torrent и magnet-ссылки",
             ),
-            p,
+            assoc_hint(s),
+        ),
+    ];
+    let mut list = vec![folder];
+    for (opt, label, hint) in rows {
+        let on = s.is_on(opt);
+        list.push(kit::switch_row(
+            ui,
+            opt,
+            label,
+            &hint,
+            on,
+            act(move |v, _, cx| v.toggle(opt, cx)),
         ));
     }
-    let options = kit::button(
-        "options",
-        if s.show_options {
-            L("Hide options", "Скрыть параметры")
-        } else {
-            L("Options", "Параметры")
-        },
-        Kind::Secondary,
-        true,
-        p,
-    )
-    .on_click(cx.listener(|v, _, _, cx| v.toggle_options(cx)));
-    let main = kit::button(
-        "install",
-        if update {
-            L("Update", "Обновить")
-        } else {
-            L("Install", "Установить")
-        },
-        Kind::Primary,
-        true,
-        p,
-    )
-    .on_click(cx.listener(|v, _, _, cx| v.install(cx)));
-    Page {
-        body: any(body),
-        left: vec![any(options)],
-        right: vec![any(main)],
-    }
+    let body = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .child(kit::h2(L("Install options", "Параметры установки"), &p))
+        .child(div().mt(px(16.)).w_full().child(kit::group(list, &p)));
+    let install = kit::button(
+        ui,
+        Btn::new("install", L("Install", "Установить"), Kind::Primary),
+        act(|v, _, cx| v.install(cx)),
+    );
+    ui.ctl.primary = Some(ui.ctl.acts.len() - 1);
+    let back = kit::button(
+        ui,
+        Btn::new("back", L("Back", "Назад"), Kind::Secondary),
+        act(|v, _, cx| v.go(Screen::Welcome, cx)),
+    );
+    ui.ctl.escape = Some(act(|v, _, cx| v.go(Screen::Welcome, cx)));
+    let mut page = Page::new(body);
+    page.buttons = vec![install, back];
+    page.foot_gap = 16.;
+    page
 }
