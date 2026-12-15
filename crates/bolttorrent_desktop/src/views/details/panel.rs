@@ -7,7 +7,9 @@
 //! share while it downloads) with sent, size and peers beside it. Underline tabs: Overview
 //! (the upload chart for the half hour or the day, the copy milestones, the facts, where it
 //! lies, the .torrent file), Journal, Peers, Trackers, Files (only with more than one file),
-//! Options. Bottom: round buttons and the wide Pause.
+//! Options. Bottom: round buttons and the wide button, whose label follows the state
+//! ([`MainAct`]); only a finished download's «Открыть папку» and an error's way out are lit
+//! with the accent (round 13, «Ярко только по делу»).
 
 use chrono::Timelike as _;
 use gpui_kit::{
@@ -271,6 +273,99 @@ fn round(id: String, g: char, p: &Palette) -> Stateful<Div> {
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(press).text_color(hover_fg))
         .child(theme::icon_inherit(g, 16.))
+}
+
+/// The wide 40 px button of the foot. Loud ([`MainAct::loud`]): the accent with its ink. Quiet
+/// (Pause, Resume): the raised grey of a ghost button with a hairline, the text colour, still
+/// plainly a button: it lightens under the pointer, darkens when pressed, and Tab reaches it
+/// with the 2 px focus ring.
+fn main_button(id: String, act: MainAct, label: &str, p: &Palette) -> Stateful<Div> {
+    let loud = act.loud();
+    let (bg, fg, hover) = if loud {
+        (
+            p.k,
+            p.k_ink,
+            theme::mix(p.k, gpui_kit::white(), 0.88),
+        )
+    } else {
+        (p.raise_2, p.text, p.raise_3)
+    };
+    let press = anim::pressed(hover, fg);
+    // A quiet face is see-through in the dark themes: its ring keeps the panel's ground inside.
+    let ring = if loud {
+        theme::focus_ring(p)
+    } else {
+        theme::focus_ring_on(p, p.bg_2)
+    };
+    div()
+        .id(SharedString::from(id))
+        .flex_1()
+        .min_w_0()
+        .h(px(40.))
+        .px(px(12.))
+        .rounded_full()
+        .bg(bg)
+        .text_color(fg)
+        .when(!loud, |d| d.border_1().border_color(p.line_2))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(7.))
+        .text_size(theme::fs(13.))
+        .font_weight(if loud {
+            FontWeight::BOLD
+        } else {
+            FontWeight::SEMIBOLD
+        })
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .tab_index(0)
+        .focus_visible(move |s| s.shadow(ring))
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(press))
+        .child(theme::icon_inherit(act.glyph(), 16.))
+        .child(div().min_w_0().truncate().child(label.to_owned()))
+}
+
+/// What the wide button at the foot of the panel does: it follows the torrent's state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MainAct {
+    Pause,
+    Resume,
+    /// A finished download that stands: its files are what is left to look at. «Продолжить
+    /// раздачу» moves into «⋯» (the row menu's first line).
+    OpenFolder,
+    /// A torrent in error: the way out its error names (`DetailsView::mend`).
+    Mend,
+}
+
+impl MainAct {
+    pub fn of(t: &Torrent) -> Self {
+        let paused = matches!(t.state, StateName::Paused | StateName::Done);
+        if t.state == StateName::Error {
+            MainAct::Mend
+        } else if paused && t.kind == Kind::Intake && t.finished {
+            MainAct::OpenFolder
+        } else if paused {
+            MainAct::Resume
+        } else {
+            MainAct::Pause
+        }
+    }
+
+    /// Lit with the accent only when there is something to do; Pause and Resume are quiet,
+    /// never the loudest thing on screen.
+    pub fn loud(self) -> bool {
+        matches!(self, MainAct::OpenFolder | MainAct::Mend)
+    }
+
+    pub fn glyph(self) -> char {
+        match self {
+            MainAct::Pause => glyph::PAUSE,
+            MainAct::Resume => glyph::PLAY,
+            MainAct::OpenFolder | MainAct::Mend => glyph::FOLDER,
+        }
+    }
 }
 
 /// The user's text size against the design's (1.0 at 100 %, 1.25 at 125 %).
@@ -855,16 +950,120 @@ impl DetailsView {
         strip.into_any_element()
     }
 
+    /// The foot: two round buttons, the wide one ([`MainAct`]) and «⋯». A finished download's
+    /// wide button opens its folder, so its round ones are ▶ (when there is something to play)
+    /// and ↻; elsewhere they are the folder and ▶ (a download that plays) or ↻.
     fn panel_foot(&self, t: &Torrent, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let air = t.kind == Kind::Air;
-        let paused = matches!(t.state, StateName::Paused | StateName::Done);
-        let broken = t.state == StateName::Error;
+        let act = MainAct::of(t);
         let h = t.info_hash.clone();
-        let folder = t.folder.clone();
-        let pause_hover = theme::mix(p.k, gpui_kit::white(), 0.88);
-        let pause_press = anim::pressed(pause_hover, p.k_ink);
-        let (hc, hp, hm) = (h.clone(), h.clone(), h.clone());
-        let play = !air && crate::views::list::menu::playable(t);
+        let playable = crate::views::list::menu::playable(t);
+        let folder_btn = |id: String, folder: String, cx: &mut Context<Self>| {
+            round(id, glyph::FOLDER, p)
+                .tooltip(ui::tip(L("Open folder", "Открыть папку")))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let f = folder.clone();
+                    this.fire(
+                        L("Couldn't open the folder", "Не удалось открыть папку"),
+                        move |b| b.reveal(&f),
+                        cx,
+                    );
+                }))
+        };
+        let play_btn = |h: String, tip: &str, cx: &mut Context<Self>| {
+            round(format!("panel-play-{h}"), glyph::PLAY, p)
+                .tooltip(ui::tip(tip.to_owned()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.fire(
+                        L("Couldn't start the player", "Не удалось открыть плеер"),
+                        move |b| b.open_in_player(&h, None),
+                        cx,
+                    );
+                }))
+        };
+        let check_btn = |h: String, cx: &mut Context<Self>| {
+            round(format!("panel-check-{h}"), glyph::REFRESH, p)
+                .tooltip(ui::tip(L("Check the files", "Проверить файлы")))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = h.clone();
+                    this.fire(
+                        L("Couldn't start the check", "Не удалось начать проверку"),
+                        move |b| b.recheck(&h),
+                        cx,
+                    );
+                }))
+        };
+        let mut rounds = Vec::new();
+        if act == MainAct::OpenFolder {
+            if playable {
+                rounds.push(play_btn(
+                    h.clone(),
+                    L("Play in your player", "Смотреть в плеере"),
+                    cx,
+                ));
+            }
+            rounds.push(check_btn(h.clone(), cx));
+        } else {
+            rounds.push(folder_btn(
+                format!("panel-folder-{h}"),
+                t.folder.clone(),
+                cx,
+            ));
+            rounds.push(if t.kind == Kind::Intake && playable {
+                play_btn(
+                    h.clone(),
+                    L("Play while it downloads", "Смотреть, пока качается"),
+                    cx,
+                )
+            } else {
+                check_btn(h.clone(), cx)
+            });
+        }
+
+        let label = match act {
+            MainAct::Pause => L("Pause", "Пауза"),
+            MainAct::Resume => L("Resume", "Продолжить"),
+            MainAct::OpenFolder => L("Open folder", "Открыть папку"),
+            MainAct::Mend => Self::mend_label(t),
+        };
+        let wide = main_button(format!("panel-pause-{h}"), act, label, p);
+        let wide = match act {
+            MainAct::Mend => {
+                let t2 = t.clone();
+                wide.debug_selector(|| "panel-mend".into())
+                    .on_click(cx.listener(move |this, _, _, cx| this.mend(&t2, cx)))
+            }
+            MainAct::OpenFolder => {
+                let f = t.folder.clone();
+                wide.debug_selector(|| "panel-open".into())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let f = f.clone();
+                        this.fire(
+                            L("Couldn't open the folder", "Не удалось открыть папку"),
+                            move |b| b.reveal(&f),
+                            cx,
+                        );
+                    }))
+            }
+            MainAct::Pause | MainAct::Resume => {
+                let (hp, paused) = (h.clone(), act == MainAct::Resume);
+                wide.debug_selector(|| "panel-pause".into())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                    let h = hp.clone();
+                    this.fire(
+                        if paused {
+                            L("Couldn't resume", "Не удалось продолжить")
+                        } else {
+                            L("Couldn't pause", "Не удалось поставить на паузу")
+                        },
+                        move |b| b.set_paused(&h, !paused),
+                        cx,
+                    );
+                }))
+            }
+        };
+
+        let hm = h.clone();
         div()
             .flex_shrink_0()
             .pt(px(10.))
@@ -875,95 +1074,8 @@ impl DetailsView {
             .gap(px(6.))
             .border_t_1()
             .border_color(p.line)
-            .child(
-                round(format!("panel-folder-{h}"), glyph::FOLDER, p)
-                    .tooltip(ui::tip(L("Open folder", "Открыть папку")))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let f = folder.clone();
-                        this.fire(
-                            L("Couldn't open the folder", "Не удалось открыть папку"),
-                            move |b| b.reveal(&f),
-                            cx,
-                        );
-                    })),
-            )
-            .child(if play {
-                round(format!("panel-play-{h}"), glyph::PLAY, p)
-                    .tooltip(ui::tip(L(
-                        "Play while it downloads",
-                        "Смотреть, пока качается",
-                    )))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let h = hc.clone();
-                        this.fire(
-                            L("Couldn't start the player", "Не удалось открыть плеер"),
-                            move |b| b.open_in_player(&h, None),
-                            cx,
-                        );
-                    }))
-            } else {
-                round(format!("panel-check-{h}"), glyph::REFRESH, p)
-                    .tooltip(ui::tip(L("Check the files", "Проверить файлы")))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let h = hc.clone();
-                        this.fire(
-                            L("Couldn't start the check", "Не удалось начать проверку"),
-                            move |b| b.recheck(&h),
-                            cx,
-                        );
-                    }))
-            })
-            .child(
-                div()
-                    .id(SharedString::from(format!("panel-pause-{h}")))
-                    .flex_1()
-                    .h(px(40.))
-                    .rounded_full()
-                    .bg(p.k)
-                    .text_color(p.k_ink)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(7.))
-                    .text_size(theme::fs(13.))
-                    .font_weight(FontWeight::BOLD)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(pause_hover))
-                    .active(move |s| s.bg(pause_press))
-                    .map(|d| {
-                        if broken {
-                            // A torrent in error does nothing to pause: the wide button is the
-                            // way out the error names.
-                            let t2 = t.clone();
-                            d.debug_selector(|| "panel-mend".into())
-                                .child(theme::icon_inherit(glyph::FOLDER, 16.))
-                                .child(Self::mend_label(t))
-                                .on_click(cx.listener(move |this, _, _, cx| this.mend(&t2, cx)))
-                        } else {
-                            d.child(theme::icon_inherit(
-                                if paused { glyph::PLAY } else { glyph::PAUSE },
-                                16.,
-                            ))
-                            .child(if paused {
-                                L("Resume", "Продолжить")
-                            } else {
-                                L("Pause", "Пауза")
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let h = hp.clone();
-                                this.fire(
-                                    if paused {
-                                        L("Couldn't resume", "Не удалось продолжить")
-                                    } else {
-                                        L("Couldn't pause", "Не удалось поставить на паузу")
-                                    },
-                                    move |b| b.set_paused(&h, !paused),
-                                    cx,
-                                );
-                            }))
-                        }
-                    }),
-            )
+            .children(rounds)
+            .child(wide)
             .child(
                 round(format!("panel-more-{h}"), glyph::MORE, p)
                     .tooltip(ui::tip(L("More", "Ещё")))
@@ -2225,5 +2337,36 @@ mod tests {
         assert_eq!(panel_tabs_level(380., 360., 335., 250., 330.), 2);
         assert_eq!(panel_tabs_level(380., 360., 335., 250., 280.), 3);
         assert_eq!(panel_tabs_level(380., 360., 335., 250., 210.), 4);
+    }
+
+    /// «Ярко только по делу»: the wide button names what it does now, and only a finished
+    /// download's folder and an error's way out wear the accent.
+    #[test]
+    fn the_wide_button_follows_the_state_and_is_loud_only_when_needed() {
+        use crate::views::list::sort::tests::torrent;
+        let at = |kind, state, finished| {
+            let mut t = torrent("x", kind, state);
+            t.finished = finished;
+            MainAct::of(&t)
+        };
+        assert_eq!(at(Kind::Intake, StateName::Downloading, false), MainAct::Pause);
+        assert_eq!(at(Kind::Intake, StateName::Queued, false), MainAct::Pause);
+        assert_eq!(at(Kind::Intake, StateName::Paused, false), MainAct::Resume);
+        assert_eq!(at(Kind::Intake, StateName::Seeding, true), MainAct::Pause);
+        assert_eq!(at(Kind::Intake, StateName::Paused, true), MainAct::OpenFolder);
+        assert_eq!(at(Kind::Intake, StateName::Done, true), MainAct::OpenFolder);
+        assert_eq!(at(Kind::Air, StateName::Seeding, true), MainAct::Pause);
+        // Air's files are its own: a stopped seed starts again.
+        assert_eq!(at(Kind::Air, StateName::Paused, true), MainAct::Resume);
+        assert_eq!(at(Kind::Air, StateName::Error, true), MainAct::Mend);
+        assert_eq!(at(Kind::Intake, StateName::Error, false), MainAct::Mend);
+        for (act, loud) in [
+            (MainAct::Pause, false),
+            (MainAct::Resume, false),
+            (MainAct::OpenFolder, true),
+            (MainAct::Mend, true),
+        ] {
+            assert_eq!(act.loud(), loud, "{act:?}");
+        }
     }
 }

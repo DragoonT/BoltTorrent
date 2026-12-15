@@ -151,7 +151,8 @@ pub const CLASSIC_DARK: Tokens = Tokens {
     faint: 0x6b6b74ff,
     green: 0x3ecf8eff,
     green_ink: 0x04140cff,
-    blue: 0x4d8dffff,
+    // The blue of light Classic (round 13): white words on it read 5.2:1 (#4d8dff gave 3.2:1).
+    blue: 0x2563ebff,
     blue_ink: 0xffffffff,
     red: 0xf87171ff,
     amber: 0xfbbf24ff,
@@ -473,7 +474,8 @@ const OLED: Tokens = Tokens {
     faint: 0x6e6e78ff,
     green: 0x3ecf8eff,
     green_ink: 0x04140cff,
-    blue: 0x4d8dffff,
+    // As dark Classic: white words on the blue read 5.2:1.
+    blue: 0x2563ebff,
     blue_ink: 0xffffffff,
     red: 0xf87171ff,
     amber: 0xfbbf24ff,
@@ -733,8 +735,14 @@ pub struct Palette {
     pub faint: Hsla,
     pub green: Hsla,
     pub green_ink: Hsla,
+    /// Blue as a fill (Classic's Intake buttons, a download's bar) with white words on it
+    /// (`blue_ink`, 4.5:1 and more); words written in blue take `blue_text`.
     pub blue: Hsla,
     pub blue_ink: Hsla,
+    /// Blue for words on the window's grounds: `blue`, lightened (dark) or deepened (light)
+    /// until it reads at 4.5:1 on every ground. Dark Classic's fill blue (#2563eb, round 13)
+    /// stands only 3.6:1 on its near-black.
+    pub blue_text: Hsla,
     pub red: Hsla,
     pub amber: Hsla,
     pub gray: Hsla,
@@ -800,6 +808,7 @@ impl Palette {
             green_ink: hsla(t.green_ink),
             blue: hsla(t.blue),
             blue_ink: hsla(t.blue_ink),
+            blue_text: text_tone(t.blue, t),
             red: hsla(t.red),
             amber: hsla(t.amber),
             gray: hsla(t.gray),
@@ -944,6 +953,21 @@ fn readable(c: Hsla, bg: Hsla, min: f32, to: Hsla) -> Hsla {
     (0..=20)
         .map(|i| mix(to, c, i as f32 / 20.))
         .find(|m| contrast(*m, bg) >= min)
+        .unwrap_or(to)
+}
+
+/// The grounds words are written on (window, tile or panel, dialog, menu, Classic card).
+fn grounds(t: &Tokens) -> [Hsla; 5] {
+    [t.bg, t.bg_2, t.surface, t.menu, t.card].map(hsla)
+}
+
+/// A colour of the tokens used for words: itself where it reads at 4.5:1 on every ground,
+/// else moved toward the text colour until it does.
+fn text_tone(c: u32, t: &Tokens) -> Hsla {
+    let (c, to) = (hsla(c), hsla(t.text));
+    (0..=20)
+        .map(|i| mix(to, c, i as f32 / 20.))
+        .find(|m| grounds(t).iter().all(|g| contrast(*m, *g) >= 4.5))
         .unwrap_or(to)
 }
 
@@ -1141,23 +1165,20 @@ pub fn caps(text: &str, p: &Palette) -> gpui_kit::Div {
         .child(text.to_uppercase())
 }
 
-/// The tick box of every list, form and dialog. Tablo's is round and Classic's square, as the
-/// rest of each look; ticked, it fills with the accent and shows a check, or a dash when only
-/// some of what it stands for is ticked. A ring with a dot read as a radio button.
+/// The tick box's side and corner radius (`check_box`).
+pub const CHECK_BOX: f32 = 16.;
+pub const CHECK_RADIUS: f32 = 4.;
+
+/// The tick box of every list, form and dialog: a 16 px square with 4 px corners in both looks
+/// (round 13: a round box in Tablo read as a radio button); ticked, it fills with the accent
+/// and shows a check, or a dash when only some of what it stands for is ticked.
 pub fn check_box(on: bool, mixed: bool, p: &Palette) -> gpui_kit::Div {
     use gpui_kit::{ParentElement as _, Styled as _, prelude::FluentBuilder as _};
     let filled = on || mixed;
-    let round = p.look != Look::Classic;
     gpui_kit::div()
         .flex_shrink_0()
-        .size(px(16.))
-        .map(|d| {
-            if round {
-                d.rounded_full()
-            } else {
-                d.rounded(px(4.))
-            }
-        })
+        .size(px(CHECK_BOX))
+        .rounded(r(CHECK_RADIUS))
         .border(px(1.5))
         .border_color(if filled { p.k } else { p.text_3 })
         .when(filled, |d| d.bg(p.k))
@@ -1833,6 +1854,64 @@ mod tests {
             assert!(contrast(faint, bg) >= 2.5, "{k}: a faint zero still shows");
             let ink = contrast(hsla(t.green), hsla(t.green_ink));
             assert!(ink >= 4.5, "{k}: ink on green {ink:.2}");
+            // Words in blue (a state, the log's «info») take the palette's blue for text.
+            let pal = Palette::of(t, p.dark, Kind::Intake, false, p.look, None);
+            for (g, under) in grounds {
+                let r = contrast(pal.blue_text, hsla(under));
+                assert!(r >= 4.5, "{k}: blue text on {g}: {r:.2}");
+            }
+        }
+    }
+
+    /// Words on a filled blue read at 4.5:1 in every preset (round 13): a blue button (Classic's
+    /// Intake tab colour with its ink), and the figure of a download's bar where the fill runs
+    /// under it, in the better of white and Classic's near-black, as the bar picks it. Dark
+    /// Classic's and OLED's #4d8dff held white at 3.2:1; their blue is light Classic's now.
+    #[test]
+    fn words_read_on_a_blue_fill() {
+        let near_black = rgb_hsla(0x111113);
+        for p in &PRESETS {
+            let t = &p.tokens;
+            let k = p.key;
+            let (blue, ink) = (hsla(t.blue), hsla(t.blue_ink));
+            let r = contrast(blue, ink);
+            assert!(r >= 4.5, "{k}: ink on blue {r:.2}");
+            let pal = Palette::of(t, p.dark, Kind::Intake, false, p.look, None);
+            if p.look == Look::Classic {
+                assert_eq!(pal.k, pal.blue, "{k}: Intake's buttons are blue");
+                assert!(contrast(pal.k, pal.k_ink) >= 4.5, "{k}: a blue button");
+                let figure = contrast(gpui_kit::white(), blue).max(contrast(near_black, blue));
+                assert!(figure >= 4.5, "{k}: a bar's figure on blue {figure:.2}");
+            }
+        }
+        for key in ["classic-dark", "oled"] {
+            let p = PRESETS.iter().find(|p| p.key == key).expect("a preset");
+            let white = contrast(gpui_kit::white(), hsla(p.tokens.blue));
+            assert!(white >= 5.1, "{key}: white on blue {white:.2}");
+        }
+    }
+
+    /// One tick box in both looks (round 13): a 16 px square with 4 px corners.
+    #[test]
+    fn the_tick_box_is_square_in_both_looks() {
+        use gpui_kit::Styled as _;
+        for look in [Look::Tablo, Look::Classic] {
+            for on in [false, true] {
+                let p = Palette::new(true, Kind::Intake, false, look);
+                let mut b = check_box(on, false, &p);
+                let s = b.style();
+                let r = s.corner_radii.top_left.expect("rounded");
+                assert_eq!(
+                    r,
+                    gpui_kit::AbsoluteLength::Pixels(px(CHECK_RADIUS)),
+                    "{look:?}: not a circle"
+                );
+                assert_eq!(
+                    s.size.width,
+                    Some(gpui_kit::Length::Definite(px(CHECK_BOX).into())),
+                    "{look:?}"
+                );
+            }
         }
     }
 

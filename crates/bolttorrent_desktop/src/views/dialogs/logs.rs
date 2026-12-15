@@ -542,7 +542,7 @@ fn level_color(l: LogLevel, p: &Palette) -> Hsla {
     match l {
         LogLevel::Error => p.red,
         LogLevel::Warn => p.amber,
-        LogLevel::Info => p.blue,
+        LogLevel::Info => p.blue_text,
         LogLevel::Debug | LogLevel::Trace => p.text_3,
     }
 }

@@ -414,7 +414,7 @@ pub fn textarea(state: &Entity<TextareaState>, focused: bool, p: &Palette) -> Di
 pub fn tone_text(p: &Palette, t: Tone) -> Hsla {
     match t {
         Tone::Green => p.green,
-        Tone::Blue => p.blue,
+        Tone::Blue => p.blue_text,
         Tone::Gray => p.text_2,
         Tone::Red => p.red,
     }

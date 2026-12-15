@@ -88,6 +88,8 @@ impl ListView {
             .flex()
             .flex_col();
         let n = f.rows.len();
+        // One strip width for every row, so the strips stand in one column.
+        let strip = self.strip_width(&f.rows, window);
         for (i, t) in f.rows.iter().enumerate() {
             let share = f.shares.as_ref().and_then(|s| s.get(&t.info_hash));
             let marks = Marks {
@@ -106,7 +108,9 @@ impl ListView {
                 .unwrap_or(0);
             let queue_no = f.queue.get(&t.info_hash).copied();
             let edge = (i == 0, i + 1 == n);
-            list = list.child(self.row(t, t.kind, &marks, amount, queue_no, edge, p, window, cx));
+            list = list.child(self.row(
+                t, t.kind, &marks, amount, queue_no, edge, strip, p, window, cx,
+            ));
         }
         // Tablo: one panel for all the rows, a hairline between them.
         div()
@@ -130,6 +134,21 @@ impl ListView {
                 p.window_bg(),
             ))
             .into_any_element()
+    }
+
+    /// The strip's width in every row of the list now (round 13, «Полоса уступает»): see
+    /// [`strip_for`], with the widest name of `rows` and its pills.
+    fn strip_width(&self, rows: &[Torrent], window: &mut Window) -> Option<f32> {
+        let width = self.scroll.bounds().size.width.as_f32();
+        if width <= 0. {
+            // Not laid out yet: the first frame draws it whole.
+            return Some(STRIP_W);
+        }
+        let need = rows
+            .iter()
+            .map(|t| name_need(window, t))
+            .fold(0., f32::max);
+        strip_for(width - ROW_BASE, need)
     }
 
     /// The piece cells of a row's strip: the real map while it downloads, full once done;
@@ -157,6 +176,7 @@ impl ListView {
         amount: u64,
         queue_no: Option<u32>,
         (first, last): (bool, bool),
+        strip_w: Option<f32>,
         p: &Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -254,7 +274,9 @@ impl ListView {
             pill_texts.push(tag.clone());
             pills.push(tag_pill(tag, false, p));
         }
-        let room = self.scroll.bounds().size.width.as_f32() - ROW_FIXED;
+        let room = self.scroll.bounds().size.width.as_f32()
+            - ROW_BASE
+            - strip_w.map_or(0., |w| w + ROW_GAP);
         let cut = if room > 0. {
             let taken: f32 = pill_texts
                 .iter()
@@ -317,53 +339,60 @@ impl ListView {
         // The strip sits in a box as high as the row's text, centred, so the tooltip has room.
         // The bars show the latest numbers as they come: data changes twice a second, and a
         // glide after each change kept the list moving all the time.
-        let meter: AnyElement = if t.kind == Kind::Air && t.state != StateName::Checking {
-            // «Вехи»: six steps 0–1–2–5–10–20–50 copies, each lit by its share, and the next
-            // milestone after them.
-            let shown = copies(t) as f32;
-            let next = meters::next_mile(f64::from(shown));
-            div()
-                .id(SharedString::from(format!("copies-{h}")))
-                .w(px(STRIP_W))
-                .py(px(10.))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(7.))
-                .child(
-                    meters::miles(shown, 3., STRIP_H - 1., p.text, meters::ink_soft(p), miss)
-                        .flex_1(),
-                )
-                .child(
-                    div()
-                        .w(px(30.))
-                        .flex_shrink_0()
-                        .whitespace_nowrap()
-                        .text_size(crate::theme::fs(11.))
-                        .line_height(crate::theme::fs(12.))
-                        .text_color(p.text_3)
-                        .font_features(crate::theme::tnum())
-                        .child(next.map(|m| format!("{m}×")).unwrap_or_default()),
-                )
-                .when(tips, |d| d.tooltip(tip(copies_title(t))))
-                .into_any_element()
-        } else {
-            let fill = fill_of(t);
-            let cells = self.strip_cells(t, STRIP_CELLS, fill);
-            let strip = meters::piece_bar(cells, BarStyle::line(STRIP_H, p.text, miss)).w_full();
-            div()
-                .id(SharedString::from(format!("prog-{h}")))
-                .w(px(STRIP_W))
-                .py(px(10.))
-                .flex_shrink_0()
-                .when(
-                    matches!(t.state, StateName::Paused | StateName::Queued),
-                    |d| d.opacity(0.55),
-                )
-                .child(strip)
-                .when(tips, |d| d.tooltip(tip(progress_title(t))))
-                .into_any_element()
-        };
+        // In a narrow list the strip gives way to the name: narrower, then gone (the number
+        // after it stays).
+        let meter: Option<AnyElement> = strip_w.map(|w| {
+            if t.kind == Kind::Air && t.state != StateName::Checking {
+                // «Вехи»: six steps 0–1–2–5–10–20–50 copies, each lit by its share, and the
+                // next milestone after them (when the strip has room for it).
+                let shown = copies(t) as f32;
+                let next = meters::next_mile(f64::from(shown));
+                div()
+                    .id(SharedString::from(format!("copies-{h}")))
+                    .w(px(w))
+                    .py(px(10.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(
+                        meters::miles(shown, 3., STRIP_H - 1., p.text, meters::ink_soft(p), miss)
+                            .flex_1(),
+                    )
+                    .when(w >= NEXT_MILE_MIN, |d| {
+                        d.child(
+                            div()
+                                .w(px(30.))
+                                .flex_shrink_0()
+                                .whitespace_nowrap()
+                                .text_size(crate::theme::fs(11.))
+                                .line_height(crate::theme::fs(12.))
+                                .text_color(p.text_3)
+                                .font_features(crate::theme::tnum())
+                                .child(next.map(|m| format!("{m}×")).unwrap_or_default()),
+                        )
+                    })
+                    .when(tips, |d| d.tooltip(tip(copies_title(t))))
+                    .into_any_element()
+            } else {
+                let fill = fill_of(t);
+                let cells = self.strip_cells(t, STRIP_CELLS, fill);
+                let strip =
+                    meters::piece_bar(cells, BarStyle::line(STRIP_H, p.text, miss)).w_full();
+                div()
+                    .id(SharedString::from(format!("prog-{h}")))
+                    .w(px(w))
+                    .py(px(10.))
+                    .flex_shrink_0()
+                    .when(
+                        matches!(t.state, StateName::Paused | StateName::Queued),
+                        |d| d.opacity(0.55),
+                    )
+                    .child(strip)
+                    .when(tips, |d| d.tooltip(tip(progress_title(t))))
+                    .into_any_element()
+            }
+        });
 
         let (share, seed) = share_of(t);
         let shares_now =
@@ -511,7 +540,7 @@ impl ListView {
             .h(px(row_h))
             .flex()
             .items_center()
-            .gap(px(13.))
+            .gap(px(ROW_GAP))
             .pl(px(14.))
             .pr(px(12.))
             .when(!last, |s| s.border_b_1().border_color(p.line))
@@ -551,24 +580,64 @@ impl ListView {
             })
             .child(state_mark)
             .child(text)
-            .child(meter)
+            .children(meter)
             .child(pct_el)
             .child(slot);
         self.row_events(el, &h, cx).into_any_element()
     }
 }
 
-/// The strip of a row: its width, height and how many piece cells it shows.
+/// The strip of a row: its width (at most and at least), height and how many piece cells it
+/// shows.
 const STRIP_W: f32 = 190.;
+const STRIP_MIN: f32 = 64.;
 const STRIP_H: f32 = 6.;
 const STRIP_CELLS: usize = 96;
+/// An Air strip narrower than this leaves out the next milestone («5×») after its steps.
+const NEXT_MILE_MIN: f32 = 120.;
 /// The mark on the selected row's left edge, at full height.
 const MARK_H: f32 = 28.;
-/// What a row gives everything but its text: the padding (14 + 12), the state icon (18), the
-/// strip, the number (48), the speed slot (104) and the four 13 px gaps between them.
-const ROW_FIXED: f32 = 14. + 18. + STRIP_W + 48. + 104. + 12. + 4. * 13.;
+/// The gap between a row's parts.
+const ROW_GAP: f32 = 13.;
+/// What a row without its strip gives everything but its text: the padding (14 + 12), the
+/// state icon (18), the number (48), the speed slot (104) and the three gaps between them; the
+/// strip takes its width and one more gap.
+const ROW_BASE: f32 = 14. + 18. + 48. + 104. + 12. + 3. * ROW_GAP;
 /// A pill's padding and hairline, beyond its text.
 const PILL_PAD: f32 = 14.;
+
+/// The strip's width when a row's text may have `room` px without it and the widest name (with
+/// its pills) needs `need`: the whole 190 px while the name fits beside it, else what the name
+/// leaves down to 64 px, else none (None). The name is cut only after the strip has gone.
+fn strip_for(room: f32, need: f32) -> Option<f32> {
+    let left = room - ROW_GAP - need;
+    if left >= STRIP_W {
+        Some(STRIP_W)
+    } else if left >= STRIP_MIN {
+        Some(left.floor())
+    } else {
+        None
+    }
+}
+
+/// How wide a row's name line is in full: the name and its pills (the state, the category,
+/// the tags; not the brush's passing «sent …»).
+fn name_need(window: &mut Window, t: &Torrent) -> f32 {
+    let name = text_width(
+        window,
+        &t.name,
+        crate::theme::fs(13.5),
+        FontWeight::SEMIBOLD,
+    );
+    let forced = t.forced.then(|| L("forced", "вне очереди").to_owned());
+    let pills: f32 = forced
+        .iter()
+        .chain(t.category.iter())
+        .chain(t.tags.iter())
+        .map(|s| 7. + PILL_PAD + text_width(window, s, crate::theme::fs(10.5), FontWeight::NORMAL))
+        .sum();
+    name + pills
+}
 
 /// A row's second line in `room`: whole facts from the start (they are split by «·») and «…»
 /// for the rest, rather than a fact cut in the middle. A line whose first fact does not fit is
@@ -622,6 +691,25 @@ fn copies_title(t: &Torrent) -> String {
             }
         }
         None => sent,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Round 13, «Полоса уступает»: the strip shrinks to 64 px as the names need, then goes;
+    /// only then is a name cut.
+    #[test]
+    fn the_strip_gives_way_before_a_name_is_cut() {
+        assert_eq!(strip_for(800., 300.), Some(STRIP_W), "room for both");
+        assert_eq!(strip_for(400., 250.), Some(137.), "what the name leaves");
+        assert_eq!(strip_for(327., 250.), Some(STRIP_MIN));
+        assert_eq!(strip_for(326., 250.), None, "narrower than 64 px: gone");
+        // Tablo at 960×640 with the details open leaves the list about 560 px: names up to
+        // ~240 px keep a short strip.
+        assert!(strip_for(560. - ROW_BASE, 240.).is_some());
+        assert_eq!(strip_for(0., 0.), None);
     }
 }
 

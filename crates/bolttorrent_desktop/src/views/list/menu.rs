@@ -238,6 +238,10 @@ pub fn pause_label(t: &Torrent) -> &'static str {
     if paused_now(t) {
         if t.state == StateName::Done {
             L("Keep seeding, no limit", "Раздавать дальше, без предела")
+        } else if t.kind == Kind::Intake && t.finished {
+            // Tablo's panel opens the folder of a finished download with its wide button and
+            // leaves seeding again to this line (round 13).
+            L("Resume seeding", "Продолжить раздачу")
         } else {
             L("Resume", "Продолжить")
         }
@@ -573,6 +577,13 @@ mod tests {
         done.super_seeding = true;
         let got = labels(&row_menu(&done, Kind::Intake));
         assert_eq!(got[0], "Keep seeding, no limit");
+        // A finished download paused by hand: «⋯» is where seeding starts again, as Tablo's
+        // panel opens the folder with its wide button.
+        let mut stood = torrent("s", Kind::Intake, StateName::Paused);
+        stood.finished = true;
+        assert_eq!(labels(&row_menu(&stood, Kind::Intake))[0], "Resume seeding");
+        let air = torrent("a", Kind::Air, StateName::Paused);
+        assert_eq!(labels(&row_menu(&air, Kind::Air))[0], "Resume");
         assert!(!got.contains(&"Move up in queue".to_owned()));
         assert!(got.contains(&"Stop super seeding".to_owned()));
         assert!(

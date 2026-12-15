@@ -58,9 +58,11 @@ struct TreeCtx<'a> {
     /// The torrent's folder on disk (Copy path).
     folder: String,
     p: &'a Palette,
-    /// The column is narrow (Tablo's panel): a file takes two lines, its name and size on the
-    /// first, its progress, priority and Play under them.
-    narrow: bool,
+    /// Tablo (its panel, the drawer, the details' own window): one 32 px line per file, its
+    /// name, size and how far it is (a short bar and the percent only while something is
+    /// left); the priority, Play, rename and copy come on hover (round 13). Classic keeps the
+    /// table-like line with every control in view.
+    compact: bool,
     /// The width of the actions' place at the end of a row, the same in every row so the
     /// progress bars stand in one column: the priority and Play (Intake), Play alone (a
     /// torrent with media), or none.
@@ -121,6 +123,7 @@ impl DetailsView {
         let narrow = self
             .room
             .is_some_and(|r| r < 540. * super::panel::text_scale());
+        let compact = p.look == crate::prefs::Look::Tablo;
 
         let mut head = div()
             .flex()
@@ -137,7 +140,13 @@ impl DetailsView {
                     .text_size(crate::theme::fs(12.))
                     .line_height(crate::theme::fs(17.))
                     .text_color(p.text_3)
-                    .child(if editable {
+                    .child(if editable && compact {
+                        // The controls of a line come on hover: the hint says where they are.
+                        L(
+                            "Untick what you don't need — those files won't download. Point at a file to change its priority, play it (▶) or rename it (the pencil).",
+                            "Снимите галочки с ненужного — эти файлы не будут скачиваться. Наведите на файл, чтобы сменить приоритет, посмотреть его (▶) или переименовать (карандаш).",
+                        )
+                    } else if editable {
                         L(
                             "Untick what you don't need — those files won't download. High priority files come first. ▶ plays a file while it downloads. The pencil renames a file or a folder on disk.",
                             "Снимите галочки с ненужного — эти файлы не будут скачиваться. Файлы с высоким приоритетом качаются первыми. ▶ — смотреть, пока качается. Карандаш переименовывает файл или папку на диске.",
@@ -196,7 +205,7 @@ impl DetailsView {
             hash: t.info_hash.clone(),
             folder: t.folder.clone(),
             p,
-            narrow,
+            compact,
             act_w: match (editable, any_media) {
                 (true, _) => 128.,
                 (false, true) => 26.,
@@ -494,6 +503,10 @@ impl DetailsView {
             .as_ref()
             .filter(|_| tc.editable)
             .and_then(|path| self.rename_field(path, window, p, cx));
+        // Tablo: the folder's pencil and copy come on hover.
+        let key = format!("d{}", node.id);
+        let hot = !tc.compact || self.file_hover.as_deref() == Some(key.as_str());
+        let folder_path = folder_path.filter(|_| hot);
         let copy = folder_path.as_ref().filter(|_| renaming.is_none()).map(|path| {
             self.copy_path_button(
                 format!("ft-cp-{}", node.id),
@@ -505,11 +518,45 @@ impl DetailsView {
         let pencil = folder_path
             .filter(|_| tc.editable && renaming.is_none())
             .map(|path| self.rename_button(format!("ft-ren-{}", node.id), path, true, p, cx));
-        let name = div()
+        let twisty = div()
+            .id(SharedString::from(format!("ft-tw-{}", node.id)))
+            .size(px(if tc.compact { 20. } else { 24. }))
+            .when(!tc.compact, |d| d.ml(px(-4.)))
+            .flex_shrink_0()
+            .rounded(crate::theme::r(4.))
             .flex()
             .items_center()
-            .gap(px(4.))
-            .min_w_0()
+            .justify_center()
+            .text_color(p.text_3)
+            .cursor_pointer()
+            .hover(move |s| s.bg(tw_hover))
+            .child(icon(
+                if open {
+                    glyph::CHEVRON_DOWN
+                } else {
+                    glyph::CHEVRON_RIGHT
+                },
+                12.,
+            ))
+            .tooltip(ui::tip(if open {
+                L("Collapse", "Свернуть")
+            } else {
+                L("Expand", "Развернуть")
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                // Not the folder's tick (Tablo puts the twisty inside the ticking label).
+                cx.stop_propagation();
+                this.open_dirs.insert(id.clone(), !open);
+                cx.notify();
+            }));
+        // Tablo: tick, twisty, folder, name, so the ticks of a level stand in one column and
+        // a folder's files step in under it; Classic: twisty, tick, folder, name.
+        let mut name = div().flex().items_center().gap(px(4.)).min_w_0();
+        let mut twisty = Some(twisty);
+        if tc.compact {
+            name = name.children(twisty.take());
+        }
+        let name = name
             .child(
                 crate::theme::svg_icon(if open { "folder-open" } else { "folder" }, 16., p.text_3)
                     .mr(px(2.)),
@@ -517,13 +564,14 @@ impl DetailsView {
             .child(div().min_w_0().truncate().child(node.name.clone()))
             .children(pencil)
             .children(copy);
+        let tick_gap = if tc.compact { 8. } else { 10. };
         let label: AnyElement = if let Some(field) = renaming {
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .items_center()
-                .gap(px(10.))
+                .gap(px(tick_gap))
                 .child(check_box(all_on, some_on, p))
                 .child(field)
                 .into_any_element()
@@ -534,7 +582,7 @@ impl DetailsView {
                 .min_w_0()
                 .flex()
                 .items_center()
-                .gap(px(10.))
+                .gap(px(tick_gap))
                 .cursor_pointer()
                 .child(check_box(all_on, some_on, p))
                 .child(name)
@@ -545,56 +593,45 @@ impl DetailsView {
         } else {
             name.flex_1().into_any_element()
         };
-        let sz = if show_progress && size > 0 {
-            format!("{} · {}", percent(have as f64 / size as f64), bytes(size))
-        } else {
-            bytes(size)
-        };
+        let share = (show_progress && size > 0).then(|| have as f64 / size as f64);
         let row = div()
             .id(SharedString::from(format!("ft-d-{}", node.id)))
             .flex()
             .items_center()
             .gap(px(8.))
-            .py(px(3.))
             .pr(px(12.))
-            .pl(px(depth as f32 * 18.))
-            .min_h(px(30.))
             .font_weight(FontWeight::SEMIBOLD)
             .hover(move |s| s.bg(hover))
-            .child(
-                div()
-                    .id(SharedString::from(format!("ft-tw-{}", node.id)))
-                    .size(px(24.))
-                    .ml(px(-4.))
-                    .flex_shrink_0()
-                    .rounded(crate::theme::r(4.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(p.text_3)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(tw_hover))
-                    .child(icon(
-                        if open {
-                            glyph::CHEVRON_DOWN
-                        } else {
-                            glyph::CHEVRON_RIGHT
-                        },
-                        12.,
-                    ))
-                    .tooltip(ui::tip(if open {
-                        L("Collapse", "Свернуть")
-                    } else {
-                        L("Expand", "Развернуть")
-                    }))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_dirs.insert(id.clone(), !open);
-                        cx.notify();
-                    })),
-            )
-            .child(label)
-            .child(size_cell(sz, p).min_w(px(64.)))
-            .into_any_element();
+            .map(|d| {
+                if tc.compact {
+                    d.min_h(px(32.))
+                        .py(px(2.))
+                        .pl(px(16. + depth as f32 * 18.))
+                        .border_b_1()
+                        .border_color(p.line)
+                        .on_hover(self.hover_listener(key.clone(), cx))
+                } else {
+                    d.min_h(px(30.)).py(px(3.)).pl(px(depth as f32 * 18.))
+                }
+            })
+            .children(twisty)
+            .child(label);
+        let row = if tc.compact {
+            row.child(size_cell(bytes(size), p).min_w(px(56. * scale())))
+                .child(progress_cell(
+                    format!("ft-dp-{}", node.id),
+                    share,
+                    some_on || !tc.editable,
+                    p,
+                ))
+                .into_any_element()
+        } else {
+            let sz = match share {
+                Some(s) => format!("{} · {}", percent(s), bytes(size)),
+                None => bytes(size),
+            };
+            row.child(size_cell(sz, p).min_w(px(64.))).into_any_element()
+        };
         let mut out = vec![row];
         if open {
             for d in &node.dirs {
@@ -615,13 +652,13 @@ impl DetailsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if tc.compact {
+            return self.file_row_compact(f, depth, tc, window, cx);
+        }
         let p = tc.p;
         let name = f.path.last().cloned().unwrap_or_default();
         let on = tc.sel.contains(&f.index);
-        let share = match f.have {
-            Some(h) if f.length > 0 => Some(h as f64 / f.length as f64),
-            _ => None,
-        };
+        let share = file_share(f);
         let hover = p.raise;
         let idx = f.index;
         // The file's own path (a filtered list shows it flattened).
@@ -700,13 +737,8 @@ impl DetailsView {
         let bar = share.filter(|_| on).map(|s| {
             div()
                 .id(SharedString::from(format!("ft-p-{idx}")))
-                .map(|d| {
-                    if tc.narrow {
-                        d.flex_1().min_w(px(40.))
-                    } else {
-                        d.flex_shrink_0().w(px(70.))
-                    }
-                })
+                .flex_shrink_0()
+                .w(px(70.))
                 .py(px(4.))
                 .child(
                     crate::views::tablo::meters::meter(
@@ -727,39 +759,6 @@ impl DetailsView {
             .pl(px(depth as f32 * 18. + 24.))
             .min_h(px(30.))
             .hover(move |s| s.bg(hover));
-        if tc.narrow {
-            // The name over its progress: the tick and the icon stand before the name, so the
-            // second line starts under the name.
-            let under = if tc.editable {
-                16. + 10. + 12. + 6.
-            } else {
-                12. + 6.
-            };
-            let second = (bar.is_some() || act.is_some()).then(|| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .pl(px(under))
-                    .children(bar)
-                    .when(act.is_some(), |d| d.child(div().ml_auto().children(act)))
-            });
-            return row
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .min_h(px(24.))
-                        .child(label)
-                        .child(size_cell(bytes(f.length), p)),
-                )
-                .children(second)
-                .into_any_element();
-        }
         row.flex()
             .items_center()
             .gap(px(8.))
@@ -777,6 +776,157 @@ impl DetailsView {
             })
             .child(size_cell(bytes(f.length), p).w(px(64.)))
             .into_any_element()
+    }
+
+    /// Tablo's line of a file (round 13): tick, name, size and how far it is. Under the
+    /// pointer (or while its priority's choices are open) the end of the line turns into the
+    /// priority and Play, and the pencil and copy follow the name.
+    fn file_row_compact(
+        &self,
+        f: &TreeFile,
+        depth: usize,
+        tc: &TreeCtx,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = tc.p;
+        let name = f.path.last().cloned().unwrap_or_default();
+        let on = tc.sel.contains(&f.index);
+        let idx = f.index;
+        let key = format!("f{idx}");
+        let hot = file_line_hot(
+            self.file_hover.as_deref() == Some(key.as_str()),
+            self.popup,
+            self.popup_gone.get(),
+            idx,
+        );
+        let hover = p.raise;
+        // The file's own path (a filtered list shows it flattened).
+        let real = tc
+            .rows
+            .get(&idx)
+            .map_or_else(|| f.path.clone(), |r| r.path.clone());
+        let renaming = tc
+            .editable
+            .then(|| self.rename_field(&real, window, p, cx))
+            .flatten();
+        let label: AnyElement = if let Some(field) = renaming {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .when(tc.editable, |d| d.child(check_box(on, false, p)))
+                .child(field)
+                .into_any_element()
+        } else {
+            let tools: Vec<AnyElement> = if hot {
+                let mut v = Vec::new();
+                if tc.editable {
+                    v.push(self.rename_button(format!("ft-ren-f{idx}"), real.clone(), false, p, cx));
+                }
+                v.push(self.copy_path_button(
+                    format!("ft-cp-f{idx}"),
+                    super::copy_path::disk_path(&tc.folder, &real),
+                    p,
+                    cx,
+                ));
+                v
+            } else {
+                Vec::new()
+            };
+            let words = div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(if on || !tc.editable { p.text } else { p.text_3 })
+                        .child(name.clone()),
+                )
+                .children(tools);
+            if tc.editable {
+                div()
+                    .id(SharedString::from(format!("ft-chk-f{idx}")))
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .child(check_box(on, false, p))
+                    .child(words)
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.set_ticks(vec![idx], !on, cx)),
+                    )
+                    .into_any_element()
+            } else {
+                words.flex_1().into_any_element()
+            }
+        };
+        let high = tc
+            .rows
+            .get(&idx)
+            .is_some_and(|r| r.priority == Priority::High)
+            && tc.editable
+            && on;
+        let size = size_cell(bytes(f.length), p).min_w(px(56. * scale()));
+        let row = div()
+            .id(SharedString::from(format!("ft-f-{idx}")))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .min_h(px(32.))
+            .py(px(2.))
+            .pr(px(12.))
+            .pl(px(16. + depth as f32 * 18.))
+            .border_b_1()
+            .border_color(p.line)
+            .hover(move |s| s.bg(hover))
+            .on_hover(self.hover_listener(key, cx))
+            .child(label);
+        let row = if hot {
+            let act = self.file_actions(f, &name, on, tc, window, cx);
+            row.children(act).child(size)
+        } else {
+            row.when(high, |d| {
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("ft-hi-{idx}")))
+                        .flex_shrink_0()
+                        .text_color(p.text_2)
+                        .child(icon(glyph::UP, 12.))
+                        .tooltip(ui::tip(L("High priority", "Высокий приоритет"))),
+                )
+            })
+            .child(size)
+            .child(progress_cell(format!("ft-p-{idx}"), file_share(f), on || !tc.editable, p))
+        };
+        row.into_any_element()
+    }
+
+    /// Keeps which line of the file list the pointer is over (Tablo shows that line's
+    /// controls).
+    fn hover_listener(
+        &self,
+        key: String,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut gpui_kit::App) + 'static {
+        cx.listener(move |this, on: &bool, _, cx| {
+            if *on {
+                if this.file_hover.as_deref() != Some(key.as_str()) {
+                    this.file_hover = Some(key.clone());
+                    cx.notify();
+                }
+            } else if this.file_hover.as_deref() == Some(key.as_str()) {
+                this.file_hover = None;
+                cx.notify();
+            }
+        })
     }
 
     /// `.ft-act`: the priority (Intake, ticked files) and Play for media files.
@@ -884,6 +1034,91 @@ impl DetailsView {
     }
 }
 
+/// How much of a file is here (None: the engine did not say, or the file is empty).
+fn file_share(f: &TreeFile) -> Option<f64> {
+    match f.have {
+        Some(h) if f.length > 0 => Some(h as f64 / f.length as f64),
+        _ => None,
+    }
+}
+
+/// The user's text size against the design's.
+fn scale() -> f32 {
+    super::panel::text_scale()
+}
+
+/// Whether a compact line shows its controls: under the pointer, or while its priority's
+/// choices are open or on their way out (they hang under its select).
+fn file_line_hot(hovered: bool, popup: Option<Popup>, gone: Option<Popup>, idx: u32) -> bool {
+    hovered || popup == Some(Popup::Priority(idx)) || gone == Some(Popup::Priority(idx))
+}
+
+/// What a compact line says at its end ([`progress_cell`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Progress {
+    /// Unticked: it is not downloaded.
+    Skipped,
+    /// The engine said nothing (or the file is empty).
+    Unknown,
+    /// All here: a faint tick, no bar.
+    Done,
+    /// Something is left: a short bar and the percent.
+    Part(f64),
+}
+
+fn progress_of(share: Option<f64>, on: bool) -> Progress {
+    match share {
+        _ if !on => Progress::Skipped,
+        None => Progress::Unknown,
+        Some(s) if s >= 1. => Progress::Done,
+        Some(s) => Progress::Part(s),
+    }
+}
+
+/// The end of a compact line, one width in every line so the sizes stand in one column: a
+/// 34 px bar and the percent only where something is left to download, a faint tick once all
+/// is here, «не качаем» for what is unticked.
+fn progress_cell(id: String, share: Option<f64>, on: bool, p: &Palette) -> gpui_kit::Stateful<Div> {
+    let pct_w = 38. * scale();
+    let cell = div()
+        .id(SharedString::from(id))
+        .flex_shrink_0()
+        .w(px(34. + 8. + pct_w))
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(8.))
+        .whitespace_nowrap()
+        .text_size(crate::theme::fs(12.))
+        .font_weight(FontWeight::NORMAL)
+        .font_features(crate::theme::tnum())
+        .text_color(p.text_2);
+    match progress_of(share, on) {
+        Progress::Skipped => cell.text_color(p.text_3).child(L("skipped", "не качаем")),
+        Progress::Unknown => cell,
+        Progress::Done => cell
+            .text_color(p.text_3)
+            .child(icon(glyph::CHECK, 12.))
+            .tooltip(ui::tip(L("All here", "Есть целиком"))),
+        Progress::Part(s) => cell
+            .child(
+                div().w(px(34.)).flex_shrink_0().child(
+                    crate::views::tablo::meters::meter(s as f32, 3., p.text, p.piece_miss)
+                        .w_full(),
+                ),
+            )
+            .child(
+                div()
+                    .w(px(pct_w))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_end()
+                    .child(percent(s)),
+            )
+            .tooltip(ui::tip(percent(s))),
+    }
+}
+
 /// `.ft-sz`: a size at the end of a row.
 fn size_cell(text: String, p: &Palette) -> Div {
     div()
@@ -923,6 +1158,22 @@ mod tests {
         assert_eq!(matching(&rows, "mkv season 2"), vec![2]);
         assert_eq!(matching(&rows, "SRT"), vec![1]);
         assert!(matching(&rows, "flac").is_empty());
+    }
+
+    /// Round 13, «Файлы» in one line: a bar only where something is left to download.
+    #[test]
+    fn a_line_ends_with_a_bar_only_while_something_is_left() {
+        assert_eq!(progress_of(Some(0.07), true), Progress::Part(0.07));
+        assert_eq!(progress_of(Some(0.), true), Progress::Part(0.));
+        assert_eq!(progress_of(Some(1.), true), Progress::Done);
+        assert_eq!(progress_of(Some(0.5), false), Progress::Skipped);
+        assert_eq!(progress_of(None, true), Progress::Unknown);
+        // The line's controls stay while its priority's choices are open or leaving.
+        assert!(file_line_hot(true, None, None, 3));
+        assert!(!file_line_hot(false, None, None, 3));
+        assert!(file_line_hot(false, Some(Popup::Priority(3)), None, 3));
+        assert!(file_line_hot(false, None, Some(Popup::Priority(3)), 3));
+        assert!(!file_line_hot(false, Some(Popup::Priority(4)), None, 3));
     }
 
     #[test]

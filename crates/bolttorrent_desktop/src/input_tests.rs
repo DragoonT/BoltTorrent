@@ -1408,3 +1408,44 @@ fn a_torrent_in_error_offers_its_folder_and_a_new_check(cx: &mut TestAppContext)
     w.click_at("mend-check");
     w.wait(|m| state_of(m, &hash) == Some(StateName::Checking));
 }
+
+/// Round 13, «Ярко только по делу»: a finished download's wide button opens its folder and
+/// leaves its seeding stopped (that is in «⋯» now); a running download's quiet button still
+/// pauses it, and then resumes it.
+#[gpui_kit::test]
+fn the_panels_wide_button_opens_a_finished_downloads_folder(cx: &mut TestAppContext) {
+    use crate::api::StateName;
+    let mut w = open(cx, Look::Tablo);
+    let find = |w: &mut Win, want: fn(&crate::api::Torrent) -> bool| {
+        w.read(|m| {
+            m.snap
+                .as_ref()
+                .and_then(|s| s.torrents.iter().find(|t| want(t)))
+                .map(|t| t.info_hash.clone())
+                .expect("the demo has one")
+        })
+    };
+    let done = find(&mut w, |t| {
+        t.kind == Kind::Intake && t.finished && t.state == StateName::Done
+    });
+    let h = done.clone();
+    w.update_model(|m, cx| m.open_details(Some(h), None, cx));
+    assert!(!w.drawn("panel-pause"), "no Resume for a finished download");
+    w.click_at("panel-open");
+    assert_eq!(
+        w.read(|m| state_of(m, &done)),
+        Some(StateName::Done),
+        "opening the folder starts nothing"
+    );
+
+    let running = find(&mut w, |t| {
+        t.kind == Kind::Intake && t.state == StateName::Downloading
+    });
+    let h = running.clone();
+    w.update_model(|m, cx| m.open_details(Some(h), None, cx));
+    assert!(!w.drawn("panel-open"));
+    w.click_at("panel-pause");
+    w.wait(|m| state_of(m, &running) == Some(StateName::Paused));
+    w.click_at("panel-pause");
+    w.wait(|m| state_of(m, &running) != Some(StateName::Paused));
+}

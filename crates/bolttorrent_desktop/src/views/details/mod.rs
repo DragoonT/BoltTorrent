@@ -124,6 +124,9 @@ pub struct DetailsView {
     open_dirs: HashMap<String, bool>,
     /// Another torrent opened: empty the file filter on the next draw (it needs the window).
     clear_files_q: bool,
+    /// The line of the file list under the pointer ("f3" a file, "d<tree id>" a folder):
+    /// Tablo shows the priority, Play, rename and copy of that line only.
+    file_hover: Option<String>,
 
     peers: Option<Vec<PeerDetail>>,
     peer_sort: PeerSort,
@@ -295,6 +298,7 @@ impl DetailsView {
             dirty: false,
             open_dirs: HashMap::new(),
             clear_files_q: false,
+            file_hover: None,
             peers: None,
             peer_sort: PeerSort::Up,
             peers_all: false,
@@ -449,6 +453,7 @@ impl DetailsView {
         self.dirty = false;
         self.open_dirs.clear();
         self.clear_files_q = true;
+        self.file_hover = None;
         self.peers = None;
         self.peer_sort = PeerSort::Up;
         self.peers_all = false;
