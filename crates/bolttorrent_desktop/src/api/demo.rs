@@ -177,7 +177,8 @@ const HOSTS_PUBLIC: [&str; 3] = [
     "open.stealth.si",
     "tracker.torrent.eu.org",
 ];
-const HOSTS_PRIVATE: [&str; 3] = ["bt.t-example.org", "bt2.t-example.org", "retracker.local"];
+// A private tracker of the demo; example.org, so no real site is named in pictures.
+const HOSTS_PRIVATE: [&str; 3] = ["bt.example.org", "bt2.example.org", "retracker.local"];
 
 fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Tracker> {
     let hosts = if private { HOSTS_PRIVATE } else { HOSTS_PUBLIC };
@@ -217,7 +218,7 @@ fn trackers_for(r: &mut Rng, private: bool, n: usize, broken: bool) -> Vec<Track
                     error: None,
                     contacted: true,
                     // A tracker that answers with a warning (the tracker filter's "Warning").
-                    warning: (host == "bt2.t-example.org")
+                    warning: (host == "bt2.example.org")
                         .then(|| "Please update your client to the latest version".to_owned()),
                 }
             }
@@ -1307,7 +1308,7 @@ impl State {
                 &mut st,
                 420,
                 EventKind::TrackerError,
-                "bt.t-example.org · tracker timed out after 20 s",
+                "bt.example.org · tracker timed out after 20 s",
                 t,
             );
             let t = find(&st, "Godot");
@@ -1502,7 +1503,7 @@ impl State {
             (
                 LogLevel::Warn,
                 "tracker_comms",
-                "bt.t-example.org: tracker timed out after 20 s",
+                "bt.example.org: tracker timed out after 20 s",
             ),
             (
                 LogLevel::Info,
@@ -2400,7 +2401,7 @@ impl State {
     fn trackers(&mut self, h: &str) -> anyhow::Result<Vec<TrackerRow>> {
         let extra = self.extra_trackers.get(h).cloned().unwrap_or_default();
         let t = self.find(h)?;
-        let private = t.t.trackers.iter().any(|x| x.host.contains("t-example"));
+        let private = t.t.trackers.iter().any(|x| x.host.ends_with("example.org"));
         let base: Vec<String> =
             t.t.trackers
                 .iter()
@@ -3455,10 +3456,10 @@ impl Backend for DemoBackend {
     fn torrent_info(&self, hash: &str) -> Call<TorrentInfo> {
         self.now(|s| {
             let t = s.find(hash)?;
-            let private = t.t.trackers.iter().any(|x| x.host.contains("t-example"));
+            let private = t.t.trackers.iter().any(|x| x.host.ends_with("example.org"));
             Ok(TorrentInfo {
                 comment: private
-                    .then(|| "https://t-example.org/forum/viewtopic.php?t=6512340".to_owned()),
+                    .then(|| "https://bt.example.org/forum/viewtopic.php?t=6512340".to_owned()),
                 created_by: Some(
                     if private {
                         "uTorrent/3.6"

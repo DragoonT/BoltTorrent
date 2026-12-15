@@ -9,5 +9,11 @@ docs/internal/
 *.torrent.tmp
 *.log
 
-# agent worktrees
-.claude/worktrees/
+# agents' instructions and settings stay on this computer (not published); CLAUDE.md is still
+# tracked in the working repository, a publish branch drops it with `git rm --cached CLAUDE.md`
+/CLAUDE.md
+/AGENTS.md
+/.claude/
+
+# pictures from tools\gpui-shots.ps1 and tools\gpui-film.ps1; README's own are in docs\media
+docs/screenshots/
