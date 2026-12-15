@@ -42,14 +42,13 @@ pub const XL: f32 = 24.;
 /// else 24. Old sizes map as the round-12 table says (11 → 12, 13–15 → 16, 18 → 20, 22–26 → 24).
 pub fn snap(size: f32) -> f32 {
     if size <= S {
-        S
-    } else if size < 18. {
-        M
-    } else if size < 22. {
-        L
-    } else {
-        XL
+        return S;
     }
+    SIZES[1..]
+        .iter()
+        .copied()
+        .find(|s| size < s + 2.)
+        .unwrap_or(XL)
 }
 
 /// The bundled file at `path` (`icons/check.svg`, `icons/fill/folder.svg`), if the set has it.
@@ -67,11 +66,8 @@ pub fn has_fill(key: &str) -> bool {
 
 /// The asset path of icon `key`: its Fill when `filled` and the set has one, else its Bold.
 pub fn path(key: &str, filled: bool) -> SharedString {
-    if filled {
-        let fill = format!("icons/fill/{key}.svg");
-        if find(&fill).is_some() {
-            return fill.into();
-        }
+    if filled && has_fill(key) {
+        return format!("icons/fill/{key}.svg").into();
     }
     format!("icons/{key}.svg").into()
 }
