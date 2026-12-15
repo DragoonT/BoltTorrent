@@ -235,7 +235,8 @@ impl SettingsView {
                 p,
                 window,
                 cx,
-            ),
+            )
+            .keywords(super::speed::LIMIT_WORDS),
             self.num_row(
                 Num::new(
                     Key::AltDown,
@@ -252,7 +253,8 @@ impl SettingsView {
                 p,
                 window,
                 cx,
-            ),
+            )
+            .keywords(super::speed::LIMIT_WORDS),
         ]
     }
 

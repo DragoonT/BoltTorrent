@@ -155,6 +155,7 @@ impl SettingsView {
         });
         let d = defaults::engine().default_ratio_limit;
         ui::Row::new("set-ratio-row", L("Seed up to", "Раздавать до"))
+            .keywords("ratio share limit seeding рейтинг ратио предел раздача")
             .hint(L(
                 "How much a new download sends before it stops; ∞ never stops. A torrent's own limit is in its details.",
                 "Сколько новая загрузка отдаст, прежде чем остановиться; ∞ — без остановки. Свой предел — в подробностях раздачи.",

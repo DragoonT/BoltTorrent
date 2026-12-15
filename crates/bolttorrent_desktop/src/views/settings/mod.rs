@@ -2118,14 +2118,17 @@ impl SettingsView {
     ) -> Vec<(SettingsSection, Vec<AnyElement>, bool)> {
         let mut out = Vec::new();
         for s in menu_order() {
+            let mut rows = Vec::new();
             if row_search(s) {
                 ui::search_begin(q);
                 let _ = self.page(s, app, snap, p, window, cx);
-                let rows = ui::search_end(p);
-                if !rows.is_empty() {
-                    out.push((s, rows, true));
-                }
+                rows = ui::search_end(p);
+            }
+            if !rows.is_empty() {
+                out.push((s, rows, true));
             } else if section_matches(s, q) {
+                // No row says it, but the section is about it (its name, description or
+                // words): a link to the page, as for a page without rows.
                 ui::search_begin(q);
                 let link = ui::Row::new(SharedString::from(format!("set-find-{}", s.key())), s.label())
                     .hint(section_desc(s))
