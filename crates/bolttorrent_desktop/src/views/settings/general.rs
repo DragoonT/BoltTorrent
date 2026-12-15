@@ -282,8 +282,8 @@ impl SettingsView {
                 ed.start_paused,
                 L("Start with every torrent paused", "Открываться с\u{a0}раздачами на паузе"),
                 L(
-                    "Every torrent starts stopped. To run them, untick “Pause the session” in the command palette (Ctrl+P) or the Edit menu.",
-                    "Все раздачи стартуют остановленными. Чтобы запустить их, снимите «Приостановить сессию» в\u{a0}палитре команд (Ctrl+P) или в\u{a0}меню «Правка»",
+                    "Every torrent starts stopped. To run them: “Resume the session” in the command palette (Ctrl+P), or untick Edit → Pause the session in Classic.",
+                    "Все раздачи стартуют остановленными. Запустить их: «Продолжить сессию» в\u{a0}палитре команд (Ctrl+P) или в\u{a0}Классике снять отметку «Правка → Приостановить сессию»",
                 ),
                 |b| &mut b.start_paused,
                 p,

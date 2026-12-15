@@ -488,16 +488,7 @@ pub(crate) fn set_after_done<V: 'static>(
     v: AfterDone,
     cx: &mut Context<V>,
 ) {
-    model.update(cx, |m, cx| {
-        m.save_app_settings(
-            L(
-                "Couldn't save the setting",
-                "Не удалось сохранить настройку",
-            ),
-            move |app| app.after_done = v,
-            cx,
-        );
-    });
+    model.update(cx, |m, cx| m.set_after_done(v, cx));
 }
 
 /// Puts text on the clipboard and says what was copied.

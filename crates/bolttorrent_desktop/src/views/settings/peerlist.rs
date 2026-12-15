@@ -17,7 +17,8 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<ui::Row> {
-        let rows: [(&'static str, bool, bool, &'static str, &'static str, Flag); 2] = [
+        type Words = &'static str;
+        let rows: [(&'static str, bool, bool, &'static str, &'static str, Flag, Words); 2] = [
             (
                 "set-peer-countries",
                 app.resolve_peer_countries,
@@ -28,6 +29,7 @@ impl SettingsView {
                     "Колонка «Страна» в\u{a0}таблице пиров. База стран (DB-IP, CC BY 4.0) скачивается раз в\u{a0}месяц по обычной сети, не через адаптер Эфира",
                 ),
                 |a| &mut a.resolve_peer_countries,
+                "geoip geo country countries flag страна страны флаг",
             ),
             (
                 "set-peer-hosts",
@@ -39,16 +41,15 @@ impl SettingsView {
                     "Только для пиров Приёмной: имя спрашивается у\u{a0}системного DNS, а для пиров Эфира такой запрос прошёл бы мимо адаптера",
                 ),
                 |a| &mut a.resolve_peer_hosts,
+                "dns host hostname resolve хост имя",
             ),
         ];
         rows.into_iter()
-            .map(|(id, on, default, title, hint, flag)| {
+            .map(|(id, on, default, title, hint, flag, words)| {
                 ui::switch_row(id, on, title, p, window, cx)
                     .hint(hint)
-                    .when(id == "set-peer-countries", |r| {
-                        r.help(Term::GeoIp).keywords("geoip country flag страна флаг")
-                    })
-                    .when(id == "set-peer-hosts", |r| r.keywords("dns host resolve хост имя"))
+                    .keywords(words)
+                    .when(id == "set-peer-countries", |r| r.help(Term::GeoIp))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_app(cx, |a| {
                             let f = flag(a);

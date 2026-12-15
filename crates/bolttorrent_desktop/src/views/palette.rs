@@ -806,7 +806,7 @@ impl PaletteView {
             ),
             (
                 "search",
-                L("Search Torznab indexers…", "Поиск по индексаторам Torznab…"),
+                L("Search for torrents…", "Найти торрент…"),
                 "search tracker indexer plugin поиск трекер плагин",
                 Some("Ctrl+K"),
                 PaletteAction::OpenSearch,

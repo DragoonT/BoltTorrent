@@ -13,7 +13,7 @@ use crate::{
     model::AppModel,
     theme,
     views::{
-        dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, dialog},
+        dialogs::{Btn, DialogFocus, Frame, Shown, Size, btn, question},
         session_ctl::Confirm,
     },
 };
@@ -90,7 +90,7 @@ impl Render for ConfirmView {
             .on_click(cx.listener(|this, _, _, cx| this.answer(cx)))
             .into_any_element(),
         ];
-        dialog(
+        question(
             Frame {
                 id: "confirm",
                 width: 440.,
@@ -110,6 +110,7 @@ impl Render for ConfirmView {
             window,
             cx,
             Rc::new(|this: &mut Self, window, cx| this.close(window, cx)),
+            Rc::new(|this: &mut Self, _, cx| this.answer(cx)),
         )
     }
 }

@@ -39,6 +39,8 @@ const DL: &str = "D:\\Downloads";
 // demo's texts the way it shows the engine's.
 /// `AdapterProbe::probe` when the adapter is gone.
 const NO_ADAPTER: &str = "Adapter \"TorrentVPN\" not found";
+/// The demo's adapter, as its config.toml would name it.
+const DEMO_ADAPTER: &str = "TorrentVPN";
 /// `build_session` when the saved port is taken.
 const PORT_MOVED: &str = "Air port 51413 is reserved or in use. Using port 50122.";
 /// librqbit, an Air torrent whose files were moved or deleted (2.0 of 2.4 GB still match).
@@ -1176,12 +1178,14 @@ impl State {
             Scenario::Lost => {
                 st.link = Link::Waiting {
                     reason: NO_ADAPTER.into(),
+                    adapter: DEMO_ADAPTER.into(),
                 };
                 st.lost_since = Some(now - 95);
             }
             Scenario::Starting => {
                 st.link = Link::Starting {
                     reason: "Starting session…".into(),
+                    adapter: DEMO_ADAPTER.into(),
                 };
             }
             _ => {}
@@ -2649,6 +2653,7 @@ impl State {
         if self.up() {
             self.link = Link::Waiting {
                 reason: NO_ADAPTER.into(),
+                adapter: DEMO_ADAPTER.into(),
             };
             self.lost_since = Some(self.now);
             self.event_raw(EventKind::AdapterLost, NO_ADAPTER, None, None);

@@ -12,7 +12,11 @@ pub enum WindowAction {
 
 #[cfg(windows)]
 mod imp {
-    use std::{io::Cursor, sync::Arc};
+    use std::{
+        cell::{Cell, RefCell},
+        io::Cursor,
+        sync::Arc,
+    };
 
     use async_channel::Sender;
     use bolttorrent_services::Services;
@@ -36,11 +40,36 @@ mod imp {
     const RESUME: &str = "bolttorrent-resume";
     const QUIT: &str = "bolttorrent-quit";
 
+    /// The menu's items with what each says, renamed when the language changes.
+    type Items = Vec<(MenuItem, fn() -> &'static str)>;
+
     #[derive(Default)]
     pub struct Tray {
         icon: Option<TrayIcon>,
-        mini: Option<MenuItem>,
+        items: Items,
         handlers_installed: bool,
+        locked: Cell<bool>,
+        /// Down and up, bytes a second, from the last snapshot.
+        speeds: Cell<(u64, u64)>,
+        /// The tooltip last set, so an unchanged one is not set again every second.
+        tip: RefCell<String>,
+    }
+
+    // The same words as the taskbar's jump list (`shell::title`).
+    fn show_label() -> &'static str {
+        L("Show BoltTorrent", "Показать BoltTorrent")
+    }
+    fn mini_label() -> &'static str {
+        L("Mini window", "Мини-окно")
+    }
+    fn pause_label() -> &'static str {
+        L("Pause all", "Приостановить все")
+    }
+    fn resume_label() -> &'static str {
+        L("Resume all", "Возобновить все")
+    }
+    fn quit_label() -> &'static str {
+        L("Quit", "Выход")
     }
 
     impl Tray {
@@ -49,20 +78,31 @@ mod imp {
         }
 
         pub fn sync_language(&self) {
-            if let Some(item) = &self.mini {
-                item.set_text(L("Mini window", "Мини-окно"));
+            for (item, label) in &self.items {
+                item.set_text(label());
             }
+            self.sync_tip();
         }
 
         /// The icon's tooltip says when the window is locked.
         pub fn set_locked(&self, locked: bool) {
-            if let Some(icon) = &self.icon {
-                let tip = if locked {
-                    L("BoltTorrent — locked", "BoltTorrent — заблокирован")
-                } else {
-                    "BoltTorrent"
-                };
-                let _ = icon.set_tooltip(Some(tip));
+            self.locked.set(locked);
+            self.sync_tip();
+        }
+
+        /// The icon's tooltip shows the speeds, as qBittorrent's does.
+        pub fn set_speeds(&self, down: u64, up: u64) {
+            self.speeds.set((down, up));
+            self.sync_tip();
+        }
+
+        fn sync_tip(&self) {
+            let Some(icon) = &self.icon else { return };
+            let (down, up) = self.speeds.get();
+            let tip = super::tip(self.locked.get(), down, up);
+            if *self.tip.borrow() != tip {
+                let _ = icon.set_tooltip(Some(&tip));
+                *self.tip.borrow_mut() = tip;
             }
         }
 
@@ -84,15 +124,17 @@ mod imp {
                         self.handlers_installed = true;
                     }
                     match build() {
-                        Ok((icon, mini)) => {
+                        Ok((icon, items)) => {
                             self.icon = Some(icon);
-                            self.mini = Some(mini);
+                            self.items = items;
+                            self.tip.borrow_mut().clear();
+                            self.sync_tip();
                         }
                         Err(e) => tracing::warn!("Could not show the tray icon: {e:#}"),
                     }
                 }
             } else if self.icon.take().is_some() {
-                self.mini = None;
+                self.items.clear();
                 let _ = win_tx.try_send(WindowAction::Show);
             }
         }
@@ -121,13 +163,14 @@ mod imp {
         Ok(Icon::from_rgba(rgba, frame.width, frame.height)?)
     }
 
-    fn build() -> anyhow::Result<(TrayIcon, MenuItem)> {
-        let show = MenuItem::with_id(SHOW, "Show BoltTorrent", true, None);
-        let mini = MenuItem::with_id(MINI, L("Mini window", "Мини-окно"), true, None);
-        let pause = MenuItem::with_id(PAUSE, "Pause all", true, None);
-        let resume = MenuItem::with_id(RESUME, "Resume all", true, None);
+    fn build() -> anyhow::Result<(TrayIcon, Items)> {
+        let item = |id: &str, label: fn() -> &'static str| MenuItem::with_id(id, label(), true, None);
+        let show = item(SHOW, show_label);
+        let mini = item(MINI, mini_label);
+        let pause = item(PAUSE, pause_label);
+        let resume = item(RESUME, resume_label);
         let line = PredefinedMenuItem::separator();
-        let quit = MenuItem::with_id(QUIT, "Quit", true, None);
+        let quit = item(QUIT, quit_label);
         let menu = Menu::with_items(&[&show, &mini, &pause, &resume, &line, &quit])?;
         let icon = TrayIconBuilder::new()
             .with_id(ID)
@@ -136,7 +179,14 @@ mod imp {
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .build()?;
-        Ok((icon, mini))
+        let items: Items = vec![
+            (show, show_label as fn() -> &'static str),
+            (mini, mini_label),
+            (pause, pause_label),
+            (resume, resume_label),
+            (quit, quit_label),
+        ];
+        Ok((icon, items))
     }
 
     fn install_handlers(services: Services, win_tx: Sender<WindowAction>, rt: Handle) {
@@ -225,6 +275,8 @@ mod imp {
         pub fn sync_language(&self) {}
 
         pub fn set_locked(&self, _: bool) {}
+
+        pub fn set_speeds(&self, _: u64, _: u64) {}
     }
 
     pub fn show_window() {}
@@ -232,6 +284,39 @@ mod imp {
     pub fn minimize_window() {}
 }
 
+/// The tray icon's tooltip: «BoltTorrent», the speeds when something moves, and the lock.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn tip(locked: bool, down: u64, up: u64) -> String {
+    use crate::i18n::L;
+    if locked {
+        return L("BoltTorrent — locked", "BoltTorrent — заблокирован").to_owned();
+    }
+    if down == 0 && up == 0 {
+        return "BoltTorrent".to_owned();
+    }
+    let (d, u) = (crate::format::speed(down), crate::format::speed(up));
+    format!(
+        "BoltTorrent\n{} {d}\n{} {u}",
+        L("Down", "Приём"),
+        L("Up", "Отдача")
+    )
+}
+
 pub use imp::*;
 
 impl gpui_kit::Global for Tray {}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_tooltip_shows_speeds_unless_locked() {
+        let _lang = crate::i18n::TEST_LOCK.lock();
+        crate::i18n::set_lang(crate::i18n::Lang::Ru);
+        assert_eq!(super::tip(false, 0, 0), "BoltTorrent");
+        let t = super::tip(false, 5 << 20, 0);
+        assert!(t.starts_with("BoltTorrent\nПриём 5"), "{t}");
+        assert!(t.ends_with("Отдача —"), "{t}");
+        assert_eq!(super::tip(true, 5 << 20, 1), "BoltTorrent — заблокирован");
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+    }
+}

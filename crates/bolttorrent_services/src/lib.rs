@@ -156,6 +156,11 @@ impl Services {
         self.state.engine.network()
     }
 
+    /// The name of Air's adapter as config.toml sets it (`interface`).
+    pub fn adapter_name(&self) -> String {
+        self.state.engine.config().interface.clone()
+    }
+
     pub fn content_hint(&self, torrent: &TorrentRow) -> &'static str {
         self.state.content_hint(torrent)
     }

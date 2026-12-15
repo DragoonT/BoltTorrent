@@ -237,7 +237,7 @@ impl SettingsView {
                 cx,
             )
             .help(Term::Quiet)
-            .keywords("limit speed alternative лимит скорость ограничение запасная"),
+            .keywords(super::speed::LIMIT_WORDS),
             self.num_row(
                 Num::new(
                     Key::AltDown,
@@ -255,7 +255,7 @@ impl SettingsView {
                 window,
                 cx,
             )
-            .keywords("limit speed alternative лимит скорость ограничение запасная"),
+            .keywords(super::speed::LIMIT_WORDS),
         ]
     }
 
@@ -310,7 +310,7 @@ impl SettingsView {
                 ui::switch_row(id, on, title, p, window, cx)
                     .hint(hint)
                     .help(term)
-                    .keywords("limit speed лимит скорость ограничение")
+                    .keywords(super::speed::LIMIT_WORDS)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.save_rules(cx, |r| {
                             let f = flag(r);
