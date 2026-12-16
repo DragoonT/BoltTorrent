@@ -11,12 +11,16 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command},
     sync::{Arc, Mutex, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use bolttorrent_winint::Root;
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HWND, LPARAM, WAIT_OBJECT_0},
+    Foundation::{
+        CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM,
+        WAIT_OBJECT_0,
+    },
+    Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
     Storage::FileSystem::{GetDiskFreeSpaceExW, MoveFileExW},
     System::{
         Diagnostics::ToolHelp::{
@@ -24,7 +28,7 @@ use windows_sys::Win32::{
             TH32CS_SNAPPROCESS,
         },
         Threading::{
-            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            CreateMutexW, GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
             PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
             WaitForSingleObject,
         },
@@ -308,7 +312,50 @@ fn read_link(at: &Path) -> windows::core::Result<Shortcut> {
     }
 }
 
+/// Whether this setup was started «as administrator».
+fn is_elevated() -> bool {
+    unsafe {
+        let mut token: HANDLE = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return false;
+        }
+        let mut e = TOKEN_ELEVATION::default();
+        let mut len = 0;
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            (&raw mut e).cast(),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut len,
+        );
+        CloseHandle(token);
+        ok != 0 && e.TokenIsElevated != 0
+    }
+}
+
+/// Lets the user's Explorer open it, as a click on a shortcut does (tools\deploy.ps1 does the same):
+/// it does not get this setup's administrator rights. An elevated BoltTorrent takes no files dropped
+/// from Explorer, and a click on a .torrent cannot reach it. Explorer passes no arguments on.
+fn open_through_explorer(target: &Path) -> io::Result<()> {
+    let explorer = std::env::var_os("SystemRoot")
+        .map(|r| PathBuf::from(r).join("explorer.exe"))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "SystemRoot is not set"))?;
+    Command::new(explorer).arg(target).spawn().map(|_| ())
+}
+
 impl Shell for RealShell {
+    fn launch(&self, exe: &Path) -> io::Result<()> {
+        if is_elevated() && open_through_explorer(exe).is_ok() {
+            return Ok(());
+        }
+        self.launch_with(exe, "")
+    }
+    fn launch_in_tray(&self, exe: &Path) -> io::Result<()> {
+        if is_elevated() && open_through_explorer(exe).is_ok() {
+            return Ok(());
+        }
+        self.launch_with(exe, "--minimized")
+    }
     fn write_shortcut(&self, at: &Path, s: &Shortcut) -> io::Result<()> {
         if let Some(dir) = at.parent() {
             std::fs::create_dir_all(dir)?;
@@ -351,6 +398,48 @@ impl Shell for RealShell {
 }
 
 // ---- processes ---------------------------------------------------------------------------------
+
+/// A named mutex that exists as long as a setup works on the folder.
+pub struct Turn(HANDLE);
+
+// SAFETY: a mutex handle that is only closed; any thread may do that.
+unsafe impl Send for Turn {}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+pub fn take_turn(dir: &Path, wait: Duration) -> Option<Turn> {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in dir.to_string_lossy().to_lowercase().bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    let name = wide(format!("Local\\BoltTorrent-setup-{h:016x}").as_ref());
+    let until = Instant::now() + wait;
+    loop {
+        let (handle, status) =
+            unsafe { (CreateMutexW(std::ptr::null(), 0, name.as_ptr()), GetLastError()) };
+        // the handle goes at once when another setup has the mutex: it must end with that one
+        let turn = Turn(handle);
+        let held = match handle.is_null() {
+            // the other setup runs as administrator
+            true => status == ERROR_ACCESS_DENIED,
+            false => status == ERROR_ALREADY_EXISTS,
+        };
+        if !held {
+            return Some(turn);
+        }
+        drop(turn);
+        if Instant::now() >= until {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
 
 pub struct RealProcs;
 

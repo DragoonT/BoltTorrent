@@ -123,6 +123,10 @@ pub trait Shell: Send + Sync {
     }
     /// The same with a command line as it is (the caller quotes what needs quotes).
     fn launch_with(&self, exe: &Path, args: &str) -> io::Result<()>;
+    /// Starts it in the tray, behind this window.
+    fn launch_in_tray(&self, exe: &Path) -> io::Result<()> {
+        self.launch_with(exe, "--minimized")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +159,25 @@ pub trait Procs: Send + Sync {
     fn own_pid(&self) -> u32;
     fn sleep(&self, d: Duration);
 }
+
+/// The one setup that may change the install in `dir` now; held until it is dropped. None when
+/// another one is still at work after `wait`.
+pub fn take_turn(dir: &Path, wait: Duration) -> Option<Turn> {
+    #[cfg(windows)]
+    {
+        real::take_turn(dir, wait).map(Turn)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (dir, wait);
+        Some(Turn(()))
+    }
+}
+
+#[cfg(windows)]
+pub struct Turn(#[expect(dead_code, reason = "held, not read")] real::Turn);
+#[cfg(not(windows))]
+pub struct Turn(#[expect(dead_code, reason = "held, not read")] ());
 
 /// The folders the setup works with.
 #[derive(Clone, Debug, PartialEq, Eq)]

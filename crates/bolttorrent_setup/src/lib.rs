@@ -31,13 +31,17 @@ use std::time::{Duration, Instant};
 use payload::Payload;
 use sys::System;
 
-/// Plans and runs `req`: the payload is checked against its checksum before anything changes.
+/// Plans and runs `req`: the payload is checked against its checksum before anything changes. One
+/// setup at a time: two of them would write the same files.
 pub fn perform(
     sys: &System,
     payload: Option<&Payload>,
     req: &Request,
     on: &mut dyn FnMut(Event),
 ) -> Result<Outcome, SetupError> {
+    let Some(_turn) = sys::take_turn(&sys.paths.install, req.turn_wait) else {
+        return Err(SetupError::Busy);
+    };
     let installed = state::detect(sys);
     let plan = plan::make(sys, installed.as_ref(), payload, req)?;
     if matches!(req.action, Action::Install | Action::Repair) {

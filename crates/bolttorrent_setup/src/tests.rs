@@ -1122,6 +1122,95 @@ fn installing_again_cancels_the_deletion_an_uninstall_left() {
     assert_eq!(b.read(APP_EXE), format!("app {V2}").repeat(1000));
 }
 
+/// A setup started by hand while BoltTorrent installs its update: one of them at a time.
+#[test]
+fn a_second_setup_waits_its_turn() {
+    let mut b = Bench::new();
+    let turn = crate::sys::take_turn(&b.dir(), std::time::Duration::ZERO).unwrap();
+    let r = b.install(&b.v1.clone(), Options::default());
+    assert!(matches!(r, Err(SetupError::Busy)), "{r:?}");
+    assert!(!b.dir().exists());
+    let held = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(turn);
+    });
+    let mut req = Request::new(Action::Install, Options::default());
+    req.turn_wait = plan::TURN_WAIT_QUIET;
+    let v1 = b.v1.clone();
+    b.run(&v1, &req).unwrap();
+    held.join().unwrap();
+}
+
+/// An antivirus opens a new exe for a moment, and its folder cannot be renamed meanwhile.
+#[test]
+fn a_scanner_with_a_new_file_open_does_not_stop_an_install() {
+    let mut b = Bench::new();
+    b.t.fs.fail_times(Op::Rename, ".bolttorrent-setup-", 5, 3);
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    assert_eq!(b.read(APP_EXE), format!("app {V1}").repeat(1000));
+
+    // an update: the same with single files
+    b.t.fs.fail_times(Op::Rename, "bolttorrent.exe", 32, 3);
+    b.install(&b.v2.clone(), Options::default()).unwrap();
+    assert_eq!(b.read(APP_EXE), format!("app {V2}").repeat(1000));
+
+    // one that never lets go: not «no access, pick another folder»
+    let mut b = Bench::new();
+    b.t.fs.fail(Op::Rename, ".bolttorrent-setup-", 5);
+    let r = b.install(&b.v1.clone(), Options::default());
+    assert!(matches!(r, Err(SetupError::Locked { .. })), "{r:?}");
+    assert!(!b.dir().exists());
+}
+
+#[test]
+fn a_folder_with_files_of_others_is_refused() {
+    let mut b = Bench::new();
+    let dir = b.t.dir.path().join("BoltTorrent");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("LICENSE"), b"theirs").unwrap();
+    std::fs::write(dir.join("Cargo.toml"), b"theirs").unwrap();
+    let mut req = Request::new(Action::Install, Options::default());
+    req.dir = Some(dir.clone());
+    let v1 = b.v1.clone();
+    let r = b.run(&v1, &req);
+    assert!(matches!(r, Err(SetupError::Foreign { .. })), "{r:?}");
+    assert_eq!(std::fs::read(dir.join("LICENSE")).unwrap(), b"theirs");
+
+    // files the setup has no use for are no reason: an uninstall leaves them behind as well
+    std::fs::remove_file(dir.join("LICENSE")).unwrap();
+    b.run(&v1, &req).unwrap();
+    assert_eq!(std::fs::read(dir.join("Cargo.toml")).unwrap(), b"theirs");
+}
+
+#[test]
+fn the_size_in_settings_leaves_the_replaced_files_out() {
+    let mut b = Bench::new();
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    let key = b.t.sys.root.at(UNINSTALL_KEY);
+    let first = b.reg().get_dword(&key, "EstimatedSize").unwrap();
+    b.install(&b.v2.clone(), Options::default()).unwrap();
+    assert_eq!(b.reg().get_dword(&key, "EstimatedSize").unwrap(), first);
+}
+
+/// `data_dir` in config.toml: the list is elsewhere, and that folder is never thrown away.
+#[test]
+fn a_data_folder_from_config_toml_is_named_and_left_alone() {
+    let mut b = Bench::new();
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    let data = b.t.sys.paths.data.clone();
+    let list = b.t.dir.path().join("My list");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&list).unwrap();
+    std::fs::write(list.join("seeds.json"), b"{}").unwrap();
+    assert_eq!(state::data_elsewhere(&b.t.sys), None);
+    std::fs::write(data.join("config.toml"), format!("data_dir = '{}'\n", list.display())).unwrap();
+    assert_eq!(state::data_elsewhere(&b.t.sys), Some(list.clone()));
+    let out = b.uninstall(true).unwrap();
+    assert!(!data.exists());
+    assert!(list.join("seeds.json").exists());
+    assert!(out.notes.iter().any(|n| n.contains("My list")), "{:?}", out.notes);
+}
+
 #[test]
 fn stale_temp_folders_are_swept() {
     let b = Bench::new();

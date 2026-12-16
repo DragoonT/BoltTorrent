@@ -42,6 +42,8 @@ struct Fault {
     os_error: i32,
     /// For `Write`: how many bytes go through before it fails.
     after: u64,
+    /// How many more times it hits (none: until it is cleared).
+    times: Option<u32>,
 }
 
 /// Real files with faults on demand.
@@ -74,7 +76,16 @@ impl TestFs {
             path: path.to_lowercase(),
             os_error,
             after: 0,
+            times: None,
         });
+    }
+
+    /// The same, but only the next `times` times: a scanner that lets go after a moment.
+    pub fn fail_times(&self, op: Op, path: &str, os_error: i32, times: u32) {
+        self.fail(op, path, os_error);
+        if let Some(f) = self.lock().last_mut() {
+            f.times = Some(times);
+        }
     }
 
     /// Writing a file whose path contains `path` fails after `after` bytes (a disk that fills up).
@@ -84,6 +95,7 @@ impl TestFs {
             path: path.to_lowercase(),
             os_error,
             after,
+            times: None,
         });
     }
 
@@ -106,10 +118,12 @@ impl TestFs {
 
     fn fault(&self, op: Op, p: &Path) -> Option<Fault> {
         let text = p.to_string_lossy().to_lowercase();
-        self.lock()
-            .iter()
-            .find(|f| f.op == op && text.contains(&f.path))
-            .cloned()
+        let mut faults = self.lock();
+        let f = faults
+            .iter_mut()
+            .find(|f| f.op == op && text.contains(&f.path) && f.times != Some(0))?;
+        f.times = f.times.map(|n| n - 1);
+        Some(f.clone())
     }
 
     fn check(&self, op: Op, p: &Path) -> io::Result<()> {

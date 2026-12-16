@@ -22,7 +22,7 @@ use crate::{
     selfremove::{RUN_ONCE, RUN_ONCE_VALUE},
     state::{
         APP_EXE, CLASSIC_EXE, DOCS, LEGACY_UNINSTALL, OLD_ICON_LICENCE, RECORD, Record, SETUP_EXE,
-        SHORTCUT, UNINSTALL_KEY, open_copies, read_record, today,
+        SHORTCUT, UNINSTALL_KEY, data_elsewhere, open_copies, read_record, today,
     },
     sys::{Proc, Shortcut, System, is_under, with_suffix},
 };
@@ -157,6 +157,30 @@ fn reg_err(what: &str) -> impl Fn(std::io::Error) -> SetupError + '_ {
     }
 }
 
+/// An antivirus or the search indexer opens a new exe for a moment, and a file or a folder with an
+/// open file in it cannot be renamed meanwhile.
+const RENAME_PAUSES: [u64; 6] = [100, 200, 400, 800, 1500, 2000];
+
+/// `Fs::rename` that waits such a moment out, about five seconds at most.
+fn rename_patiently(sys: &System, from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut r = sys.fs.rename(from, to);
+    for ms in RENAME_PAUSES {
+        // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+        if !matches!(&r, Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33))) {
+            break;
+        }
+        sys.procs.sleep(Duration::from_millis(ms));
+        r = sys.fs.rename(from, to);
+    }
+    r
+}
+
+/// An old or half written file beside the installed ones.
+fn is_remnant(p: &Path) -> bool {
+    let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    name.ends_with(".new") || name.ends_with(".tmp") || name.contains(".old")
+}
+
 /// Whether a file in the install folder is one the setup put there (or a leftover of one).
 pub fn ours(name: &str, record: Option<&Record>) -> bool {
     let n = name.to_lowercase();
@@ -197,7 +221,7 @@ impl Run<'_> {
                     true => fs.remove_dir_all(p),
                     false => Ok(()),
                 },
-                Undo::Rename { from, to } => fs.rename(from, to),
+                Undo::Rename { from, to } => rename_patiently(self.sys, from, to),
                 Undo::Bytes { path, bytes } => match bytes {
                     Some(b) => fs.write_atomic(path, b),
                     None if fs.exists(path) => fs.remove_file(path),
@@ -502,7 +526,11 @@ impl Run<'_> {
                 fs.create_dir_all(parent)
                     .map_err(|e| SetupError::io(parent, e))?;
             }
-            fs.rename(&stage, &dir).map_err(|e| SetupError::io(&dir, e))?;
+            rename_patiently(self.sys, &stage, &dir).map_err(|e| match e.raw_os_error() {
+                // writing here was allowed a moment ago: something holds a file
+                Some(5) => SetupError::Locked { path: dir.clone() },
+                _ => SetupError::io(&dir, e),
+            })?;
             self.undo.push(Undo::Rename {
                 from: dir,
                 to: stage,
@@ -514,7 +542,7 @@ impl Run<'_> {
             if fs.exists(&target) {
                 let old = dir.join(format!("{name}.old-{}", self.stamp));
                 // a running exe can be renamed but not overwritten; another program's lock stops it
-                fs.rename(&target, &old)
+                rename_patiently(self.sys, &target, &old)
                     .map_err(|e| SetupError::io(&target, e))?;
                 self.undo.push(Undo::Rename {
                     from: old.clone(),
@@ -522,7 +550,7 @@ impl Run<'_> {
                 });
                 self.olds.push(old);
             }
-            fs.rename(&staged, &target)
+            rename_patiently(self.sys, &staged, &target)
                 .map_err(|e| SetupError::io(&target, e))?;
             self.undo.push(Undo::Rename {
                 from: target,
@@ -658,6 +686,8 @@ impl Run<'_> {
             .list(dir)
             .unwrap_or_default()
             .iter()
+            // the old files are still there: Cleanup comes last
+            .filter(|f| !is_remnant(f))
             .filter_map(|f| sys.fs.len(f).ok())
             .sum::<u64>()
             / 1024;
@@ -747,6 +777,7 @@ impl Run<'_> {
     // ---- uninstall ----------------------------------------------------------------------------
 
     fn delete_data(&mut self) -> Result<(), SetupError> {
+        let elsewhere = data_elsewhere(self.sys);
         let data = &self.sys.paths.data;
         if self.sys.fs.exists(data) {
             self.sys.fs.trash(data).map_err(|e| {
@@ -759,6 +790,16 @@ impl Run<'_> {
                     data.display()
                 ))
             })?;
+        }
+        if let Some(dir) = elsewhere {
+            self.note(format!(
+                "{} {}",
+                L(
+                    "config.toml kept your list in another folder, which stays:",
+                    "По config.toml список хранился в\u{a0}другой папке, она осталась:",
+                ),
+                dir.display()
+            ));
         }
         Ok(())
     }
@@ -811,9 +852,8 @@ impl Run<'_> {
         }
         for p in fs.list(&dir).unwrap_or_default() {
             let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-            let stale = name == LEGACY_UNINSTALL
-                || (ours(&name, record.as_ref())
-                    && (name.ends_with(".new") || name.ends_with(".tmp") || name.contains(".old")));
+            let stale =
+                name == LEGACY_UNINSTALL || (ours(&name, record.as_ref()) && is_remnant(&p));
             if stale && !self.out.leftovers.contains(&p) {
                 let _ = fs.remove_file(&p);
             }

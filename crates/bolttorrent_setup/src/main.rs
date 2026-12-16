@@ -221,6 +221,9 @@ fn request(sys: &System, cli: &cli::Cli, action: Action) -> Request {
         req.close_wait = plan::CLOSE_WAIT_UPDATE;
         req.leave_wait = plan::LEAVE_WAIT_UPDATE;
     }
+    if cli.quiet {
+        req.turn_wait = plan::TURN_WAIT_QUIET;
+    }
     req.dir = cli.dir.clone();
     req
 }
@@ -331,7 +334,7 @@ fn window(
     } else {
         starting_options(sys)
     });
-    state.delete_data = cli.delete_data;
+    state.delete_data = cli.delete_data && state.data_elsewhere.is_none();
     state.first_screen(
         cli,
         installed.is_some(),
