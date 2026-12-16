@@ -85,27 +85,37 @@ fn question(
         (Lang::Ru, true) => format!("Удалить {list} вместе с\u{a0}файлами сейчас?"),
         (Lang::Ru, false) => format!("Убрать {list} из списка сейчас?"),
     };
-    let why = L(
+    let one = n == 1;
+    let say = |en1, en: &'static str, ru1, ru| if one { L(en1, ru1) } else { L(en, ru) };
+    let why = say(
+        "It has already reached its limit, so this setting takes it at once.",
         "They have already reached their limit, so this setting takes them at once.",
-        "Они уже дошли до своего предела, поэтому настройка сработает для них сразу.",
+        "Она уже дошла до\u{a0}своего предела, поэтому настройка сработает для неё сразу.",
+        "Они уже дошли до\u{a0}своего предела, поэтому настройка сработает для них сразу.",
     );
     let gone = match (files, bin) {
         (false, _) => "",
-        (true, true) => L(
+        (true, true) => say(
+            " Its files go to the Recycle Bin.",
             " Their files go to the Recycle Bin.",
+            " Её файлы окажутся в\u{a0}корзине.",
             " Их файлы окажутся в\u{a0}корзине.",
         ),
-        (true, false) => L(
+        (true, false) => say(
+            " Its files can't be restored.",
             " Their files can't be restored.",
+            " Вернуть её файлы будет нельзя.",
             " Вернуть их файлы будет нельзя.",
         ),
     };
-    let later = L(
+    let later = say(
+        " “Only from now on” leaves it as it is.",
         " “Only from now on” leaves them as they are.",
+        " «Только с\u{a0}этого момента» оставит её как есть.",
         " «Только с\u{a0}этого момента» оставит их как есть.",
     );
     let tx = Rc::new(RefCell::new(Some(tx)));
-    let say = move |keep: bool| -> ToastRun {
+    let answer = move |keep: bool| -> ToastRun {
         let tx = tx.clone();
         Rc::new(move |_, _| {
             if let Some(tx) = tx.borrow_mut().take() {
@@ -123,10 +133,10 @@ fn question(
         }
         .to_owned(),
         danger: files && !bin,
-        run: say(false),
+        run: answer(false),
         other: Some((
             L("Only from now on", "Только с\u{a0}этого момента").to_owned(),
-            say(true),
+            answer(true),
         )),
     });
     cx.notify();

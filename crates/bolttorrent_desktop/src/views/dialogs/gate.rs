@@ -1876,16 +1876,20 @@ impl Render for GateView {
                     .into_any_element(),
             ];
             if preview.is_some() && !matches!(source, Source::File(_)) {
+                // Beside «Отменить все» only its icon: the words would push the summary out.
+                let words = L("Save .torrent…", "Сохранить .torrent…");
+                let short = waiting > 0;
                 f.push(
                     btn(
                         "g-save",
                         Btn::Quiet,
                         Size::Md,
                         Some(glyph::SAVE),
-                        L("Save .torrent…", "Сохранить .torrent…"),
+                        if short { "" } else { words },
                         false,
                         &p,
                     )
+                    .when(short, |b| b.gap_0().tooltip(tip(words)))
                     .on_click(cx.listener(|this, _, _, cx| this.save_torrent(cx)))
                     .into_any_element(),
                 );
