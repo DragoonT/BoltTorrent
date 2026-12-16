@@ -181,7 +181,7 @@ impl SettingsView {
     /// The I2P settings were saved over `old`: «Отменить» puts back what changed (apart from
     /// `save_i2p`, which is generic).
     fn i2p_saved(&mut self, old: I2pSettings, new: I2pSettings) {
-        let a = self.to_announce(Box::new(move |this: &mut Self, cx: &mut Context<Self>| {
+        let a = self.announce_later(Box::new(move |this: &mut Self, cx: &mut Context<Self>| {
             this.save_i2p(cx, move |s| *s = carry(s, &new, &old))
         }));
         self.i2p.turns.announce(a);

@@ -215,7 +215,7 @@ impl SettingsView {
     /// The extras were saved over `old`: «Отменить» puts back what changed. (Apart from
     /// `save_net`: a closure made in a generic fn would make the next call generic again.)
     fn net_saved(&mut self, old: NetExtras, new: NetExtras) {
-        let a = self.to_announce(Box::new(move |this: &mut Self, cx: &mut Context<Self>| {
+        let a = self.announce_later(Box::new(move |this: &mut Self, cx: &mut Context<Self>| {
             this.save_net(cx, move |s| *s = carry(s, &new, &old))
         }));
         self.net.turns.announce(a);

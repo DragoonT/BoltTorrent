@@ -42,6 +42,9 @@ pub enum BackendEvent {
     },
     /// Downloads, network status or the selected power action changed during the countdown.
     AfterDoneCancelled,
+    /// The power action was used, or its countdown was cancelled by hand: the choice is
+    /// "nothing" again.
+    AfterDoneOver,
     /// Every achievement, after an unlock or a change of progress.
     Achievements(Vec<AwardState>),
     /// What is known of a new version of BoltTorrent changed.
@@ -319,8 +322,8 @@ pub trait Backend: Send + Sync + 'static {
     /// Starts the installer of the downloaded version; the window then quits. `minimized`: where
     /// BoltTorrent comes back.
     fn install_update(&self, minimized: bool) -> Call<()>;
-    /// A player is being sent a file now.
-    fn streaming(&self) -> bool {
+    /// A restart would cut something off: a file sent to a player, a move of files.
+    fn busy(&self) -> bool {
         false
     }
 }

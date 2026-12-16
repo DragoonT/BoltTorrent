@@ -333,6 +333,10 @@ const SAYS: &[(&str, &str)] = &[
         "The port is set in config.toml ({} = {}). Change it there and restart BoltTorrent",
         "Порт задан в config.toml ({} = {}). Измените его там и перезапустите BoltTorrent",
     ),
+    (
+        "{} could not be read when BoltTorrent started. Start it again, so that nothing in the file is lost",
+        "{} не прочитался при запуске BoltTorrent. Перезапустите его, чтобы ничего в файле не пропало",
+    ),
     ("Give every category a name", "Дайте каждой категории имя"),
     (
         "There are two categories named \"{}\". Give them different names",

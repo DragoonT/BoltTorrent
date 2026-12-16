@@ -423,3 +423,25 @@ fn the_apps_settings_shown_are_the_saved_ones(cx: &mut TestAppContext) {
     let a = app(&mut c);
     assert_eq!((a.download_dir.as_str(), a.eta_seconds), ("F:\\Later", eta));
 }
+
+/// "When done" is used once and is "nothing" again: the same choice made anew must reach the
+/// services, though it is what the window saved last.
+#[gpui_kit::test]
+fn the_same_choice_after_the_downloads_is_saved_again(cx: &mut TestAppContext) {
+    use crate::api::{AfterDone, BackendEvent};
+    let mut c = card(cx);
+    let model = c.model.clone();
+    let choose = |c: &mut Card| {
+        c.cx.update(|cx| model.update(cx, |m, cx| m.set_after_done(AfterDone::Sleep, cx)));
+        c.cx.run_until_parked();
+        futures::executor::block_on(c.demo.app_settings()).unwrap()
+    };
+    let mut saved = choose(&mut c);
+    assert_eq!(saved.after_done, AfterDone::Sleep);
+    saved.after_done = AfterDone::Nothing;
+    futures::executor::block_on(c.demo.set_app_settings(saved)).unwrap();
+    let model = c.model.clone();
+    c.cx.update(|cx| model.update(cx, |m, cx| m.on_event(BackendEvent::AfterDoneOver, cx)));
+    c.cx.run_until_parked();
+    assert_eq!(choose(&mut c).after_done, AfterDone::Sleep);
+}

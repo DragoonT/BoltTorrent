@@ -523,7 +523,8 @@ You need Rust (MSVC toolchain), Visual Studio 2022 Build Tools with the Windows 
 
 ```powershell
 cargo build --release -p bolttorrent-desktop    # target\release\bolttorrent.exe
-tools\make-setup.ps1                         # dist\bolttorrent-setup.exe, the installer with the exes inside
+# dist\bolttorrent-setup.exe, the installer with the exes inside
+powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1
 ```
 
 If the linker fails with `LNK1104` (the path to `target` is too long), use a short one:

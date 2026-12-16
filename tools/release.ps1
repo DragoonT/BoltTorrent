@@ -65,7 +65,12 @@ try {
         if ($LASTEXITCODE) { git commit -q -m "BoltTorrent $Version" } else { Write-Host "   nothing to commit: the tree is at $Version already" }
     }
     Write-Host ""
-    Write-Host "BoltTorrent $Version is ready to be tagged (v$Version). docs\RELEASING.md has the rest."
+    if (Test-Path (Join-Path $root "tools\publish.ps1")) {
+        # the working repository: its history is private, and a tag on it would take all of it along
+        Write-Host "BoltTorrent $Version is ready. Next: tools\publish.ps1 (it makes the public commit and the tag; do not tag this one)."
+    } else {
+        Write-Host "BoltTorrent $Version is ready to be tagged (v$Version). docs\RELEASING.md has the rest."
+    }
 } finally {
     Pop-Location
 }

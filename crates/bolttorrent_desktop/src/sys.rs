@@ -508,18 +508,24 @@ pub use imp::*;
 mod launches {
     use std::{io, path::Path, time::Duration};
 
-    use anyhow::{Context as _, ensure};
+    use anyhow::{Context as _, bail, ensure};
     use tokio::{
         io::{AsyncReadExt as _, AsyncWriteExt as _},
         net::windows::named_pipe::{ClientOptions, ServerOptions},
-        time::{sleep, timeout},
+        time::{Instant, sleep, timeout},
     };
     use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
 
-    /// Bounds each request and gives a simultaneous first launch time to start its listener.
+    use crate::i18n::L;
+
+    /// Bounds each request.
     const MAX_REQUEST: usize = 256 * 1024;
-    const START_WAIT: Duration = Duration::from_secs(10);
     const REQUEST_WAIT: Duration = Duration::from_secs(2);
+    /// How long a start waits for a BoltTorrent that does not listen: it is still starting, or it is
+    /// closing (then this start takes its place).
+    pub const START_WAIT: Duration = Duration::from_secs(30);
+    /// The same for `--do quit`: one that does not listen is closing as it is.
+    pub const QUIT_WAIT: Duration = Duration::from_secs(5);
 
     pub struct LaunchServer {
         pipe: String,
@@ -527,9 +533,12 @@ mod launches {
     }
 
     impl LaunchServer {
+        /// The place of the one BoltTorrent on this data folder, or None when the open one took
+        /// `items` over.
         pub async fn claim_or_forward(
             dir: &Path,
             items: &[String],
+            wait: Duration,
         ) -> anyhow::Result<Option<Self>> {
             std::fs::create_dir_all(dir)
                 .with_context(|| format!("Could not create {}", dir.display()))?;
@@ -540,14 +549,25 @@ mod launches {
                 &path.to_string_lossy().to_lowercase(),
             );
             let pipe = format!(r"\\.\pipe\{key}");
-            if let Some(lock) = bolttorrent_services::sys::claim_lock(&key)? {
-                return Ok(Some(Self { pipe, _lock: lock }));
+            let until = Instant::now() + wait;
+            loop {
+                // Looked at every time: the other one may have just ended.
+                if let Some(lock) = bolttorrent_services::sys::claim_lock(&key)? {
+                    return Ok(Some(Self { pipe, _lock: lock }));
+                }
+                if forward(&pipe, items).await? {
+                    return Ok(None);
+                }
+                if Instant::now() >= until {
+                    bail!(L(
+                        "BoltTorrent is still starting or closing. It may be finishing a file move. \
+                         Wait a minute and start it again.",
+                        "BoltTorrent ещё запускается или закрывается. Возможно, он заканчивает перенос \
+                         файлов. Подождите минуту и запустите его снова.",
+                    ));
+                }
+                sleep(Duration::from_millis(50)).await;
             }
-
-            timeout(START_WAIT, forward(&pipe, items))
-                .await
-                .context("The open BoltTorrent window did not respond")??;
-            Ok(None)
         }
 
         pub fn listen(
@@ -600,30 +620,121 @@ mod launches {
         }
     }
 
-    async fn forward(pipe: &str, items: &[String]) -> anyhow::Result<()> {
+    /// Hands `items` to the open BoltTorrent. False when it does not listen now, or stopped
+    /// listening before it had taken them.
+    async fn forward(pipe: &str, items: &[String]) -> anyhow::Result<bool> {
         let bytes = serde_json::to_vec(items)?;
         ensure!(bytes.len() <= MAX_REQUEST, "Launch arguments are too large");
-        let mut client = loop {
-            match ClientOptions::new().open(pipe) {
-                Ok(client) => break client,
-                Err(e)
-                    if e.kind() == io::ErrorKind::NotFound
-                        || e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) =>
-                {
-                    sleep(Duration::from_millis(50)).await;
-                }
-                Err(e) => return Err(e).context("Could not contact the open BoltTorrent window"),
+        let mut client = match ClientOptions::new().open(pipe) {
+            Ok(client) => client,
+            Err(e)
+                if e.kind() == io::ErrorKind::NotFound
+                    || e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) =>
+            {
+                return Ok(false);
             }
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => bail!(L(
+                "BoltTorrent is already open as administrator. Use that window, or close it and \
+                 start BoltTorrent again.",
+                "BoltTorrent уже открыт от имени администратора. Работайте в том окне или закройте \
+                 его и запустите BoltTorrent снова.",
+            )),
+            Err(e) => return Err(e).context("Could not contact the open BoltTorrent window"),
         };
-        client.write_u32(bytes.len() as u32).await?;
-        client.write_all(&bytes).await?;
-        ensure!(
-            client.read_u8().await? == 1,
-            "The open BoltTorrent window rejected the launch"
-        );
-        Ok(())
+        let exchange = async {
+            client.write_u32(bytes.len() as u32).await?;
+            client.write_all(&bytes).await?;
+            client.read_u8().await
+        };
+        match timeout(REQUEST_WAIT, exchange).await {
+            Ok(Ok(answer)) => {
+                ensure!(answer == 1, "The open BoltTorrent window rejected the launch");
+                Ok(true)
+            }
+            Ok(Err(_)) | Err(_) => Ok(false),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::sync::{Arc, Mutex};
+
+        use super::*;
+
+        fn rt() -> tokio::runtime::Runtime {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap()
+        }
+
+        /// A folder of this test's own, removed at the end.
+        struct Dir(std::path::PathBuf);
+
+        impl Dir {
+            fn new(name: &str) -> Dir {
+                let dir = std::env::temp_dir()
+                    .join(format!("bolttorrent-launch-{}-{name}", std::process::id()));
+                std::fs::create_dir_all(&dir).unwrap();
+                Dir(dir)
+            }
+        }
+
+        impl Drop for Dir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        const SHORT: Duration = Duration::from_millis(200);
+
+        #[test]
+        fn a_start_while_the_other_one_closes_takes_its_place() {
+            let (rt, dir) = (rt(), Dir::new("closing"));
+            rt.block_on(async {
+                let claim = |wait| LaunchServer::claim_or_forward(&dir.0, &[], wait);
+                let closing = claim(SHORT).await.unwrap().expect("the first one");
+                // it holds its place and listens to nobody: first for too long, then it ends
+                let e = claim(SHORT).await.err().expect("no place yet").to_string();
+                assert!(e.contains("starting or closing") || e.contains("закрывается"), "{e}");
+                let ends = async move {
+                    sleep(Duration::from_millis(400)).await;
+                    drop(closing);
+                };
+                let (_, next) = tokio::join!(ends, claim(Duration::from_secs(20)));
+                assert!(next.unwrap().is_some(), "it starts in place of the one that closed");
+            });
+        }
+
+        #[test]
+        fn a_start_while_the_other_one_starts_waits_for_it() {
+            let (rt, dir) = (rt(), Dir::new("starting"));
+            let got: Arc<Mutex<Vec<String>>> = Arc::default();
+            rt.block_on(async {
+                let first = LaunchServer::claim_or_forward(&dir.0, &[], SHORT)
+                    .await
+                    .unwrap()
+                    .expect("the first one");
+                let (seen, handle) = (got.clone(), tokio::runtime::Handle::current());
+                let mut task = None;
+                let listens = async {
+                    sleep(Duration::from_millis(300)).await;
+                    let on_launch = move |items| seen.lock().unwrap().extend(items);
+                    task = Some(first.listen(&handle, on_launch).unwrap());
+                };
+                let items = ["magnet:?xt=1".to_owned()];
+                let ((), second) = tokio::join!(
+                    listens,
+                    LaunchServer::claim_or_forward(&dir.0, &items, Duration::from_secs(20))
+                );
+                assert!(second.unwrap().is_none(), "the open one took it over");
+                task.expect("it listens").abort();
+            });
+            assert_eq!(*got.lock().unwrap(), ["magnet:?xt=1"]);
+        }
     }
 }
 
 #[cfg(windows)]
-pub use launches::LaunchServer;
+pub use launches::{LaunchServer, QUIT_WAIT, START_WAIT};

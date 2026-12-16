@@ -274,7 +274,7 @@ impl SettingsView {
             self.send_alerts(job, cx);
         }
         if undoable {
-            let a = self.to_announce(Box::new(move |this: &mut Self, cx: &mut Context<Self>| {
+            let a = self.announce_later(Box::new(move |this: &mut Self, cx: &mut Context<Self>| {
                 this.save_alerts(cx, None, move |a| *a = carry(a, &next, &cur))
             }));
             self.alerts.turns.announce(a);
@@ -330,7 +330,7 @@ impl SettingsView {
         if let Some(job) = self.alerts.rss_turns.ask(next.clone(), newest) {
             self.send_rss(job, cx);
         }
-        let a = self.to_announce(Box::new(move |this: &mut Self, cx: &mut Context<Self>| {
+        let a = self.announce_later(Box::new(move |this: &mut Self, cx: &mut Context<Self>| {
             this.save_rss(cx, move |r| *r = carry(r, &next, &cur))
         }));
         self.alerts.rss_turns.announce(a);

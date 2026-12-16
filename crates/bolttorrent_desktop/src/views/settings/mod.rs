@@ -331,7 +331,7 @@ type Undo = Box<dyn FnOnce(&mut SettingsView, &mut Context<SettingsView>)>;
 pub(super) type SaveFolder = Rc<dyn Fn(&mut SettingsView, Option<String>, &mut Context<SettingsView>)>;
 
 /// The toast of a change still on its way to the engine: the row it names and how to take the
-/// change back (`to_announce`).
+/// change back (`announce_later`).
 pub(super) struct Announce {
     name: Option<SharedString>,
     undo: Undo,
@@ -1697,7 +1697,7 @@ impl SettingsView {
         undo: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
-        let a = self.to_announce(Box::new(undo));
+        let a = self.announce_later(Box::new(undo));
         self.say(a, cx);
     }
 
@@ -1709,7 +1709,7 @@ impl SettingsView {
         undo: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
-        let a = self.to_announce(Box::new(undo));
+        let a = self.announce_later(Box::new(undo));
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if done.await {
                 let _ = this.update(cx, |this, cx| this.say(a, cx));
@@ -1720,7 +1720,7 @@ impl SettingsView {
 
     /// The toast for a change just sent, named after the row pressed. None for a change that
     /// «Отменить» makes, and during «Вернуть всё», which keeps the undo for its own toast.
-    pub(super) fn to_announce(&mut self, undo: Undo) -> Option<Announce> {
+    pub(super) fn announce_later(&mut self, undo: Undo) -> Option<Announce> {
         if self.undoing {
             return None;
         }

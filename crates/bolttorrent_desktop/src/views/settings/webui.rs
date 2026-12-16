@@ -300,7 +300,7 @@ impl SettingsView {
         if secret || probe == new {
             return;
         }
-        let a = self.to_announce(Box::new(move |this: &mut Self, cx: &mut Context<Self>| {
+        let a = self.announce_later(Box::new(move |this: &mut Self, cx: &mut Context<Self>| {
             this.save_web(cx, None, move |s| *s = carry(s, &new, &old))
         }));
         self.web.turns.announce(a);

@@ -17,9 +17,9 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, PluginSettings, PluginsView, PythonState, SearchPlugin},
+    api::{Kind, PluginSettings, PluginUpdated, PluginsView, PythonState, SearchPlugin},
     app::CloseTop,
-    i18n::{L, Lang, lang},
+    i18n::L,
     model::{AppModel, ToastAction, ToastTone},
     theme::{self, Palette, glyph},
     views::{
@@ -43,6 +43,38 @@ enum Pending {
 /// hold).
 const W_VERSION: f32 = 84.;
 const W_SITE: f32 = 260.;
+
+/// What "Check for updates" came to: the note about what is updated (or that nothing is newer),
+/// and the one about what could not be.
+fn update_texts(done: &[PluginUpdated], plugins: &[SearchPlugin]) -> (Option<String>, Option<String>) {
+    let name = |u: &PluginUpdated| {
+        let p = plugins.iter().find(|p| p.id == u.id);
+        p.map_or(u.id.clone(), |p| p.display_name().to_owned())
+    };
+    let (failed, updated): (Vec<_>, Vec<_>) = done.iter().partition(|u| u.error.is_some());
+    let list: Vec<String> = updated
+        .iter()
+        .map(|u| format!("{} {} \u{2192} {}", name(u), u.from, u.to))
+        .collect();
+    let updated = match (list.is_empty(), failed.is_empty()) {
+        (true, true) => Some(L("All plugins are up to date", "Все плагины свежие").to_owned()),
+        (true, false) => None,
+        _ => {
+            let list = list.join(", ");
+            Some(l2(format!("Updated: {list}"), format!("Обновлено: {list}")))
+        }
+    };
+    let names: Vec<String> = failed.iter().map(|u| name(u)).collect();
+    let failed = failed.first().and_then(|u| u.error.as_deref()).map(|e| {
+        let names = names.join(", ");
+        let why = crate::present::engine_text(e);
+        l2(
+            format!("Not updated: {names}. {why}"),
+            format!("Не обновлено: {names}. {why}"),
+        )
+    });
+    (updated, failed)
+}
 
 /// A column as wide as its longest text (about 0.57 em a letter at 13 px), within limits.
 pub fn fit_width(texts: &[&str], header: &str, min: f32, max: f32) -> f32 {
@@ -418,26 +450,14 @@ impl PluginsDialog {
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 if let Some(done) = done {
-                    let text = if done.is_empty() {
-                        L("All plugins are up to date", "Все плагины свежие").to_owned()
-                    } else {
-                        let names = this.view.as_ref();
-                        let list: Vec<String> = done
-                            .iter()
-                            .map(|u| {
-                                let name = names
-                                    .and_then(|v| v.plugins.iter().find(|p| p.id == u.id))
-                                    .map_or(u.id.as_str(), |p| p.display_name());
-                                format!("{name} {} \u{2192} {}", u.from, u.to)
-                            })
-                            .collect();
-                        let list = list.join(", ");
-                        match lang() {
-                            Lang::En => format!("Updated: {list}"),
-                            Lang::Ru => format!("Обновлено: {list}"),
-                        }
-                    };
-                    this.toast(text, ToastTone::Ok, cx);
+                    let plugins = this.view.as_ref().map_or(&[][..], |v| v.plugins.as_slice());
+                    let (updated, failed) = update_texts(&done, plugins);
+                    if let Some(text) = updated {
+                        this.toast(text, ToastTone::Ok, cx);
+                    }
+                    if let Some(text) = failed {
+                        this.toast(text, ToastTone::Error, cx);
+                    }
                 }
                 this.load(false, cx);
             });
@@ -1193,6 +1213,30 @@ mod tests {
         );
         assert!(narrow >= 64. && narrow < wide);
         assert_eq!(fit_width(&[&"x".repeat(500)], "Site", 80., 420.), 420.);
+    }
+
+    /// What was updated is told also when another plugin failed.
+    #[test]
+    fn updates_and_failures_are_told_apart() {
+        let one = |id: &str, error: Option<&str>| PluginUpdated {
+            id: id.into(),
+            from: "1.0".into(),
+            to: "2.0".into(),
+            error: error.map(str::to_owned),
+        };
+        let plugins = [SearchPlugin {
+            id: "eztv".into(),
+            name: "EZTV".into(),
+            ..Default::default()
+        }];
+        let (updated, failed) = update_texts(&[], &plugins);
+        assert!(updated.is_some() && failed.is_none());
+        let bad = one("jackett", Some("no answer"));
+        let (updated, failed) = update_texts(&[one("eztv", None), bad.clone()], &plugins);
+        assert!(updated.unwrap().ends_with("EZTV 1.0 \u{2192} 2.0"));
+        let failed = failed.unwrap();
+        assert!(failed.contains("jackett") && !failed.contains("EZTV"), "{failed}");
+        assert!(update_texts(&[bad], &plugins).0.is_none());
     }
 
     /// The plugins window in a headless window on the demo engine (`rss::ui`).
