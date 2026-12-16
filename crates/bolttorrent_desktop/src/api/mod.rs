@@ -147,7 +147,9 @@ pub trait Backend: Send + Sync + 'static {
     fn set_file_priority(&self, hash: &str, indices: Vec<u32>, priority: Priority) -> Call<()>;
     fn trackers(&self, hash: &str) -> Call<Vec<TrackerRow>>;
     fn add_trackers(&self, hash: &str, urls: Vec<String>) -> Call<()>;
-    fn remove_tracker(&self, hash: &str, index: u32) -> Call<()>;
+    /// By its address (`TrackerRow::id`); gives back what `restore_tracker` puts in its place.
+    fn remove_tracker(&self, hash: &str, id: u64) -> Call<RemovedTracker>;
+    fn restore_tracker(&self, hash: &str, tracker: RemovedTracker) -> Call<()>;
     fn reannounce(&self, hash: &str) -> Call<()>;
     /// Intake only: moves the files and carries on from the new folder.
     fn move_storage(&self, hash: &str, folder: String) -> Call<()>;

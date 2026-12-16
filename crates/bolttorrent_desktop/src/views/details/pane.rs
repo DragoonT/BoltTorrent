@@ -849,7 +849,7 @@ impl DetailsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let body = div().flex().flex_col();
-        let Some(rows) = self.peers.clone() else {
+        let Some(rows) = &self.peers else {
             return body
                 .p(px(16.))
                 .text_color(p.text_3)
@@ -904,7 +904,7 @@ impl DetailsView {
                         this.model.update(cx, |m, cx| m.ask_add_peers(Some(h), cx));
                     })),
             );
-        let shown = sorted(&rows, self.peer_sort, all);
+        let shown = sorted(rows, self.peer_sort, self.peer_back, all);
         if shown.is_empty() {
             let text = if matches!(t.state, StateName::Seeding | StateName::Downloading) {
                 L(
@@ -1066,10 +1066,10 @@ impl DetailsView {
                 header = header.child(
                     c.id(SharedString::from(format!("pane-th-{key:?}")))
                         .active(move |s| s.text_color(press))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.peer_sort = key;
-                            cx.notify();
-                        })),
+                        .debug_selector(move || format!("pane-th-{key:?}"))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.sort_peers(key, on, cx)),
+                        ),
                 );
             } else {
                 header = header.child(c);
@@ -1077,10 +1077,10 @@ impl DetailsView {
         }
         header = header.child(cell(24., false));
 
-        let mut table = div().flex().flex_col().child(header);
-        for (i, x) in shown.into_iter().enumerate() {
-            table = table.child(self.peer_line(i, x, &cols, p, cx, &cell, &line));
-        }
+        let rows = self.peer_list(&shown, 30., window, cx, |i, x, cx| {
+            self.peer_line(i, x, &cols, p, cx, &cell, &line)
+        });
+        let table = div().flex().flex_col().child(header).child(rows);
         let menu = self.peer_menu_layer(window, p, cx);
         body.child(head)
             .child(table)
@@ -1111,6 +1111,7 @@ impl DetailsView {
         let menu_peer = x.clone();
         let mut row = line(div())
             .id(SharedString::from(format!("pane-peer-{i}")))
+            .debug_selector(|| format!("pane-peer-{}", x.addr))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {

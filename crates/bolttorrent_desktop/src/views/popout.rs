@@ -431,6 +431,11 @@ impl PopView {
                 });
                 // The tabs' counts follow what the details load (the file list).
                 subs.push(cx.observe(&d, |_, _, cx| cx.notify()));
+                // Minimized, nobody sees them: their loads wait.
+                let seen = d.clone();
+                subs.push(window.observe_window_visibility(move |v, _, cx| {
+                    seen.update(cx, |d, cx| d.set_own_shown(offscreen || v.is_visible(), cx));
+                }));
                 (d.clone().into(), Some(d))
             }
         };

@@ -149,6 +149,11 @@ pub fn can_super_seed(t: &Torrent) -> bool {
     t.kind == Kind::Air || t.finished
 }
 
+/// Force start jumps the queue, and Air never waits in one.
+pub fn can_force(t: &Torrent) -> bool {
+    t.kind == Kind::Intake
+}
+
 /// The category filter of the list (`cat` of List.tsx): local to the list, like there.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum Cat {
@@ -287,12 +292,6 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             L("Space", "Пробел"),
         ),
         hinted(
-            force_label(t),
-            glyph::FORCE,
-            RowAct::Force,
-            "Ctrl+Shift+F",
-        ),
-        hinted(
             L("Check files", "Проверить файлы"),
             glyph::RECHECK,
             RowAct::Check,
@@ -330,6 +329,15 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             "Ctrl+E",
         ),
     ];
+    if can_force(t) {
+        let force = hinted(
+            force_label(t),
+            glyph::FORCE,
+            RowAct::Force,
+            "Ctrl+Shift+F",
+        );
+        items.insert(1, force);
+    }
     if playable(t) {
         items.push(Entry::Item(row(
             L("Play in your player", "Смотреть в плеере"),
@@ -540,7 +548,6 @@ mod tests {
             got,
             [
                 "Pause",
-                "Force start",
                 "Check files",
                 "Announce now",
                 "—",
@@ -570,7 +577,7 @@ mod tests {
         t.queue_pos = Some(0);
         let menu = row_menu(&t, Kind::Intake);
         let got = labels(&menu);
-        assert_eq!(got[0], "Pause");
+        assert_eq!(got[..2], ["Pause", "Force start"]);
         assert!(got.contains(&"Move files…".to_owned()));
         assert!(!got.contains(&"Set location…".to_owned()));
         assert!(got.contains(&"Move to top of queue".to_owned()));

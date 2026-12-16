@@ -53,8 +53,8 @@ use crate::{
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
     status::{
         AirReach, DhtStats, Event, EventKind, FileRow, History, IntakeLink, Link, PeerDetail,
-        PeerRow, SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow, TrackerListRow,
-        TrackerRow, WindowShare, host_of, sanitize,
+        PeerRow, RemovedTracker, SeedState, SessionStats, Snapshot, TorrentInfo, TorrentRow,
+        TrackerListRow, TrackerRow, WindowShare, host_of, sanitize,
     },
     store::{
         Category, DailyArchive, DayPeak, DayTotals, EncryptionMode, EngineSettings, FilePriority,
@@ -1146,14 +1146,13 @@ impl Engine {
         let progress = torrent_handle(self.shared.session(seed.kind).as_ref(), hash)
             .map(|handle| handle.stats().file_progress)
             .unwrap_or_default();
+        let set = |files: &[usize]| files.iter().copied().collect::<HashSet<usize>>();
+        let (only, high) = (seed.only_files.as_deref().map(set), set(&seed.high_files));
         Ok(metadata
             .files
             .iter()
             .map(|file| {
-                let included = seed
-                    .only_files
-                    .as_ref()
-                    .is_none_or(|files| files.contains(&file.index));
+                let included = only.as_ref().is_none_or(|files| files.contains(&file.index));
                 let have_bytes = progress.get(file.index).copied().unwrap_or_else(|| {
                     if included && seed.finished_unix.is_some() {
                         file.length
@@ -1169,7 +1168,7 @@ impl Engine {
                     included,
                     priority: if !included {
                         FilePriority::Skip
-                    } else if seed.high_files.contains(&file.index) {
+                    } else if high.contains(&file.index) {
                         FilePriority::High
                     } else {
                         FilePriority::Normal
@@ -1225,6 +1224,7 @@ impl Engine {
             .enumerate()
             .map(|(index, t)| TrackerListRow {
                 index,
+                id: tracker_id(&t.url),
                 url: sanitize(&t.url),
                 tier: t.tier,
             })
@@ -1242,15 +1242,28 @@ impl Engine {
         self.on_rt(async move { sh.add_trackers(&hash, urls).await })
     }
 
-    /// Removes the tracker at this position of `trackers()`.
+    /// Removes the tracker with this address (`TrackerListRow::id`), wherever it stands in the
+    /// list by now. What it gives back puts the tracker in its place again
+    /// (`restore_tracker`).
     pub fn remove_tracker(
         &self,
         hash: &str,
-        index: usize,
+        id: u64,
+    ) -> impl Future<Output = anyhow::Result<RemovedTracker>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let hash = hash.to_owned();
+        self.on_rt(async move { sh.remove_tracker(&hash, id).await })
+    }
+
+    /// Puts a tracker taken off by `remove_tracker` back where it stood.
+    pub fn restore_tracker(
+        &self,
+        hash: &str,
+        tracker: RemovedTracker,
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
         let sh = self.shared.clone();
         let hash = hash.to_owned();
-        self.on_rt(async move { sh.remove_tracker(&hash, index).await })
+        self.on_rt(async move { sh.restore_tracker(&hash, tracker).await })
     }
 
     /// Announces to every tracker of a running torrent now.
@@ -2967,6 +2980,11 @@ impl Shared {
                 .map_err(|e| anyhow!("Could not download .torrent file: {}", sanitize(&format!("{e:#}"))))?,
         };
         drop(session);
+        // A .torrent is a bencoded dictionary: anything else is most often a web page.
+        ensure!(
+            bytes.first() == Some(&b'd'),
+            "The link gives something other than a .torrent file, most often a web page or a sign-in page"
+        );
         let meta = Metainfo::parse(&bytes)?;
         let hash = Id20::from_str(&meta.info_hash).map_err(|e| anyhow!("{e}"))?;
         let resolved = ResolvedMagnet {
@@ -3955,23 +3973,41 @@ impl Shared {
         Ok(())
     }
 
-    async fn remove_tracker(&self, hash: &str, index: usize) -> anyhow::Result<()> {
+    async fn remove_tracker(&self, hash: &str, id: u64) -> anyhow::Result<RemovedTracker> {
         let _guard = self.op_lock.lock().await;
         let seed = self.seed(hash)?;
         let meta = self.metainfo(hash)?;
         let mut list = configured_trackers(&seed, &meta);
-        let actual_index = list.iter().enumerate()
-            .filter(|(_, t)| seed.kind != Kind::Air || !is_retracker(&t.url))
-            .nth(index)
-            .map(|(i, _)| i)
-            .with_context(|| format!("There is no tracker at position {index}. Refresh the tracker list and try again"))?;
+        // By its address: the list may have changed since it was shown (automatic trackers, the
+        // Web UI, another window), and a place in it would name another tracker.
+        let at = list
+            .iter()
+            .position(|t| {
+                tracker_id(&t.url) == id && (seed.kind != Kind::Air || !is_retracker(&t.url))
+            })
+            .context("This tracker is not on the list any more")?;
         ensure!(
             !(seed.kind == Kind::Air
                 && meta.private
                 && effective_trackers(&seed, &meta).len() == 1),
             "This private torrent has only this tracker. Without it, nobody could find your seed, so it stays"
         );
-        list.remove(actual_index);
+        let entry = list.remove(at);
+        // A file may list one address twice: it goes as a whole.
+        list.retain(|t| t.url != entry.url);
+        self.apply_trackers(&seed, list).await?;
+        Ok(RemovedTracker { entry, at })
+    }
+
+    async fn restore_tracker(&self, hash: &str, tracker: RemovedTracker) -> anyhow::Result<()> {
+        let _guard = self.op_lock.lock().await;
+        let seed = self.seed(hash)?;
+        let meta = self.metainfo(hash)?;
+        let mut list = configured_trackers(&seed, &meta);
+        if list.iter().any(|t| t.url == tracker.entry.url) {
+            return Ok(());
+        }
+        list.insert(tracker.at.min(list.len()), tracker.entry);
         self.apply_trackers(&seed, list).await
     }
 
@@ -5092,6 +5128,15 @@ fn configured_trackers(seed: &Seed, meta: &Metainfo) -> Vec<TrackerEntry> {
             })
             .collect()
     })
+}
+
+/// What names a tracker to the window: its address in a number, since the address itself may
+/// hold a personal key and is shown masked. The same in one run of the program, never saved.
+fn tracker_id(url: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    url.hash(&mut h);
+    h.finish()
 }
 
 fn parse_tracker_url(url: &str) -> Option<url::Url> {

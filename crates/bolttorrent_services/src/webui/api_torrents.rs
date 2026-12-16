@@ -1132,10 +1132,10 @@ async fn edit_tracker(ctx: &Ctx<'_>) -> ApiResult {
     let new = ctx.p.text("newUrl");
     let engine = &ctx.state.engine;
     let list = engine.trackers(&t.info_hash)?;
-    let index = list
+    let id = list
         .iter()
         .find(|r| r.url == old)
-        .map(|r| r.index)
+        .map(|r| r.id)
         .ok_or_else(|| conflict("Tracker not found"))?;
     if let Some(new) = new {
         let ok = url::Url::parse(new)
@@ -1149,7 +1149,7 @@ async fn edit_tracker(ctx: &Ctx<'_>) -> ApiResult {
         engine
             .add_trackers(&t.info_hash, vec![new.to_owned()])
             .await?;
-        engine.remove_tracker(&t.info_hash, index).await?;
+        engine.remove_tracker(&t.info_hash, id).await?;
     }
     Ok(Reply::new(StatusCode::NO_CONTENT, "text/plain", ""))
 }
@@ -1164,14 +1164,15 @@ async fn remove_trackers(ctx: &Ctx<'_>) -> ApiResult {
     let mut removed = 0;
     for h in hashes {
         let list = engine.trackers(&h).unwrap_or_default();
-        let mut idx: Vec<usize> = list
+        let mut ids: Vec<u64> = list
             .iter()
             .filter(|r| urls.contains(&r.url))
-            .map(|r| r.index)
+            .map(|r| r.id)
             .collect();
-        idx.sort_unstable_by(|a, b| b.cmp(a));
-        for i in idx {
-            engine.remove_tracker(&h, i).await?;
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            engine.remove_tracker(&h, id).await?;
             removed += 1;
         }
     }

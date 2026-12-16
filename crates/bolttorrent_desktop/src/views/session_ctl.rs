@@ -309,7 +309,8 @@ pub fn take_snapshot(last: &mut Option<Instant>, every_ms: u32, now: Instant) ->
 }
 
 /// Whether `new` says more than figures that moved: settings, the state of a network, a torrent
-/// that came, went or changed its state. Such a snapshot is shown whatever the interval.
+/// that came, went or changed its state or its own options. Such a snapshot is shown whatever
+/// the interval.
 pub fn tells_news(old: &Snapshot, new: &Snapshot) -> bool {
     old.settings != new.settings
         || old.link != new.link
@@ -324,6 +325,15 @@ pub fn tells_news(old: &Snapshot, new: &Snapshot) -> bool {
                 || a.category != b.category
                 || a.tags != b.tags
                 || a.error != b.error
+                || a.share != b.share
+                || a.forced != b.forced
+                || a.super_seeding != b.super_seeding
+                || a.sequential != b.sequential
+                || a.first_last_pieces != b.first_last_pieces
+                || a.auto_tmm != b.auto_tmm
+                || a.folder != b.folder
+                || (a.up_limit_kib, a.down_limit_kib, a.peer_limit)
+                    != (b.up_limit_kib, b.down_limit_kib, b.peer_limit)
         })
 }
 

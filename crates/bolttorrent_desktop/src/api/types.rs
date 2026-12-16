@@ -218,7 +218,8 @@ pub struct TorrentInfo {
 /// A tracker of a torrent; a personal key in the URL is masked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrackerRow {
-    pub index: u32,
+    /// The address itself in a number: what removing it goes by.
+    pub id: u64,
     pub url: String,
     pub tier: u32,
 }
@@ -856,8 +857,8 @@ pub use bolttorrent_services::{AddressChoice, DynDnsService, WebUiSettings, WebU
 pub use bolttorrent_core::{I2pSettings, I2pState, I2pView};
 
 /// One HTTP source of a torrent: a BEP 19 web seed or a BEP 17 HTTP seed.
-pub use bolttorrent_core::web_seeds::HttpSource;
 pub use bolttorrent_core::adding::Filed;
+pub use bolttorrent_core::{RemovedTracker, web_seeds::HttpSource};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Associations {

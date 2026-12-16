@@ -79,7 +79,21 @@ impl Services {
     }
 
     pub async fn add(&self, req: AddRequest) -> Result<String> {
-        self.state.engine.add_request(req).await
+        let link = match &req.source {
+            Source::Magnet(l) | Source::Url(l) => Some(l.clone()),
+            _ => None,
+        };
+        let added = self.state.engine.add_request(req).await;
+        // As a rule does it: an article whose torrent was in the list already is done too.
+        let done = match &added {
+            Ok(_) => true,
+            Err(e) => format!("{e:#}").contains("already in the list"),
+        };
+        if let Some(link) = link.filter(|_| done) {
+            let hash = added.as_ref().ok().map(String::as_str);
+            self.state.rss.mark_link_downloaded(&link, hash);
+        }
+        added
     }
 
     pub async fn set_paused(&self, hash: &str, paused: bool) -> Result<()> {
@@ -289,8 +303,20 @@ impl Services {
         self.state.engine.add_trackers(hash, urls).await
     }
 
-    pub async fn remove_tracker(&self, hash: &str, index: usize) -> Result<()> {
-        self.state.engine.remove_tracker(hash, index).await
+    pub async fn remove_tracker(
+        &self,
+        hash: &str,
+        id: u64,
+    ) -> Result<bolttorrent_core::RemovedTracker> {
+        self.state.engine.remove_tracker(hash, id).await
+    }
+
+    pub async fn restore_tracker(
+        &self,
+        hash: &str,
+        tracker: bolttorrent_core::RemovedTracker,
+    ) -> Result<()> {
+        self.state.engine.restore_tracker(hash, tracker).await
     }
 
     pub fn reannounce(&self, hash: &str) -> Result<()> {

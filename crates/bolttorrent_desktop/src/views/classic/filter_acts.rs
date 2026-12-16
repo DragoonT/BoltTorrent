@@ -8,7 +8,7 @@ use gpui_kit::{Context, Pixels, Point, Window};
 use crate::{
     api::Torrent,
     i18n::{L, Lang, lang},
-    views::list::{actions as row_actions, sort::starts},
+    views::list::{actions as row_actions, menu::can_force, sort::starts},
 };
 
 use super::{ClassicView, Pop};
@@ -32,7 +32,7 @@ pub(super) fn affected<'a>(list: &[&'a Torrent], act: FilterAct) -> Vec<&'a Torr
         .copied()
         .filter(|t| match act {
             FilterAct::Start => starts(t),
-            FilterAct::ForceStart => !t.forced,
+            FilterAct::ForceStart => can_force(t) && !t.forced,
             FilterAct::Stop => !starts(t),
             FilterAct::Remove => true,
         })
@@ -155,5 +155,7 @@ mod tests {
             ["a", "b", "e"]
         );
         assert_eq!(affected(&list, FilterAct::Remove).len(), 4);
+        let air = torrent("air", Kind::Air, StateName::Seeding);
+        assert!(affected(&[&air], FilterAct::ForceStart).is_empty(), "Air has no queue");
     }
 }

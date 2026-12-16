@@ -402,11 +402,21 @@ pub struct FileRow {
 /// One tracker of a torrent, for the tracker list (`Engine::trackers`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackerListRow {
-    /// Position in the list; `Engine::remove_tracker` takes it.
+    /// Position in the list.
     pub index: usize,
+    /// The address itself in a number; `Engine::remove_tracker` takes it.
+    pub id: u64,
     /// The URL with its personal key masked.
     pub url: String,
     pub tier: u32,
+}
+
+/// A tracker taken off a torrent, with its place in the list (`Engine::restore_tracker`). The
+/// address is whole, personal key and all: it is never shown or logged.
+#[derive(Clone)]
+pub struct RemovedTracker {
+    pub entry: crate::store::TrackerEntry,
+    pub at: usize,
 }
 
 /// What the .torrent file says about itself (`Engine::torrent_info`).

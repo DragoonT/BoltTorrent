@@ -23,6 +23,10 @@ use crate::{
     prefs::{Look, Prefs},
 };
 
+/// Round 21: big lists draw only what is in sight.
+mod big;
+/// Round 21: the details, their share limits, boxes, trackers and HTTP sources.
+mod details;
 /// Round 13: the chart's marks, Classic's empty pane and toasts, Settings' two groups.
 mod marks_and_hints;
 /// Round 13, idea 10: the whole window by keyboard.
@@ -94,6 +98,22 @@ fn open_with(
     prefs: Prefs,
     start: StartOptions,
 ) -> Win {
+    let backend = DemoBackend::without_clock(DemoOptions {
+        scenario,
+        reach_none: false,
+        theme: ThemePref::Dark,
+    });
+    open_on(cx, look, Arc::new(backend), prefs, start)
+}
+
+/// `open_with` on a demo engine of the test's own.
+fn open_on(
+    cx: &mut TestAppContext,
+    look: Look,
+    backend: Arc<dyn Backend>,
+    prefs: Prefs,
+    start: StartOptions,
+) -> Win {
     // The demo engine answers some calls after a delay on a timer thread of its own.
     cx.executor().allow_parking();
     let boxes = Boxes::default();
@@ -114,11 +134,6 @@ fn open_with(
         )
         .detach();
     });
-    let backend: Arc<dyn Backend> = Arc::new(DemoBackend::without_clock(DemoOptions {
-        scenario,
-        reach_none: false,
-        theme: ThemePref::Dark,
-    }));
     let mut prefs = Prefs {
         look: Some(look),
         ..prefs

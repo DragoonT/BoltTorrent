@@ -972,7 +972,13 @@ impl ClassicView {
         } else {
             anim::fade_in(content, ("cl-pane-in", self.pane_turn), motion::MOVE).into_any_element()
         };
-        let body = div().flex_1().min_h_0().overflow_hidden().child(content);
+        // Folded, only the strip is there: the details are not drawn, so a new selection loads
+        // nothing until the pane unfolds.
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .when(!folded, |d| d.child(content));
         if right {
             let max = ClassicLayout::pane_w_max(main_w, TABLE_MIN);
             let w = if folded { 0. } else { l.pane_w.min(max) };

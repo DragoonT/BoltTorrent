@@ -22,7 +22,7 @@ use crate::{
 };
 
 use super::{
-    menu::{RowAct, can_order, can_super_seed, playable},
+    menu::{RowAct, can_force, can_order, can_super_seed, playable},
     sort::starts,
 };
 
@@ -690,15 +690,33 @@ pub(crate) fn run<V: 'static>(
             Some(L("Asking the trackers now", "Спрашиваем трекеры сейчас").to_owned()),
             cx,
         ),
+        // The shortcut on Air's torrents alone: say why nothing happens.
+        RowAct::Force if !all.iter().any(can_force) => model.update(cx, |m, cx| {
+            m.toast(
+                L(
+                    "Air never waits in a queue, so there is nothing to start ahead of it.",
+                    "Эфир не ждёт очереди: запускать вне её нечего.",
+                ),
+                ToastTone::Info,
+                None,
+                None,
+                cx,
+            );
+        }),
         RowAct::Force => {
-            let on = !t.forced;
+            // As the clicked row's menu says it; an Air row among them has no say.
+            let on = if can_force(&t) {
+                !t.forced
+            } else {
+                all.iter().any(|x| can_force(x) && !x.forced)
+            };
             bulk(
                 model,
                 L(
                     "Couldn't change forced start",
                     "Не удалось изменить запуск вне очереди",
                 ),
-                hashes(&|x| x.forced != on),
+                hashes(&|x| can_force(x) && x.forced != on),
                 move |b, h| b.set_forced(h, on),
                 None,
                 cx,
