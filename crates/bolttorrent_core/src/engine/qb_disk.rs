@@ -145,7 +145,8 @@ impl Shared {
         layout
     }
 
-    /// Gives every file of the open downloads its name for now: `.!qB` while unfinished.
+    /// Gives every file of the open downloads its name for now, `.!qB` while unfinished, and
+    /// closes the complete ones for writing.
     pub(super) fn sync_disk_names(&self, session: Option<&Arc<Session>>) {
         let Some(session) = session else { return };
         let layouts: Vec<(String, Arc<DiskLayout>)> = self
@@ -167,6 +168,11 @@ impl Shared {
             }
             for problem in layout.sync_names(&stats.file_progress) {
                 tracing::debug!("{problem}");
+            }
+            let complete = layout.to_settle(&stats.file_progress);
+            if !complete.is_empty() {
+                // Waits for the disk, so not here with `op_lock` held.
+                tokio::task::spawn_blocking(move || layout.settle(&complete));
             }
         }
     }

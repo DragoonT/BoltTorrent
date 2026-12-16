@@ -676,8 +676,11 @@ impl ManagedTorrent {
                                 Ok(mut paused) => {
                                     if g.only_files != init.only_files
                                         && let Some(indices) = &g.only_files
-                                        && let Err(error) = paused
-                                            .update_only_files(&indices.iter().copied().collect())
+                                        && let chosen = indices.iter().copied().collect()
+                                        && let Err(error) = paused.update_only_files(
+                                            &chosen,
+                                            &newly_chosen(init.only_files.as_deref(), &chosen),
+                                        )
                                     {
                                         g.state = ManagedTorrentState::Error(error);
                                         t.state_change_notify.notify_waiters();
@@ -984,21 +987,30 @@ impl ManagedTorrent {
         // if paused, need to update chunk tracker
 
         let mut g = self.locked.write();
+        let added = newly_chosen(g.only_files.as_deref(), only_files);
         match &mut g.state {
             // The initializer applies the current selection before entering Paused or Live.
             ManagedTorrentState::Initializing(_) => {}
             ManagedTorrentState::Error(_) => {}
             ManagedTorrentState::None => {}
             ManagedTorrentState::Paused(p) => {
-                p.update_only_files(only_files)?;
+                p.update_only_files(only_files, &added)?;
             }
             ManagedTorrentState::Live(l) => {
-                l.update_only_files(only_files)?;
+                l.update_only_files(only_files, &added)?;
             }
         };
 
         g.only_files = Some(only_files.iter().copied().collect());
         Ok(())
+    }
+}
+
+/// The files of `now` that were not chosen before (None: every file was).
+fn newly_chosen(before: Option<&[usize]>, now: &HashSet<usize>) -> Vec<usize> {
+    match before {
+        None => Vec::new(),
+        Some(before) => now.iter().copied().filter(|f| !before.contains(f)).collect(),
     }
 }
 

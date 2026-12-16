@@ -1,0 +1,276 @@
+//! What a download does to the disk: how much room its files take, when they are open, what
+//! happens to files deleted by hand. Everything runs on the loopback.
+
+mod common;
+
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use bolttorrent_core::{AddRequest, Config, Engine, SeedState, Source};
+use common::*;
+use librqbit::{
+    AddTorrent, AddTorrentOptions, CreateTorrentOptions, Session, create_torrent,
+    spawn_utils::BlockingSpawner,
+};
+
+/// A torrent of several files and the folder that holds its own folder.
+struct Multi {
+    /// The folder to seed it from.
+    parent: PathBuf,
+    name: String,
+    torrent: PathBuf,
+    hash: String,
+}
+
+async fn make_multi(
+    root: &Path,
+    name: &str,
+    files: &[(&str, usize)],
+    piece: u32,
+    tracker: &FakeTracker,
+) -> Multi {
+    let parent = root.join("originals");
+    let dir = parent.join(name);
+    for (i, (rel, len)) in files.iter().enumerate() {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, noise(i as u64 + 100, *len)).unwrap();
+    }
+    let created = create_torrent(
+        &dir,
+        CreateTorrentOptions {
+            trackers: vec![tracker.url()],
+            piece_length: Some(piece),
+            ..Default::default()
+        },
+        &BlockingSpawner::new(2),
+    )
+    .await
+    .unwrap();
+    let torrent = root.join(format!("{name}.torrent"));
+    std::fs::write(&torrent, created.as_bytes().unwrap()).unwrap();
+    Multi {
+        parent,
+        name: name.to_owned(),
+        torrent,
+        hash: created.as_info().info_hash.as_string(),
+    }
+}
+
+async fn serve_multi(t: &Multi, tracker: &FakeTracker) -> Arc<Session> {
+    let session = Session::new_with_opts(t.parent.clone(), local_peer_options())
+        .await
+        .unwrap();
+    let handle = session
+        .add_torrent(
+            AddTorrent::from_bytes(std::fs::read(&t.torrent).unwrap()),
+            Some(AddTorrentOptions {
+                overwrite: true,
+                output_folder: Some(t.parent.join(&t.name).to_str().unwrap().to_owned()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap()
+        .into_handle()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(30), handle.wait_until_completed())
+        .await
+        .unwrap()
+        .unwrap();
+    tracker.set_peer(&t.hash, session.listen_addr().unwrap().port());
+    session
+}
+
+fn engine(cfg: &Config) -> Engine {
+    Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, false),
+        tokio::runtime::Handle::current(),
+    )
+    .unwrap()
+}
+
+async fn started(cfg: &Config) -> Engine {
+    let engine = engine(cfg);
+    wait_until("Intake is up", 20, || {
+        matches!(
+            engine.snapshot().intake_link,
+            bolttorrent_core::IntakeLink::Up { .. }
+        )
+    })
+    .await;
+    engine
+}
+
+/// The room a file takes on its drive.
+#[cfg(windows)]
+fn allocated(path: &Path) -> u64 {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetCompressedFileSizeW;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut high = 0;
+    // SAFETY: the path ends with a 0 and `high` is writable.
+    let low = unsafe { GetCompressedFileSizeW(wide.as_ptr(), &mut high) };
+    assert_ne!(low, u32::MAX, "{}", std::io::Error::last_os_error());
+    (u64::from(high) << 32) | u64::from(low)
+}
+
+/// Opens the file as a program does that lets others read it meanwhile (`share` 1) or nobody
+/// at all (0). Windows refuses while somebody holds it open in a way that does not fit.
+#[cfg(windows)]
+fn opens_with_share(path: &Path, share: u32) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(share)
+        .open(path)
+        .is_ok()
+}
+
+/// A skipped file that shares a piece with a chosen one takes the room of that piece, not its
+/// whole length; chosen later, it has its length on disk and still takes no more room until
+/// its pieces come.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_skipped_file_takes_almost_no_room() {
+    init_logs();
+    const MIB: u64 = 1024 * 1024;
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    // The shared piece is at the end of the skipped file.
+    let t = make_multi(
+        tmp.path(),
+        "Pack",
+        &[("a.bin", 64 * MIB as usize - 1000), ("b.bin", 100_000)],
+        256 * 1024,
+        &tracker,
+    )
+    .await;
+    let source = serve_multi(&t, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = started(&cfg).await;
+    let dl = tmp.path().join("dl");
+    let hash = engine
+        .add_request(AddRequest {
+            only_files: Some(vec![1]),
+            ..intake(Source::File(t.torrent.clone()), dl.clone())
+        })
+        .await
+        .unwrap();
+    wait_until("downloaded", 30, || row(&engine, &hash).finished).await;
+    let skipped = dl.join("Pack").join("a.bin");
+    assert_eq!(
+        std::fs::read(dl.join("Pack").join("b.bin")).unwrap(),
+        std::fs::read(t.parent.join("Pack").join("b.bin")).unwrap()
+    );
+    let room = allocated(&skipped);
+    assert!(room < 4 * MIB, "the skipped file takes {room} bytes");
+
+    source.stop().await;
+    engine.set_only_files(&hash, vec![0, 1]).await.unwrap();
+    assert_eq!(
+        std::fs::metadata(&skipped).unwrap().len(),
+        64 * MIB - 1000,
+        "a file chosen later has its length"
+    );
+    let room = allocated(&skipped);
+    assert!(room < 4 * MIB, "the chosen file takes {room} bytes already");
+
+    let source = serve_multi(&t, &tracker).await;
+    wait_until("running again", 20, || engine.reannounce(&hash).is_ok()).await;
+    wait_until("the second file is downloaded", 60, || {
+        row(&engine, &hash).finished
+    })
+    .await;
+    assert_eq!(
+        std::fs::read(&skipped).unwrap(),
+        std::fs::read(t.parent.join("Pack").join("a.bin")).unwrap()
+    );
+    engine.shutdown().await;
+    source.stop().await;
+}
+
+/// Files nobody chose and that share no piece are not created at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_skipped_file_with_no_piece_is_not_created() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let t = make_multi(
+        tmp.path(),
+        "Pack",
+        &[("a.bin", 128 * 1024), ("b.bin", 300_000), ("sub/empty.txt", 0)],
+        64 * 1024,
+        &tracker,
+    )
+    .await;
+    let source = serve_multi(&t, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = started(&cfg).await;
+    let dl = tmp.path().join("dl");
+    let hash = engine
+        .add_request(AddRequest {
+            only_files: Some(vec![1, 2]),
+            ..intake(Source::File(t.torrent.clone()), dl.clone())
+        })
+        .await
+        .unwrap();
+    wait_until("downloaded", 30, || row(&engine, &hash).finished).await;
+    let dir = dl.join("Pack");
+    assert!(dir.join("b.bin").is_file());
+    assert!(dir.join("sub/empty.txt").is_file(), "an empty chosen file");
+    assert!(!dir.join("a.bin").exists());
+    engine.shutdown().await;
+    source.stop().await;
+}
+
+/// A finished file is not held open for writing, so other programs can run or mount it, and a
+/// paused one is not open at all. A recheck that finds a damaged piece still repairs it.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finished_files_are_free_for_other_programs() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let tor = make_single(tmp.path(), 1, &tracker).await;
+    let source = serve(&tor, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let engine = started(&cfg).await;
+    let dl = tmp.path().join("dl");
+    let hash = engine
+        .add_request(intake(Source::File(tor.torrent_file.clone()), dl.clone()))
+        .await
+        .unwrap();
+    wait_until("downloaded", 30, || row(&engine, &hash).finished).await;
+    let file = dl.join(tor.source_file.file_name().unwrap());
+    wait_until("a finished file opens for another program", 10, || {
+        opens_with_share(&file, 1)
+    })
+    .await;
+    // Read by a peer, it stays free.
+    fetch(&engine, &tor, tmp.path().join("peer")).await;
+    assert!(opens_with_share(&file, 1));
+
+    engine.set_paused(&hash, true).await.unwrap();
+    wait_until("a paused download holds no file", 10, || {
+        opens_with_share(&file, 0)
+    })
+    .await;
+
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes[100_000] ^= 0xff;
+    std::fs::write(&file, &bytes).unwrap();
+    engine.set_paused(&hash, false).await.unwrap();
+    engine.recheck(&hash).await.unwrap();
+    let good = std::fs::read(&tor.source_file).unwrap();
+    wait_until("the damaged piece is downloaded again", 30, || {
+        row(&engine, &hash).state == SeedState::Seeding && std::fs::read(&file).unwrap() == good
+    })
+    .await;
+    engine.shutdown().await;
+    source.stop().await;
+}

@@ -11,6 +11,12 @@
 //! A `DiskStorage` reads and writes the files of one torrent; its `DiskLayout`, shared with
 //! the engine, knows where each file is right now. Renaming a file renames it on disk while the
 //! storage keeps it open (Windows allows that: files are opened with FILE_SHARE_DELETE).
+//!
+//! A file is opened when a piece of it is read or written, and only then: a queued or paused
+//! download holds no file. A complete file is open for reading at most, so other programs can
+//! run it, mount it or open it for themselves. A file nobody chose is created only when a piece
+//! it shares with a chosen one is written, and then as a sparse file: without that Windows
+//! fills everything before that piece with zeros on disk.
 
 use std::{
     any::TypeId,
@@ -19,7 +25,7 @@ use std::{
     io::IoSlice,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Weak,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -32,7 +38,7 @@ use librqbit::{
         filesystem::{FilesystemStorageFactory, OurFileExt},
     },
 };
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Mutex, RwLock, RwLockWriteGuard};
 
 use crate::preflight::{Metainfo, validate_component};
 
@@ -76,7 +82,12 @@ pub fn validate_file_name(name: &str) -> anyhow::Result<()> {
         !name.ends_with(INCOMPLETE_EXT),
         "A name cannot end with {INCOMPLETE_EXT}, which marks unfinished files"
     );
-    ensure!(name.len() <= 255, "The name is too long");
+    // Windows counts UTF-16 units, 255 of them in a name, and an unfinished file needs room for
+    // its ending.
+    ensure!(
+        name.encode_utf16().count() + INCOMPLETE_EXT.len() <= 255,
+        "The name is too long"
+    );
     validate_component(name).map_err(|_| anyhow::anyhow!("\"{name}\" is reserved by Windows"))
 }
 
@@ -170,15 +181,34 @@ pub(crate) fn plan_rename(
 struct Place {
     rel: PathBuf,
     length: u64,
-    /// Where the storage opened it; None until then.
+    /// Where the storage found or created it; None until then.
     on_disk: Option<PathBuf>,
+    /// It got its full size on disk, so it must not become sparse.
+    preallocated: bool,
 }
+
+/// The handle of one file.
+enum Slot {
+    /// Not open: opened by the next read or write.
+    Shut,
+    Open { file: File, writable: bool },
+    /// The torrent paused or stopped and another storage took over (`take`).
+    Gone,
+}
+
+type Slots = Vec<RwLock<Slot>>;
 
 /// Where each file of one download is, shared by the engine and the download's storage.
 pub(crate) struct DiskLayout {
     folder: PathBuf,
     /// By torrent file index; None for padding files.
     places: Mutex<Vec<Option<Place>>>,
+    /// By torrent file index: written since its data was last flushed to the disk itself.
+    unflushed: Vec<AtomicBool>,
+    /// The handles of the storage in use now.
+    open: Mutex<Weak<Slots>>,
+    /// `settle` is at work.
+    settling: AtomicBool,
     preallocate: bool,
     incomplete_ext: AtomicBool,
 }
@@ -197,11 +227,15 @@ impl DiskLayout {
                 rel: file.path.iter().collect(),
                 length: file.length,
                 on_disk: None,
+                preallocated: false,
             });
         }
         Arc::new(Self {
             folder: folder.to_owned(),
             places: Mutex::new(places),
+            unflushed: (0..count).map(|_| AtomicBool::new(false)).collect(),
+            open: Mutex::new(Weak::new()),
+            settling: AtomicBool::new(false),
             preallocate,
             incomplete_ext: AtomicBool::new(incomplete_ext),
         })
@@ -220,6 +254,209 @@ impl DiskLayout {
             .as_ref()?
             .on_disk
             .clone()
+    }
+
+    fn new_slots(&self, count: usize) -> Arc<Slots> {
+        let slots = Arc::new((0..count).map(|_| RwLock::new(Slot::Shut)).collect());
+        *self.open.lock() = Arc::downgrade(&slots);
+        slots
+    }
+
+    /// Whichever of its two names the file has on disk, if any.
+    fn find(&self, place: &Place) -> anyhow::Result<Option<PathBuf>> {
+        let full = self.folder.join(&place.rel);
+        let marked = with_incomplete_ext(&full);
+        let has_full = full.try_exists()?;
+        let has_marked = marked.try_exists()?;
+        ensure!(
+            !(has_full && has_marked),
+            "Both {} and {} exist. Move one of them away first",
+            full.display(),
+            marked.display()
+        );
+        Ok(if has_marked {
+            Some(marked)
+        } else {
+            has_full.then_some(full)
+        })
+    }
+
+    fn open_for_reading(&self, index: usize) -> anyhow::Result<File> {
+        // Held while opening, so that a rename (`sync_names`) does not move the file away.
+        let mut places = self.places.lock();
+        let place = places
+            .get_mut(index)
+            .and_then(Option::as_mut)
+            .context("no such file")?;
+        if place.on_disk.is_none() {
+            place.on_disk = self.find(place)?;
+        }
+        let path = place.on_disk.as_ref().context("the file is not there yet")?;
+        File::open(path).with_context(|| format!("Could not open {}", path.display()))
+    }
+
+    /// Opens the file for writing. A file that was never there is created. One that was there
+    /// and is gone (deleted or moved by hand) is made anew only `after_check`, which counted its
+    /// pieces as missing; later they would pass for downloaded in a new empty file.
+    fn open_for_writing(&self, index: usize, after_check: bool) -> anyhow::Result<File> {
+        let mut places = self.places.lock();
+        let place = places
+            .get_mut(index)
+            .and_then(Option::as_mut)
+            .context("no such file")?;
+        if place.on_disk.is_none() {
+            place.on_disk = self.find(place)?;
+        }
+        let known = place.on_disk.is_some();
+        let path = match &place.on_disk {
+            Some(path) => path.clone(),
+            None => {
+                // A new file gets the ending while the option is on.
+                let full = self.folder.join(&place.rel);
+                if self.incomplete_ext.load(Ordering::SeqCst) {
+                    with_incomplete_ext(&full)
+                } else {
+                    full
+                }
+            }
+        };
+        if !known || after_check {
+            let dir = path.parent().context("bug: no parent")?;
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("Could not create {}", dir.display()))?;
+        }
+        // A download always resumes over its own files (`AddTorrentOptions::overwrite`).
+        let file = match OpenOptions::new()
+            .create(!known || after_check)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(e) if known && !after_check && e.kind() == std::io::ErrorKind::NotFound => {
+                bail!(
+                    "{} is gone from the disk. Check the files again to download it once more",
+                    path.display()
+                );
+            }
+            Err(e) => {
+                return Err(e).with_context(|| format!("Could not open {}", path.display()));
+            }
+        };
+        #[cfg(windows)]
+        if !place.preallocated {
+            librqbit::storage::filesystem::mark_file_sparse(&file);
+        }
+        place.on_disk = Some(path);
+        Ok(file)
+    }
+
+    fn written(&self, index: usize) {
+        if let Some(unflushed) = self.unflushed.get(index) {
+            unflushed.store(true, Ordering::Release);
+        }
+    }
+
+    /// Flushes what was written since the last call from Windows' cache to the disk itself. The
+    /// saved list of checked pieces is written after it, so that after a power cut it never
+    /// vouches for data that did not reach the disk.
+    pub(crate) fn flush_data(&self) -> anyhow::Result<()> {
+        for index in 0..self.unflushed.len() {
+            self.flush_file(index)?;
+        }
+        Ok(())
+    }
+
+    fn flush_file(&self, index: usize) -> anyhow::Result<()> {
+        if !self.unflushed[index].swap(false, Ordering::AcqRel) {
+            return Ok(());
+        }
+        let flushed = self.flush_handle(index).and_then(|file| match file {
+            Some(file) => Ok(file.sync_data()?),
+            None => Ok(()),
+        });
+        if flushed.is_err() {
+            self.unflushed[index].store(true, Ordering::Release);
+        }
+        flushed.context("Could not flush the downloaded data to the disk")
+    }
+
+    /// A handle of its own to flush the file with, so that reads, writes and a pause do not wait
+    /// for the disk. None when the file is gone: the next check finds that.
+    fn flush_handle(&self, index: usize) -> anyhow::Result<Option<File>> {
+        if let Some(slots) = self.open.lock().upgrade()
+            && let Some(slot) = slots.get(index)
+            && let Slot::Open {
+                file,
+                writable: true,
+            } = &*slot.read()
+        {
+            return Ok(Some(file.try_clone()?));
+        }
+        // Flushing any handle flushes all the cached data of the file.
+        let places = self.places.lock();
+        let Some(path) = places
+            .get(index)
+            .and_then(Option::as_ref)
+            .and_then(|p| p.on_disk.as_ref())
+        else {
+            return Ok(None);
+        };
+        match OpenOptions::new().write(true).open(path) {
+            Ok(file) => Ok(Some(file)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| format!("Could not open {}", path.display())),
+        }
+    }
+
+    /// The complete files still open for writing. `progress` is the bytes each file has.
+    pub(crate) fn to_settle(&self, progress: &[u64]) -> Vec<usize> {
+        let Some(slots) = self.open.lock().upgrade() else {
+            return Vec::new();
+        };
+        let places = self.places.lock();
+        places
+            .iter()
+            .enumerate()
+            .filter(|(index, place)| {
+                let complete = place.as_ref().is_some_and(|p| {
+                    progress.get(*index).is_some_and(|&have| have >= p.length)
+                });
+                complete
+                    && slots.get(*index).and_then(|s| s.try_read()).is_some_and(|s| {
+                        matches!(*s, Slot::Open { writable: true, .. })
+                    })
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// Closes these complete files; they open again for reading. While a program holds a file
+    /// open for writing, Windows does not run it, mount it, or give it to a program that wants
+    /// it unchanged. Waits for the disk: not on an async thread.
+    pub(crate) fn settle(&self, files: &[usize]) {
+        if self.settling.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        for &index in files {
+            if let Err(e) = self.flush_file(index) {
+                tracing::debug!("{e:#}");
+                continue;
+            }
+            let Some(slots) = self.open.lock().upgrade() else {
+                break;
+            };
+            if let Some(slot) = slots.get(index) {
+                let mut slot = slot.write();
+                if matches!(*slot, Slot::Open { writable: true, .. })
+                    && !self.unflushed[index].load(Ordering::Acquire)
+                {
+                    *slot = Slot::Shut;
+                }
+            }
+        }
+        self.settling.store(false, Ordering::Release);
     }
 
     /// Gives every file the name it should have now: `<name>.!qB` while it is incomplete and
@@ -419,7 +656,8 @@ impl StorageFactory for DiskStorageFactory {
     ) -> anyhow::Result<DiskStorage> {
         Ok(DiskStorage {
             layout: self.layout.clone(),
-            files: Vec::new(),
+            slots: Arc::new(Vec::new()),
+            checked: false,
         })
     }
 
@@ -434,78 +672,108 @@ impl StorageFactory for DiskStorageFactory {
 
 pub(crate) struct DiskStorage {
     layout: Arc<DiskLayout>,
-    /// By torrent file index; None for padding files (and after `take`).
-    files: Vec<RwLock<Option<File>>>,
+    /// By torrent file index.
+    slots: Arc<Slots>,
+    /// False until the check of the files is over (the storage that ran it is then replaced).
+    checked: bool,
 }
 
 impl DiskStorage {
-    fn file(&self, index: usize) -> anyhow::Result<parking_lot::MappedRwLockReadGuard<'_, File>> {
-        let lock = self.files.get(index).context("no such file")?;
-        parking_lot::RwLockReadGuard::try_map(lock.read(), Option::as_ref)
-            .ok()
-            .context("the file is closed")
+    fn slot(&self, index: usize) -> anyhow::Result<&RwLock<Slot>> {
+        self.slots.get(index).context("no such file")
+    }
+
+    /// Runs `f` on the file, opened for writing.
+    fn write<R>(
+        &self,
+        index: usize,
+        f: impl FnOnce(&File) -> anyhow::Result<R>,
+    ) -> anyhow::Result<R> {
+        let lock = self.slot(index)?;
+        let mut slot = lock.read();
+        if !matches!(*slot, Slot::Open { writable: true, .. }) {
+            drop(slot);
+            let mut open = lock.write();
+            match *open {
+                Slot::Open { writable: true, .. } => {}
+                Slot::Gone => bail!("the file is closed"),
+                _ => {
+                    *open = Slot::Open {
+                        file: self.layout.open_for_writing(index, !self.checked)?,
+                        writable: true,
+                    }
+                }
+            }
+            slot = RwLockWriteGuard::downgrade(open);
+        }
+        let Slot::Open { file, .. } = &*slot else {
+            bail!("the file is closed");
+        };
+        f(file)
     }
 }
 
 impl TorrentStorage for DiskStorage {
+    /// Finds the files that are there. Nothing is opened or created yet.
     fn init(
         &mut self,
         _shared: &ManagedTorrentShared,
         metadata: &TorrentMetadata,
     ) -> anyhow::Result<()> {
-        let ext = self.layout.incomplete_ext.load(Ordering::SeqCst);
-        let mut places = self.layout.places.lock();
-        let mut files = Vec::with_capacity(metadata.file_infos.len());
-        for (index, info) in metadata.file_infos.iter().enumerate() {
-            if info.attrs.padding {
-                files.push(RwLock::new(None));
-                continue;
+        // An unplugged drive must not pass for a download that has nothing yet: the check
+        // would forget its pieces.
+        ensure!(
+            self.layout.folder.ancestors().any(Path::is_dir),
+            "Could not open {}. Is its drive connected?",
+            self.layout.folder.display()
+        );
+        {
+            let mut places = self.layout.places.lock();
+            for (index, info) in metadata.file_infos.iter().enumerate() {
+                if info.attrs.padding {
+                    continue;
+                }
+                let place = places
+                    .get_mut(index)
+                    .and_then(Option::as_mut)
+                    .with_context(|| format!("bug: no place for file {index}"))?;
+                place.on_disk = self.layout.find(place)?;
             }
-            let place = places
-                .get_mut(index)
-                .and_then(Option::as_mut)
-                .with_context(|| format!("bug: no place for file {index}"))?;
-            let full = self.layout.folder.join(&place.rel);
-            let marked = with_incomplete_ext(&full);
-            // Whichever name the file has now; a new file gets the ending while the option
-            // is on.
-            let has_full = full.try_exists()?;
-            let has_marked = marked.try_exists()?;
-            ensure!(
-                !(has_full && has_marked),
-                "Both {} and {} exist. Move one of them away first",
-                full.display(),
-                marked.display()
-            );
-            let path = if has_marked {
-                marked
-            } else if has_full || !ext {
-                full
-            } else {
-                marked
-            };
-            std::fs::create_dir_all(path.parent().context("bug: no parent")?)?;
-            // A download always resumes over its own files (`AddTorrentOptions::overwrite`).
-            let file = OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .open(&path)
-                .with_context(|| format!("Could not open {}", path.display()))?;
-            place.on_disk = Some(path);
-            files.push(RwLock::new(Some(file)));
         }
-        self.files = files;
+        self.slots = self.layout.new_slots(metadata.file_infos.len());
         Ok(())
     }
 
     fn pread_exact(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
-        self.file(file_id)?.pread_exact(offset, buf)
+        if buf.is_empty() {
+            return Ok(());
+        }
+        let lock = self.slot(file_id)?;
+        let mut slot = lock.read();
+        if matches!(*slot, Slot::Shut) {
+            drop(slot);
+            let mut open = lock.write();
+            if matches!(*open, Slot::Shut) {
+                *open = Slot::Open {
+                    file: self.layout.open_for_reading(file_id)?,
+                    writable: false,
+                };
+            }
+            slot = RwLockWriteGuard::downgrade(open);
+        }
+        let Slot::Open { file, .. } = &*slot else {
+            bail!("the file is closed");
+        };
+        file.pread_exact(offset, buf)
     }
 
     fn pwrite_all(&self, file_id: usize, offset: u64, buf: &[u8]) -> anyhow::Result<()> {
-        self.file(file_id)?.pwrite_all(offset, buf)
+        if buf.is_empty() {
+            return Ok(());
+        }
+        self.write(file_id, |file| file.pwrite_all(offset, buf))?;
+        self.layout.written(file_id);
+        Ok(())
     }
 
     fn pwrite_all_vectored(
@@ -514,7 +782,12 @@ impl TorrentStorage for DiskStorage {
         offset: u64,
         bufs: [IoSlice<'_>; 2],
     ) -> anyhow::Result<usize> {
-        self.file(file_id)?.pwrite_all_vectored(offset, bufs)
+        if bufs.iter().all(|b| b.is_empty()) {
+            return Ok(0);
+        }
+        let written = self.write(file_id, |file| file.pwrite_all_vectored(offset, bufs))?;
+        self.layout.written(file_id);
+        Ok(written)
     }
 
     fn remove_file(&self, file_id: usize, _filename: &Path) -> anyhow::Result<()> {
@@ -537,25 +810,36 @@ impl TorrentStorage for DiskStorage {
         Ok(())
     }
 
-    /// Called for every wanted file once the torrent is checked. Preallocated files get their
-    /// clusters now; the others become sparse first, as rqbit's own storage makes them.
+    /// Called for every wanted file once the torrent is checked, and for a file chosen later.
+    /// Preallocated files get their clusters now; the others are sparse, as rqbit's own storage
+    /// makes them.
     fn ensure_file_length(&self, file_id: usize, length: u64) -> anyhow::Result<()> {
-        let file = self.file(file_id)?;
-        #[cfg(windows)]
-        if !self.layout.preallocate {
-            librqbit::storage::filesystem::mark_file_sparse(&file);
+        {
+            let mut places = self.layout.places.lock();
+            let place = places
+                .get_mut(file_id)
+                .and_then(Option::as_mut)
+                .context("no such file")?;
+            place.preallocated = self.layout.preallocate;
+            // A complete file, or one that got its size before: no need to open it for writing.
+            if let Some(path) = &place.on_disk
+                && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == length)
+            {
+                return Ok(());
+            }
         }
-        Ok(file.set_len(length)?)
+        self.write(file_id, |file| Ok(file.set_len(length)?))
     }
 
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
+        for slot in self.slots.iter() {
+            // Waits for a read or a write under way; later ones are refused.
+            *slot.write() = Slot::Gone;
+        }
         Ok(Box::new(Self {
             layout: self.layout.clone(),
-            files: self
-                .files
-                .iter()
-                .map(|f| RwLock::new(f.write().take()))
-                .collect(),
+            slots: self.layout.new_slots(self.slots.len()),
+            checked: true,
         }))
     }
 }
