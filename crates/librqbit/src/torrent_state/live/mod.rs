@@ -1010,6 +1010,7 @@ impl TorrentStateLive {
             .context("bug: pausing already paused torrent")?;
         // into_chunks() will requeue any in-flight pieces
         let chunk_tracker = piece_tracker.into_chunks();
+        *self.shared.last_hns.lock() = Some((*chunk_tracker.get_hns(), self.lengths.total_length()));
 
         Ok(TorrentStatePaused {
             shared: self.shared.clone(),
@@ -1164,6 +1165,8 @@ impl TorrentStateLive {
             if chunks.get_selected_pieces()[id.get_usize()] {
                 locked.try_flush_bitv(&self.shared, false);
                 info!(id=self.shared.id, info_hash=?self.shared.info_hash, "torrent finished downloading");
+                // BoltTorrent: the trackers hear of it now, not at the next interval.
+                self.shared.reannounce.notify_waiters();
             }
             self.finished_notify.notify_waiters();
 

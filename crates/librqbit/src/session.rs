@@ -1921,6 +1921,7 @@ impl Session {
                 tracker_status: Default::default(),
                 tracker_failures: Default::default(),
                 traffic: Default::default(),
+                last_hns: Default::default(),
                 super_seeding: std::sync::atomic::AtomicBool::new(opts.super_seeding),
                 web_seeds: parking_lot::RwLock::new(web_seeds),
                 piece_order: std::sync::atomic::AtomicU8::new(opts.piece_order.to_bits()),
@@ -2192,10 +2193,7 @@ impl Session {
         }
         trackers.sort();
 
-        let tracker_rx_stats = PeerRxTorrentInfo {
-            info_hash,
-            session: self.clone(),
-        };
+        let tracker_rx_stats = PeerRxTorrentInfo::new(info_hash, self.clone());
         let tracker_rx = TrackerComms::start(
             info_hash,
             self.peer_id,
@@ -2745,10 +2743,39 @@ fn remove_files_and_dirs(infos: &FileInfos, files: &dyn TorrentStorage) {
 struct PeerRxTorrentInfo {
     info_hash: Id20,
     session: Arc<Session>,
+    /// BoltTorrent: (sent, downloaded) when this stream began: trackers are told what came after
+    /// their "started" (BEP 3).
+    before: (u64, u64),
+    /// BoltTorrent: the torrent, kept for the numbers of the "stopped" announce: that one goes
+    /// out when the torrent is paused or gone already (rqbit said "uploaded 0" then).
+    torrent: parking_lot::Mutex<Option<Arc<crate::torrent_state::ManagedTorrentShared>>>,
 }
 
-impl tracker_comms::TorrentStatsProvider for PeerRxTorrentInfo {
-    fn on_tracker_event(&self, tracker: &url::Url, event: tracker_comms::TrackerEvent) {
+impl PeerRxTorrentInfo {
+    fn new(info_hash: Id20, session: Arc<Session>) -> Self {
+        let this = Self {
+            info_hash,
+            session,
+            before: (0, 0),
+            torrent: Default::default(),
+        };
+        let before = this.find().map(|mt| Self::moved(&mt.shared));
+        Self {
+            before: before.unwrap_or_default(),
+            ..this
+        }
+    }
+
+    /// Sent to peers, and downloaded and checked, in this run of the program.
+    fn moved(shared: &crate::torrent_state::ManagedTorrentShared) -> (u64, u64) {
+        (
+            shared.traffic.up.load(Ordering::Relaxed),
+            shared.traffic.disk.load(Ordering::Relaxed),
+        )
+    }
+
+    /// The torrent, while it is in the session (not another one added later with its hash).
+    fn find(&self) -> Option<Arc<ManagedTorrent>> {
         let mt = self.session.with_torrents(|torrents| {
             for (_, mt) in torrents {
                 if mt.info_hash() == self.info_hash {
@@ -2756,44 +2783,66 @@ impl tracker_comms::TorrentStatsProvider for PeerRxTorrentInfo {
                 }
             }
             None
-        });
-        if let Some(mt) = mt {
+        })?;
+        let mut known = self.torrent.lock();
+        match known.as_ref() {
+            Some(shared) if !Arc::ptr_eq(shared, &mt.shared) => return None,
+            Some(_) => {}
+            None => *known = Some(mt.shared.clone()),
+        }
+        drop(known);
+        Some(mt)
+    }
+}
+
+impl tracker_comms::TorrentStatsProvider for PeerRxTorrentInfo {
+    fn on_tracker_event(&self, tracker: &url::Url, event: tracker_comms::TrackerEvent) {
+        if let Some(mt) = self.find() {
             mt.shared.record_tracker_event(tracker, event);
         }
     }
 
     fn get(&self) -> tracker_comms::TrackerCommsStats {
-        let mt = self.session.with_torrents(|torrents| {
-            for (_, mt) in torrents {
-                if mt.info_hash() == self.info_hash {
-                    return Some(mt.clone());
-                }
-            }
-            None
-        });
-        let mt = match mt {
-            Some(mt) => mt,
-            None => {
-                trace!(info_hash=?self.info_hash, "can't find torrent in the session, using default stats");
-                return Default::default();
-            }
-        };
-        let stats = mt.stats();
-
         use crate::torrent_state::stats::TorrentStatsState as TS;
         use tracker_comms::TrackerCommsStatsState as S;
 
-        tracker_comms::TrackerCommsStats {
-            downloaded_bytes: stats.progress_bytes,
-            total_bytes: stats.total_bytes,
-            uploaded_bytes: stats.uploaded_bytes,
-            torrent_state: match stats.state {
+        let mt = self.find();
+        let Some(shared) = self.torrent.lock().clone() else {
+            // A magnet whose metadata is being looked for: the size is not known, only that
+            // nothing is here yet ("left 0" would make us a seed). As libtorrent does.
+            return tracker_comms::TrackerCommsStats {
+                total_bytes: u64::from(librqbit_core::constants::CHUNK_SIZE),
+                ..Default::default()
+            };
+        };
+        let moved = Self::moved(&shared);
+        let mut result = tracker_comms::TrackerCommsStats {
+            uploaded_bytes: moved.0.saturating_sub(self.before.0),
+            fetched_bytes: moved.1.saturating_sub(self.before.1),
+            ..Default::default()
+        };
+        if let Some(mt) = &mt {
+            let stats = mt.stats();
+            result.downloaded_bytes = stats.progress_bytes;
+            result.total_bytes = stats.total_bytes;
+            result.torrent_state = match stats.state {
                 TS::Initializing { .. } => S::Initializing,
                 TS::Live => S::Live,
                 TS::Paused => S::Paused,
                 TS::Error => S::None,
-            },
+            };
         }
+        let now = mt.as_ref().and_then(|mt| {
+            let size = mt.with_metadata(|m| m.info.lengths().total_length()).ok()?;
+            Some((mt.have_needed_selected()?, size))
+        });
+        if let Some((hns, size)) = now.or_else(|| *shared.last_hns.lock()) {
+            result.downloaded_bytes = hns.progress();
+            result.total_bytes = hns.total();
+            // A file left out is not wanted, but the torrent is not complete without it.
+            result.complete = hns.have_bytes >= size;
+        }
+        result
     }
 }
 

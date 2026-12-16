@@ -226,6 +226,9 @@ pub struct ManagedTorrentShared {
         parking_lot::Mutex<std::collections::BTreeMap<String, TrackerStatus>>,
     pub(crate) tracker_failures: parking_lot::Mutex<VecDeque<(String, String)>>,
     pub(crate) traffic: TrafficCounters,
+    /// BoltTorrent: how much was there when the torrent last stopped, and its size, for the
+    /// "stopped" announce of a torrent that is gone from the session by then.
+    pub(crate) last_hns: parking_lot::Mutex<Option<(crate::chunk_tracker::HaveNeededSelected, u64)>>,
     /// BEP 16. Kept across pause and resume; takes effect while we have every piece.
     pub(crate) super_seeding: AtomicBool,
     /// BEP 19 web seeds (http and https only), from the .torrent's `url-list` or set with
@@ -799,6 +802,17 @@ impl ManagedTorrent {
             traffic.down.load(Ordering::Relaxed),
             traffic.disk.load(Ordering::Relaxed),
         )
+    }
+
+    /// BoltTorrent: what is here and what is wanted, while the torrent is live or paused.
+    pub(crate) fn have_needed_selected(
+        &self,
+    ) -> Option<crate::chunk_tracker::HaveNeededSelected> {
+        match &self.locked.read().state {
+            ManagedTorrentState::Live(l) => l.get_hns(),
+            ManagedTorrentState::Paused(p) => Some(*p.hns()),
+            _ => None,
+        }
     }
 
     /// The checked pieces in wire order (MSB first) and the number of pieces.

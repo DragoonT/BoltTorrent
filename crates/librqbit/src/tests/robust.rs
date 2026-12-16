@@ -761,3 +761,98 @@ async fn keep_alives_go_out_while_pieces_arrive() {
     sender.abort();
     s.stop().await;
 }
+/// An HTTP tracker that answers with no peers. Returns its announce URL and the announces it
+/// got, each as "event uploaded downloaded left".
+async fn tracker() -> (String, Arc<parking_lot::Mutex<Vec<String>>>) {
+    use tokio::io::AsyncReadExt;
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let url = format!("http://{}/announce", l.local_addr().unwrap());
+    let log = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let asked = log.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = l.accept().await.unwrap();
+            let asked = asked.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let query = request.split([' ', '?']).nth(2).unwrap_or_default();
+                let field = |name: &str| {
+                    let v = query.split('&').find_map(|p| p.strip_prefix(name));
+                    v.unwrap_or("-").to_owned()
+                };
+                asked.lock().push(format!(
+                    "{} {} {} {}",
+                    field("event="),
+                    field("uploaded="),
+                    field("downloaded="),
+                    field("left=")
+                ));
+                let body = "d8:intervali1800e5:peers0:e";
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n", body.len());
+                let answer = format!("{head}Connection: close\r\n\r\n{body}");
+                let _ = s.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    (url, log)
+}
+
+/// What a tracker hears of a seed that is paused and of a download that is removed: true
+/// numbers to the end, and "completed" as soon as the download is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn trackers_are_told_true_numbers() {
+    const PIECES: usize = 10;
+    let size = PIECES * PIECE;
+    let dir = tempfile::tempdir().unwrap();
+    let with_trackers = |o: &mut SessionOptions| {
+        o.disable_trackers = false;
+        o.tracker_options.stop_timeout = Duration::from_secs(3);
+    };
+    let (url, said) = tracker().await;
+    let said = || said.lock().clone();
+
+    let seed_dir = dir.path().join("s");
+    std::fs::create_dir_all(&seed_dir).unwrap();
+    let file = seed_dir.join("data.bin");
+    create_new_file_with_random_content(&file, size);
+    let seed = session_with(&seed_dir, with_trackers).await;
+    let (torrent, seed_handle) = seed
+        .create_and_serve_torrent(
+            &file,
+            CreateTorrentOptions {
+                piece_length: Some(PIECE as u32),
+                trackers: vec![url],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let within = Duration::from_secs(10);
+    wait_for("the seed's start", within, || said().len() == 1).await;
+    assert_eq!(said()[0], "started 0 0 0");
+
+    let leech_dir = dir.path().join("l");
+    let s = session_with(&leech_dir, with_trackers).await;
+    let handle = leech(&s, &torrent.as_bytes().unwrap(), &leech_dir, None).await;
+    wait_for("the download's start", within, || said().len() == 2).await;
+    assert_eq!(said()[1], format!("started 0 0 {size}"));
+    add_peer(&handle, seed.listen_addr().unwrap());
+    wait_for("the end of the download", within, || said().len() == 3).await;
+    assert_eq!(said()[2], format!("completed 0 {size} 0"));
+
+    seed.pause(&seed_handle).await.unwrap();
+    wait_for("the seed's stop", within, || said().len() == 4).await;
+    assert_eq!(said()[3], format!("stopped {size} 0 0"));
+    s.delete(handle.id().into(), false).await.unwrap();
+    wait_for("the download's stop", within, || said().len() == 5).await;
+    assert_eq!(said()[4], format!("stopped 0 {size} 0"));
+
+    // The seed goes on: counted from the new "started".
+    seed.unpause(&seed_handle).await.unwrap();
+    wait_for("the seed's second start", within, || said().len() == 6).await;
+    assert_eq!(said()[5], "started 0 0 0");
+    s.stop().await;
+    seed.stop().await;
+}
