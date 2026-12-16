@@ -135,6 +135,10 @@ impl PieceTracker {
         for piece in self.inflight.into_keys() {
             self.chunks.mark_piece_broken_if_not_have(piece);
         }
+        // BoltTorrent: and those whose hash was being checked at this moment. They are neither
+        // in flight nor had, and nobody will mark them any more: without this the torrent
+        // stayed unfinished until the next recheck.
+        self.chunks.queue_missing_pieces();
         self.chunks
     }
 
@@ -683,6 +687,43 @@ mod tests {
         match result {
             AcquireResult::Reserved(p) => assert_eq!(p.get(), 0),
             _ => panic!("Expected to reserve piece 0 after into_chunks"),
+        }
+    }
+
+    /// A pause between a piece's last block and the end of its hash check.
+    #[test]
+    fn into_chunks_queues_a_piece_that_was_being_checked() {
+        let mut tracker = PieceTracker::new(make_test_chunk_tracker(3));
+        let file_infos = make_test_file_infos(3);
+        let order = make_default_file_priorities(&file_infos);
+        let taken = take_all(&mut tracker, &file_infos, &order, None);
+        assert_eq!(taken.len(), 3);
+        let piece = |i: u32| {
+            let p = tracker.chunks().get_lengths().validate_piece_index(i);
+            p.unwrap()
+        };
+        let (p0, p1, p2) = (piece(0), piece(1), piece(2));
+        // 0 is had, 1 is complete and being checked, 2 is in flight.
+        let block = [0u8; 16384];
+        for p in [p0, p1] {
+            assert!(matches!(
+                tracker.mark_chunk_downloaded(&Piece::from_data(p.get(), 0, &block)),
+                Some(ChunkMarkingResult::Completed)
+            ));
+            tracker.take_inflight(p);
+        }
+        tracker.mark_piece_hash_ok(p0);
+
+        let mut tracker = PieceTracker::new(tracker.into_chunks());
+        let mut taken = take_all(&mut tracker, &file_infos, &order, None);
+        taken.sort_unstable();
+        assert_eq!(taken, vec![1, 2]);
+        // And its block is wanted again, not "done by someone else".
+        for p in [p1, p2] {
+            assert!(matches!(
+                tracker.mark_chunk_downloaded(&Piece::from_data(p.get(), 0, &block)),
+                Some(ChunkMarkingResult::Completed)
+            ));
         }
     }
 

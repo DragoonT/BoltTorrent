@@ -225,7 +225,16 @@ pub struct TorrentStateLive {
 
     /// BoltTorrent: BEP 52 trees of the files, built when a peer first asks for hashes.
     piece_trees: v2_hashes::PieceTreeCache,
+
+    /// BoltTorrent: since when written pieces could not be read back for their hash check, and
+    /// how many ([`Self::check_written_piece`]). `None` while the checks work.
+    unreadable_since: Mutex<Option<(Instant, u32)>>,
 }
+
+/// BoltTorrent: pieces that cannot be read back are fetched again for at least this long and at
+/// least this many times; then the torrent stops with an error.
+const UNREADABLE_FOR: Duration = Duration::from_secs(60);
+const UNREADABLE_PIECES: u32 = 5;
 
 /// What a connected peer holds: a place under the torrent's cap and, when the session has
 /// one, under the session's.
@@ -317,6 +326,7 @@ impl TorrentStateLive {
             ratelimit_upload_tx,
             held_back_outgoing: Default::default(),
             piece_trees: Default::default(),
+            unreadable_since: Default::default(),
         });
 
         state.spawn(
@@ -1119,6 +1129,40 @@ impl TorrentStateLive {
             }
         }
         Ok(())
+    }
+
+    /// BoltTorrent: checks the hash of a piece that was just written and is not in flight any
+    /// more. If it cannot be read back (an antivirus or a backup holds the file for a moment),
+    /// it is queued again: it is in no list by now, so nobody would ever fetch it. A file that
+    /// stays unreadable stops the torrent, or it would download the same pieces for ever.
+    fn check_written_piece(&self, piece: ValidPieceIndex) -> anyhow::Result<bool> {
+        let e = match self.file_ops().check_piece(piece) {
+            Ok(matches) => {
+                *self.unreadable_since.lock() = None;
+                return Ok(matches);
+            }
+            Err(e) => e.context(format!("error checking piece={piece}")),
+        };
+        self.lock_write("piece_not_checked")
+            .get_pieces_mut()?
+            .mark_piece_hash_failed(piece);
+        self.new_pieces_notify.notify_waiters();
+        let for_good = {
+            let mut g = self.unreadable_since.lock();
+            let (since, times) = g.get_or_insert((Instant::now(), 0));
+            *times += 1;
+            *times >= UNREADABLE_PIECES && since.elapsed() >= UNREADABLE_FOR
+        };
+        if for_good {
+            error!(
+                id = self.shared.id,
+                info_hash = ?self.shared.info_hash,
+                "FATAL: downloaded pieces cannot be read back: {e:#}"
+            );
+            self.on_fatal_error(e)?;
+            bail!("downloaded pieces cannot be read back");
+        }
+        Err(e)
     }
 
     /// Records a downloaded piece whose hash matched and tells the peers about it.
@@ -2459,11 +2503,7 @@ impl PeerHandler {
                 None => return Ok(()),
             };
 
-            match state
-                .file_ops()
-                .check_piece(chunk_info.piece_index)
-                .with_context(|| format!("error checking piece={index}"))?
-            {
+            match state.check_written_piece(chunk_info.piece_index)? {
                 true => {
                     // Per-peer piece counters.
                     let piece_len = state.lengths.piece_length(chunk_info.piece_index) as u64;
