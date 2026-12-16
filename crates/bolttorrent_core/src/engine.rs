@@ -392,8 +392,10 @@ impl Engine {
             .with_context(|| format!("cannot create {}", data_dir.display()))?;
         let mut store = Store::load(data_dir.join("seeds.json"))?;
         store.start_writer()?;
-        // The adapter chosen in the window wins over config.toml's.
-        probe.look_at(store.settings.air_adapter.as_deref().unwrap_or(&cfg.interface));
+        // The adapter chosen in the window wins over config.toml's, which the probe was made for.
+        if let Some(name) = &store.settings.air_adapter {
+            probe.look_at(name);
+        }
         if store.upload_limit_unset {
             // The Full-mode limit used to live in config.toml only.
             store.settings.upload_limit_kib = cfg.upload_limit_kib;
@@ -1483,7 +1485,13 @@ impl Shared {
             }
         };
         match (current, probe) {
-            (Some(cur), Ok(now)) if cur == now => {}
+            (Some(cur), Ok(now)) if cur.same_for_air(&now, self.cfg.ipv6) => {
+                if cur != now
+                    && let Link::Up { adapter, .. } = &mut self.view.lock().link
+                {
+                    *adapter = now;
+                }
+            }
             (Some(_), Ok(now)) => {
                 self.adapter_lost("Adapter address changed");
                 self.stop_session(Kind::Air, "Adapter address changed")
@@ -1527,10 +1535,10 @@ impl Shared {
             }
         } else {
             let current = self.view.lock().intake_binding.clone();
-            if current.is_some()
+            if let Some(current) = current
                 && !self
                     .intake_binding()
-                    .is_ok_and(|binding| binding == current)
+                    .is_ok_and(|now| now.is_some_and(|now| current.still_holds(&now)))
             {
                 self.restart_session(Kind::Intake, "Intake adapter changed")
                     .await;
