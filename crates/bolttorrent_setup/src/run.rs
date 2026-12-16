@@ -21,7 +21,7 @@ use crate::{
     plan::{Action, Plan, Request, Step},
     state::{
         APP_EXE, CLASSIC_EXE, DOCS, LEGACY_UNINSTALL, OLD_ICON_LICENCE, RECORD, Record, SETUP_EXE,
-        OLD_SHORTCUT, SHORTCUT, UNINSTALL_KEY, open_copies, read_record, today,
+        SHORTCUT, UNINSTALL_KEY, open_copies, read_record, today,
     },
     sys::{Shortcut, System, is_under, with_suffix},
 };
@@ -574,22 +574,15 @@ impl Run<'_> {
     }
 
     fn start_menu(&mut self) -> Result<(), SetupError> {
-        self.put_shortcut(self.sys.paths.start_menu.join(SHORTCUT))?;
-        self.drop_shortcut(self.sys.paths.start_menu.join(OLD_SHORTCUT))
+        let at = self.sys.paths.start_menu.join(SHORTCUT);
+        self.put_shortcut(at)
     }
 
     fn desktop(&mut self, on: bool) -> Result<(), SetupError> {
         let at = self.sys.paths.desktop.join(SHORTCUT);
         if on {
-            self.put_shortcut(at)?;
-        } else {
-            self.drop_shortcut(at)?;
+            return self.put_shortcut(at);
         }
-        self.drop_shortcut(self.sys.paths.desktop.join(OLD_SHORTCUT))
-    }
-
-    /// Takes away a shortcut of ours; it comes back when the install fails.
-    fn drop_shortcut(&mut self, at: PathBuf) -> Result<(), SetupError> {
         if self.our_shortcut(&at) {
             let fs = &*self.sys.fs;
             self.undo.push(Undo::Bytes {
@@ -606,8 +599,6 @@ impl Run<'_> {
         for at in [
             self.sys.paths.start_menu.join(SHORTCUT),
             self.sys.paths.desktop.join(SHORTCUT),
-            self.sys.paths.start_menu.join(OLD_SHORTCUT),
-            self.sys.paths.desktop.join(OLD_SHORTCUT),
         ] {
             if self.our_shortcut(&at)
                 && let Err(e) = self.sys.fs.remove_file(&at)

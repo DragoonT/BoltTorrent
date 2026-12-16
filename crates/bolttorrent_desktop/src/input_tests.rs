@@ -928,6 +928,18 @@ impl Win {
         self.settle();
     }
 
+    /// Presses «Отменить» in the toast until `done`. The look is one for the whole process: a test
+    /// beside this one may have the motion on, and then the toast can move between the look at it
+    /// and the press.
+    fn undo_until(&mut self, what: &str, done: impl Fn(&mut Win) -> bool) {
+        self.tick_until(what, |w| {
+            if !done(w) && w.drawn("set-saved-undo") {
+                w.click_at("set-saved-undo");
+            }
+            done(w)
+        });
+    }
+
     /// The placeholders of the boxes that take text on screen.
     fn placeholders(&mut self) -> Vec<String> {
         self.boxes_on_screen().into_iter().map(|(_, p)| p).collect()
@@ -1192,14 +1204,7 @@ fn changed_by_you_lists_resets_one_and_resets_all_with_undo(cx: &mut TestAppCont
         let was = at.replace(w.cx.debug_bounds("set-saved-undo"));
         was.is_some() && was == at
     });
-    // The look is one for the whole process: a test beside this one may move the toast between
-    // the look at it and the press, so the press is made again until it lands.
-    w.tick_until("«Отменить» took the press and the guard is off again", |w| {
-        if w.read(guard) && w.drawn("set-saved-undo") {
-            w.click_at("set-saved-undo");
-        }
-        !w.read(guard)
-    });
+    w.undo_until("«Отменить» took the press and the guard is off again", |w| !w.read(guard));
     assert_eq!(w.read(ask_remove), ask0, "a row put back before «Вернуть всё» stays back");
 }
 
@@ -1291,8 +1296,7 @@ fn a_switch_row_saves_dims_its_dependents_and_undo_takes_it_back(cx: &mut TestAp
         "the dependent box is inert"
     );
     // «Отменить» in the toast turns it back on.
-    w.click_at("set-saved-undo");
-    assert!(w.read(guard), "undo puts the guard back");
+    w.undo_until("undo puts the guard back", |w| w.read(guard));
     assert!(
         w.cx.debug_bounds("set-saved-undo").is_none(),
         "the toast goes with its undo"
@@ -1314,8 +1318,7 @@ fn the_folder_button_asks_for_a_folder_and_reset_clears_it(cx: &mut TestAppConte
     w.settle();
     assert_eq!(dir(&mut w).as_deref(), Some("D:\\Picked"));
     // «Отменить» puts the old folder back.
-    w.click_at("set-saved-undo");
-    assert_eq!(dir(&mut w), before);
+    w.undo_until("the old folder is back", |w| dir(w) == before);
 }
 
 // ---- round 12: the audit's quick fixes -------------------------------------------------------

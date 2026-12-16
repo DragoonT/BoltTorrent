@@ -27,8 +27,7 @@ impl std::fmt::Debug for Root {
     }
 }
 
-/// The name Windows shows. The names of keys, files and folders keep the word the program had before
-/// (BoltTorrent): what is registered and stored on people's computers is found by them.
+/// The name Windows shows.
 pub const APP_NAME: &str = "BoltTorrent";
 
 const PROG_TORRENT: &str = "BoltTorrent.torrent";
@@ -387,23 +386,6 @@ pub fn set_notifications(
     }
 }
 
-/// The sender is registered, but under another name than the program has now (it was BoltTorrent up
-/// to 2.1.0).
-pub fn notifications_renamed(root: &Root, app_id: &str) -> bool {
-    let key = root.classes(&format!("AppUserModelId\\{app_id}"));
-    root.reg.exists(&key) && root.reg.get(&key, "DisplayName").as_deref() != Some(APP_NAME)
-}
-
-/// Gives the program's present name to what an older build registered in Default apps; what is not
-/// registered stays so.
-pub fn refresh_name(root: &Root) -> std::io::Result<()> {
-    let caps = root.capabilities();
-    match root.reg.get(&caps, "ApplicationName") {
-        Some(name) if name != APP_NAME => root.reg.set(&caps, "ApplicationName", APP_NAME),
-        _ => Ok(()),
-    }
-}
-
 pub fn notifications(root: &Root, app_id: &str) -> bool {
     root.reg
         .exists(&root.classes(&format!("AppUserModelId\\{app_id}")))
@@ -642,17 +624,6 @@ pub(crate) mod tests {
             )
             .unwrap();
             assert!(notifications(r, "dev.bolttorrent.test"));
-            // what an older build registered under the old name is noticed
-            assert!(!notifications_renamed(r, "dev.bolttorrent.test"));
-            let key = r.classes("AppUserModelId\\dev.bolttorrent.test");
-            r.reg.set(&key, "DisplayName", "BoltTorrent").unwrap();
-            assert!(notifications_renamed(r, "dev.bolttorrent.test"));
-            // and the name in Default apps changes only where there is one
-            refresh_name(r).unwrap();
-            assert!(r.reg.get(&r.capabilities(), "ApplicationName").is_none());
-            r.reg.set(&r.capabilities(), "ApplicationName", "BoltTorrent").unwrap();
-            refresh_name(r).unwrap();
-            assert_eq!(r.reg.get(&r.capabilities(), "ApplicationName").as_deref(), Some(APP_NAME));
             set_notifications(r, false, "dev.bolttorrent.test", None).unwrap();
             assert!(!notifications(r, "dev.bolttorrent.test"));
         });

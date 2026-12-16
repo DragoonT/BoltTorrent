@@ -931,6 +931,143 @@ dependencies = [
 ]
 
 [[package]]
+name = "bolttorrent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bolttorrent-core",
+ "gpui-kit",
+ "serde",
+ "serde_json",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bolttorrent-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "chrono",
+ "futures",
+ "hex 0.4.3",
+ "librqbit",
+ "librqbit-i2p-sam",
+ "librqbit-upnp",
+ "parking_lot",
+ "rand 0.10.3",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "toml 0.9.12+spec-1.1.0",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bolttorrent-desktop"
+version = "2.1.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "bolttorrent-core",
+ "bolttorrent-services",
+ "chrono",
+ "flate2",
+ "futures",
+ "futures-timer",
+ "gpui-kit",
+ "image",
+ "parking_lot",
+ "png",
+ "raw-window-handle",
+ "regex",
+ "serde",
+ "serde_json",
+ "tiny-skia",
+ "tokio",
+ "tracing",
+ "tray-icon",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bolttorrent-services"
+version = "2.1.0"
+dependencies = [
+ "anyhow",
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "bolttorrent-core",
+ "bolttorrent-winint",
+ "chrono",
+ "encoding_rs",
+ "flate2",
+ "hex 0.4.3",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "lettre",
+ "maxminddb",
+ "parking_lot",
+ "pbkdf2",
+ "quick-xml",
+ "rand 0.10.3",
+ "rcgen",
+ "regex",
+ "reqwest",
+ "rustls",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tauri-winrt-notification",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bolttorrent-setup"
+version = "2.1.0"
+dependencies = [
+ "accesskit 0.25.2",
+ "async-channel",
+ "bolttorrent-winint",
+ "gpui-kit",
+ "png",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+ "zstd",
+]
+
+[[package]]
+name = "bolttorrent-winint"
+version = "2.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "borsh"
 version = "1.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7755,143 +7892,6 @@ checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
 dependencies = [
  "core-foundation-sys",
  "libc",
-]
-
-[[package]]
-name = "bolttorrent"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "gpui-kit",
- "bolttorrent-core",
- "serde",
- "serde_json",
- "tokio",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "bolttorrent-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bytes",
- "chrono",
- "futures",
- "hex 0.4.3",
- "librqbit",
- "librqbit-i2p-sam",
- "librqbit-upnp",
- "parking_lot",
- "rand 0.10.3",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-util",
- "toml 0.9.12+spec-1.1.0",
- "tracing",
- "tracing-subscriber",
- "url",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "bolttorrent-desktop"
-version = "2.1.0"
-dependencies = [
- "anyhow",
- "async-channel",
- "chrono",
- "flate2",
- "futures",
- "futures-timer",
- "gpui-kit",
- "image",
- "parking_lot",
- "png",
- "raw-window-handle",
- "regex",
- "bolttorrent-core",
- "bolttorrent-services",
- "serde",
- "serde_json",
- "tiny-skia",
- "tokio",
- "tracing",
- "tray-icon",
- "windows 0.62.2",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "bolttorrent-services"
-version = "2.1.0"
-dependencies = [
- "anyhow",
- "aws-lc-rs",
- "base64 0.23.1",
- "chrono",
- "encoding_rs",
- "flate2",
- "hex 0.4.3",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "lettre",
- "maxminddb",
- "parking_lot",
- "pbkdf2",
- "quick-xml",
- "rand 0.10.3",
- "rcgen",
- "regex",
- "reqwest",
- "rustls",
- "rustls-pki-types",
- "bolttorrent-core",
- "bolttorrent-winint",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tauri-winrt-notification",
- "tempfile",
- "tokio",
- "tokio-rustls",
- "tracing",
- "tracing-subscriber",
- "url",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "bolttorrent-setup"
-version = "2.1.0"
-dependencies = [
- "accesskit 0.25.2",
- "async-channel",
- "gpui-kit",
- "png",
- "raw-window-handle",
- "bolttorrent-winint",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "windows 0.62.2",
- "windows-sys 0.61.2",
- "zstd",
-]
-
-[[package]]
-name = "bolttorrent-winint"
-version = "2.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

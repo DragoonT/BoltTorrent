@@ -333,14 +333,11 @@ pub fn register_sender(state: &AppState, on: bool) {
         return;
     }
     let root = crate::winint::Root::user();
-    if let Err(e) = crate::winint::refresh_name(&root) {
-        tracing::warn!("Could not update the name in Default apps: {e}");
-    }
     let icon = icon_file(state.engine.data_dir());
-    // a picture from an older build is replaced, as is the name it registered
+    // a picture from an older build is replaced
     let old_icon = std::fs::read(&icon).map_or(true, |b| b != ICON_PNG);
     if crate::winint::notifications(&root, APP_ID) == on
-        && !(on && (old_icon || crate::winint::notifications_renamed(&root, APP_ID)))
+        && !(on && old_icon)
     {
         return;
     }
