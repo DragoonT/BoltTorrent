@@ -5,7 +5,7 @@ use gpui_kit::{AppContext as _, Modifiers, MouseButton, Pixels, Point, TestAppCo
 use super::{Win, click_first_row, open, selected};
 use crate::{
     api::{BackendEvent, Kind, StateName},
-    model::ViewMode,
+    model::{Filter, ViewMode},
     prefs::Look,
     views::list::{actions, menu::RowAct},
 };
@@ -478,8 +478,97 @@ fn a_download_says_that_its_files_are_moved(cx: &mut TestAppContext) {
     let row = w.read(|m| m.torrent(&done).unwrap().clone());
     assert_eq!(row.state, StateName::Moving);
     assert_eq!(crate::present::line(&row, None), "moving files · 43%");
-    assert!(crate::views::list::sort::passes(Kind::Intake, crate::model::Filter::Done, &row));
+    assert!(crate::views::list::sort::passes(Kind::Intake, Filter::Done, &row));
     let share = crate::views::list::sort::share_of(&row).0;
     assert!((share - 0.43).abs() < 0.001, "the bar is the move's: {share}");
     w.wait(|m| m.torrent(&done).unwrap().state == StateName::Done);
+}
+
+/// The Menu key in a list scrolled far down: the menu opens at the row, not where the row would
+/// be in a list that never scrolled.
+#[gpui_kit::test]
+fn the_menu_key_opens_the_menu_at_the_row(cx: &mut TestAppContext) {
+    for (look, view) in [
+        (Look::Tablo, ViewMode::Rows),
+        (Look::Tablo, ViewMode::Table),
+        (Look::Classic, ViewMode::Table),
+    ] {
+        let mut w = open(cx, look);
+        w.update_model(|m, cx| m.set_view(view, cx));
+        populate(&mut w, 1200);
+        click_first_row(&mut w, look);
+        w.keys("end up up up");
+        let hash = selected(&mut w).unwrap();
+        let row = w.cx.debug_bounds(format!("torrent-row-{hash}").leak()).unwrap();
+        w.keys("shift-f10");
+        w.frames(2);
+        let menu = w.cx.debug_bounds("row-menu").unwrap();
+        // It hangs from the row's start, or stands on it; a tall one is moved up by the edge of
+        // the window.
+        let near = |y: Pixels| (y - row.bottom()).as_f32().abs() < 24.;
+        let edge = w.cx.update(|window, _| window.viewport_size().height);
+        let moved = (edge - menu.bottom()).as_f32() < 12. && menu.top() < row.bottom();
+        assert!(
+            near(menu.top()) || near(menu.bottom()) || moved,
+            "{look:?} {view:?}: the menu {menu:?}, the row {row:?}"
+        );
+        assert!(
+            (menu.left() - row.left()).as_f32() < 60.,
+            "{look:?} {view:?}: the menu {menu:?}, the row {row:?}"
+        );
+    }
+}
+
+/// «Что починить», the palette and the journal show a torrent: its row is there whatever the
+/// list was narrowed to.
+#[gpui_kit::test]
+fn a_torrent_shown_from_elsewhere_gets_through_the_filters(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let hash = w.read(|m| {
+            let t = m.list_torrents().into_iter().find(|t| t.error.is_none()).unwrap();
+            t.info_hash.clone()
+        });
+        w.update_model(|m, cx| m.set_search("no such torrent".into(), cx));
+        w.update_model(|m, cx| m.set_filter(Filter::Attention, cx));
+        assert!(w.cx.debug_bounds(format!("torrent-row-{hash}").leak()).is_none());
+        let h = hash.clone();
+        w.update_model(|m, cx| m.open_details(Some(h), None, cx));
+        assert_eq!(selected(&mut w).as_ref(), Some(&hash), "{look:?}");
+        assert!(w.read(|m| m.search.is_empty() && m.reveal_row.is_none()));
+        row_center(&mut w, &hash);
+        // A filter that does not hide it stays.
+        let name = w.read(|m| m.torrent(&hash).unwrap().name.clone());
+        let n = name.clone();
+        w.update_model(|m, cx| m.set_search(n, cx));
+        let h = hash.clone();
+        w.update_model(|m, cx| m.show_in_list(h, cx));
+        assert_eq!(w.read(|m| m.search.clone()), name, "{look:?}");
+    }
+}
+
+/// Twenty thousand downloads: what each snapshot costs the window before anything is drawn.
+#[gpui_kit::test]
+fn a_snapshot_of_twenty_thousand_downloads_is_taken_at_once(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    w.update_model(|m, cx| m.set_mode(Kind::Intake, cx));
+    w.update_model(|m, _| {
+        let mut s = m.snap.as_deref().unwrap().clone();
+        let t = s.torrents.iter().find(|t| t.kind == Kind::Intake && !t.finished);
+        let template = t.unwrap().clone();
+        s.torrents = (0..20_000)
+            .map(|i| {
+                let mut t = template.clone();
+                t.info_hash = format!("{i:040x}");
+                t
+            })
+            .collect();
+        m.note_received(&s);
+        let t = std::time::Instant::now();
+        m.note_received(&s);
+        let took = t.elapsed();
+        println!("note_received of 20000 downloads: {took:?}");
+        assert_eq!(m.received.len(), 20_000);
+        assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    });
 }

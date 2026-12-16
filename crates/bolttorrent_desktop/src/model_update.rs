@@ -167,8 +167,12 @@ impl AppModel {
 
     /// Every snapshot: a downloaded version is installed while nobody is looking.
     pub(crate) fn update_alone(&mut self, cx: &mut Context<Self>) {
-        // A locked window would come back open: it waits for the user to quit.
-        let unseen = !self.shown && !self.prefs.mini.open && !self.win.locked;
+        // A locked window keeps what came meanwhile until the password (`Held`): a restart would
+        // lose it.
+        let unseen = !self.shown
+            && !self.prefs.mini.open
+            && !self.win.panels_up
+            && !self.win.locked;
         if !unseen {
             self.update_watch.hidden = None;
             return;

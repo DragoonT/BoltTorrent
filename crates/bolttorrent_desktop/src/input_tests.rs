@@ -1306,6 +1306,26 @@ fn a_switch_row_saves_dims_its_dependents_and_undo_takes_it_back(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn the_torrents_of_qbittorrent_come_over_from_settings(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Downloads), cx)
+    });
+    w.settle();
+    assert!(w.drawn("set-qb-go-stopped"), "both ways are offered");
+    w.scroll_to("set-qb-go");
+    w.click_at("set-qb-go");
+    w.settle();
+    assert!(!w.drawn("set-qb-go"), "one import at a time");
+    let said = |m: &AppModel| m.toasts.iter().any(|t| t.text.contains("Brought over: 86"));
+    w.tick_until("the toast says how it went", |w| w.read(said));
+    assert!(!w.drawn("set-qb-go"), "nothing is left to bring over");
+    assert!(w.drawn("set-qb-import"), "the row still says how it went");
+    // Opened again, the page has nothing to say about it: no list is left.
+    w.update_model(|m, cx| m.open_settings(false, None, cx));
+}
+
+#[gpui_kit::test]
 fn the_folder_button_asks_for_a_folder_and_reset_clears_it(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Tablo);
     w.update_model(|m, cx| {
@@ -2018,4 +2038,218 @@ fn the_trays_add_opens_the_add_dialog(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);
     w.update_model(|m, cx| crate::app::apply_shell_task(crate::shell::Task::Add, m, cx));
     assert!(w.read(|m| m.gate.as_ref().is_some_and(|g| g.source.is_none())));
+}
+
+/// "Ask before quitting" counts what works in both networks, not only in the open tab.
+#[gpui_kit::test]
+fn quitting_asks_about_the_other_tab_too(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.save_app_settings("", |a| a.behaviour.confirm_exit = true, cx);
+        m.set_mode(Kind::Intake, cx);
+        let mut s = m.snap.as_deref().unwrap().clone();
+        s.torrents.retain(|t| t.kind == Kind::Air);
+        m.snap = Some(Arc::new(s));
+    });
+    let seeds = w.read(crate::views::session_ctl::active_now);
+    assert!(seeds > 0 && w.read(|m| m.list_torrents().is_empty()));
+    assert!(w.read(crate::views::session_ctl::exit_needs_asking));
+    w.update_model(crate::views::session_ctl::ask_exit);
+    let text = w.read(|m| m.win.confirm.as_ref().unwrap().text.clone());
+    assert!(text.contains(&seeds.to_string()), "{text}");
+}
+
+const PASS: &str = "correct horse";
+
+/// Sets a password for the lock and locks the window.
+fn lock(w: &mut Win) {
+    w.update_model(|m, cx| {
+        let hash = bolttorrent_services::behaviour::hash_password(PASS);
+        m.save_app_settings("", |a| a.behaviour.lock_hash = Some(hash), cx);
+        crate::views::session_ctl::set_locked(m, true, cx);
+    });
+}
+
+/// Under the lock nothing opens and takes the keys: the password typed next goes into its own
+/// box, and Enter after it unlocks. What was asked for meanwhile goes on then.
+#[gpui_kit::test]
+fn what_comes_under_the_lock_waits_for_the_password(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        w.update_model(|m, cx| m.save_app_settings("", |a| a.behaviour.confirm_exit = true, cx));
+        lock(&mut w);
+        let magnet = "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=A";
+        w.update_model(|m, cx| m.take_incoming(&[magnet.to_owned()], cx));
+        w.update_model(|m, cx| crate::app::apply_shell_task(crate::shell::Task::Rss, m, cx));
+        w.update_model(crate::views::session_ctl::ask_exit);
+        assert!(
+            w.read(|m| m.gate.is_none() && !m.rss_open && m.win.confirm.is_none()),
+            "{look:?}: nothing opens under the lock"
+        );
+        let pass = w.find(&["Password", "Пароль"]);
+        assert!(pass.focused(&mut w.cx), "{look:?}");
+        w.type_text("wrong");
+        w.keys("enter");
+        assert!(w.read(|m| m.win.locked), "{look:?}: a wrong password, and the window is still here");
+        w.keys("ctrl-a");
+        w.type_text(PASS);
+        w.keys("enter");
+        assert!(w.read(|m| !m.win.locked), "{look:?}");
+        assert!(w.read(|m| m.win.held.is_empty() && m.gate.is_some() && m.rss_open));
+        assert!(w.read(|m| m.win.confirm.is_some()), "{look:?}: now it asks about quitting");
+    }
+}
+
+/// The lock comes over a torrent being added: it and those behind it come again afterwards.
+#[gpui_kit::test]
+fn the_lock_keeps_the_torrents_waiting_to_be_added(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    let links: Vec<crate::api::Source> = ["a", "b"]
+        .map(|c| crate::api::Source::Magnet(format!("magnet:?xt=urn:btih:{}", c.repeat(40))))
+        .to_vec();
+    let all = links.clone();
+    w.update_model(|m, cx| m.take_sources(Kind::Intake, all, cx));
+    lock(&mut w);
+    assert!(w.read(|m| m.gate.is_none()));
+    w.update_model(|m, cx| crate::views::session_ctl::set_locked(m, false, cx));
+    assert_eq!(w.read(|m| m.gate.as_ref().and_then(|g| g.source.clone())), Some(links[0].clone()));
+    assert_eq!(w.read(|m| m.inbox.len()), 1, "once each");
+}
+
+/// Locked at the last exit: the window opens locked, before anything of the list is drawn, and
+/// a lock without a password lets go by itself.
+#[gpui_kit::test]
+fn the_lock_outlives_a_restart(cx: &mut TestAppContext) {
+    let prefs = Prefs {
+        locked: true,
+        ..Prefs::default()
+    };
+    let backend: Arc<dyn Backend> = Arc::new(DemoBackend::without_clock(DemoOptions::default()));
+    let p = prefs.clone();
+    let model =
+        cx.new(|cx| AppModel::new_with_prefs(backend, p, None, StartOptions::default(), cx));
+    assert!(model.read_with(cx, |m, _| m.win.locked && m.snap.is_none()));
+    let mut w = open_with(cx, Look::Tablo, Scenario::Normal, prefs, StartOptions::default());
+    assert!(w.read(|m| m.app.as_ref().unwrap().behaviour.lock_hash.is_none() && !m.win.locked));
+    lock(&mut w);
+    assert!(w.read(|m| m.prefs.locked));
+}
+
+/// Wires the panels' windows to the window of a test, as `app::run` does.
+fn with_panels(w: &mut Win) {
+    let model = w.model.clone();
+    w.cx.update(|window, cx| {
+        let main = window.window_handle();
+        crate::views::mini::init(cx, main, model.clone(), false);
+        crate::views::popout::init(cx, main, model, false);
+    });
+}
+
+/// Statistics in a window of their own when BoltTorrent starts in the tray: the window comes
+/// with the main one, not over what the user is doing; and not under the lock.
+#[gpui_kit::test]
+fn the_panels_windows_come_with_the_main_one(cx: &mut TestAppContext) {
+    use crate::{layout::Panel, views::popout};
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.edit_layout(|l| l.windows.stats.open = true, cx);
+        m.set_shown(false, cx);
+    });
+    with_panels(&mut w);
+    w.cx.update(|_, cx| popout::restore_with_main(cx));
+    w.settle();
+    let up = |w: &mut Win| w.cx.update(|_, cx| popout::is_open(cx, Panel::Stats));
+    assert!(!up(&mut w), "started in the tray");
+    lock(&mut w);
+    w.update_model(|m, cx| m.set_shown(true, cx));
+    assert!(!up(&mut w), "the main window is up, but locked");
+    w.update_model(|m, cx| crate::views::session_ctl::set_locked(m, false, cx));
+    assert!(up(&mut w));
+    assert!(w.read(|m| m.win.panels_up));
+    // Locked with it open: it is out of sight, and nobody looks at it.
+    lock(&mut w);
+    assert!(up(&mut w) && w.read(|m| !m.win.panels_up));
+}
+
+/// Ctrl+H folds Tablo's tiles, also for the next start; in Classic, which has none, it changes
+/// nothing unseen, and the palette does not offer what only Tablo has.
+#[gpui_kit::test]
+fn folding_the_tiles_is_tablos_and_is_kept(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Tablo);
+    w.keys("ctrl-h");
+    assert!(w.read(|m| m.prefs.layout.tablo.compact && m.hero_compact()));
+    let mut w = open(cx, Look::Classic);
+    w.keys("ctrl-h");
+    assert!(w.read(|m| !m.prefs.layout.tablo.compact));
+    for (look, there) in [(Look::Tablo, true), (Look::Classic, false)] {
+        let mut w = open(cx, look);
+        w.keys("ctrl-p");
+        w.type_text("compact");
+        w.keys("enter");
+        assert_eq!(w.read(|m| !m.palette_open && m.hero_compact()), there, "{look:?}");
+    }
+}
+
+/// The palette's box was made when the window opened: it follows the language.
+#[gpui_kit::test]
+fn the_palettes_box_follows_the_language(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    let mut w = open(cx, Look::Tablo);
+    w.keys("ctrl-p escape");
+    w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::Ru, cx));
+    w.keys("ctrl-p");
+    w.find(&["Введите команду, настройку или торрент…"]);
+    w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::En, cx));
+    w.find(&["Type a command, setting, or torrent…"]);
+}
+
+/// Two torrents wait for the add dialog; several links pasted into it move to «Add links». The
+/// second torrent comes up when that closes, with its button or with Esc.
+#[gpui_kit::test]
+fn a_torrent_waiting_behind_the_links_dialog_still_comes(cx: &mut TestAppContext) {
+    for esc in [false, true] {
+        let mut w = open(cx, Look::Tablo);
+        w.update_model(|m, cx| {
+            m.gate = None;
+            m.inbox = vec![(Kind::Intake, crate::api::Source::Magnet(MAGNET.to_owned()))];
+            m.open_links(Some(String::new()), cx);
+        });
+        assert!(w.read(|m| m.gate.is_none()));
+        if esc {
+            w.update_model(|m, cx| m.escape(cx));
+        } else {
+            w.update_model(|m, cx| m.open_links(None, cx));
+        }
+        assert!(w.read(|m| m.links.is_none() && m.gate.is_some() && m.inbox.is_empty()));
+    }
+}
+
+/// Several files at once: the note says «after the current window» only when there is one, and
+/// nothing at all when they are added without the dialog.
+#[gpui_kit::test]
+fn the_note_about_several_torrents_is_true(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::TEST_LOCK.lock();
+    let links = || {
+        let second = MAGNET.replace("0123", "4567");
+        vec![
+            crate::api::Source::Magnet(MAGNET.to_owned()),
+            crate::api::Source::Magnet(second),
+        ]
+    };
+    let said = |w: &mut Win, part: &str| w.read(|m| m.toasts.iter().any(|t| t.text.contains(part)));
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| m.set_lang(crate::i18n::Lang::En, cx));
+    w.update_model(|m, cx| m.take_sources(Kind::Intake, links(), cx));
+    assert!(said(&mut w, "Adding 2 one by one"));
+    assert!(!said(&mut w, "after the current window"));
+    w.update_model(|m, cx| m.take_sources(Kind::Intake, links(), cx));
+    assert!(said(&mut w, "after the current window"));
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        let mut s = m.snap.as_deref().unwrap().clone();
+        s.settings.adding.show_dialog = false;
+        m.snap = Some(Arc::new(s));
+        m.take_sources(Kind::Intake, links(), cx);
+    });
+    assert!(!said(&mut w, "one by one"));
 }

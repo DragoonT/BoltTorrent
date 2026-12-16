@@ -483,7 +483,9 @@ pub(crate) fn report(
         [e] if total == 1 => m.failed(what, e, cx),
         [first, ..] => {
             let n = errors.len();
-            let why = format!("{first:#}");
+            let why = crate::present::after_colon(&crate::present::engine_text(&format!(
+                "{first:#}"
+            )));
             let text = match lang() {
                 Lang::En => format!("{what}: failed for {n} of {total}. The first: {why}"),
                 Lang::Ru => {
@@ -793,16 +795,29 @@ pub(crate) fn run<V: 'static>(
         // Its choices open in the menu itself.
         RowAct::CopyMenu => {}
         RowAct::CopyPath => {
-            let text: Vec<String> = all
-                .iter()
-                .map(|x| content_path(x).display().to_string())
-                .collect();
             let said = copied(
-                text.len(),
+                all.len(),
                 ("Content path copied", "Путь к содержимому скопирован"),
                 ("Content paths copied", "Скопировано путей"),
             );
-            copy(model, text.join("\n"), said, cx);
+            // The disk is asked whether the torrent has a folder of its own: a sleeping or a
+            // network one takes its time, and the window must not wait with it.
+            let paths = cx.background_executor().spawn(async move {
+                let paths: Vec<String> = all
+                    .iter()
+                    .map(|x| content_path(x).display().to_string())
+                    .collect();
+                paths.join("\n")
+            });
+            let model = model.clone();
+            cx.spawn(async move |_, cx: &mut AsyncApp| {
+                let text = paths.await;
+                model.update(cx, |m, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    m.toast(said, ToastTone::Ok, None, None, cx);
+                });
+            })
+            .detach();
         }
         RowAct::CopyComment => copy_comments(model, hashes(&|_| true), cx),
         RowAct::SaveTorrent if all.len() > 1 => {

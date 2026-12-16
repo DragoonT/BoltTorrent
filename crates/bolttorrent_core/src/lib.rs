@@ -14,6 +14,7 @@ pub mod i2p;
 pub mod netx;
 pub mod peer_facts;
 pub mod preflight;
+pub mod qb_import;
 pub mod share;
 pub mod speed_rules;
 pub mod status;
@@ -24,7 +25,7 @@ pub mod web_seeds;
 
 pub use adapter::{AdapterInfo, AdapterProbe, AdapterRow, SystemProbe};
 pub use adding::{
-    AddOptions, AddingSettings, ContentLayout, RemoveMode, StopCondition, TmmChange,
+    AddOptions, AddingSettings, Carried, ContentLayout, RemoveMode, StopCondition, TmmChange,
     TorrentFileAfter, WatchFolder,
 };
 pub use config::{Config, DnsServer};

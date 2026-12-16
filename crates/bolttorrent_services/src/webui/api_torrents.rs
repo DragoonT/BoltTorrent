@@ -852,7 +852,7 @@ async fn add_one(state: Arc<AppState>, source: Source, p: AddParams) -> anyhow::
                 stop_condition: p.stop_condition,
                 add_to_top: p.top,
                 skip_check: p.skip_check,
-                files_chosen: false,
+                ..AddOptions::default()
             },
         })
         .await?;
