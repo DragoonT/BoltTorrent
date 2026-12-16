@@ -95,10 +95,8 @@ pub struct WebUi {
 impl WebUi {
     pub fn load(data_dir: &Path) -> Self {
         let file = data_dir.join("webui.json");
-        let saved: Saved = std::fs::read(&file)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        // a damaged one is set aside and the version before it is read
+        let saved: Saved = crate::files::load(&file);
         let mut settings = saved.settings.normalized();
         // an older file kept the DynDNS password in plain text: encrypt it and rewrite the file.
         // When DPAPI fails the password stays as it was, in memory and in the file, and the
@@ -153,7 +151,22 @@ impl WebUi {
             // was rather than lost
             json["settings"]["dyndns_password"] = serde_json::Value::String(plain.to_owned());
         }
-        bolttorrent_core::store::save_json(&self.file, &json)
+        crate::files::save(&self.file, &json)?;
+        // The version before is kept beside it. An old one with the DynDNS password in plain text
+        // is not: once the password is encrypted, the copy is made again from the new file.
+        let backup = self.file.with_extension("json.bak");
+        if saved.settings.dyndns_unsealed().is_none()
+            && std::fs::read(&backup)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .is_some_and(|v| {
+                    let plain = v["settings"]["dyndns_password"].as_str();
+                    plain.is_some_and(|p| !p.is_empty())
+                })
+        {
+            bolttorrent_core::store::save_json(&backup, &json)?;
+        }
+        Ok(())
     }
 
     /// Keeps the settings (the password only as its hash) and restarts the listener when it

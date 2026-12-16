@@ -456,6 +456,8 @@ fn an_old_dyndns_password_survives_when_dpapi_fails() {
     web.store_settings(next).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(!text.contains("old secret"), "{text}");
+    let backup = std::fs::read_to_string(file.with_extension("json.bak")).unwrap();
+    assert!(!backup.contains("old secret"), "{backup}");
     let s = web.settings.lock().clone();
     assert!(!s.dyndns_password_dpapi.is_empty());
     assert_eq!(s.dyndns_password_plain().unwrap(), "old secret");
@@ -616,8 +618,10 @@ async fn the_dyndns_password_is_write_only_and_encrypted() {
     .unwrap();
     let web = super::WebUi::load(dir.path());
     assert_eq!(web.settings.lock().dyndns_password_plain().unwrap(), secret);
-    let file = std::fs::read_to_string(dir.path().join("webui.json")).unwrap();
-    assert!(!file.contains(secret), "{file}");
+    for name in ["webui.json", "webui.json.bak"] {
+        let file = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert!(!file.contains(secret), "{name}: {file}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1929,6 +1933,117 @@ async fn preferences_that_were_only_for_show_act() {
     // let go of the file before the folder is deleted
     let off = r#"{"file_log_enabled": false}"#;
     assert_eq!(t.post("app/setPreferences", &[("json", off)]).await.0, 200);
+}
+
+#[test]
+fn a_damaged_file_gives_way_to_the_one_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("webui.json");
+    let web = super::WebUi::load(dir.path());
+    let mut s = web.settings.lock().clone();
+    s.username = "owner".into();
+    web.store_settings(s).unwrap();
+    web.tags.lock().push("linux".into());
+    web.save_tags();
+    // an unclean shutdown
+    let len = std::fs::metadata(&file).unwrap().len();
+    std::fs::write(&file, vec![0u8; len as usize]).unwrap();
+    let web = super::WebUi::load(dir.path());
+    assert_eq!(web.settings.lock().username, "owner");
+    let aside = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|e| e.file_name().to_string_lossy().starts_with("webui.json.bad-"));
+    assert!(aside, "the damaged one is kept");
+    web.tags.lock().push("iso".into());
+    web.save_tags();
+    assert!(super::WebUi::load(dir.path()).tags.lock().contains(&"iso".to_owned()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_category_in_other_letters_is_the_same_one() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let save = t.dir.path().join("downloads").display().to_string();
+    let new = [("category", "tv"), ("savePath", "")];
+    assert_eq!(t.post("torrents/createCategory", &new).await.0, 200);
+    let (torrent, hash) = make_torrent("Серия 1.mkv", &[6u8; 20_000], "http://t.example/announce");
+    let (status, body) = t
+        .add_files(
+            &[("a.torrent", torrent)],
+            &[("savepath", &save), ("category", "TV"), ("stopped", "true")],
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    // Sonarr asks for its own spelling
+    let list = t.json("torrents/info?category=TV").await;
+    assert_eq!((&list[0]["hash"], &list[0]["category"]), (&hash.as_str().into(), &"tv".into()));
+    let (status, body) = t
+        .post("torrents/createCategory", &[("category", "Tv"), ("savePath", "")])
+        .await;
+    assert_eq!(status, 409);
+    assert!(body.contains("\"tv\""), "{body}");
+    let set = [("hashes", hash.as_str()), ("category", "TV")];
+    assert_eq!(t.post("torrents/setCategory", &set).await.0, 200);
+    assert_eq!(t.json("torrents/categories").await.as_object().unwrap().len(), 1);
+    // the exported file has its Russian name
+    let r = t
+        .http
+        .get(format!("{}/api/v2/torrents/export?hash={hash}", t.base))
+        .headers(t.headers(&[]))
+        .send()
+        .await
+        .unwrap();
+    let name = r.headers()["content-disposition"].to_str().unwrap();
+    assert!(name.contains("filename*=UTF-8''%D0%A1"), "{name}");
+    assert_eq!(t.post("torrents/removeCategories", &[("categories", "TV")]).await.0, 200);
+    assert!(t.json("torrents/categories").await.as_object().unwrap().is_empty());
+}
+
+/// The local API (no token) answers an error with a status and the reason, and keeps the
+/// proxy's login to itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_local_api_says_what_is_wrong() {
+    let t = start(|_| {}).await;
+    let listener = crate::server::bind_api(0).await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let api = crate::server::start_api(t.state.clone(), listener, "token".into());
+    let get = async |path: &str| {
+        let r = t.http.get(format!("{base}{path}")).send().await.unwrap();
+        (r.status().as_u16(), r.text().await.unwrap())
+    };
+    let add = async |body: String| {
+        let r = t.http.post(format!("{base}/torrents")).body(body).send().await.unwrap();
+        (r.status().as_u16(), r.text().await.unwrap())
+    };
+    let unknown = "0".repeat(40);
+    let (status, body) = get(&format!("/torrents/{unknown}")).await;
+    assert_eq!((status, body.as_str()), (404, "Torrent not found"));
+    assert_eq!(get(&format!("/torrents/{unknown}/playlist")).await.0, 404);
+    assert_eq!(get(&format!("/torrents/{unknown}/stream/0")).await.0, 404);
+    assert_eq!(get(&format!("/torrents/{unknown}/stream/x")).await.0, 400);
+    let (torrent, hash) = make_torrent("one.bin", &[1u8; 20_000], "http://t.example/announce");
+    let file = t.dir.path().join("one.torrent");
+    std::fs::write(&file, torrent).unwrap();
+    let (status, body) = add(t.dir.path().join("none.torrent").display().to_string()).await;
+    assert_eq!(status, 400, "{body}");
+    assert!(!body.is_empty());
+    assert_eq!(add(file.display().to_string()).await.0, 200);
+    let (status, body) = add(file.display().to_string()).await;
+    assert_eq!(status, 409, "{body}");
+    assert!(!body.is_empty());
+    // there, but without a session nothing can be read of it
+    assert_eq!(get(&format!("/torrents/{hash}/stream/0")).await.0, 409);
+    assert_eq!(get(&format!("/torrents/{hash}/stream/7")).await.0, 404);
+    let o = bolttorrent_core::EngineOptions {
+        intake_proxy: Some("socks5h://me:secret@127.0.0.1:9050".into()),
+        ..Default::default()
+    };
+    t.state.engine.set_engine_options(o).await.unwrap();
+    let (status, body) = get("/torrents").await;
+    assert_eq!(status, 200);
+    assert!(body.contains("socks5h://127.0.0.1:9050") && !body.contains("secret"), "{body}");
+    api.abort();
 }
 
 #[tokio::test(flavor = "multi_thread")]

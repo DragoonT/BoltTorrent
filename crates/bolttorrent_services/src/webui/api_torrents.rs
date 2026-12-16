@@ -62,20 +62,9 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
             let t = ctx.torrent()?;
             let bytes = torrent_bytes(ctx.state, &t.info_hash)?;
             let mut r = Reply::new(StatusCode::OK, "application/x-bittorrent", bytes);
-            let safe: String = t
-                .name
-                .chars()
-                .map(|c| {
-                    if c.is_alphanumeric() || " ._-()[]".contains(c) {
-                        c
-                    } else {
-                        '_'
-                    }
-                })
-                .collect();
             r.headers.push((
                 hyper::header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{safe}.torrent\""),
+                attachment(&format!("{}.torrent", t.name)),
             ));
             Ok(r)
         }
@@ -247,16 +236,12 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
         }
         "setCategory" => {
             let cat = ctx.p.get("category").unwrap_or("").trim().to_owned();
-            if !cat.is_empty()
-                && !engine
-                    .snapshot()
-                    .settings
-                    .categories
-                    .iter()
-                    .any(|c| c.name == cat)
-            {
-                return Err(conflict("Category name does not exist"));
-            }
+            let cat = if cat.is_empty() {
+                cat
+            } else {
+                existing_category(ctx.state, &cat)
+                    .ok_or_else(|| conflict("Category name does not exist"))?
+            };
             let state = ctx.state.clone();
             ctx.each(|h| {
                 let (state, cat) = (state.clone(), cat.clone());
@@ -290,7 +275,7 @@ pub async fn call(ctx: &mut Ctx<'_>, name: &str) -> ApiResult {
                 .settings
                 .categories
                 .iter()
-                .filter(|c| !gone.contains(&c.name))
+                .filter(|c| !gone.iter().any(|g| g.eq_ignore_ascii_case(&c.name)))
                 .cloned()
                 .collect();
             engine.set_categories(list).await?;
@@ -455,6 +440,25 @@ fn torrent_bytes(state: &AppState, hash: &str) -> Result<Vec<u8>, ApiError> {
     std::fs::read(path).map_err(|e| conflict(format!("Could not read the .torrent file: {e}")))
 }
 
+/// `Content-Disposition` of a file to save: the name in ASCII for old clients, and as it is in
+/// `filename*` (RFC 6266); a header with other letters in it would not be sent at all.
+fn attachment(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c })
+        .collect();
+    let plain: String = name.chars().map(|c| if c.is_ascii() { c } else { '_' }).collect();
+    let mut exact = String::new();
+    for b in name.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            exact.push(char::from(b));
+        } else {
+            exact.push_str(&format!("%{b:02X}"));
+        }
+    }
+    format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{exact}")
+}
+
 fn tag_list(text: &str) -> Vec<String> {
     text.split(',')
         .map(str::trim)
@@ -537,7 +541,11 @@ fn info(state: &AppState, p: &Params) -> ApiResult {
         .filter(|o| qb::filter_matches(filter, o))
         .filter(|o| match p.get("category") {
             None => true,
-            Some(c) => o.get("category").and_then(Value::as_str) == Some(c),
+            // names that differ only in case are one category, see `existing_category`
+            Some(c) => o
+                .get("category")
+                .and_then(Value::as_str)
+                .is_some_and(|x| x.eq_ignore_ascii_case(c)),
         })
         .filter(|o| match p.get("tag") {
             None => true,
@@ -877,17 +885,27 @@ fn share_limits(ctx: &Ctx) -> Result<SeedLimits, ApiError> {
     })
 }
 
-async fn ensure_category(state: &AppState, name: &str) -> anyhow::Result<()> {
+/// The category that has this name, as it is written in the list. Two that differ only in case
+/// cannot both exist (the engine refuses them), so Sonarr's "TV" is the "tv" that is there.
+fn existing_category(state: &AppState, name: &str) -> Option<String> {
     let snap = state.engine.snapshot();
-    if snap.settings.categories.iter().any(|c| c.name == name) {
-        return Ok(());
+    let mut all = snap.settings.categories.iter();
+    all.find(|c| c.name.eq_ignore_ascii_case(name)).map(|c| c.name.clone())
+}
+
+/// Adds the category when there is none of this name; the name to give to torrents.
+async fn ensure_category(state: &AppState, name: &str) -> anyhow::Result<String> {
+    if let Some(name) = existing_category(state, name) {
+        return Ok(name);
     }
+    let snap = state.engine.snapshot();
     let mut list = snap.settings.categories.clone();
     list.push(Category {
         name: name.to_owned(),
         folder: None,
     });
-    state.engine.set_categories(list).await
+    state.engine.set_categories(list).await?;
+    Ok(name.to_owned())
 }
 
 /// Adds one source to Intake and applies the options the engine takes after adding.
@@ -966,10 +984,10 @@ async fn add(ctx: &mut Ctx<'_>) -> ApiResult {
     if urls.is_empty() && uploads.is_empty() {
         return Err(bad("Missing required parameter: 'urls' or 'torrents'"));
     }
-    let category = p.text("category").map(str::to_owned);
-    if let Some(c) = &category {
-        ensure_category(ctx.state, c).await?;
-    }
+    let category = match p.text("category") {
+        Some(c) => Some(ensure_category(ctx.state, c).await?),
+        None => None,
+    };
     let save = p.text("savepath").or_else(|| p.text("savePath"));
     let folder = match save {
         Some(s) => {
@@ -1305,7 +1323,13 @@ async fn edit_category(ctx: &Ctx<'_>, create: bool) -> ApiResult {
     }
     let engine = &ctx.state.engine;
     let mut list = engine.snapshot().settings.categories.clone();
-    match list.iter_mut().find(|c| c.name == name) {
+    match list.iter_mut().find(|c| c.name.eq_ignore_ascii_case(&name)) {
+        Some(c) if create && c.name != name => {
+            return Err(conflict(format!(
+                "Category already exists as \"{}\": names that differ only in case are one",
+                c.name
+            )));
+        }
         Some(_) if create => return Err(conflict("Category already exists")),
         Some(c) => {
             if ctx.p.has("savePath") {
@@ -1320,6 +1344,26 @@ async fn edit_category(ctx: &Ctx<'_>, create: bool) -> ApiResult {
 }
 
 // ---- web seeds --------------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_name_in_any_alphabet() {
+        assert_eq!(
+            attachment("Debian (12).torrent"),
+            "attachment; filename=\"Debian (12).torrent\"; filename*=UTF-8''Debian%20%2812%29.torrent"
+        );
+        let h = attachment("Фильм: \"1\"\n.torrent");
+        assert_eq!(
+            h,
+            "attachment; filename=\"______ _1__.torrent\"; \
+             filename*=UTF-8''%D0%A4%D0%B8%D0%BB%D1%8C%D0%BC_%20_1__.torrent"
+        );
+        assert!(hyper::header::HeaderValue::from_str(&h).is_ok());
+    }
+}
 
 /// A web seed address qBittorrent accepts: http or https with a host.
 fn web_seed_url(u: &str) -> Result<String, ApiError> {
