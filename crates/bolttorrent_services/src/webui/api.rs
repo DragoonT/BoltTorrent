@@ -398,25 +398,26 @@ pub fn global_limits(state: &AppState) -> (u64, u64, bool) {
     let snap = state.engine.snapshot();
     let s = &snap.settings;
     let quiet = s.speed_mode == SpeedMode::Quiet;
-    let up_kib = if quiet {
-        Some(match s.alt.up_kib {
-            Some(k) => k,
-            None => {
-                let q = state.engine.config().quiet_upload_kib;
-                s.upload_limit_kib
-                    .filter(|&k| k > 0)
-                    .map_or(q, |f| f.min(q))
-            }
-        })
+    let (up, down) = if quiet {
+        quiet_limits(state)
     } else {
-        s.upload_limit_kib
+        (s.upload_limit_kib, s.download_limit_kib)
     };
-    let down_kib = match (quiet, s.alt.down_kib) {
-        (true, Some(k)) => Some(k),
-        _ => s.download_limit_kib,
-    };
-    let b = |k: Option<u32>| k.filter(|&k| k > 0).map_or(0, |k| u64::from(k) * 1024);
-    (b(up_kib), b(down_kib), quiet)
+    let b = |k: Option<u32>| k.map_or(0, |k| u64::from(k) * 1024);
+    (b(up), b(down), quiet)
+}
+
+/// (upload, download) limits of Quiet mode as they act, KiB/s, also while none is set: then the
+/// upload is held to config.toml's `quiet_upload_kib` and the download to its usual limit.
+pub fn quiet_limits(state: &AppState) -> (Option<u32>, Option<u32>) {
+    let snap = state.engine.snapshot();
+    let s = &snap.settings;
+    let some = |k: Option<u32>| k.filter(|&k| k > 0);
+    let up = s.alt.up_kib.unwrap_or_else(|| {
+        let q = state.engine.config().quiet_upload_kib;
+        some(s.upload_limit_kib).map_or(q, |f| f.min(q))
+    });
+    (some(Some(up)), some(s.alt.down_kib.or(s.download_limit_kib)))
 }
 
 /// The status bar data (`transfer/info`, `server_state`).
@@ -928,11 +929,12 @@ async fn transfer_call(ctx: &Ctx<'_>, name: &str) -> ApiResult {
         }
         "getSpeedLimits" => {
             let b = |k: Option<u32>| k.map_or(0, |k| u64::from(k) * 1024);
+            let (alt_up, alt_down) = quiet_limits(ctx.state);
             Ok(Reply::json(&json!({
                 "up_limit": b(s.upload_limit_kib),
                 "dl_limit": b(s.download_limit_kib),
-                "alt_up_limit": b(s.alt.up_kib),
-                "alt_dl_limit": b(s.alt.down_kib),
+                "alt_up_limit": b(alt_up),
+                "alt_dl_limit": b(alt_down),
             })))
         }
         "setSpeedLimits" => {
@@ -942,8 +944,11 @@ async fn transfer_call(ctx: &Ctx<'_>, name: &str) -> ApiResult {
             };
             let up = pick("up_limit", s.upload_limit_kib);
             let dn = pick("dl_limit", s.download_limit_kib);
-            let alt_up = pick("alt_up_limit", s.alt.up_kib);
-            let alt_dn = pick("alt_dl_limit", s.alt.down_kib);
+            // the numbers shown sent back: what was not set stays so
+            let (shown_up, shown_dn) = quiet_limits(ctx.state);
+            let keep = |new: Option<u32>, shown, set| if new == shown { set } else { new };
+            let alt_up = keep(pick("alt_up_limit", shown_up), shown_up, s.alt.up_kib);
+            let alt_dn = keep(pick("alt_dl_limit", shown_dn), shown_dn, s.alt.down_kib);
             engine.set_limits(up, dn).await?;
             engine.set_alt_limits(alt_up, alt_dn).await?;
             Ok(Reply::ok())

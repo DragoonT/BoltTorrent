@@ -1798,6 +1798,139 @@ async fn a_renewed_certificate_is_taken_without_a_restart() {
     assert_eq!(&shown().await, second.cert.der());
 }
 
+/// A client that shows the whole page of settings sends all of it back to change one thing.
+#[tokio::test(flavor = "multi_thread")]
+async fn preferences_sent_back_as_they_came_change_nothing() {
+    let mut t = start(|s| {
+        s.custom_headers = "X-One: 1\r\nX-Two:  2 ".into();
+        s.trusted_proxies = "10.0.0.1 ; 10.0.0.2".into();
+    })
+    .await;
+    t.login().await;
+    let services = crate::Services { state: t.state.clone() };
+    let engine = t.state.engine.clone();
+    // what qBittorrent's names cannot say exactly
+    let mut app = services.app_settings();
+    app.schedule.enabled = true;
+    app.schedule.days = vec![1, 3, 5];
+    app.run_on_done = Some("notepad.exe \"%F\"".into());
+    app.rss_refresh_mins = 45;
+    app.resolve_peer_hosts = true;
+    app.behaviour.log_file.keep = 3;
+    services.set_app_settings(app).await.unwrap();
+    let mut o = bolttorrent_core::EngineOptions {
+        peer_limit_global: Some(300),
+        peer_limit_default: None,
+        max_active_seeds: Some(4),
+        default_seed_time_mins: Some(90),
+        move_completed_to: None,
+        blocklist: None,
+        intake_proxy: Some("socks5h://us%3Aer:p%40s%20s%2B@127.0.0.1:9050".into()),
+    };
+    engine.set_engine_options(o.clone()).await.unwrap();
+    engine.set_default_ratio(Some(1.1)).await.unwrap();
+    engine
+        .set_encryption(bolttorrent_core::Kind::Intake, bolttorrent_core::EncryptionMode::Allow)
+        .await
+        .unwrap();
+    let mut ad = engine.snapshot().settings.adding.clone();
+    ad.excluded_names = vec!["*.exe".into(), "sample*".into()];
+    ad.copy_torrents_to = Some(t.dir.path().join("kept"));
+    engine.set_adding(ad).await.unwrap();
+    let all = || {
+        let s = engine.snapshot();
+        (
+            serde_json::to_value(&s.settings).unwrap(),
+            serde_json::to_value(services.app_settings()).unwrap(),
+            t.state.webui.settings.lock().clone(),
+            (t.state.alerts.get(), services.rss_options(), engine.i2p().settings),
+        )
+    };
+    let before = all();
+    let prefs = t.json("app/preferences").await;
+    assert_eq!(prefs["max_ratio"], 1.1);
+    assert_eq!(prefs["proxy_password"], "p@s s+");
+    assert_eq!(prefs["proxy_hostname_lookup"], true);
+    assert_eq!(prefs["file_log_enabled"], false);
+    assert_eq!(prefs["resolve_peer_host_names"], true);
+    // Quiet mode holds the upload though nobody set a limit for it
+    assert_ne!(prefs["alt_up_limit"], 0);
+    let send = async |v: &Value| t.post("app/setPreferences", &[("json", &v.to_string())]).await;
+    let (status, body) = send(&prefs).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(all(), before);
+    // numbers and switches as text, as a form sends them
+    let mut text = prefs.clone();
+    for v in text.as_object_mut().unwrap().values_mut() {
+        if v.is_number() || v.is_boolean() {
+            *v = Value::String(v.to_string());
+        }
+    }
+    let (status, body) = send(&text).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(all(), before);
+    // one thing changed on the page: that one alone, in each group with something inexact in it
+    let mut one = prefs.clone();
+    one["scheduler_enabled"] = false.into();
+    one["max_connec"] = 200.into();
+    one["alt_dl_limit"] = 512_000.into();
+    let (status, body) = send(&one).await;
+    assert_eq!(status, 200, "{body}");
+    let s = engine.snapshot().settings.clone();
+    o.peer_limit_global = Some(200);
+    assert_eq!((s.peer_limit_global, s.intake_proxy), (Some(200), o.intake_proxy));
+    assert_eq!((s.alt.up_kib, s.alt.down_kib), (None, Some(500)));
+    let app = services.app_settings();
+    assert!(!app.schedule.enabled);
+    assert_eq!(app.schedule.days, [1, 3, 5]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn preferences_that_were_only_for_show_act() {
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let logs = t.dir.path().join("my logs").display().to_string();
+    let json = serde_json::json!({
+        "resolve_peer_countries": false,
+        "resolve_peer_host_names": true,
+        "file_log_enabled": true,
+        "file_log_path": logs,
+        "file_log_age": 2,
+        "file_log_age_type": 0,
+        "i2p_mixed_mode": true,
+        "i2p_port": 7657,
+        "proxy_type": "SOCKS5",
+        "proxy_ip": "127.0.0.1",
+        "proxy_port": 1080,
+        "proxy_auth_enabled": true,
+        "proxy_username": "me",
+        "proxy_password": "a b@c",
+        "proxy_hostname_lookup": false,
+        "max_active_downloads": -1,
+        "scan_dirs": {},
+    });
+    let (status, body) = t.post("app/setPreferences", &[("json", &json.to_string())]).await;
+    assert_eq!(status, 200, "{body}");
+    let p = t.json("app/preferences").await;
+    for (k, v) in json.as_object().unwrap() {
+        assert_eq!(&p[k], v, "{k}");
+    }
+    let s = t.state.engine.snapshot().settings.clone();
+    assert_eq!(s.intake_proxy.as_deref(), Some("socks5://me:a%20b%40c@127.0.0.1:1080"));
+    assert!(s.max_active_downloads > 1000);
+    assert!(std::path::Path::new(&logs).join("bolttorrent.log").exists());
+    // none at once would stop every download: refused, with nothing else changed either
+    let (status, body) = t
+        .post("app/setPreferences", &[("json", r#"{"max_active_downloads": 0, "dht": false}"#)])
+        .await;
+    assert_eq!(status, 400);
+    assert!(body.contains("at least 1"), "{body}");
+    assert!(t.state.engine.snapshot().settings.intake_dht);
+    // let go of the file before the folder is deleted
+    let off = r#"{"file_log_enabled": false}"#;
+    assert_eq!(t.post("app/setPreferences", &[("json", off)]).await.0, 200);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_download_port_leaves_air_alone() {
     let mut t = start(|_| {}).await;
