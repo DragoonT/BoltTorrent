@@ -288,7 +288,8 @@ pub fn every_address(address: &str) -> bool {
 pub struct WebUiStatus {
     /// Addresses it listens on.
     pub listening: Vec<std::net::SocketAddr>,
-    /// Why it could not start.
+    /// Why it could not start; while it listens: why the new certificate is not in use and the
+    /// old one goes on.
     pub error: Option<String>,
     /// The last Dynamic DNS update: when, the address sent, and an error.
     pub dyndns_unix: Option<u64>,

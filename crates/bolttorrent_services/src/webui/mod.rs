@@ -339,7 +339,19 @@ enum Ready {
     /// It stays where it is, with this certificate (or without HTTPS).
     Here(http::Tls),
     Elsewhere(http::Bound),
+    /// The new certificate and key do not work (yet): it goes on with the ones it has.
+    OldCertificate(anyhow::Error),
     Failed(anyhow::Error),
+}
+
+/// Where new settings come from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// The window saves every box on its own: of a new certificate and its key, the first one
+    /// alone never fits the old other one.
+    Window,
+    /// The WebAPI sends what belongs together in one call.
+    Api,
 }
 
 async fn get_ready(web: &WebUi, settings: &WebUiSettings) -> Ready {
@@ -376,6 +388,7 @@ pub(crate) struct Change {
 /// settings, and keeps trying (`upkeep`).
 pub(crate) async fn prepare(
     state: &Arc<AppState>,
+    from: Origin,
     edit: impl FnOnce(&mut WebUiSettings) -> anyhow::Result<()>,
 ) -> anyhow::Result<Change> {
     let web = &state.webui;
@@ -386,8 +399,19 @@ pub(crate) async fn prepare(
     let next = next.normalized();
     next.validate()?;
     let ready = if cur.listener_changed(&next) {
+        let same_files = WebUiSettings {
+            cert_path: cur.cert_path.clone(),
+            key_path: cur.key_path.clone(),
+            ..next.clone()
+        };
+        let running = web.running.lock().is_some();
         match get_ready(web, &next).await {
-            Ready::Failed(e) if web.running.lock().is_some() || !cur.enabled => return Err(e),
+            Ready::Failed(e)
+                if running && from == Origin::Window && !cur.listener_changed(&same_files) =>
+            {
+                Ready::OldCertificate(e)
+            }
+            Ready::Failed(e) if running || !cur.enabled => return Err(e),
             ready => ready,
         }
     } else {
@@ -417,6 +441,10 @@ impl Change {
         let web = &self.state.webui;
         match self.ready {
             Ready::AsIs => return,
+            Ready::OldCertificate(e) => {
+                web.status.lock().error = Some(format!("{e:#}"));
+                return;
+            }
             Ready::Here(tls) => {
                 if let Some(running) = web.running.lock().as_mut() {
                     running.set_tls(tls);
@@ -534,12 +562,16 @@ async fn upkeep(state: &Arc<AppState>) {
     match http::Tls::load(&settings) {
         Ok(tls) => {
             running.set_tls(tls);
+            web.status.lock().error = None;
             tracing::info!("Web UI: the certificate was renewed, {}", settings.cert_path);
         }
         // the two files are written one after the other: it is tried again when they change
-        Err(e) => tracing::warn!(
-            "Web UI: the certificate files changed, but the old certificate stays in use: {e:#}"
-        ),
+        Err(e) => {
+            web.status.lock().error = Some(format!("{e:#}"));
+            tracing::warn!(
+                "Web UI: the certificate files changed, but the old certificate stays in use: {e:#}"
+            );
+        }
     }
 }
 
@@ -584,7 +616,7 @@ impl crate::Services {
         self.state
             .rt
             .spawn(async move {
-                let change = prepare(&state, |cur| {
+                let change = prepare(&state, Origin::Window, |cur| {
                     settings.password_hash = new_hash.unwrap_or_else(|| cur.password_hash.clone());
                     *cur = settings;
                     Ok(())

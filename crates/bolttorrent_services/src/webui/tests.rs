@@ -626,7 +626,7 @@ async fn the_dyndns_password_is_write_only_and_encrypted() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn no_body_is_read_before_signing_in() {
-    let t = start(|_| {}).await;
+    let mut t = start(|_| {}).await;
     // a large body to a call that needs a session: refused without reading it
     let big = vec![b'a'; 2 * 1024 * 1024];
     let r = t
@@ -650,7 +650,9 @@ async fn no_body_is_read_before_signing_in() {
     if let Ok(r) = r {
         assert_eq!(r.status().as_u16(), 413);
     }
-    // and a normal sign-in still works
+    // and a normal sign-in still works, on a connection of its own (the ones above are closed
+    // with their bodies unread)
+    t.http = reqwest::Client::builder().no_proxy().build().unwrap();
     let (status, body) = t
         .post("auth/login", &[("username", "admin"), ("password", PASS)])
         .await;
@@ -1797,9 +1799,30 @@ async fn a_renewed_certificate_is_taken_without_a_restart() {
     std::fs::write(&cert_file, second.cert.pem() + "\n").unwrap();
     super::upkeep(&t.state).await;
     assert_eq!(&shown().await, first.cert.der());
+    assert!(t.state.webui.status.lock().error.is_some(), "Settings say so");
     std::fs::write(&key_file, second.key_pair.serialize_pem() + "\n").unwrap();
     super::upkeep(&t.state).await;
     assert_eq!(&shown().await, second.cert.der());
+    assert_eq!(t.state.webui.status.lock().error, None);
+
+    // other files, chosen in the window one after the other: the old certificate goes on until
+    // the two fit
+    let (cert2, key2) = (dir.path().join("cert2.pem"), dir.path().join("key2.pem"));
+    std::fs::write(&cert2, first.cert.pem()).unwrap();
+    std::fs::write(&key2, first.key_pair.serialize_pem()).unwrap();
+    let services = crate::Services { state: t.state.clone() };
+    let mut s = t.state.webui.settings.lock().clone();
+    s.cert_path = cert2.display().to_string();
+    services.set_webui(s.clone(), None).await.unwrap();
+    assert_eq!(&shown().await, second.cert.der());
+    {
+        let st = t.state.webui.status.lock();
+        assert!(st.error.is_some() && !st.listening.is_empty());
+    }
+    s.key_path = key2.display().to_string();
+    services.set_webui(s, None).await.unwrap();
+    assert_eq!(&shown().await, first.cert.der());
+    assert_eq!(t.state.webui.status.lock().error, None);
 }
 
 /// A client that shows the whole page of settings sends all of it back to change one thing.

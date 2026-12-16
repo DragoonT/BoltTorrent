@@ -1463,7 +1463,7 @@ async fn new_web_settings(
         }
         None => None,
     };
-    super::prepare(state, |w| {
+    super::prepare(state, super::Origin::Api, |w| {
         apply_web(j, w).map_err(|e| anyhow::anyhow!(e.1))?;
         if let Some(h) = new_hash {
             w.password_hash = h;

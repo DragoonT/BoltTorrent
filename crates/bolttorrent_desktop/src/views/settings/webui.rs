@@ -697,6 +697,15 @@ impl SettingsView {
                 .to_owned(),
                 None,
             )
+        } else if let (Some(e), false) = (&st.error, st.listening.is_empty()) {
+            (
+                L("Works with the old certificate.", "Работает со\u{a0}старым сертификатом.")
+                    .to_owned(),
+                Some(tr(
+                    format!("The new one is not in use: {e}"),
+                    format!("Новый не\u{a0}используется: {e}"),
+                )),
+            )
         } else if let Some(e) = &st.error {
             (
                 L("Not running.", "Не работает.").to_owned(),
