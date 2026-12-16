@@ -3,6 +3,7 @@
 
 use std::{collections::BTreeMap, path::PathBuf};
 pub mod recovery;
+mod reserve;
 mod writer;
 
 use anyhow::Context;
@@ -700,11 +701,14 @@ impl Store {
         }
         // Avoid megabytes of indentation in the selected-file arrays of large libraries.
         // Both forms use the same schema and are accepted by every previous version.
-        if self.seeds.len() >= 1_000 {
-            write_generation::<Self>(&self.path, serde_json::to_vec(self)?)
+        let bytes = if self.seeds.len() >= 1_000 {
+            serde_json::to_vec(self)?
         } else {
-            save_json_with_backup(&self.path, self)
-        }
+            serde_json::to_vec_pretty(self)?
+        };
+        reserve::with_reserve(&self.path, bytes.len() as u64, || {
+            write_generation::<Self>(&self.path, &bytes)
+        })
     }
 
     pub fn find(&self, info_hash: &str) -> Option<&Seed> {
@@ -737,10 +741,10 @@ pub fn save_json_with_backup<T: Serialize + serde::de::DeserializeOwned>(
     path: &std::path::Path,
     value: &T,
 ) -> anyhow::Result<()> {
-    write_generation::<T>(path, serde_json::to_vec_pretty(value)?)
+    write_generation::<T>(path, &serde_json::to_vec_pretty(value)?)
 }
 
-fn write_generation<T: serde::de::DeserializeOwned>(path: &std::path::Path, bytes: Vec<u8>) -> anyhow::Result<()> {
+fn write_generation<T: serde::de::DeserializeOwned>(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
     let backup = path.with_extension("json.bak");
     match std::fs::read(path) {
         Ok(old) => {
@@ -755,9 +759,9 @@ fn write_generation<T: serde::de::DeserializeOwned>(path: &std::path::Path, byte
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            write_atomic(path, &bytes)?;
+            write_atomic(path, bytes)?;
             if !backup.exists()
-                && let Err(e) = write_atomic(&backup, &bytes)
+                && let Err(e) = write_atomic(&backup, bytes)
             {
                 tracing::warn!("Cannot save {}: {e:#}", backup.display());
             }
@@ -765,7 +769,7 @@ fn write_generation<T: serde::de::DeserializeOwned>(path: &std::path::Path, byte
         }
         Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
     }
-    write_atomic(path, &bytes)
+    write_atomic(path, bytes)
 }
 
 /// Writes a complete document to a separate file before publishing its name.
