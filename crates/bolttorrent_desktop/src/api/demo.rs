@@ -906,6 +906,12 @@ struct HistF {
 const DEMO_QB: usize = 87;
 
 struct State {
+    /// Tests: no snapshot goes out, as while the engine restarts a session.
+    #[cfg(test)]
+    quiet: bool,
+    /// Tests: the next call fails with this.
+    #[cfg(test)]
+    refuse: Option<String>,
     opts: DemoOptions,
     /// The import from qBittorrent: how far it is, and whether it is over.
     qb_at: Option<usize>,
@@ -962,6 +968,10 @@ impl State {
         let now = unix_now();
         let scenario = opts.scenario;
         let mut st = State {
+            #[cfg(test)]
+            quiet: false,
+            #[cfg(test)]
+            refuse: None,
             qb_at: None,
             qb_imported: false,
             r: Rng::new(20261207),
@@ -992,6 +1002,9 @@ impl State {
                 default_ratio_limit: Some(2.0),
                 speed_mode: SpeedMode::Full,
                 quiet_upload_bps: 256 * 1024,
+                schedule_now: None,
+                air_port_fixed: None,
+                intake_port_fixed: None,
                 upload_limit_kib: None,
                 download_limit_kib: None,
                 dht: false,
@@ -1649,7 +1662,7 @@ impl State {
             }
         }
         let quiet_cap = if self.settings.speed_mode == SpeedMode::Quiet {
-            self.settings.quiet_upload_bps as f64
+            f64::from(self.settings.quiet_up_kib()) * 1024.0
         } else {
             f64::INFINITY
         };
@@ -1868,6 +1881,10 @@ impl State {
     }
 
     fn emit(&self) {
+        #[cfg(test)]
+        if self.quiet {
+            return;
+        }
         let _ = self
             .tx
             .try_send(BackendEvent::Snapshot(Arc::new(self.snap())));
@@ -2522,6 +2539,7 @@ impl State {
             piece_length: piece,
             pieces: total.div_ceil(piece) as u32,
             file: req.output.clone(),
+            seed_error: None,
             // A pure v2 torrent's own hash is its v2 hash cut to 40 digits.
             info_hash_v2: (req.format != TorrentFormat::V1).then(|| {
                 let more = make_hash(&mut self.r, &mut self.hash_n);
@@ -3169,7 +3187,33 @@ impl DemoBackend {
     }
 
     fn now<T: Send + 'static>(&self, f: impl FnOnce(&mut State) -> anyhow::Result<T>) -> Call<T> {
+        #[cfg(test)]
+        if let Some(why) = self.state.lock().refuse.take() {
+            return ready(Err(anyhow!(why)));
+        }
         ready(f(&mut self.state.lock()))
+    }
+
+    /// Holds the snapshots back (`true`), or lets them go and sends one.
+    #[cfg(test)]
+    pub fn hold_snapshots(&self, quiet: bool) {
+        let mut s = self.state.lock();
+        s.quiet = quiet;
+        s.emit();
+    }
+
+    /// Changes the engine's settings behind the window's back.
+    #[cfg(test)]
+    pub fn edit_settings(&self, edit: impl FnOnce(&mut EngineSettings)) {
+        let mut s = self.state.lock();
+        edit(&mut s.settings);
+        s.emit();
+    }
+
+    /// The next call fails with `why`.
+    #[cfg(test)]
+    pub fn refuse_next(&self, why: &str) {
+        self.state.lock().refuse = Some(why.to_owned());
     }
 
     /// Answers after `ms`, like the mock's `await sleep(ms)` before its work.
@@ -3352,6 +3396,14 @@ impl Backend for DemoBackend {
         self.now(|s| {
             s.settings.upload_limit_kib = upload_kib;
             s.settings.download_limit_kib = download_kib;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn set_normal_limits(&self, upload_kib: Option<u32>, download_kib: Option<u32>) -> Call<()> {
+        self.now(|s| {
+            s.settings.set_normal_limits(upload_kib, download_kib);
             s.emit();
             Ok(())
         })
@@ -3597,23 +3649,6 @@ impl Backend for DemoBackend {
         })
     }
 
-    fn set_seed_limits(
-        &self,
-        hash: &str,
-        ratio: Option<f32>,
-        seed_time_mins: Option<u32>,
-    ) -> Call<()> {
-        self.now(|s| {
-            let t = s.find(hash)?;
-            t.t.ratio_limit = ratio;
-            t.t.seed_time_limit_mins = seed_time_mins;
-            t.t.share.ratio = limits::own_or_none(ratio);
-            t.t.share.seed_time_mins = limits::own_or_none(seed_time_mins);
-            s.emit();
-            Ok(())
-        })
-    }
-
     fn set_forced(&self, hash: &str, forced: bool) -> Call<()> {
         self.now(|s| {
             let t = s.find(hash)?;
@@ -3711,7 +3746,43 @@ impl Backend for DemoBackend {
     }
 
     fn set_categories(&self, categories: Vec<Category>) -> Call<()> {
+        self.restore_categories(categories, Vec::new())
+    }
+
+    fn rename_category(&self, from: &str, to: &str) -> Call<()> {
+        use bolttorrent_core::adding::rename_in;
         self.now(|s| {
+            for c in &mut s.settings.categories {
+                rename_in(&mut c.name, from, to);
+            }
+            for w in &mut s.settings.adding.watch {
+                if let Some(c) = &mut w.category {
+                    rename_in(c, from, to);
+                }
+            }
+            for t in &mut s.torrents {
+                if let Some(c) = &mut t.t.category {
+                    rename_in(c, from, to);
+                }
+            }
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn restore_categories(&self, categories: Vec<Category>, filed: Vec<Filed>) -> Call<()> {
+        self.now(|s| {
+            for t in &mut s.torrents {
+                if let Some(f) = filed.iter().find(|f| f.info_hash == t.t.info_hash)
+                    && t.t.category.as_ref().is_none_or(|c| *c == f.category)
+                {
+                    t.t.category = Some(f.category.clone());
+                    t.t.auto_tmm |= f.auto_tmm;
+                }
+                if t.t.category.as_ref().is_some_and(|c| !categories.iter().any(|x| x.name == *c)) {
+                    t.t.category = None;
+                }
+            }
             s.settings.categories = categories;
             s.emit();
             Ok(())
@@ -4372,6 +4443,21 @@ impl Backend for DemoBackend {
                 .map(|f| f.trim().to_owned())
                 .filter(|f| !f.is_empty());
             s.settings.incomplete_ext = incomplete_ext;
+            s.emit();
+            Ok(())
+        })
+    }
+
+    fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>> {
+        self.demo_would_remove(limits)
+    }
+
+    fn keep_at_limit(&self, hashes: Vec<String>) -> Call<()> {
+        self.now(|s| {
+            for t in s.torrents.iter_mut().filter(|t| hashes.contains(&t.t.info_hash)) {
+                t.t.share.action = Some(ShareAction::Stop);
+            }
+            s.resolve_shares();
             s.emit();
             Ok(())
         })

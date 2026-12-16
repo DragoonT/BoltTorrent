@@ -1654,22 +1654,14 @@ impl RssView {
 
     fn set_interval(&mut self, mins: u32, cx: &mut Context<Self>) {
         self.model.update(cx, |m, cx| {
-            let Some(mut next) = m.app.clone() else {
-                return;
-            };
-            next.rss_refresh_mins = mins;
-            m.app = Some(next.clone());
-            cx.notify();
-            let call = m.backend().set_app_settings(next);
-            m.act(
+            m.save_app_settings(
                 L(
                     "Couldn't save the settings",
                     "Не удалось сохранить настройки",
                 ),
-                call,
+                |a| a.rss_refresh_mins = mins,
                 cx,
-            )
-            .detach();
+            );
         });
     }
 

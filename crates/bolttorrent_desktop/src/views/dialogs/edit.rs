@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    api::{Kind, Torrent, TorrentMeta},
+    api::{Kind, LimitChoice, SeedLimits, Torrent, TorrentMeta},
     i18n::{L, Lang, count, lang},
     model::AppModel,
     theme::{self, glyph},
@@ -87,11 +87,8 @@ pub enum Step {
         down: Option<u32>,
         peers: Option<u32>,
     },
-    Ratio(Option<f32>),
-    SeedLimits {
-        ratio: Option<f32>,
-        mins: Option<u32>,
-    },
+    /// All the share limits: those not changed stay as they were, "as in Settings" too.
+    Share(SeedLimits),
 }
 
 /// What has to be sent to `t` for `c`; nothing for what it already has.
@@ -132,12 +129,15 @@ pub fn steps(t: &Torrent, c: &Change) -> Vec<Step> {
         out.push(Step::Limits { up, down, peers });
     }
     if intake {
-        let ratio = c.ratio.unwrap_or(t.ratio_limit);
-        let mins = c.seed_mins.unwrap_or(t.seed_time_limit_mins);
-        if mins != t.seed_time_limit_mins {
-            out.push(Step::SeedLimits { ratio, mins });
-        } else if ratio != t.ratio_limit {
-            out.push(Step::Ratio(ratio));
+        let mut share = t.share;
+        if let Some(r) = c.ratio {
+            share.ratio = r.map_or(LimitChoice::Unlimited, LimitChoice::Own);
+        }
+        if let Some(m) = c.seed_mins {
+            share.seed_time_mins = m.map_or(LimitChoice::Unlimited, LimitChoice::Own);
+        }
+        if share != t.share {
+            out.push(Step::Share(share));
         }
     }
     out
@@ -301,10 +301,7 @@ impl EditView {
                         Step::Limits { up, down, peers } => {
                             b.set_torrent_limits(&h, up, down, peers).await
                         }
-                        Step::Ratio(r) => b.set_ratio(&h, r).await,
-                        Step::SeedLimits { ratio, mins } => {
-                            b.set_seed_limits(&h, ratio, mins).await
-                        }
+                        Step::Share(limits) => b.set_share_limits(&h, limits).await,
                     };
                     if let Err(e) = r {
                         errors.push(e);
@@ -894,25 +891,33 @@ mod tests {
     }
 
     #[test]
-    fn seeding_time_carries_the_ratio_and_a_ratio_alone_goes_by_itself() {
+    fn a_seeding_limit_changed_leaves_the_others_as_they_were() {
         let mut a = torrent("a", Kind::Intake, StateName::Downloading);
+        // The ratio follows Settings (2.0 now); the idle time is the torrent's own.
         a.ratio_limit = Some(2.0);
+        a.share = SeedLimits {
+            inactive_mins: LimitChoice::Own(30),
+            ..SeedLimits::default()
+        };
         let c = Change {
             seed_mins: Some(Some(90)),
             ..keep()
         };
-        assert_eq!(
-            steps(&a, &c),
-            vec![Step::SeedLimits {
-                ratio: Some(2.0),
-                mins: Some(90),
-            }]
-        );
+        let share = SeedLimits {
+            seed_time_mins: LimitChoice::Own(90),
+            ..a.share
+        };
+        assert_eq!(share.ratio, LimitChoice::Global);
+        assert_eq!(steps(&a, &c), vec![Step::Share(share)]);
         let c = Change {
             ratio: Some(None),
             ..keep()
         };
-        assert_eq!(steps(&a, &c), vec![Step::Ratio(None)]);
+        let share = SeedLimits {
+            ratio: LimitChoice::Unlimited,
+            ..a.share
+        };
+        assert_eq!(steps(&a, &c), vec![Step::Share(share)]);
     }
 
     #[test]

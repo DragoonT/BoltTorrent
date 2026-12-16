@@ -1039,6 +1039,21 @@ impl Rss {
         Ok(clean)
     }
 
+    /// The rules that file into the category `from` file into `to` (it was renamed).
+    pub fn rename_category(&self, from: &str, to: &str) -> anyhow::Result<()> {
+        let mut d = self.data.lock();
+        let before = d.rules.clone();
+        let mut changed = false;
+        for c in d.rules.iter_mut().filter_map(|r| r.category.as_mut()) {
+            changed |= bolttorrent_core::adding::rename_in(c, from, to);
+        }
+        if changed && let Err(e) = files::save(&self.file, &*d) {
+            d.rules = before;
+            return Err(e.context("The RSS rules still have the category's old name"));
+        }
+        Ok(())
+    }
+
     /// The items a rule takes now, newest first, whether added already or not: what it
     /// matches, with its episode memory and its "ignore for N days" played over the items in
     /// date order.
@@ -1873,6 +1888,23 @@ mod tests {
         assert_eq!(rss.options(), RssOptions::default());
         let saved = std::fs::read_to_string(dir.path().join("rss.json")).unwrap();
         assert!(saved.contains("\"syntax\": 1"), "{saved}");
+    }
+
+    #[test]
+    fn rules_follow_a_renamed_category() {
+        let dir = tempfile::tempdir().unwrap();
+        let rss = Rss::load(dir.path());
+        let of = |c: &str| Rule {
+            category: Some(c.to_owned()),
+            ..rule("x", "")
+        };
+        rss.set_rules(vec![of("Films"), of("Films/Old"), of("Filmstrips")]).unwrap();
+        rss.rename_category("Films", "Cinema").unwrap();
+        let names = |r: &Rss| -> Vec<String> {
+            r.rules().into_iter().filter_map(|r| r.category).collect()
+        };
+        assert_eq!(names(&rss), ["Cinema", "Cinema/Old", "Filmstrips"]);
+        assert_eq!(names(&Rss::load(dir.path())), ["Cinema", "Cinema/Old", "Filmstrips"]);
     }
 
     #[test]

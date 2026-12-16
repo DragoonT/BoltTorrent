@@ -181,7 +181,9 @@ pub struct Torrent {
 }
 
 /// Share limits, queue extras and rate-limit rules: the engine's own types.
-pub use bolttorrent_core::{AltSpeed, LimitChoice, PeerRules, SeedLimits, ShareAction, ShareSettings};
+pub use bolttorrent_core::{
+    AltSpeed, LimitChoice, PeerRules, SeedLimits, ShareAction, ShareSettings, ShareTry,
+};
 
 /// The copy milestones the engine marks: 1, 2, 5, 10, 20, 50, … ×.
 pub const COPY_MILESTONES: [u32; 10] = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
@@ -299,16 +301,55 @@ pub enum Encryption {
     Off,
 }
 
+pub use bolttorrent_services::ScheduleNow;
+
+impl EngineSettings {
+    /// The quiet mode's upload cap, KiB/s (as the engine's `speed_rules` has it).
+    pub fn quiet_up_kib(&self) -> u32 {
+        let file = (self.quiet_upload_bps / 1024) as u32;
+        self.alt.up_kib.unwrap_or_else(|| {
+            let full = self.upload_limit_kib.filter(|&k| k > 0);
+            full.map_or(file, |full| full.min(file))
+        })
+    }
+
+    /// The caps in effect now, upload and download, KiB/s.
+    pub fn limits_now(&self) -> (Option<u32>, Option<u32>) {
+        if self.speed_mode == SpeedMode::Quiet {
+            (Some(self.quiet_up_kib()), self.alt.down_kib.or(self.download_limit_kib))
+        } else {
+            (self.upload_limit_kib, self.download_limit_kib)
+        }
+    }
+
+    /// The full mode's caps outside the schedule's hours, upload and download.
+    pub fn normal_limits(&self) -> (Option<u32>, Option<u32>) {
+        let now = (self.upload_limit_kib, self.download_limit_kib);
+        self.schedule_now.as_ref().map_or(now, |s| s.normal)
+    }
+
+    pub fn set_normal_limits(&mut self, up: Option<u32>, down: Option<u32>) {
+        if let Some(s) = &mut self.schedule_now {
+            s.normal = (up, down);
+        } else {
+            (self.upload_limit_kib, self.download_limit_kib) = (up, down);
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct EngineSettings {
     pub max_active_downloads: u32,
     pub default_ratio_limit: Option<f32>,
     pub speed_mode: SpeedMode,
-    /// The upload cap of the quiet mode, bytes per second.
+    /// The quiet mode's upload cap in config.toml, bytes per second: the cap while `alt` has
+    /// none (`quiet_up_kib` is the one in effect).
     pub quiet_upload_bps: u64,
-    /// Caps of the full mode, KiB/s; None = no cap. The download cap always applies.
+    /// Caps of the full mode, KiB/s; None = no cap. In the schedule's hours, the schedule's.
     pub upload_limit_kib: Option<u32>,
     pub download_limit_kib: Option<u32>,
+    /// The schedule's hours are on: the caps that come back after them, and when.
+    pub schedule_now: Option<ScheduleNow>,
     /// Air's DHT and uTP, both through the adapter.
     pub dht: bool,
     pub utp: bool,
@@ -339,6 +380,9 @@ pub struct EngineSettings {
     /// The port that was busy when the session started: it listens on `air_port` since.
     pub air_port_lost: Option<u16>,
     pub intake_port_lost: Option<u16>,
+    /// The port config.toml sets; the window cannot change it.
+    pub air_port_fixed: Option<u16>,
+    pub intake_port_fixed: Option<u16>,
     /// Air's adapter chosen in the window. None = `AppSettings::interface`, config.toml's.
     pub air_adapter: Option<String>,
     /// None = follow Windows routing.
@@ -813,6 +857,7 @@ pub use bolttorrent_core::{I2pSettings, I2pState, I2pView};
 
 /// One HTTP source of a torrent: a BEP 19 web seed or a BEP 17 HTTP seed.
 pub use bolttorrent_core::web_seeds::HttpSource;
+pub use bolttorrent_core::adding::Filed;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Associations {
@@ -934,6 +979,8 @@ pub struct Created {
     pub file: String,
     /// BEP 52: the v2 info hash of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
+    /// The file was made, but Air did not take it: why, in the engine's words.
+    pub seed_error: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

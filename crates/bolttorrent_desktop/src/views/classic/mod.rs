@@ -563,6 +563,13 @@ impl ClassicView {
             self.tracker = None;
         }
         let all: Vec<&Torrent> = torrents.iter().filter(|t| scope.is_none_or(|k| t.kind == k)).collect();
+        // Removed or renamed in Settings: the table would stay empty with no line picked.
+        if let Some(c) = &self.category
+            && !all.iter().any(|t| t.category.as_ref() == Some(c))
+            && !(m.snap.iter()).any(|s| s.settings.categories.iter().any(|x| x.name == *c))
+        {
+            self.category = None;
+        }
         let mut f = Frame {
             mode,
             scope,

@@ -47,6 +47,7 @@ use tokio::{sync::watch, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    adding::Filed,
     adapter::{self, AdapterInfo, AdapterProbe, AdapterRow, IntakeBinding},
     config::Config,
     preflight::{Analysis, Metainfo, analyze_metainfo, validate_component},
@@ -160,6 +161,8 @@ pub struct Created {
     pub file: PathBuf,
     /// BEP 52: the v2 info hash (64 hex digits) of a v2 or hybrid torrent.
     pub info_hash_v2: Option<String>,
+    /// The file was made, but Air did not take it: why.
+    pub seed_error: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -793,6 +796,13 @@ impl Engine {
         self.on_rt(async move { sh.set_intake_port(port).await })
     }
 
+    /// The ports of Air and Intake that config.toml sets: `set_ports` cannot change those.
+    pub fn fixed_ports(&self) -> (Option<u16>, Option<u16>) {
+        let cfg = &self.shared.cfg;
+        let set = |p: u16| (p != 0).then_some(p);
+        (set(cfg.listen_port), set(cfg.intake_listen_port))
+    }
+
     pub fn adapters(&self) -> anyhow::Result<Vec<AdapterRow>> {
         adapter::adapters(&self.shared.air_adapter())
     }
@@ -1416,6 +1426,29 @@ impl Engine {
         self.on_rt(async move { sh.set_categories_following(categories).await })
     }
 
+    /// Renames a category with all that is filed under it: its torrents, the watched folders
+    /// that use it and the categories inside it ("Films/Old" of "Films").
+    pub fn rename_category(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        let (from, to) = (from.to_owned(), to.to_owned());
+        self.on_rt(async move { sh.rename_category(&from, &to).await })
+    }
+
+    /// Replaces the categories like [`Engine::set_categories`] and files torrents as `filed`
+    /// says they were: what taking back the removal of a category needs.
+    pub fn restore_categories(
+        &self,
+        categories: Vec<Category>,
+        filed: Vec<Filed>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        self.on_rt(async move { sh.restore_categories(categories, filed).await })
+    }
+
     /// Refuses this peer (an IP, or IP:port) in both sessions from now on and disconnects it.
     pub fn ban_peer(
         &self,
@@ -1689,9 +1722,14 @@ impl Shared {
             let mut store = self.store.lock();
             let previous = store.settings.clone();
             match kind {
+                // Only the one switched becomes the window's: config.toml still holds the other.
                 Kind::Air => {
-                    store.settings.dht = Some(dht);
-                    store.settings.utp = Some(utp);
+                    if dht != air_before.0 {
+                        store.settings.dht = Some(dht);
+                    }
+                    if utp != air_before.1 {
+                        store.settings.utp = Some(utp);
+                    }
                 }
                 Kind::Intake => {
                     store.settings.intake_dht = dht;
@@ -1731,6 +1769,22 @@ impl Shared {
         ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
 
         let previous = self.store.lock().settings.clone();
+        // A port set in config.toml is the one used: another one would be saved, never opened.
+        for (key, fixed, had, want) in [
+            ("listen_port", self.cfg.listen_port, previous.air_port, air),
+            ("intake_listen_port", self.cfg.intake_listen_port, previous.intake_port, intake),
+        ] {
+            ensure!(
+                fixed == 0 || want.is_none_or(|p| p == fixed || Some(p) == had),
+                "The port is set in config.toml ({key} = {fixed}). Change it there and restart BoltTorrent"
+            );
+        }
+        let keep = |fixed: u16, had: Option<u16>, want: Option<u16>| match fixed {
+            0 => want,
+            fixed => want.or(had).or(Some(fixed)),
+        };
+        let air = keep(self.cfg.listen_port, previous.air_port, air);
+        let intake = keep(self.cfg.intake_listen_port, previous.intake_port, intake);
         let air_ip = self.probe.probe().ok().and_then(|a| a.ipv4);
         let intake_ip = self
             .intake_binding()
@@ -2204,7 +2258,8 @@ impl Shared {
             })
             .await??
         };
-        let result = Created {
+        let mut result = Created {
+            seed_error: None,
             info_hash_v2: meta.info_hash_v2.clone(),
             info_hash: meta.info_hash,
             name: meta.name,
@@ -2214,17 +2269,22 @@ impl Shared {
             file: output.clone(),
         };
         if req.seed {
-            self.add_request(AddRequest {
-                source: Source::File(output),
-                kind: Kind::Air,
-                folder: path,
-                only_files: None,
-                start_paused: false,
-                ratio_limit: None,
-                opts: Default::default(),
-            })
-            .await
-            .context("Torrent created but could not be added to Air")?;
+            let seeded = self
+                .add_request(AddRequest {
+                    source: Source::File(output),
+                    kind: Kind::Air,
+                    folder: path,
+                    only_files: None,
+                    start_paused: false,
+                    ratio_limit: None,
+                    opts: Default::default(),
+                })
+                .await;
+            // Hours of hashing are done and the file is there: that is no failure to make it.
+            if let Err(e) = seeded {
+                tracing::warn!("\"{}\" was created but not added to Air: {e:#}", result.name);
+                result.seed_error = Some(format!("{e:#}"));
+            }
         }
         Ok(result)
     }
@@ -3972,7 +4032,8 @@ impl Shared {
         self.finish_action(seed.kind, session.as_ref()).await
     }
 
-    async fn set_categories(&self, categories: Vec<Category>) -> anyhow::Result<()> {
+    /// The categories with their names trimmed, or what is wrong with them.
+    fn clean_categories(categories: Vec<Category>) -> anyhow::Result<Vec<Category>> {
         let mut clean: Vec<Category> = Vec::new();
         for category in categories {
             let name = category.name.trim().to_owned();
@@ -3990,6 +4051,17 @@ impl Shared {
             }
             clean.push(Category { name, folder });
         }
+        Ok(clean)
+    }
+
+    /// Keeps the categories; torrents whose category is gone lose it, and those of `filed` get
+    /// back what they had.
+    async fn set_categories(
+        &self,
+        categories: Vec<Category>,
+        filed: &[Filed],
+    ) -> anyhow::Result<()> {
+        let clean = Self::clean_categories(categories)?;
         let _guard = self.op_lock.lock().await;
         {
             let mut store = self.store.lock();
@@ -4001,6 +4073,15 @@ impl Shared {
                 .iter()
                 .map(|c| c.name.clone())
                 .collect();
+            for f in filed {
+                // Filed elsewhere since: that stays.
+                if let Some(seed) = store.seeds.iter_mut().find(|s| s.info_hash == f.info_hash)
+                    && seed.category.as_ref().is_none_or(|c| *c == f.category)
+                {
+                    seed.category = Some(f.category.clone());
+                    seed.auto_tmm |= f.auto_tmm;
+                }
+            }
             for seed in &mut store.seeds {
                 if seed.category.as_ref().is_some_and(|c| !names.contains(c)) {
                     seed.category = None;

@@ -35,6 +35,8 @@ mod troubles;
 mod health;
 /// New versions of BoltTorrent: Settings, the toasts, restarting alone.
 mod updates;
+/// Round 21: the add dialogs' queue, "Add links" closed while it adds.
+mod dialogs;
 
 /// The text boxes made so far, in the order they were made.
 #[derive(Clone, Default)]
@@ -676,6 +678,7 @@ fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) 
             ok: "Quit".into(),
             danger: false,
             run: std::rc::Rc::new(|_, _| {}),
+            other: None,
         });
         cx.notify();
     });
@@ -692,6 +695,7 @@ fn escape_closes_a_question_before_the_dialog_under_it(cx: &mut TestAppContext) 
             ok: "Quit".into(),
             danger: false,
             run: std::rc::Rc::new(|_, _| {}),
+            other: None,
         });
         cx.notify();
     });
@@ -2116,7 +2120,9 @@ fn lock(w: &mut Win) {
 fn what_comes_under_the_lock_waits_for_the_password(cx: &mut TestAppContext) {
     for look in [Look::Tablo, Look::Classic] {
         let mut w = open(cx, look);
-        w.update_model(|m, cx| m.save_app_settings("", |a| a.behaviour.confirm_exit = true, cx));
+        w.update_model(|m, cx| {
+            m.save_app_settings("", |a| a.behaviour.confirm_exit = true, cx);
+        });
         lock(&mut w);
         let magnet = "magnet:?xt=urn:btih:5a8062c076fa85e8056451c0d9aa04349ae27909&dn=A";
         w.update_model(|m, cx| m.take_incoming(&[magnet.to_owned()], cx));

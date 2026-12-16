@@ -179,6 +179,22 @@ impl Services {
         self.state.engine.session_stats()
     }
 
+    /// The limits the schedule replaced, while its hours are on.
+    pub fn schedule_now(&self) -> Option<crate::schedule::ScheduleNow> {
+        let sched = self.state.settings.lock().schedule.clone();
+        self.state.schedule.now(&sched)
+    }
+
+    /// The limits outside the schedule's hours. While those are on, they wait for their end;
+    /// else they act at once.
+    pub async fn set_normal_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Result<()> {
+        let set = |k: Option<u32>| k.filter(|&k| k > 0);
+        if self.state.schedule.set_normal((set(up_kib), set(down_kib)))? {
+            return Ok(());
+        }
+        self.set_limits(up_kib, down_kib).await
+    }
+
     pub async fn set_limits(
         &self,
         upload_kib: Option<u32>,
@@ -335,6 +351,21 @@ impl Services {
         self.state.engine.set_categories(categories).await
     }
 
+    /// Renames a category for its torrents, the watched folders and the RSS rules.
+    pub async fn rename_category(&self, from: &str, to: &str) -> Result<()> {
+        self.state.engine.rename_category(from, to).await?;
+        self.state.rss.rename_category(from, to.trim())?;
+        Ok(())
+    }
+
+    pub async fn restore_categories(
+        &self,
+        categories: Vec<Category>,
+        filed: Vec<bolttorrent_core::adding::Filed>,
+    ) -> Result<()> {
+        self.state.engine.restore_categories(categories, filed).await
+    }
+
     pub async fn ban_peer(&self, addr: &str) -> Result<()> {
         self.state.engine.ban_peer(addr).await
     }
@@ -359,6 +390,13 @@ impl Services {
 
     pub async fn set_app_settings(&self, settings: AppSettings) -> Result<()> {
         self.edit_app_settings(|_| Ok(settings)).await
+    }
+
+    /// Puts what differs between `base` and `next` into the settings as they are now: a window
+    /// that read them earlier changes only what it meant to.
+    pub async fn change_app_settings(&self, base: AppSettings, next: AppSettings) -> Result<()> {
+        self.edit_app_settings(move |now| Ok(crate::state::merged(now, &base, &next)))
+            .await
     }
 
     /// Updates the latest settings in place, including edits from older clients.

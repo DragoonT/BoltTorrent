@@ -324,6 +324,19 @@ const SAYS: &[(&str, &str)] = &[
         "There is no category \"{}\". Add it in Settings first",
         "Категории «{}» нет. Сначала добавьте её в настройках",
     ),
+    ("There is no category \"{}\"", "Категории «{}» нет"),
+    (
+        "The RSS rules still have the category's old name",
+        "В правилах RSS осталось старое имя категории",
+    ),
+    (
+        "The port is set in config.toml ({} = {}). Change it there and restart BoltTorrent",
+        "Порт задан в config.toml ({} = {}). Измените его там и перезапустите BoltTorrent",
+    ),
+    (
+        "{} could not be read when BoltTorrent started. Start it again, so that nothing in the file is lost",
+        "{} не прочитался при запуске BoltTorrent. Перезапустите его, чтобы ничего в файле не пропало",
+    ),
     ("Give every category a name", "Дайте каждой категории имя"),
     (
         "There are two categories named \"{}\". Give them different names",

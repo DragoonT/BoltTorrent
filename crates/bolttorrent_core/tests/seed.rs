@@ -1643,3 +1643,43 @@ async fn explicit_session_restore_reuses_fastresume_without_auto_adding_torrents
     );
     restored.stop().await;
 }
+
+fn free_port() -> u16 {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    l.local_addr().unwrap().port()
+}
+
+/// A port set in config.toml is the one that is open: the window's box used to say "saved"
+/// about another one that nothing ever opened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_port_of_config_toml_is_not_changed_by_the_window() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cfg = test_config(tmp.path());
+    cfg.intake_listen_port = free_port();
+    let engine = Engine::start(
+        cfg.clone(),
+        FakeProbe::new(&cfg.interface, true),
+        tokio::runtime::Handle::current(),
+    )
+    .unwrap();
+    wait_link(&engine).await;
+    let (air, intake) = (air_port(&engine), cfg.intake_listen_port);
+    assert_eq!(engine.fixed_ports(), (None, Some(intake)));
+    let before = engine.snapshot().settings.clone();
+    let err = engine
+        .set_ports(Some(i64::from(air)), Some(i64::from(free_port())))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("config.toml (intake_listen_port"), "{err:#}");
+    assert_eq!(engine.snapshot().settings.intake_port, before.intake_port);
+    // The other session's port still changes.
+    let next = free_port();
+    engine
+        .set_ports(Some(i64::from(next)), before.intake_port.map(i64::from).or(Some(intake.into())))
+        .await
+        .unwrap();
+    wait_link(&engine).await;
+    assert_eq!(air_port(&engine), next);
+    assert_eq!(intake_port(&engine), intake);
+    engine.shutdown().await;
+}

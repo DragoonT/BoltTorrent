@@ -34,7 +34,7 @@ use crate::{
 };
 
 /// qBittorrent's add options of the dialog (layout, stop condition, automatic management…).
-mod opts;
+pub(super) mod opts;
 
 /// A magnet or an http(s) link to a .torrent, as typed or pasted (`linkSource` of Gate.tsx).
 pub fn link_source(s: &str) -> Option<Source> {
@@ -129,6 +129,8 @@ pub struct GateView {
     /// The link box's complaint.
     src_error: Option<String>,
     folder: String,
+    /// The folder was chosen with «Изменить…»: a category does not move it any more.
+    by_hand: bool,
     air_folder: Option<String>,
     sel: BTreeSet<u32>,
     start_now: bool,
@@ -166,6 +168,31 @@ const ROWS_GROW: usize = 200;
 
 const RATIOS: [Option<f32>; 5] = [Some(1.0), Some(1.5), Some(2.0), Some(3.0), None];
 
+/// The ratio limits to choose from. One that is none of the five (set in the Web UI: 1.2×) has
+/// its own place among them, so that the line says what will really be asked for.
+fn ratio_choices(now: Option<f32>) -> Vec<Option<f32>> {
+    let mut all = RATIOS.to_vec();
+    if let Some(r) = now {
+        match all.iter().position(|v| v.is_none_or(|v| v > r - 0.01)) {
+            Some(i) if all[i].is_some_and(|v| (v - r).abs() < 0.01) => all[i] = now,
+            Some(i) => all.insert(i, now),
+            None => {}
+        }
+    }
+    all
+}
+
+fn ratio_label(r: Option<f32>) -> String {
+    match r {
+        None => L("no limit", "без предела").to_owned(),
+        Some(r) if (r * 10.0).fract().abs() < 0.001 => {
+            let s = format!("{r:.1}×");
+            if lang() == Lang::Ru { s.replace('.', ",") } else { s }
+        }
+        Some(r) => crate::format::ratio(f64::from(r)),
+    }
+}
+
 impl GateView {
     pub fn new(model: Entity<AppModel>, cx: &mut Context<Self>) -> Self {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
@@ -182,6 +209,7 @@ impl GateView {
             error: None,
             src_error: None,
             folder: String::new(),
+            by_hand: false,
             air_folder: None,
             sel: BTreeSet::new(),
             start_now: true,
@@ -272,6 +300,7 @@ impl GateView {
         self.src_error = None;
         self.air_folder = None;
         self.folder = dir;
+        self.by_hand = false;
         self.category.clear();
         self.start_now = !adding.start_paused;
         self.adding = opts::Choice::from_settings(&adding);
@@ -1348,7 +1377,11 @@ impl Render for GateView {
                 .as_ref()
                 .is_some_and(|c| c.files_found == c.files_total);
         let already = preview.as_ref().and_then(|p| p.already);
-        let merging = already.is_some() && merge_on && !preview.as_ref().is_some_and(|p| p.private);
+        // The engine merges only into a download of Intake, never across the two networks.
+        let merging = already == Some(Kind::Intake)
+            && !air
+            && merge_on
+            && !preview.as_ref().is_some_and(|p| p.private);
         let ready = preview.is_some()
             && !self.loading
             && !self.busy
@@ -1394,10 +1427,21 @@ impl Render for GateView {
             }
         }
 
-        let sub: SharedString = match (&preview, &self.source) {
-            (Some(pv), _) => pv.name.clone().into(),
-            (None, Some(_)) => L("Getting the file list…", "получаем список файлов…").into(),
-            (None, None) => L("What are you adding?", "Что добавляем?").into(),
+        let (at_now, waiting) = {
+            let m = self.model.read(cx);
+            (m.gate_at, m.inbox.len())
+        };
+        let sub = match (&preview, &self.source) {
+            (Some(pv), _) => pv.name.clone(),
+            (None, Some(_)) => L("Getting the file list…", "получаем список файлов…").to_owned(),
+            (None, None) => L("What are you adding?", "Что добавляем?").to_owned(),
+        };
+        // Several were opened together: which of them this is.
+        let all = at_now + waiting;
+        let sub: SharedString = match lang() {
+            _ if all < 2 || self.source.is_none() => sub.into(),
+            Lang::En => format!("{at_now} of {all} · {sub}").into(),
+            Lang::Ru => format!("{at_now} из {all} · {sub}").into(),
         };
 
         // The body scrolls by itself (`Frame::body_scrolls`): a column the height of the room
@@ -1626,21 +1670,7 @@ impl Render for GateView {
                             "Автоуправление: папка категории",
                         )
                         .into(),
-                        None => match self.adding.layout {
-                            crate::api::ContentLayout::Original => L(
-                                "A multi-file torrent goes into its own subfolder",
-                                "Многофайловая раздача ляжет в свою подпапку",
-                            ),
-                            crate::api::ContentLayout::Subfolder => L(
-                                "The torrent goes into a subfolder of its name",
-                                "Раздача ляжет в подпапку со своим именем",
-                            ),
-                            crate::api::ContentLayout::NoSubfolder => L(
-                                "The files go straight into this folder",
-                                "Файлы лягут прямо в эту папку",
-                            ),
-                        }
-                        .into(),
+                        None => opts::layout_hint(self.adding.layout).into(),
                     };
                     b = b.child(folder_box(
                         short.then_some(false),
@@ -1663,6 +1693,7 @@ impl Render for GateView {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.pick(true, cx, |this, f, cx| {
                                     this.folder = f;
+                                    this.by_hand = true;
                                     // A folder chosen by hand: manual management.
                                     this.adding.auto_tmm = false;
                                     this.load_free(cx);
@@ -1845,17 +1876,38 @@ impl Render for GateView {
                     .into_any_element(),
             ];
             if preview.is_some() && !matches!(source, Source::File(_)) {
+                // Beside «Отменить все» only its icon: the words would push the summary out.
+                let words = L("Save .torrent…", "Сохранить .torrent…");
+                let short = waiting > 0;
                 f.push(
                     btn(
                         "g-save",
                         Btn::Quiet,
                         Size::Md,
                         Some(glyph::SAVE),
-                        L("Save .torrent…", "Сохранить .torrent…"),
+                        if short { "" } else { words },
                         false,
                         &p,
                     )
+                    .when(short, |b| b.gap_0().tooltip(tip(words)))
                     .on_click(cx.listener(|this, _, _, cx| this.save_torrent(cx)))
+                    .into_any_element(),
+                );
+            }
+            if waiting > 0 {
+                f.push(
+                    btn(
+                        "g-cancel-all",
+                        Btn::Quiet,
+                        Size::Md,
+                        None,
+                        L("Cancel all", "Отменить все"),
+                        false,
+                        &p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.model.update(cx, |m, cx| m.cancel_all_gates(cx))
+                    }))
                     .into_any_element(),
                 );
             }
@@ -2058,15 +2110,9 @@ impl GateView {
                         this.category.clear();
                     } else if let Some(c) = cats.get(i - 1) {
                         this.category = c.name.clone();
-                        // A category with its own folder downloads there.
-                        if let Some(f) = c.folder.clone().filter(|f| !f.is_empty()) {
-                            this.folder = f;
-                            this.load_free(cx);
-                        }
                     }
-                    if this.adding.auto_tmm {
-                        // Automatic: the folder follows the category, the download folder
-                        // without one.
+                    if !this.by_hand {
+                        // The category's folder, the download folder without one.
                         let dir = this
                             .model
                             .read(cx)
@@ -2074,7 +2120,8 @@ impl GateView {
                             .as_ref()
                             .map(|a| a.download_dir.clone())
                             .unwrap_or_default();
-                        this.folder = opts::auto_folder(&cats, &this.category, &dir);
+                        let auto = this.adding.auto_tmm;
+                        this.folder = opts::folder_of(auto, &cats, &this.category, &dir);
                         this.load_free(cx);
                     }
                     cx.notify();
@@ -2092,24 +2139,9 @@ impl GateView {
                     .child(sel),
             );
         }
-        let labels: Vec<String> = [
-            L("1.0×", "1,0×"),
-            L("1.5×", "1,5×"),
-            L("2.0×", "2,0×"),
-            L("3.0×", "3,0×"),
-            L("no limit", "без предела"),
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-        let chosen = RATIOS
-            .iter()
-            .position(|r| match (r, self.ratio) {
-                (Some(a), Some(b)) => (a - b).abs() < 0.01,
-                (None, None) => true,
-                _ => false,
-            })
-            .unwrap_or(0);
+        let ratios = ratio_choices(self.ratio);
+        let labels: Vec<String> = ratios.iter().map(|r| ratio_label(*r)).collect();
+        let chosen = ratios.iter().position(|r| *r == self.ratio).unwrap_or(0);
         let ratio = select(
             "g-ratio",
             &labels,
@@ -2119,8 +2151,10 @@ impl GateView {
             window,
             cx,
             |this: &mut Self| &mut this.menus,
-            Rc::new(|this: &mut Self, i, _, cx| {
-                this.ratio = RATIOS[i];
+            Rc::new(move |this: &mut Self, i, _, cx| {
+                if let Some(r) = ratios.get(i) {
+                    this.ratio = *r;
+                }
                 cx.notify();
             }),
             self.menus.open == Some("g-ratio"),
@@ -2148,6 +2182,16 @@ impl GateView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ratio_of_ones_own_is_among_the_choices() {
+        assert_eq!(ratio_choices(Some(2.0)), RATIOS);
+        assert_eq!(ratio_choices(None), RATIOS);
+        let own = ratio_choices(Some(1.2));
+        assert_eq!(own[..3], [Some(1.0), Some(1.2), Some(1.5)]);
+        assert_eq!(ratio_choices(Some(9.0))[4..], [Some(9.0), None]);
+        assert_eq!(ratio_choices(Some(0.5))[0], Some(0.5));
+    }
 
     #[test]
     fn links_are_magnets_or_http() {

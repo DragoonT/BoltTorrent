@@ -611,6 +611,17 @@ async fn private_torrent_is_created_and_seeded_in_air() {
     .await;
     assert_eq!(std::fs::read(folder.join("a.bin")).unwrap(), a);
 
+    // Made again: Air has it already. The file is there all the same, and the answer says why it
+    // is not seeded from it.
+    let again = tmp.path().join("out").join("again.torrent");
+    let second = engine
+        .create_torrent(CreateRequest { output: again.clone(), ..request.clone() })
+        .await
+        .unwrap();
+    assert!(again.is_file());
+    assert_eq!(created.seed_error, None);
+    assert!(second.seed_error.unwrap().contains("already"));
+
     let nested = folder.join("sub").join("old.torrent");
     std::fs::write(&nested, b"old torrent in the source").unwrap();
     for (path, output, message) in [

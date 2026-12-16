@@ -26,6 +26,8 @@ pub struct Confirm {
     pub ok: String,
     pub danger: bool,
     pub run: ToastRun,
+    /// A second way to go on, between Cancel and `ok`.
+    pub other: Option<(String, ToastRun)>,
 }
 
 /// What was asked for while the window was locked: it goes on once the password is given, so
@@ -222,6 +224,7 @@ pub fn exit_question(n: usize, run: ToastRun) -> Confirm {
         ok: L("Quit", "Выйти").to_owned(),
         danger: true,
         run,
+        other: None,
     }
 }
 
@@ -258,6 +261,7 @@ pub fn recheck_question(n: usize, go: ToastRun) -> Confirm {
         ok: L("Check", "Проверить").to_owned(),
         danger: false,
         run: go,
+        other: None,
     }
 }
 

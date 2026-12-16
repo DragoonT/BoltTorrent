@@ -488,6 +488,10 @@ impl ListView {
         let sort = m.cur_sort();
         let filter = m.cur_filter();
         let cats = categories(m);
+        // Removed or renamed in Settings: the list would stay empty under a name that is gone.
+        if matches!(&self.cat, Cat::Named(c) if !cats.contains(c)) {
+            self.cat = Cat::All;
+        }
         let mut f = Frame {
             mode,
             scope,

@@ -637,6 +637,14 @@ fn ru_part(s: &str) -> Option<String> {
     if let Some(name) = between("Adapter \"", "\"") {
         return Some(format!("Адаптер {name}"));
     }
+    if let Some(line) = between(
+        "The port is set in config.toml (",
+        "). Change it there and restart BoltTorrent",
+    ) {
+        return Some(format!(
+            "Порт задан в\u{a0}config.toml ({line}). Смените его там и перезапустите BoltTorrent"
+        ));
+    }
     if let Some(path) = between("error opening ", " in read/write mode") {
         return Some(format!("Не удалось открыть {path}"));
     }

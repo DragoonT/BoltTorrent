@@ -99,6 +99,8 @@ pub trait Backend: Send + Sync + 'static {
     fn session_stats(&self) -> Call<SessionStats>;
     /// KiB/s; None = no cap.
     fn set_limits(&self, upload_kib: Option<u32>, download_kib: Option<u32>) -> Call<()>;
+    /// The caps outside the schedule's hours; while those are on, they wait for their end.
+    fn set_normal_limits(&self, upload_kib: Option<u32>, download_kib: Option<u32>) -> Call<()>;
     /// LSD and UPnP exist only for Intake; Air refuses them.
     fn set_network(&self, kind: Kind, net: NetworkSettings) -> Call<()>;
     /// "ip:port" per line; returns how many were accepted.
@@ -118,7 +120,16 @@ pub trait Backend: Send + Sync + 'static {
     fn logs(&self) -> Call<Vec<LogLine>>;
 
     fn app_settings(&self) -> Call<AppSettings>;
+    /// Some saved settings could not be read at this start: the copy of the file as it was.
+    fn damaged_settings(&self) -> Option<String> {
+        None
+    }
     fn set_app_settings(&self, s: AppSettings) -> Call<()>;
+    /// Saves only what differs between `base` (the settings as the window last read them) and
+    /// `next`, over the settings as they are now.
+    fn edit_app_settings(&self, _base: AppSettings, next: AppSettings) -> Call<()> {
+        self.set_app_settings(next)
+    }
     fn free_space(&self, path: &str) -> Call<Option<u64>>;
     /// Opens the folder (or selects the file) in Explorer.
     fn reveal(&self, path: &str) -> Call<()>;
@@ -143,12 +154,6 @@ pub trait Backend: Send + Sync + 'static {
     /// Air only: seeds from a folder the owner has already put the files in (nothing is moved;
     /// the files are checked, then verified again).
     fn relocate(&self, hash: &str, folder: String) -> Call<()>;
-    fn set_seed_limits(
-        &self,
-        hash: &str,
-        ratio: Option<f32>,
-        seed_time_mins: Option<u32>,
-    ) -> Call<()>;
     fn set_forced(&self, hash: &str, forced: bool) -> Call<()>;
     fn set_torrent_meta(
         &self,
@@ -162,6 +167,10 @@ pub trait Backend: Send + Sync + 'static {
     fn magnet_link(&self, hash: &str) -> Call<String>;
     fn set_engine_options(&self, o: EngineOptions) -> Call<()>;
     fn set_categories(&self, categories: Vec<Category>) -> Call<()>;
+    /// Renames a category for its torrents, the watched folders and the RSS rules.
+    fn rename_category(&self, from: &str, to: &str) -> Call<()>;
+    /// `set_categories`, and the torrents of `filed` go back where they were filed.
+    fn restore_categories(&self, categories: Vec<Category>, filed: Vec<Filed>) -> Call<()>;
     fn ban_peer(&self, addr: &str) -> Call<()>;
     /// Restarts that tab's session.
     fn set_encryption(&self, kind: Kind, mode: Encryption) -> Call<()>;
@@ -238,6 +247,11 @@ pub trait Backend: Send + Sync + 'static {
     /// The share limit action, inactive seeding time, match all, the overall queue cap and the
     /// slow-torrent exemption.
     fn set_share_settings(&self, share: ShareSettings) -> Call<()>;
+    /// The downloads these global limits would remove at once, though nothing removes them now
+    /// (true: with their files).
+    fn would_remove(&self, limits: ShareTry) -> Call<Vec<(String, bool)>>;
+    /// Keeps these downloads whatever the global action becomes.
+    fn keep_at_limit(&self, hashes: Vec<String>) -> Call<()>;
     /// Rate-limit rules, upload slots, outgoing connections of seeds and requests per peer.
     fn set_peer_rules(&self, rules: PeerRules) -> Call<()>;
     /// The Quiet mode's upload and download limits, KiB/s; None = as before.

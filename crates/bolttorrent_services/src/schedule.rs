@@ -164,6 +164,40 @@ impl Scheduler {
     }
 }
 
+/// The schedule's hours are on: the limits that come back after them, and when.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScheduleNow {
+    pub normal: Limits,
+    /// "HH:MM"; None when the hours are the whole day.
+    pub until: Option<String>,
+}
+
+impl Scheduler {
+    pub fn now(&self, sched: &Schedule) -> Option<ScheduleNow> {
+        let st = self.applied.lock();
+        st.active.then(|| ScheduleNow {
+            normal: st.normal,
+            until: (sched.from != sched.to).then(|| sched.to.clone()),
+        })
+    }
+
+    /// Keeps `normal` as the limits that come back after the hours. False when the hours are
+    /// not on: then the limits are the engine's to set.
+    pub fn set_normal(&self, normal: Limits) -> anyhow::Result<bool> {
+        let mut st = self.applied.lock();
+        if !st.active {
+            return Ok(false);
+        }
+        let next = Applied {
+            normal,
+            ..st.clone()
+        };
+        files::save(&self.file, &next)?;
+        *st = next;
+        Ok(true)
+    }
+}
+
 fn now_local() -> (u8, u32) {
     let now = chrono::Local::now();
     (
@@ -323,6 +357,25 @@ mod tests {
             .normalized()
             .is_err()
         );
+    }
+
+    #[test]
+    fn the_normal_limits_are_edited_while_the_hours_are_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = sched("09:00", "18:00", &[1]);
+        let sc = Scheduler::load(dir.path());
+        assert!(!sc.set_normal((Some(1), None)).unwrap(), "the engine has them");
+        assert_eq!(sc.now(&s), None);
+        step(&mut sc.applied.lock(), &s, true, (Some(500), Some(2000)));
+        let now = sc.now(&s).unwrap();
+        assert_eq!((now.normal, now.until.as_deref()), ((Some(500), Some(2000)), Some("18:00")));
+        assert!(sc.set_normal((Some(700), None)).unwrap());
+        assert_eq!(
+            step(&mut sc.applied.lock(), &s, false, (Some(100), None)),
+            Step::Restore((Some(700), None))
+        );
+        // Kept over a restart inside the hours.
+        assert_eq!(Scheduler::load(dir.path()).now(&s).unwrap().normal, (Some(700), None));
     }
 
     #[test]
