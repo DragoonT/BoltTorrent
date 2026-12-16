@@ -89,6 +89,14 @@ struct Told {
     completed: bool,
 }
 
+impl Told {
+    /// The download ended since, and the tracker was not told. Files that were there all along
+    /// and had only to be checked were not downloaded.
+    fn owes_completed(&self, stats: &TrackerCommsStats) -> bool {
+        stats.complete && !self.completed && stats.fetched_bytes > 0
+    }
+}
+
 /// BoltTorrent: a tracker's answer.
 struct Announced {
     interval: Duration,
@@ -543,12 +551,12 @@ impl TrackerComms {
         }
     }
 
-    /// What to tell a tracker now: "started" first; "completed" once, when the torrent was
-    /// finished since (BEP 3: not when it was complete at the start); otherwise nothing.
-    fn next_event(&self, tracker: &Url, complete: bool) -> Option<AnnounceEvent> {
+    /// What to tell a tracker now: "started" first; "completed" once, when the download was
+    /// finished since (BEP 3); otherwise nothing.
+    fn next_event(&self, tracker: &Url, stats: &TrackerCommsStats) -> Option<AnnounceEvent> {
         match self.announced.lock().get(tracker) {
             None => Some(AnnounceEvent::Started),
-            Some(told) if complete && !told.completed => Some(AnnounceEvent::Completed),
+            Some(told) if told.owes_completed(stats) => Some(AnnounceEvent::Completed),
             Some(_) => None,
         }
     }
@@ -558,8 +566,8 @@ impl TrackerComms {
     fn due_when_asked(&self, tracker: &Url, not_before: Option<Instant>) -> Option<Instant> {
         let now = Instant::now();
         let floor = not_before.filter(|t| *t > now)?;
-        let finished = self.next_event(tracker, self.stats.get().complete)
-            == Some(AnnounceEvent::Completed);
+        let finished =
+            self.next_event(tracker, &self.stats.get()) == Some(AnnounceEvent::Completed);
         (!finished).then_some(floor)
     }
 
@@ -600,7 +608,7 @@ impl TrackerComms {
         let url = tracker.url();
         wait_for_stopped(&self.stop_key(url)).await;
         let stats = self.stats.get();
-        let event = self.next_event(url, stats.complete);
+        let event = self.next_event(url, &stats);
         if event == Some(AnnounceEvent::Completed) {
             self.set_completed(url, true);
         }
@@ -926,7 +934,9 @@ impl TrackerComms {
             _ => SupportedTracker::Udp(url.clone()),
         };
         let stats = self.stats.get();
-        let completed = (stats.complete && !told.completed).then_some(AnnounceEvent::Completed);
+        let completed = told
+            .owes_completed(&stats)
+            .then_some(AnnounceEvent::Completed);
         let mut addrs = None;
         for event in completed.into_iter().chain([AnnounceEvent::Stopped]) {
             let result = self
@@ -1312,11 +1322,12 @@ mod tests {
         }
     }
 
-    /// A torrent that was complete at the start was not downloaded: no "completed", nothing
-    /// downloaded. One that ends together with its stream is told both.
+    /// A torrent that was complete at the start, or turned out to be when its files were
+    /// checked, was not downloaded: no "completed". One that ends together with its stream is
+    /// told both.
     #[tokio::test(start_paused = true)]
     async fn completed_is_said_only_of_a_download() {
-        for complete_at_start in [true, false] {
+        for (complete_at_start, fetched) in [(true, 0), (false, 0), (false, 600)] {
             let net = FakeNet::new(&[]);
             let torrent = FakeTorrent::default();
             torrent.complete.store(complete_at_start, Ordering::SeqCst);
@@ -1334,6 +1345,7 @@ mod tests {
             );
             let poll = tokio::spawn(async move { while rx.next().await.is_some() {} });
             tokio::time::sleep(Duration::from_secs(1)).await;
+            torrent.fetched.store(fetched, Ordering::SeqCst);
             torrent.complete.store(true, Ordering::SeqCst);
             poll.abort();
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -1341,7 +1353,7 @@ mod tests {
                 .iter()
                 .map(|t| t.split(' ').next().unwrap().to_owned())
                 .collect();
-            if complete_at_start {
+            if fetched == 0 {
                 assert_eq!(events, vec!["started", "stopped"]);
             } else {
                 assert_eq!(events, vec!["started", "completed", "stopped"]);
@@ -1384,6 +1396,7 @@ mod tests {
             assert_eq!(net.asked().len(), 3);
             now.notify_waiters();
             after(1).await;
+            torrent.fetched.store(600, Ordering::SeqCst);
             torrent.complete.store(true, Ordering::SeqCst);
             now.notify_waiters();
             after(1).await;
@@ -1448,6 +1461,7 @@ mod tests {
         let poll = tokio::spawn(async move { while rx.next().await.is_some() {} });
         let soon = || tokio::time::sleep(Duration::from_millis(300));
         soon().await;
+        torrent.fetched.store(600, Ordering::SeqCst);
         torrent.complete.store(true, Ordering::SeqCst);
         now.notify_waiters();
         soon().await;
