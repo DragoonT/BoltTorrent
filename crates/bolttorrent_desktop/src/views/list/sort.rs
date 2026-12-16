@@ -28,21 +28,29 @@ fn order_of(s: StateName) -> u8 {
     }
 }
 
-/// How much of a torrent is there (`shareOf` of List.tsx): the check while checking, else the
-/// chosen bytes on disk (how far the move is while its files are moved); and, once finished with a ratio limit, how far it is to that limit.
+/// How much of a torrent is there (`shareOf` of List.tsx): the check while checking, the move
+/// while its files are moved, else the chosen bytes on disk; and, once finished with a ratio
+/// limit, how far it is to that limit.
 pub fn share_of(t: &Torrent) -> (f64, Option<f64>) {
     let share = if t.state.on_files() {
         t.check_fraction.unwrap_or(0.0) as f64
-    } else if t.selected_bytes > 0 {
-        t.progress_bytes as f64 / t.selected_bytes as f64
     } else {
-        0.0
+        have_of(t)
     };
     let seed = match t.ratio_limit {
         Some(limit) if t.finished && limit != 0.0 => Some((copies(t) / limit as f64).min(1.0)),
         _ => None,
     };
     (share, seed)
+}
+
+/// The chosen bytes on disk, as a share of them all.
+pub fn have_of(t: &Torrent) -> f64 {
+    if t.selected_bytes > 0 {
+        t.progress_bytes as f64 / t.selected_bytes as f64
+    } else {
+        0.0
+    }
 }
 
 /// Paused or done: the play button resumes it (`pausedNow`).
