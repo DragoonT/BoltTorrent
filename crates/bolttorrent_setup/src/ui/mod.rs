@@ -230,6 +230,7 @@ impl SetupView {
                 code,
                 &leftovers,
                 &dir,
+                req.action,
             );
             let _ = tx.send_blocking(Msg::Done(r.map(|mut o| {
                 o.notes.extend(notes);

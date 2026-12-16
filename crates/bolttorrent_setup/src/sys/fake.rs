@@ -300,6 +300,11 @@ pub enum Behaviour {
     ClosesOnWmClose,
     /// Stays until it is killed (a hung app).
     Stubborn,
+    /// On its way out by itself: gone after it was waited for this many times (the app that
+    /// started its own update; one that finishes a file move first takes longer).
+    Leaves { waits: u32 },
+    /// Listens for its own process id (a BoltTorrent later than 2.1.0).
+    Listens,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -363,6 +368,18 @@ impl Procs for FakeProcs {
             })
             .collect()
     }
+    fn signal_quit(&self, pid: u32) -> bool {
+        let heard = {
+            let mut procs = self.lock();
+            let before = procs.len();
+            procs.retain(|p| !(p.pid == pid && p.behaviour == Behaviour::Listens));
+            procs.len() != before
+        };
+        if heard {
+            self.note(format!("signal-quit {pid}"));
+        }
+        heard
+    }
     fn ask_quit(&self, app: &Path) -> io::Result<()> {
         self.note(format!("ask-quit {}", app.display()));
         let dir = app.parent().unwrap_or(app).to_owned();
@@ -378,6 +395,13 @@ impl Procs for FakeProcs {
         had
     }
     fn wait_exit(&self, pid: u32, _timeout: Duration) -> bool {
+        self.lock().retain_mut(|p| match &mut p.behaviour {
+            Behaviour::Leaves { waits } if p.pid == pid => {
+                *waits = waits.saturating_sub(1);
+                *waits > 0
+            }
+            _ => true,
+        });
         !self.has(pid)
     }
     fn kill(&self, pid: u32) -> io::Result<()> {
@@ -422,6 +446,9 @@ impl Procs for SandboxProcs {
             out.extend(super::real::RealProcs.running_in(dir));
         }
         out
+    }
+    fn signal_quit(&self, pid: u32) -> bool {
+        self.fake.signal_quit(pid)
     }
     fn ask_quit(&self, app: &Path) -> io::Result<()> {
         self.fake.ask_quit(app)

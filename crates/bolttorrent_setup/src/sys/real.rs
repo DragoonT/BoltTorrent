@@ -383,6 +383,24 @@ fn start(mut cmd: Command) -> io::Result<u32> {
     Ok(pid)
 }
 
+/// How long `--do quit` may take. With an open BoltTorrent to talk to it is done in a moment; the one
+/// of 2.1.0 that finds none shows a message box after 10 s, and it must not get that far.
+const HELPER_WAIT: Duration = Duration::from_secs(8);
+
+/// Runs a helper program of ours for at most `wait`, then ends it: none is left behind.
+fn run_and_end(exe: &Path, args: &[OsString], wait: Duration) -> io::Result<()> {
+    let pid = RealProcs.spawn(exe, args)?;
+    if !RealProcs.wait_exit(pid, wait) {
+        RealProcs.kill(pid)?;
+        RealProcs.wait_exit(pid, Duration::from_secs(5));
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "no answer"));
+    }
+    match RealProcs.exit_code(pid) {
+        Some(0) | None => Ok(()),
+        Some(code) => Err(io::Error::other(format!("exit code {code}"))),
+    }
+}
+
 fn image_path(pid: u32) -> Option<PathBuf> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -443,10 +461,12 @@ impl Procs for RealProcs {
         out
     }
 
+    fn signal_quit(&self, pid: u32) -> bool {
+        bolttorrent_winint::quit::ask(pid)
+    }
+
     fn ask_quit(&self, app: &Path) -> io::Result<()> {
-        let pid = self.spawn(app, &["--do".into(), "quit".into()])?;
-        self.wait_exit(pid, Duration::from_secs(15));
-        Ok(())
+        run_and_end(app, &["--do".into(), "quit".into()], HELPER_WAIT)
     }
 
     fn close_windows(&self, pid: u32) -> bool {
@@ -657,6 +677,21 @@ mod tests {
         assert!(!RealProcs.wait_exit(pid, Duration::from_millis(50)));
         assert!(RealProcs.wait_exit(pid, Duration::from_secs(30)));
         assert!(RealProcs.running_in(exe.parent().unwrap()).is_empty());
+    }
+
+    /// A helper that does not come back (2.1.0's `--do quit` behind its message box) is ended: a
+    /// program still running from the folder keeps the old exe from being deleted.
+    #[test]
+    fn a_helper_that_hangs_is_not_left_behind() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("bolttorrent.exe");
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        std::fs::copy(system.join("PING.EXE"), &exe).unwrap();
+        let args = ["-n".into(), "60".into(), "127.0.0.1".into()];
+        let r = run_and_end(&exe, &args, Duration::from_millis(400));
+        assert_eq!(r.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert!(RealProcs.running_in(t.path()).is_empty());
+        std::fs::remove_file(&exe).expect("nothing holds it");
     }
 
     /// `--launch-args` reach the started program as they were written, quotes included. By hand:

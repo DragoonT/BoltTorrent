@@ -35,6 +35,8 @@ pub enum Action {
 /// `Request::close_wait` of a run the user started; an update from the app waits longer.
 pub const CLOSE_WAIT: Duration = Duration::from_secs(30);
 pub const CLOSE_WAIT_UPDATE: Duration = Duration::from_secs(180);
+/// `Request::leave_wait` of an update: the app started it and quits by itself.
+pub const LEAVE_WAIT_UPDATE: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -49,6 +51,9 @@ pub struct Request {
     pub force_close: bool,
     /// How long an open BoltTorrent may take to quit once asked: its trackers are told it leaves.
     pub close_wait: Duration,
+    /// How long an open BoltTorrent is left to close by itself before it is asked to (an update
+    /// from the app; zero: it is asked at once).
+    pub leave_wait: Duration,
     /// Another folder for a first install.
     pub dir: Option<PathBuf>,
     /// Set from another thread (the window's «Stop») to stop an install, repair or change: the
@@ -66,6 +71,7 @@ impl Request {
             force_downgrade: false,
             force_close: false,
             close_wait: CLOSE_WAIT,
+            leave_wait: Duration::ZERO,
             dir: None,
             cancel: None,
         }

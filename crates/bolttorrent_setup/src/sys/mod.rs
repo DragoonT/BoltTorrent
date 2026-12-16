@@ -134,8 +134,12 @@ pub struct Proc {
 pub trait Procs: Send + Sync {
     /// Processes started from files inside `dir`, not this one.
     fn running_in(&self, dir: &Path) -> Vec<Proc>;
-    /// Runs `<app> --do quit` hidden, which asks the open BoltTorrent to quit as the tray menu's
-    /// Quit does (it saves its list and stops announcing); waits for that helper to end.
+    /// Asks one BoltTorrent to quit as the tray menu's Quit does (it saves its list and stops
+    /// announcing). False when it does not listen: BoltTorrent 2.1.0, the classic window.
+    fn signal_quit(&self, pid: u32) -> bool;
+    /// The way to ask BoltTorrent 2.1.0: runs `<app> --do quit` hidden and waits for that helper to
+    /// end. One that finds nobody to talk to is ended here: left alone it shows a message box and
+    /// keeps the exe in use.
     fn ask_quit(&self, app: &Path) -> io::Result<()>;
     /// Sends WM_CLOSE to the process's top-level windows; false when it has none.
     fn close_windows(&self, pid: u32) -> bool;

@@ -6,7 +6,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use bolttorrent_winint::{
@@ -19,11 +19,12 @@ use crate::{
     i18n::L,
     payload::{FileEntry, Payload, sha256_of},
     plan::{Action, Plan, Request, Step},
+    selfremove::{RUN_ONCE, RUN_ONCE_VALUE},
     state::{
         APP_EXE, CLASSIC_EXE, DOCS, LEGACY_UNINSTALL, OLD_ICON_LICENCE, RECORD, Record, SETUP_EXE,
         SHORTCUT, UNINSTALL_KEY, open_copies, read_record, today,
     },
-    sys::{Shortcut, System, is_under, with_suffix},
+    sys::{Proc, Shortcut, System, is_under, with_suffix},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -283,26 +284,41 @@ impl Run<'_> {
         let (sys, plan) = (self.sys, self.plan);
         let procs = &*sys.procs;
         let dir = &plan.dir;
+        let wait_all = |left: &mut Vec<Proc>, time: Duration| {
+            let until = Instant::now() + time;
+            left.retain(|p| {
+                !procs.wait_exit(p.pid, until.saturating_duration_since(Instant::now()))
+            });
+        };
         let mut left = open_copies(sys, dir);
         if left.is_empty() {
             return Ok(());
         }
-        // `--do quit`: the open BoltTorrent saves its list and stops announcing, like the tray's Quit
+        // The BoltTorrent that started this update is closing already. It no longer listens to
+        // anybody: asking it would only leave a helper waiting for an answer.
+        if !self.req.leave_wait.is_zero() {
+            wait_all(&mut left, self.req.leave_wait);
+        }
+        // The open BoltTorrent saves its list and stops announcing, like the tray's Quit. One that
+        // does not know its signal (2.1.0) is asked with `--do quit`.
         let app = dir.join(APP_EXE);
-        if left
-            .iter()
-            .any(|p| p.exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(APP_EXE)))
+        let mut deaf = false;
+        for p in &left {
+            deaf |= !procs.signal_quit(p.pid)
+                && p.exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(APP_EXE));
+        }
+        if deaf
             && sys.fs.exists(&app)
             && let Err(e) = procs.ask_quit(&app)
         {
             self.note(format!("bolttorrent.exe --do quit: {e}"));
         }
-        left.retain(|p| !procs.wait_exit(p.pid, self.req.close_wait));
+        wait_all(&mut left, self.req.close_wait);
         // the classic window and old builds close on WM_CLOSE
         for p in &left {
             procs.close_windows(p.pid);
         }
-        left.retain(|p| !procs.wait_exit(p.pid, Duration::from_secs(10)));
+        wait_all(&mut left, Duration::from_secs(10));
         if left.is_empty() {
             return Ok(());
         }
@@ -456,7 +472,25 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// An uninstall before this run may have left the folder for the next sign-in to delete
+    /// (`selfremove::finalize`): not with a new BoltTorrent in it.
+    fn keep_folder(&mut self) -> Result<(), SetupError> {
+        let reg = self.sys.reg();
+        let path = self.sys.root.at(RUN_ONCE);
+        if let Some(v) = reg.get_value(&path, RUN_ONCE_VALUE) {
+            self.undo.push(Undo::Value {
+                path: path.clone(),
+                name: RUN_ONCE_VALUE.to_owned(),
+                value: Some(v),
+            });
+            reg.delete_value(&path, RUN_ONCE_VALUE)
+                .map_err(reg_err("RunOnce"))?;
+        }
+        Ok(())
+    }
+
     fn place_files(&mut self) -> Result<(), SetupError> {
+        self.keep_folder()?;
         let fs = &*self.sys.fs;
         let dir = self.plan.dir.clone();
         if let Some(stage) = self.stage_dir.clone() {

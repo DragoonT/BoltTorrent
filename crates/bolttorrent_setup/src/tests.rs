@@ -366,6 +366,69 @@ fn a_running_bolttorrent_is_asked_to_quit() {
     assert!(!log.iter().any(|l| l.starts_with("kill")), "{log:?}");
 }
 
+/// What `--update` asks for.
+fn update(b: &Bench) -> Request {
+    let mut req = Request::new(Action::Install, crate::starting_options(&b.t.sys));
+    req.close_wait = plan::CLOSE_WAIT_UPDATE;
+    req.leave_wait = plan::LEAVE_WAIT_UPDATE;
+    req
+}
+
+/// The app starts its update and quits. It takes a second or more to close, and talks to nobody
+/// meanwhile: the setup waits for it and asks nothing.
+#[test]
+fn an_update_lets_the_app_that_started_it_close_by_itself() {
+    let mut b = Bench::new();
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    b.t.procs
+        .add(503, &b.dir().join(APP_EXE), Behaviour::Leaves { waits: 1 });
+    let req = update(&b);
+    let v2 = b.v2.clone();
+    b.run(&v2, &req).unwrap();
+    assert_eq!(b.t.procs.log(), Vec::<String>::new(), "nobody was asked or closed");
+    assert_eq!(b.read(APP_EXE), format!("app {V2}").repeat(1000));
+}
+
+/// A file move between two disks outlasts every wait: the update goes in when it is over.
+#[test]
+fn an_update_waits_out_a_long_file_move() {
+    let mut b = Bench::new();
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    // left alone, asked, after WM_CLOSE: three waits; it ends during the one after them
+    b.t.procs
+        .add(504, &b.dir().join(APP_EXE), Behaviour::Leaves { waits: 4 });
+    let req = update(&b);
+    let v2 = b.v2.clone();
+    b.t.sys.paths.setup_exe = v2.clone();
+    let p = b.payload(&v2);
+    crate::perform_update(&b.t.sys, Some(&p), &req, &mut |_| {}).unwrap();
+    assert_eq!(b.read(APP_EXE), format!("app {V2}").repeat(1000));
+    assert!(!b.t.procs.log().iter().any(|l| l.starts_with("kill")));
+
+    // one that never ends: the update gives up and changes nothing
+    b.t.procs.add(505, &b.dir().join(APP_EXE), Behaviour::Stubborn);
+    let v1 = b.v1.clone();
+    let p = b.payload(&v1);
+    let mut req = update(&b);
+    req.force_downgrade = true;
+    let r = crate::perform_update(&b.t.sys, Some(&p), &req, &mut |_| {});
+    assert!(matches!(r, Err(SetupError::AppRunning { .. })), "{r:?}");
+    assert_eq!(b.read(APP_EXE), format!("app {V2}").repeat(1000));
+}
+
+/// A BoltTorrent with a config of its own does not hear `--do quit`; its process id reaches it.
+#[test]
+fn every_open_copy_is_asked_by_its_process() {
+    let mut b = Bench::new();
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    let exe = b.dir().join(APP_EXE);
+    b.t.procs.add(506, &exe, Behaviour::Listens);
+    b.t.procs.add(507, &exe, Behaviour::Listens);
+    b.install(&b.v2.clone(), crate::starting_options(&b.t.sys))
+        .unwrap();
+    assert_eq!(b.t.procs.log(), ["signal-quit 506", "signal-quit 507"]);
+}
+
 #[test]
 fn a_bolttorrent_that_refuses_to_quit_stops_the_update() {
     let mut b = Bench::new();
@@ -956,7 +1019,7 @@ fn uninstall_from_the_installed_copy_removes_the_folder_once_it_quits() {
     b.t.procs.kill(77).unwrap();
     b.t.fs.clear_faults();
     let result = b.t.sys.paths.temp.join("result");
-    let notes = selfremove::finalize(&b.t.sys, Some(&result), Some(77), 0, &out.leftovers, &dir);
+    let notes = selfremove::finalize(&b.t.sys, Some(&result), Some(77), 0, &out.leftovers, &dir, Action::Uninstall);
     assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(std::fs::read_to_string(&result).unwrap(), "0");
     assert!(!dir.exists());
@@ -969,7 +1032,7 @@ fn files_that_stay_in_use_go_at_the_next_sign_in() {
     let dir = b.dir();
     b.t.fs.fail(Op::Remove, SETUP_EXE, 5);
     let out = b.uninstall(false).unwrap();
-    let notes = selfremove::finalize(&b.t.sys, None, None, 0, &out.leftovers, &dir);
+    let notes = selfremove::finalize(&b.t.sys, None, None, 0, &out.leftovers, &dir, Action::Uninstall);
     assert_eq!(notes.len(), 1);
     let run_once = b
         .reg()
@@ -987,7 +1050,7 @@ fn files_that_stay_in_use_go_at_the_next_sign_in() {
     b.t.fs.fail(Op::Remove, SETUP_EXE, 5);
     std::fs::write(dir.join("mine.txt"), b"x").unwrap();
     let out = b.uninstall(false).unwrap();
-    selfremove::finalize(&b.t.sys, None, None, 0, &out.leftovers, &dir);
+    selfremove::finalize(&b.t.sys, None, None, 0, &out.leftovers, &dir, Action::Uninstall);
     assert!(
         b.reg()
             .get(
@@ -996,6 +1059,67 @@ fn files_that_stay_in_use_go_at_the_next_sign_in() {
             )
             .is_none()
     );
+}
+
+fn run_once(b: &Bench) -> Option<String> {
+    b.reg().get(
+        &b.t.sys.root.at("Microsoft\\Windows\\CurrentVersion\\RunOnce"),
+        selfremove::RUN_ONCE_VALUE,
+    )
+}
+
+/// An exe that still runs can be moved aside but not deleted. The folder holds the new version
+/// by then: nothing may schedule it for deletion.
+#[test]
+fn an_update_with_an_old_file_in_use_never_schedules_the_folder_for_deletion() {
+    for action in [Action::Install, Action::Repair] {
+        let mut b = Bench::new();
+        b.install(&b.v1.clone(), Options::default()).unwrap();
+        let dir = b.dir();
+        b.t.fs.fail(Op::Remove, ".old-", 5);
+        let v2 = b.v2.clone();
+        let out = b
+            .run(&v2, &Request::new(action, crate::starting_options(&b.t.sys)))
+            .unwrap();
+        assert!(!out.leftovers.is_empty(), "the old exe stays for now");
+        let notes = selfremove::finalize(&b.t.sys, None, None, 0, &out.leftovers, &dir, action);
+        assert_eq!(run_once(&b), None, "{action:?}");
+        assert!(notes.is_empty(), "nothing the user has to know: {notes:?}");
+        assert_eq!(b.read(APP_EXE), format!("app {V2}").repeat(1000));
+        // the next run takes what was left
+        b.t.fs.clear_faults();
+        b.run(&v2, &Request::new(Action::Repair, Options::default()))
+            .unwrap();
+        assert!(!b.files().iter().any(|f| f.contains(".old")), "{:?}", b.files());
+    }
+}
+
+/// An uninstall left the folder for the next sign-in; installed again before that, BoltTorrent
+/// must not be deleted by it.
+#[test]
+fn installing_again_cancels_the_deletion_an_uninstall_left() {
+    let mut b = Bench::new();
+    b.install(&b.v1.clone(), Options::default()).unwrap();
+    let dir = b.dir();
+    b.t.fs.fail(Op::Remove, SETUP_EXE, 5);
+    let out = b.uninstall(false).unwrap();
+    selfremove::finalize(&b.t.sys, None, None, 0, &out.leftovers, &dir, Action::Uninstall);
+    assert!(run_once(&b).is_some());
+    b.t.fs.clear_faults();
+
+    // an install that fails puts the entry back with the rest
+    b.t.shell
+        .fail_shortcuts
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(b.install(&b.v2.clone(), Options::default()).is_err());
+    assert!(run_once(&b).is_some());
+    b.t.shell
+        .fail_shortcuts
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+
+    b.install(&b.v2.clone(), Options::default()).unwrap();
+    assert_eq!(run_once(&b), None);
+    assert_eq!(b.read(APP_EXE), format!("app {V2}").repeat(1000));
 }
 
 #[test]

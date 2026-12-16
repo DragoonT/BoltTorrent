@@ -76,7 +76,7 @@ pub use webui::{
     WebUiStatus,
     WebUiView,
 };
-pub use winint::Assoc;
+pub use winint::{Assoc, quit};
 
 use state::AppState;
 
