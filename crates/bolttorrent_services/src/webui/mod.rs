@@ -235,7 +235,7 @@ impl WebUi {
         {
             return true;
         }
-        let air_name = state.engine.config().interface.clone();
+        let air_name = state.engine.air_adapter();
         let key = AirLinkKey {
             interface: air_name.clone(),
             up: up.map(|a| (a.name, a.index, a.ipv4, a.ipv6)),
@@ -293,7 +293,7 @@ fn air_addresses_now(state: &AppState) -> Vec<IpAddr> {
         ips.extend(adapter.ipv4.map(IpAddr::V4));
         ips.extend(adapter.ipv6.map(IpAddr::V6));
     }
-    let air_name = state.engine.config().interface.trim().to_owned();
+    let air_name = state.engine.air_adapter().trim().to_owned();
     if let Some(all) = bolttorrent_core::adapter::adapter_addresses(&air_name) {
         for ip in all.addresses {
             if !ips.contains(&ip) {

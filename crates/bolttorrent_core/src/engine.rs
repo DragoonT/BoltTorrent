@@ -392,6 +392,8 @@ impl Engine {
             .with_context(|| format!("cannot create {}", data_dir.display()))?;
         let mut store = Store::load(data_dir.join("seeds.json"))?;
         store.start_writer()?;
+        // The adapter chosen in the window wins over config.toml's.
+        probe.look_at(store.settings.air_adapter.as_deref().unwrap_or(&cfg.interface));
         if store.upload_limit_unset {
             // The Full-mode limit used to live in config.toml only.
             store.settings.upload_limit_kib = cfg.upload_limit_kib;
@@ -755,7 +757,23 @@ impl Engine {
     }
 
     pub fn adapters(&self) -> anyhow::Result<Vec<AdapterRow>> {
-        adapter::adapters(&self.shared.cfg.interface)
+        adapter::adapters(&self.shared.air_adapter())
+    }
+
+    /// The name of Air's adapter: the one chosen in the window, else `interface` of config.toml.
+    pub fn air_adapter(&self) -> String {
+        self.shared.air_adapter()
+    }
+
+    /// Binds Air to the adapter called `name` (None: `interface` of config.toml). Saved. A
+    /// running Air stops first and starts again on the new adapter; one that is not there yet
+    /// is waited for, like any other.
+    pub fn set_air_adapter(
+        &self,
+        name: Option<String>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
+        let sh = self.shared.clone();
+        self.on_rt(async move { sh.set_air_adapter(name).await })
     }
 
     pub fn set_intake_adapter(
@@ -1450,11 +1468,13 @@ impl Shared {
     }
 
     async fn check_link(self: &Arc<Self>) {
-        let probe = self.probe.probe();
         let _guard = self.op_lock.lock().await;
         if self.shutdown.is_cancelled() {
             return;
         }
+        // Asked with the lock held: what was seen before waiting for it may be the adapter Air
+        // was bound to before the user chose another, and Air would start on the old one.
+        let probe = self.probe.probe();
         let current = {
             let v = self.view.lock();
             match (&v.link, &v.sessions.air) {
@@ -1682,17 +1702,72 @@ impl Shared {
         Ok(())
     }
 
+    /// The name of Air's adapter: the one chosen in the window, else config.toml's.
+    fn air_adapter(&self) -> String {
+        self.store
+            .lock()
+            .settings
+            .air_adapter
+            .clone()
+            .unwrap_or_else(|| self.cfg.interface.clone())
+    }
+
+    async fn set_air_adapter(self: &Arc<Self>, name: Option<String>) -> anyhow::Result<()> {
+        // config.toml's own adapter is no choice of the window's: a later edit of the file holds.
+        let name = name
+            .map(|n| n.trim().to_owned())
+            .filter(|n| !n.eq_ignore_ascii_case(self.cfg.interface.trim()));
+        ensure!(
+            name.as_deref() != Some(""),
+            "Choose a network adapter for Air"
+        );
+        let _guard = self.op_lock.lock().await;
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+        let wanted = name.clone().unwrap_or_else(|| self.cfg.interface.clone());
+        let intake = self.store.lock().settings.intake_adapter.clone();
+        ensure!(
+            !intake.is_some_and(|intake| adapter::same_adapter(&wanted, &intake)),
+            "Intake uses this adapter: choose another one for Intake first"
+        );
+        {
+            let mut store = self.store.lock();
+            if store.settings.air_adapter == name {
+                return Ok(());
+            }
+            let previous = std::mem::replace(&mut store.settings.air_adapter, name);
+            if let Err(e) = store.save() {
+                store.settings.air_adapter = previous;
+                return Err(e);
+            }
+        }
+        // Air leaves the old adapter before anything looks at the new one.
+        if self.session(Kind::Air).is_some() {
+            self.stop_session(Kind::Air, "Changing Air's adapter").await;
+        }
+        self.probe.look_at(&wanted);
+        *self.next_air_start_after.lock() = None;
+        match self.probe.probe() {
+            Ok(adapter) => self.start_air(adapter).await,
+            Err(reason) => self.view.lock().link = Link::Waiting { reason },
+        }
+        self.publish();
+        Ok(())
+    }
+
     async fn set_intake_adapter(self: &Arc<Self>, name: Option<String>) -> anyhow::Result<()> {
         let name = name.map(|n| n.trim().to_owned());
+        ensure!(
+            name.as_deref() != Some(""),
+            "Choose an adapter or use system routing"
+        );
+        let _guard = self.op_lock.lock().await;
+        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         if let Some(name) = name.as_deref() {
-            ensure!(!name.is_empty(), "Choose an adapter or use system routing");
             ensure!(
-                !adapter::same_adapter(&self.cfg.interface, name),
+                !adapter::same_adapter(&self.air_adapter(), name),
                 "Intake cannot use Air's adapter"
             );
         }
-        let _guard = self.op_lock.lock().await;
-        ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         {
             let mut store = self.store.lock();
             if store.settings.intake_adapter == name {
@@ -2341,7 +2416,7 @@ impl Shared {
         let name = self.store.lock().settings.intake_adapter.clone();
         name.map(|name| {
             ensure!(
-                !adapter::same_adapter(&self.cfg.interface, &name),
+                !adapter::same_adapter(&self.air_adapter(), &name),
                 "Intake cannot use Air's adapter"
             );
             adapter::intake_binding(&name)

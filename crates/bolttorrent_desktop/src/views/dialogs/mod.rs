@@ -1082,6 +1082,7 @@ pub fn select<V: 'static>(
     });
     let boxed = div()
         .id(SharedString::from(format!("{id}-sel")))
+        .debug_selector(move || format!("{id}-sel"))
         .flex_shrink_0()
         .min_w(px(width))
         .h(px(height))
@@ -1161,6 +1162,7 @@ pub fn select<V: 'static>(
             card = card.child(
                 div()
                     .id(SharedString::from(format!("{id}-opt-{i}")))
+                    .debug_selector(move || format!("{id}-opt-{i}"))
                     .h(px(28.))
                     .px(px(8.))
                     .rounded(theme::r(5.))

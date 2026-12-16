@@ -358,7 +358,7 @@ pub(crate) fn address_choices(state: &AppState, air: &[IpAddr]) -> Vec<AddressCh
             air: false,
         },
     ];
-    let air_name = state.engine.config().interface.trim().to_owned();
+    let air_name = state.engine.air_adapter().trim().to_owned();
     if let Ok(rows) = state.engine.adapters() {
         for row in rows {
             let Some(ip) = row.ipv4 else { continue };

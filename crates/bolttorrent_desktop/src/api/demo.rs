@@ -1017,6 +1017,7 @@ impl State {
                 intake_port: Some(6881),
                 air_port_lost: None,
                 intake_port_lost: None,
+                air_adapter: None,
                 intake_adapter: None,
                 preallocate: true,
                 incomplete_folder: Some("D:\\Downloads\\Incomplete".into()),
@@ -3692,43 +3693,43 @@ impl Backend for DemoBackend {
     }
 
     fn adapters(&self) -> Call<Vec<AdapterInfo>> {
-        let a = |name: &str, description: &str, ipv4: Option<&str>, up, default_route, vpn| {
-            AdapterInfo {
-                name: name.into(),
-                description: description.into(),
-                ipv4: ipv4.map(str::to_owned),
-                up,
-                default_route,
-                vpn,
+        self.now(|s| {
+            let air = s.link.adapter().to_owned();
+            // While Air waits for it, the computer has no such adapter.
+            let there = s.link.is_up() || air != DEMO_ADAPTER;
+            Ok(demo_adapters()
+                .into_iter()
+                .filter(|a| there || a.name != DEMO_ADAPTER)
+                .map(|a| AdapterInfo {
+                    air: a.name == air,
+                    ..a
+                })
+                .collect())
+        })
+    }
+
+    fn set_air_adapter(&self, name: Option<String>) -> Call<()> {
+        self.now(|s| {
+            let wanted = name.clone().unwrap_or_else(|| DEMO_ADAPTER.into());
+            if s.settings.intake_adapter.as_ref() == Some(&wanted) {
+                bail!("Intake uses this adapter: choose another one for Intake first");
             }
-        };
-        ready(Ok(vec![
-            a(
-                "TorrentVPN",
-                "sing-tun Tunnel",
-                Some("172.31.254.1"),
-                true,
-                true,
-                true,
-            ),
-            a(
-                "Wi-Fi",
-                "Intel(R) Wi-Fi 6E AX210 160MHz",
-                Some("192.168.1.168"),
-                true,
-                false,
-                false,
-            ),
-            a("Ethernet", "Realtek PCIe 2.5GbE", None, false, false, false),
-            a(
-                "Tailscale",
-                "Tailscale Tunnel",
-                Some("100.101.102.103"),
-                true,
-                false,
-                true,
-            ),
-        ]))
+            s.settings.air_adapter = name;
+            let found = demo_adapters().into_iter().find(|a| a.name == wanted);
+            s.link = match found.and_then(|a| a.ipv4) {
+                Some(address) => Link::Up {
+                    adapter: wanted,
+                    address,
+                    listen_port: s.settings.air_port,
+                },
+                None => Link::Waiting {
+                    reason: format!("Adapter \"{wanted}\" is down"),
+                    adapter: wanted,
+                },
+            };
+            s.emit();
+            Ok(())
+        })
     }
 
     fn set_intake_adapter(&self, name: Option<String>) -> Call<()> {
@@ -4399,6 +4400,25 @@ fn demo_feed_op(s: &mut State, op: FeedOp) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// The network adapters of the demo's computer.
+fn demo_adapters() -> Vec<AdapterInfo> {
+    let a = |name: &str, description: &str, ipv4: Option<&str>, default_route, vpn| AdapterInfo {
+        name: name.into(),
+        description: description.into(),
+        ipv4: ipv4.map(str::to_owned),
+        up: ipv4.is_some(),
+        default_route,
+        vpn,
+        air: false,
+    };
+    vec![
+        a(DEMO_ADAPTER, "sing-tun Tunnel", Some("172.31.254.1"), true, true),
+        a("Wi-Fi", "Intel(R) Wi-Fi 6E AX210 160MHz", Some("192.168.1.168"), false, false),
+        a("Ethernet", "Realtek PCIe 2.5GbE", None, false, false),
+        a("Tailscale", "Tailscale Tunnel", Some("100.101.102.103"), false, true),
+    ]
 }
 
 #[cfg(test)]

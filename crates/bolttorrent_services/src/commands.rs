@@ -161,6 +161,10 @@ impl Services {
         self.state.engine.adapters()
     }
 
+    pub async fn set_air_adapter(&self, name: Option<String>) -> Result<()> {
+        self.state.engine.set_air_adapter(name).await
+    }
+
     pub async fn set_intake_adapter(&self, name: Option<String>) -> Result<()> {
         self.state.engine.set_intake_adapter(name).await
     }

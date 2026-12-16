@@ -11,7 +11,7 @@ use std::{
 use gpui_kit::{App, Context, Entity, Window};
 
 use crate::{
-    api::{StateName, Torrent},
+    api::{Snapshot, StateName, Torrent},
     format,
     i18n::{L, Lang, lang},
     model::{AppModel, SettingsSection, ToastRun, ToastTone},
@@ -247,6 +247,25 @@ pub fn take_snapshot(last: &mut Option<Instant>, every_ms: u32, now: Instant) ->
     }
     *last = Some(now);
     true
+}
+
+/// Whether `new` says more than figures that moved: settings, the state of a network, a torrent
+/// that came, went or changed its state. Such a snapshot is shown whatever the interval.
+pub fn tells_news(old: &Snapshot, new: &Snapshot) -> bool {
+    old.settings != new.settings
+        || old.link != new.link
+        || old.intake_link != new.intake_link
+        || old.notice != new.notice
+        || old.torrents.len() != new.torrents.len()
+        || old.torrents.iter().zip(&new.torrents).any(|(a, b)| {
+            a.info_hash != b.info_hash
+                || a.state != b.state
+                || a.pause_reason != b.pause_reason
+                || a.name != b.name
+                || a.category != b.category
+                || a.tags != b.tags
+                || a.error != b.error
+        })
 }
 
 #[cfg(test)]

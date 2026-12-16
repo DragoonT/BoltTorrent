@@ -463,7 +463,7 @@ async fn run(sh: Weak<Shared>, shutdown: CancellationToken) {
         let app_ports = shared.extras.app_ports.lock().clone();
         ports.extend(app_ports.iter().map(|&p| (Protocol::Tcp, p)));
         let want_nat = if forwarding && !ports.is_empty() {
-            match natpmp_route(&binding, air.as_ref(), &shared.cfg.interface) {
+            match natpmp_route(&binding, air.as_ref(), &shared.air_adapter()) {
                 Ok((local, gateway)) => Some(NatKey {
                     local,
                     gateway,
@@ -796,6 +796,8 @@ mod tests {
         fn probe(&self) -> Result<AdapterInfo, String> {
             self.0.lock().clone().ok_or_else(|| "down".to_owned())
         }
+
+        fn look_at(&self, _name: &str) {}
     }
 
     #[test]

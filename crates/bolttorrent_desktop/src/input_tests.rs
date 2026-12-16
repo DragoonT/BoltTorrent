@@ -1702,6 +1702,41 @@ fn a_first_start_without_an_adapter_shows_the_bar_until_one_is_chosen(cx: &mut T
     }
 }
 
+/// Air's adapter is picked from the list in Settings → Network: a VPN at once and with
+/// «Отменить», an ordinary one only after the toast's button, for Air would announce from the
+/// user's own address through it.
+#[gpui_kit::test]
+fn airs_adapter_is_picked_from_a_list(cx: &mut TestAppContext) {
+    let picked = |m: &AppModel| m.snap.as_ref().unwrap().settings.air_adapter.clone();
+    let bound = |m: &AppModel| m.snap.as_ref().unwrap().link.adapter().to_owned();
+    let mut w = open(cx, Look::Tablo);
+    w.update_model(|m, cx| {
+        m.open_settings(true, Some(crate::model::SettingsSection::Network), cx)
+    });
+    w.settle();
+    assert_eq!(w.read(bound), "TorrentVPN");
+    // The VPNs come first: the demo's are TorrentVPN and Tailscale, then Wi-Fi, then Ethernet.
+    w.click_at("set-air-adapter-list-sel");
+    w.click_at("set-air-adapter-list-opt-1");
+    assert_eq!(w.read(picked).as_deref(), Some("Tailscale"));
+    assert_eq!(w.read(bound), "Tailscale");
+    assert!(w.drawn("set-saved-undo"), "the toast offers the way back");
+    w.undo_until("«Отменить» puts config.toml's adapter back", |w| {
+        w.read(|m| m.snap.as_ref().unwrap().settings.air_adapter.is_none())
+    });
+    assert_eq!(w.read(bound), "TorrentVPN");
+
+    w.click_at("set-air-adapter-list-sel");
+    w.click_at("set-air-adapter-list-opt-2");
+    assert_eq!(w.read(bound), "TorrentVPN", "asked first");
+    let use_it = w
+        .read(|m| m.toasts.last().and_then(|t| t.action.clone()))
+        .expect("the toast has a button");
+    w.update_model(|m, cx| (use_it.run)(m, cx));
+    w.wait(|m| m.snap.as_ref().unwrap().link.adapter() == "Wi-Fi");
+    assert_eq!(w.read(picked).as_deref(), Some("Wi-Fi"));
+}
+
 /// «Адаптер не выбран» only before an adapter was set up: config.toml naming another one, the
 /// adapter up once (window.json, or the engine's journal from before window.json kept it), or
 /// Air torrents that gave something away make a missing adapter «Нет адаптера».
@@ -1721,6 +1756,18 @@ fn an_adapter_counts_as_chosen_once_it_was_set_up(cx: &mut TestAppContext) {
     assert!(w.read(|m| !m.needs_adapter()), "a name of the user's");
     name(&mut w, "torrentvpn");
     assert!(w.read(|m| m.needs_adapter()), "the default name, in any case");
+    // Chosen in Settings, the same name is a choice too.
+    let choose = |w: &mut Win, name: Option<&str>| {
+        let name = name.map(str::to_owned);
+        w.update_model(|m, _| {
+            let mut s = (**m.snap.as_ref().expect("snapshot")).clone();
+            s.settings.air_adapter = name;
+            m.snap = Some(std::sync::Arc::new(s));
+        });
+    };
+    choose(&mut w, Some("ProtonVPN"));
+    assert!(w.read(|m| !m.needs_adapter()), "chosen in the window");
+    choose(&mut w, None);
     // Up once, gone now: from here on it is missing, not unchosen.
     let waiting = w.read(|m| m.snap.as_deref().map(|s| s.link.clone())).unwrap();
     with_link(

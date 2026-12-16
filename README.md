@@ -334,9 +334,8 @@ and UDP trackers over I2P; read cache statistics (rqbit has no read cache).
    **Settings → Apps**. A portable `.zip` is there too.
 2. Run BoltTorrent. On first start it asks for a look and writes `%APPDATA%\bolttorrent\config.toml`, with
    comments.
-3. **For Air**, set `interface` in `config.toml` to your VPN adapter's name and restart
-   (**Settings → Network → Adapter → config.toml** opens the file). Adapter names are listed by
-   `Get-NetAdapter | Format-Table Name, Status`. Intake needs nothing set up.
+3. **For Air**, turn your VPN on and pick its adapter from the list in **Settings → Network → VPN
+   adapter**. No restart is needed. Intake needs nothing set up.
 4. If Windows asks about the firewall, allow it: Air listens on the adapter's address and Intake on its
    own port.
 5. Drop a `.torrent` on the left half of the window (download), or paste a magnet or http link with Ctrl+V.
@@ -443,7 +442,7 @@ Almost everything is set in the window (**Ctrl+,**). The few things that need a 
 
 ```toml
 # Air: everything here goes through the adapter
-interface = "TorrentVPN"   # the adapter's name from Network Connections
+interface = "TorrentVPN"   # the adapter's name, until you pick one in Settings → Network
 listen_port = 0            # Air's incoming port on the adapter's address; 0 picks a free one
 # announce_port = 50122    # if the port is seen outside under another number
 dns = ["1.1.1.1"]          # DNS for tracker names, queried through the adapter

@@ -9,7 +9,38 @@ pub struct AdapterRow {
     pub ipv4: Option<Ipv4Addr>,
     pub up: bool,
     pub default_route: bool,
+    /// Its name or its driver says it is a VPN or a tunnel. A guess: a driver can call itself
+    /// anything.
     pub vpn: bool,
+    /// The one Air is bound to.
+    pub air: bool,
+}
+
+/// Whether an adapter's name or its driver's description looks like a VPN or a tunnel.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn looks_like_vpn(name: &str, description: &str) -> bool {
+    let text = format!("{name}\n{description}").to_ascii_lowercase();
+    [
+        "tun",
+        "tap-",
+        "tap adapter",
+        "tap0901",
+        "vpn",
+        "wireguard",
+        "sing-box",
+        "tailscale",
+        "zerotier",
+        "nordlynx",
+        "mullvad",
+        "amnezia",
+        "anyconnect",
+        "wan miniport",
+        "l2tp",
+        "ikev2",
+        "cloudflare warp",
+    ]
+    .iter()
+    .any(|s| text.contains(s))
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -36,7 +67,7 @@ pub(crate) fn same_adapter(air: &str, intake: &str) -> bool {
     false
 }
 
-pub(crate) fn adapters(_air: &str) -> anyhow::Result<Vec<AdapterRow>> {
+pub(crate) fn adapters(air: &str) -> anyhow::Result<Vec<AdapterRow>> {
     #[cfg(windows)]
     {
         use librqbit::dualstack::{ipv4_default_route, list_adapters};
@@ -45,32 +76,23 @@ pub(crate) fn adapters(_air: &str) -> anyhow::Result<Vec<AdapterRow>> {
         Ok(adapters
             .into_iter()
             .map(|a| {
-                let description = a.description.to_ascii_lowercase();
-                let vpn = matches_name(&a, _air)
-                    || [
-                        "tun",
-                        "tap",
-                        "wintun",
-                        "wireguard",
-                        "sing",
-                        "tailscale",
-                        "zerotier",
-                    ]
-                    .iter()
-                    .any(|s| description.contains(s));
                 AdapterRow {
+                    vpn: looks_like_vpn(&a.name, &a.description),
+                    air: matches_name(&a, air),
                     name: a.name,
                     description: a.description,
                     ipv4: a.ipv4.first().copied(),
                     up: a.up,
                     default_route: default_route == Some(a.index),
-                    vpn,
                 }
             })
             .collect())
     }
     #[cfg(not(windows))]
-    anyhow::bail!("Listing network adapters is available only on Windows")
+    {
+        let _ = air;
+        anyhow::bail!("Listing network adapters is available only on Windows")
+    }
 }
 
 /// One adapter as Windows lists it at this moment: its interface indexes (IPv4 and IPv6) and
@@ -178,16 +200,21 @@ impl AdapterInfo {
 /// Tells whether the adapter is usable right now. `Err` carries the reason in plain words.
 pub trait AdapterProbe: Send + Sync + 'static {
     fn probe(&self) -> Result<AdapterInfo, String>;
+
+    /// From now on look at the adapter called `name`: the user chose another one for Air.
+    fn look_at(&self, name: &str);
 }
 
 /// The real thing: asks Windows.
 pub struct SystemProbe {
-    name: String,
+    name: parking_lot::RwLock<String>,
 }
 
 impl SystemProbe {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into() }
+        Self {
+            name: parking_lot::RwLock::new(name.into()),
+        }
     }
 }
 
@@ -195,20 +222,25 @@ impl SystemProbe {
 impl AdapterProbe for SystemProbe {
     fn probe(&self) -> Result<AdapterInfo, String> {
         use librqbit::dualstack::{BindDevice, Error};
-        match BindDevice::new_from_name(&self.name) {
+        let name = self.name.read().clone();
+        match BindDevice::new_from_name(&name) {
             Ok(bd) => Ok(AdapterInfo {
                 name: bd.name().to_owned(),
                 index: bd.index().get(),
                 ipv4: bd.ipv4(),
                 ipv6: bd.ipv6(),
             }),
-            Err(Error::AdapterNotFound(_)) => Err(format!("Adapter \"{}\" not found", self.name)),
-            Err(Error::AdapterDown(_)) => Err(format!("Adapter \"{}\" is down", self.name)),
+            Err(Error::AdapterNotFound(_)) => Err(format!("Adapter \"{name}\" not found")),
+            Err(Error::AdapterDown(_)) => Err(format!("Adapter \"{name}\" is down")),
             Err(Error::AdapterNoAddress(..)) => {
-                Err(format!("Adapter \"{}\" has no IP address", self.name))
+                Err(format!("Adapter \"{name}\" has no IP address"))
             }
-            Err(e) => Err(format!("Adapter \"{}\": {e}", self.name)),
+            Err(e) => Err(format!("Adapter \"{name}\": {e}")),
         }
+    }
+
+    fn look_at(&self, name: &str) {
+        *self.name.write() = name.to_owned();
     }
 }
 
@@ -217,12 +249,40 @@ impl AdapterProbe for SystemProbe {
     fn probe(&self) -> Result<AdapterInfo, String> {
         Err("Binding to a network adapter is available only on Windows".to_owned())
     }
+
+    fn look_at(&self, name: &str) {
+        *self.name.write() = name.to_owned();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::net::{IpAddr, SocketAddrV6};
+
+    #[test]
+    fn vpn_adapters_are_told_from_the_ordinary_ones() {
+        for (name, description) in [
+            ("TorrentVPN", "sing-tun Tunnel"),
+            ("wg0", "WireGuard Tunnel"),
+            ("Local Area Connection", "OpenVPN Data Channel Offload"),
+            ("Ethernet 3", "TAP-Windows Adapter V9"),
+            ("NordLynx", "NordLynx Tunnel"),
+            ("ProtonVPN", "ProtonVPN Tunnel"),
+            ("Tailscale", "Tailscale Tunnel"),
+            ("Work", "WAN Miniport (IKEv2)"),
+        ] {
+            assert!(looks_like_vpn(name, description), "{name} / {description}");
+        }
+        for (name, description) in [
+            ("Ethernet", "Realtek PCIe 2.5GbE Family Controller"),
+            ("Wi-Fi", "Intel(R) Wi-Fi 6E AX210 160MHz"),
+            ("vEthernet (WSL)", "Hyper-V Virtual Ethernet Adapter"),
+            ("Bluetooth", "Bluetooth Device (Personal Area Network)"),
+        ] {
+            assert!(!looks_like_vpn(name, description), "{name} / {description}");
+        }
+    }
 
     #[test]
     fn every_address_of_an_adapter_is_its_own() {

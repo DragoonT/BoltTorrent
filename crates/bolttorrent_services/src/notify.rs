@@ -358,7 +358,7 @@ pub fn on_adapter_lost(state: &AppState) {
     {
         return;
     }
-    let adapter = &state.engine.config().interface;
+    let adapter = state.engine.air_adapter();
     let text = format!("Air stopped: {adapter} is gone. Seeding resumes when it is back.");
     let icon = icon_file(state.engine.data_dir());
     state

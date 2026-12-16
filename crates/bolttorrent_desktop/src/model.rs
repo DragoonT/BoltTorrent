@@ -982,18 +982,23 @@ impl AppModel {
                     self.note_air_worked();
                 }
                 // A refresh interval longer than the engine's (Advanced): the graph keeps
-                // every second, the rest of the window waits.
+                // every second, the figures of the window wait. What a command changed does
+                // not: a switch would stand still under the pointer, and the next edit would
+                // be built on the old settings and put them back.
                 let every = self.app.as_ref().map_or(
                     bolttorrent_services::behaviour::DEFAULT_REFRESH_MS,
                     |a| a.behaviour.refresh_ms,
                 );
-                if self.snap.is_some()
-                    && !crate::views::session_ctl::take_snapshot(
-                        &mut self.win.snap_at,
-                        every,
-                        std::time::Instant::now(),
-                    )
-                {
+                let news = self
+                    .snap
+                    .as_deref()
+                    .is_none_or(|old| crate::views::session_ctl::tells_news(old, &s));
+                let due = crate::views::session_ctl::take_snapshot(
+                    &mut self.win.snap_at,
+                    every,
+                    std::time::Instant::now(),
+                );
+                if !news && !due {
                     self.history = with_sample(self.history.take(), &s);
                     self.note_received(&s);
                     return;
@@ -2226,8 +2231,8 @@ impl AppModel {
     }
 
     /// Air has an adapter the user set up: it is up now, or was up once (window.json, the
-    /// engine's journal), or config.toml names another one than the default, or Air's torrents
-    /// have given something away. False only before any of that, on a first start with the
+    /// engine's journal), or it was chosen in Settings, or config.toml names another one than
+    /// the default, or Air's torrents have given something away. False only before any of that, on a first start with the
     /// default name and no such adapter: the window then says «Адаптер не выбран» instead of
     /// «Нет адаптера» and shows how to choose one (`needs_adapter`).
     fn adapter_chosen(&self) -> bool {
@@ -2235,7 +2240,11 @@ impl AppModel {
             return true;
         };
         // Until the journal is here nothing is known of earlier runs: no hint flashes by.
-        if s.link.is_up() || self.prefs.air_worked || !self.journal_read {
+        if s.link.is_up()
+            || s.settings.air_adapter.is_some()
+            || self.prefs.air_worked
+            || !self.journal_read
+        {
             return true;
         }
         let named = self

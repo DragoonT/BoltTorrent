@@ -203,6 +203,66 @@ async fn intake_accepts_on_the_selected_loopback_and_rejects_the_air_adapter() {
     engine.shutdown().await;
 }
 
+/// The adapter chosen in the window: Air leaves the old one, waits for one that is not there,
+/// starts on one that is, and the choice holds after a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn airs_adapter_is_chosen_while_running_and_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cfg = test_config(tmp.path());
+    let loopback = cfg.interface.clone();
+    cfg.interface = "Adapter of config.toml".to_owned();
+    let start = || {
+        Engine::start(
+            cfg.clone(),
+            FakeProbe::new(&cfg.interface, true),
+            tokio::runtime::Handle::current(),
+        )
+        .unwrap()
+    };
+    let engine = start();
+    wait_until("Air waits for config.toml's adapter", 5, || {
+        matches!(&engine.snapshot().link, Link::Waiting { reason } if reason.contains("config.toml"))
+    })
+    .await;
+    assert_eq!(engine.air_adapter(), cfg.interface);
+    assert!(engine.adapters().unwrap().iter().all(|a| !a.air));
+
+    // One that is up: Air runs on it at once, without waiting for the next look.
+    engine.set_air_adapter(Some(loopback.clone())).await.unwrap();
+    assert!(engine.snapshot().link.is_up());
+    assert_eq!(engine.air_adapter(), loopback);
+    assert!(engine.adapters().unwrap().iter().any(|a| a.air && a.name == loopback));
+    let port = air_port(&engine);
+    drop(TcpStream::connect(("127.0.0.1", port)).await.unwrap());
+    // Intake can't take it now.
+    assert!(engine.set_intake_adapter(Some(loopback.clone())).await.is_err());
+
+    // One that is not there: Air stops, its port closes, and it stays stopped.
+    engine.set_air_adapter(Some("Gone adapter".to_owned())).await.unwrap();
+    assert!(matches!(&engine.snapshot().link, Link::Waiting { reason } if reason.contains("Gone adapter")));
+    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(!engine.snapshot().link.is_up());
+    // The old one is free for Intake, and then not for Air.
+    engine.set_intake_adapter(Some(loopback.clone())).await.unwrap();
+    assert!(engine.set_air_adapter(Some(loopback.clone())).await.is_err());
+    assert_eq!(engine.air_adapter(), "Gone adapter");
+    engine.set_intake_adapter(None).await.unwrap();
+    assert!(engine.set_air_adapter(Some("  ".to_owned())).await.is_err());
+
+    engine.set_air_adapter(Some(loopback.clone())).await.unwrap();
+    engine.shutdown().await;
+    drop(engine);
+    let engine = start();
+    assert_eq!(engine.air_adapter(), loopback);
+    wait_link(&engine).await;
+    // config.toml's own adapter is kept as "no choice".
+    engine.set_air_adapter(Some(cfg.interface.to_uppercase())).await.unwrap();
+    assert_eq!(engine.snapshot().settings.air_adapter, None);
+    assert_eq!(engine.air_adapter(), cfg.interface);
+    engine.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn retracker_is_hidden_and_never_queried_by_air_but_intake_announces() {
     use tokio::{

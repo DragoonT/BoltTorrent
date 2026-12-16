@@ -330,6 +330,8 @@ pub struct EngineSettings {
     /// The port that was busy when the session started: it listens on `air_port` since.
     pub air_port_lost: Option<u16>,
     pub intake_port_lost: Option<u16>,
+    /// Air's adapter chosen in the window. None = `AppSettings::interface`, config.toml's.
+    pub air_adapter: Option<String>,
     /// None = follow Windows routing.
     pub intake_adapter: Option<String>,
     /// Intake's disk options (qBittorrent: Options → Downloads): reserve wanted files' full size,
@@ -369,7 +371,7 @@ pub struct AirReach {
 /// Who connected in during a clock hour, and how long Air's session ran in it.
 pub use bolttorrent_core::AirHour;
 
-/// A network adapter Intake can be bound to.
+/// A network adapter Air or Intake can be bound to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AdapterInfo {
     pub name: String,
@@ -378,8 +380,10 @@ pub struct AdapterInfo {
     pub up: bool,
     /// Windows sends 0.0.0.0/0 through it.
     pub default_route: bool,
-    /// Air's adapter or a tunnel (TUN, WireGuard, Tailscale…).
+    /// It looks like a VPN or a tunnel (TUN, WireGuard, Tailscale…).
     pub vpn: bool,
+    /// The one Air is bound to.
+    pub air: bool,
 }
 
 /// Everything set_engine_options takes; all fields are sent every time.
@@ -682,7 +686,8 @@ pub struct AppSettings {
     pub theme: ThemePref,
     pub after_done: AfterDone,
     pub download_dir: String,
-    /// Adapter name from config.toml, read-only here.
+    /// Air's adapter as config.toml names it; the window's own choice is
+    /// `EngineSettings::air_adapter`.
     pub interface: String,
     pub config_path: String,
     pub data_dir: String,

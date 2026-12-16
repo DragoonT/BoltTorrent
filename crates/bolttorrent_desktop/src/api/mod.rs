@@ -160,6 +160,8 @@ pub trait Backend: Send + Sync + 'static {
     fn set_ports(&self, air: Option<u16>, intake: Option<u16>) -> Call<()>;
     fn adapters(&self) -> Call<Vec<AdapterInfo>>;
     /// None = follow Windows routing.
+    /// Binds Air to this adapter (None: the one config.toml names); Air restarts on it.
+    fn set_air_adapter(&self, name: Option<String>) -> Call<()>;
     fn set_intake_adapter(&self, name: Option<String>) -> Call<()>;
     fn unban_peer(&self, ip: &str) -> Call<()>;
 

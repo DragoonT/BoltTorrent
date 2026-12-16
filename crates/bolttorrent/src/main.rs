@@ -21,6 +21,8 @@ impl AdapterProbe for NoAdapter {
     fn probe(&self) -> Result<AdapterInfo, String> {
         Err("Demo mode".to_owned())
     }
+
+    fn look_at(&self, _name: &str) {}
 }
 
 fn main() {

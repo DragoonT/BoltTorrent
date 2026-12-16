@@ -5,14 +5,14 @@
 //! encryption), then Intake's trackers, embedded tracker and announces (`netx`) and I2P
 //! (`i2p`). Air's groups carry «↑ Эфир», Intake's «↓ Приёмная».
 //!
-//! The engine calls here (`set_network`, `set_encryption`, `set_ports`, `set_intake_adapter`)
-//! go past the central savers: each says `saved` itself, with the call that puts the old value
-//! back.
+//! The engine calls here (`set_network`, `set_encryption`, `set_ports`, `set_air_adapter`,
+//! `set_intake_adapter`) go past the central savers: each says `saved` itself, with the call
+//! that puts the old value back.
 
 use std::rc::Rc;
 
 use gpui_kit::{
-    AsyncApp, Context, Div, Focusable as _, ParentElement as _, StatefulInteractiveElement as _,
+    AnyElement, AsyncApp, Context, Div, Focusable as _, ParentElement as _, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
@@ -20,6 +20,7 @@ use super::{Key, SettingsView, defaults, help::Term, tr, ui};
 use crate::{
     api::{AppSettings, Encryption, IntakeLink, Kind, Link, NetworkSettings, Snapshot},
     i18n::L,
+    model::{AppModel, ToastAction, ToastTone},
     theme::{self, Palette},
     views::dialogs::{OnPick, select},
 };
@@ -38,6 +39,13 @@ fn enc_label(e: Encryption) -> &'static str {
         Encryption::Allow => L("Plain unless the peer asks", "Без шифрования, если пир не просит"),
         Encryption::Off => L("Never encrypt", "Не шифровать"),
     }
+}
+
+fn couldnt_change_air() -> &'static str {
+    L(
+        "Couldn't change Air's adapter",
+        "Не удалось сменить адаптер Эфира",
+    )
 }
 
 fn now_unix() -> u64 {
@@ -164,6 +172,115 @@ impl SettingsView {
         self.saved(move |this, cx| this.set_enc(kind, old, mode, cx), cx);
     }
 
+    /// Air's adapter (None: the one config.toml names); «Отменить» puts `old` back.
+    fn set_air_adapter(
+        &mut self,
+        next: Option<String>,
+        old: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if next == old {
+            return;
+        }
+        let n = next.clone();
+        self.call(couldnt_change_air(), cx, move |b| b.set_air_adapter(n));
+        self.saved(move |this, cx| this.set_air_adapter(old, next, cx), cx);
+    }
+
+    /// An adapter that does not look like a VPN was picked for Air: nothing changes before the
+    /// toast's button says so, because Air would announce from the user's own address at once.
+    fn ask_plain_adapter(&mut self, name: String, cx: &mut Context<Self>) {
+        let text = tr(
+            format!("{name} doesn't look like a VPN: through it, peers and trackers would see your ordinary address."),
+            format!("{name} не похож на VPN: через него пиры и\u{a0}трекеры увидят ваш обычный адрес."),
+        );
+        let use_it = ToastAction {
+            label: L("Use it anyway", "Всё равно выбрать").to_owned(),
+            run: Rc::new(move |m: &mut AppModel, cx: &mut Context<AppModel>| {
+                let call = m.backend().set_air_adapter(Some(name.clone()));
+                m.act(couldnt_change_air(), call, cx).detach();
+            }),
+        };
+        self.model.update(cx, |m, cx| {
+            m.toast(text, ToastTone::Error, Some(15), Some(use_it), cx);
+        });
+    }
+
+    /// The list of adapters for Air: the VPNs first, then the rest, connected ones before the
+    /// others. One that is not connected can be picked: Air waits for it.
+    fn air_adapter_list(
+        &mut self,
+        snap: &Snapshot,
+        app: &AppSettings,
+        unset: bool,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let now = snap.settings.air_adapter.clone();
+        let name = now.clone().unwrap_or_else(|| app.interface.clone());
+        let mut adapters: Vec<_> = self.adapters.clone().unwrap_or_default();
+        // Not Intake's own, and not this computer's loopback: nothing leaves through it.
+        adapters.retain(|a| {
+            a.air
+                || (Some(&a.name) != snap.settings.intake_adapter.as_ref()
+                    && !a.ipv4.as_ref().is_some_and(|ip| ip.starts_with("127.")))
+        });
+        adapters.sort_by_key(|a| (!a.vpn, !a.up || a.ipv4.is_none()));
+        let mut rows: Vec<(String, Option<(String, bool)>)> = adapters
+            .iter()
+            .map(|a| {
+                let address = match &a.ipv4 {
+                    Some(ip) if a.up => format!(" · {ip}"),
+                    _ => L(" · not connected", " · не\u{a0}подключён").to_owned(),
+                };
+                let vpn = if a.vpn { " · VPN" } else { "" };
+                (format!("{}{address}{vpn}", a.name), Some((a.name.clone(), a.vpn)))
+            })
+            .collect();
+        let chosen = adapters
+            .iter()
+            .position(|a| a.air || a.name.eq_ignore_ascii_case(name.trim()))
+            .unwrap_or_else(|| {
+                // Not among them now: a VPN that takes its adapter away when it is off, or no
+                // choice made yet.
+                let label = if unset || name.trim().is_empty() {
+                    L("Choose an adapter", "Выберите адаптер").to_owned()
+                } else {
+                    format!("{name}{}", L(" · not found", " · не\u{a0}найден"))
+                };
+                rows.insert(0, (label, None));
+                0
+            });
+        let (choices, picks): (Vec<String>, Vec<_>) = rows.into_iter().unzip();
+        let pick: OnPick<Self> = Rc::new(move |this: &mut Self, i, _, cx| {
+            let Some(Some((name, vpn))) = picks.get(i).cloned() else {
+                return;
+            };
+            if i == chosen {
+                return;
+            }
+            if vpn {
+                this.set_air_adapter(Some(name), now.clone(), cx);
+            } else {
+                this.ask_plain_adapter(name, cx);
+            }
+        });
+        let open = self.menus.open == Some("set-air-adapter-list");
+        select(
+            "set-air-adapter-list",
+            &choices,
+            chosen,
+            30.,
+            p,
+            window,
+            cx,
+            |this: &mut Self| &mut this.menus,
+            pick,
+            open,
+        )
+    }
+
     /// Intake's adapter (None: as Windows routes); «Отменить» puts `old` back.
     fn set_adapter(&mut self, next: Option<String>, old: Option<String>, cx: &mut Context<Self>) {
         if next == old {
@@ -281,48 +398,61 @@ impl SettingsView {
         let d = defaults::engine();
 
         // ---- Air · connection -----------------------------------------------------------
-        let config_note = L(
-            "The adapter's name, DNS and connection timeouts are set in config.toml and apply after BoltTorrent restarts.",
-            "Имя адаптера, DNS и тайм-ауты соединений задаются в\u{a0}config.toml и действуют после перезапуска BoltTorrent",
-        );
-        let mut adapter = ui::Row::new(crate::model::ADAPTER_ROW, L("VPN adapter", "Адаптер VPN"))
-            .keywords("vpn adapter interface kill switch config.toml dns timeout адаптер впн")
-            .help(Term::Adapter);
         let unset = self.model.read(cx).needs_adapter();
+        let hint = L(
+            "Air seeds only through it and stops when it goes. Air restarts on the one you pick.",
+            "Эфир раздаёт только через него, а\u{a0}без него останавливается. После выбора Эфир перезапустится",
+        );
+        // Bound to an ordinary adapter: say it as long as it lasts.
+        let plain = self
+            .adapters
+            .iter()
+            .flatten()
+            .find(|a| a.air && a.up && !a.vpn)
+            .map(|a| {
+                tr(
+                    format!("{} doesn't look like a VPN: peers and trackers see your ordinary address.", a.name),
+                    format!("{} не похож на VPN: пиры и\u{a0}трекеры видят ваш обычный адрес", a.name),
+                )
+            });
+        let mut adapter = ui::Row::new(crate::model::ADAPTER_ROW, L("VPN adapter", "Адаптер VPN"))
+            .keywords("vpn adapter interface kill switch адаптер впн")
+            .help(Term::Adapter);
         adapter = match &snap.link {
             // A first start: say what to do rather than that something went missing.
-            Link::Waiting { .. } if unset => adapter.hint(config_note).error(Some(
+            Link::Waiting { .. } if unset => adapter.hint(hint).error(Some(
                 L(
-                    "No adapter chosen: Air won't seed. Write the adapter's name from Network Connections into config.toml (the button on the right) and restart BoltTorrent.",
-                    "Адаптер не выбран: Эфир не раздаёт. Впишите имя адаптера из\u{a0}«Сетевых подключений» в\u{a0}config.toml (кнопка справа) и\u{a0}перезапустите BoltTorrent.",
+                    "No adapter chosen: Air won't seed. Turn your VPN on and pick its adapter in the list.",
+                    "Адаптер не выбран: Эфир не раздаёт. Включите VPN и\u{a0}выберите его адаптер в\u{a0}списке.",
                 )
                 .to_owned(),
             )),
-            Link::Up {
-                adapter: name,
-                address,
-                listen_port,
-            } => {
-                let port = listen_port
-                    .map(|n| format!("{}{n}", L(" · port ", " · порт ")))
-                    .unwrap_or_default();
-                adapter.hint(format!("{name} · {address}{port}. {config_note}"))
-            }
-            Link::Waiting { .. } => adapter.hint(config_note).error(Some(format!(
-                "{} {config_note}",
+            Link::Up { .. } => adapter.hint(hint).warn(plain),
+            Link::Waiting { .. } => adapter.hint(hint).error(Some(
                 L(
-                    "The adapter is not there: Air stopped.",
-                    "Адаптера нет: Эфир остановлен",
+                    "The adapter is not there: Air stopped. Turn the VPN on or pick another adapter.",
+                    "Адаптера нет: Эфир остановлен. Включите VPN или выберите другой адаптер.",
                 )
-            ))),
-            Link::Starting { .. } => adapter.hint(format!(
-                "{} {config_note}",
-                L("Looking for the adapter…", "Ищем адаптер…")
+                .to_owned(),
             )),
+            Link::Starting { .. } => {
+                adapter.hint(L("Looking for the adapter…", "Ищем адаптер…"))
+            }
         };
+        let list = self.air_adapter_list(snap, app, unset, p, window, cx);
+        adapter = adapter.control(list);
         let config = app.config_path.clone();
-        adapter = adapter.control(
-            ui::button("set-config", Some("file-text"), "config.toml", p).on_click(cx.listener(
+        let more = ui::Row::new(
+            "set-config-row",
+            L("The rest is in config.toml", "Остальное\u{a0}— в\u{a0}config.toml"),
+        )
+        .hint(L(
+            "Air's DNS servers, the port told to trackers, connection timeouts. Applies after BoltTorrent restarts.",
+            "DNS-серверы Эфира, порт для трекеров, тайм-ауты соединений. Действует после перезапуска BoltTorrent",
+        ))
+        .keywords("config.toml dns timeout announce port тайм-аут")
+        .control(
+            ui::button("set-config", Some("file-text"), L("Show file", "Показать файл"), p).on_click(cx.listener(
                 move |this, _, _, cx| {
                     let path = config.clone();
                     this.call(
@@ -474,7 +604,8 @@ impl SettingsView {
             ))
             .row(adapter)
             .row(port)
-            .row(reach_row);
+            .row(reach_row)
+            .row(more);
 
         // ---- Air · peers -------------------------------------------------------------------
         let air_net = NetworkSettings {
@@ -626,7 +757,10 @@ impl SettingsView {
         // an address can't be picked.
         let mut choices = vec![L("Follow Windows", "Как решит Windows").to_owned()];
         let mut names: Vec<Option<String>> = vec![None];
-        for a in adapters.iter().filter(|a| a.name != app.interface) {
+        for a in adapters
+            .iter()
+            .filter(|a| !a.air && !a.ipv4.as_ref().is_some_and(|ip| ip.starts_with("127.")))
+         {
             let addr = match &a.ipv4 {
                 Some(ip) => format!(" · {ip}"),
                 None => L(" · not connected", " · не подключён").to_owned(),

@@ -443,8 +443,8 @@ pub fn help(t: Term) -> Help {
             ),
             None,
             Some(L(
-                "The adapter's name is set in config.toml; change it when your VPN client names its adapter differently.",
-                "Имя адаптера задаётся в config.toml; меняют, если VPN-клиент назвал адаптер иначе.",
+                "Pick the adapter your VPN made: it is marked “VPN” in the list. Not there? Turn the VPN on first.",
+                "Выберите адаптер, который создал ваш VPN: в списке он помечен «VPN». Его нет — сначала включите VPN.",
             )),
         ),
         Networks => h(

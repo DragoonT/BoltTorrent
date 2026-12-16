@@ -527,6 +527,10 @@ impl Backend for LiveBackend {
         self.call(async move |s| Ok(s.adapters()?.into_iter().map(Into::into).collect()))
     }
 
+    fn set_air_adapter(&self, name: Option<String>) -> Call<()> {
+        self.call(async move |s| s.set_air_adapter(name).await)
+    }
+
     fn set_intake_adapter(&self, name: Option<String>) -> Call<()> {
         self.call(async move |s| s.set_intake_adapter(name).await)
     }
@@ -919,6 +923,7 @@ fn convert_snapshot(
             intake_proxy: settings.intake_proxy.clone(),
             air_encryption: settings.air_encryption.into(),
             intake_encryption: settings.intake_encryption.into(),
+            air_adapter: settings.air_adapter.clone(),
             intake_adapter: settings.intake_adapter.clone(),
             preallocate: settings.preallocate,
             incomplete_folder: settings
@@ -1390,6 +1395,7 @@ impl From<core::AdapterRow> for AdapterInfo {
             up: v.up,
             default_route: v.default_route,
             vpn: v.vpn,
+            air: v.air,
             ipv4: v.ipv4.map(|addr| addr.to_string()),
         }
     }
