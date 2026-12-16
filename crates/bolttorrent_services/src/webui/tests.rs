@@ -2117,6 +2117,27 @@ async fn answers_are_packed_and_files_are_kept() {
     assert_eq!(ask(&t, "", &[("if-none-match", &tag)]).await.status(), 200);
 }
 
+/// The page's own script over a made-up browser (`app_test.js`); skipped with a note when this
+/// computer has no Node.
+#[test]
+fn the_built_in_page_does_what_it_shows() {
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/webui/app_test.js");
+    let mut node = std::process::Command::new("node");
+    node.arg(script);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        // no console window
+        node.creation_flags(0x0800_0000);
+    }
+    let Ok(out) = node.output() else {
+        eprintln!("No Node on this computer: the built-in page's script is not checked");
+        return;
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_download_port_leaves_air_alone() {
     let mut t = start(|_| {}).await;
