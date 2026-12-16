@@ -327,6 +327,11 @@ struct Shared {
     /// Downloads whose files are being moved, with their new folder. They stay out of the
     /// session until the move ends, and their new paths count as taken.
     moving: Mutex<HashMap<String, PathBuf>>,
+    /// Downloads whose interrupted move could not be recovered, with the reason. They are in
+    /// `moving` too, and wait for the user (`moves.rs`).
+    held_moves: Mutex<HashMap<String, String>>,
+    /// Interrupted moves with files to copy back, started by the next tick.
+    recoveries: Mutex<Vec<moves::journal::Unfinished>>,
     /// Moves release op_lock for slow copies. Shutdown still needs their commit or rollback.
     moves_in_flight: tokio::sync::RwLock<()>,
     /// Finished downloads waiting to be moved to `move_completed_to`, oldest first. One worker
@@ -473,6 +478,8 @@ impl Engine {
             upload_limiter,
             supervisor: Mutex::new(None),
             moving: Mutex::new(HashMap::new()),
+            held_moves: Mutex::new(HashMap::new()),
+            recoveries: Mutex::new(Vec::new()),
             moves_in_flight: tokio::sync::RwLock::new(()),
             pending_moves: Mutex::new(VecDeque::new()),
             move_worker: AtomicBool::new(false),
@@ -487,7 +494,17 @@ impl Engine {
             move_failures: Mutex::new(HashMap::new()),
             motw: Mutex::new(Vec::new()),
         });
-        moves::journal::recover_all(&shared)?;
+        for recovery in moves::journal::recover_all(&shared) {
+            if start_network {
+                shared.recoveries.lock().push(recovery);
+                continue;
+            }
+            let hash = recovery.hash().to_owned();
+            match recovery.finish() {
+                Ok(()) => drop(shared.moving.lock().remove(&hash)),
+                Err(e) => shared.hold_move(&hash, e),
+            }
+        }
         // The list is known right away, so the window never flashes an empty list at startup.
         shared.publish();
         if start_network {
@@ -3139,6 +3156,10 @@ impl Shared {
         peers: Vec<SocketAddr>,
         recheck: bool,
     ) {
+        if let Some(reason) = self.held_moves.lock().get(&seed.info_hash).cloned() {
+            self.record_fault(seed, anyhow!(reason));
+            return;
+        }
         if self.moving.lock().contains_key(&seed.info_hash) {
             // Its files are on their way; the move attaches it when done.
             return;
@@ -3298,6 +3319,7 @@ impl Shared {
 
     /// Called after collecting the latest stats, with op_lock held through deletion.
     async fn remove_locked(&self, hash: &str, delete_files: bool) -> anyhow::Result<()> {
+        self.settle_held_move(hash, delete_files)?;
         self.ensure_not_moving(hash)?;
         let seed = self.seed(hash)?;
         let session = self.session(seed.kind);
@@ -3417,9 +3439,10 @@ impl Shared {
 
     /// `recheck` with `op_lock` already held.
     async fn recheck_locked(&self, hash: &str) -> anyhow::Result<()> {
-        self.ensure_not_moving(hash)?;
         let seed = self.seed(hash)?;
         let session = self.require_session(seed.kind)?;
+        self.settle_held_move(hash, true)?;
+        self.ensure_not_moving(hash)?;
         let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
         self.collect(seed.kind, &session);
         if session.get(TorrentIdOrHash::Hash(id)).is_some() {
@@ -4112,6 +4135,7 @@ impl Shared {
             tracing::warn!("cannot save events.json: {e:#}");
         }
         self.publish();
+        self.start_recoveries();
         self.start_pending_moves();
         self.start_share_removals();
     }

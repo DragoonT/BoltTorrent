@@ -618,6 +618,84 @@ fn send_to_drive(file: &File) -> std::io::Result<()> {
     file.sync_data()
 }
 
+/// Whether the file can have parts that were never written and take no room.
+pub(crate) fn is_sparse(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_SPARSE_FILE;
+        meta.file_attributes() & FILE_ATTRIBUTE_SPARSE_FILE != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+#[cfg(windows)]
+fn wide(path: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str().encode_wide().chain(Some(0)).collect()
+}
+
+/// The room a file of `length` takes: less than its length when it is sparse.
+pub(crate) fn room_taken(path: &Path, length: u64) -> u64 {
+    #[cfg(windows)]
+    if std::fs::metadata(path).is_ok_and(|m| is_sparse(&m)) {
+        use windows_sys::Win32::Storage::FileSystem::{GetCompressedFileSizeW, INVALID_FILE_SIZE};
+        let mut high = 0;
+        // SAFETY: the path ends with a 0 and `high` is writable.
+        let low = unsafe { GetCompressedFileSizeW(wide(path).as_ptr(), &mut high) };
+        if low != INVALID_FILE_SIZE {
+            return length.min((u64::from(high) << 32) | u64::from(low));
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = path;
+    length
+}
+
+/// The room left for us on the drive of an existing folder.
+pub(crate) fn free_room(folder: &Path) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let mut free = 0;
+        // SAFETY: the path ends with a 0, `free` is writable, the rest is not asked for.
+        let known = unsafe {
+            GetDiskFreeSpaceExW(
+                wide(folder).as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        } != 0;
+        known.then_some(free)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = folder;
+        None
+    }
+}
+
+/// "1.5 GB" for a message.
+pub(crate) fn size_text(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1000. && unit + 1 < UNITS.len() {
+        value /= 1024.;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
 /// The destination can appear after preflight. Ask Windows to check at the rename itself.
 #[cfg(windows)]
 pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {

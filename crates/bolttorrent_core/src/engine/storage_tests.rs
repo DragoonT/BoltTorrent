@@ -211,6 +211,36 @@ fn both_move_paths_preserve_a_destination_created_after_preflight() {
     assert!(!src.exists());
 }
 
+/// A copy to another drive keeps the Mark-of-the-Web and the time of the file, and the parts of
+/// a sparse file that were never written take no room there either.
+#[cfg(windows)]
+#[test]
+fn a_copy_to_another_drive_keeps_the_mark_and_the_holes() {
+    const MIB: u64 = 1024 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let (src, dst) = (dir.path().join("source"), dir.path().join("copy"));
+    let file = fs::File::create_new(&src).unwrap();
+    librqbit::storage::filesystem::mark_file_sparse(&file);
+    file.set_len(64 * MIB).unwrap();
+    std::os::windows::fs::FileExt::seek_write(&file, b"data", 40 * MIB + 5).unwrap();
+    drop(file);
+    crate::behaviour::mark_of_the_web(&src, None).unwrap();
+    let original = fs::read(&src).unwrap();
+    let time = fs::metadata(&src).unwrap().modified().unwrap();
+    let mut progress = MoveProgress {
+        name: "file",
+        total: 64 * MIB,
+        done: 0,
+        logged: Instant::now(),
+    };
+    copy_to_volume(&src, &dst, &mut progress, None).unwrap();
+    assert!(fs::read(&dst).unwrap() == original);
+    assert_eq!(fs::metadata(&dst).unwrap().modified().unwrap(), time);
+    assert!(crate::behaviour::read_zone_identifier(&dst).unwrap().contains("ZoneId=3"));
+    let room = crate::disk::room_taken(&dst, 64 * MIB);
+    assert!(room <= 2 * MIB, "{room}");
+}
+
 #[test]
 fn rollback_only_returns_the_files_actually_transferred() {
     let dir = tempfile::tempdir().unwrap();
@@ -220,9 +250,9 @@ fn rollback_only_returns_the_files_actually_transferred() {
     fs::write(src.join("file.!qB"), b"data").unwrap();
     let files = vec![("file".into(), 4), ("file.!qB".into(), 4)];
     let journal = Journal::begin(dir.path(), "move", &src, &dst, &files).unwrap();
-    journal.transfer(true, "file").unwrap();
+    journal.transfer("file").unwrap();
     fs::write(dst.join("file"), b"keep").unwrap();
-    journal.transfer(false, "file").unwrap();
+    journal.undo("file").unwrap();
     assert_eq!(fs::read(src.join("file.!qB")).unwrap(), b"data");
     assert_eq!(fs::read(dst.join("file")).unwrap(), b"keep");
     assert!(!src.join("file").exists());
