@@ -2047,6 +2047,77 @@ async fn the_local_api_says_what_is_wrong() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn answers_are_packed_and_files_are_kept() {
+    use std::io::Read as _;
+    let mut t = start(|_| {}).await;
+    t.login().await;
+    let ask = async |t: &T, path: &str, extra: &[(&str, &str)]| {
+        t.http
+            .get(format!("{}/{path}", t.base))
+            .headers(t.headers(extra))
+            .send()
+            .await
+            .unwrap()
+    };
+    let unpack = |b: &[u8]| {
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(b).read_to_string(&mut text).unwrap();
+        text
+    };
+    let gzip = ("accept-encoding", "br;q=1.0, gzip;q=0.8");
+    let plain = ask(&t, "api/v2/app/preferences", &[("accept-encoding", "identity")]).await;
+    assert!(plain.headers().get("content-encoding").is_none());
+    assert_eq!(plain.headers()["vary"], "Accept-Encoding");
+    let plain = plain.text().await.unwrap();
+    let packed = ask(&t, "api/v2/app/preferences", &[gzip]).await;
+    assert_eq!(packed.headers()["content-encoding"], "gzip");
+    assert_eq!(packed.headers()["cache-control"], "no-store");
+    let packed = packed.bytes().await.unwrap();
+    assert!(packed.len() * 2 < plain.len(), "{} of {}", packed.len(), plain.len());
+    assert_eq!(unpack(&packed), plain);
+    // gzip refused, and a short answer
+    let r = ask(&t, "api/v2/app/preferences", &[("accept-encoding", "gzip;q=0")]).await;
+    assert!(r.headers().get("content-encoding").is_none());
+    let r = ask(&t, "api/v2/app/version", &[gzip]).await;
+    assert!(r.headers().get("content-encoding").is_none());
+
+    // the built-in page: once in full, then "the same"
+    let first = ask(&t, "app.js", &[gzip]).await;
+    let tag = first.headers()["etag"].to_str().unwrap().to_owned();
+    assert_eq!(first.headers()["cache-control"], "no-cache");
+    assert!(unpack(&first.bytes().await.unwrap()).contains("use strict"));
+    let strong = tag.trim_start_matches("W/").to_owned();
+    for known in [tag.clone(), format!("\"other\", {strong}")] {
+        let again = ask(&t, "app.js", &[gzip, ("if-none-match", &known)]).await;
+        assert_eq!(again.status(), 304, "{known}");
+        assert!(again.bytes().await.unwrap().is_empty());
+    }
+    assert_eq!(ask(&t, "app.css", &[("if-none-match", &tag)]).await.status(), 200);
+
+    // an alternative UI: "/" is another page after signing in, and a new version is seen
+    let ui = t.dir.path().join("ui");
+    std::fs::create_dir_all(ui.join("public")).unwrap();
+    std::fs::create_dir_all(ui.join("private")).unwrap();
+    std::fs::write(ui.join("public").join("login.html"), "sign in, please").unwrap();
+    std::fs::write(ui.join("private").join("index.html"), "the list of all").unwrap();
+    let mut s = t.state.webui.settings.lock().clone();
+    s.alt_webui_enabled = true;
+    s.alt_webui_path = ui.display().to_string();
+    t.state.webui.store_settings(s).unwrap();
+    let list = ask(&t, "", &[]).await;
+    let tag = list.headers()["etag"].to_str().unwrap().to_owned();
+    assert_eq!(list.text().await.unwrap(), "the list of all");
+    assert_eq!(ask(&t, "", &[("if-none-match", &tag)]).await.status(), 304);
+    let sid = t.sid.take();
+    let out = ask(&t, "", &[("if-none-match", &tag)]).await;
+    assert_eq!(out.status(), 200);
+    assert_eq!(out.text().await.unwrap(), "sign in, please");
+    t.sid = sid;
+    std::fs::write(ui.join("private").join("index.html"), "the list of all, version 2").unwrap();
+    assert_eq!(ask(&t, "", &[("if-none-match", &tag)]).await.status(), 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_download_port_leaves_air_alone() {
     let mut t = start(|_| {}).await;
     t.login().await;

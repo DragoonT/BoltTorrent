@@ -41,6 +41,11 @@ const LOGIN_BODY_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_CONNECTIONS: usize = 256;
 const MAX_CONNECTIONS_PER_IP: usize = 32;
 
+/// Shorter answers are not worth packing.
+const GZIP_FROM: usize = 1024;
+/// Longer ones are packed off the async threads.
+const GZIP_OFF_THREAD: usize = 64 * 1024;
+
 const INDEX_HTML: &str = include_str!("assets/index.html");
 const APP_JS: &str = include_str!("assets/app.js");
 const APP_CSS: &str = include_str!("assets/app.css");
@@ -527,6 +532,65 @@ impl Reply {
         Self::text(StatusCode::OK, "")
     }
 
+    /// A file a browser may keep: it asks every time whether `mark` is still the one, and gets
+    /// the file again only when it is not.
+    fn kept(mut self, mark: u64) -> Self {
+        self.headers.push((header::ETAG, format!("W/\"{mark:016x}\"")));
+        self.headers.push((header::CACHE_CONTROL, "no-cache".to_owned()));
+        self
+    }
+
+    /// Nothing but "it is the same" when the browser has this very file.
+    fn unless_kept(mut self, headers: &HeaderMap) -> Self {
+        let bare = |tag: &str| tag.trim().trim_start_matches("W/").to_owned();
+        let known = header(headers, "if-none-match").unwrap_or("");
+        let same = self.headers.iter().any(|(name, tag)| {
+            name == header::ETAG && known.split(',').any(|k| k.trim() == "*" || bare(k) == bare(tag))
+        });
+        if same && self.status == StatusCode::OK {
+            self.status = StatusCode::NOT_MODIFIED;
+            self.body = Bytes::new();
+        }
+        self
+    }
+
+    /// Packs a long text for a client that takes gzip: a list of torrents is some ten times
+    /// smaller so. On a slow mobile link that is what the wait is made of.
+    async fn gzipped(mut self, headers: &HeaderMap) -> Self {
+        let text = self.ctype.starts_with("text/")
+            || matches!(
+                self.ctype,
+                "application/json" | "application/manifest+json" | "image/svg+xml"
+            );
+        if !text || self.body.len() < GZIP_FROM {
+            return self;
+        }
+        self.headers.push((header::VARY, "Accept-Encoding".to_owned()));
+        if !takes_gzip(headers) {
+            return self;
+        }
+        let body = self.body.clone();
+        let pack = move || {
+            use std::io::Write as _;
+            let out = Vec::with_capacity(body.len() / 4);
+            let mut gz = flate2::write::GzEncoder::new(out, flate2::Compression::fast());
+            gz.write_all(&body)?;
+            gz.finish()
+        };
+        let packed = if self.body.len() >= GZIP_OFF_THREAD {
+            tokio::task::spawn_blocking(pack).await.unwrap_or_else(|e| Err(e.into()))
+        } else {
+            pack()
+        };
+        if let Ok(packed) = packed
+            && packed.len() < self.body.len()
+        {
+            self.body = packed.into();
+            self.headers.push((header::CONTENT_ENCODING, "gzip".to_owned()));
+        }
+        self
+    }
+
     pub fn json(v: &impl serde::Serialize) -> Self {
         Self::new(
             StatusCode::OK,
@@ -538,6 +602,22 @@ impl Reply {
 
 fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok())
+}
+
+/// `Accept-Encoding` names gzip, and not as `gzip;q=0`.
+fn takes_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|item| {
+            let mut parts = item.split(';').map(str::trim);
+            parts.next().is_some_and(|name| name.eq_ignore_ascii_case("gzip"))
+                && !parts
+                    .filter_map(|p| p.strip_prefix("q="))
+                    .any(|q| q.trim().parse() == Ok(0.0f32))
+        })
 }
 
 fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -784,6 +864,7 @@ async fn handle(conn: &Arc<Conn>, req: Request<Incoming>) -> Response<Full<Bytes
     {
         reply.headers.push(caller.set_cookie(&tab));
     }
+    let reply = reply.unless_kept(headers).gzipped(headers).await;
     finish(reply, &settings, is_api, builtin)
 }
 
@@ -873,7 +954,7 @@ fn builtin_file(path: &str) -> Reply {
         "/favicon.ico" | "/icon.svg" | "/favicon.svg" => (mime(".svg"), ICON_SVG),
         _ => return Reply::text(StatusCode::NOT_FOUND, "Not Found"),
     };
-    Reply::new(StatusCode::OK, ctype, body)
+    Reply::new(StatusCode::OK, ctype, body).kept(crate::files::fnv(&[body]))
 }
 
 /// A path under `root`, or None when it would leave it.
@@ -942,8 +1023,14 @@ async fn alt_file(root: &str, path: &str, signed_in: bool) -> Reply {
         if !canon.starts_with(&canon_root) || !canon.is_file() {
             continue;
         }
+        let Ok(meta) = tokio::fs::metadata(&canon).await else {
+            continue;
+        };
         if let Ok(bytes) = tokio::fs::read(&canon).await {
-            return Reply::new(StatusCode::OK, mime(&w), bytes);
+            // "/" is another file after signing in: the name is part of the mark
+            let written = meta.modified().map(|t| format!("{t:?}")).unwrap_or_default();
+            let mark = crate::files::fnv(&[&w, &meta.len().to_string(), &written]);
+            return Reply::new(StatusCode::OK, mime(&w), bytes).kept(mark);
         }
     }
     Reply::text(StatusCode::NOT_FOUND, "Not Found")
